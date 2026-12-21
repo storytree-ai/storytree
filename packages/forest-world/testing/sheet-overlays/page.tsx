@@ -2,7 +2,7 @@ import { createRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { Group } from 'three';
-import type { ForestScene, Island } from '../../src/scene.js';
+import type { ForestScene, Island } from '../../src/door/scene.js';
 import { PlanetWorldCanvas, SHEET_RADIUS, sheetSpot, type LanesNotice } from '../../src/planet/PlanetWorldCanvas.js';
 
 const R = SHEET_RADIUS, sheet = { width: 260, height: 160 };

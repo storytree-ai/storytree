@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { LAND_SCALE } from './land-per-capability.js';
+import { LAND_SCALE } from './ground/land-per-capability.js';
 import {
   COAST_MODES,
   COAST_OUTSET,
@@ -21,7 +21,7 @@ import {
   type CoastMode,
   type CoastPoint,
 } from './coast-clip.js';
-import type { InstanceDescriptor } from './descriptors.js';
+import type { InstanceDescriptor } from './ground/descriptors.js';
 
 const BLOCK: CoastPoint[][] = [
   [{ x: 0, z: 0 }, { x: 10, z: 0 }, { x: 10, z: 10 }, { x: 0, z: 10 }],

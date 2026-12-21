@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AmbientLight, BackSide, Box3, DirectionalLight, DoubleSide, FrontSide, Group, Mesh as ThreeMesh, MeshLambertMaterial, MeshStandardMaterial, PerspectiveCamera, Quaternion, Raycaster, Vector3, type BufferAttribute, type Mesh } from 'three';
-import { PLATE_CLEARANCE, plateTransform } from './planet.js';
-import { hollowIsland, islandSurface } from './island-surface.js';
+import { hollowIsland, islandSurface, PLATE_CLEARANCE, plateTransform } from '../layout/index.js';
 import { applySheetEye, clearGlass, hangUnderTheGlass, SHEET_FOV, SHEET_GLASS_THICKNESS, SHEET_LAND_LIFT, SHEET_LAND_THICKNESS, SHEET_RADIUS, SHEET_TILT, sheetEyeZoom, sheetGlass, sheetKeptOnResize, sheetLights, sheetPoint, sheetSpot } from './sheet.js';
 import { applyPlanetSideOffset } from './camera.js';
 

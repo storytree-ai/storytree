@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Mesh, Vector3, type BufferAttribute } from 'three';
-import { onIslandSurface } from './island-surface.js';
-import { laneRoutes } from './lanes.js';
-import * as rules from './lanes.js';
-import { plateTransform } from './planet.js';
-import type { PlanetPathways } from './pathways.js';
+import { laneRoutes, onIslandSurface, plateTransform, type ForestScene, type PlanetPathways } from '../layout/index.js';
+import * as rules from '../layout/lanes.js';
 import { litIsland, PORT, portMarks, seaLanes } from './ports.js';
-import type { ForestScene } from '../scene.js';
 
 const R = 218;
 const spot = new Vector3(0, 0, R);

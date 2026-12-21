@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Vector3 } from 'three';
-import type { ForestScene, Island } from '../scene.js';
+import type { ForestScene, Island } from './scene.js';
 import { advanceLaneClock, laneDrawSeconds, laneProgress, laneRoutes, LANE_MIN_PX, laneScale, SEA_LANE, SEA_LANE_ONE, laneDrawn, laneHead, laneHeads, laneShown, LANE_SPEED, restLanes, restShown, SEA_LANE_FILL, type LaneRoute, type LitLink } from './lanes.js';
 import * as rules from './lanes.js';
 import { buildPlanetPathways, clearOfLand, gentleCurve, type PlanetLanes, type PlanetPathways } from './pathways.js';

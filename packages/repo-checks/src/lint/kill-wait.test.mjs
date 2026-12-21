@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { killWaitProblems, killWaitRepoProblems } from "./kill-wait.mjs";
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 
 const FILE = "packages/agent-pool/src/runner.mjs";
 const messages = (text) => killWaitProblems(FILE, text.join("\n"));

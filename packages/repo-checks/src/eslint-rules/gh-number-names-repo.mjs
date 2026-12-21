@@ -5,7 +5,7 @@ const NUMBER_SUBCOMMANDS = new Set(["view", "checks", "diff", "merge", "comment"
 const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 const EXEMPT = new Map([
   ["packages/agent-pool/src/watch.mjs", "openerOf"],
-  ["packages/arc-surface/src/verbs/arcs.ts", "mergedPull"],
+  ["packages/arc-surface/src/door/verbs/arcs.ts", "mergedPull"],
 ]);
 
 function lists(call) {

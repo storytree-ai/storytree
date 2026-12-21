@@ -1,8 +1,8 @@
 import { verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
 import { beforeCutover, pullSaid, type ArcMessage, type ArcView, type Holds, type NoteWait } from "@storytree/library";
 
-import { recentWindow, windowOf, type ClosedRange } from "../board/closed-range.js";
-import { questionsBehind } from "../work-states/board-states.js";
+import { recentWindow, windowOf, type ClosedRange } from "../../board/closed-range.js";
+import { questionsBehind } from "../../work-states/board-states.js";
 import { oversizedSaid } from "./arc-size.js";
 import { holdsNow } from "./claimed.js";
 import { labelOf, listOf, readsAcross, readsElsewhere, type ArcVerbContext } from "./context.js";

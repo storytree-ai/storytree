@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { forestScene, selectionLanes } from "../../../../../packages/forest/src/index.ts";
-import { workStates } from "../../../../../packages/arc-surface/src/index.ts";
+import { workStates } from "../../../../../packages/arc-surface/src/door/index.ts";
 import { islandCoast } from "../../../../../packages/forest-world/src/door/geometry.ts";
 import { islandTerritories, onLand, territories, territoryAt, type TerritoryMap } from "../../../../../packages/forest/src/territories/territories.ts";
 import { capabilityPlates } from "../../../../../packages/map-renderer/src/map/nameplates.ts";

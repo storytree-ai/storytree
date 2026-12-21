@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./board-states": "./src/work-states/board-states.ts",
-    "./surfaces": "./src/surfaces/surfaces.ts",
-    "./view": "./src/view/index.ts",
+    ".": "./src/door/index.ts",
+    "./board-states": "./src/door/board-states.ts",
+    "./surfaces": "./src/door/surfaces.ts",
+    "./view": "./src/door/view.ts",
     "./view/styles.css": "./src/view/styles.css",
-    "./verbs": "./src/verbs/index.ts",
+    "./verbs": "./src/door/verbs/index.ts",
     "./question-prep": "./src/question-prep/question-prep-cloud.ts",
     "./question-prep/verbs": "./src/question-prep/verbs.ts"
   },

@@ -1,7 +1,7 @@
 import type { SchemaRecord } from "@storytree/library";
 import type { VerbContext } from "@storytree/library/verbs";
 
-import type { BoardClaim, BoardLog } from "../agents/board-log.js";
+import type { BoardClaim, BoardLog } from "../../agents/board-log.js";
 
 export type PresentAnswer =
   | { ok: true; since: string }

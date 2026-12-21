@@ -188,7 +188,7 @@ const writeNote = verb({
     meaning: { kind: "text", optional: true, verbatim: true, blank: true, describe: "A definition's meaning" },
     links: { kind: "text", many: true, optional: true, describe: "The ids of artifacts this one links to" },
     justifications: { kind: "fields", json: true, describe: "A decision only: each decision it links to, by id, to why: at most two lines, why an agent would follow it and why it was linked" },
-    front_cover_of: { kind: "text", many: true, optional: true, describe: "A decision only: each story or capability it is a front cover of" },
+    front_cover_of: { kind: "text", optional: true, describe: "A decision only: each story or capability it is a front cover of, comma-separated" },
     whole_project: { kind: "switch", describe: "A decision only: it is about the whole project and sits on no shelf, never with front_cover_of" },
   },
   async act(input, context: NoteToolContext) {
@@ -390,7 +390,7 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
   const missing = needs.filter((field) => args[field as keyof NoteArgs] === undefined);
   const extra = given.filter((field) => !needs.includes(field));
   if (missing.length > 0 || extra.length > 0) throw new VerbRefusal(`A ${args.kind} is written with ${needs.join(" and ")}${extra.length > 0 ? `, not ${extra.join(" or ")}` : ""}.`);
-  const covers = args.front_cover_of === undefined ? [] : [args.front_cover_of].flat();
+  const covers = args.front_cover_of === undefined ? [] : [args.front_cover_of].flat().flatMap((given) => given.split(",")).map((id) => id.trim()).filter((id) => id !== "");
   const decision = args.kind === "decision";
   if (covers.length > 0 && !decision) throw new VerbRefusal("Only a decision can be a front cover.");
   if (args.whole_project === true && !decision) throw new VerbRefusal("Only a decision can be about the whole project.");

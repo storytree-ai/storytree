@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
+
+const FORCE_EXIT_AFTER_MS = 5000;
+
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 async function canvasBundle(): Promise<string> {
   const entry = `import { createElement } from 'react';

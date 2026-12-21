@@ -17,6 +17,8 @@ const unfoldedSince = (start: PageState, page: PageState) => (page.questions ?? 
 
 const foldOpened = (start: PageState, page: PageState) => (page.folds ?? []).some((kind) => start.folds?.includes(kind) !== true);
 
+const sectionOpened = (start: PageState, page: PageState) => start.menu !== undefined && page.menu !== undefined && page.menu !== start.menu && page.menuDrawn === true;
+
 export function settledFrom(action: LagAction, start: PageState, page: PageState): { island?: string } | false {
   const island = action.settled.selected === "island" ? page.selected : undefined;
   if (action.settled.selected === "island" && (island === undefined || island === start.selected)) return false;
@@ -26,9 +28,14 @@ export function settledFrom(action: LagAction, start: PageState, page: PageState
   if (action.settled.mode === undefined && page.mode !== start.mode) return false;
   if (action.settled.fold !== undefined && !foldOpened(start, page)) return false;
   if (action.settled.part === "picked" && page.part === start.part) return false;
-  const { fold: _fold, ...rest } = action.settled;
+  if (action.settled.menu === "drawn" && start.menu !== undefined) return false;
+  if (action.settled.section !== undefined && !sectionOpened(start, page)) return false;
+  if (action.settled.journal === "shown" && start.journal === true) return false;
+  if (action.settled.feedback === "shown" && start.feedback === true) return false;
+  const { fold: _fold, section: _section, ...rest } = action.settled;
   if (!isSettled(rest, page, island)) return false;
-  const differs = action.settled.arc === "pressed" || action.settled.question === "open" || action.settled.fold !== undefined || action.settled.part === "picked";
+  const differs = action.settled.arc === "pressed" || action.settled.question === "open" || action.settled.fold !== undefined || action.settled.part === "picked"
+    || action.settled.menu !== undefined || action.settled.section !== undefined || action.settled.journal !== undefined || action.settled.feedback !== undefined;
   if (island === undefined && action.settled.note === undefined && !differs && isSettled(action.settled, start)) return false;
   return island === undefined ? {} : { island };
 }
@@ -51,7 +58,8 @@ type Pending = {
 const answered = (start: PageState, page: PageState) => page.progress || page.selected !== start.selected || page.note !== start.note
   || page.panelOpen !== start.panelOpen || page.mode !== start.mode || page.sessionSelected !== start.sessionSelected
   || page.tab !== start.tab || page.arc !== start.arc || (page.questions ?? []).join() !== (start.questions ?? []).join()
-  || (page.folds ?? []).join() !== (start.folds ?? []).join() || page.part !== start.part || page.away !== start.away;
+  || (page.folds ?? []).join() !== (start.folds ?? []).join() || page.part !== start.part || page.away !== start.away
+  || page.menu !== start.menu || page.journal !== start.journal || page.feedback !== start.feedback;
 
 type Turning = { at: number; view: "forest" | "library"; moved: boolean; frames: number[]; movedAt: number; stirred: boolean; ended?: { at: number; frames: number } };
 

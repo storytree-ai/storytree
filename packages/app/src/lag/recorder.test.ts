@@ -361,3 +361,80 @@ test("5.1 · a change of folds, of the part shown or of the map's being away is 
     assert.deepEqual(names(sent), [["probe", 100]], `a change of ${what} is the page answering`);
   }
 });
+
+const menuOn = (section: string, extra: Partial<PageState> = {}): PageState => ({ ...closed, menu: section, menuDrawn: true, ...extra });
+
+test("5.1 · opening the app menu is one reading of open-app-menu once its first section is drawn, and a menu already open at the click, or never drawn, is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, closed);
+  recorder.frame(1016, { ...closed, menu: "projects", menuDrawn: false });
+  takeAll(recorder, 1040, menuOn("projects"));
+  recorder.input(5000, menuOn("projects"));
+  takeAll(recorder, 5016, menuOn("projects"));
+  recorder.input(9000, closed);
+  recorder.frame(9016, { ...closed, menu: "projects", menuDrawn: false });
+  recorder.frame(9000 + 10_001, { ...closed, menu: "projects", menuDrawn: false });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-app-menu", 40]]);
+});
+
+test("5.1 · pressing another menu section is one reading of open-menu-section once that section is drawn, and a section already pressed at the click, or never drawn, is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, menuOn("projects"));
+  recorder.frame(1016, { ...closed, menu: "sessions", menuDrawn: false });
+  takeAll(recorder, 1090, menuOn("sessions"));
+  recorder.input(5000, menuOn("sessions"));
+  takeAll(recorder, 5016, menuOn("sessions"));
+  recorder.input(9000, menuOn("sessions"));
+  recorder.frame(9016, { ...closed, menu: "library", menuDrawn: false });
+  recorder.frame(9000 + 10_001, { ...closed, menu: "library", menuDrawn: false });
+  recorder.input(30_000, menuOn("library"));
+  takeAll(recorder, 30_040, menuOn("surfaces"));
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-menu-section", 90], ["open-menu-section", 40]]);
+});
+
+test("5.1 · a Help click that shows the teaching journal is one reading of open-teaching-journal, never of open-menu-section, and a journal already shown at the click is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, menuOn("projects"));
+  takeAll(recorder, 1030, menuOn("help", { journal: true }));
+  recorder.input(5000, menuOn("help", { journal: true }));
+  takeAll(recorder, 5016, menuOn("help", { journal: true }));
+  recorder.input(9000, menuOn("help", { journal: true }));
+  takeAll(recorder, 9050, menuOn("projects", { journal: true }));
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-teaching-journal", 30], ["open-menu-section", 50]]);
+});
+
+test("5.1 · opening the feedback corner is one reading of open-feedback once it is shown, and a corner already shown at the click is none", () => {
+  const { sent, recorder } = recording();
+  recorder.input(1000, closed);
+  takeAll(recorder, 1020, { ...closed, feedback: true });
+  recorder.input(5000, { ...closed, feedback: true });
+  takeAll(recorder, 5016, { ...closed, feedback: true });
+  recorder.input(9000, closed);
+  recorder.frame(9016, { ...closed, feedback: false });
+  recorder.frame(9000 + 10_001, { ...closed, feedback: false });
+  recorder.flush();
+  assert.deepEqual(names(sent), [["open-feedback", 20]]);
+});
+
+test("5.1 · a change of the menu, of its section, of the journal or of the feedback corner is the page answering, so a second click while the page is still working does not start the reading over", () => {
+  const settledOn = (settled: LagAction["settled"]): LagAction => ({ name: "probe", field: "probe", setup: [], perform: [], settled, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: { capability: "capability_x", contract: "contract_x" } });
+  const cases: [string, PageState, PageState, LagAction["settled"]][] = [
+    ["menu", closed, menuOn("projects"), { menu: "drawn", still: true }],
+    ["section", menuOn("projects"), menuOn("sessions"), { section: "sessions", still: true }],
+    ["journal", menuOn("help"), menuOn("help", { journal: true }), { journal: "shown", still: true }],
+    ["feedback", closed, { ...closed, feedback: true }, { feedback: "shown", still: true }],
+  ];
+  for (const [what, start, working, settled] of cases) {
+    const sent: LagReading[][] = [];
+    const recorder = createRecorder({ catalogue: [settledOn(settled)], send: async (batch) => { sent.push(batch); } });
+    recorder.input(1000, start);
+    recorder.frame(1016, { ...working, still: false });
+    recorder.input(1020, { ...working, still: false });
+    takeAll(recorder, 1100, working);
+    recorder.flush();
+    assert.deepEqual(names(sent), [["probe", 100]], `a change of ${what} is the page answering`);
+  }
+});

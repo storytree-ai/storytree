@@ -34,6 +34,10 @@ export type Settled = {
   arc?: "pressed" | "none";
   rings?: "drawn";
   question?: "open";
+  menu?: "drawn";
+  section?: string;
+  journal?: "shown";
+  feedback?: "shown";
 };
 
 export type PageState = {
@@ -52,6 +56,10 @@ export type PageState = {
   arc?: string | undefined;
   rings?: boolean | undefined;
   questions?: readonly string[] | undefined;
+  menu?: string | undefined;
+  menuDrawn?: boolean | undefined;
+  journal?: boolean | undefined;
+  feedback?: boolean | undefined;
 };
 
 export interface LagAction {
@@ -79,6 +87,10 @@ const TURNING_THE_MAP: Owner = { capability: "capability_8ffc78a4bad2", contract
 const THE_PROJECT_TABS: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_3f6478fe4115" };
 const THE_OPENED_ARC: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_121f0ad943ef" };
 const ARC_QUESTION: Owner = { capability: "capability_d077e76e50d7", contract: "contract_cace364cd075" };
+const THE_APP_MENU: Owner = { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" };
+const THE_MENU_SECTIONS: Owner = { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" };
+const TEACHING_JOURNAL: Owner = { capability: "capability_197728799767", contract: "contract_16c0349a3abd" };
+const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_434965e140b6" };
 const THE_CANVAS: Owner = { capability: "capability_cd7ea3b6ca01", contract: "contract_c58268454e54" };
 
 const RESET: Step[] = [{ kind: "key", key: "Escape" }, { kind: "click", selector: "[data-globe-switch=stories][aria-pressed=false]", optional: true },
@@ -98,6 +110,9 @@ const NO_ARC_PRESSED: Step[] = [...ARCS_TAB, { kind: "click", selector: ".arc-la
 const UNPRESSED_LANE: Step = { kind: "click", selector: ".arc-lane[aria-pressed=false]" };
 const switchTab = (to: "arcs" | "sessions", from: "arcs" | "sessions"): LagAction => ({ name: `switch-to-${to}`, setup: [...RESET, tabClick(from), { kind: "wait", until: { tab: from } }],
   perform: [{ kind: "click", selector: `[data-rail-tab=${to}]` }], settled: { tab: to }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: `switch-to-${to}`, owner: THE_PROJECT_TABS });
+const MENU_DRAWN: Step = { kind: "wait", until: { menu: "drawn" } };
+const MENU_OPEN: Step[] = [...RESET, { kind: "click", selector: ".app-gear" }, MENU_DRAWN,
+  { kind: "click", selector: "[data-app-section=projects][aria-pressed=false]", optional: true }, MENU_DRAWN];
 const CONTRACT = ".story-panel .panel-fold[data-fold=contract] > .panel-handle";
 
 export const CATALOGUE: readonly LagAction[] = [
@@ -142,6 +157,13 @@ export const CATALOGUE: readonly LagAction[] = [
   { name: "open-arc", setup: NO_ARC_PRESSED, perform: [UNPRESSED_LANE], settled: { arc: "pressed", rings: "drawn", still: true }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-arc", owner: THE_OPENED_ARC },
   { name: "open-arc-question", setup: [...NO_ARC_PRESSED, UNPRESSED_LANE, { kind: "wait", until: { arc: "pressed", still: true } }, { kind: "click", selector: ".arc-question-row[open] > summary", optional: true }],
     perform: [{ kind: "click", selector: ".arc-question-row:not([open]) > summary" }], settled: { question: "open" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-arc-question", owner: ARC_QUESTION },
+  { name: "open-app-menu", setup: RESET, perform: [{ kind: "click", selector: ".app-gear" }], settled: { menu: "drawn" }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "open-app-menu", owner: THE_APP_MENU },
+  { name: "open-teaching-journal", setup: MENU_OPEN, perform: [{ kind: "click", selector: "[data-app-section=help]" }], settled: { journal: "shown" }, budget: DEFAULT_BUDGET, limitMs: 10_000,
+    field: "open-teaching-journal", owner: TEACHING_JOURNAL },
+  { name: "open-menu-section", setup: MENU_OPEN, perform: [{ kind: "click", selector: "[data-app-section=sessions]" }], settled: { section: "sessions" }, budget: DEFAULT_BUDGET, limitMs: 10_000,
+    field: "open-menu-section", owner: THE_MENU_SECTIONS },
+  { name: "open-feedback", setup: RESET, perform: [{ kind: "click", selector: ".feedback-corner [data-corner-button]" }], settled: { feedback: "shown" }, budget: DEFAULT_BUDGET, limitMs: 10_000,
+    field: "open-feedback", owner: FEEDBACK_CORNER },
   { name: "hover-sweep", setup: RESET, perform: [{ kind: "hover-sweep" }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, owner: STORY_NODE_RENDER },
   { name: "turn-forest", setup: RESET, perform: [{ kind: "turn" }], settled: {}, budget: DEFAULT_BUDGET, limitMs: 10_000, field: "turn-forest", turns: "forest",
     owner: TURNING_THE_MAP },
@@ -173,6 +195,10 @@ export function isSettled(want: Settled, page: PageState, island?: string): bool
   if (want.part === "picked" && page.part === undefined) return false;
   if (want.away === false && page.away !== false) return false;
   if (want.question === "open" && (page.questions?.length ?? 0) === 0) return false;
+  if (want.menu === "drawn" && (page.menu === undefined || page.menuDrawn !== true)) return false;
+  if (want.section !== undefined && (page.menu !== want.section || page.menuDrawn !== true)) return false;
+  if (want.journal === "shown" && page.journal !== true) return false;
+  if (want.feedback === "shown" && page.feedback !== true) return false;
   if (want.fold !== undefined && page.folds?.includes(want.fold) !== true) return false;
   return !want.still || page.still;
 }

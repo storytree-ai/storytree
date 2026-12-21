@@ -24,7 +24,8 @@
     "./test": "./src/test.mjs",
     "./test-runs": "./src/test-runs.mjs",
     "./test-scope": "./src/test-scope.mjs",
-    "./unit-run": "./src/unit-run.mjs"
+    "./unit-run": "./src/unit-run.mjs",
+    "./worktree-run": "./src/worktree-run.mjs"
   },
   "storytree": {
     "measures": [

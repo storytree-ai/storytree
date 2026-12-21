@@ -54,6 +54,28 @@ test("2.2 a new cover on the same shelf linking to the old one, then the old mar
   assert.equal(knowledge(linkedAfter.changes).ghosts.size, 0, "the new cover must be there before the mark is cleared");
 });
 
+test("2.2 a decision's cover list is its shelves: a new cover sharing any one of them with the old list, linking to it, once the old mark is cleared, makes an 'earlier cover' ghost; a list sharing none is no replacement", () => {
+  const replaced = new History()
+    .decision("old", { frontCoverOf: ["cap-a", "cap-b"] })
+    .decision("new", { frontCoverOf: ["cap-c", "cap-b"], links: ["old"] })
+    .update("old", { frontCoverOf: undefined });
+  assert.deepEqual(knowledge(replaced.changes).ghosts.get("old"), {
+    note: "old", evidence: "earlier-cover", replacedBy: "new", beside: "new", label: "earlier cover, replaced by new",
+  });
+
+  const disjoint = new History()
+    .decision("old", { frontCoverOf: ["cap-a", "cap-b"] })
+    .decision("elsewhere", { frontCoverOf: ["cap-c", "cap-d"], links: ["old"] })
+    .update("old", { frontCoverOf: undefined });
+  assert.equal(knowledge(disjoint.changes).ghosts.size, 0, "covers on other shelves are no replacement");
+
+  const shortened = new History()
+    .decision("old", { frontCoverOf: ["cap-a", "cap-b"] })
+    .decision("new", { frontCoverOf: ["cap-a"], links: ["old"] })
+    .update("old", { frontCoverOf: ["cap-b"] });
+  assert.equal(knowledge(shortened.changes).ghosts.size, 0, "dropping one shelf from the list while keeping another clears no mark");
+});
+
 test("2.3 a chain of replacements ends beside its current successor; a missing or ambiguous one is 'replacement not placed'", () => {
   const chain = new History()
     .decision("first", { frontCoverOf: "cap-a" })
@@ -145,4 +167,18 @@ test("4.16 two notes are joined when either stores a reference to the other (lin
   assert.equal(joins("c", "b"), true);
   assert.equal(joins("a", "d"), false, "both link to b, but not to each other");
   assert.equal(joins("a", "a"), false);
+});
+
+test("4.16 a decision storing a list of front covers is joined to each shelf it names", () => {
+  const core = knowledge(new History()
+    .story("s").capability("cap-a", "s").capability("cap-b", "s").capability("cap-c", "s")
+    .decision("both", { frontCoverOf: ["cap-a", "cap-b"] })
+    .decision("single", { frontCoverOf: "cap-c" })
+    .changes);
+  const joins = storedEdges(core);
+
+  assert.equal(joins("both", "cap-a"), true);
+  assert.equal(joins("cap-b", "both"), true, "either direction");
+  assert.equal(joins("both", "cap-c"), false);
+  assert.equal(joins("single", "cap-c"), true, "a single id is read as before");
 });

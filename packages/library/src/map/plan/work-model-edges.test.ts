@@ -340,17 +340,24 @@ for (const backend of BACKENDS) {
   contract("4.64", "importPluginPlan retiring a capability carries each live decision front-covering it onto the plugin's story and reports it edited, so that decision can still be superseded", async ({ work, records, transactions }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const first = await work.importPluginPlan("voice", plan([{ title: "1 · The address", contracts: [] }, { title: "2 · Speech", contracts: [] }]));
-    const speech = (await work.projectTree()).stories.find(({ id }) => id === first.story)!.capabilities.find(({ title }) => title === "2 · Speech")!;
+    const capabilities = (await work.projectTree()).stories.find(({ id }) => id === first.story)!.capabilities;
+    const speech = capabilities.find(({ title }) => title === "2 · Speech")!;
+    const address = capabilities.find(({ title }) => title === "1 · The address")!;
     const knowledge = new Knowledge(records);
     const cover = await knowledge.recordDecision({ title: "Speak through the browser", text: "Speech goes through the browser's own synthesiser.", status: "accepted", frontCoverOf: speech.id });
+    const shared = await knowledge.recordDecision({ title: "Answer in a voice", text: "Every answer is spoken.", status: "accepted", frontCoverOf: [address.id, speech.id] });
+    const already = await knowledge.recordDecision({ title: "Speak slowly", text: "A slow voice.", status: "accepted", frontCoverOf: [speech.id, first.story] });
 
     const second = await work.importPluginPlan("voice", plan([{ title: "1 · The address", contracts: [] }]));
     assert.ok(second.retired.includes(speech.id), "the capability is retired");
-    assert.equal((await knowledge.decision(cover.id))?.record.fields.frontCoverOf, first.story, "its cover moves onto the plugin's story");
+    assert.deepEqual((await knowledge.decision(cover.id))?.record.fields.frontCoverOf, [first.story], "its cover moves onto the plugin's story");
     assert.ok(second.edited.includes(cover.id), "the decision is reported edited");
+    assert.deepEqual((await knowledge.decision(shared.id))?.record.fields.frontCoverOf, [address.id, first.story], "in a list, the gone capability is replaced by its story and the other shelf is kept");
+    assert.deepEqual((await knowledge.decision(already.id))?.record.fields.frontCoverOf, [first.story], "a story the list already names is not named twice");
+    assert.ok(second.edited.includes(shared.id) && second.edited.includes(already.id), "each is reported edited");
 
     const successor = await supersede({ inOneWrite: (write) => transactions.inOneWrite(write), decision: (id) => knowledge.decision(id), editNote: (id, changes, writer) => knowledge.editNote(id, changes, writer), recordDecision: (decision, writer) => knowledge.recordDecision(decision, writer) }, [cover.id], { title: "Speak through a server", text: "Speech goes through a server voice." }, undefined, { [cover.id]: "A server voice replaces the browser's." });
-    assert.equal(successor.fields.frontCoverOf, first.story, "the successor takes the cover onto the story");
+    assert.deepEqual(successor.fields.frontCoverOf, [first.story], "the successor takes the cover onto the story");
     assert.equal((await knowledge.decision(cover.id))?.status, "superseded");
   });
 

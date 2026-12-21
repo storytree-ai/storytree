@@ -12,6 +12,7 @@
     "./panel-folds": "./src/door/panel-folds.ts",
     "./view": "./src/door/view.ts",
     "./surfaces": "./src/door/surfaces.ts",
+    "./project-map": "./src/door/project-map.ts",
     "./styles.css": "./src/map/styles.css"
   },
   "storytree": {

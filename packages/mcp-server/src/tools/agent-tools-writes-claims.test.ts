@@ -520,7 +520,7 @@ test("6.16 every library write from a tool names the calling session, including 
       await write("close_increment", { increment, disposition: "landed", pr: "#82" });
       await write("park_increment", { arc, title: "Already done", objective: "Done", body: "Finished", outcome: { disposition: "landed", pr: "#83" } });
       for (const result of ["red", "green"]) await write("report", { contract, result });
-      for (const fields of [{ kind: "definition", term: "Delivery", meaning: "Verify the sender" }, { kind: "decision", title: "Mailgun", text: "One mailer" }, { kind: "definition", term: "Sender", meaning: "The mail domain" }]) {
+      for (const fields of [{ kind: "definition", term: "Delivery", meaning: "Verify the sender" }, { kind: "decision", title: "Mailgun", text: "One mailer", whole_project: true }, { kind: "definition", term: "Sender", meaning: "The mail domain" }]) {
         const id = await write("write_note", fields);
         await write("correct_note", { id, ...(fields.kind === "definition" ? { meaning: "The verified domain" } : { text: "Verify the domain" }) });
       }

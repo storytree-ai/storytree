@@ -329,7 +329,7 @@ test("17.19 · library new decision refuses an accepted decision with no authori
   const library = await storytree.openProject(project);
   const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
   const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
-  const decision = { title: "Ship nightly", text: "We ship every night.", status: "accepted", decided: "2026-11-04" };
+  const decision = { title: "Ship nightly", text: "We ship every night.", status: "accepted", decided: "2026-11-04", wholeProject: "true" };
 
   await assert.rejects(create.act({ "<kind>": "decision", "<fields>": decision } as never, context, WORDS), (error: unknown) => error instanceof VerbRefusal && /authority/.test(error.message) && /adr new/.test(error.message));
   assert.deepEqual(await library.list("decision"), [], "no decision was written");
@@ -358,7 +358,7 @@ test("17.37 · library new and library edit store a one-line field (title, term)
   const fieldsOf = async (id: string) => (await library.get(id))?.fields as { title?: string; term?: string; text?: string };
   const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-11-04T12:00:00.000Z" });
 
-  await verbOf("new").act({ "<kind>": "decision", "<fields>": { title: "Ship nightly\n", text: "We ship every night.\n", status: "accepted", decided: "2026-11-04", authority } } as never, context, WORDS);
+  await verbOf("new").act({ "<kind>": "decision", "<fields>": { title: "Ship nightly\n", text: "We ship every night.\n", status: "accepted", decided: "2026-11-04", wholeProject: "true", authority } } as never, context, WORDS);
   const [decision] = await library.list("decision");
   assert.deepEqual([decision!.fields.title, (decision!.fields as { text?: string }).text], ["Ship nightly", "We ship every night.\n"], "new drops the title's final \\n and keeps the text's");
 

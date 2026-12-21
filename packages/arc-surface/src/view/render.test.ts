@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Window } from "happy-dom";
 import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
-import type { BoardClaim, BoardSession } from "../board/board-log.js";
+import type { BoardClaim, BoardSession } from "../agents/board-log.js";
 import { boardView, type BoardSnapshot } from "../board/board.js";
 import { stubMarks } from "../testing/marks.js";
 import { renderBoard as drawBoard } from "./render.js";
@@ -25,7 +25,7 @@ const snapshot: BoardSnapshot = {
 };
 const board = boardView(snapshot, boardLog(), new Date());
 
-test("3.3 · lane rows hide queued chips until their blocker's caret opens, with downstream +N", () => {
+test("8.1 · lane rows hide queued chips until their blocker's caret opens, with downstream +N", () => {
   const closed = renderBoard(board, "build");
   assert.match(closed, /data-arc-queue="build"[^>]*aria-expanded="false"/);
   assert.doesNotMatch(closed, /data-arc-select="release"/);
@@ -71,7 +71,7 @@ test("5.5 · the increments table follows the questions: a row per open incremen
   assert.doesNotMatch(panel, /planning body|arc-rail-questions/, "an arc with no questions shows no questions table");
 });
 
-test("3.3 · a queued lane's hourglass names what it waits on, and its chip under the blocker names the increment", () => {
+test("8.1 · a queued lane's hourglass names what it waits on, and its chip under the blocker names the increment", () => {
   const work = (id: string, arcId: string) => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status: "proposal" });
   const arcs = ["lamp", "users", "cutover"].map((id) => ({ arc: record(id, "arc", { title: `Arc ${id}`, intent: id, endState: "Done" }), state: "active" as const, increments: [work(`${id}1`, id)], questions: [] }));
   const queued = boardView({ arcs, heldOn: {}, waits: {
@@ -90,7 +90,7 @@ test("3.3 · a queued lane's hourglass names what it waits on, and its chip unde
 
 const rowOf = (html: string, id: string) => html.split("<section").find((part) => part.includes(`data-arc-id="${id}"`))!;
 
-test("3.2 a lane's second line is its bars alone: the count is spoken on the bars' label, never shown, and no sentence sits beside them", () => {
+test("9.2 a lane's second line is its bars alone: the count is spoken on the bars' label, never shown, and no sentence sits beside them", () => {
   const work = (id: string, status: "proposal" | "closed" = "proposal") => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status, ...(status === "closed" ? { outcome: { date: "2026-09-20", disposition: "landed" as const } } : {}) });
   const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("i1", "closed"), work("i2"), work("i3")] };
   const html = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: { i2: [{ on: "i1", reason: "after i1", forGood: false }] }, waitsFor: { i3: [{ releaser: "event", note: "vendor ships the part", checkBack: "2999-01-02", holds: true }] } }, boardLog(), new Date()), "a");
@@ -99,7 +99,7 @@ test("3.2 a lane's second line is its bars alone: the count is spoken on the bar
   assert.doesNotMatch(html, /arc-count|arc-waits-on|arc-note-marker|arc-idle-marker|>1 landed/);
 });
 
-test("3.2 a claimed increment's oval carries its holder's flag in the session's colour, furled and greyed while the holder is idle; an unclaimed one carries none", () => {
+test("9.2 a claimed increment's oval carries its holder's flag in the session's colour, furled and greyed while the holder is idle; an unclaimed one carries none", () => {
   const work = (id: string) => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status: "proposal" });
   const a = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("i1"), work("i2"), work("i3")] };
   const holding = (session: string, increment: string, at: string, holder: "live" | "idle"): [BoardClaim, BoardSession] => [
@@ -122,7 +122,7 @@ test("3.2 a claimed increment's oval carries its holder's flag in the session's 
   assert.match(lanes([]), /<span class="arc-track">/, "and a lane with none does not");
 });
 
-test("3.2 a long arc's strip stops at four rows: past them its landed ovals fold into one \"N landed\" mark, and open ovals still beyond four rows into a \"+N\" mark; a short arc is drawn whole, and the label keeps the full count", () => {
+test("9.2 a long arc's strip stops at four rows: past them its landed ovals fold into one \"N landed\" mark, and open ovals still beyond four rows into a \"+N\" mark; a short arc is drawn whole, and the label keeps the full count", () => {
   const work = (id: string, status: "proposal" | "closed" = "proposal") => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status, ...(status === "closed" ? { outcome: { date: "2026-09-20", disposition: "landed" as const } } : {}) });
   const many = (prefix: string, count: number, status?: "closed") => Array.from({ length: count }, (_, index) => work(`${prefix}${String(index).padStart(2, "0")}`, status));
   const strip = (increments: ReturnType<typeof work>[], perRow?: number) => {
@@ -151,7 +151,7 @@ test("3.2 a long arc's strip stops at four rows: past them its landed ovals fold
   assert.doesNotMatch(open, /arc-landed-mark/);
 });
 
-test("3.3 a lane counts what its open work waits on at the right of its title: an hourglass for other work and events, a question mark for the owner; a mark with nothing to count is not drawn, and a ready lane's idle claims are in its chip's hover", () => {
+test("8.1 a lane counts what its open work waits on at the right of its title: an hourglass for other work and events, a question mark for the owner; a mark with nothing to count is not drawn, and a ready lane's idle claims are in its chip's hover", () => {
   const work = (id: string, arcId: string, status: "proposal" | "active" = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status });
   const arcs = ["ready", "owner", "free", "mixed"].map((id) => ({ arc: record(id, "arc", { title: `Arc ${id}`, intent: id, endState: "Done" }), state: "active" as const,
     questions: id === "owner" ? [record("q1", "question", { arc: id, title: "Which release?", lifecycle: "open", statement: "s", stakes: "s", context: "c", options: "o" })] : [],
@@ -177,7 +177,7 @@ test("3.3 a lane counts what its open work waits on at the right of its title: a
   assert.match(rowOf(html, "ready"), /<span class="arc-title"[^>]*>Arc ready<\/span><span class="arc-marks">/, "the marks follow the title, at the right of line one");
 });
 
-test("3.3 each bar's hover names its note waits, and a bar whose check-back has passed says so", () => {
+test("8.1 each bar's hover names its note waits, and a bar whose check-back has passed says so", () => {
   const work = (id: string) => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: id, body: id, status: "proposal" });
   const a = { arc: record("a", "arc", { title: "a", intent: "a", endState: "Done" }), state: "active" as const, questions: [], increments: [work("i1"), work("i2"), work("i3"), work("i4")] };
   const html = renderBoard(boardView({ arcs: [a], heldOn: {}, waits: {}, waitsFor: {
@@ -192,7 +192,7 @@ test("3.3 each bar's hover names its note waits, and a bar whose check-back has 
   assert.doesNotMatch(bar("i1") + bar("i2"), /data-check-back-passed/);
 });
 
-test("3.21 · an arc row's caret opens under the row its intent, then its questions, then its increments with the landed folded, then its queued arcs; an arc with no questions shows no question rows", () => {
+test("9.7 · an arc row's caret opens under the row its intent, then its questions, then its increments with the landed folded, then its queued arcs; an arc with no questions shows no question rows", () => {
   const work = (arcId: string, id: string, status: "proposal" | "closed" = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: `Objective of ${id}`, body: "planning body", status, ...(status === "closed" ? { outcome: { date: "2026-09-20", disposition: "landed" as const, pr: "7" } } : {}) });
   const asking = (id: string, lifecycle: "open" | "settled") => record(id, "question", { arc: "a", title: `Ask ${id}`, lifecycle, statement: "s", stakes: "s", context: "c", options: "o" });
   const arcs = [
@@ -221,7 +221,7 @@ test("3.21 · an arc row's caret opens under the row its intent, then its questi
   assert.doesNotMatch(a.replace(/<span class="arc-track.*?<\/span><\/span>/s, ""), /data-increment-id/, "the rows under an arc are not drawn bars");
 });
 
-test("3.21 · an arc row's caret is drawn as a shape, holding no text for Windows to search a fallback font for, and turns when its row is open", async (t) => {
+test("9.7 · an arc row's caret is drawn as a shape, holding no text for Windows to search a fallback font for, and turns when its row is open", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   t.after(() => page.happyDOM.abort());
   const css = await readFile(new URL("./styles.css", import.meta.url), "utf8");

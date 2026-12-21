@@ -4,7 +4,7 @@ import type { ArcView, FieldsOf, NoteWait } from "@storytree/library";
 import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import { boardView, type BoardSnapshot } from "./board.js";
-import type { BoardClaim, BoardPull, BoardSession } from "./board-log.js";
+import type { BoardClaim, BoardPull, BoardSession } from "../agents/board-log.js";
 import { stubMarks } from "../testing/marks.js";
 import { renderBoard as drawBoard } from "../view/render.js";
 
@@ -24,7 +24,7 @@ const arc = (id: string, state: ArcView["state"] = "active", at = "2026-09-27"):
   arc: record(id, "arc", { title: id, intent: `Intent of ${id}`, endState: "Done" }, at), state, increments: [], questions: [],
 });
 
-test("3.2 lanes show finished bars first, then oldest open work, with named counts and state colours", () => {
+test("9.2 lanes show finished bars first, then oldest open work, with named counts and state colours", () => {
   const a = arc("a");
   a.increments.push(increment("new", "proposal", "2026-09-27"), increment("failed", "closed", "2026-09-26", "failed"), increment("old", "proposal", "2026-09-25"), increment("landed", "closed", "2026-09-24", "landed"));
   const snapshot: BoardSnapshot = { arcs: [a], waits: { old: [{ on: "outside", reason: "needs it", forGood: true }] }, heldOn: {} };
@@ -37,7 +37,7 @@ test("3.2 lanes show finished bars first, then oldest open work, with named coun
   assert.doesNotMatch(html, /NaN|undefined/);
 });
 
-test("3.3 lanes sort waiting, blocked, in progress, idle, quiet then recent activity; scopes partition arcs, an in-progress chip never says claimed, and idle age is on it", () => {
+test("8.1 lanes sort waiting, blocked, in progress, idle, quiet then recent activity; scopes partition arcs, an in-progress chip never says claimed, and idle age is on it", () => {
   const quiet = arc("quiet", "active", "2026-09-20");
   const recent = arc("recent");
   const idle = arc("idle"); idle.increments.push(record("i", "increment", { arc: "idle", title: "Build", objective: "Build", body: "Build", status: "active" }));
@@ -57,7 +57,7 @@ test("3.3 lanes sort waiting, blocked, in progress, idle, quiet then recent acti
   assert.deepEqual(boardView(snapshot, log, now, "closed").lanes.map(({ id }) => id), ["closed"]);
 });
 
-test("3.3 a lane whose open work all waits reads queued, ranks with blocked and names what it waits on; free work reads ready · N to take", () => {
+test("8.1 a lane whose open work all waits reads queued, ranks with blocked and names what it waits on; free work reads ready · N to take", () => {
   const work = (id: string, arcId: string, at = "2026-09-20") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status: "proposal" }, at);
   const ready = arc("ready", "active", "2026-09-20"); ready.increments.push(work("r1", "ready"), work("r2", "ready"));
   const queued = arc("queued", "active", "2026-09-20"); queued.increments.push(work("q1", "queued"));
@@ -72,7 +72,7 @@ test("3.3 a lane whose open work all waits reads queued, ranks with blocked and 
   assert.deepEqual(lane("queued").waits.map(({ title, arc }) => [title, arc?.title]), [["Build r1", "ready"]]);
 });
 
-test("3.3 an idle claim does not hide free work: the lane reads ready and keeps its idle claims for the chip's hover; only-idle work still reads idle (ADR-0938 D3)", () => {
+test("8.1 an idle claim does not hide free work: the lane reads ready and keeps its idle claims for the chip's hover; only-idle work still reads idle (ADR-0938 D3)", () => {
   const work = (id: string, arcId: string, status: FieldsOf<"increment">["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status }, "2026-09-20");
   const only = arc("only"); only.increments.push(work("o1", "only", "active"));
   const mixed = arc("mixed"); mixed.increments.push(work("m1", "mixed", "active"), work("m2", "mixed"), work("m3", "mixed"));
@@ -105,7 +105,7 @@ test("2.1 a pip carries only its own increment's claim: capability claims mark n
   assert.equal(board.lanes[0]!.agents.length, 3);
 });
 
-test("3.3 an unclaimed increment listing a capability another live increment holds reads blocked by it until that one closes or releases (ADR-0949 D3)", () => {
+test("8.1 an unclaimed increment listing a capability another live increment holds reads blocked by it until that one closes or releases (ADR-0949 D3)", () => {
   const work = (id: string, arcId: string, capabilities: string[], status: FieldsOf<"increment">["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status, capabilities }, "2026-09-20");
   const mine = arc("mine"); mine.increments.push(work("waits", "mine", ["shared"]), work("free", "mine", ["own"]));
   const theirs = arc("theirs"); theirs.increments.push(work("holder", "theirs", ["shared"], "active"));
@@ -130,7 +130,7 @@ const eventWait: NoteWait = { releaser: "event", note: "vendor ships the part", 
 const passedWait: NoteWait = { releaser: "event", note: "the review window", checkBack: "2020-01-01", holds: false };
 const noted = (id: string, arcId: string) => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status: "proposal" }, "2026-09-20");
 
-test("3.3 a ready lane's increments held by a note wait are not 'to take', and the lane names them (ADR-0938)", () => {
+test("8.1 a ready lane's increments held by a note wait are not 'to take', and the lane names them (ADR-0938)", () => {
   const ready = arc("ready"); ready.increments.push(noted("r1", "ready"), noted("r2", "ready"), noted("r3", "ready"), noted("r4", "ready"));
   const board = boardView({ arcs: [ready], heldOn: {}, waits: {}, waitsFor: { r2: [ownerWait], r3: [eventWait], r4: [passedWait] } }, boardLog(), new Date());
   const lane = board.lanes[0]!;
@@ -141,7 +141,7 @@ test("3.3 a ready lane's increments held by a note wait are not 'to take', and t
   assert.deepEqual(lane.noteWaits, [{ ...ownerWait, increment: { id: "r2", title: "Build r2" } }, { ...eventWait, increment: { id: "r3", title: "Build r3" } }], "only the waits that still hold");
 });
 
-test("3.3 a lane whose only open work waits for the owner or an event reads queued and names what for; a wait on work and a note wait both count", () => {
+test("8.1 a lane whose only open work waits for the owner or an event reads queued and names what for; a wait on work and a note wait both count", () => {
   const owner = arc("owner"); owner.increments.push(noted("o1", "owner"));
   const mixed = arc("mixed"); mixed.increments.push(noted("m1", "mixed"), noted("m2", "mixed"));
   const board = boardView({ arcs: [owner, mixed], heldOn: {}, waits: { m1: [{ on: "o1", reason: "needs o1", forGood: false }] }, waitsFor: { o1: [ownerWait], m2: [eventWait] } }, boardLog(), new Date());
@@ -154,13 +154,13 @@ test("3.3 a lane whose only open work waits for the owner or an event reads queu
   assert.deepEqual(lane("mixed").noteWaits.map(({ note }) => note), ["vendor ships the part"]);
 });
 
-test("3.3 a snapshot without note waits (a board kept by an older build) reads as before", () => {
+test("8.1 a snapshot without note waits (a board kept by an older build) reads as before", () => {
   const ready = arc("ready"); ready.increments.push(noted("r1", "ready"));
   const lane = boardView({ arcs: [ready], heldOn: {}, waits: {} }, boardLog(), new Date()).lanes[0]!;
   assert.deepEqual([lane.chip, lane.noteWaits, lane.bars[0]?.noteWaits], ["ready · 1 to take", [], []]);
 });
 
-test("3.3 a bar waiting on work that is held on your question reads waiting on you, and its hover names the question", () => {
+test("8.1 a bar waiting on work that is held on your question reads waiting on you, and its hover names the question", () => {
   const mine = arc("mine"); mine.increments.push(noted("m1", "mine"), noted("m2", "mine"));
   const middle = arc("middle"); middle.increments.push(noted("w1", "middle"));
   const owner = arc("owner"); owner.increments.push(noted("o1", "owner"));
@@ -174,7 +174,7 @@ test("3.3 a bar waiting on work that is held on your question reads waiting on y
   assert.match(renderBoard(board, "mine"), /data-increment-id="m1"[^>]*title="[^"]*waiting on you: Which vendor\?/);
 });
 
-test("3.3 lanes sort by the arc's priority first, 1 first and unranked last, keeping the state order within one priority; each ranked lane shows it (ADR-0963)", () => {
+test("8.1 lanes sort by the arc's priority first, 1 first and unranked last, keeping the state order within one priority; each ranked lane shows it (ADR-0963)", () => {
   const ranked = (id: string, priority?: number, at?: string) => {
     const view = arc(id, "active", at);
     return priority === undefined ? view : { ...view, arc: { ...view.arc, fields: { ...view.arc.fields, priority } } };
@@ -190,7 +190,7 @@ test("3.3 lanes sort by the arc's priority first, 1 first and unranked last, kee
   assert.equal(html.match(/arc-priority/g)?.length, 4, "an unranked lane shows no priority");
 });
 
-test("3.3 a ready lane's chip counts untagged work to take and names work tagged to one machine by that machine, both when mixed (decision_5b03e773d46b D6)", () => {
+test("8.1 a ready lane's chip counts untagged work to take and names work tagged to one machine by that machine, both when mixed (decision_5b03e773d46b D6)", () => {
   const tagged = (id: string, arcId: string, machine?: string) => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status: "proposal", ...(machine ? { machine } : {}) }, "2026-09-20");
   const laptop = arc("laptop"); laptop.increments.push(tagged("l1", "laptop", "laptop"), tagged("l2", "laptop", "laptop"));
   const mixed = arc("mixed"); mixed.increments.push(tagged("m1", "mixed"), tagged("m2", "mixed", "laptop"), tagged("m3", "mixed", "desk"), tagged("m4", "mixed"));
@@ -202,7 +202,7 @@ test("3.3 a ready lane's chip counts untagged work to take and names work tagged
   assert.equal(chip("held"), "ready · on laptop", "work held by a wait is not to take, here or anywhere");
 });
 
-test("3.34 a pull request in CI draws a two-leg bar on its arc's lane: its checks, then the merge queue, filled by time over the factory median, hatched while waiting to run, amber and held at 95% past the median, red at twice it, its hover giving elapsed over expected, the median and the reading's age", () => {
+test("8.6 a pull request in CI draws a two-leg bar on its arc's lane: its checks, then the merge queue, filled by time over the factory median, hatched while waiting to run, amber and held at 95% past the median, red at twice it, its hover giving elapsed over expected, the median and the reading's age", () => {
   const now = new Date("2026-11-11T12:00:00Z");
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
   const ci = arc("ci"); ci.increments.push(record("shipping", "increment", { arc: "ci", title: "Ship the bar", objective: "o", body: "b", status: "active" }, "2026-11-10"), noted("free", "ci"));
@@ -257,7 +257,7 @@ test("3.34 a pull request in CI draws a two-leg bar on its arc's lane: its check
   assert.equal(view([state({ checks: "failing", checksSince: ago(7) })]).lanes[0]!.bars.find(({ id }) => id === "shipping")?.reading.state, "queued");
 });
 
-test("3.35 a pull request in CI with its own checks estimate draws its checks leg against it, and the hover names the packages summed, the system assumed and that the estimate is rough; one without keeps the factory median", () => {
+test("8.7 a pull request in CI with its own checks estimate draws its checks leg against it, and the hover names the packages summed, the system assumed and that the estimate is rough; one without keeps the factory median", () => {
   const now = new Date("2026-11-11T12:00:00Z");
   const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
   const ci = arc("ci"); ci.increments.push(record("shipping", "increment", { arc: "ci", title: "Ship the bar", objective: "o", body: "b", status: "active" }, "2026-11-10"), noted("free", "ci"));

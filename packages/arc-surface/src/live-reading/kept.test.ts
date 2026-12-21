@@ -8,7 +8,7 @@ function memory(): PageStorage & { values: Map<string, string> } {
 }
 const isList = (value: unknown): value is number[] => Array.isArray(value) && value.every((each) => typeof each === "number");
 
-test("a surface's last state is kept across starts; an unreadable, foreign or unavailable store gives nothing and never throws", () => {
+test("10.1 · a surface's last state is kept across starts; an unreadable, foreign or unavailable store gives nothing and never throws", () => {
   const storage = memory();
   pageKept("board:p", isList, storage).write([1, 2]);
   assert.deepEqual(pageKept("board:p", isList, storage).read(), [1, 2]);

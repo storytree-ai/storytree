@@ -66,7 +66,7 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);
 });
 
-test("10.82 · `arc increment edit` of an increment another live session holds refuses --body and a --capabilities list dropping one, naming the holder, with nothing written; --append-body, an added capability and the holder's own edit go through", async (t) => {
+test("library 10.82 · `arc increment edit` of an increment another live session holds refuses --body and a --capabilities list dropping one, naming the holder, with nothing written; --append-body, an added capability and the holder's own edit go through", async (t) => {
   const { library, project } = await aProject(t);
   const sessions = stubSessions();
   const as = (session: string): ArcVerbContext => ({ library, sessions, project, session, folder: "/work", writer: { actor: `session:${session}` } });

@@ -1,5 +1,5 @@
 import type { BoardArcView, Hold, NoteWait, PrCutover } from "@storytree/library";
-import { inCi, pullOf, type BoardLog } from "./board-log.js";
+import { inCi, pullOf, type BoardLog } from "../agents/board-log.js";
 import type { ClosedRange } from "./closed-range.js";
 import { ciEstimate, ciLegs, type CiBar, type CiExpected } from "./ci-bars.js";
 import { agentsOnBoard, type ArcWork, type BoardAgent } from "../agents/agents.js";

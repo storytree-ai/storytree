@@ -361,9 +361,12 @@ test("2.1 the real workspace: a forest-only or desktop-only change runs knowledg
   const ws = readWorkspace(repoRoot);
   const scope = (file) => classify([file], ws).dirs;
   const runners = ["packages/knowledge-core", "packages/forest-world"];
-  for (const file of ["packages/map-renderer/src/map/forest-view.tsx", "apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
+  for (const file of ["apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
+  const drawn = classify(["packages/map-renderer/src/map/forest-view.tsx"], ws);
+  assert.equal(drawn.mode, "full", "a change to the drawn map runs everything, the browser smokes included");
+  assert.match(drawn.reason, /@storytree\/map-renderer/);
   assert.ok(scope("packages/ci-health/src/index.ts").includes("packages/app-setup"), "the MCP server's CI harvest composition makes app-setup a dependent");
   assert.ok(!scope("packages/ci-health/src/index.ts").includes("packages/surface-feedback"), "packages/surface-feedback");
   for (const dir of runners) assert.ok(!scope("packages/agent-pool/src/watch.mjs").includes(dir), dir);

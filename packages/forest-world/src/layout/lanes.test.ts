@@ -301,7 +301,7 @@ function trunkOfThree(): PlanetLanes {
   };
 }
 
-test('4.44 at rest every stretch of every lane is one solid line, wider where more linked story pairs ride it: the trunk three pairs share is drawn once, wider than an arm, along its route, its distances measured, with no strands, dots or brightness', () => {
+test('3.25 at rest every stretch of every lane is one solid line, wider where more linked story pairs ride it: the trunk three pairs share is drawn once, wider than an arm, along its route, its distances measured, with no strands, dots or brightness', () => {
   const plan = trunkOfThree(), stretches = restLanes(plan);
   assert.deepEqual(stretches.map(s => s.id).sort(), plan.segments.map(s => s.id).sort(), 'one stretch for every segment of the plan, each once');
   for (const stretch of stretches) {
@@ -327,7 +327,7 @@ test('4.44 at rest every stretch of every lane is one solid line, wider where mo
   assert.deepEqual(restLanes(bare), [], 'a stretch of no length draws nothing');
 });
 
-test('4.44 a stretch\'s width counts the distinct linked story pairs riding it, never its capability links: two stories with any number of links between them, either way round, count once', () => {
+test('3.25 a stretch\'s width counts the distinct linked story pairs riding it, never its capability links: two stories with any number of links between them, either way round, count once', () => {
   const plan = trunkOfThree(), trunk = plan.segments.find(s => s.id === 'trunk')!, arm = plan.segments.find(s => s.id === 'b')!;
   trunk.links.push('b2->a2', 'a3->b3');
   arm.links.push('b2->a2', 'a3->b3');
@@ -340,7 +340,7 @@ test('4.44 a stretch\'s width counts the distinct linked story pairs riding it, 
   assert.deepEqual(stretches.map(s => [s.id, s.width]).sort(), [['b', rules.restWidth(1)], ['c', rules.restWidth(1)], ['d', rules.restWidth(1)], ['trunk', rules.restWidth(3)]]);
 });
 
-test('4.44 the resting line\'s width is 1.8 x pairs^0.42 px at 17.6 px a ground unit, drawn solid in the lane blue at 0.78, dimmed to 0.38 while a story is selected, never under 1.2 px', () => {
+test('3.25 the resting line\'s width is 1.8 x pairs^0.42 px at 17.6 px a ground unit, drawn solid in the lane blue at 0.78, dimmed to 0.38 while a story is selected, never under 1.2 px', () => {
   assert.deepEqual(rules.LANE_REST, { opacity: 0.78, dimmed: 0.38, minPx: 1.2 });
   for (const [pairs, px] of [[1, 1.8], [6, 3.82], [61, 10.12]] as const) {
     assert.ok(Math.abs(rules.restWidth(pairs) * 17.6 - px) < 0.05, `${pairs} pairs are ${(rules.restWidth(pairs) * 17.6).toFixed(2)} px at the mock's closer zoom, not ${px}`);
@@ -348,7 +348,7 @@ test('4.44 the resting line\'s width is 1.8 x pairs^0.42 px at 17.6 px a ground 
   assert.ok(rules.restWidth(2) > rules.restWidth(1) && rules.restWidth(2) - rules.restWidth(1) > rules.restWidth(3) - rules.restWidth(2), 'each pair more adds less than the last');
 });
 
-test('4.44 a lane\'s route bends in gentle curves, not corners: a right-angle bend becomes an arc that keeps its ends and stays near the route', () => {
+test('3.25 a lane\'s route bends in gentle curves, not corners: a right-angle bend becomes an arc that keeps its ends and stays near the route', () => {
   const corner = [...Array.from({ length: 51 }, (_, i) => ({ x: i * 0.8 - 40, y: 0 })), ...Array.from({ length: 50 }, (_, i) => ({ x: 0, y: (i + 1) * 0.8 }))];
   const curve = gentleCurve(corner, 6, 0.8);
   assert.deepEqual([curve[0], curve.at(-1)], [corner[0], corner.at(-1)], 'its ends kept exactly, so a junction\'s stretches still meet');
@@ -386,7 +386,7 @@ test('4.41 a curved lane still keeps off land: each stretch takes the widest cur
   assert.deepEqual(clearOfLand(corner, new Map([['c', across]])), corner, 'where no curve keeps clear, the routed line as it is');
 });
 
-test('4.44 zoomed out past the mock\'s one-lane width on screen, every lane size scales up together by a power of two, so lanes stay seen', () => {
+test('3.25 zoomed out past the mock\'s one-lane width on screen, every lane size scales up together by a power of two, so lanes stay seen', () => {
   assert.equal(laneScale(0.01), 1, 'zoomed in, lanes are their ground width');
   for (const worldPerPixel of [0.2, 0.5, 1, 1.7, 4]) {
     const scale = laneScale(worldPerPixel), px = SEA_LANE_ONE * scale / worldPerPixel;

@@ -1,0 +1,60 @@
+---
+name: plan-work
+description: "How a storytree 0.3 session plans or queues an arc or increment:\n- plan from contracts and split by path or pull request;\n- bound an arc;\n- queue last-lander and owner-review steps up front;\n- name a visual check's surface;\n- enforce hard boundaries with tooling;\n- set rules and leave-outs;\n- turn review findings into end states;\n- predict capabilities with the explorer;\n- send another repository's work to its own library.\n\nUse when planning, queueing or reshaping work."
+---
+
+<!-- GENERATED from the library's "Planning an arc or an increment" process; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->
+
+# Planning an arc or an increment
+
+Plan work from the contracts it makes true, and bound it when you make it. Queue up front every step it leaves to someone else. Name the surface a look is checked on. Enforce hard boundaries with tooling rather than trust.
+
+## When to use
+
+Use it when planning or queueing an arc or an increment, or when turning an owner remark, a review finding or a Fable finding into work.
+
+## Steps
+
+1. Plan from contracts (ADR-1208). Name each contract the increment makes true, and list the faults it fixes as evidence under them.
+   - Split it where the contracts' paths differ, or where it will not fit one pull request. Work bigger than one pull request is an arc.
+   - Every piece needs a test that can go red and then green.
+2. Bound an arc when you make it (ADR-1321). Its end state names its increments, or a condition an agent can check is done. It never names a time span or "until no more X". When the owner asks for an unbounded arc, push back with a split into goal-scoped arcs.
+3. Some steps fall to whichever increment lands last, such as a pick question or a refactor. Queue each now as its own increment waiting on the others (`--waits-on`), and queue an owner review as `--wait-for owner`.
+4. Ask whether the change can be verified by looking at the frontend: the desktop app, the map or its panels, or the website. If it can:
+   - the end state or Done names that surface and how it is checked;
+   - its last step takes a picture on freshly merged main (the map with the drive-and-capture-the-map skill) and judges it against what the owner asked;
+   - queue it `--machine mint` (ADR-1598);
+   - data a surface draws counts, not only its code;
+   - when the owner says a surface "still looks like" something not built yet, his remark becomes that look on the building arc's last step.
+5. A hard boundary, a rule an agent must not break, is enforced by tooling: a hook that refuses, a fence on what an agent can read, or a check that fails. Plan those increments first, ordered before the work they guard, never as a rule kept by self-report (ADR-1411 D2).
+6. A rule every agent on the work must follow goes in its rules (`--rules`, or `edit_plan`'s `rules`). An arc's rules are inherited by its increments and reach the lane's brief and both review briefs. A role's default rule that the work should not keep goes in `--leaves-out` (ADR-1414).
+7. Work made from a review's or Fable's finding has an end state naming, in the finding's words, the fault it fixes or the contract it meets.
+   - Read the accepted decisions on that surface first. If the end state would contradict one, the thing works as decided: drop it. Bring it to the owner, naming the decision, only when it is a real fault (ADR-1606 D5).
+   - Never queue taste, or label or name placement, that he has not complained about (ADR-1606 D2).
+8. Queueing in storytree's own project:
+   - give its text and contracts to the explorer, then pass its predicted `--capabilities a,b`, or `--none-needed <reason>`; queueing with neither is refused (ADR-1528 D3);
+   - a new public library method also crosses "7 · Expose the API";
+   - the list is a prediction, never a claim.
+9. Work whose pull request lands on another repository (storytree-ai/storytree-website) is queued in that repository's own library, from its checkout. It never goes on a storytree arc.
+10. Work that waits on an owner answer not yet asked is born held: raise the question first, then queue the work `--held-on <question>`. Never queue first and hold after: the pool can dispatch it in between.
+
+## Surfaces
+
+The `queue_increment`, `edit_plan` and `plan_arc` tools, or `storytree arc new` and `storytree arc increment new|edit`. The explorer subagent, for the capability prediction.
+
+## Failure modes
+
+- A step left to "the session that lands last", which then falls to no one.
+- A hard boundary kept by self-report.
+- Queued taste work, or an end state written from a finding that contradicts an accepted decision.
+- Queueing work and holding it after, so the pool dispatches it in between.
+
+## Verification
+
+Queueing in storytree's own project is refused without `--capabilities` or `--none-needed`. The plan reviewer checks each increment's contracts, Done, capabilities, decisions and surface.
+
+## Stands on
+
+Notes in the library; find one by its title with the MCP server's `search_notes`.
+
+- Decompose by testability; delegate the glue

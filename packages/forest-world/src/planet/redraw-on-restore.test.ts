@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { redrawOnRestore } from './redraw-on-restore.js';
 
-test('4.15 a globe asks for a frame when its drawing context comes back, and stops listening when unmounted', () => {
+test('3.14 a globe asks for a frame when its drawing context comes back, and stops listening when unmounted', () => {
   const canvas = new EventTarget();
   let asked = 0;
   const stop = redrawOnRestore(() => ({ invalidate: () => { asked++; } }), canvas);

@@ -7,11 +7,11 @@ import { type ForestScene, type Island, type Store, type PathwayDrawing, type Pl
 import { storeLayout, tableNameSizes } from './store.js';
 import { RestLanes, SelectionLanes } from './PlanetTrailRibbons.js';
 import { litIsland, portMarks, seaLanes, type SeaPort } from './ports.js';
-import { EXACT_COLOUR_CANVAS_PROPS } from '../exact-colour.js';
+import { EXACT_COLOUR_CANVAS_PROPS } from './exact-colour.js';
 import { SHIPPED_ELEVATION_DEG } from './camera.js';
 import { applyPlanetSideOffset, orthographicZoomFor, wheelFloor, type FramingViewport } from './camera.js';
 import { GrowthProvider, usePlanetGrowth, type PlanetGrowth } from './PlanetGrowth.js';
-import { plateGrowth } from './growth.js';
+import { plateGrowth } from '../growth/growth.js';
 import { paintWhileSeen, startingFrameloop, viewportWatch, type ViewportWatch } from './paint-while-seen.js';
 import { redrawOnRestore } from './redraw-on-restore.js';
 import { globeExterior, type PlanetSurfaceVisibility } from './exterior.js';
@@ -24,7 +24,7 @@ export { applyPlanetSideOffset } from './camera.js';
 export { SHIPPED_ELEVATION_DEG } from './camera.js';
 export type { IslandDock } from '../layout/index.js';
 export { usePlanetGrowth, type GrowthReader, type PlanetGrowth } from './PlanetGrowth.js';
-export { crossingLength, growthMoment, growthPlan, type GrowthOptions, type GrowthPlan, type GrowthStage } from './growth.js';
+export { crossingLength, growthMoment, growthPlan, type GrowthOptions, type GrowthPlan, type GrowthStage } from '../growth/growth.js';
 
 export type { PlanetSurfaceVisibility } from './exterior.js';
 export { storeLayout, type StoreLayout, type StoreTile } from './store.js';

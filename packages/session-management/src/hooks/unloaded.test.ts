@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -184,4 +184,51 @@ test("3.66 a hook process that cannot load exits 2 with the reason on stderr for
     assert.ok(through.stderr.includes(missingLibrary.message), `${what}: the failed import is rethrown: ${through.stderr}`);
     assert.doesNotMatch(through.stderr, /test guard could not load/i, what);
   }
+});
+
+test("3.66 a hook process that cannot load, run under --test-guard by-agent with its stdin a pipe left open and nothing written, still exits 1 on the failed import within seconds instead of waiting on the pipe", async () => {
+  const script = `const { refuseUnloaded } = await import(${JSON.stringify(new URL("./at-once.ts", import.meta.url).href)}); await refuseUnloaded(Object.assign(new Error(${JSON.stringify(missingLibrary.message)}), { code: "ERR_MODULE_NOT_FOUND" }));`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, "storytree-hook.ts", "claude-code", "--test-guard", "by-agent"], { cwd: path.dirname(fileURLToPath(import.meta.url)), stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  const started = Date.now();
+  const guard = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on("close", (code, sig) => resolve([code, sig])));
+  clearTimeout(guard);
+  assert.equal(signal, null, `the hook was still waiting on stdin after ${Date.now() - started} ms: ${stderr}`);
+  assert.equal(status, 1, stderr);
+  assert.ok(stderr.includes(missingLibrary.message), stderr);
+  assert.doesNotMatch(stderr, /test guard could not load/i);
+});
+
+function closedStdinRun(tail: string, input: string): Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+  const script = `import { writeSync } from "node:fs"; const { refuseUnloaded } = await import(${JSON.stringify(new URL("./at-once.ts", import.meta.url).href)}); let limitFired = false; const realSetTimeout = globalThis.setTimeout; globalThis.setTimeout = (callback, delay, ...rest) => realSetTimeout((...given) => { if (delay === 2000) limitFired = true; return callback(...given); }, delay, ...rest); process.on("exit", () => writeSync(2, "LIMIT_TIMER_FIRED " + limitFired + "\\n")); ${tail}`;
+  const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, "storytree-hook.ts", "claude-code", "--test-guard", "by-agent"], { cwd: path.dirname(fileURLToPath(import.meta.url)), stdio: ["pipe", "pipe", "pipe"] });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => (stdout += chunk));
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  child.stdin.end(input);
+  const guard = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  return new Promise((resolve) => child.on("close", (status, signal) => { clearTimeout(guard); resolve({ status, signal, stdout, stderr }); }));
+}
+
+const failed = `Object.assign(new Error(${JSON.stringify(missingLibrary.message)}), { code: "ERR_MODULE_NOT_FOUND" })`;
+
+test("3.66 a hook process that cannot load, whose stdin is written and then closed, refuses a test-code edit with exit 2 at once, not after the 2 s read limit", async () => {
+  const run = await closedStdinRun(`await refuseUnloaded(${failed});`, call("claude-code", "Edit", { file_path: path.join(folder, "src", "cart.test.ts"), old_string: "a", new_string: "b" }, "builder"));
+  assert.equal(run.signal, null, run.stderr);
+  assert.equal(run.status, 2, run.stderr);
+  assert.ok(run.stderr.includes(missingLibrary.message), run.stderr);
+  assert.match(run.stderr, /LIMIT_TIMER_FIRED false/, `the closed stdin was read to its end, so the 2 s read limit never fires: ${run.stderr}`);
+});
+
+test("3.66 a hook process that cannot load leaves no time-limit timer pending once it has read its stdin", async () => {
+  const run = await closedStdinRun(`try { await refuseUnloaded(${failed}); } catch {} console.log(JSON.stringify(process.getActiveResourcesInfo()));`, call("claude-code", "Read", { file_path: path.join(folder, "src", "cart.ts") }, "builder"));
+  assert.equal(run.signal, null, run.stderr);
+  const pending = JSON.parse(run.stdout.trim().split("\n").at(-1) ?? "[]") as string[];
+  assert.ok(!pending.includes("Timeout"), `a timer was left pending after the read: ${run.stdout}`);
 });

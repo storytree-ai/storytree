@@ -1,9 +1,24 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+function collectStdin(limitMs) {
+  if (process.stdin.isTTY) return Promise.resolve("");
+  return new Promise((resolve) => {
+    const chunks = [];
+    const finish = () => {
+      clearTimeout(timer);
+      process.stdin.destroy();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+    const timer = setTimeout(finish, limitMs);
+    process.stdin.on("data", (chunk) => chunks.push(chunk));
+    process.stdin.on("end", finish);
+    process.stdin.on("error", finish);
+  });
+}
 
 async function fenceCall(harness) {
   try {
-    const input = readFileSync(0, "utf8");
+    const input = await collectStdin(2000);
     const { register } = await import("tsx/esm/api");
     register();
     const module = process.env.STORYTREE_COLD_BLIND_MODULE || fileURLToPath(new URL("../hooks/cold-blind.ts", import.meta.url));

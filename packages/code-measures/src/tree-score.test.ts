@@ -215,7 +215,7 @@ interface Entries {
   readonly nodes: readonly { id: string; entry: string | null; exported: number; behind: number }[];
 }
 
-test("5.11 · of the imports between siblings, the share landing on the imported sibling's entry, a proposed node's entry else its shallowest index file, each other one named with its files; each imported sibling reads its entry's exported names against those behind it", () => {
+test("5.11 · of the imports between siblings, the share landing on the imported sibling's entry, a proposed node's entry else its outermost index file (one no other index file under it imports, the shallowest first, then by name), each other one named with its files; each imported sibling reads its entry's exported names against those behind it", () => {
   const files = [
     source("k/keys.ts", [
       'import { version } from "../v/api.js";',
@@ -279,6 +279,31 @@ test("5.11 · of the imports between siblings, the share landing on the imported
     { id: "S", entry: at("k/index.ts"), exported: 2, behind: 12 },
     { id: "V", entry: at("v/api.ts"), exported: 4, behind: 5 },
   ], "behind counts the files other than the entry: Values' label, exported only by its entry, is not behind it");
+});
+
+test("5.11 · a node's entry with no declared one is its outermost index file: an index file that re-exports another of the node's, deeper or later by name, is the entry the imports must land on", () => {
+  const files = [
+    source("d/index.ts", ["export const base = 1;"]),
+    source("d/inner/index.ts", ['export * from "../index.js";', "export const extra = 2;"]),
+    source("n/a/index.ts", ["export const first = 1;"]),
+    source("n/b/index.ts", ['export * from "../a/index.js";', "export const second = 2;"]),
+    source("t/tool.ts", ['import { extra } from "../d/inner/index.js";', 'import { second } from "../n/b/index.js";', "export const tool = [extra, second];"]),
+  ];
+  const plan = planTreeOf([], files.map(({ path }) => ({ path })));
+  const proposal = {
+    nodes: [
+      { id: "D", title: "Deep", files: [at("d/index.ts"), at("d/inner/index.ts")] },
+      { id: "N", title: "Named", files: [at("n/a/index.ts"), at("n/b/index.ts")] },
+      { id: "T", title: "Tools", files: [at("t/tool.ts")] },
+    ],
+  };
+  const { entries } = treeStructureOf(proposedTreeOf(proposal, plan), importsOf(files)) as TreeStructure & { entries?: Entries };
+  assert.ok(entries !== undefined, "an entries reading");
+  assert.deepEqual({ share: entries.share, through: entries.through, total: entries.total, offenders: entries.offenders }, { share: 1, through: 2, total: 2, offenders: [] });
+  assert.deepEqual([...entries.nodes].map(({ id, entry }) => ({ id, entry })).sort((a, b) => a.id.localeCompare(b.id)), [
+    { id: "D", entry: at("d/inner/index.ts") },
+    { id: "N", entry: at("n/b/index.ts") },
+  ], "d/inner/index.ts re-exports the shallower d/index.ts, and n/b/index.ts the earlier n/a/index.ts, so each is its node's entry");
 });
 
 test("5.11 · with no import between siblings the entry share reads none", () => {

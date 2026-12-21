@@ -113,7 +113,7 @@ function panelsOf(mine: Drawn): Pick<ProjectParts, "renderPanel" | "renderStore"
       mine.details.push(options.details);
       return selected === undefined ? "" : `<section class="panel-detail" data-capability-id="${selected}"></section>`;
     },
-    renderStore: (store, plan) => `<h2>${store.address}</h2><p class="store-plan">${plan === undefined ? "no plan" : plan.stories.map((story) => story.id).join(" ")}</p><button type="button" class="panel-close">×</button>`,
+    renderStore: (store) => `<h2>${store.address}</h2>`,
     foldPanel: (panel) => { mine.folded.push(panel.querySelector<HTMLElement>(".panel-detail")?.dataset.capabilityId); },
   };
 }

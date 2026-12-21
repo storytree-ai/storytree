@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { jsonLinesReadlineProblems, jsonLinesReadlineRepoProblems } from "./json-lines-readline.mjs";
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 
 const FILE = "packages/agent-pool/src/engine.mjs";
 const messages = (text) => jsonLinesReadlineProblems(FILE, text.join("\n"));

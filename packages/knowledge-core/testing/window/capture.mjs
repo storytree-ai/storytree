@@ -9,7 +9,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = captureOutput(path.join(here, '../../evidence', 'window'));
 const root = path.resolve(here, '../../../..');
 const smoke = process.argv.includes('--smoke');
-const built = smoke ? buildFolder(here, 'smoke') : buildFolder(path.join(root, 'packages/forest/testing/sessions-list'), 'production');
+const built = smoke ? buildFolder(here, 'smoke') : buildFolder(path.join(root, 'packages/map-renderer/testing/sessions-list'), 'production');
 if (smoke) await buildCapture({ dist: built });
 const { seed } = captureSeed('forest');
 const forest = seed.tree.stories.find(item => item.title === 'The forest');

@@ -331,6 +331,114 @@ test("10.71 · library edit --increment, run by a session holding that increment
   assert.equal(await description(), "Typed live", "a session holding none applies it live");
 });
 
+type PendingEntry = { record: string; before?: Record<string, unknown>; after?: Record<string, unknown>; retire?: string };
+
+test("10.83 · A live plan edit by a session whose held increment holds a pending change to the same record takes the fields it sets off that pending change, dropping the change when none remain; the fields it does not set and a pending retirement stay, and a refused live edit leaves the pending change as it was, so the increment's landed close finds nothing stale and queues no redo (friction_f02365572601)", async (t) => {
+  const { library, form, own, description, pendingOn } = await foldedIncrements(t);
+  const claims = [{ session: "lane", increment: own.id, since: "2026-12-22T10:00:00.000Z", branch: "claude/address-form" }];
+  const writer = { actor: "session:lane" };
+  const pendingOf = async (): Promise<PendingEntry[]> => ((await library.get(own.id))?.fields as { pending?: PendingEntry[] } | undefined)?.pending ?? [];
+  const redos = async (): Promise<number> => (await library.list("increment")).length;
+
+  const held = await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: "Where they type it" } }, writer);
+  assert.deepEqual(held, { held: own.id }, "the edit waits on the held increment");
+  const before = await pendingOf();
+  assert.deepEqual(before.map((change) => change.record), [form.id]);
+
+  await assert.rejects(
+    editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: "Typed live", story: "story_000000000000" }, live: true }, writer),
+    "a live edit the editor refuses throws",
+  );
+  assert.deepEqual(await pendingOf(), before, "the refused live edit left the pending change as it was");
+  assert.equal(await description(), undefined, "the refused live edit wrote nothing");
+
+  const live = await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: "Typed live" }, live: true }, writer);
+  assert.ok(live !== null && "edited" in live, `the live edit is applied: ${JSON.stringify(live)}`);
+  assert.equal(await description(), "Typed live");
+  assert.deepEqual(await pendingOn(own.id), [], "the change whose only field the live edit set is dropped whole");
+
+  const count = await redos();
+  const landed = await library.applyPending(own.id, "#9");
+  assert.deepEqual(landed, { applied: [] }, "the landing finds nothing pending, so nothing stale");
+  assert.equal(await description(), "Typed live", "the landing left the live edit as it was");
+  assert.equal(await redos(), count, "no redo increment was parked");
+});
+
+test("10.83 · a live edit of one of two pended fields leaves the other pending, to apply at the landed close without parking a redo", async (t) => {
+  const { library, form, own, description } = await foldedIncrements(t);
+  const claims = [{ session: "lane", increment: own.id, since: "2026-12-22T10:00:00.000Z", branch: "claude/address-form" }];
+  const writer = { actor: "session:lane" };
+  const pendingOf = async (): Promise<PendingEntry[]> => ((await library.get(own.id))?.fields as { pending?: PendingEntry[] } | undefined)?.pending ?? [];
+  const titleOf = async (): Promise<string | undefined> => ((await library.get(form.id))?.fields as { title?: string } | undefined)?.title;
+  const redos = async (): Promise<number> => (await library.list("increment")).length;
+
+  await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { title: "Address form", description: "Where they type it" } }, writer);
+  const live = await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: "Typed live" }, live: true }, writer);
+  assert.ok(live !== null && "edited" in live, `the live edit is applied: ${JSON.stringify(live)}`);
+
+  const [change, ...others] = await pendingOf();
+  assert.equal(others.length, 0, "one change to the record remains");
+  assert.equal(change?.record, form.id);
+  assert.deepEqual(change?.after, { title: "Address form" }, "the field the live edit did not set stays pending, the one it set is off");
+  assert.deepEqual(Object.keys(change?.before ?? {}), ["title"], "its before follows the same fields");
+
+  const count = await redos();
+  const landed = await library.closeIncrement(own.id, { pr: "#9", disposition: "landed" });
+  assert.equal(landed?.fields.status, "closed");
+  assert.equal(await titleOf(), "Address form", "the field left pending applies at the landed close");
+  assert.equal(await description(), "Typed live", "the field set live is not overwritten");
+  assert.equal(await redos(), count, "the landed close queued no redo");
+});
+
+test("10.83 · a live edit of a record the held increment holds a pending retirement of leaves the retirement pending as it was", async (t) => {
+  const { library, mail, own } = await foldedIncrements(t);
+  const claims = [{ session: "lane", increment: own.id, since: "2026-12-22T10:00:00.000Z", branch: "claude/address-form" }];
+  const writer = { actor: "session:lane" };
+  const pendingOf = async (): Promise<PendingEntry[]> => ((await library.get(own.id))?.fields as { pending?: PendingEntry[] } | undefined)?.pending ?? [];
+
+  await library.pendChange(own.id, { record: mail.id, retire: "overtaken by the address form" }, writer);
+  const before = await pendingOf();
+  assert.deepEqual(before.map((change) => [change.record, change.retire]), [[mail.id, "overtaken by the address form"]]);
+
+  const live = await editPlanRecord(library, claims, "lane", { type: "capability", id: mail.id, fields: { description: "Typed live" }, live: true }, writer);
+  assert.ok(live !== null && "edited" in live, `the live edit is applied: ${JSON.stringify(live)}`);
+  assert.deepEqual(await pendingOf(), before, "the pending retirement is left as it is");
+});
+
+test("10.83 · a live edit takes its fields off the pending change of the increment it names, else of the one its session holds, and off no other increment's, nor when a person or a session holding another makes it", async (t) => {
+  const { library, form, own, folded, description, pendingOn, branchOf } = await foldedIncrements(t);
+  const writer = { actor: "session:lane" };
+  const pendOnOwn = async (claims: readonly { session: string; increment: string; since: string; branch: string }[], text: string) => {
+    const held = await editPlanRecord(library, claims, "lane", { type: "capability", id: form.id, fields: { description: text }, increment: own.id }, writer);
+    assert.deepEqual(held, { held: own.id }, "the edit waits on the increment it names");
+  };
+  const both = [
+    { session: "lane", increment: own.id, since: "2026-12-22T10:00:00.000Z", branch: "claude/address-form" },
+    { session: "lane", increment: folded.id, since: "2026-12-22T11:00:00.000Z", branch: branchOf(folded.id) },
+  ];
+
+  await pendOnOwn(both, "Where they type it");
+  const person = await editPlanRecord(library, both, "person:owner", { type: "capability", id: form.id, fields: { description: "Typed by the owner" }, live: true }, { actor: "person:owner" });
+  assert.ok(person !== null && "edited" in person, "a person's live edit is applied");
+  assert.deepEqual(await pendingOn(own.id), [form.id], "a person's live edit takes nothing off the increment's pending change");
+
+  const other = await editPlanRecord(library, both, "lane", { type: "capability", id: form.id, fields: { description: "Typed by the folded lane" }, live: true }, writer);
+  assert.ok(other !== null && "edited" in other, "a live edit by the session is applied");
+  assert.deepEqual(await pendingOn(own.id), [form.id], "the session holds the folded increment, which has no change to the record, so the other increment's change stays");
+
+  const named = await editPlanRecord(library, both, "lane", { type: "capability", id: form.id, fields: { description: "Typed naming it" }, live: true, increment: own.id }, writer);
+  assert.ok(named !== null && "edited" in named, "a live edit naming the increment is applied");
+  assert.deepEqual(await pendingOn(own.id), [], "naming the increment takes the field off its change");
+  assert.equal(await description(), "Typed naming it");
+
+  const carried = [{ session: "lane", increment: own.id, since: "2026-12-22T10:00:00.000Z", branch: branchOf(own.id) }];
+  await pendOnOwn(carried, "Pended again");
+  assert.deepEqual(await pendingOn(own.id), [form.id]);
+  const held = await editPlanRecord(library, carried, "lane", { type: "capability", id: form.id, fields: { description: "Typed holding it" }, live: true }, writer);
+  assert.ok(held !== null && "edited" in held, "a live edit naming none is applied");
+  assert.deepEqual(await pendingOn(own.id), [], "naming none takes the field off the change of the increment the session holds");
+});
+
 test("10.82 · Given another live session holds an increment's claim, when a session (not a person) rewrites its body or edits its capabilities list to drop one it lists, then the edit is refused unwritten, naming the holder; an appended body, an added capability and the holder's own edit go through", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

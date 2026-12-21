@@ -2,7 +2,7 @@ import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribu
   Raycaster, Vector2, Vector3, type Camera, type BufferAttribute, type LineSegments } from "three";
 import type { RootState } from "@react-three/fiber";
 import type { TerritoryMap } from "../../../../../packages/forest/src/territories/territories.js";
-import { capabilityPlates } from "../../../../../packages/forest/src/view/nameplates.js";
+import { capabilityPlates } from "../../../../../packages/map-renderer/src/map/nameplates.js";
 
 export type P = { x: number; z: number };
 export type Picked = { kind: "territory"; id: string } | { kind: "link"; id: string } | { kind: "wrench"; id: string };

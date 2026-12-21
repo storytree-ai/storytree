@@ -1,0 +1,35 @@
+import { after, test } from "node:test";
+import { execFile } from "node:child_process";
+import { globSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { build, stop } from "esbuild";
+
+after(stop);
+
+test("the forest page including claim markers can be built for the browser", async () => {
+  await build({
+    entryPoints: [fileURLToPath(new URL("../../../../apps/desktop/src/door/page.ts", import.meta.url))],
+    bundle: true, platform: "browser", format: "iife", target: "es2023",
+    loader: { ".glb": "binary" }, write: false, logLevel: "silent",
+  });
+});
+
+const pkg = fileURLToPath(new URL("../..", import.meta.url));
+const checkout = path.resolve(pkg, "../..");
+const run = promisify(execFile);
+const builders = new Set([
+  ...globSync(["src/map/evidence/*/build.mjs", "evidence/*/build.mjs"], { cwd: pkg }),
+  ...globSync(["evidence/*/page.tsx", "evidence/*/entry.ts", "evidence/*/entry.tsx"], { cwd: pkg })
+    .map(entry => path.join(path.dirname(entry), "build.mjs")),
+]);
+for (const script of [...builders].sort()) {
+  test(`the forest evidence capture builds: ${script}`, { timeout: 130_000 }, async () => {
+    const file = path.join(pkg, script);
+    const args = path.basename(path.dirname(file)) === "one-program-per-frame"
+      ? [checkout, path.join(path.dirname(file), "dist", "test")]
+      : [];
+    await run(process.execPath, ["--import", "tsx", file, ...args], { cwd: checkout, timeout: 120_000 });
+  });
+}

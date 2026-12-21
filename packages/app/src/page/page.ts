@@ -1,4 +1,3 @@
-import { drawingOf, drillDown, forestDrawn, forestScene, linkedStores, storyNodes, type ForestReadingOptions, type ForestScene, type KeptDrawing, type StoryPanel } from "@storytree/forest";
 import type { AnnotatedTree, SharedStore } from "@storytree/library";
 
 import { followProjects, type ProjectSelection } from "../projects/follow.js";
@@ -7,32 +6,24 @@ import { renderNoProjects } from "../view/render.js";
 import { drawnIslands, locateTarget, readingNear, type Box, type CardTarget, type IslandsAndNotes, type Place } from "./locate.js";
 import { mountRail, type Rail, type RailTab } from "./rail.js";
 import { pageStatus } from "./status.js";
+import { openProjectMap, type ForestGlobe, type ForestReadingOptions, type ForestSelection, type KeptDrawing, type ProjectMap, type ProjectMapParts, type StoryPanel } from "@storytree/map-renderer/project-map";
 import { storyPanel, type StoryPanelView } from "@storytree/map-renderer/story-panel";
 
 type PageReading = NonNullable<ForestReadingOptions["reading"]>;
 type News = Parameters<ForestReadingOptions["onTree"]>[1];
-type Survey = NonNullable<Parameters<typeof forestScene>[3]>;
-type PartStates = Parameters<typeof forestScene>[2];
+type Survey = Parameters<ProjectMap["takeTree"]>[3];
 type Held = ReturnType<PageReading["held"]>;
 type Changes = Held["changes"];
 
-export type ForestSelection = { kind: "story"; id: string; capability?: string; gate?: readonly [string, string] } | { kind: "note"; id: string } | { kind: "store"; id: string } | undefined;
-
-export interface ForestGlobe {
-  show(scene: ForestScene, places: ReadonlyMap<string, number>): void;
-  drawn(): Promise<void>;
-  select(story: string | undefined): void;
-  circle(capabilities: readonly string[] | undefined, contracts?: readonly string[] | undefined): void;
-  dispose(): void;
-}
+export type { ForestGlobe, ForestSelection };
 
 export type TimedRead = <K extends { read(): Promise<unknown> }>(kept: K) => K;
 
 export interface ProjectParts<View extends ForestGlobe = ForestGlobe> {
   page: PageReading;
-  states: PartStates & { add(lines: News["lines"]): void };
+  states: ProjectMapParts["states"];
   kept: { read(): AnnotatedTree | undefined; write(tree: AnnotatedTree): void };
-  drawing: { read(): KeptDrawing | undefined; write(drawing: ReturnType<typeof drawingOf>): void };
+  drawing: ProjectMapParts["drawing"];
   arcs(host: HTMLElement, on: { onFreshDraw(): void; onWaiting(count: number): void; onOpened(capabilities: readonly string[] | undefined, contracts: readonly string[] | undefined): void; startAfter: PromiseLike<void> }): { stop(): void; openIncrement(id: string): void };
   openView(holder: HTMLElement, onSelect: (selection: ForestSelection) => void, options: { library: boolean; opening: string | undefined }): Promise<View>;
   sessions(view: View, host: HTMLElement): { stop(): void };
@@ -102,12 +93,6 @@ interface Context<View extends ForestGlobe> {
   following?: ReturnType<typeof followProjects>;
 }
 
-interface Drawn {
-  tree?: AnnotatedTree;
-  surveyed: Survey;
-  opened?: readonly string[] | undefined;
-}
-
 interface Base<View extends ForestGlobe> {
   c: Context<View>;
   name: string;
@@ -117,7 +102,7 @@ interface Base<View extends ForestGlobe> {
   surfaces: Surfaces;
   rail: Rail | undefined;
   panelHost: HTMLElement;
-  drawn: Drawn;
+  map: ProjectMap;
   started(): void;
   startAfter: Promise<void>;
 }
@@ -214,13 +199,10 @@ function mountHosts<View extends ForestGlobe>(c: Context<View>): { holder: HTMLE
 }
 
 function openPanel<View extends ForestGlobe>(s: Base<View>): StoryPanelView {
-  const { c, project, drawn, rail, mine } = s;
-  const withDetails = surfaceOn(s.surfaces, "capability-details");
-  return storyPanel(s.panelHost, {
+  const { c, project, map, rail, mine } = s;
+    return storyPanel(s.panelHost, {
     body: c.body,
-    drill: (story) => drawn.tree === undefined ? undefined : drillDown(drawn.tree, story, project.states, historyOf(s), drawn.surveyed),
-    render: (drilled, selected, gate) => project.renderPanel(drilled, selected, { details: withDetails, gate, open: drawn.opened }),
-    store: (address) => { const store = drawn.tree === undefined ? undefined : linkedStores(drawn.tree.stories).find((each) => each.address === address); return store === undefined ? undefined : project.renderStore(store, drawn.tree); },
+    ...map.panel,
     folds: (host) => project.foldPanel(host),
     libraryCard: (host, onClose) => project.libraryCard(host, onClose),
     deselect: () => mine.view?.select(undefined),
@@ -255,14 +237,9 @@ async function mountViews<View extends ForestGlobe>(s: Scope<View>, view: View):
 }
 
 function showLastRead<View extends ForestGlobe>(s: Base<View>, view: View): { last: AnnotatedTree | undefined; drawnWith: KeptDrawing | undefined } {
-  const last = s.project.kept.read();
-  const drawnWith = last === undefined ? undefined : s.project.drawing.read();
-  if (last !== undefined) {
-    const { created, states: was, survey } = drawnWith ?? { created: historyOf(s), states: s.project.states, survey: {} };
-    view.show(forestScene(last, created, was, survey), new Map(storyNodes(last, created, survey).map((node) => [node.id, node.place])));
-    s.c.status.showFreshness("Showing the forest as last read. Refreshing…");
-  }
-  return { last, drawnWith };
+  const read = s.map.showLastRead(view);
+  if (read.last !== undefined) s.c.status.showFreshness("Showing the forest as last read. Refreshing…");
+  return read;
 }
 
 function readFailed<View extends ForestGlobe>(s: Scope<View>, error: unknown): void {
@@ -279,22 +256,15 @@ function readFailed<View extends ForestGlobe>(s: Scope<View>, error: unknown): v
 }
 
 function takeTree<View extends ForestGlobe>(s: Scope<View>, view: View, fresh: AnnotatedTree, news: News, survey: Survey, pins: Parameters<ForestReadingOptions["onTree"]>[3]): void {
-  const { c, project, drawn } = s;
+  const { c, project } = s;
   const { status } = c;
   if (c.showing !== s.mine) return;
-  const states = project.states;
   c.parts.answered();
-  drawn.tree = fresh;
-  drawn.surveyed = survey;
-  states.add(news.lines);
-  const scene = forestScene(fresh, historyOf(s), states, survey, pins);
-  view.show(scene, new Map(storyNodes(fresh, historyOf(s), survey).map((node) => [node.id, node.place])));
+  const drawn = s.map.takeTree(view, fresh, news.lines, survey, pins);
   project.take(historyOf(s), news.lines);
-  status.sayWhatWasDrawn(forestDrawn(scene));
+  status.sayWhatWasDrawn(drawn);
   s.mine.teaching?.take({ tree: fresh, changes: historyOf(s), lines: s.page.held().lines, factory: c.onFactory, library: c.libraryOn });
   if (!s.panelHost.hidden) s.panel.show();
-  project.kept.write(fresh);
-  project.drawing.write(drawingOf(fresh, historyOf(s), states, survey));
   status.showFreshness(undefined);
   status.showReadError(undefined);
   status.setState("ready");
@@ -326,7 +296,7 @@ function watchArcs<View extends ForestGlobe>(s: Scope<View>, rail: Rail): void {
       const opening = ++openings;
       c.document.body.dataset.rings = "drawing";
       void mine.view?.drawn().then(() => { if (openings === opening) c.document.body.dataset.rings = "drawn"; });
-      s.drawn.opened = contracts;
+      s.map.open(contracts);
       s.panel.show();
     }, startAfter: s.startAfter });
   };
@@ -363,7 +333,16 @@ async function showForest<View extends ForestGlobe>(c: Context<View>, name: stri
   }
   let started!: () => void;
   const startAfter = new Promise<void>((resolve) => { started = resolve; });
-  const base: Base<View> = { c, name, mine, project, page: project.page, surfaces, rail, panelHost, drawn: { surveyed: {} }, started, startAfter };
+  const map = openProjectMap({
+    states: project.states,
+    kept: project.kept,
+    drawing: project.drawing,
+    history: () => project.page.held().changes,
+    renderPanel: (drilled, selected, options) => project.renderPanel(drilled, selected, options),
+    renderStore: (store, tree) => project.renderStore(store, tree),
+    details: surfaceOn(surfaces, "capability-details"),
+  });
+  const base: Base<View> = { c, name, mine, project, page: project.page, surfaces, rail, panelHost, map, started, startAfter };
   const s: Scope<View> = { ...base, panel: openPanel(base) };
   mine.panel = s.panel;
   const view = await project.openView(holder, (selection) => onSelect(s, selection), { library: c.libraryOn, opening: surfaceSetting(surfaces, "globe", "opening-zoom") });

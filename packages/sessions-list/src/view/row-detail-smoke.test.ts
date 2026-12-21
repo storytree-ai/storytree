@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const rowDetailFolder = fileURLToPath(new URL("../../../forest/testing/row-detail", import.meta.url));
+const rowDetailFolder = fileURLToPath(new URL("../../../map-renderer/testing/row-detail", import.meta.url));
 const checkout = path.resolve(rowDetailFolder, "../../../..");
 const exec = promisify(execFile);
 const captureTimeout = 360_000;

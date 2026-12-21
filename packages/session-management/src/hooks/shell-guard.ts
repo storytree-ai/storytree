@@ -8,6 +8,7 @@ import { filtersOff, runGit, type Git } from "../activity/git.js";
 import type { DeclaredCapabilities, ImportedFolderPlace, ReadsCode } from "../claims/edit-gate.js";
 import { approvedHere, importsOf, machineOf, route, type LocateOptions } from "@storytree/project-and-caller";
 import { gated, refusalAnswer } from "./edit-gate.js";
+import { handoverGuard } from "./handover.js";
 import type { HookFailure } from "./failures.js";
 import type { HookLines } from "./hooks.js";
 import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
@@ -31,9 +32,12 @@ export function killsFromSearch(command: string): boolean {
   return KILL_FROM_SEARCH.some((shape) => shape.test(unquoted));
 }
 
-function beforeCommand(harness: string, input: unknown, made: HookLines | undefined, locate: LocateOptions | undefined): string | undefined {
+function beforeCommand(harness: string, input: unknown, made: HookLines | undefined, locate: LocateOptions | undefined, home: string): string | undefined {
   const command = ((input as Record<string, unknown>).tool_input as Record<string, unknown> | undefined)?.command;
-  if (made === undefined || typeof command !== "string" || !killsFromSearch(command)) return undefined;
+  if (made === undefined || typeof command !== "string") return undefined;
+  const handed = made.lines[0] === undefined ? undefined : handoverGuard(harness, made.lines[0].session, made.folder, command, home);
+  if (handed !== undefined) return handed;
+  if (!killsFromSearch(command)) return undefined;
   if (route(made.folder, locate).status === "not-a-project") return undefined;
   return refusalAnswer(
     harness,
@@ -66,7 +70,7 @@ export async function watchImports(storytree: Storytree, project: string, machin
 
 export async function shellGuard(harness: string, input: unknown, made: HookLines | undefined, locate: LocateOptions | undefined, machineHome: string, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, declared?: DeclaredCapabilities, guardMs?: number, git: Git = runGit, isCode?: ReadsCode): Promise<string | undefined> {
   try {
-    if (typeof input === "object" && input !== null && (input as Record<string, unknown>).hook_event_name === "PreToolUse") return beforeCommand(harness, input, made, locate);
+    if (typeof input === "object" && input !== null && (input as Record<string, unknown>).hook_event_name === "PreToolUse") return beforeCommand(harness, input, made, locate, home);
     const limit = guardMs ?? limitOf(home, SHELL_GUARD_STEP);
     const line = made?.lines[0];
     if (made === undefined || line?.kind !== "command-run") return undefined;

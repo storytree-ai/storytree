@@ -294,7 +294,7 @@ test("13.25 · with neither the sessions nor the arcs surface on there is no rai
   assert.ok(on.content.querySelector(".ci-times") === null, "nothing of them over the map either");
 });
 
-test("13.27 · the page draws the shared stores the plan's store links name, and a picked store opens its panel in the story panel's slot, drawn with the plan last read so it says who touches it, whose close deselects it", async (t) => {
+test("13.30 · a store picked on the map is marked as the page's selection and opens its panel in the story panel's slot, drawn with the plan the page last read, and the panel's close deselects it on the map", async (t) => {
   const on = page(t);
   await settled();
   const shop = { address: "postgres://db/shop" };
@@ -310,6 +310,7 @@ test("13.27 · the page draws the shared stores the plan's store links name, and
   assert.equal(panel.querySelector("h2")?.textContent, shop.address, "the store's panel is on show");
   assert.equal(panel.querySelector(".store-plan")?.textContent, tree.stories.map((story) => story.id).join(" "), "its panel is drawn with the plan the page last read");
   assert.equal(on.body.dataset.selected, undefined, "no story is selected with it");
+  assert.equal(on.body.dataset.store, shop.address, "the store is marked as the page's selection");
   on.land(undefined, linked);
   assert.equal(panel.querySelector("h2")?.textContent, shop.address, "a redraw keeps it");
   const before = project.view.selected.length;

@@ -17,7 +17,7 @@ import { buildCapture, buildFolder, captureOutput, fakeBridge, fallbackChromium,
 const checkout = path.resolve(import.meta.dirname, "../../../..");
 
 test("14.23 · a capture finds front-facing dots and islands in canvas coordinates, excluding hidden and off-screen targets, with the eye's zoom", async () => {
-  const { Scene, Group, Object3D, PerspectiveCamera } = createRequire(path.join(checkout, "packages/forest/package.json"))("three");
+  const { Scene, Group, Object3D, PerspectiveCamera } = createRequire(path.join(checkout, "packages/map-renderer/package.json"))("three");
   const scene = new Scene(), globe = new Group();
   globe.name = "globe";
   scene.add(globe);
@@ -305,7 +305,7 @@ test("14.19 · a retake never empties the evidence folder it writes into", t => 
 test("14.7 an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
   const files = (folder: string) => readdirSync(folder, { recursive: true }).map(String).sort();
   for (const [name, args, build] of [["sessions-list", [], "production"], ["view/pathway-repair", [checkout, "2-18-check"], "2-18-check"]] as const) {
-    const folder = path.join(checkout, "packages", "forest", "testing", name);
+    const folder = path.join(checkout, "packages", "map-renderer", "testing", name);
     const before = files(folder);
     execFileSync(process.execPath, ["--import", "tsx", path.join(folder, "build.mjs"), ...args], { cwd: checkout, stdio: "pipe" });
     try {

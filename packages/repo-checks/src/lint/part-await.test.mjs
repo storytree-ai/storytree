@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 import { partAwaitProblems } from "./part-await.mjs";
 
 const POOL = "packages/agent-pool";

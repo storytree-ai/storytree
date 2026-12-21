@@ -68,6 +68,8 @@ export const KNOWLEDGE_RECORD_SCHEMAS = {
       effort: z.enum(["low", "medium", "high", "xhigh"]).optional(),
       aliases: z.array(nonEmpty).optional(),
       allowedTools: z.array(nonEmpty).min(1).optional(),
+      skills: z.array(nonEmpty).min(1).optional(),
+      omitClaudeMd: z.boolean().optional(),
     })
     .strict(),
   techstack: z

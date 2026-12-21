@@ -7,6 +7,7 @@ import * as actions from "./actions.js";
 import * as doorIndex from "./index.js";
 import * as lagMeasures from "./lag-measures.js";
 import * as panelFolds from "./panel-folds.js";
+import * as projectMap from "./project-map.js";
 import * as storyPanel from "./story-panel.js";
 import * as surfaces from "./surfaces.js";
 import * as view from "./view.js";
@@ -19,6 +20,7 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/panel-folds.ts": panelFolds,
   "./src/door/view.ts": view,
   "./src/door/surfaces.ts": surfaces,
+  "./src/door/project-map.ts": projectMap,
 };
 
 interface Manifest {
@@ -39,6 +41,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./panel-folds": ["panelFolds"],
   "./view": ["openForestView", "mountLibraryPanel", "PlanetView", "sheetLayout", "LAUNCH_SWITCHES", "flipSwitch", "globeLayers", "turnToIsland"],
   "./surfaces": ["forestSurfaces"],
+  "./project-map": ["openProjectMap"],
 };
 
 test("1.2 · every code export and every storytree manifest entry of the renderer's package.json points into ./src/door/, and each door file exports its lag catalogue, lag measure readers, story panel renderers and panel state, and fold keeper, the globe and glass-sheet view, and its surfaces, with its stylesheet at ./styles.css", () => {

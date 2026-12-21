@@ -28,7 +28,7 @@ test("13.1 the lag catalogue names each action by what it opens, picks its islan
   assert.equal(isSettled({ start: "settled" }, { ...page, startSettled: false }), false, "the start's survey is still to come");
 
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
-  assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "switch-to-library", "switch-to-stories", "close-panel",
+  assert.deepEqual([...by.keys()], ["open-fewest-island", "open-most-island", "open-named-island", "open-part-after-arc", "open-app-kept", "open-app-fresh", "switch-project", "switch-to-library", "switch-to-stories", "close-panel",
     "click-fold", "drill-microscope", "open-fold", "open-contract", "library-and-back", "open-library-note", "open-session-row", "switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question", "open-app-menu", "open-teaching-journal", "open-menu-section", "open-feedback", "hover-sweep", "turn-forest", "turn-library", "whole-map", "idle"]);
   assert.deepEqual(["open-fewest-island", "open-most-island", "open-named-island"].map(name => by.get(name)!.perform),
     [[{ kind: "island", island: "fewest" }], [{ kind: "island", island: "most" }], [{ kind: "island", island: { story: "The library" } }]]);
@@ -247,4 +247,27 @@ test("13.1 · the lag catalogue judges the menu opened by a section drawn, a sec
 
   assert.equal(isSettled({}, { ...page, menu: "sessions", menuDrawn: false, journal: false, feedback: false }), true, "an action naming none of them is not held by them");
   assert.equal(isSettled({ journal: "shown", still: true }, { ...page, journal: true, still: false }), false, "the glide is not over");
+});
+
+test("13.1 · the lag catalogue times switching project, named in the field and owned by the contract that switches the forest, from the other project back to the run's own", () => {
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+  const action = by.get("switch-project");
+  assert.ok(action !== undefined, "switch-project is in the catalogue");
+  const reset = by.get("hover-sweep")!.setup;
+  assert.deepEqual(action.setup.slice(0, reset.length), reset, "starts from the reset");
+  assert.deepEqual(action.setup.slice(reset.length), [{ kind: "switch", to: "other" }, { kind: "wait", until: { start: "settled", still: true } }]);
+  assert.deepEqual([action.perform, action.settled, action.field, action.owner, action.budget, action.limitMs],
+    [[{ kind: "switch", to: "home" }], { project: "switched", start: "settled", still: true }, "switch-project", { capability: "capability_dbafdca3d022", contract: "contract_8bb3b4cd424d" }, DEFAULT_BUDGET, 30_000]);
+  const order = CATALOGUE.map(one => one.name);
+  assert.equal(order.indexOf("switch-project"), order.indexOf("open-app-fresh") + 1);
+});
+
+test("13.1 · the lag catalogue judges a project switched by a project on show, the page's start settled again and the map still", () => {
+  const page: PageState = { selected: undefined, note: undefined, panelOpen: false, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true };
+  const want = { project: "switched", start: "settled", still: true } as const;
+  assert.equal(isSettled(want, page), false, "no project is named on the page");
+  assert.equal(isSettled(want, { ...page, project: "other" }), true);
+  assert.equal(isSettled(want, { ...page, project: "other", startSettled: false }), false, "the new project's start is still settling");
+  assert.equal(isSettled(want, { ...page, project: "other", still: false }), false, "the map is still moving");
+  assert.equal(isSettled({}, page), true, "an action naming no project is not held by it");
 });

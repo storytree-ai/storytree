@@ -394,3 +394,19 @@ test("5.1 · the feedback corner's picker or composer shown after a click is a r
   for (const at of [9016, 9033, 9050, 9000 + 10_001]) on.frame(at);
   assert.deepEqual(names(), [["open-feedback", 30], ["open-feedback", 25]]);
 });
+
+test("5.1 · a click that changes body[data-project] is a reading of switch-project once the new project's start is settled and the map is still, never earlier, and a click leaving the project as it was is none", () => {
+  const { on, names } = recording();
+  const body = on.win.document.body;
+  body.dataset.project = "home";
+  body.dataset.start = "settled";
+  on.click(1000);
+  body.dataset.project = "other";
+  body.dataset.start = "settling";
+  for (const at of [1016, 1033, 1050]) on.frame(at);
+  body.dataset.start = "settled";
+  for (const at of [1100, 1116, 1133]) on.frame(at);
+  on.click(5000);
+  for (const at of [5016, 5033, 5050, 5000 + 10_001]) on.frame(at);
+  assert.deepEqual(names(), [["switch-project", 100]]);
+});

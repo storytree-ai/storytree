@@ -39,3 +39,25 @@ test("33.5 · an agent role's embedded text holds its role, never the names of i
   assert.match(text, /Read-only search subagent/);
   assert.doesNotMatch(text, /mcp__storytree__search_notes/);
 });
+
+test("33.6 · an agent role's embedded text holds its role, never the names of its skills or its omit-CLAUDE.md flag", async () => {
+  const records = new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA);
+  const role = await records.create("agent", {
+    title: "Explorer",
+    description: "Reads the repository.",
+    oneLine: "Sweeps the repo for an answer",
+    role: "Read-only search subagent",
+    outcome: "A short digest",
+    context: ["term_0123456789ab"],
+    tools: "Read and grep",
+    workflow: "Search, then digest",
+    skills: ["drive-and-capture-the-map"],
+    omitClaudeMd: true,
+  } as never);
+
+  const text = renderNote(role);
+
+  assert.match(text, /Read-only search subagent/);
+  assert.doesNotMatch(text, /drive-and-capture-the-map/);
+  assert.doesNotMatch(text, /omitClaudeMd/);
+});

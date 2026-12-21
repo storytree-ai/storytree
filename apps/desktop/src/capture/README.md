@@ -3,7 +3,7 @@
 A new look supplies a seed and views to `runCapture`; the runner owns the static
 server, workspace Playwright/Chromium launch, typed stand-in bridge, ready wait,
 frame settling, pictures, measurements and cleanup. See the working
-[rows capture](../../../../packages/forest/src/view/evidence/rows/capture.mjs).
+[rows capture](../../../../packages/map-renderer/src/map/evidence/rows/capture.mjs).
 
 ```js
 const dist = buildFolder(folder); // or buildFolder(folder, 'after') for one of several builds

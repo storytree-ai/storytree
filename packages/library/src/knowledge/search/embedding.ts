@@ -44,6 +44,8 @@ const UNRENDERED: ReadonlySet<string> = new Set([
   "rules",
   "antiPatterns",
   "allowedTools",
+  "skills",
+  "omitClaudeMd",
   "enforces",
   "refs",
   "to",

@@ -1,0 +1,133 @@
+{
+ "map-renderer 3.3 a click on a story name opens its panel; 3.11 a failing island past the window edge has a marker whose click pans it in, and Library hides them; 3.32 pointing at a territory names it with its description; 3.52 a drag or a sideways scroll pans the sheet keeping the place grabbed; 3.53 Home returns to the opening; 3.55 Library eases to the tabletop tilt and Stories moves nothing; 3.57 WASD and the arrows pan the way they point; 3.58 Q and E spin a quarter turn; 3.59 a right-drag or Ctrl+drag spins and tilts; 3.60 the compass returns to the opening; 3.61 R and F tilt a step; 3.64 a tilt keeps the heading and the middle; 3.106 the Whole map button returns to the opening; 3.112 an opened capability draws its parts with roads and gates": {
+  "src/lag-catalogue/catalogue.ts": {
+   "3": 9
+  },
+  "src/map/build-turns.ts": {
+   "3": 13
+  },
+  "src/map/claim-flag.ts": {
+   "3": 6
+  },
+  "src/map/drawn-islands.ts": {
+   "3": 3
+  },
+  "src/map/drawn-land.ts": {
+   "3": 2
+  },
+  "src/map/empty-map.tsx": {
+   "3": 1
+  },
+  "src/map/forest-top.tsx": {
+   "3": 3
+  },
+  "src/map/forest-view.tsx": {
+   "3": 29
+  },
+  "src/map/globe-aside.ts": {
+   "3": 9
+  },
+  "src/map/globe-guide.ts": {
+   "3": 28
+  },
+  "src/map/globe-locator.ts": {
+   "3": 11
+  },
+  "src/map/globe-picking.ts": {
+   "3": 1
+  },
+  "src/map/globe-surfaces.ts": {
+   "3": 15
+  },
+  "src/map/globe-switches.ts": {
+   "3": 1
+  },
+  "src/map/island-land-view.tsx": {
+   "3": 48
+  },
+  "src/map/island-overlays.tsx": {
+   "3": 26
+  },
+  "src/map/island-relief.ts": {
+   "3": 16
+  },
+  "src/map/island-roads.ts": {
+   "3": 58
+  },
+  "src/map/layout-progress.tsx": {
+   "3": 16
+  },
+  "src/map/library-opening.tsx": {
+   "3": 5
+  },
+  "src/map/nameplates.ts": {
+   "3": 44
+  },
+  "src/map/never-hidden.ts": {
+   "3": 1
+  },
+  "src/map/open-work.ts": {
+   "3": 12
+  },
+  "src/map/opened-capability-view.tsx": {
+   "3": 35
+  },
+  "src/map/opened-capability.ts": {
+   "3": 75
+  },
+  "src/map/painted-scenes.ts": {
+   "3": 4
+  },
+  "src/map/panel-selection.ts": {
+   "3": 9
+  },
+  "src/map/planet-navigation.ts": {
+   "3": 20
+  },
+  "src/map/planet-update.ts": {
+   "3": 10
+  },
+  "src/map/planet-view.tsx": {
+   "3": 55
+  },
+  "src/map/session-emphasis.tsx": {
+   "3": 4
+  },
+  "src/map/sheet-drag.ts": {
+   "3": 1
+  },
+  "src/map/sheet-navigation-view.tsx": {
+   "3": 60
+  },
+  "src/map/sheet-navigation.ts": {
+   "3": 37
+  },
+  "src/map/sheet-overlay.tsx": {
+   "3": 6
+  },
+  "src/map/sheet-pointer.ts": {
+   "3": 14
+  },
+  "src/map/territory-land.ts": {
+   "3": 29
+  },
+  "src/map/top-marks.ts": {
+   "3": 17
+  },
+  "src/map/zoom-detail.ts": {
+   "3": 8
+  },
+  "src/story-panel/microscope.ts": {
+   "3": 85
+  },
+  "src/story-panel/panel-folds.ts": {
+   "3": 5
+  },
+  "src/story-panel/panel-state.ts": {
+   "3": 5
+  },
+  "src/story-panel/story-panel.ts": {
+   "3": 14
+  }
+ }
+}

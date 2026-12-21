@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
-import { forestSurfaces } from "@storytree/forest/surfaces";
+import { forestSurfaces } from "@storytree/map-renderer/surfaces";
 import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
 import { readSettings } from "@storytree/project-and-caller";
 import { removeTemp } from "@storytree/test-waits";
@@ -147,6 +147,7 @@ test("1.37 · a family a switched-off part declares is not listed, and asking fo
   const off = await invoke(["settings", "set", "module", "arc-surface", "off"]);
   assert.equal(off.code, 0, off.stderr);
   assert.match(off.stdout, /Switched off on this computer: app \(with arc-surface, which it stands on\), arc-surface, forest \(with arc-surface/);
+  assert.match(off.stdout, /map-renderer \(with arc-surface, which it stands on\)/, "the forest's surfaces are the map renderer's, so it is listed beside the forest as standing on the arc surface");
 
   const listed = await invoke([]);
   assert.equal(listed.code, 0, listed.stderr);

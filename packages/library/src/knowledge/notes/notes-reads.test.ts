@@ -361,6 +361,37 @@ test("6.48 · The open tool and library read, on a story or a capability, list e
   }
 });
 
+test("6.48 · The open tool lists a decision naming two shelves among the covers of each, and not among the records naming it", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")! as Verb<VerbInputs, NoteToolContext>;
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [], notesRead: async () => [], recordReads: async () => undefined, presenterOf: async () => undefined,
+  };
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const link = await library.addCapability({ story: story.id, title: "Confirmation link" });
+  const both = await library.recordDecision({ status: "accepted", title: "One mailer for every form", text: "Mailgun.", frontCoverOf: [form.id, link.id] });
+  const wide = await library.recordDecision({ status: "accepted", title: "Sign up is one flow", text: "One flow.", frontCoverOf: [story.id, form.id] });
+
+  const attached = async (id: string) => (await open.act({ id }, context, WORDS)).data as { shelf: { id: string }[]; attached: { shelf: { id: string }[]; namedBy: { id: string }[] } };
+  for (const [part, covers] of [[form.id, [both.id, wide.id]], [link.id, [both.id]], [story.id, [wide.id]]] as const) {
+    const shown = await attached(part);
+    assert.deepEqual(shown.shelf.map(({ id }) => id).sort(), [...covers].sort(), `${part}'s covers`);
+    assert.deepEqual(shown.attached.shelf.map(({ id }) => id).sort(), [...covers].sort(), `${part}'s attached covers`);
+    for (const cover of covers) assert.ok(!shown.attached.namedBy.some(({ id }) => id === cover), `${cover} is a cover of ${part}, not among what names it`);
+  }
+});
+
 test("6.49 · A search hit on a decision superseded in part says so after its title: \"(D2, D3 superseded by ADR-1379)\" with the clauses named, \"(partly superseded by ADR-1379)\" with none", () => {
   assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379, clauses: ["D2", "D3"] }]), "  (D2, D3 superseded by ADR-1379)");
   assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379 }]), "  (partly superseded by ADR-1379)");
@@ -449,4 +480,20 @@ test("13.6 · search_notes on a meaning-ranked answer groups it as the words fal
   assert.equal(asked[0]!.query, "verified sender");
   assert.equal(asked[0]!.options.history, true);
   assert.deepEqual(asked[0]!.options.kinds, ["contract"]);
+});
+
+test("13.6 · search_notes on a meaning-ranked answer groups a decision naming two shelves once, under the first shelf it names", async (t) => {
+  const { library, toolOf, tools } = await justifiedWorld(t);
+  const story = await library.addStory({ title: "Sign up" });
+  const email = await library.addCapability({ story: story.id, title: "Email" });
+  const billing = await library.addCapability({ story: story.id, title: "Billing" });
+  const both = await library.recordDecision({ status: "accepted", title: "One verified sender", text: "Every mail leaves from it.", frontCoverOf: [billing.id, email.id] });
+  t.mock.method(library, "rankAll", async () => ({ by: "meaning", hits: [{ note: both, score: 0.9 }] }));
+
+  const answer = await toolOf("search_notes").act({ query: "verified sender", limit: undefined, history: false, kinds: undefined, projects: undefined }, tools, WORDS);
+  const lines = answer.text.split("\n");
+  const at = lines.flatMap((line, index) => (line.includes(`(${both.id})`) ? [index] : []));
+  assert.equal(at.length, 1, `the decision is listed once:\n${answer.text}`);
+  const header = lines.slice(0, at[0]).reverse().find((line) => line.includes(" > "));
+  assert.ok(header?.includes(billing.id) === true && !header.includes(email.id), `under the first shelf it names, Billing:\n${answer.text}`);
 });

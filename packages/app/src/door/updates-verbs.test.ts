@@ -42,6 +42,7 @@ const named = [
   "contract_7c6061e3f4cf",
   "contract_7fe3a26af563",
   "contract_896cc49b26c7",
+  "contract_8bb3b4cd424d",
   "contract_b36003348949",
   "contract_c1a39674d85d",
   "contract_c58268454e54",

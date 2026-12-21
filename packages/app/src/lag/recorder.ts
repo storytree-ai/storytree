@@ -21,11 +21,12 @@ const sectionOpened = (start: PageState, page: PageState) => start.menu !== unde
 
 export function settledFrom(action: LagAction, start: PageState, page: PageState): { island?: string } | false {
   const island = action.settled.selected === "island" ? page.selected : undefined;
+  if (action.settled.project === undefined ? page.project !== start.project : page.project === start.project) return false;
   if (action.settled.selected === "island" && (island === undefined || island === start.selected)) return false;
   if (action.settled.note === "any" && page.note === start.note) return false;
   if (action.settled.arc === "pressed" && page.arc === start.arc) return false;
   if (action.settled.question === "open" && (page.arc !== start.arc || !unfoldedSince(start, page))) return false;
-  if (action.settled.mode === undefined && page.mode !== start.mode) return false;
+  if (action.settled.mode === undefined && action.settled.project === undefined && page.mode !== start.mode) return false;
   if (action.settled.fold !== undefined && !foldOpened(start, page)) return false;
   if (action.settled.part === "picked" && page.part === start.part) return false;
   if (action.settled.menu === "drawn" && start.menu !== undefined) return false;
@@ -35,7 +36,8 @@ export function settledFrom(action: LagAction, start: PageState, page: PageState
   const { fold: _fold, section: _section, ...rest } = action.settled;
   if (!isSettled(rest, page, island)) return false;
   const differs = action.settled.arc === "pressed" || action.settled.question === "open" || action.settled.fold !== undefined || action.settled.part === "picked"
-    || action.settled.menu !== undefined || action.settled.section !== undefined || action.settled.journal !== undefined || action.settled.feedback !== undefined;
+    || action.settled.menu !== undefined || action.settled.section !== undefined || action.settled.journal !== undefined || action.settled.feedback !== undefined
+    || action.settled.project !== undefined;
   if (island === undefined && action.settled.note === undefined && !differs && isSettled(action.settled, start)) return false;
   return island === undefined ? {} : { island };
 }
@@ -59,7 +61,8 @@ const answered = (start: PageState, page: PageState) => page.progress || page.se
   || page.panelOpen !== start.panelOpen || page.mode !== start.mode || page.sessionSelected !== start.sessionSelected
   || page.tab !== start.tab || page.arc !== start.arc || (page.questions ?? []).join() !== (start.questions ?? []).join()
   || (page.folds ?? []).join() !== (start.folds ?? []).join() || page.part !== start.part || page.away !== start.away
-  || page.menu !== start.menu || page.journal !== start.journal || page.feedback !== start.feedback;
+  || page.menu !== start.menu || page.journal !== start.journal || page.feedback !== start.feedback
+  || page.project !== start.project;
 
 type Turning = { at: number; view: "forest" | "library"; moved: boolean; frames: number[]; movedAt: number; stirred: boolean; ended?: { at: number; frames: number } };
 
@@ -68,6 +71,7 @@ type RecorderState = {
   actions: (LagAction & { field: string })[];
   turnActions: (LagAction & { field: string })[];
   limitMs: number;
+  switchLimitMs: number;
   events: Entry[];
   frames: Entry[];
   readings: LagReading[];
@@ -148,7 +152,7 @@ function pageFrame(s: RecorderState, at: number, page: PageState): void {
     under.settled = { action, at, frames: 0, ...settled };
     return;
   }
-  if (at - under.at > s.limitMs) endPending(s);
+  if (at - under.at > (page.project !== under.start.project ? s.switchLimitMs : s.limitMs)) endPending(s);
 }
 
 function observeEntries(s: RecorderState, entries: { events?: readonly Entry[]; frames?: readonly Entry[] }): void {
@@ -164,7 +168,8 @@ export function createRecorder(options: RecorderOptions) {
     options,
     actions,
     turnActions: options.catalogue.filter((action): action is LagAction & { field: string } => action.turns !== undefined && action.field !== undefined),
-    limitMs: Math.max(0, ...actions.map((action) => action.limitMs)),
+    limitMs: Math.max(0, ...actions.filter((action) => action.settled.project === undefined).map((action) => action.limitMs)),
+    switchLimitMs: Math.max(0, ...actions.map((action) => action.limitMs)),
     events: [],
     frames: [],
     readings: [],

@@ -16,6 +16,7 @@ export type Step =
   | { kind: "hover-sweep" }
   | { kind: "turn" }
   | { kind: "idle"; ms: number }
+  | { kind: "switch"; to: "other" | "home" }
   | { kind: "wait"; until: Settled }
   | { kind: "start"; forget: readonly string[] };
 
@@ -38,6 +39,7 @@ export type Settled = {
   section?: string;
   journal?: "shown";
   feedback?: "shown";
+  project?: "switched";
 };
 
 export type PageState = {
@@ -60,6 +62,7 @@ export type PageState = {
   menuDrawn?: boolean | undefined;
   journal?: boolean | undefined;
   feedback?: boolean | undefined;
+  project?: string | undefined;
 };
 
 export interface LagAction {
@@ -91,6 +94,7 @@ const THE_APP_MENU: Owner = { capability: "capability_dbafdca3d022", contract: "
 const THE_MENU_SECTIONS: Owner = { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" };
 const TEACHING_JOURNAL: Owner = { capability: "capability_197728799767", contract: "contract_16c0349a3abd" };
 const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_434965e140b6" };
+const CHOOSING_A_PROJECT: Owner = { capability: "capability_dbafdca3d022", contract: "contract_8bb3b4cd424d" };
 const THE_CANVAS: Owner = { capability: "capability_cd7ea3b6ca01", contract: "contract_c58268454e54" };
 
 const RESET: Step[] = [{ kind: "key", key: "Escape" }, { kind: "click", selector: "[data-globe-switch=stories][aria-pressed=false]", optional: true },
@@ -126,6 +130,8 @@ export const CATALOGUE: readonly LagAction[] = [
   { name: "open-app-kept", setup: [], perform: [{ kind: "start", forget: [] }], settled: { start: "settled" }, budget: DEFAULT_BUDGET, limitMs: 60_000, owner: OPENING_THE_APP },
   { name: "open-app-fresh", setup: [], perform: [{ kind: "start", forget: [KEPT_TREE_KEY, KEPT_DRAWING_KEY] }], settled: { start: "settled" }, budget: DEFAULT_BUDGET,
     limitMs: 60_000, owner: OPENING_THE_APP },
+  { name: "switch-project", setup: [...RESET, { kind: "switch", to: "other" }, { kind: "wait", until: { start: "settled", still: true } }], perform: [{ kind: "switch", to: "home" }],
+    settled: { project: "switched", start: "settled", still: true }, budget: DEFAULT_BUDGET, limitMs: 30_000, field: "switch-project", owner: CHOOSING_A_PROJECT },
   { name: "switch-to-library", setup: RESET, perform: [{ kind: "click", selector: "[data-globe-switch=library]" }], settled: { mode: "library", still: true },
     budget: DEFAULT_BUDGET, limitMs: 10_000, field: "switch-to-library", owner: STORY_NODE_RENDER },
   { name: "switch-to-stories", setup: [...RESET, { kind: "click", selector: "[data-globe-switch=library]" }, { kind: "wait", until: { mode: "library", still: true } }],
@@ -199,6 +205,7 @@ export function isSettled(want: Settled, page: PageState, island?: string): bool
   if (want.section !== undefined && (page.menu !== want.section || page.menuDrawn !== true)) return false;
   if (want.journal === "shown" && page.journal !== true) return false;
   if (want.feedback === "shown" && page.feedback !== true) return false;
+  if (want.project === "switched" && page.project === undefined) return false;
   if (want.fold !== undefined && page.folds?.includes(want.fold) !== true) return false;
   return !want.still || page.still;
 }

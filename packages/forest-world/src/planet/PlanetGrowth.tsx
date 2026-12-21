@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { growthMoment, growthNow, growthProgress, type GrowthPlan } from './growth.js';
+import { growthMoment, growthNow, growthProgress, type GrowthPlan } from '../growth/growth.js';
 
 export interface PlanetGrowth { plan: GrowthPlan; at?: number | undefined }
 

@@ -14,7 +14,7 @@ function sheetEye(zoom: number, reach: number, size = { width: 1440, height: 960
   return camera;
 }
 
-test('4.22 on the glass sheet each island stands where it is placed and faces the eye square-on, within a degree, and the eye keeps a tight depth range round the sheet', () => {
+test('3.15 on the glass sheet each island stands where it is placed and faces the eye square-on, within a degree, and the eye keeps a tight depth range round the sheet', () => {
   const reach = Math.hypot(3200, 900), camera = sheetEye(0.5, reach);
   const toEye = new Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
   for (const at of [{ x: 0, y: 0 }, { x: -1600, y: 450 }, { x: 1600, y: -450 }, { x: 1200, y: 300 }]) {
@@ -32,7 +32,7 @@ test('4.22 on the glass sheet each island stands where it is placed and faces th
   assert.ok(camera.far - camera.near <= 8 * reach, `the depth range is ${camera.far - camera.near} units, not the whole sphere's`);
 });
 
-test('4.26 the glass sheet is seen in perspective: nearer is drawn bigger, a zoom moves the eye toward the middle of the view and reads back as the zoom asked for, and the sheet stays between the near and far planes (ADR-1062 D1)', () => {
+test('3.19 the glass sheet is seen in perspective: nearer is drawn bigger, a zoom moves the eye toward the middle of the view and reads back as the zoom asked for, and the sheet stays between the near and far planes (ADR-1062 D1)', () => {
   const size = { width: 1440, height: 960 }, reach = Math.hypot(3000, 1200);
   for (const zoom of [0.4, 1, 3]) {
     const camera = sheetEye(zoom, reach, size);
@@ -48,7 +48,7 @@ test('4.26 the glass sheet is seen in perspective: nearer is drawn bigger, a zoo
   assert.ok(Math.abs(off(1) / off(2) - 2) < 1e-9 && sheetEye(2, reach, size).zoom === 1, 'twice the zoom, half the distance, the lens unchanged');
 });
 
-test('4.27 the glass sheet is a lit slab: the glass has a visible thickness with a rim round both faces, and its edge and every island\'s sides are shaded by the scene\'s lights (ADR-1062 D1)', () => {
+test('3.20 the glass sheet is a lit slab: the glass has a visible thickness with a rim round both faces, and its edge and every island\'s sides are shaded by the scene\'s lights (ADR-1062 D1)', () => {
   const glass = sheetGlass({ width: 1200, height: 600 });
   const top = glass.getObjectByName('sheet:pane') as Mesh, bottom = glass.getObjectByName('sheet:pane-under') as Mesh, edge = glass.getObjectByName('sheet:edge') as Mesh;
   assert.ok(top !== undefined && bottom !== undefined && edge !== undefined, 'a top face, an underside and an edge');
@@ -71,7 +71,7 @@ test('4.27 the glass sheet is a lit slab: the glass has a visible thickness with
   assert.ok(lights.some(light => light instanceof DirectionalLight) && lights.some(light => light instanceof AmbientLight), 'a lamp and soft light all round');
 });
 
-test('4.23 on the glass sheet every island is a raised plate of one shared thickness, its sides running from its land down to the glass', () => {
+test('3.16 on the glass sheet every island is a raised plate of one shared thickness, its sides running from its land down to the glass', () => {
   const square = [[{ x: -20, z: -20 }, { x: 20, z: -20 }, { x: 20, z: 20 }, { x: -20, z: 20 }]];
   const wide = [[{ x: -45, z: -10 }, { x: 45, z: -30 }, { x: 10, z: 40 }]];
   for (const [story, coast] of [['square', square], ['wide', wide]] as const) {
@@ -98,7 +98,7 @@ test('4.23 on the glass sheet every island is a raised plate of one shared thick
   assert.ok(SHEET_LAND_THICKNESS >= 3, `thick enough for its sides to show at rest (${SHEET_LAND_THICKNESS} units)`);
 });
 
-test('4.24 on the glass sheet a hollow island is its coast line alone, hiding nothing beneath it, and turns solid again (ADR-1061 D2)', () => {
+test('3.17 on the glass sheet a hollow island is its coast line alone, hiding nothing beneath it, and turns solid again (ADR-1061 D2)', () => {
   const coast = [[{ x: -20, z: -20 }, { x: 20, z: -20 }, { x: 20, z: 20 }, { x: -20, z: 20 }]];
   const island = islandSurface(coast, SHEET_RADIUS, 'hollow', SHEET_LAND_THICKNESS);
   const shown = () => {
@@ -119,7 +119,7 @@ test('4.24 on the glass sheet a hollow island is its coast line alone, hiding no
   assert.deepEqual(shown().map(o => o.name).sort(), solid, 'turned back, it is whole again');
 });
 
-test('4.25 what hangs under the glass sheet shows by the angle: hidden from well above, at the top resting tilt, in view from near level and from below, drawn behind the glass from above and over it from below (ADR-1062 D4)', () => {
+test('3.18 what hangs under the glass sheet shows by the angle: hidden from well above, at the top resting tilt, in view from near level and from below, drawn behind the glass from above and over it from below (ADR-1062 D4)', () => {
   const sheet = new Group(), under = new Group();
   sheet.add(under);
   under.add(new ThreeMesh());
@@ -145,7 +145,7 @@ test('4.25 what hangs under the glass sheet shows by the angle: hidden from well
   }
 });
 
-test('4.28 under clear glass (the Library look) what hangs beneath shows at every angle, from straight above to straight below, and the glass clears and smokes again without moving (ADR-1062 D3, D4)', () => {
+test('3.21 under clear glass (the Library look) what hangs beneath shows at every angle, from straight above to straight below, and the glass clears and smokes again without moving (ADR-1062 D3, D4)', () => {
   const sheet = new Group(), under = new Group();
   sheet.add(under);
   under.add(new ThreeMesh());
@@ -183,7 +183,7 @@ test('3.9 an animating glass sheet redraws its panes and edge, far face then nea
   }
 });
 
-test('4.43 a frame that changes size keeps the zoom and the place under the edge that did not move, as its canvas takes the new size', () => {
+test('3.24 a frame that changes size keeps the zoom and the place under the edge that did not move, as its canvas takes the new size', () => {
   const reach = Math.hypot(3200, 900), before = { width: 920, height: 700, left: 280 };
   const camera = sheetEye(0.5, reach, before);
   applyPlanetSideOffset(camera, before, -120);

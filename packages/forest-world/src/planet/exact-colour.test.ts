@@ -18,7 +18,7 @@ function fakeRenderer(
   return { outputColorSpace, toneMapping };
 }
 
-test('2.3 exact-colour mode is: no output transform, no tone curve, no input conversion', () => {
+test('3.10 exact-colour mode is: no output transform, no tone curve, no input conversion', () => {
   assert.equal(EXACT_COLOUR.outputColorSpace, THREE.LinearSRGBColorSpace);
   assert.equal(EXACT_COLOUR.toneMapping, THREE.NoToneMapping);
   assert.equal(EXACT_COLOUR.colorManagement, false);
@@ -63,7 +63,7 @@ test('configureExactColour writes all three, from any starting state', () => {
   }
 });
 
-test('2.3 isExactColour answers no when ANY ONE of the three is wrong', () => {
+test('3.10 isExactColour answers no when ANY ONE of the three is wrong', () => {
   const before = THREE.ColorManagement.enabled;
   try {
     THREE.ColorManagement.enabled = false;

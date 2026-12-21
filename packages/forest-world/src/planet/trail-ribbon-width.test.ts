@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { trailFillWidth } from './core/index.js';
+import { trailFillWidth } from '../core/index.js';
 
 import {
   RIBBON_GROUND_SCALE,

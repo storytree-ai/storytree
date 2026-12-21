@@ -27,7 +27,7 @@ function watcher() {
 
 const canvas = {} as Element;
 
-test('4.10 a globe starts paused, draws once its canvas is seen, and asks for no frame while it is not', () => {
+test('3.13 a globe starts paused, draws once its canvas is seen, and asks for no frame while it is not', () => {
   const { watch, observe } = watcher();
   const globe = root(startingFrameloop(observe));
   const stop = paintWhileSeen(() => globe as unknown as PaintingRoot, canvas, observe);
@@ -51,7 +51,7 @@ test('4.10 a globe starts paused, draws once its canvas is seen, and asks for no
   assert.ok(watch.stopped, 'unmounting stops the watch');
 });
 
-test('4.10 its R3F clock keeps time while it is away, so recorded growth carries on rather than starting again', () => {
+test('3.13 its R3F clock keeps time while it is away, so recorded growth carries on rather than starting again', () => {
   const { watch, observe } = watcher();
   const globe = root(startingFrameloop(observe));
   paintWhileSeen(() => globe as unknown as PaintingRoot, canvas, observe);
@@ -64,7 +64,7 @@ test('4.10 its R3F clock keeps time while it is away, so recorded growth carries
   assert.ok(globe.clock.getElapsedTime() >= 5, 'back, the clock carries on from where it was');
 });
 
-test('4.10 where the browser cannot say what is on screen, the globe draws as before', () => {
+test('3.13 where the browser cannot say what is on screen, the globe draws as before', () => {
   const globe = root(startingFrameloop(undefined));
   assert.equal(globe.frameloop, 'demand');
   paintWhileSeen(() => globe as unknown as PaintingRoot, canvas, undefined)();
@@ -79,7 +79,7 @@ test('4.10 where the browser cannot say what is on screen, the globe draws as be
   }
 });
 
-test('4.10 a canvas only touching the viewport is not seen; any sliver of it in view is', () => {
+test('3.13 a canvas only touching the viewport is not seen; any sliver of it in view is', () => {
   const kept = globalThis.IntersectionObserver;
   let report: (entries: unknown[]) => void = () => {};
   globalThis.IntersectionObserver = class {

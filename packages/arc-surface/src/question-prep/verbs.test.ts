@@ -301,7 +301,7 @@ test("6.1 · `schedule prep-wake` with a live pid in the old prep.pid still star
   });
 });
 
-test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", async () => {
+test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per question with attempt idempotence across a post-write crash, and a retry's start-only ok leaves the unresolved failure Standing", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library, log) => {
     await withFakeSystemdRun("exit 0", async () => {
       const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };

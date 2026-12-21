@@ -20,6 +20,7 @@ import noTagStrip from "./no-tag-strip.mjs";
 import noUnboundedStdinRead from "./no-unbounded-stdin-read.mjs";
 import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnawaitedRelease from "./no-unawaited-release.mjs";
+import linuxOnlyTestSkips from "./linux-only-test-skips.mjs";
 import noUnscopedPgStatActivity from "./no-unscoped-pg-stat-activity.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
 import noWholeListProcessMock from "./no-whole-list-process-mock.mjs";
@@ -66,5 +67,6 @@ export default {
     "no-file-url-pathname": noFileUrlPathname,
     "no-polynomial-prefix-regex": noPolynomialPrefixRegex,
     "no-unscoped-pg-stat-activity": noUnscopedPgStatActivity,
+    "linux-only-test-skips": linuxOnlyTestSkips,
   },
 };

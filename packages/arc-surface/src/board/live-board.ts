@@ -1,7 +1,7 @@
 import type { Change, Line } from "@storytree/library";
-import type { BoardLog } from "./board-log.js";
+import type { BoardLog } from "../agents/board-log.js";
 import type { Kept } from "../live-reading/kept.js";
-import { type Timers } from "../view/timers.js";
+import { type Timers } from "./timers.js";
 import { boardView, waitingOnYou, type BoardScope, type BoardSnapshot, type BoardView } from "./board.js";
 import type { CiExpected } from "./ci-bars.js";
 import { covers, dayOf, recentWindow, windowOf, type ClosedRange } from "./closed-range.js";

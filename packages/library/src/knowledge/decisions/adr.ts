@@ -1,7 +1,7 @@
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { DecisionView } from "./decision-log.js";
-import { editDecision, recordDecision, type DecisionLibrary } from "./supersede.js";
+import { editDecision, namesAPlace, recordDecision, type DecisionLibrary } from "./supersede.js";
 
 export interface HeldPart {
   readonly session: string;
@@ -18,19 +18,19 @@ export function heldCapabilities(claims: readonly HeldPart[], session: string): 
   return [...new Set([...mine].sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0)).map((held) => held.capability!))];
 }
 
-export async function shelfOfHeld(library: Pick<DecisionLibrary, "get">, claims: readonly HeldPart[], session: string): Promise<{ readonly frontCoverOf?: string; readonly said: string }> {
+export async function shelfOfHeld(library: Pick<DecisionLibrary, "get">, claims: readonly HeldPart[], session: string): Promise<{ readonly frontCoverOf: string[]; readonly said: string }> {
   const holding = heldCapabilities(claims, session);
   const named = async (id: string) => `"${((await library.get(id))?.fields as { title?: string } | undefined)?.title ?? id}" (${id})`;
   if (holding.length > 1) {
     const titled = await Promise.all(holding.map(named));
-    throw new VerbRefusal(`You hold ${holding.length} capabilities, ${titled.slice(0, -1).join(", ")} and ${titled.at(-1)}, and named no front cover: give --front-cover-of (--frontCoverOf for library new) with the one this decision belongs to, or hold none for a whole-project decision.`);
+    throw new VerbRefusal(`You hold ${holding.length} capabilities, ${titled.slice(0, -1).join(", ")} and ${titled.at(-1)}, and named no front cover: give --front-cover-of (--frontCoverOf for library new) with the one this decision belongs to, or --whole-project (--wholeProject for library new) when it is about the whole project.`);
   }
   const held = holding[0];
-  if (held === undefined) return { said: "on no shelf: you hold no capability. Give --front-cover-of <story|capability> (--frontCoverOf for library new) to file a decision, or `storytree library edit <id> --frontCoverOf …` to file this one; a decision about the whole project stays on none (ADR-0631)" };
-  return { frontCoverOf: held, said: `on the shelf of ${await named(held)}, the capability you hold` };
+  if (held === undefined) throw new VerbRefusal("A new decision names where it belongs: give --front-cover-of <story|capability>[,…] (--frontCoverOf for library new) to put it on each shelf it governs, or --whole-project (--wholeProject for library new) when it is about the whole project (ADR-0631).");
+  return { frontCoverOf: [held], said: `on the shelf of ${await named(held)}, the capability you hold` };
 }
 
-const EDITABLE = ["status", "decided", "loadBearing", "supersedes", "supersedesClauses", "links", "justifications", "frontCoverOf"] as const;
+const EDITABLE = ["status", "decided", "loadBearing", "supersedes", "supersedesClauses", "links", "justifications", "frontCoverOf", "wholeProject"] as const;
 const READ_ONLY_MARK = "# read only";
 
 function adr(number: number | undefined): string {
@@ -152,7 +152,7 @@ const create = verb({
     family: "adr",
     name: "new",
     summary: "record a decision with a supplied or next number, its status, who decided it, and what it supersedes",
-    usage: "adr new --title <t> --text <text|@file> --status accepted [--number <n>] [--decided YYYY-MM-DD] [--basis <owner-directed|owner-ratified|agent-derived|agent-flipped> --owner-said <his words|@file> | --basis brought-across --brought-from <0.2 record> --brought-basis <0.2's basis>] [--supersedes a,b] [--supersedes-clauses <json|@file>] [--links a,b] [--why <target>=<text>]… [--front-cover-of <node>] [--load-bearing]",
+    usage: "adr new --title <t> --text <text|@file> --status accepted [--number <n>] [--decided YYYY-MM-DD] [--basis <owner-directed|owner-ratified|agent-derived|agent-flipped> --owner-said <his words|@file> | --basis brought-across --brought-from <0.2 record> --brought-basis <0.2's basis>] [--supersedes a,b] [--supersedes-clauses <json|@file>] [--links a,b] [--why <target>=<text>]… [--front-cover-of <node>[,…] | --whole-project] [--load-bearing]",
   },
   tool: { absent: NO_TOOL },
   inputs: {
@@ -169,7 +169,8 @@ const create = verb({
     "supersedes-clauses": { kind: "text", optional: true, describe: "the clauses it supersedes, as a JSON list of { decision, clauses? } entries (a missing clauses list means the decision in part)" },
     links: { kind: "text", optional: true, describe: "what it links to, comma-separated" },
     why: { kind: "text", many: true, optional: true, describe: "each decision it links to or supersedes, as <target>=<why>: at most two lines, why an agent would follow it and why it was linked" },
-    "front-cover-of": { kind: "text", optional: true, describe: "the node it is the front cover of" },
+    "front-cover-of": { kind: "text", optional: true, describe: "each node it is the front cover of, comma-separated" },
+    "whole-project": { kind: "switch", describe: "it is about the whole project and sits on no shelf, never with --front-cover-of" },
     "load-bearing": { kind: "switch", describe: "every session calibrates to it" },
   },
   writes: true,
@@ -185,12 +186,14 @@ const create = verb({
       supersedesClauses: clausesOf(input["supersedes-clauses"]),
       links: idList(input.links, "links"),
       justifications: justificationsOf(input.why ?? []),
-      frontCoverOf: input["front-cover-of"],
+      frontCoverOf: idList(input["front-cover-of"], "front-cover-of"),
+      wholeProject: input["whole-project"] ? true : undefined,
       loadBearing: input["load-bearing"] ? true : undefined,
       authority: basis === undefined ? undefined : { basis, scribedBy: await person(), at: new Date().toISOString(), ...(ownerSaid === undefined ? {} : { ownerSaid }), ...(broughtFrom === undefined ? {} : { broughtFrom }) },
     };
-    const shelf = input["front-cover-of"] === undefined ? await shelfOfHeld(context.library, await context.claims(), context.session) : undefined;
-    if (shelf?.frontCoverOf !== undefined) optional.frontCoverOf = shelf.frontCoverOf;
+    const placed = optional.frontCoverOf !== undefined || optional.wholeProject === true || await namesAPlace(context.library, (optional.supersedes as string[] | undefined) ?? [], {});
+    const shelf = placed ? undefined : await shelfOfHeld(context.library, await context.claims(), context.session);
+    if (shelf !== undefined) optional.frontCoverOf = shelf.frontCoverOf;
     const fields = { title: input.title, text: input.text, status: input.status, ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
     const decision = await recordDecision(context.library, fields as never, context.writer).catch((error: unknown) => {
       if (error instanceof SchemaError || error instanceof MissingReferenceError) throw new VerbRefusal(error.message, { misuse: true });

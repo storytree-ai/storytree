@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 
 import { retire } from "../catalogue.js";
-import { annotate, correct, supersede } from "../../knowledge/index.js";
+import { annotate, correct, DecisionRefusal, namesAPlace, supersede } from "../../knowledge/index.js";
 import { claudeCodeMemoryFolder, graduate, park } from "../graduation.js";
 import { link } from "../links.js";
 import type { ToolCall, ToolExtension, ToolHost } from "./host.js";
@@ -40,10 +40,13 @@ export function librarianTools({ tools }: { tools?: () => readonly string[] } = 
         const note = await link(library, from, to, writer, why);
         return { text: `${from} rests on ${to}.`, data: { id: note.id } };
       }, { writes: true });
-      define("supersede", "Record an accepted successor, or name an existing accepted decision by ID, when the decision changed; inherit the old shelf if it has none and the load-bearing mark. Use correct when only the wording changed.", z.object({
-        olds: z.array(text).min(1), successor: z.union([text.describe("An existing accepted decision's ID"), z.object({ title: text, text, frontCoverOf: text.optional() })]),
+      define("supersede", "Record an accepted successor, or name an existing accepted decision by ID, when the decision changed; inherit the first old one's shelves, or its whole-project mark, if it names neither, and the load-bearing mark; a new successor with neither to inherit is refused. Use correct when only the wording changed.", z.object({
+        olds: z.array(text).min(1), successor: z.union([text.describe("An existing accepted decision's ID"), z.object({ title: text, text, frontCoverOf: z.union([text, z.array(text).min(1)]).optional(), wholeProject: z.literal(true).optional() })]),
         justifications: z.record(z.string(), text).optional().describe("Each old decision's id, to why the successor supersedes it: at most two lines"),
       }), async ({ olds, successor, justifications }, { library, writer }) => {
+        if (typeof successor !== "string" && !(await namesAPlace(library, olds, successor))) {
+          throw new DecisionRefusal("A new successor names where it belongs: give frontCoverOf (a story or capability id, or a list of them) or wholeProject (true, when it is about the whole project); the first replaced decision has neither to hand on (ADR-0631).");
+        }
         const note = await supersede(library, olds, typeof successor === "string" ? successor : defined(successor), writer, justifications);
         return { text: `${note.id} supersedes ${olds.join(", ")}.`, data: { id: note.id } };
       }, { writes: true });

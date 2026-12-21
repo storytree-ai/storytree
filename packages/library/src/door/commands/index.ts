@@ -9,7 +9,7 @@ import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInp
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
+import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
 import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -175,8 +175,10 @@ const create = verb({
     if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(known).join(", ")}; not "${kind}"`, { misuse: true });
     const everything = fieldsOf(values);
     const fields = placedOnly(kind, everything);
-    const shelf = kind === "decision" && fields.frontCoverOf === undefined ? await shelfOfHeld(context.library, await context.claims(), context.session) : undefined;
-    if (shelf?.frontCoverOf !== undefined) fields.frontCoverOf = shelf.frontCoverOf;
+    if (kind === "decision" && typeof fields.frontCoverOf === "string") fields.frontCoverOf = idList(fields.frontCoverOf, "frontCoverOf");
+    const filed = fields.frontCoverOf !== undefined || fields.wholeProject === true || await namesAPlace(context.library, (typeof fields.supersedes === "string" ? idList(fields.supersedes, "supersedes") : fields.supersedes as string[] | undefined) ?? [], {});
+    const shelf = kind === "decision" && !filed ? await shelfOfHeld(context.library, await context.claims(), context.session) : undefined;
+    if (shelf !== undefined) fields.frontCoverOf = shelf.frontCoverOf;
     const named = fields.arc === undefined && fields.increment === undefined;
     const incrementGiven = typeof everything.increment === "string" ? everything.increment : undefined;
     const arcOf = !named ? undefined : typeof everything.arc === "string" ? everything.arc : incrementGiven === undefined ? undefined : ((await context.library.get(incrementGiven))?.fields as { arc?: string } | undefined)?.arc;
@@ -196,7 +198,8 @@ const create = verb({
     const open = untested.length === 0 ? "" : `\n${untested.length} other ${one ? "contract" : "contracts"} of this capability ${one ? "has" : "have"} no test yet. If this one repeats ${one ? "it" : "any of them"}, retire it and build that one (list ${one ? "it" : "them"} with \`storytree map --select cap:${String(fields.capability)} --down 1 --kind contract --show\`).`;
     const long = kind === "contract" && String(fields.title ?? "").length > LONG_CONTRACT_TITLE;
     const advice = long ? `\nIts title runs past ${LONG_CONTRACT_TITLE} characters, which often means more than one contract: ${CONTRACT_DEFINITION} Split it with \`storytree library edit\` and \`storytree library new contract\` if so.` : "";
-    const beside = kind === "decision" && typeof fields.frontCoverOf === "string" ? await partsBeside(context.library, fields.frontCoverOf, "`storytree library edit`") : undefined;
+    const besides = kind === "decision" && Array.isArray(fields.frontCoverOf) ? await Promise.all(fields.frontCoverOf.map((shelf: string) => partsBeside(context.library, shelf, "`storytree library edit`"))) : [];
+    const beside = besides.filter((one) => one !== undefined).join("\n") || undefined;
     return { text: `Wrote ${kind} ${written.id}${shelf === undefined ? "" : ` ${shelf.said}`}.${open}${advice}${beside === undefined ? "" : `\n${beside}`}`, next: [{ command: `library read ${written.id}`, why: "read it back" }] };
   },
 });

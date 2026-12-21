@@ -35,14 +35,14 @@ export function knowledge(changes: readonly Change[]): Knowledge {
       continue;
     }
     if (change.action === "created") created.set(change.recordId, change.seq);
-    const shelf = before === undefined ? undefined : coverOf(before);
+    const shelves = before === undefined ? [] : coverOf(before);
     const after = coverOf(change.record);
-    if (change.type === "decision" && after !== undefined) clearedFor.delete(change.recordId);
-    if (change.type === "decision" && shelf !== undefined && after === undefined) {
+    if (change.type === "decision" && after.length > 0) clearedFor.delete(change.recordId);
+    if (change.type === "decision" && shelves.length > 0 && after.length === 0) {
       const id = change.recordId;
       const since = created.get(id) ?? change.seq;
       const covers = [...notes.values()].filter(
-        (note) => note.id !== id && note.type === "decision" && coverOf(note) === shelf && linksOf(note).includes(id) && (created.get(note.id) ?? 0) > since,
+        (note) => note.id !== id && note.type === "decision" && coverOf(note).some((shelf) => shelves.includes(shelf)) && linksOf(note).includes(id) && (created.get(note.id) ?? 0) > since,
       );
       clearedFor.set(id, covers.map(({ id: cover }) => cover));
     }
@@ -99,9 +99,9 @@ function currentSuccessor(
   return undefined;
 }
 
-function coverOf(record: RecordEnvelope): string | undefined {
+export function coverOf(record: RecordEnvelope): string[] {
   const cover = record.fields.frontCoverOf;
-  return typeof cover === "string" ? cover : undefined;
+  return typeof cover === "string" ? [cover] : stringsIn(cover);
 }
 
 export function linksOf(record: RecordEnvelope): string[] {
@@ -111,8 +111,7 @@ export function linksOf(record: RecordEnvelope): string[] {
 export function storedEdges({ notes }: Knowledge): (a: string, b: string) => boolean {
   const joined = new Set<string>();
   for (const note of notes.values()) {
-    const cover = coverOf(note);
-    for (const to of [...linksOf(note), ...stringsIn(note.fields.supersedes), ...(cover === undefined ? [] : [cover])]) {
+    for (const to of [...linksOf(note), ...stringsIn(note.fields.supersedes), ...coverOf(note)]) {
       if (to !== note.id) joined.add(`${note.id}>${to}`).add(`${to}>${note.id}`);
     }
   }

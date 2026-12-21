@@ -261,7 +261,7 @@ async function retireDropped(run: PlanImport, storyId: string, capabilities: Rea
       continue;
     }
     for (const cover of await frontCovers(run.records, gone.id)) {
-      await run.records.edit(cover.id, { frontCoverOf: storyId }, run.options);
+      await run.records.edit(cover.id, { frontCoverOf: [...new Set((cover.fields.frontCoverOf ?? []).map((shelf) => (shelf === gone.id ? storyId : shelf)))] }, run.options);
       run.done.edited.push(cover.id);
     }
     for (const contract of await contractsOf(run.records, gone.id)) {

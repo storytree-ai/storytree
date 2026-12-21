@@ -13,5 +13,5 @@ export function artifactsOnly(types: () => readonly RecordType[]): Expected {
 export async function frontCovers(records: SchemaRecords, nodeId: string): Promise<SchemaRecord<"decision">[]> {
   const decisions = await records.list("decision");
   const superseded = new Set(decisions.filter((decision) => decision.fields.status === "accepted").flatMap((decision) => decision.fields.supersedes ?? []));
-  return decisions.filter((decision) => decision.fields.frontCoverOf === nodeId && !superseded.has(decision.id)).sort(byCreation);
+  return decisions.filter((decision) => decision.fields.frontCoverOf?.includes(nodeId) === true && !superseded.has(decision.id)).sort(byCreation);
 }

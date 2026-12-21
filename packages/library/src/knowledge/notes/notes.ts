@@ -188,7 +188,8 @@ const writeNote = verb({
     meaning: { kind: "text", optional: true, verbatim: true, blank: true, describe: "A definition's meaning" },
     links: { kind: "text", many: true, optional: true, describe: "The ids of artifacts this one links to" },
     justifications: { kind: "fields", json: true, describe: "A decision only: each decision it links to, by id, to why: at most two lines, why an agent would follow it and why it was linked" },
-    front_cover_of: { kind: "text", optional: true, describe: "A decision only: the story or capability it is a front cover of" },
+    front_cover_of: { kind: "text", many: true, optional: true, describe: "A decision only: each story or capability it is a front cover of" },
+    whole_project: { kind: "switch", describe: "A decision only: it is about the whole project and sits on no shelf, never with front_cover_of" },
   },
   async act(input, context: NoteToolContext) {
     return writeArtifact(input, context);
@@ -361,7 +362,14 @@ interface NoteArgs {
   readonly meaning?: string | undefined;
   readonly links: readonly string[];
   readonly justifications?: Readonly<Record<string, unknown>> | undefined;
-  readonly front_cover_of?: string | undefined;
+  readonly front_cover_of?: string | readonly string[] | undefined;
+  readonly whole_project?: boolean | undefined;
+}
+
+interface Place {
+  links?: string[];
+  frontCoverOf?: string[];
+  wholeProject?: true;
 }
 
 const FIELDS = { decision: ["title", "text"], definition: ["term", "meaning"] } as const;
@@ -382,7 +390,11 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
   const missing = needs.filter((field) => args[field as keyof NoteArgs] === undefined);
   const extra = given.filter((field) => !needs.includes(field));
   if (missing.length > 0 || extra.length > 0) throw new VerbRefusal(`A ${args.kind} is written with ${needs.join(" and ")}${extra.length > 0 ? `, not ${extra.join(" or ")}` : ""}.`);
-  if (args.front_cover_of !== undefined && args.kind !== "decision") throw new VerbRefusal("Only a decision can be a front cover.");
+  const covers = args.front_cover_of === undefined ? [] : [args.front_cover_of].flat();
+  const decision = args.kind === "decision";
+  if (covers.length > 0 && !decision) throw new VerbRefusal("Only a decision can be a front cover.");
+  if (args.whole_project === true && !decision) throw new VerbRefusal("Only a decision can be about the whole project.");
+  if (args.whole_project === true && covers.length > 0) throw new VerbRefusal("A decision on a shelf is not about the whole project: give front_cover_of or whole_project, not both.");
   if (args.kind !== "decision" && Object.keys(args.justifications ?? {}).length > 0) throw new VerbRefusal("Only a decision carries justifications, of the decisions it links to.");
 
   for (const id of links ?? []) {
@@ -393,9 +405,10 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
       ? `"links" takes notes, not parts. To file this decision on ${title}, pass front_cover_of: ${id}.`
       : `"links" takes notes, not parts. To file this ${args.kind} on ${title}, link a decision on its shelf (open ${id} lists them).`);
   }
-  let place: { links?: string[]; frontCoverOf?: string } = {
+  let place: Place = {
     ...(links === undefined ? {} : { links }),
-    ...(args.front_cover_of === undefined ? {} : { frontCoverOf: args.front_cover_of }),
+    ...(covers.length === 0 ? {} : { frontCoverOf: covers }),
+    ...(args.whole_project === true ? { wholeProject: true as const } : {}),
   };
   let placed = "where you named";
   let emptyShelf: string | undefined;
@@ -403,17 +416,20 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
   if (shelf !== undefined) {
     place = { links: [...args.links] };
     placed = `on the shelf of its ${shelf} ${String((fields as Record<string, unknown> | undefined)?.[shelf])}`;
-  } else if (links === undefined && args.front_cover_of === undefined) {
+  } else if (args.whole_project === true) {
+    placed = "as a whole-project decision, on no shelf";
+  } else if (decision ? covers.length === 0 : links === undefined) {
     const holding = heldCapabilities(await context.claims(), context.session);
     if (holding.length > 1) {
       const titled = await Promise.all(holding.map(async (id) => `${quoted(((await context.library.get(id))?.fields as { title?: string } | undefined)?.title ?? id)} (${id})`));
-      const which = args.kind === "decision" ? "give front_cover_of with the one this decision belongs to" : "give links with a decision on the shelf of the one it belongs to";
+      const which = decision ? "give front_cover_of with the one this decision belongs to, or whole_project when it is about the whole project" : "give links with a decision on the shelf of the one it belongs to";
       throw new VerbRefusal(`You hold ${holding.length} parts, ${titled.slice(0, -1).join(", ")} and ${titled.at(-1)}, and named none: ${which}.`);
     }
     const held = holding[0];
-    if (held === undefined) placed = "with no place: you hold no claim, so name its links (or, for a decision, the node it is a front cover of) to file it";
-    else if (args.kind === "decision") {
-      place = { frontCoverOf: held };
+    if (held === undefined && decision) throw new VerbRefusal("A new decision names where it belongs: give front_cover_of with each story or capability it governs, or whole_project when it is about the whole project (ADR-0631).");
+    if (held === undefined) placed = "with no place: you hold no claim, so name its links to file it";
+    else if (decision) {
+      place = { ...place, frontCoverOf: [held] };
       placed = `as a front cover of ${held}, the capability you hold`;
     } else {
       const shelf = await context.library.frontCovers(held);
@@ -428,11 +444,12 @@ async function writeArtifact(args: NoteArgs, context: NoteToolContext): Promise<
     }
   }
   const note = await write(context.library, args, fields, place, context.writer!);
-  const beside = place.frontCoverOf === undefined ? undefined : await partsBeside(context.library, place.frontCoverOf, "edit_plan");
+  const besides = await Promise.all((place.frontCoverOf ?? []).map((shelf) => partsBeside(context.library, shelf, "edit_plan")));
+  const beside = besides.filter((one) => one !== undefined).join("\n") || undefined;
   return { text: `Wrote a ${args.kind} (${note.id}) ${placed}.${beside === undefined ? "" : `\n${beside}`}`, data: { id: note.id, ...(emptyShelf === undefined ? {} : { shelf: "empty" }) } };
 }
 
-function write(library: NotesLibrary, args: NoteArgs, fields: NoteArgs["fields"] | undefined, place: { links?: string[]; frontCoverOf?: string }, writer: WriteOptions): Promise<Note> {
+function write(library: NotesLibrary, args: NoteArgs, fields: NoteArgs["fields"] | undefined, place: Place, writer: WriteOptions): Promise<Note> {
   switch (args.kind) {
     case "decision":
       return library.recordDecision({ status: "accepted", title: args.title!, text: args.text!, ...place, ...(Object.keys(args.justifications ?? {}).length === 0 ? {} : { justifications: args.justifications as Record<string, string> }) }, writer);

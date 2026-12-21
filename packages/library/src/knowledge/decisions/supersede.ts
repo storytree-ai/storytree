@@ -30,13 +30,15 @@ export function supersede(library: Superseding, olds: readonly string[], success
     }
     const replaced = await Promise.all([...new Set(olds)].map(async (id) => (await library.decision(id))?.record));
     const own = typeof successor === "string" ? existing?.record.fields : successor;
-    const frontCoverOf = own?.frontCoverOf ?? replaced[0]?.fields.frontCoverOf;
+    const first = replaced[0]?.fields;
+    const named = own?.frontCoverOf !== undefined || own?.wholeProject === true;
+    const inherited = named ? {} : first?.wholeProject === true ? { wholeProject: true as const } : first?.frontCoverOf === undefined ? {} : { frontCoverOf: first.frontCoverOf };
     const loadBearing = own?.loadBearing === true || replaced.some((old) => old?.fields.loadBearing === true);
     const why = { ...(typeof successor === "string" ? {} : successor.justifications), ...justifications };
     const fields = {
       supersedes: [...new Set([...(existing?.record.fields.supersedes ?? []), ...olds])],
       ...(Object.keys(why).length === 0 ? {} : { justifications: why }),
-      ...(frontCoverOf === undefined ? {} : { frontCoverOf }),
+      ...inherited,
       ...(loadBearing ? { loadBearing } : {}),
     };
     const recorded = typeof successor === "string"
@@ -46,6 +48,12 @@ export function supersede(library: Superseding, olds: readonly string[], success
     for (const old of replaced) if (old?.fields.loadBearing === true) await library.editNote(old.id, { loadBearing: undefined }, writer);
     return recorded;
   }, writer?.signal === undefined ? undefined : { signal: writer.signal });
+}
+
+export async function namesAPlace(library: Pick<Superseding, "decision">, olds: readonly string[], successor: Pick<Successor, "frontCoverOf" | "wholeProject">): Promise<boolean> {
+  if (successor.frontCoverOf !== undefined || successor.wholeProject === true) return true;
+  const first = olds[0] === undefined ? undefined : (await library.decision(olds[0]))?.record.fields;
+  return first?.frontCoverOf !== undefined || first?.wholeProject === true;
 }
 
 export async function recordDecision(library: Superseding, fields: NewDecision, writer?: WriteOptions): Promise<SchemaRecord<"decision">> {

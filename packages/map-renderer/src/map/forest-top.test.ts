@@ -2,9 +2,10 @@ import { createElement } from "react";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chromium } from "playwright-core";
+import { chromium, type Browser, type BrowserServer } from "playwright-core";
+import { endChrome } from "./end-chrome.js";
 import { ForestTop } from "./forest-top.js";
 import { sheetFaces } from "./globe-switches.js";
 import { openWorkCount } from "./open-work.js";
@@ -13,10 +14,19 @@ import { CONCEPTS } from "@storytree/shown-words";
 const notice = { text: "Some lanes could not be drawn. Island health and selection are still available.", issue: "the router gave up" };
 const CLEAR_TOP = 85;
 
+let server: Promise<BrowserServer> | undefined;
+let launched: Promise<Browser> | undefined;
+after(async () => { endChrome(await server, await launched); });
+async function launch(): Promise<Browser> {
+  server ??= chromium.launchServer({ channel: "chrome", headless: true });
+  launched ??= server.then(running => chromium.connect(running.wsEndpoint()));
+  return launched;
+}
+
 test("3.103 the lanes notice sits in the map's top row, inside the band no nameplate opens in, whole, and left of the compass and of an open story panel", async t => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
-  t.after(() => browser.close());
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1008, height: 700 } });
+  t.after(() => page.close());
   const css = await readFile(path.join(import.meta.dirname, "styles.css"), "utf8");
   for (const [faces, aside] of [[sheetFaces("stories", true), 0], [sheetFaces("stories", true), 492], [sheetFaces("library", true), 492]] as const) {
     const top = renderToStaticMarkup(createElement(ForestTop, { layers: faces, onTurn() {}, islands: [], notice, aside }));
@@ -46,9 +56,9 @@ test("3.108 with an arc selected, the top row says how many capabilities and lin
   const caption = (rings: { parts: number; links: number } | undefined) => renderToStaticMarkup(createElement(ForestTop,
     { layers: sheetFaces("stories", true), onTurn() {}, islands: [], notice: undefined, aside: 0, rings }));
   assert.ok(!caption(undefined).includes("open work"), "with no arc selected there is no caption");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
-  t.after(() => browser.close());
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 1008, height: 700 } });
+  t.after(() => page.close());
   const css = await readFile(path.join(import.meta.dirname, "styles.css"), "utf8");
   for (const [faces, aside, rings, words] of [
     [sheetFaces("stories", true), 0, { parts: 3, links: 1 }, `The arc's open work rings 3 ${CONCEPTS.capability.many} and 1 link.`],

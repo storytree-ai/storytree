@@ -15,11 +15,11 @@ const root = fileURLToPath(new URL("../../../..", import.meta.url));
 test("13.2 storytree's pnpm test runs its browser proofs alone", (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "test-lists-"));
   t.after(() => removeTemp(home));
-  const run = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/door/test.mjs", "--only=forest", "--scope"], { cwd: root, env: { ...process.env, STORYTREE_HOME: home }, encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--import", "tsx", "packages/repo-checks/src/door/test.mjs", "--only=map-renderer", "--scope"], { cwd: root, env: { ...process.env, STORYTREE_HOME: home }, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  const proof = "packages/forest/src/view/desktop-renderer-smoke.test.ts";
+  const proof = "packages/map-renderer/src/map/desktop-renderer-smoke.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
-  assert.ok(run.stdout.split("\n").includes(`units: packages/forest, ${proof}`), run.stdout);
+  assert.ok(run.stdout.split("\n").includes(`units: packages/map-renderer, ${proof}`), run.stdout);
 });
 
 test("13.2 · packages/session-management/src/hooks/hooks-recording.test.ts is an ALONE unit", () => {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../../packages/forest-world/src/planet/PlanetWorldCanvas.tsx';
-import { DETAIL_ZOOM } from '../../../../../packages/forest/src/view/zoom-detail.ts';
+import { DETAIL_ZOOM } from '../../../../../packages/map-renderer/src/map/zoom-detail.ts';
 import { buildOption } from './build.mjs';
 import { OPTIONS } from './variants.mjs';
 

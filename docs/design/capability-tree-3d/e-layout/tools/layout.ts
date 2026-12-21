@@ -3,7 +3,7 @@ import { forestScene, selectionLanes } from "../../../../../packages/forest/src/
 import { workStates } from "../../../../../packages/arc-surface/src/index.ts";
 import { islandCoast } from "../../../../../packages/forest-world/src/door/geometry.ts";
 import { islandTerritories, onLand, territoryAt, type TerritoryMap } from "../../../../../packages/forest/src/territories/territories.ts";
-import { capabilityPlates } from "../../../../../packages/forest/src/view/nameplates.ts";
+import { capabilityPlates } from "../../../../../packages/map-renderer/src/map/nameplates.ts";
 import { relayout, cellEdges, type P } from "./layout-core.ts";
 
 const DIR = "docs/design/capability-tree-3d/e-layout";

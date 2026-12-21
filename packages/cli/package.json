@@ -32,6 +32,7 @@
     "@storytree/code-measures": "workspace:*",
     "@storytree/service-host": "workspace:*",
     "@storytree/forest": "workspace:*",
+    "@storytree/map-renderer": "workspace:*",
     "@storytree/sessions-list": "workspace:*",
     "@storytree/keys": "workspace:*",
     "@storytree/leases": "workspace:*",

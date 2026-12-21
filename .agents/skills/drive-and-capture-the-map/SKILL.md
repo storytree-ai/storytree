@@ -22,11 +22,11 @@ You build, drive or read a change drawn on the map or its panels: a frontend-bui
 A drive that never reaches the state it judges is the commonest failed map reading (35 of 114 since 2026-11-01, research_9acaae780a1d). Choose the seed from what the contract is about, never from what is quickest to load, and never submit the generic smoke launch (one seeded "Smoke story", window open and closed, exit 0) as a drive.
 
 - **A forest contract** (how islands sit together, roads between them, the opening view): a seed with several stories. Never trim a seed to one island or to The library for it (friction_9d179edf33e0): one island shows nothing about a forest.
-- **1.10** (a five-story forest opens with every island in view and facing the eye at least half on, in a row and in a chain): the five-story row and chain fixtures (`forest(chain)` in packages/forest/src/view/five-stories.test.ts), both shapes, never storytree's own map.
+- **1.10** (a five-story forest opens with every island in view and facing the eye at least half on, in a row and in a chain): the five-story row and chain fixtures (`forest(chain)` in packages/map-renderer/src/map/five-stories.test.ts), both shapes, never storytree's own map.
 - **Gates, roads and anything the code survey draws:** the full survey. `captureSeed('code-rows')` returns storytree's own library with its survey; when it lacks an island you name, `seedHolding(islands)` from fresh-seed.ts builds a fresh pair read-only. The eight-story `captureSeed('forest')` seed has no survey, so it draws no gates.
 - **A real library instead of a snapshot:** `liveAnswers` from live.ts, as apps/desktop/src/capture/README.md says.
 
-The capture kit (`apps/desktop/src/capture`, its README the reference) builds the page (`buildCapture`), serves it with a stand-in bridge, and runs views (`runCapture`, or `withCapture` for a script of its own). Copy the nearest capture under packages/forest/testing/view rather than writing a harness. Run a capture in the foreground behind the heavy-run lock: `node ~/.storytree/your-factory/plugins/micks-dev-loop/src/heavy-lock.mjs -- node --import tsx <capture.mjs>`.
+The capture kit (`apps/desktop/src/capture`, its README the reference) builds the page (`buildCapture`), serves it with a stand-in bridge, and runs views (`runCapture`, or `withCapture` for a script of its own). Copy the nearest capture under packages/map-renderer/testing/view rather than writing a harness. Run a capture in the foreground behind the heavy-run lock: `node ~/.storytree/your-factory/plugins/micks-dev-loop/src/heavy-lock.mjs -- node --import tsx <capture.mjs>`.
 
 ### 2. Wait for the layout before any picture
 
@@ -68,7 +68,7 @@ Upload the frames and sheets with `pnpm evidence:upload --pr <n> --readme <the e
 
 ## Surfaces
 
-The capture kit, apps/desktop/src/capture (its README is the reference): `buildCapture`, `runCapture`, `withCapture`, `settle`, `settledMap`, `captureSeed`, `seedHolding` (fresh-seed.ts), `liveAnswers` (live.ts), `visibleGlobeTargets`, `zoomGlobe`, `captureSequence`. In the page: `window.storytreeGlobe` (`face`, `islands`, `still`) and `window.__globe` (scene, camera, controls, `invalidate`). Captures to copy: packages/forest/testing/view/*/capture.mjs. Evidence: `pnpm evidence:upload`.
+The capture kit, apps/desktop/src/capture (its README is the reference): `buildCapture`, `runCapture`, `withCapture`, `settle`, `settledMap`, `captureSeed`, `seedHolding` (fresh-seed.ts), `liveAnswers` (live.ts), `visibleGlobeTargets`, `zoomGlobe`, `captureSequence`. In the page: `window.storytreeGlobe` (`face`, `islands`, `still`) and `window.__globe` (scene, camera, controls, `invalidate`). Captures to copy: packages/map-renderer/testing/view/*/capture.mjs. Evidence: `pnpm evidence:upload`.
 
 
 ## Failure modes

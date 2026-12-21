@@ -1,6 +1,3 @@
 {
-  "capability": "11 · Lay out territories and roads",
-  "exceptions": {
-    "drawn-islands.ts": "3 · Draw the map"
-  }
+  "capability": "11 · Lay out territories and roads"
 }

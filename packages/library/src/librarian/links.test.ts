@@ -144,6 +144,25 @@ test("35.6 the health report names a front cover naming a retired story or capab
   });
 });
 
+test("35.6 the health report names one broken edge per retired or missing id of a front-cover list, in the list's order, and none for a live id of it", async () => {
+  await withLibrary(async (library) => {
+    const live = await library.addStory({ title: "Visitor can pay" });
+    const goneStory = await library.addStory({ title: "Visitor can refund" });
+    const goneCapability = await library.addCapability({ title: "Refund form", story: live.id });
+    const liveCapability = await library.addCapability({ title: "Payment form", story: live.id });
+    const listed = await library.recordDecision({ title: "Take cards only", text: "Cards cover most visitors.", status: "accepted", frontCoverOf: [goneStory.id, liveCapability.id, goneCapability.id, live.id] });
+    const whole = await library.recordDecision({ title: "Everything is tested", text: "Every change carries a test.", status: "accepted", wholeProject: true });
+    assert.deepEqual(await brokenEdges(library), [], "every id of the list is live");
+
+    await library.retire(goneStory.id, "wrongly recorded");
+    await library.retire(goneCapability.id, "wrongly recorded");
+    assert.deepEqual(await brokenEdges(library), [
+      { from: listed.id, field: "frontCoverOf", to: goneStory.id },
+      { from: listed.id, field: "frontCoverOf", to: goneCapability.id },
+    ], `one edge for each missing id, none for the live ones, none for ${whole.id}`);
+  });
+});
+
 test("35.6 the health report names a check's enforces edge pointing at a principle no longer live", async () => {
   await withLibrary(async (library) => {
     const principle = await library.writeKnowledge("principle", {

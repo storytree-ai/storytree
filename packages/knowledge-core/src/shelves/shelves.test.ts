@@ -81,6 +81,26 @@ test("1.4 forty covers on their shelves and five notes on none give forty at dep
   assert.equal(shelves.find(({ node }) => node === "s")?.story, "s", "a story's own shelf is on its own island");
 });
 
+test("1.19 a decision naming two shelves is a cover on each at depth 1, drawn once with its first named shelf as its home, and what it links to hangs below it once", () => {
+  const history = new History()
+    .story("s").capability("older", "s").capability("newer", "s").capability("other", "s")
+    .memory("below")
+    .decision("both", { frontCoverOf: ["newer", "older"], links: ["below"] })
+    .decision("single", { frontCoverOf: "other" });
+  const { placed, shelves } = core(history);
+
+  assert.equal(placed.size, 3, "each note is drawn once, the two-shelf cover included");
+  const both = placed.get("both");
+  assert.deepEqual({ depth: both?.depth, home: both?.home, loop: both?.loop }, { depth: 1, home: "newer", loop: undefined }, "the first shelf it names is its home, not the oldest");
+  assert.deepEqual([...(both?.entrances ?? [])].sort(), ["newer", "older"]);
+  assert.deepEqual(shelves.find(({ node }) => node === "older")?.covers, ["both"]);
+  assert.deepEqual(shelves.find(({ node }) => node === "newer")?.covers, ["both"]);
+  assert.deepEqual(shelves.find(({ node }) => node === "other")?.covers, ["single"], "a cover naming one id, as a plain string, still sits on its one shelf");
+  assert.equal(placed.get("below")?.depth, 2);
+  assert.equal(placed.get("below")?.home, "newer");
+  assert.deepEqual([...(placed.get("below")?.entrances ?? [])].sort(), ["newer", "older"]);
+});
+
 test("1.18 a live measure hangs under its story's shelf among the covers, oldest first with the decisions, at depth 1 with that shelf as its home; one whose story is retired or absent, or that is retired, is on no shelf", () => {
   const measure = (id: string, story: string) => ({ title: id, description: `${id}'s description`, story, reads: "milliseconds to first frame", unit: "ms", better: "lower", howRead: "median of five launches", machine: "the Mint box", runs: 5, version: 1 });
   const history = new History()

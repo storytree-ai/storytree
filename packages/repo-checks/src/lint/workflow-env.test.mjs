@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 import { workflowEnvProblems } from "./workflow-env.mjs";
 
 const ESCAPE = "escape_1b3b0da5720a";

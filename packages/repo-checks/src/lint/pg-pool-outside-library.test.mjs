@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { pgPoolOutsideLibraryProblems, pgPoolOutsideLibraryRepoProblems } from "./pg-pool-outside-library.mjs";
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 
 const FILE = "packages/leases/src/index.ts";
 const messages = (text) => pgPoolOutsideLibraryProblems(FILE, text.join("\n"));

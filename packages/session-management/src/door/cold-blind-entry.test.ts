@@ -58,3 +58,21 @@ test("21.1 in a lane whose fence cannot load, an entry whose stdin is a pipe lef
   assert.equal(status, 2, stderr);
   assert.match(stderr, /COLD AND BLIND/);
 });
+
+test("21.1 in a lane whose fence cannot load, an entry whose stdin is written and then closed refuses with exit 2 at once, not after the 2 s read limit", async () => {
+  const env = { ...process.env, STORYTREE_LANE_INCREMENT: "increment_pass", STORYTREE_COLD_BLIND_MODULE: path.join(DOOR, "no-such-cold-blind.ts") };
+  const timing = `import { writeSync } from "node:fs"; const began = Date.now(); process.on("exit", () => writeSync(2, "ELAPSED " + (Date.now() - began) + "\\n"));`;
+  const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(timing)}`, ENTRY, "claude-code"], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd: ROOT, tool_name: "Read", tool_input: { file_path: "/x/analysis.json" } }));
+  const guard = setTimeout(() => child.kill("SIGKILL"), 15_000);
+  const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((resolve) => child.on("close", (code, sig) => resolve([code, sig])));
+  clearTimeout(guard);
+  assert.equal(signal, null, stderr);
+  assert.equal(status, 2, stderr);
+  assert.match(stderr, /COLD AND BLIND/);
+  const elapsed = Number(/ELAPSED (\d+)/.exec(stderr)?.[1]);
+  assert.ok(elapsed < 1900, `the closed stdin was read to its end, so the refusal waits for no time limit, but it took ${elapsed} ms: ${stderr}`);
+});

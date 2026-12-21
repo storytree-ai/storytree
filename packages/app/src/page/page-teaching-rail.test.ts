@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 import type { StoryPanel } from "@storytree/forest";
+import type { AnnotatedTree } from "@storytree/library";
 import { storyPanel } from "@storytree/map-renderer/story-panel";
 
-import { page, settled, story } from "./testing/page-fixture.js";
+import { page, settled, story, tree } from "./testing/page-fixture.js";
 
 test("13.11 · teaching cards hear whether the project on show is the factory and whether its Library is on, and each card is placed beside its target", async (t) => {
   const islands = [{ story: story.id, x: 10, y: 20, visible: true, box: { left: 0, top: 10, right: 20, bottom: 30 } }, { story: "story_unboxed", x: 1, y: 2, visible: true },
@@ -291,6 +292,31 @@ test("13.25 · with neither the sessions nor the arcs surface on there is no rai
   assert.equal(site.mounted.includes("ci-times"), false);
   assert.equal(site.hosts.ciTimes, undefined);
   assert.ok(on.content.querySelector(".ci-times") === null, "nothing of them over the map either");
+});
+
+test("13.30 · a store picked on the map is marked as the page's selection and opens its panel in the story panel's slot, drawn with the plan the page last read, and the panel's close deselects it on the map", async (t) => {
+  const on = page(t);
+  await settled();
+  const shop = { address: "postgres://db/shop" };
+  const [first, ...rest] = tree.stories;
+  const linked: AnnotatedTree = { ...tree, stories: [{ ...first!, capabilities: first!.capabilities.map((capability, k) => k === 0 ? { ...capability, storeLinks: [{ store: shop.address, table: "orders", direction: "read" as const, cites: ["src/orders.ts:3"] }] } : capability) }, ...rest] };
+  on.land(undefined, linked);
+  const project = on.last();
+
+  project.view.onSelect({ kind: "store", id: shop.address });
+  const panel = on.content.querySelector<HTMLElement>(".story-panel")!;
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.querySelector("h2")?.textContent, shop.address, "the store's panel is on show");
+  assert.equal(panel.querySelector(".store-plan")?.textContent, tree.stories.map((story) => story.id).join(" "), "its panel is drawn with the plan the page last read");
+  assert.equal(on.body.dataset.selected, undefined, "no story is selected with it");
+  assert.equal(on.body.dataset.store, shop.address, "the store is marked as the page's selection");
+  on.land(undefined, linked);
+  assert.equal(panel.querySelector("h2")?.textContent, shop.address, "a redraw keeps it");
+  const before = project.view.selected.length;
+  panel.querySelector<HTMLButtonElement>(".panel-close")!.click();
+  assert.deepEqual(project.view.selected.slice(before), [undefined], "its close deselects");
+  project.view.onSelect(undefined);
+  assert.equal(panel.hidden, true);
 });
 
 function panelSetup() {

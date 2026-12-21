@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 
-import { drawingOf, drillDown, forestDrawn, forestScene, storyNodes, type ForestReadingOptions, type ForestScene } from "@storytree/forest";
+import { drawingOf, drillDown, forestScene, type ForestReadingOptions, type ForestScene } from "@storytree/forest";
 import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, Change, StorySurvey } from "@storytree/library";
 
 import { storyPanel } from "../story-panel/panel-state.js";
@@ -76,6 +76,7 @@ function setup(options: { tree?: AnnotatedTree; drawing?: ReturnType<typeof read
 const readShape = (drawing: ReturnType<typeof drawingOf>) => ({ survey: drawing.survey, created: drawing.created.map((recordId) => ({ type: "story" as const, action: "created" as const, recordId })), states: { part: (id: string) => drawing.parts[id] ?? "planned" as const } });
 
 const shop = planOf(story("story_a", [capability("cap_a1"), capability("cap_a2", { dependsOn: ["cap_a1"] })]), story("story_b", [capability("cap_b1")]));
+const shape = (scene: ForestScene) => scene.islands.map((island) => [island.story, island.area, Math.sign(island.x)]);
 const survey: Record<string, StorySurvey> = { story_a: { files: [{ path: "src/a.ts", lines: 120, capability: "cap_a1" }], imports: [] } };
 
 test("14.2 · a project's map draws the kept tree at once with the drawing kept beside it: the scene is the kept tree drawn with the kept created order, parts and survey, and its story nodes' places", () => {
@@ -92,9 +93,9 @@ test("14.2 · a project's map draws the kept tree at once with the drawing kept 
   assert.equal(drawnWith, drawing, "and the drawing kept beside it");
   const trees = shown[0]!.scene.islands.flatMap((island) => island.trees.map(({ capability: id, form }) => [id, form]));
   assert.deepEqual(trees, [["cap_a1", "green"], ["cap_a2", "seedling"], ["cap_b1", "seedling"]], "drawn with the kept parts: the landed capability is a green tree");
-  assert.deepEqual(shown[0]!.scene, forestScene(shop, drawing.created, drawing.states, drawing.survey));
-  assert.deepEqual([...shown[0]!.places], storyNodes(shop, drawing.created, drawing.survey).map((node) => [node.id, node.place]));
-  assert.notDeepEqual([...shown[0]!.places], storyNodes(shop, created("story_a"), {}).map((node) => [node.id, node.place]), "the places follow the kept created order, not today's history");
+  assert.deepEqual(shape(shown[0]!.scene), [["story_a", 800, -1], ["story_b", 800, 1]], "the kept survey sizes story_a's island as surveyed, and the kept created order puts story_a left of story_b");
+  assert.deepEqual(shown[0]!.scene.links, [{ from: "cap_a2", to: "cap_a1" }]);
+  assert.deepEqual([...shown[0]!.places], [["story_a", 1], ["story_b", 2]], "the places follow the kept created order, not today's history");
 });
 
 test("14.2 · with a tree kept and no drawing beside it, a project's map draws it with today's history, states and an empty survey", () => {
@@ -109,8 +110,8 @@ test("14.2 · with a tree kept and no drawing beside it, a project's map draws i
   assert.equal(result.drawnWith, undefined);
   assert.equal(shown.length, 1);
   assert.deepEqual(shown[0]!.scene.islands.flatMap((island) => island.trees.map(({ capability: id, form }) => [id, form])), [["cap_a1", "seedling"], ["cap_a2", "seedling"], ["cap_b1", "green"]], "today's states: the landed capability is a green tree");
-  assert.deepEqual(shown[0]!.scene, forestScene(shop, history, done, {}));
-  assert.deepEqual([...shown[0]!.places], storyNodes(shop, history, {}).map((node) => [node.id, node.place]));
+  assert.deepEqual(shape(shown[0]!.scene), [["story_a", 1600, -1], ["story_b", 800, 1]], "an empty survey leaves story_a's island at the planned size, in today's created order");
+  assert.deepEqual([...shown[0]!.places], [["story_a", 1], ["story_b", 2]]);
 });
 
 test("14.2 · with no tree kept a project's map draws nothing, and the drawing kept alone is not read into a drawing", () => {
@@ -135,11 +136,15 @@ test("14.2 · each fresh tree a project's map takes is drawn with the states its
   assert.deepEqual(done.heard, [news], "the news' lines are added to the states once");
   assert.equal(shown.length, 1);
   assert.deepEqual(shown[0]!.scene.islands.flatMap((island) => island.trees.map(({ capability: id, form }) => [id, form])), [["cap_a1", "green"], ["cap_a2", "seedling"], ["cap_b1", "green"]], "the states its news adds are in the scene");
-  assert.deepEqual(shown[0]!.scene, forestScene(shop, history, done, survey, []));
-  assert.deepEqual([...shown[0]!.places], storyNodes(shop, history, survey).map((node) => [node.id, node.place]));
-  assert.deepEqual(result, forestDrawn(shown[0]!.scene));
-  assert.deepEqual(result.stories, ["story_a", "story_b"]);
-  assert.deepEqual(result.capabilities, ["cap_a1", "cap_a2", "cap_b1"]);
+  assert.deepEqual(shape(shown[0]!.scene), [["story_a", 800, -1], ["story_b", 800, 1]], "the survey taken with the tree sizes story_a's island as surveyed");
+  assert.deepEqual([...shown[0]!.places], [["story_a", 1], ["story_b", 2]]);
+  assert.deepEqual(result, {
+    surface: "forest",
+    stories: ["story_a", "story_b"],
+    capabilities: ["cap_a1", "cap_a2", "cap_b1"],
+    labels: ["Story story_a", "Story story_b"],
+    trees: [{ capability: "cap_a1", form: "green" }, { capability: "cap_a2", form: "seedling" }, { capability: "cap_b1", form: "green" }],
+  });
 });
 
 test("14.2 · each fresh tree is kept with its drawing for the next start, and the next start draws what was kept", () => {

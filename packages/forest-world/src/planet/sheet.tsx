@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { AmbientLight, BackSide, BufferGeometry, DirectionalLight, Float32BufferAttribute, FrontSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type Camera, type Light, type Object3D, type PerspectiveCamera } from 'three';
-import { PLATE_CLEARANCE, type PlanetSpot } from './planet.js';
+import { PLATE_CLEARANCE, type PlanetSpot } from '../layout/index.js';
 import { applyPlanetSideOffset } from './camera.js';
 
 export const SHEET_RADIUS = 200_000;

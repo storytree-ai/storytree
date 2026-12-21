@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
-import { landHeightRange } from '../land-relief.js';
-import { SHORE_DIP } from '../shore-fall.js';
+import { landHeightRange } from './land-relief.js';
+import { SHORE_DIP } from './shore-fall.js';
 
 export interface PlanetSpot { readonly x: number; readonly y: number; readonly z: number }
 

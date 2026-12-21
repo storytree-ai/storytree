@@ -1,4 +1,4 @@
-import { LAND_AREA_PER_CAPABILITY, PRE_ADR0528_TILE } from './core/index.js';
+import { LAND_AREA_PER_CAPABILITY, PRE_ADR0528_TILE } from '../../core/index.js';
 
 import { scaleAboutIslands, type IslandCentre, type IslandScale } from './true-footprint.js';
 import type { Descriptor3D, Transform3D } from './descriptors.js';

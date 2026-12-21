@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, NotEqualStencilFunc, PerspectiveCamera, ReplaceStencilOp, ShaderMaterial, Vector3, type Camera, type Group, type Object3D } from 'three';
 import { usePlanetGrowth } from './PlanetGrowth.js';
-import { advanceLaneClock, LANE_REST, LANE_STRAND, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, strandPoints, type LaneRoute, type RestStretch } from './lanes.js';
-import type { PlanetLanes } from './pathways.js';
+import { advanceLaneClock, LANE_REST, LANE_STRAND, laneDrawn, laneScale, laneDrawSeconds, laneHead, laneHeads, laneProgress, laneShown, restShown, SEA_LANE, strandPoints, type LaneRoute, type RestStretch } from '../layout/index.js';
+import type { PlanetLanes } from '../layout/index.js';
 
 export function laneRibbon(route: { points: Vector3[]; widths: readonly number[]; along?: readonly number[] }, lift = 0): BufferGeometry {
   const position: number[] = [], sideways: number[] = [], along: number[] = [], index: number[] = [];

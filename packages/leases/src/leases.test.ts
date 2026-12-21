@@ -645,7 +645,7 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
   t.after(() => waiting.end());
   const key = newKey();
   await seam.takeLease({ db: holding, key, capacity: 1, holder: holder(1), alive: () => true });
-  const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()";
+  const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database() AND backend_type = 'client backend'";
   let looksSeen = 0;
   const g = gate();
   let granted = false;
@@ -689,7 +689,7 @@ test("1.4 · a look that fails midway refuses with the reason and leaves no tick
     (error: unknown) => !(error instanceof seam.LeaseOutage) && (error as Error).message === "capacity reader failed",
   );
   assert.deepEqual(await pidsOf(observer, key), [], "the refused take left no ticket behind");
-  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database()");
+  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database() AND backend_type = 'client backend'");
   assert.equal(open.rowCount, 0, "no connection is left in a transaction holding the key's lock");
 });
 

@@ -288,7 +288,7 @@ test("1.53 a caller holding only the head holds no transaction open on the proje
       assert.equal(kindOf(head.value as SnapshotPage), "head");
 
       const open = await withTestClient(async (client) => (await client.query<{ state: string }>(
-        "SELECT state FROM pg_stat_activity WHERE datname = $1 AND xact_start IS NOT NULL AND pid <> pg_backend_pid()",
+        "SELECT state FROM pg_stat_activity WHERE datname = $1 AND xact_start IS NOT NULL AND pid <> pg_backend_pid() AND backend_type = 'client backend'",
         [`storytree_${name}`])).rows.map(({ state }) => state), "postgres");
 
       assert.deepEqual(open, [], "no session on the project has a transaction open while the caller holds only the head");

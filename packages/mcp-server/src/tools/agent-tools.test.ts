@@ -149,7 +149,7 @@ test("6.20 cancelling an MCP edit queued for the write lock leaves the record an
       const pending = client.callTool({ name: "edit_plan", arguments: { id: story.id, title: "Cancelled edit", project } }, { signal: abort.signal });
       const cancelled = assert.rejects(pending, /cancel/i);
       cancelled.catch(() => {});
-      await waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'")).rowCount,
+      await waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory' AND backend_type = 'client backend'")).rowCount,
         45_000, "the MCP edit to reach the project's write lock");
       assert.deepEqual(await library.get(story.id), story);
       abort.abort(new Error("cancel queued edit"));
@@ -311,7 +311,7 @@ for (const scenario of [
           (error: unknown) => { throw new Error(`${tool} failed before reaching the ${boundary} lock: ${String(error)}`); },
         );
         settledEarly.catch(() => {});
-        await Promise.race([settledEarly, waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = $1", [boundary === "admitted" ? "transactionid" : "advisory"])).rowCount,
+        await Promise.race([settledEarly, waitUntil(async () => (await observer.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = $1 AND backend_type = 'client backend'", [boundary === "admitted" ? "transactionid" : "advisory"])).rowCount,
           45_000, `${tool} to reach the ${boundary} lock`)]);
         abort.abort(new Error("cancel claim"));
         await cancelled;

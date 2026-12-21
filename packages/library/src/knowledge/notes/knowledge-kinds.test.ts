@@ -64,6 +64,43 @@ for (const backend of BACKENDS) {
     }
   });
 
+  contract("33.5", "an agent role's allowed-tools list is saved and edited as given, removed when unset, and refused when empty or not a list of non-empty names", async ({ knowledge, transactions }) => {
+    const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
+    const agent = fullKinds(reading.id).agent!;
+    const tools = ["Read", "Grep", "mcp__storytree__search_notes"];
+
+    const saved = await knowledge.writeKnowledge("agent", { ...agent, allowedTools: tools } as never);
+    assert.deepEqual(saved.fields.allowedTools, tools, "saved as given");
+    assert.deepEqual((await transactions.get(saved.id))?.fields.allowedTools, tools, "reads back as given");
+
+    const edited = await knowledge.editNote(saved.id, { allowedTools: ["Glob", "Bash"] } as never);
+    assert.deepEqual((edited?.fields as Record<string, unknown> | undefined)?.allowedTools, ["Glob", "Bash"], "edited as given");
+
+    const removed = await knowledge.editNote(saved.id, { allowedTools: undefined } as never);
+    assert.equal("allowedTools" in (removed?.fields ?? {}), false, "removed when unset");
+    assert.equal("allowedTools" in ((await transactions.get(saved.id))?.fields ?? {}), false, "stays removed on reading back");
+
+    const before = await transactions.history();
+    for (const [wrong, why] of [
+      [[], "an empty list"],
+      ["Read", "a name that is not in a list"],
+      [["Read", ""], "an empty name"],
+      [[1], "a name that is not text"],
+    ] as const) {
+      await assert.rejects(
+        knowledge.writeKnowledge("agent", { ...agent, allowedTools: wrong } as never),
+        (error: unknown) => error instanceof SchemaError && error.fields.includes("allowedTools"),
+        `a new role with ${why} is refused, naming the field`,
+      );
+      await assert.rejects(
+        knowledge.editNote(saved.id, { allowedTools: wrong } as never),
+        (error: unknown) => error instanceof SchemaError && error.fields.includes("allowedTools"),
+        `an edit to ${why} is refused, naming the field`,
+      );
+    }
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+  });
+
   contract("6.12", "a quality control check is saved with its question, the principles or guardrails it enforces and what graduated, each part with the day its trial started or it was struck and the arc a leak parks on, and refused without its question or enforcing none or anything else", async ({ knowledge, transactions }) => {
     const { principle, guardrail } = fullKinds("unused");
     const rule = await knowledge.writeKnowledge("principle", principle as never);

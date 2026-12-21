@@ -143,6 +143,28 @@ test("6.62 · write_note refuses a decision naming neither front_cover_of nor wh
   assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
 });
 
+test("6.62 · write_note naming neither front_cover_of nor whole_project files a decision that names links on the one held capability's shelf, and refuses it holding none, naming both ways to fill it, nothing written", async (t) => {
+  const { library, write, packets, context, note, stored, holding } = await shelvesWorld(t);
+  const term = await library.defineTerm({ term: "Packet", meaning: "What is compiled." });
+
+  holding(packets.id);
+  const filed = await write.act({ ...note("Linked and held"), links: [term.id] } as never, context, WORDS);
+  const [written] = await stored("Linked and held");
+  assert.equal(written?.id, (filed.data as { id: string }).id);
+  assert.deepEqual(written?.fields.frontCoverOf, [packets.id], "filed on the held capability's shelf though it names links");
+  assert.deepEqual(written?.fields.links, [term.id], "and keeps its links");
+
+  holding();
+  const { cursor } = await library.changesSince(0);
+  await assert.rejects(write.act({ ...note("Linked and nothing held"), links: [term.id] } as never, context, WORDS), (error: unknown) => {
+    assert.ok(error instanceof VerbRefusal, `a refusal, got: ${String(error)}`);
+    assert.ok(error.message.includes("front_cover_of") && error.message.includes("whole_project"), `names both ways to fill it:\n${error.message}`);
+    return true;
+  });
+  assert.deepEqual(await stored("Linked and nothing held"), [], "nothing written");
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+});
+
 test("6.45 · A decision filed on a part answers with that part's and each part one link from it on the map: their descriptions and contract titles quoted, a part with none said so, the edit_plan sentence, and nothing of a part two links away", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

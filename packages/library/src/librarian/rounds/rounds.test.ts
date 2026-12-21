@@ -280,12 +280,12 @@ test("26.13 the worklist lists, with its count, each accepted decision written o
     const unfiled = [bare, linked, resting, edited];
     const full = await worklist(library, { since: cursor });
     assert.deepEqual(full.rest?.unfiled?.map(({ id }) => id).sort(byId), unfiled.map(({ id }) => id).sort(byId));
-    assert.deepEqual(full.rest?.links.map(({ id }) => id).sort(byId), [old.id, edited.id, bare.id, resting.id, whole.id].sort(byId), "the unrested-links list is as before: linked-to and shelved decisions leave it");
+    assert.deepEqual(full.rest?.links.map(({ id }) => id).sort(byId), [old.id, edited.id, bare.id, resting.id].sort(byId), "the unrested-links list: linked-to, shelved and whole-project decisions leave it");
 
     const view = worklistView(full);
     assert.deepEqual([...(view.rest?.unfiled ?? [])].sort((a, b) => byId(a.id, b.id)), unfiled.map(({ id, fields }) => ({ id, type: "decision", title: fields.title })).sort((a, b) => byId(a.id, b.id)));
     assert.equal(view.rest?.counts.unfiled, 4);
-    assert.equal(view.rest?.counts.links, 5);
+    assert.equal(view.rest?.counts.links, 4);
 
     assert.ok(!full.rest?.unfiled?.some(({ id }) => id === whole.id), "a whole-project decision is filed, as the whole project's");
     const unsure = await worklist(library, {});

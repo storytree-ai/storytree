@@ -78,6 +78,19 @@ test("35.4 the worklist names each accepted decision on no shelf that no note re
   });
 });
 
+test("35.4 the worklist does not name a decision carrying the whole-project mark, whatever rests on it", async () => {
+  await withLibrary(async (library) => {
+    const bare = await wholeProject(library, "The MVP spec");
+    const marked = await library.recordDecision({ title: "The license", text: "MIT.", status: "accepted", wholeProject: true });
+    const other = await library.recordDecision({ title: "Every change is tested", text: "Always.", status: "accepted", wholeProject: true });
+
+    assert.deepEqual((await unrestedDecisions(library)).map((decision) => decision.id), [bare.id], "only the unmarked one is named");
+    const report = await worklist(library, { since: 0 });
+    assert.deepEqual(report.rest?.links.map(({ id }) => id), [bare.id], "the worklist's links list leaves out the marked ones");
+    assert.ok(![marked.id, other.id].some((id) => report.rest?.links.some((decision) => decision.id === id)));
+  });
+});
+
 test("35.5 the worklist finds related but unlinked neighbours for live notes written since the cursor, including edits", async () => {
   await withLibrary(async (library) => {
     const source = await wholeProject(library, "Verify Mailgun confirmation domains");

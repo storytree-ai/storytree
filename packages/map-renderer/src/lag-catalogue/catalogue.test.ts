@@ -188,7 +188,7 @@ test("13.1 · the lag catalogue judges a part picked by the open panel showing a
   assert.equal(isSettled({ panel: "open", still: true }, { ...page, part: undefined }), true);
 });
 
-test("13.1 · the lag catalogue times opening the app menu, the teaching journal, a menu section and the feedback corner, each named in the field and owned by the contract that draws it", () => {
+test("13.1 · the lag catalogue times opening the app menu, the teaching journal, a menu section and the feedback corner, each named in the field, the menu, journal and section owned by the contract that draws it and the feedback corner by its own budget contract", () => {
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
   const reset = by.get("hover-sweep")!.setup;
   const menuDrawn = { kind: "wait", until: { menu: "drawn" } };
@@ -196,7 +196,7 @@ test("13.1 · the lag catalogue times opening the app menu, the teaching journal
     "open-app-menu": { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" },
     "open-teaching-journal": { capability: "capability_197728799767", contract: "contract_16c0349a3abd" },
     "open-menu-section": { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" },
-    "open-feedback": { capability: "capability_5316acb58631", contract: "contract_434965e140b6" },
+    "open-feedback": { capability: "capability_5316acb58631", contract: "contract_f97f8284b6f8" },
   };
   const performs = {
     "open-app-menu": [{ kind: "click", selector: ".app-gear" }],

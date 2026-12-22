@@ -55,6 +55,27 @@ function fileResolver(root, workspace, sources) {
   };
 }
 
+const RELATIVE = /^\.{1,2}\//;
+const ALL = "*";
+const NAMED_STATEMENT = /\b(import|export)\s*(?:([\w$]+)\s*(?:,\s*)?)?(?:\{([^}]*)\}\s*)?from\s*(["'])([^"'\r\n]*)\4/g;
+const REEXPORT = /\bexport\s*\{([^}]*)\}\s*from\s*(["'])([^"'\r\n]*)\2\s*;?/g;
+
+function importedNames(list = "") {
+  return list.split(",").map((item) => item.trim()).filter((item) => item && !/^type\s/.test(item)).map((item) => item.split(/\s+/)[0]);
+}
+
+export function reexportNames(text) {
+  const names = new Map();
+  const rest = withoutComments(text).replace(TYPE_ONLY, "").replace(REEXPORT, (_, list, quote, specifier) => {
+    for (const item of list.split(",").map((part) => part.trim()).filter((part) => part && !/^type\s/.test(part))) {
+      const [from, , as = from] = item.split(/\s+/);
+      names.set(as, `${specifier}\0${from}`);
+    }
+    return "";
+  });
+  return rest.replaceAll(";", "").trim() === "" ? names : undefined;
+}
+
 const LITERAL_DYNAMIC_IMPORT = /\bimport\s*\(\s*(["'`])[^"'`\r\n]*\1/g;
 
 function edgeReader(root, workspace, sources, { staticOnly = false } = {}) {
@@ -67,36 +88,61 @@ function edgeReader(root, workspace, sources, { staticOnly = false } = {}) {
     const nodes = inPackage(pkg.dir, found ?? (subpath === "." ? undefined : subpath));
     return nodes.length > 0 ? nodes : [`${pkg.dir}/`];
   };
-  const readEdges = (file) => {
-    let text;
-    try {
-      text = readFileSync(path.join(root, file), "utf8");
-    } catch {
-      return { nodes: [] };
-    }
-    const readable = withoutComments(text).replace(TYPE_ONLY, "");
-    const runs = staticOnly ? readable.replace(LITERAL_DYNAMIC_IMPORT, "") : readable;
-    const dir = sources.get(file);
-    const from = path.posix.dirname(file);
-    const nodes = [...runs.matchAll(RELATIVE_PATH)]
-      .filter(([, relative]) => /[^./]/.test(relative))
-      .flatMap(([, relative]) => resolveFile(path.posix.normalize(path.posix.join(from, relative))));
-    nodes.push(...rootReads(root, runs));
-    for (const [, specifier] of runs.matchAll(SPECIFIER)) {
-      const named = workspace.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`));
-      if (named) nodes.push(...entryOf(named, specifier));
-    }
-    for (const [, specifier] of runs.matchAll(HASH_SPECIFIER)) {
+  const resolveSpecifier = (file, specifier) => {
+    if (RELATIVE.test(specifier)) return /[^./]/.test(specifier) ? resolveFile(path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier))) : [];
+    if (specifier.startsWith("#")) {
+      const dir = sources.get(file);
       const found = mapped(manifests.get(dir).imports ?? {}, specifier);
-      nodes.push(...(found === undefined ? [`${dir}/`] : inPackage(dir, found)));
+      return found === undefined ? [`${dir}/`] : inPackage(dir, found);
     }
-    return { nodes, widens: unreadableImport(runs, file) ? dir : undefined };
+    const named = workspace.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`));
+    return named ? entryOf(named, specifier) : [];
+  };
+  const nodesOf = (file, runs) => [
+    ...[...runs.matchAll(RELATIVE_PATH)].flatMap(([, specifier]) => resolveSpecifier(file, specifier)),
+    ...rootReads(root, runs),
+    ...[...runs.matchAll(SPECIFIER)].flatMap(([, specifier]) => resolveSpecifier(file, specifier)),
+    ...[...runs.matchAll(HASH_SPECIFIER)].flatMap(([, specifier]) => resolveSpecifier(file, specifier)),
+  ];
+  const runnable = (file) => {
+    try {
+      return withoutComments(readFileSync(path.join(root, file), "utf8")).replace(TYPE_ONLY, "");
+    } catch {
+      return undefined;
+    }
+  };
+  const readEdges = (file) => {
+    const readable = runnable(file);
+    if (readable === undefined) return { nodes: [] };
+    const runs = staticOnly ? readable.replace(LITERAL_DYNAMIC_IMPORT, "") : readable;
+    return { nodes: nodesOf(file, runs), widens: unreadableImport(runs, file) ? sources.get(file) : undefined };
+  };
+  const readNames = (file) => {
+    const names = new Map();
+    const add = (target, more) => names.set(target, new Set([...(names.get(target) ?? []), ...more]));
+    const readable = sources.has(file) ? runnable(file) : undefined;
+    if (readable === undefined) return names;
+    const rest = readable.replace(NAMED_STATEMENT, (_, kind, first, list, quote, specifier) => {
+      const read = [...(kind === "import" && first ? ["default"] : []), ...importedNames(list)];
+      for (const target of resolveSpecifier(file, specifier)) add(target, read);
+      return "";
+    });
+    for (const target of nodesOf(file, rest)) add(target, [ALL]);
+    return names;
+  };
+  const named = new Map();
+  const namesOf = (file) => {
+    if (!named.has(file)) named.set(file, readNames(file));
+    return named.get(file);
   };
   const edges = new Map();
-  return (file) => {
+  const edgesOf = (file) => {
     if (!edges.has(file)) edges.set(file, readEdges(file));
     return edges.get(file);
   };
+  edgesOf.namesFrom = (importer, target) => namesOf(importer).get(target);
+  edgesOf.text = runnable;
+  return edgesOf;
 }
 
 function closureOf(entry, { sources, listed, edgesOf }, { widen = true } = {}) {
@@ -124,11 +170,12 @@ function closureOf(entry, { sources, listed, edgesOf }, { widen = true } = {}) {
 
 export function readImportGraph(root, workspace, { harness } = {}) {
   const sources = readSources(root, workspace);
-  const walk = { sources, listed: [...sources.keys()], edgesOf: edgeReader(root, workspace, sources) };
+  const edgesOf = edgeReader(root, workspace, sources);
+  const walk = { sources, listed: [...sources.keys()], edgesOf };
   const tests = walk.listed
     .filter((file) => file.startsWith(`${sources.get(file)}/src/`) && /\.test\.(?:ts|mjs)$/.test(file))
     .map((file) => ({ file, dir: sources.get(file), nodes: closureOf(file, walk) }));
-  return { tests, harness: harness === undefined ? undefined : closureOf(harness, { ...walk, edgesOf: edgeReader(root, workspace, sources, { staticOnly: true }) }, { widen: false }) };
+  return { tests, namesFrom: edgesOf.namesFrom, text: edgesOf.text, harness: harness === undefined ? undefined : closureOf(harness, { ...walk, edgesOf: edgeReader(root, workspace, sources, { staticOnly: true }) }, { widen: false }) };
 }
 
 function heldVia(nodes, file) {
@@ -140,7 +187,33 @@ function heldVia(nodes, file) {
   return undefined;
 }
 
-export function classifyGraph(files, workspace, graph) {
+function holds(set, file) {
+  if (set === undefined) return false;
+  if (set.has(file)) return true;
+  for (let at = file.lastIndexOf("/"); at > 0; at = file.lastIndexOf("/", at - 1)) if (set.has(file.slice(0, at + 1))) return true;
+  return false;
+}
+
+function changedNames(file, graph, before) {
+  const then = TEST_FILE.test(file) || before === undefined ? undefined : before(file);
+  const was = then === undefined ? undefined : reexportNames(then);
+  const now = was === undefined ? undefined : graph.text?.(file);
+  const is = now === undefined ? undefined : reexportNames(now);
+  if (is === undefined) return undefined;
+  const names = [...new Set([...was.keys(), ...is.keys()])].filter((name) => was.get(name) !== is.get(name)).sort();
+  return names.length > 0 ? names : undefined;
+}
+
+function readsName(test, file, names, graph) {
+  for (const [node, via] of test.nodes) {
+    if (via !== "") continue;
+    const read = graph.namesFrom(node, file);
+    if (read !== undefined && (read.has("*") || names.some((name) => read.has(name)))) return true;
+  }
+  return false;
+}
+
+export function classifyGraph(files, workspace, graph, { before } = {}) {
   const changed = normalized(files);
   if (changed.length === 0) return { mode: "graph", dirs: [], select: {}, reason: "no change against origin/main was found, so no test can reach one" };
   const docs = changed.filter((file) => file.startsWith(DOCS));
@@ -150,6 +223,7 @@ export function classifyGraph(files, workspace, graph) {
   const whole = new Set();
   const unheld = [];
   const widened = new Set();
+  const narrowed = [];
   let renders = false;
   for (const file of changed) {
     if (measuredRoot(file)) continue;
@@ -165,9 +239,12 @@ export function classifyGraph(files, workspace, graph) {
       const inWorkspace = WORKSPACE_ROOTS.some((base) => file.startsWith(`${base}/`));
       return full(inWorkspace ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
     }
-    if (workspace.renderer?.includes(owner.dir) && !TEST_FILE.test(file)) renders = true;
-    const holders = graph.tests.filter((test) => heldVia(test.nodes, file) !== undefined);
-    if (holders.length === 0) {
+    const names = changedNames(file, graph, before);
+    if (names !== undefined) narrowed.push(`${file} changed only in its re-exports (${names.join(", ")}), so only tests importing those names run`);
+    if (workspace.renderer?.includes(owner.dir) && !TEST_FILE.test(file) && (names === undefined || holds(workspace.bundled, file))) renders = true;
+    const held = graph.tests.filter((test) => heldVia(test.nodes, file) !== undefined);
+    const holders = names === undefined ? held : held.filter((test) => (test.nodes.has(file) ? readsName(test, file, names, graph) : heldVia(test.nodes, file) !== ""));
+    if (held.length === 0) {
       whole.add(owner.dir);
       unheld.push(file);
     }
@@ -207,6 +284,7 @@ export function classifyGraph(files, workspace, graph) {
   const parts = [];
   if (count) parts.push(`${count} test files reach the changed files`);
   if (unheld.length) parts.push(`${unheld.join(", ")} held by no test's imports, so ${[...new Set(unheld.map((file) => workspace.find((p) => file.startsWith(`${p.dir}/`)).dir))].sort().join(", ")} run whole`);
+  parts.push(...narrowed);
   if (widened.size) parts.push(`${[...widened].sort().join(", ")} imports by a name the graph cannot read, so tests reaching it depend on its whole package`);
   if (docs.length) parts.push(`${docs.length} under docs/, ${readers.length ? `read by ${readers.sort().join(", ")}` : "which no test reads"}`);
   if (guidance.length) parts.push(`${guidance.length} generated guidance files, ${guidanceReaders.size ? `read by ${[...guidanceReaders].sort().join(", ")}` : "which no test reads"}`);

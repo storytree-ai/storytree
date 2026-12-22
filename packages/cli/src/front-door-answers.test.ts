@@ -195,6 +195,8 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     const claims = await world.run(["claims", "--help"]);
     const sessionClaims = await world.run(["session", "claims", "--help"]);
     const workspaceClaims = await world.run(["workspace", "claims", "--help"]);
+    const findText = await world.run(["find-text", "--help"]);
+    const fileOwned = await world.run(["file", "owners", "README.md"]);
 
     assert.equal(waited.code, 0, waited.stderr);
     assert.match(waited.stdout, /storytree wait is storytree arc increment wait\n/);
@@ -226,6 +228,13 @@ test("1.36 a word agents guess for a job a command already does runs that comman
     assert.equal(workspaceClaims.code, 0, workspaceClaims.stderr);
     assert.match(workspaceClaims.stdout, /storytree workspace claims is storytree noticeboard\n/);
     assert.match(workspaceClaims.stdout, /storytree noticeboard \[<increment\|capability>\]/);
+    assert.equal(findText.code, 0, findText.stderr);
+    assert.match(findText.stdout, /storytree find-text is storytree library exact\n/);
+    assert.match(findText.stdout, /storytree library exact <text\|@file> \[--kind <kind>\] \[--field <name>\]/);
+    assert.equal(fileOwned.code, 0, fileOwned.stderr);
+    assert.match(fileOwned.stdout, /storytree file owners is storytree workspace owners\n/);
+    assert.match(fileOwned.stdout, /README\.md: in no story's package/);
+    assert.deepEqual(fileOwned.stdout.split(/[\n\r\u2028\u2029]/).filter((line) => line.trimStart().startsWith("owners:")), []);
   });
 });
 

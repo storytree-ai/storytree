@@ -52,7 +52,7 @@ test("2.2 any file the workspace graph cannot account for runs everything, and s
     "pnpm-workspace.yaml": /pnpm-workspace\.yaml/,
     "package.json": /package\.json/,
     "packages/forest/package.json": /package\.json/,
-    ".github/workflows/ci.yml": /ci\.yml/,
+    ".github/secret-check-exemptions.txt": /secret-check-exemptions\.txt/,
     "packages/README.md": /no workspace package/,
     "packages/gone/src/old.ts": /no workspace package/,
     "packages/pg/src/server.ts": /test harness/,

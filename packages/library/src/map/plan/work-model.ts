@@ -37,7 +37,8 @@ export interface ContractWriteOptions extends WriteOptions {
 }
 export interface CapabilityWriteOptions extends WriteOptions {
   readonly pending?: readonly PendingPlanChange[];
-  readonly levels?: readonly string[];
+  readonly levels?: readonly string[] | undefined;
+  readonly levelsChecked?: boolean | undefined;
 }
 
 export class WorkModel {
@@ -93,7 +94,7 @@ export class WorkModel {
       await checkReference(this.#records, "story", capability.story, "story");
       await checkReferences(this.#records, "dependsOn", capability.dependsOn, "capability");
       const covers = await this.#covered(capability.story, capability.covers);
-      if (capability.parent !== undefined) await this.#refuseParent(capability.parent, capability.story, undefined, options?.levels);
+      if (capability.parent !== undefined) await this.refuseParent(capability.parent, capability.story, undefined, { levels: options?.levels });
       const { pending = [], levels: _levels, ...write } = options ?? {};
       const title = await this.#capabilityNumbered(capability.title, capability.story, pending);
       const links = !Array.isArray(capability.dependsOn) ? undefined : await split(this.#records, capability.story, capability.dependsOn);
@@ -115,7 +116,7 @@ export class WorkModel {
       if (Array.isArray(fields.dependsOn)) await this.#refuseLoop(id, fields.dependsOn);
       if (fields.story !== undefined && fields.story !== stored.fields.story) await this.#refuseNestedMove(stored, "parent" in fields);
       if (fields.title !== undefined || fields.story !== undefined) await this.#refuseTakenCapabilityNumber(fields.title ?? stored.fields.title, fields.story ?? stored.fields.story, id);
-      if (fields.parent !== undefined) await this.#refuseParent(fields.parent, fields.story ?? stored.fields.story, id, options?.levels);
+      if (fields.parent !== undefined) await this.refuseParent(fields.parent, fields.story ?? stored.fields.story, id, { levels: options?.levels, levelsChecked: options?.levelsChecked });
       let edit: CapabilityEdit = fields;
       if ("story" in fields || "covers" in fields) {
         const covers = await this.#covered(fields.story ?? stored.fields.story, "covers" in fields ? fields.covers : stored.fields.covers, id);
@@ -324,16 +325,19 @@ export class WorkModel {
     return `${nextFree(await capabilitiesOf(this.#records, story, pending))} · ${title}`;
   }
 
-  async #refuseParent(parent: unknown, story: unknown, self: string | undefined, levels: readonly string[] | undefined): Promise<void> {
+  async refuseParent(parent: unknown, story: unknown, self: string | undefined, { levels, levelsChecked, pending = [] }: CapabilityWriteOptions): Promise<void> {
     const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "parent", problem }]); };
     const named = (await liveRecord(this.#records, parent, ["capability"])) as SchemaRecord<"capability"> | null;
     if (named === null) refuse(`${String(parent)} is no live capability`);
-    if (named!.fields.story !== story) refuse(`${named!.id} is a capability of another story: a capability sits inside one of its own story's`);
-    const capabilities = new Map((await this.#records.list("capability")).map((capability) => [capability.id, capability]));
-    for (let at: string | undefined = named!.id; at !== undefined; at = capabilities.get(at)?.fields.parent) {
-      if (at === self) refuse(`${named!.id} is ${self} itself or a capability inside it: a capability cannot sit inside itself`);
+    if (pending.some((change) => change.record === named!.id && "retire" in change)) refuse(`${named!.id} is pending retirement on this increment`);
+    const theirs = new Map((await capabilitiesOf(this.#records, story as string, pending)).map((capability) => [capability.id, capability]));
+    if (!theirs.has(named!.id)) refuse(`${named!.id} is a capability of another story: a capability sits inside one of its own story's`);
+    const passed = new Set<string>();
+    for (let at: string | undefined = named!.id; at !== undefined; at = theirs.get(at)?.fields.parent ?? undefined) {
+      if (at === self || passed.has(at)) refuse(`${named!.id} is ${self} itself or a capability inside it: a capability cannot sit inside itself`);
+      passed.add(at);
     }
-    if (levels === undefined || levels.length === 0) refuse(`${named!.id} has no folder with its own entry file (index.ts, index.js or __init__.py) or nested package behind it: a capability sits inside another only where its code has such a level`);
+    if (!levelsChecked && (levels === undefined || levels.length === 0)) refuse(`${named!.id} has no folder with its own entry file (index.ts, index.js or __init__.py) or nested package behind it: a capability sits inside another only where its code has such a level`);
   }
 
   async #refuseNestedMove(stored: SchemaRecord<"capability">, parentGiven: boolean): Promise<void> {

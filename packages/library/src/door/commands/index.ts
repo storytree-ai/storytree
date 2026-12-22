@@ -370,7 +370,7 @@ const edit = verb({
     const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
     const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting, increment }, { ...writer, ...levels });
+      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)
@@ -391,8 +391,7 @@ const edit = verb({
     const removed = remove.length === 0 ? "" : `${changed === "" ? "" : ", "}removed ${remove.join(", ")}`;
     const from = record.type === "contract" && Object.hasOwn(values, "edge") ? (record.fields as { capability?: string }).capability : undefined;
     const bare = await bareSaid(library, from, `library new contract --capability ${from} --title <title>`);
-    const nested = !nesting ? "" : fields.parent === undefined ? " Its parent was cleared on the live plan at once: it is a top capability again." : " Its parent went to the live plan at once, since the levels behind it were read from the code as it stands now.";
-    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${bare}${nested}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
+    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${bare}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
 });
 

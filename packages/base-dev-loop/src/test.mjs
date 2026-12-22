@@ -8,7 +8,7 @@ import { putProductionBack } from "./against-main.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
-import { recordTestRun } from "./test-runs.mjs";
+import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
 import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
@@ -43,6 +43,7 @@ let againstSha;
 let clock;
 
 const holdNothing = async () => () => {};
+const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
 export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now, harness: entry = harnessEntry(tested) } = {}) {
   hold = takeHold;
@@ -161,6 +162,7 @@ async function main() {
     if (flags.scope) return 0;
     if (units.length === 0) {
       console.log("nothing to run");
+      if (WHOLE_SCOPES[decided] !== undefined && shard === undefined) recordEmptyRun(root);
       return 0;
     }
     jobs = Math.min(jobs, units.length);
@@ -300,8 +302,6 @@ async function runTests(env, units) {
   keepWholeRun(units.length, passed);
   return passed ? 0 : 1;
 }
-
-const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
 function keepWholeRun(units, passed) {
   const scope = WHOLE_SCOPES[decided];

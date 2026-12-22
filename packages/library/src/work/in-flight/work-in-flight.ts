@@ -70,11 +70,13 @@ export class WorkInFlight {
       await checkReadOnlyListing(this.#records, fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
       if (outcome === undefined) {
+        const stored = new Map((await this.#records.select("increment", ["waits"], { not: { status: "closed" } })).map((open) => [open.id, (open.fields.waits ?? []).map(({ on }) => on)]));
         const follows = new Set((fields.waits ?? []).map(({ on }) => on));
+        for (const id of follows) for (const on of stored.get(id) ?? []) if (stored.has(on)) follows.add(on);
         const shared = (await this.openListing(fields.capabilities ?? [])).filter((other) => !follows.has(other.increment) && !other.capabilities.every((capability) => follows.has(capability)));
         if (shared.length > 0) {
           const claims = shared.flatMap((other) => other.capabilities).map((capability) => `${capability}'s claim`).join(" and ");
-          throw new RangeError(`${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
+          throw new RangeError(`refused: ${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
         }
       }
       const waitsFor = fields.waitsFor?.map(checkedWaitFor);

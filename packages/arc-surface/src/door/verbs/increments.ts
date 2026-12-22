@@ -1,6 +1,6 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { listedNotice } from "@storytree/library";
-import { refuseHeldIncrementEdit } from "@storytree/library/commands";
+import { refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseSharedCapability } from "@storytree/library/commands";
 
 import { listOf, type ArcVerbContext } from "./context.js";
 import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machineGiven, poolOnlyOnNew } from "./increment-plan.js";
@@ -90,8 +90,8 @@ export const incrementUnstart = verb({
     if (increment?.type !== "increment") throw new VerbRefusal(`no increment "${id}" in this project`);
     const status = (increment.fields as { status: string }).status;
     if (status !== "active") throw new VerbRefusal(`${id} is ${status}, not active: only active work returns to proposal.`);
-    const holder = (await context.sessions.claims(context)).find((claim) => claim.increment === id);
-    if (holder !== undefined) throw new VerbRefusal(`${id} is held by ${holder.label} session ${holder.session} (${holder.reason}): it is work in progress. Its holder releases it, which returns it to proposal.`);
+    const holder = refuseHeldUnstart(await context.sessions.claims(context), id);
+    if (holder !== undefined) throw new VerbRefusal(holder);
     await library.returnIncrement(id, context.writer);
     return { text: `${id} is a proposal again: nobody holds it.`, next: [{ command: `arc show ${(increment.fields as { arc: string }).arc}`, why: "see the arc" }] };
   },
@@ -117,34 +117,23 @@ export const incrementEdit = verb({
       fields.remedies = [...new Set([...had, ...(fields.remedies as string[])])];
     }
     const stored = fields.capabilities === undefined ? undefined : ((await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string } | undefined);
-    if (((fields.capabilities as string[] | undefined) ?? []).length > 0 && given["none-needed"] === undefined && stored?.noneNeeded !== undefined) {
-      throw new VerbRefusal(`${id} holds a none-needed reason ("${stored.noneNeeded}"): give --none-needed none in the same edit to clear it before setting capabilities`);
-    }
+    const kept = refuseNoneNeededOverwrite(id, stored?.noneNeeded, fields.capabilities as string[] | undefined, given["none-needed"] !== undefined);
+    if (kept !== undefined) throw new VerbRefusal(kept);
     const had = stored?.capabilities ?? [];
-    const held = refuseHeldIncrementEdit(await context.sessions.claims(context), context.session, id, { body: fields.body, capabilities: fields.capabilities as string[] | undefined }, had);
+    const claims = await context.sessions.claims(context);
+    const held = refuseHeldIncrementEdit(claims, context.session, id, { body: fields.body, capabilities: fields.capabilities as string[] | undefined }, had);
     if (held !== undefined) throw new VerbRefusal(held);
     const added =((fields.capabilities as string[] | undefined) ?? []).filter((capability) => !had.includes(capability));
-    await refuseShared(id, added, context);
+    const shared = await refuseSharedCapability(library, claims, context.session, id, added);
+    if (shared !== undefined) throw new VerbRefusal(shared);
     const edited = await library.editIncrement(id, fields as never, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     });
     if (edited === null) throw new VerbRefusal(`no increment "${id}" in this project`);
-    const shared = await library.openListing(added, id);
-    return { text: [`Edited increment ${id}.`, ...shared.map((other) => `${listedNotice(other)}.`)].join("\n") };
+    const listing = await library.openListing(added, id);
+    return { text: [`Edited increment ${id}.`, ...listing.map((other) => `${listedNotice(other)}.`)].join("\n") };
   },
 });
-
-async function refuseShared(target: string, capabilities: readonly string[], context: ArcVerbContext): Promise<void> {
-  const claims = await context.sessions.claims(context);
-  const others = claims.filter((claim) => claim.session !== context.session && claim.holder === "live" && claim.increment !== undefined && claim.increment !== target);
-  for (const claim of others) {
-    const listed = ((await context.library.get(claim.increment!))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    const heldElsewhere = (id: string) => claims.some((one) => one.capability === id && one.holder === "live" && one.session !== claim.session);
-    const capability = capabilities.find((id) => listed.includes(id) && !heldElsewhere(id));
-    if (capability !== undefined)
-      throw new VerbRefusal(`${capability} is already on the capabilities list of ${claim.increment}, which ${claim.label} session ${claim.session} holds (${claim.reason}): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.`);
-  }
-}
 
 export const incrementCorrectClosure = verb({
   command: {

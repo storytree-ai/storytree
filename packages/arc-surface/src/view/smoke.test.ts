@@ -10,7 +10,7 @@ import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
 import { mountArcSurface } from "./index.js";
 
-test("3.6 the public smoke check visits the mounted scopes and opens every root arc's caret, judging only drawn chips and root bars", async (t) => {
+test("9.3 the public smoke check visits the mounted scopes and opens every root arc's caret, judging only drawn chips and root bars", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -92,7 +92,7 @@ test("3.6 the public smoke check visits the mounted scopes and opens every root 
     ["arc not drawn: missing", "increment not drawn: missing work"]);
 });
 
-test("3.6 the smoke check counts an increment a strip's mark folds as drawn, and asks no flag of its holder, which the mark hides", () => {
+test("9.3 the smoke check counts an increment a strip's mark folds as drawn, and asks no flag of its holder, which the mark hides", () => {
   const work = record("held", "increment", { arc: "a", title: "Held work", objective: "o", body: "b", status: "proposal" });
   const at = new Date().toISOString();
   const board = boardView({ arcs: [{ arc: record("a", "arc", { title: "A", intent: "i", endState: "e" }), state: "active", increments: [work], questions: [] }], waits: {}, heldOn: {} },

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -435,12 +435,12 @@ export function unitLimit(unit, { home = defaultHome(), platform = process.platf
   return { ms: Math.min(UNIT_LIMIT_CEILING_MS, ms * 2 ** kills), source: `${source}, grown after ${kills} kill${kills === 1 ? "" : "s"}` };
 }
 
-export function testLimit(file, name, { home = defaultHome(), platform = process.platform, arch = process.arch } = {}) {
-  return limitFrom(testRows(home, platform, arch).filter((row) => row.file === file && row.test === name));
+export function testLimit(file, name, { home = defaultHome(), platform = process.platform, arch = process.arch, moves } = {}) {
+  return limitFrom(testRows(home, platform, arch, moves).filter((row) => row.file === file && row.test === name));
 }
 
-export function unitTestLimit(unit, { home = defaultHome(), platform = process.platform, arch = process.arch } = {}) {
-  const tests = Map.groupBy(testRows(home, platform, arch).filter((row) => row.file === unit || row.file.startsWith(`${unit}/`)), (row) => JSON.stringify([row.file, row.test]));
+export function unitTestLimit(unit, { home = defaultHome(), platform = process.platform, arch = process.arch, moves } = {}) {
+  const tests = Map.groupBy(testRows(home, platform, arch, moves).filter((row) => row.file === unit || row.file.startsWith(`${unit}/`)), (row) => JSON.stringify([row.file, row.test]));
   let largest = { ms: TEST_LIMIT_MS, source: "default" };
   for (const [key, rows] of tests) {
     const limit = limitFrom(rows);
@@ -450,7 +450,7 @@ export function unitTestLimit(unit, { home = defaultHome(), platform = process.p
   return largest;
 }
 
-export function namedFilesLimit(files, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
+export function namedFilesLimit(files, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1, moves } = {}) {
   const units = new Set(readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit !== undefined && row.platform === platform && row.arch === arch).map((row) => row.unit));
   const base = defaultUnitLimit(env);
   let unit = base.source === "default" ? { ms: base.ms, source: "default; STORYTREE_UNIT_LIMIT_MS raises it" } : base;
@@ -461,13 +461,34 @@ export function namedFilesLimit(files, { home = defaultHome(), platform = proces
       const learned = unitLimit(owner, { home, platform, arch, env, jobs });
       if (learned.ms > unit.ms) unit = { ms: learned.ms, source: `${learned.source} for ${owner}` };
     }
-    const own = unitTestLimit(file, { home, platform, arch });
+    const own = unitTestLimit(file, { home, platform, arch, moves });
     if (own.ms > test.ms) test = own;
   }
   return { unit, test };
 }
 
-const testRows = (home, platform, arch) => readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.test !== undefined && row.platform === platform && row.arch === arch);
+const testRows = (home, platform, arch, moves = new Map()) => readJsonLines(path.join(home, "test-timings.jsonl"))
+  .filter((row) => row.test !== undefined && row.platform === platform && row.arch === arch)
+  .map((row) => ({ ...row, file: moves.get(row.file) ?? row.file }));
+
+export function movedTestFiles(root, { home = defaultHome() } = {}) {
+  const gone = (file) => !existsSync(path.join(root, file));
+  const moves = new Map();
+  if (!readJsonLines(path.join(home, "test-timings.jsonl")).some((row) => row.test !== undefined && gone(row.file))) return moves;
+  let log;
+  try {
+    log = execFileSync("git", ["log", "--topo-order", "--reverse", "--diff-filter=R", "-M", "--name-status", "-z", "--format=", "--", "*.test.*"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return moves;
+  }
+  const fields = log.split("\0");
+  for (let at = 0; at + 2 < fields.length; at += 3) {
+    const [from, to] = fields.slice(at + 1, at + 3);
+    for (const [old, present] of moves) if (present === from) moves.set(old, to);
+    moves.set(from, to);
+  }
+  return new Map([...moves].filter(([old]) => gone(old)));
+}
 
 function limitFrom(rows) {
   const passes = rows.filter((row) => row.result === "pass").slice(-RECENT_PASSES);
@@ -570,11 +591,11 @@ function unitRowReason({ ms, timedOut, running = [], idle = [], exitHung = [], u
   return `timed out after ${took} (${limit}), killed; ${what}`;
 }
 
-export function recordTimings(units, { home = defaultHome(), jobs = 1, trimAt = TRIM_TIMINGS_AT, tests = [] } = {}) {
+export function recordTimings(units, { home = defaultHome(), jobs = 1, trimAt = TRIM_TIMINGS_AT, tests = [], moves } = {}) {
   const at = new Date().toISOString();
   const file = path.join(home, "test-timings.jsonl");
   const { platform, arch } = process;
-  const held = new Set(tests.length === 0 ? [] : testRows(home, platform, arch).map((row) => JSON.stringify([row.file, row.test])));
+  const held = new Set(tests.length === 0 ? [] : testRows(home, platform, arch, moves).map((row) => JSON.stringify([row.file, row.test])));
   const lines = [
     ...Object.entries(units).map(([unit, { result, ms, timedOut = false }]) => JSON.stringify({ at, platform, arch, unit, result, ms, timedOut, jobs })),
     ...tests

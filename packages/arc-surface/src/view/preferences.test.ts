@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readPreferences, writePreferences } from "./preferences.js";
 
-test("3.7 each project remembers its arcs' scope between launches, and keeps no picked arc to reopen", () => {
+test("9.4 each project remembers its arcs' scope between launches, and keeps no picked arc to reopen", () => {
   const saved = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => void saved.set(key, value) } });
   try {

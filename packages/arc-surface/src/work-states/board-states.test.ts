@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { BoardClaim } from "../board/board-log.js";
+import type { BoardClaim } from "../agents/board-log.js";
 import type { FieldsOf, Hold, NoteWait } from "@storytree/library";
 import { arcState, incrementState, questionsBehind } from "./board-states.js";
 

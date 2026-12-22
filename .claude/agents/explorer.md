@@ -4,6 +4,7 @@ description: "Read-only search subagent: sweeps the repo and the library for a q
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob, Bash, mcp__storytree__search_notes, mcp__storytree__open, mcp__storytree__show_plan
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "explorer" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

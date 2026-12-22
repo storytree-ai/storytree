@@ -1,4 +1,4 @@
-import { pullOf, type BoardClaim, type BoardLog } from "../board/board-log.js";
+import { pullOf, type BoardClaim, type BoardLog } from "./board-log.js";
 
 export type BoardAgent = BoardClaim & {
   startedAt: string;

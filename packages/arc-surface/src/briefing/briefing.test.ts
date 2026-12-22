@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FieldsOf } from "@storytree/library";
 import { boardView } from "../board/board.js";
-import type { BoardClaim, BoardSession } from "../board/board-log.js";
+import type { BoardClaim, BoardSession } from "../agents/board-log.js";
 import { boardLog } from "../testing/board-log.js";
 import { stubMarks } from "../testing/marks.js";
 import { renderBoard as drawBoard } from "../view/render.js";

@@ -3,6 +3,8 @@ name: frontend-builder
 description: "Builds a visual unit in two stages — green on the test writer's red geometry and behaviour tests, then a captured, principle-cited look that lands with its pictures — never editing a test or self-accepting the appearance."
 model: sonnet
 effort: high
+skills: drive-and-capture-the-map
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "frontend-builder" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

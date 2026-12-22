@@ -5,7 +5,7 @@ import { openCapabilities, openContracts, type BoardScope } from "../board/board
 import type { BoardView } from "../board/board.js";
 import type { ClosedRange } from "../board/closed-range.js";
 import type { ArcDrawn } from "../board/smoke.js";
-import { pageTimers, type Timers } from "./timers.js";
+import { pageTimers, type Timers } from "../board/timers.js";
 import type { CiExpected } from "../board/ci-bars.js";
 import { copyIcon, renderBoard, renderCiBars, type ClaimMarks } from "./render.js";
 import { readPreferences, writePreferences } from "./preferences.js";

@@ -3,6 +3,7 @@ name: builder
 description: "Writes the least production code that turns the test writer's red tests green for one increment of storytree's own development; never edits a test, and hands one it judges wrong back through the session."
 model: sonnet
 effort: high
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "builder" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readSettings } from "../settings/settings.js";
-import { withTempDir } from "../testing/folders.js";
+import { readSettings } from "../../settings/settings.js";
+import { withTempDir } from "../../testing/folders.js";
 import { renderSettings, saveState } from "./render.js";
 
-test("2.7 the panel renders every reading with its value, source, meaning and labelled control", async () => {
+test("8.1 the panel renders every reading with its value, source, meaning and labelled control", async () => {
   await withTempDir((home) => {
     const readings = readSettings(home);
     const html = renderSettings(readings);
@@ -26,7 +26,7 @@ test("2.7 the panel renders every reading with its value, source, meaning and la
   });
 });
 
-test("2.7 each settings tab shows the settings that declare its group, and a new one joins by its group alone", async () => {
+test("8.1 each settings tab shows the settings that declare its group, and a new one joins by its group alone", async () => {
   await withTempDir((home) => {
     const readings = readSettings(home);
     const names = (html: string) => [...html.matchAll(/data-setting="([^"]+)"/g)].map((match) => match[1]);
@@ -37,6 +37,6 @@ test("2.7 each settings tab shows the settings that declare its group, and a new
   });
 });
 
-test("2.8 saving the library location says it applies when the app next opens", () => {
+test("8.2 saving the library location says it applies when the app next opens", () => {
   assert.equal(saveState("library", { ok: true, value: {} }).status, "Saved · applies when storytree next opens");
 });

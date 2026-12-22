@@ -3,11 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { withTempDir } from "../testing/folders.js";
-import { renderSettings } from "../view/render.js";
+import { renderSettings } from "../door/view/render.js";
 import { settingsActions } from "./panel.js";
 import { readSettings, setSetting } from "./settings.js";
 
-test("2.7 the panel reads every setting and writes through the CLI's writers", async () => {
+test("8.1 the panel reads every setting and writes through the CLI's writers", async () => {
   await withTempDir(async (home) => {
     const panel = settingsActions(home);
     assert.deepEqual(await panel.readSettings(), { ok: true, value: readSettings(home) });
@@ -40,7 +40,7 @@ test("2.13 the panel offers a Postgres address as the library's other location, 
   });
 });
 
-test("2.8 refusal crosses IPC as the exact writer reason and preserves saved bytes", async () => {
+test("8.2 refusal crosses IPC as the exact writer reason and preserves saved bytes", async () => {
   await withTempDir(async (home) => {
     const panel = settingsActions(home);
     setSetting("context-guidance", "420000", home);

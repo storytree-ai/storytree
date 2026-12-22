@@ -535,13 +535,14 @@ test("2.20 · import-graph scope: a non-test source naming a literal .github/wor
   assert.match(decision.reason, /lint\.mjs|packages\/globber/);
 });
 
-test("2.20 · import-graph scope: a workflow file no test file reads selects no test of the file-reading packages, is not full, and the scope line says no test reads it", (t) => {
+test("2.20 · import-graph scope: a workflow file only a non-test glob reader names runs that reader's package whole, selects nothing of the other packages, is not full, and the scope line says it is read by that reader", (t) => {
   const decision = decider(workflowWorkspace(t))(".github/workflows/lonely.yml");
   assert.notEqual(decision.mode, "full", decision.reason);
   assert.equal(decision.mode, "graph", decision.reason);
-  assert.ok(!decision.dirs.includes("packages/reader"), decision.reason);
-  assert.ok(!decision.dirs.includes("packages/other"), decision.reason);
-  assert.match(decision.reason, /no test reads/);
+  assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/globber"], select: {} });
+  assert.match(decision.reason, /1 workflow file/);
+  assert.match(decision.reason, /read by .*(lint\.mjs|packages\/globber)/);
+  assert.doesNotMatch(decision.reason, /no test reads/);
 });
 
 test("2.20 · import-graph scope: a workflow file with no reader at all selects nothing and the scope line says no test reads it", (t) => {
@@ -578,13 +579,15 @@ test("2.20 · package scope: a workflow change selects the packages whose code r
   assert.match(scopeLine(none), /^scope: affected — nothing — .*no test reads/);
 });
 
-test("2.20 · the real workspace: a change to captures-nightly.yml alone is not full and selects packages/repo-checks' capture-runs.test.mjs, which reads it by a relative URL", () => {
+test("2.20 · the real workspace: a change to captures-nightly.yml alone is not full and runs packages/repo-checks (its workflow-env.mjs names the .github/workflows/*.yml glob) without running every package", () => {
   const ws = readWorkspace(repoRoot);
   const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
   const decision = api("classifyGraph")([".github/workflows/captures-nightly.yml"], ws, graph);
   assert.equal(decision.mode, "graph", decision.reason);
   assert.ok(decision.dirs.includes("packages/repo-checks"), decision.reason);
-  assert.ok(decision.select["packages/repo-checks"].includes("packages/repo-checks/src/capture-runs/capture-runs.test.mjs"), decision.reason);
+  assert.equal(decision.select["packages/repo-checks"], undefined);
+  assert.ok(!decision.dirs.includes("packages/forest"), decision.reason);
+  assert.ok(!decision.dirs.includes("packages/library"), decision.reason);
   assert.match(decision.reason, /1 workflow file/);
 });
 

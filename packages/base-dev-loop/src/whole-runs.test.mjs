@@ -242,19 +242,25 @@ function gateUnder(t, home, { typecheck = 0, onLint = () => 0 } = {}) {
     assert.equal(ran.status, 0, ran.output);
     return ran.status;
   };
-  return { run, now: () => clock.at, started };
+  const hold = async () => {
+    clock.at += HOLD_WAIT_MS;
+    return () => {
+      clock.at += AFTER_TABLE_MS;
+    };
+  };
+  return { run, hold, now: () => clock.at, started };
 }
 
 const composition = { parts: [{ name: "check:lint", command: lint }], owners: ["linter"], graph: { linter: [] } };
 const gate = (options) => runGate({ steps: async () => composition, partsOff: () => [], standIns: noStandIns, log: () => {}, ...options });
 
-test("7.2 · the gate appends one gate row once its table prints, carrying its own test step's scope and units, not another run's, its result from its code, and ms from runGate's start", { timeout: 300_000 }, async (t) => {
+test("7.2 · the gate appends one gate row once its table prints, carrying its own test step's scope and units, not another run's, its result from its code, and ms from runGate's start less its wait for its hold", { timeout: 300_000 }, async (t) => {
   const home = temp(t, "wr-home-");
   append(home, testRow({ scope: "scoped", units: 3, at: new Date(Date.now() - 3_600_000).toISOString() }));
 
   for (const [index, [typecheck, code, result]] of [[0, 0, "pass"], [1, 1, "fail"]].entries()) {
-    const { run, now, started } = gateUnder(t, home, { typecheck });
-    assert.equal(await gate({ root: project(t, {}), home, run, now }), code);
+    const { run, hold, now, started } = gateUnder(t, home, { typecheck });
+    assert.equal(await gate({ root: project(t, {}), home, run, hold, now }), code);
 
     const gates = rows(home).filter((row) => row.kind === "gate");
     assert.equal(gates.length, index + 1, `one gate row per gate run: ${JSON.stringify(rows(home))}`);
@@ -264,8 +270,8 @@ test("7.2 · the gate appends one gate row once its table prints, carrying its o
     assert.equal(row.units, 2, "the test step's own row ran 2 units; the other runs' rows ran 3, 5 and 7");
     assert.equal(row.result, result);
     assertMachine(row);
-    assert.equal(row.ms, 3500, "the injected clock moved 1000 ms in typecheck, 2000 in test and 500 in check:lint, all after runGate's start and before its table");
-    assert.equal(row.at, new Date(started + 3500).toISOString(), "at is the injected clock's reading when the table printed");
+    assert.equal(row.ms, 3500, `the injected clock moved 1000 ms in typecheck, 2000 in test and 500 in check:lint, all after runGate's start and before its table; the ${HOLD_WAIT_MS} ms it moved while the hold was being taken and the ${AFTER_TABLE_MS} ms at its release are not the run's time`);
+    assert.equal(row.at, new Date(started + 3500 + HOLD_WAIT_MS).toISOString(), "at is the injected clock's reading when the table printed, after the hold was taken");
   }
 });
 

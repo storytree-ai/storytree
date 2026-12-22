@@ -1,4 +1,5 @@
 import type { Library, Storytree } from "@storytree/library";
+import { refuseSharedCapability } from "@storytree/library/commands";
 import { z } from "zod";
 
 import { closed, currentBranch, increments, readClaims, releaseAsked } from "@storytree/session-management";
@@ -415,7 +416,8 @@ export interface IncrementChanges {
 export async function incrementFields(target: string, { capabilities, none_needed, machine, estimate_hours, escape }: IncrementChanges, call: Call): Promise<{ fields: Record<string, unknown> } | { refused: Answer }> {
   if (capabilities !== undefined) {
     const had = ((await call.library.get(target))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    const shared = await sharedCapability(target, capabilities.filter((capability) => !had.includes(capability)), call);
+    const added = capabilities.filter((capability) => !had.includes(capability));
+    const shared = await refuseSharedCapability(call.library, await readClaims(call.log, call.library.name, { quietMs: call.quietMs }), call.caller.session, target, added);
     if (shared !== undefined) return { refused: { text: shared, refused: true } };
   }
   const named = machine === undefined ? undefined : await machineChecked(call.storytree, machine);
@@ -429,17 +431,4 @@ export async function incrementFields(target: string, { capabilities, none_neede
       ...(escape === undefined ? {} : { escape: escape === "none" ? undefined : { causedBy: escape.caused_by, ...(escape.commit === undefined ? {} : { commit: escape.commit }), story: escape.story } }),
     },
   };
-}
-
-async function sharedCapability(target: string, capabilities: readonly string[], { library, log, quietMs, caller }: Call): Promise<string | undefined> {
-  const claims = await readClaims(log, library.name, { quietMs });
-  const others = claims.filter((claim) => claim.session !== caller.session && claim.holder === "live" && claim.increment !== undefined && claim.increment !== target);
-  for (const claim of others) {
-    const listed = ((await library.get(claim.increment!))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    const heldElsewhere = (id: string) => claims.some((one) => one.capability === id && one.holder === "live" && one.session !== claim.session);
-    const capability = capabilities.find((id) => listed.includes(id) && !heldElsewhere(id));
-    if (capability !== undefined)
-      return `${capability} is already on the capabilities list of ${claim.increment}, which ${claim.label} session ${claim.session} holds (${claim.reason}): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.`;
-  }
-  return undefined;
 }

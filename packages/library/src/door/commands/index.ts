@@ -595,7 +595,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite } from "../../work/index.js";
+export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

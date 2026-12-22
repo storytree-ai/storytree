@@ -92,6 +92,35 @@ export function refuseHeldIncrementEdit(claims: readonly PlanClaim[], session: s
   return `Refused, nothing written: ${increment} is held by ${who}${why}, so another session does not ${change}: the lane builds to the text and the list it took. Append instead (append-body, \`--append-body\`), add capabilities and keep the ones listed, or take other work.`;
 }
 
+export async function refuseSharedCapability(library: Pick<SchemaRecords, "get">, claims: readonly PlanClaim[], session: string, target: string, added: readonly string[]): Promise<string | undefined> {
+  const others = claims.filter((claim) => claim.session !== session && claim.holder === "live" && claim.increment !== undefined && claim.increment !== target);
+  for (const claim of others) {
+    const listed = await listedOn(library, claim.increment!);
+    const heldElsewhere = (id: string) => claims.some((one) => one.capability === id && one.holder === "live" && one.session !== claim.session);
+    const capability = added.find((id) => listed.includes(id) && !heldElsewhere(id));
+    if (capability !== undefined)
+      return `${capability} is already on the capabilities list of ${claim.increment}, which ${claim.label} session ${claim.session} holds (${claim.reason}): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.`;
+  }
+  return undefined;
+}
+
+export function refuseHeldUnstart(claims: readonly PlanClaim[], increment: string): string | undefined {
+  const holder = claims.find((claim) => claim.increment === increment);
+  if (holder === undefined) return undefined;
+  return `${increment} is held by ${holder.label} session ${holder.session} (${holder.reason}): it is work in progress. Its holder releases it, which returns it to proposal.`;
+}
+
+export function refuseNoneNeededOverwrite(increment: string, noneNeeded: string | undefined, capabilities: readonly string[] | undefined, clearsNoneNeeded: boolean): string | undefined {
+  if ((capabilities ?? []).length === 0 || clearsNoneNeeded || noneNeeded === undefined) return undefined;
+  return `${increment} holds a none-needed reason ("${noneNeeded}"): give --none-needed none in the same edit to clear it before setting capabilities`;
+}
+
+export function refuseHoldOffArc(holds: readonly string[], onArc: readonly string[], arc: string | undefined): string | undefined {
+  const off = holds.find((id) => !onArc.includes(id));
+  if (off === undefined) return undefined;
+  return `${off} is not an increment on ${arc ?? "the question's arc"}: hold it afterwards with \`storytree arc increment edit ${off} --held-on <question>\``;
+}
+
 export async function holdPlanChange(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: WriteOptions, named?: string): Promise<string | undefined> {
   const increment = named ?? heldIncrement(claims, session);
   if (increment === undefined) return undefined;

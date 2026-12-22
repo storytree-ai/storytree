@@ -171,29 +171,74 @@ test("4.27 · each runner-only rerun the watcher starts on a handed-over pull re
   assert.deepEqual(b.calls.filter((args) => args[1] === "rerun"), [], "a rerun GitHub refused started nothing to record");
 });
 
-test("4.31 · the watcher enqueues a stranded pull request at its head once, retries a refusal at most three times, and leaves a held one alone", async (t) => {
+test("4.31 · the watcher enqueues a stranded pull request at its head once, and after three refused tries on a head tries it once an hour, logging no further refusal, until the enqueue is taken", async (t) => {
   const b = await box(t);
-  const enqueued = [];
+  const enqueued = [], tried = [];
   let refuse = false;
-  b.options.enqueue = async (id, head) => { if (refuse) throw new Error("not mergeable yet"); enqueued.push([id, head]); };
+  b.options.enqueue = async (id, head) => { tried.push(head); if (refuse) throw new Error("not mergeable yet"); enqueued.push([id, head]); };
+  const look = async (after = 0) => { b.tick(after * 60_000); await watchOnce(b.options); };
+  const triesOn = (head) => tried.filter((one) => one === head).length;
   await handOff(b);
   b.looks[41] = { state: "pending", head: "h1" };
-  await watchOnce(b.options);
+  await look();
   assert.deepEqual(enqueued, [], "a pull request that is not stranded is not enqueued");
   b.looks[41] = { state: "pending", head: "h1", stranded: "PR_41" };
-  await watchOnce(b.options);
-  await watchOnce(b.options);
+  await look();
+  await look();
   assert.deepEqual(enqueued, [["PR_41", "h1"]], "enqueued once at its head");
   assert.match(b.lines.at(-1), /PR #41 .*merge queue/);
   assert.equal(b.fixes.length, 0);
   refuse = true;
   b.looks[41] = { state: "pending", head: "h2", stranded: "PR_41" };
-  for (let i = 0; i < 5; i++) await watchOnce(b.options);
-  assert.equal(b.lines.filter((line) => /refused/.test(line)).length, 3, "a refused enqueue is tried three times on a head, then left");
+  for (let i = 0; i < 3; i++) await look(30);
+  assert.equal(triesOn("h2"), 3, "the first three tries run at each look");
+  assert.equal(b.lines.filter((line) => /refused/.test(line)).length, 3, "each of the three refusals is logged");
+  const logged = b.lines.length;
+  await look();
+  await look(59);
+  assert.equal(triesOn("h2"), 3, "no try inside the hour after the third refusal");
+  await look(2);
+  await look();
+  assert.equal(triesOn("h2"), 4, "one try once an hour has passed");
+  await look(59);
+  assert.equal(triesOn("h2"), 4, "the hour runs from the last refusal");
+  await look(2);
+  assert.equal(triesOn("h2"), 5, "and again an hour after that");
+  assert.equal(b.lines.length, logged, "a slow refusal adds no log line");
   refuse = false;
+  await look(61);
+  assert.deepEqual(enqueued, [["PR_41", "h1"], ["PR_41", "h2"]], "an enqueue then accepted");
+  assert.match(b.lines.at(-1), /PR #41 .*enqueued at h2/);
+  await look();
+  await look(61);
+  assert.equal(triesOn("h2"), 6, "an accepted enqueue is not repeated");
+  refuse = true;
   b.looks[41] = { state: "pending", head: "h3", stranded: "PR_41" };
+  for (let i = 0; i < 3; i++) await look();
+  refuse = false;
+  b.looks[41] = { state: "pending", head: "h4", stranded: "PR_41" };
+  await look();
+  assert.deepEqual(enqueued.at(-1), ["PR_41", "h4"], "a new head is enqueued afresh");
+});
+
+test("4.31 · a head a hand-off record already marks refused, with no time of the last refusal, is tried at the next look and then once an hour", async (t) => {
+  const b = await box(t);
+  const enqueued = [], tried = [];
+  let refuse = true;
+  b.options.enqueue = async (id, head) => { tried.push(head); if (refuse) throw new Error("not mergeable yet"); enqueued.push([id, head]); };
+  await handOff(b);
+  await writeFile(join(b.dir, "41.json"), JSON.stringify({ ...await saved(b), enqueueRefused: { head: "h1", tries: 3 }, enqueued: { head: "h1", refused: true } }));
+  b.looks[41] = { state: "pending", head: "h1", stranded: "PR_41" };
+  const logged = b.lines.length;
   await watchOnce(b.options);
-  assert.deepEqual(enqueued.at(-1), ["PR_41", "h3"], "a new head is enqueued afresh");
+  assert.deepEqual(tried, ["h1"], "tried at the next look");
+  await watchOnce(b.options);
+  assert.deepEqual(tried, ["h1"], "not again inside the hour");
+  assert.equal(b.lines.length, logged, "its refusal adds no log line");
+  refuse = false;
+  b.tick(61 * 60_000);
+  await watchOnce(b.options);
+  assert.deepEqual(enqueued, [["PR_41", "h1"]], "enqueued once an hour has passed");
 });
 
 test("4.34 · a red whose failing tests all lie outside the pull request's reach is refreshed from main, or rerun when main has nothing new, and counts nothing against its fix limit", async (t) => {

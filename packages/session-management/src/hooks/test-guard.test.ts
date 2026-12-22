@@ -261,6 +261,9 @@ function unreadWrites(main: string, away: string): [string, RegExp][] {
     asWritten(`D="${away}"; . ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; source ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; eval "$(cat env.sh)"; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=(src); echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}"; if true; then . ./env.sh; fi; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; { source ./env.sh; }; echo x > $D/cart.ts`, "$D", "cart.ts"),
   ];
 }
 

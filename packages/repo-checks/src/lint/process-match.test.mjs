@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { RULES } from "./lint.mjs";
+import { RULES } from "./index.mjs";
 import { processMatchProblems, shellProblems } from "./process-match.mjs";
 
 const FILE = "packages/app-setup/testing/linux-acceptance/self-update.sh";

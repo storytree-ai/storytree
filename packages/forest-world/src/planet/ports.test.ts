@@ -52,7 +52,7 @@ const inside = (p: P, ring: readonly P[]) => {
   return into;
 };
 
-test('4.40 the ports go on the island the lanes are lit for: the one building on a lane going up, the one built on going down', () => {
+test('3.23 the ports go on the island the lanes are lit for: the one building on a lane going up, the one built on going down', () => {
   const tree = (capability: string) => ({ capability, form: 'green' as const, status: 'healthy' as const, contracts: 1, x: 0, z: 0, scale: 1, turn: 0 });
   const scene: ForestScene = { islands: [{ story: 'a', title: 'a', x: 0, z: 0, key: 'a', trees: [tree('a1')] }, { story: 'b', title: 'b', x: 0, z: 0, key: 'b', trees: [tree('b1')] }] };
   assert.equal(litIsland(scene, [{ from: 'b1', to: 'a1', dir: 'down' }]), 'a');
@@ -61,7 +61,7 @@ test('4.40 the ports go on the island the lanes are lit for: the one building on
   assert.equal(litIsland(scene, []), undefined, 'nothing lit, no island');
 });
 
-test('4.40 the selected island has a port at each dock its lit lanes come ashore at, docks within a port\'s width sharing the busier one\'s, sized by the island against The library', () => {
+test('3.23 the selected island has a port at each dock its lit lanes come ashore at, docks within a port\'s width sharing the busier one\'s, sized by the island against The library', () => {
   const { ports } = seaLanes(plan(), lit, { story: 'a', spot, radius: R });
   assert.deepEqual(ports.map(p => [p.dock.x > 0 ? 'east' : 'west', [...p.links].sort()]), [['east', ['x1->a1', 'x2->a1', 'x3->a2']], ['west', ['a3->x4']]],
     'the dock six units beside the busier one shares its port, each port carrying exactly the links of the strands that land at it');
@@ -106,7 +106,7 @@ test('4.8 at the selected island each lit lane, in or out, ends on its port\'s b
   assert.deepEqual(seaLanes(sea, lit, undefined).lanes.map(l => l.points.length), before.map(l => l.points.length), 'no selection: the lanes run dock to dock');
 });
 
-test('4.40 a strand comes ashore at the dock of any of its links, not only the first it was lit by', () => {
+test('3.23 a strand comes ashore at the dock of any of its links, not only the first it was lit by', () => {
   const sea = plan(1, ['x2->a1']), { lanes, ports } = seaLanes(sea, lit, { story: 'a', spot, radius: R });
   const x = lanes.find(lane => lane.links.includes('x2->a1'))!;
   assert.deepEqual(x.links, ['x1->a1', 'x2->a1']);
@@ -128,7 +128,7 @@ test('4.8 a strand cut to its berth is laid out again with the rest: strand poin
   });
 });
 
-test('4.40 a port is a low building where the road ends with a capped tower either side, twice as tall, all standing on the land with no jetty out to sea', () => {
+test('3.23 a port is a low building where the road ends with a capped tower either side, twice as tall, all standing on the land with no jetty out to sea', () => {
   const { ports } = seaLanes(plan(), lit, { story: 'a', spot, radius: R });
   const marks = portMarks(ports, R);
   const top = (name: string) => {
@@ -158,7 +158,7 @@ test('4.40 a port is a low building where the road ends with a capped tower eith
   });
 });
 
-test('4.40 the ports go on the selected island when the lit lane\'s own end is a group drawn on it', () => {
+test('3.23 the ports go on the selected island when the lit lane\'s own end is a group drawn on it', () => {
   const tree = (capability: string) => ({ capability, form: 'green' as const, status: 'healthy' as const, contracts: 1, x: 0, z: 0, scale: 1, turn: 0 });
   const scene: ForestScene = { islands: [
     { story: 'a', title: 'a', x: 0, z: 0, key: 'a', trees: [tree('a1')], land: { territories: [{ capability: 'top:a:G', lines: 10 }], files: [] } },

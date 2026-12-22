@@ -25,25 +25,36 @@ const FAILED = /^\s*✖ (.*) \(\d+(?:\.\d+)?ms\)$/;
 const FRAME = /^\s+at (?:async )?(.+?) \((.+):(\d+):\d+\)$/;
 const BODY = "TestContext.<anonymous>";
 const REPO_FILE = /(?:^|\/)((?:packages|apps)\/[^/]+)\/.+$/;
+const LOST_CONNECTION = /\b57P03\b|\b08006\b|terminating connection|server closed the connection unexpectedly|Connection terminated unexpectedly/;
 
 type Frame = { readonly name: string; readonly file: string; readonly line: number };
 export type Fixture = { readonly key: string; readonly unit: string };
 
-function stacksOf(log: string, test: string): Frame[][] {
-  const stacks: Frame[][] = [];
-  let frames: Frame[] | undefined;
+function blocksOf(log: string, test: string): string[][] {
+  const blocks: string[][] = [];
+  let block: string[] | undefined;
   for (const raw of log.split("\n")) {
     const line = raw.replace(/\r$/, "").replace(STAMP, "");
     if (FAILED.test(line)) {
-      frames = FAILED.exec(line)![1] === test ? [] : undefined;
-      if (frames !== undefined) stacks.push(frames);
-    } else if (frames !== undefined) {
-      const frame = FRAME.exec(line);
-      if (frame !== null) frames.push({ name: frame[1]!, file: frame[2]!, line: Number(frame[3]) });
-      else if (!/^\s/.test(line)) frames = undefined;
+      block = FAILED.exec(line)![1] === test ? [] : undefined;
+      if (block !== undefined) blocks.push(block);
+    } else if (block !== undefined) {
+      if (/^\s/.test(line)) block.push(line);
+      else block = undefined;
     }
   }
-  return stacks;
+  return blocks;
+}
+
+function stacksOf(log: string, test: string): Frame[][] {
+  return blocksOf(log, test).map((block) => block.flatMap((line) => {
+    const frame = FRAME.exec(line);
+    return frame === null ? [] : [{ name: frame[1]!, file: frame[2]!, line: Number(frame[3]) }];
+  }));
+}
+
+function lostConnection(jobs: readonly RunJob[], test: string): boolean {
+  return jobs.some(({ log }) => blocksOf(log, test).some((block) => block.some((line) => LOST_CONNECTION.test(line))));
 }
 
 function fixtureOf(jobs: readonly RunJob[], test: string): Fixture | null | undefined {
@@ -100,7 +111,7 @@ export interface WatcherReading {
   onMain(status: string): boolean;
 }
 
-export type SortedTest = { readonly test: string; readonly unit?: string; readonly fixture?: Fixture | null } & (
+export type SortedTest = { readonly test: string; readonly unit?: string; readonly fixture?: Fixture | null; readonly lostConnection?: true } & (
   | { readonly verdict: "flake" | "real"; readonly why: string }
   | { readonly verdict: "undecided" }
 );
@@ -130,7 +141,8 @@ export function sortRun(run: FailedRun, facts: RunFacts, watcher: WatcherReading
   const tests = failures.tests.map((test): SortedTest => {
     const unit = failures.where[test];
     const fixture = fixtureOf(facts.jobs, test);
-    const placed = { ...(unit === undefined ? {} : { unit }), ...(fixture === undefined ? {} : { fixture }) };
+    const lost = lostConnection(facts.jobs, test) ? { lostConnection: true as const } : {};
+    const placed = { ...(unit === undefined ? {} : { unit }), ...(fixture === undefined ? {} : { fixture }), ...lost };
     if (run.workflow === PROPERTY_NIGHTLY) return { test, ...placed, verdict: "real", why: "a property check found a counterexample on a fresh seed" };
     if (failures.outside) return { test, ...placed, verdict: "flake", why: "it failed outside what its pull request changes" };
     if (facts.passedSameHead) return { test, ...placed, verdict: "flake", why: `its head ${run.head.slice(0, 12)} passed on a rerun, unchanged` };
@@ -243,9 +255,10 @@ async function routeFlake(routing: Routing, run: FailedRun, where: string, one: 
   if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
   const unit = fixture?.unit ?? one.unit;
   const named = fixture === undefined ? "" : `"${one.test}" failed ${fixture === null ? "in its body" : `in ${fixture.key}'s setup`}; `;
+  const victim = one.lostConnection === undefined ? "" : ` It lost its Postgres connection, so start from run ${run.id}'s test-postgres-log artifact, not from this test, which may be the victim of a neighbour that crashed the shared server. CI keeps that artifact for one day; once it is gone, read in the run's job log which tests ran just before.`;
   const id = await investigateFlakyTest(library as Library, {
     test: fixture?.key ?? one.test, ...(unit === undefined ? {} : { unit }), seen: `run ${run.id}`, by: BY,
-    evidence: `${where} (${run.event}): ${named}the harvest read it as a flake, since ${one.why}.`,
+    evidence: `${where} (${run.event}): ${named}the harvest read it as a flake, since ${one.why}.${victim}`,
     found: `The daily harvest of failed CI runs found it failing ${where}`,
   }, write);
   counts.flakes++;

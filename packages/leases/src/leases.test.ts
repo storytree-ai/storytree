@@ -645,7 +645,8 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
   t.after(() => waiting.end());
   const key = newKey();
   await seam.takeLease({ db: holding, key, capacity: 1, holder: holder(1), alive: () => true });
-  const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database() AND backend_type = 'client backend'";
+  const inLook = "SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND application_name LIKE $1";
+  const mine = [`storytree % ${process.pid}%`];
   let looksSeen = 0;
   const g = gate();
   let granted = false;
@@ -660,8 +661,8 @@ test("1.4 · a look cut off midway on a pool that stays usable refuses with an e
       outside: async () => {
         looksSeen += 1;
         if (looksSeen === 2) {
-          await holding.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`);
-          await waitUntil(async () => (await holding.query(inLook)).rowCount === 0, 10_000, "the look's backend gone");
+          await holding.query(`SELECT pg_terminate_backend(pid) FROM (${inLook}) AS looking`, mine);
+          await waitUntil(async () => (await holding.query(inLook, mine)).rowCount === 0, 10_000, "the look's backend gone");
           await waitUntil(() => clientEnded, 10_000, "the look's client seeing its connection end");
         }
         return 0;
@@ -689,7 +690,7 @@ test("1.4 · a look that fails midway refuses with the reason and leaves no tick
     (error: unknown) => !(error instanceof seam.LeaseOutage) && (error as Error).message === "capacity reader failed",
   );
   assert.deepEqual(await pidsOf(observer, key), [], "the refused take left no ticket behind");
-  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND datname = current_database() AND backend_type = 'client backend'");
+  const open = await observer.query("SELECT pid FROM pg_stat_activity WHERE state = 'idle in transaction' AND application_name LIKE $1", [`storytree % ${process.pid}%`]);
   assert.equal(open.rowCount, 0, "no connection is left in a transaction holding the key's lock");
 });
 

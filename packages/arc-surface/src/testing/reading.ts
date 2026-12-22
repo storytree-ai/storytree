@@ -1,5 +1,5 @@
 import type { Change, Line } from "@storytree/library";
-import type { BoardFold } from "../board/board-log.js";
+import type { BoardFold } from "../agents/board-log.js";
 import type { BoardReading } from "../board/live-board.js";
 import { boardLog, type BoardData } from "./board-log.js";
 

@@ -281,7 +281,7 @@ test("17.16 · library edit --live, run by a session holding an increment, edits
   assert.equal((await pendingOf()).length, 1, "without --live the edit still waits on the increment");
 });
 
-test("17.20 · library edit's answer for an edit held on the caller's increment says it applies when that increment lands, at its pull request's merge or, for one that lands with no storytree pull request (a factory increment), when it closes landed, never that it waits on a branch; it names arc increment drop-pending of that increment and record, then the edit again with --live, only as the way to apply it now, and offers neither as a next step (friction_2c24f3dcea45, friction_67e6bcb7ee21)", async (t) => {
+test("17.20 · library edit's answer for an edit held on the caller's increment says it applies when that increment lands, at its pull request's merge or, for one that lands with no storytree pull request (a factory increment), when it closes landed, never that it waits on a branch; it names the edit again with --live, which takes it off that increment's pending change, as the only way to apply it now, never arc increment drop-pending, and offers neither as a next step (friction_2c24f3dcea45, friction_67e6bcb7ee21, friction_f02365572601)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -305,8 +305,8 @@ test("17.20 · library edit's answer for an edit held on the caller's increment 
   };
 
   const held = await edit.act({ "<id>": form.id, "<fields>": { description: "Where they type it" }, live: false }, context, WORDS);
-  const dropPending = `arc increment drop-pending ${increment.id} ${form.id}`;
-  assert.ok(held.text.includes(dropPending) && held.text.includes("--live"), held.text);
+  assert.ok(held.text.includes("--live"), held.text);
+  assert.doesNotMatch(held.text, /drop-pending/, held.text);
   assert.doesNotMatch(held.text, /until its branch merges/, held.text);
   assert.doesNotMatch(held.text, /will have no branch/, held.text);
   assert.match(held.text, /applies .*when .*closes landed/s, held.text);
@@ -341,7 +341,7 @@ test("17.19 · library new decision refuses an accepted decision with no authori
   assert.equal((stored!.fields as { authority?: { basis: string } }).authority?.basis, "agent-derived", "its authority is stored");
 });
 
-test("17.37 · library new and library edit store a one-line field (title, term) without one final line break (\\n or \\r\\n), as a file given with @file ends; a multi-line field such as text keeps it, byte for byte", async (t) => {
+test("17.37 · library new, library edit and library refile store a one-line field without one final line break (\\n or \\r\\n), as a file given with @file ends: title or term, or any field whose kind's schema refuses the value with that break and takes it without (a process's skill); a free-text field such as text keeps it, byte for byte", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -373,6 +373,19 @@ test("17.37 · library new and library edit store a one-line field (title, term)
   assert.equal((definition!.fields as { term?: string }).term, "Postcode", "new drops the term's final \\r\\n");
   await verbOf("edit").act({ "<id>": definition!.id, "<fields>": { term: "Zip code\n" } }, context, WORDS);
   assert.equal((await fieldsOf(definition!.id)).term, "Zip code", "edit drops the term's final \\n");
+
+  const processFields = { title: "Grill the owner", description: "Ask until it is clear", statement: "Ask one question at a time.\n", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" };
+  const processOf = async (id: string) => (await library.get(id))?.fields as { skill?: string; statement?: string };
+  const written = await verbOf("new").act({ "<kind>": "process", "<fields>": { ...processFields, skill: "grill-me\n" } } as never, context, WORDS);
+  const [process] = await library.list("process");
+  assert.ok(process, written.text);
+  assert.deepEqual(await processOf(process.id).then(({ skill, statement }) => [skill, statement]), ["grill-me", "Ask one question at a time.\n"], "new drops the skill's final \\n and keeps the statement's");
+  const edited = await verbOf("edit").act({ "<id>": process.id, "<fields>": { skill: "ask-first\r\n" } }, context, WORDS);
+  assert.deepEqual(await processOf(process.id).then(({ skill, statement }) => [skill, statement]), ["ask-first", "Ask one question at a time.\n"], `edit drops the skill's final \\r\\n: ${edited.text}`);
+
+  const term = await library.defineTerm({ term: "Seed", meaning: "Where it starts." });
+  const refiled = await verbOf("refile").act({ "<id>": term.id, "<kind>": "process", "<fields>": { ...processFields, skill: "refiled-skill\n" } } as never, context, WORDS);
+  assert.deepEqual(await library.get(term.id).then((record) => [record?.type, (record?.fields as { skill?: string; statement?: string }).skill, (record?.fields as { statement?: string }).statement]), ["process", "refiled-skill", "Ask one question at a time.\n"], `refile drops the skill's final \\n and keeps the statement's: ${refiled.text}`);
 });
 
 test("17.38 · Given another live session claims a capability, when library new contract, library edit or library retire writes a contract on it, then the command is refused naming the holder's session and the capability, and nothing is written", async (t) => {

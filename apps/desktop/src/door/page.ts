@@ -20,7 +20,7 @@ import { createKnowledgeCore } from "@storytree/knowledge-core/view";
 
 import { panelFolds } from "@storytree/map-renderer/panel-folds";
 import { renderStorePanel, renderStoryPanel } from "@storytree/map-renderer/story-panel";
-import { openForestView, mountLibraryPanel, type GlobeLocator, type GlobeOpening } from "@storytree/forest/view";
+import { openForestView, mountLibraryPanel, type GlobeLocator, type GlobeOpening } from "@storytree/map-renderer/view";
 import { mountSessionsList } from "@storytree/sessions-list/view";
 
 declare global {

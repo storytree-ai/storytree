@@ -6,7 +6,7 @@ export function artifactsOnly(types: () => readonly RecordType[]): Expected {
     get types() {
       return types();
     },
-    why: "artifacts link only to other artifacts: a story or capability is reached through its front covers, the decisions whose frontCoverOf names it",
+    why: "artifacts link only to other artifacts: a story or capability is reached through its front covers, the decisions whose frontCoverOf names it; `storytree library edit <decision> --frontCoverOf <story|capability>` makes an existing decision one of them",
   };
 }
 

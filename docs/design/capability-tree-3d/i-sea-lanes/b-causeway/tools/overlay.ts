@@ -2,7 +2,7 @@ import { BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribu
   Raycaster, Vector2, Vector3, type Camera, type BufferAttribute, type LineSegments } from "three";
 import type { RootState } from "@react-three/fiber";
 import type { TerritoryMap } from "../../../../../../packages/forest/src/territories/territories.js";
-import { capabilityPlates } from "../../../../../../packages/forest/src/view/nameplates.js";
+import { capabilityPlates } from "../../../../../../packages/map-renderer/src/map/nameplates.js";
 import { network, type NetLink } from "./network.js";
 import { seaLanes, type SeaKey } from "./sea.js";
 

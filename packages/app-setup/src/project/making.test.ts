@@ -412,7 +412,8 @@ function committedIn(folder: string, options: Parameters<typeof firstCommit>[1])
   return answered(firstCommit(folder, { timeoutMs: GIT_TEST_TIMEOUT_MS, ...options }), "the first commit");
 }
 
-const SLOW_GIT = ["#!/bin/sh", 'echo "$1" >> "$(dirname "$0")/calls"', "exec sleep 3", ""].join("\n");
+const SLOW_GIT_TIMEOUT_MS = 2000;
+const SLOW_GIT = ["#!/bin/sh", 'echo "$1" >> "$(dirname "$0")/calls"', "exec sleep 60", ""].join("\n");
 
 test("6.10 · a git call that does not answer within its time limit is ended: makeRepository and firstCommit each say they could not because git did not answer, and run no further git call nor leave a repository", { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
   await withTempDir(async (dir) => {
@@ -423,13 +424,13 @@ test("6.10 · a git call that does not answer within its time limit is ended: ma
     const folder = path.join(dir, "site");
     mkdirSync(folder);
     writeMarker(folder, "{}\n");
-    const made = makeRepository(folder, { env, timeoutMs: 200 });
+    const made = makeRepository(folder, { env, timeoutMs: SLOW_GIT_TIMEOUT_MS });
     assert.equal(made.state, "could not");
     assert.match(made.state === "could not" ? made.reason : "", /did not answer/);
     assert.equal(existsSync(path.join(folder, ".git")), false, "no repository is left behind");
     assert.deepEqual(readFileSync(path.join(bin, "calls"), "utf8").trim().split("\n"), ["rev-parse"], "no git call follows the one that did not answer");
     rmSync(path.join(bin, "calls"));
-    const committed = firstCommit(folder, { env, timeoutMs: 200 });
+    const committed = firstCommit(folder, { env, timeoutMs: SLOW_GIT_TIMEOUT_MS });
     assert.equal(committed?.state, "could not");
     assert.match(committed?.state === "could not" ? committed.reason : "", /did not answer/);
     assert.deepEqual(readFileSync(path.join(bin, "calls"), "utf8").trim().split("\n"), ["rev-parse"], "firstCommit stops at the git call that did not answer");

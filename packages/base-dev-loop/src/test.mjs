@@ -8,14 +8,14 @@ import { putProductionBack } from "./against-main.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
-import { recordTestRun } from "./test-runs.mjs";
+import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
 import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
 import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
-import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
+import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
 
 let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
@@ -33,6 +33,7 @@ let now;
 let deadline;
 const children = new Set();
 let jobs = 1;
+let moves;
 let interrupted = false;
 let server;
 let phase = "deciding the scope";
@@ -42,6 +43,7 @@ let againstSha;
 let clock;
 
 const holdNothing = async () => () => {};
+const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
 export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now, harness: entry = harnessEntry(tested) } = {}) {
   hold = takeHold;
@@ -160,6 +162,7 @@ async function main() {
     if (flags.scope) return 0;
     if (units.length === 0) {
       console.log("nothing to run");
+      if (WHOLE_SCOPES[decided] !== undefined && shard === undefined) recordEmptyRun(root);
       return 0;
     }
     jobs = Math.min(jobs, units.length);
@@ -251,6 +254,7 @@ function patient(url) {
 }
 
 async function runTests(env, units) {
+  moves = movedTestFiles(root);
   if (units === undefined) {
     const run = await runNodeTest(env, []);
     keepReds([run]);
@@ -288,7 +292,7 @@ async function runTests(env, units) {
   writeRecord(results);
   keepReds(unitRuns);
   try {
-    recordTimings(timings, { jobs, tests });
+    recordTimings(timings, { jobs, tests, moves });
   } catch (error) {
     console.log(`test harness: could not add this run's times to the timing history: ${error.message}`);
   }
@@ -298,8 +302,6 @@ async function runTests(env, units) {
   keepWholeRun(units.length, passed);
   return passed ? 0 : 1;
 }
-
-const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
 function keepWholeRun(units, passed) {
   const scope = WHOLE_SCOPES[decided];
@@ -320,9 +322,9 @@ function keepReds(runs) {
 }
 
 async function runNodeTest(env, files, unit) {
-  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs }) : undefined;
+  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs, moves }) : undefined;
   const limit = withinDeadline(unit === undefined ? named.unit : unitLimit(unit, { jobs }), deadline);
-  const testLimit = unit === undefined ? named.test : unitTestLimit(unit);
+  const testLimit = unit === undefined ? named.test : unitTestLimit(unit, { moves });
   let spawned;
   try {
     const evidence = env.STORYTREE_TEST_EVIDENCE ? { directory: path.resolve(root, env.STORYTREE_TEST_EVIDENCE), unit: unit ?? "files" } : undefined;

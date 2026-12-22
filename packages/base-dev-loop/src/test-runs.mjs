@@ -17,16 +17,33 @@ function logFor(root, commit) {
   return common ? path.join(common, "storytree", "test-runs", `${commit}.jsonl`) : undefined;
 }
 
-export function recordTestRun(root, tests) {
+function keptLog(root) {
   const commit = git(root, "rev-parse", "HEAD")?.trim();
   const status = git(root, "status", "--porcelain");
-  tests = tests.filter(({ suite }) => !suite);
-  if (!commit || status === undefined || tests.length === 0) return;
+  if (!commit || status === undefined) return;
   if (status.split("\n").some((line) => line !== "" && !/^\S+\s+"?\.pgtest(\/|"?$)/.test(line))) return;
   const file = logFor(root, commit);
   if (!file) return;
   mkdirSync(path.dirname(file), { recursive: true });
+  return file;
+}
+
+export function recordTestRun(root, tests) {
+  tests = tests.filter(({ suite }) => !suite);
+  if (tests.length === 0) return;
+  const file = keptLog(root);
+  if (!file) return;
   appendFileSync(file, tests.map(({ file: from, test, suites, result }) => `${JSON.stringify({ file: from, name: test, suites, status: STATUS[result] })}\n`).join(""));
+}
+
+export function recordEmptyRun(root) {
+  const file = keptLog(root);
+  if (file) appendFileSync(file, "");
+}
+
+export function testRunKept(root, commit) {
+  const file = logFor(root, commit);
+  return file !== undefined && existsSync(file);
 }
 
 export function readTestRun(root, commit) {

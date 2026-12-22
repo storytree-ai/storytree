@@ -361,6 +361,28 @@ test("1.17 the judge signs in with the routine's long-lived token, its whitespac
   } finally { await removeTemp(root); }
 });
 
+test("1.17 the judge runs on claude-sonnet-5-6 when STABLE_ACCEPTANCE_JUDGE_MODEL is unset, and on the model it names when set", { skip }, async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "storytree-stable-judge-model-"));
+  try {
+    const bin = path.join(root, "bin"), here = path.join(root, "harness");
+    for (const dir of [bin, here]) mkdirSync(dir);
+    copyFileSync(path.join(harness, "judge.sh"), path.join(here, "judge.sh"));
+    writeFileSync(path.join(here, "criteria.md"), "judge it\n");
+    writeFileSync(path.join(bin, "claude"), `#!/bin/bash\nwhile [[ $# -gt 0 ]]; do [[ $1 == --model ]] && m=$2; shift; done\nprintf '{"result":"VERDICT: PASS","model":"%s"}' "$m"\n`);
+    chmodSync(path.join(bin, "claude"), 0o755);
+    const { STABLE_ACCEPTANCE_JUDGE_MODEL: _, ...rest } = process.env;
+    const modelOf = (name: string, extra: Record<string, string>) => {
+      const out = path.join(root, name);
+      mkdirSync(out);
+      const result = spawnSync("bash", [path.join(here, "judge.sh"), out], { encoding: "utf8", env: { ...rest, ...extra, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` } });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return JSON.parse(readFileSync(path.join(out, "judge.json"), "utf8")).model;
+    };
+    assert.equal(modelOf("default", {}), "claude-sonnet-5-6");
+    assert.equal(modelOf("named", { STABLE_ACCEPTANCE_JUDGE_MODEL: "claude-haiku-4-5" }), "claude-haiku-4-5");
+  } finally { await removeTemp(root); }
+});
+
 test("1.17 a run whose acceptance user's Claude Code is not signed in files a friction about the run's precondition, not a regression in the build, and does not count the fortnight", { skip }, async () => {
   const r = routine([CANDIDATE, { text: NONE }], { runLog: "PRECONDITION: the run user's Claude Code is not signed in: Invalid API key\n", runStatus: 4 });
   try {

@@ -4,7 +4,7 @@ import { BufferGeometry, CanvasTexture, CircleGeometry, Color, PlaneGeometry, SR
 import type { RootState } from "@react-three/fiber";
 import type { TerritoryMap } from "../../../../../packages/forest/src/territories/territories.js";
 import { SEA, seaLayer, type Sea } from "./sea.js";
-import { capabilityPlates } from "../../../../../packages/forest/src/view/nameplates.js";
+import { capabilityPlates } from "../../../../../packages/map-renderer/src/map/nameplates.js";
 import { network, type NetLink } from "./network.js";
 
 export type P = { x: number; z: number };

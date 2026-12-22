@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import type { CapabilityNode, EdgeNode, ProjectTree, StoryNode, WorkModel } from "../../map/index.js";
+import type { CapabilityNode, CapabilityWriteOptions, EdgeNode, ProjectTree, StoryNode, WorkModel } from "../../map/index.js";
 
 export type PendingChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
 
@@ -36,7 +36,7 @@ const PLAN_RECORD = { name: "story, capability, contract or edge", types: ["stor
 
 export type Retire = (id: string, reason: string, options?: WriteOptions) => Promise<void>;
 
-export async function pendChange(records: SchemaRecords, work: WorkModel, id: string, change: PlanChange, options?: WriteOptions): Promise<Pended | null> {
+export async function pendChange(records: SchemaRecords, work: WorkModel, id: string, change: PlanChange, options?: CapabilityWriteOptions): Promise<Pended | null> {
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment === null) return null;
   if (increment.fields.status !== "active") {
@@ -82,6 +82,9 @@ export async function pendChange(records: SchemaRecords, work: WorkModel, id: st
     await checkReference(records, "capability", record.type === "contract" ? change.fields["capability"] : undefined, "capability");
     await checkReference(records, "edge", record.type === "contract" ? change.fields["edge"] : undefined, "edge");
     entry = { ...head, before, after };
+    if (record.type === "capability" && change.fields["parent"] !== undefined) {
+      await work.refuseParent(change.fields["parent"], merged["story"], record.id, { levels: options?.levels, pending: [...pending.filter((other) => other !== earlier), entry] });
+    }
   }
   const next = earlier === undefined ? [...pending, entry] : pending.map((other) => (other === earlier ? entry : other));
   await records.edit(id, { pending: next }, options);
@@ -145,7 +148,7 @@ export async function applyPending(records: SchemaRecords, work: WorkModel, reti
           const fields = Object.fromEntries(Object.entries(change.after).map(([field, value]) => [field, value ?? undefined]));
           const write = { ...options, reason: mark };
           if (type === "story") await work.editStory(record, fields, write);
-          else if (type === "capability") await work.editCapability(record, fields, write);
+          else if (type === "capability") await work.editCapability(record, fields, { ...write, levelsChecked: true });
           else if (type === "edge") await work.editEdge(record, fields, write);
           else await work.editContract(record, fields, write);
         }
@@ -193,6 +196,23 @@ export async function dropPending(records: SchemaRecords, id: string, record: st
   const rest = pending.filter((entry) => entry !== change);
   const why = `dropped the pending change to ${change.type} ${record}: ${reason}`;
   return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
+}
+
+export async function trimPending(records: SchemaRecords, id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  const increment = await liveRecord(records, id, ["increment"]);
+  if (increment === null || increment.fields.status === "closed") return null;
+  const pending = increment.fields.pending ?? [];
+  const change = pending.find((entry) => entry.record === record);
+  if (change === undefined || "retire" in change) return null;
+  const taken = Object.keys(change.after).filter((field) => fields.includes(field));
+  if (taken.length === 0) return null;
+  const without = (values: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([field]) => !taken.includes(field)));
+  const after = without(change.after);
+  const rest = Object.keys(after).length === 0
+    ? pending.filter((entry) => entry !== change)
+    : pending.map((entry) => (entry === change ? { ...change, before: without(change.before), after } : entry));
+  const why = `took ${taken.join(", ")} off the pending change to ${change.type} ${record}: the same edit was applied live`;
+  return (await records.edit(id, { pending: rest.length === 0 ? undefined : rest as PendingChange[] }, { ...options, reason: why })) as SchemaRecord<"increment"> | null;
 }
 
 export async function settleClosedPending(records: SchemaRecords, work: WorkModel, retire: Retire, options?: WriteOptions): Promise<SettledPending[]> {
@@ -272,8 +292,11 @@ function overlay(tree: ProjectTree, pending: readonly PendingChange[]): ProjectT
   const capabilityNode = (capability: CapabilityNode): CapabilityNode => {
     const fields = after.get(capability.id) ?? {};
     const linked = capability.dependsOn.filter((to) => !unlinked.some((edge) => edge.from === capability.id && edge.to === to));
+    const { parent: had, ...node } = shown(capability);
+    const parent = Object.hasOwn(fields, "parent") ? (fields["parent"] as string | null) : had;
     return {
-      ...shown(capability),
+      ...node,
+      ...(parent === null || parent === undefined ? {} : { parent }),
       dependsOn: Object.hasOwn(fields, "dependsOn") ? [...((fields["dependsOn"] as string[] | null) ?? [])] : linked,
       proposed: Object.hasOwn(fields, "proposed") ? fields["proposed"] === true : capability.proposed,
       contracts: contracts.filter((one) => one.capability === capability.id && !retired.has(one.contract.id)).map(({ contract }) => shown(contract)),

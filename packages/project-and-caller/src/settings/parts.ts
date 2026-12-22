@@ -1,6 +1,6 @@
 import { VerbRefusal } from "@storytree/library/verbs";
 
-import { storytreeHome } from "../routing/index.js";
+import { storytreeHome } from "./home.js";
 import { CORE, readPartsOff, setPartOff, type FactorySwitched, type FactorySwitcher, type StandInSwitchedBack } from "./settings.js";
 
 export type PartsSwitched = ReadonlyMap<string, string>;

@@ -136,18 +136,27 @@ function moduleFile(target) {
   });
 }
 
-export function judge({ contracts, results, coverage, show = (file) => file, prefix, dependant = () => false }) {
+export function judge({ contracts, results, coverage, show = (file) => file, prefix, dependant = () => false, loadFailures = false }) {
   const known = new Set(contracts);
   const tests = new Map(contracts.map((number) => [number, []]));
   const unmapped = [];
   const stray = [];
   const crashedFiles = [];
   const crashedUnder = new Map();
+  const unloadedFiles = [];
+  const reported = new Set(results.filter((result) => !isFileResult(result)).map((result) => result.file));
 
   for (const result of results) {
     if (isFileResult(result)) {
       if (result.status !== "failed") continue;
       const held = [...coverage(result.file)].filter((number) => known.has(number)).sort(byNumber);
+      if (loadFailures && result.exitCode && !reported.has(result.file)) {
+        const name = show(result.file);
+        const failure = { name, suites: [], file: result.file, status: "failed", message: `${name} could not load: it exited with code ${result.exitCode} before any test in it reported` };
+        for (const number of held) tests.get(number).push(failure);
+        unloadedFiles.push({ file: result.file, contracts: held });
+        continue;
+      }
       crashedFiles.push({ file: result.file, contracts: held });
       for (const number of held) if (!crashedUnder.has(number)) crashedUnder.set(number, result.file);
       continue;
@@ -181,7 +190,7 @@ export function judge({ contracts, results, coverage, show = (file) => file, pre
     }
     verdicts.set(number, verdict);
   }
-  return { verdicts, unmapped, stray, crashedFiles };
+  return { verdicts, unmapped, stray, crashedFiles, unloadedFiles };
 }
 
 function isFileResult(result) {
@@ -207,11 +216,11 @@ function contractsOfResult(result, prefix, prefixedOnly) {
 const LEADING_LIST_LIMIT = 256;
 
 function leadingContracts(title) {
-  const prefix = /^(\d+\.\d+(?:–\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:–\d+\.\d+)?)*):?(?=\s|$)/.exec(title)?.[1];
+  const prefix = /^(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*):?(?=\s|$)/.exec(title)?.[1];
   if (prefix === undefined) return [];
   const ranges = [];
   let width = 0;
-  for (const [first, last] of prefix.split(/[,/]|\sand\s/).map((entry) => entry.trim().split("–"))) {
+  for (const [first, last] of prefix.split(/[,/]|\sand\s/).map((entry) => entry.trim().split(/[–-]/))) {
     const [capability, start] = first.split(".").map(Number);
     const [endCapability, end] = (last ?? first).split(".").map(Number);
     if (capability !== endCapability || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return [];

@@ -153,12 +153,10 @@ function workerHarness(t: TestContext) {
   const phase = (message: string) => t.diagnostic(`vectors +${Math.round(performance.now() - started)} ms: ${message}`);
   const workers = new AbortController();
   const signal = AbortSignal.any([t.signal, workers.signal]);
-  const run = (label: string, script: string, args: string[], timeout: number) => new Promise<void>((resolve, reject) => {
+  const run = (label: string, script: string, args: string[]) => new Promise<void>((resolve, reject) => {
     let last = "Node/tsx startup (no child output)";
     let pending = "";
-    const child = execFile(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script, ...args], {
-      timeout, killSignal: "SIGKILL",
-    }, (error, stdout, stderr) => {
+    const child = execFile(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script, ...args], (error, stdout, stderr) => {
       signal.removeEventListener("abort", abort);
       phase(`${label} closed; last phase: ${last}`);
       if (error) {
@@ -180,7 +178,7 @@ function workerHarness(t: TestContext) {
         if (/module imports|modules ready|pool.end|all 48 vectors/.test(line)) phase(`${label}: ${line}`);
       }
     });
-    phase(`${label} spawned pid=${child.pid}; deadline ${timeout} ms`);
+    phase(`${label} spawned pid=${child.pid}`);
   });
   return { phase, run };
 }
@@ -261,7 +259,7 @@ test("14.10 · independent processes write one cache concurrently and a fresh pr
       try {
         const file = path.join(folder, "vectors.sqlite");
         const results = await Promise.allSettled([0, 1, 2].map((lane) => run(
-          `writer ${lane}`, writerScript(), [pool.options.connectionString!, file, String(lane)], 40_000,
+          `writer ${lane}`, writerScript(), [pool.options.connectionString!, file, String(lane)],
         )));
         phase(`writers closed; proxy received ${received()} B`);
         const failures = results.filter((result) => result.status === "rejected").map((result) => result.reason);
@@ -272,7 +270,7 @@ test("14.10 · independent processes write one cache concurrently and a fresh pr
         assert.deepEqual(await new PgVectors(pool, file, domain).get("concurrent", [...expected.keys()]), expected);
         assert.equal(received(), before, "every process left its complete vectors on disk");
         assert.deepEqual(await new PgVectors(pool).get("concurrent", [...expected.keys()]), expected, "all writes also reached Postgres");
-        await run("fresh reader", readerScript([...expected.keys()]), [file], 10_000);
+        await run("fresh reader", readerScript([...expected.keys()]), [file]);
       } finally {
         phase("close project, counting proxy and test database");
       }

@@ -3,6 +3,7 @@ name: plan-reviewer
 description: "Quality control on the plan slice of one claimed increment before its tests are written: a fresh-context reviewer that answers every plan check from the increment's plan alone, the architecture check among them, and records each hit, naming the plan part it is on, in the QA ledger for the planner to answer.\n"
 model: sonnet
 effort: medium
+omitClaudeMd: true
 ---
 
 <!-- GENERATED from the library's "plan-reviewer" agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

@@ -11,7 +11,7 @@ function screen(point: Vector3, camera: PerspectiveCamera, width: number, height
   return { x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2 };
 }
 
-test("4.6 the sideways projection moves the sheet's perspective picture by CSS pixels while preserving the eye", () => {
+test("3.11 the sideways projection moves the sheet's perspective picture by CSS pixels while preserving the eye", () => {
   const width = 1000, height = 600;
   const camera = new PerspectiveCamera(30, width / height, 0.1, 4000);
   camera.position.set(175, 230, 510);

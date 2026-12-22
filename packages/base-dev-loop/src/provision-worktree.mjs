@@ -558,6 +558,26 @@ function installMessage(result, root) {
     "TS2307 that name the wrong cause.";
 }
 
+const SESSION_START_CAP = 10_000;
+
+export function sessionStartNote({ root, env = process.env, source } = {}) {
+  if (env.STORYTREE_LANE_INCREMENT || source === "resume" || source === "compact") return undefined;
+  let text;
+  try {
+    text = readFileSync(path.join(root, ".claude", "skills", "session-start", "SKILL.md"), "utf8");
+  } catch {
+    return undefined;
+  }
+  let body = text.replace(/\r\n/g, "\n").replace(/^---\n[\s\S]*?\n---\n/, "");
+  for (let before = ""; before !== body;) {
+    before = body;
+    body = body.replace(/<!--[\s\S]*?-->/g, "");
+  }
+  body = body.trim();
+  const note = `The session-start skill, handed over at session start:\n\n${body}`;
+  return note.length <= SESSION_START_CAP ? note : "Invoke the `session-start` skill now, before anything else: it is handed over by name here because its text is too long to carry.";
+}
+
 export function hookOutput(result, root, notes = []) {
   const install = result.ok ? [] : [installMessage(result, root)];
   const additionalContext = [...install, ...notes].join("\n\n");
@@ -570,6 +590,15 @@ function isEntry() {
     return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
     return false;
+  }
+}
+
+function sourceOf(input) {
+  try {
+    const { source } = JSON.parse(input);
+    return typeof source === "string" ? source : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -606,9 +635,9 @@ if (isEntry()) {
     const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
     const joined = result.ok ? connectCloud({ root, log }) : undefined;
     const loaded = result.ok ? cloudFactory({ root, factory: flag("--factory"), tokenVar: flag("--factory-token"), plugin: flag("--factory-plugin"), log }) : {};
-    const notes = [node.message, loaded.message, pinnedNode({ root })].filter(Boolean);
-    const output = hook ? hookOutput(result, root, notes) : "";
     const input = hook ? await collectStdin(2000) : "";
+    const notes = [node.message, loaded.message, pinnedNode({ root }), hook ? sessionStartNote({ root, env: process.env, source: sourceOf(input) }) : undefined].filter(Boolean);
+    const output = hook ? hookOutput(result, root, notes) : "";
     if (hook) recordSession({ root, stdin: { isTTY: process.stdin.isTTY, read: () => input }, install: result.ok ? undefined : installMessage(result, root), node: node.message, joined, loaded });
     if (output) process.stdout.write(`${output}\n`);
     process.exitCode = hook ? 0 : result.code;

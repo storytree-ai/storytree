@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const from = (path) => import(pathToFileURL(resolve(path)).href);
-const { route, requireApproval, openNamedProject } = await from('packages/project-and-caller/src/index.ts');
+const { route, requireApproval, openNamedProject } = await from('packages/project-and-caller/src/routing/index.ts');
 const { connect } = await from('packages/library/src/index.ts');
 
 const STORY = 'story_754e87e7d531';

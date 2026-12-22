@@ -1,4 +1,4 @@
-import type { BoardPull } from "./board-log.js";
+import type { BoardPull } from "../agents/board-log.js";
 
 export interface CiEstimate {
   readonly pull: number;

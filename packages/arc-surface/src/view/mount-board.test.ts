@@ -7,9 +7,9 @@ import type { BoardReads } from "../board/reads.js";
 import { stubMarks } from "../testing/marks.js";
 import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
-import { mountArcSurface } from "./index.js";
+import { mountArcSurface } from "./mount.js";
 
-test("3.9 a new mount draws the kept board refreshing until its own read lands", async (t) => {
+test("8.4 a new mount draws the kept board refreshing until its own read lands", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -44,7 +44,7 @@ test("3.9 a new mount draws the kept board refreshing until its own read lands",
   assert.ok(rail().querySelector('[data-arc-select="arc_1"]'), "and it is drawn while the read is out");
 });
 
-test("3.12 the Closed tab's range bar: 7 days and a From–to ask the library for their days and draw what it answers", async (t) => {
+test("8.5 the Closed tab's range bar: 7 days and a From–to ask the library for their days and draw what it answers", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   const globals = { document: page.document, HTMLElement: page.HTMLElement, HTMLInputElement: page.HTMLInputElement, localStorage: page.localStorage };
@@ -88,7 +88,7 @@ test("3.12 the Closed tab's range bar: 7 days and a From–to ask the library fo
   assert.deepEqual(lanes(), ["arc_2026-10-01"]);
 });
 
-test("3.18 · the mounted surface says once when it first draws a freshly read board", async (t) => {
+test("9.5 · the mounted surface says once when it first draws a freshly read board", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -129,7 +129,7 @@ test("3.18 · the mounted surface says once when it first draws a freshly read b
   assert.equal(fresh, 1, "a later fresh read is not the first fresh draw");
 });
 
-test("3.2 · the mounted strip is cut at four rows of the ovals its measured width holds, drawn again when that width changes, and counts what its marks fold as drawn", async (t) => {
+test("9.2 · the mounted strip is cut at four rows of the ovals its measured width holds, drawn again when that width changes, and counts what its marks fold as drawn", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -170,7 +170,7 @@ test("3.2 · the mounted strip is cut at four rows of the ovals its measured wid
   assert.ok(document.querySelector(".arc-landed-mark") === null);
 });
 
-test("3.34 · the rail reads each CI leg's factory median once mounted and every ten minutes, and redraws a pull request's CI bar against the clock", async (t) => {
+test("8.6 · the rail reads each CI leg's factory median once mounted and every ten minutes, and redraws a pull request's CI bar against the clock", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -228,7 +228,7 @@ test("3.34 · the rail reads each CI leg's factory median once mounted and every
   assert.equal(ticks.has(600_000), false, "stopped, it reads no more");
 });
 
-test("3.39 · opening an increment from outside selects its arc, opens its queue head and its row, landed or not, and waits for a board that shows it", async (t) => {
+test("9.9 · opening an increment from outside selects its arc, opens its queue head and its row, landed or not, and waits for a board that shows it", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -278,7 +278,7 @@ test("3.39 · opening an increment from outside selects its arc, opens its queue
   assert.equal(document.querySelector<HTMLDetailsElement>('details[data-fold-key="rail:first:increment:i_landed"]')!.open, true, "and so does its row");
 });
 
-test("3.39 · an increment opened from outside names its arc in its row, and is scrolled into view with its arc's row at the top of the lanes when both fit, nearest when they do not", async (t) => {
+test("9.9 · an increment opened from outside names its arc in its row, and is scrolled into view with its arc's row at the top of the lanes when both fit, nearest when they do not", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;

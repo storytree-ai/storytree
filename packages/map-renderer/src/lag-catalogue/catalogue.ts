@@ -1,6 +1,6 @@
-import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "@storytree/forest/lag-catalogue-inputs";
+import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "@storytree/forest";
 
-export { sheetDrag } from "@storytree/forest/lag-catalogue-inputs";
+export { sheetDrag } from "../map/sheet-drag.js";
 
 export type Budget = { responseMs: number; frameMs: number; settledMs: number };
 export const DEFAULT_BUDGET: Budget = { responseMs: 100, frameMs: 50, settledMs: 1000 };
@@ -87,14 +87,14 @@ const INSPECT_ARTIFACT: Owner = { capability: "capability_062b84e5c6b0", contrac
 const RUNNING_SESSIONS: Owner = { capability: "capability_6133809a4139", contract: "contract_b36003348949" };
 const OPENING_THE_APP: Owner = { capability: "capability_8ffc78a4bad2", contract: "contract_67d023b8c77f" };
 const TURNING_THE_MAP: Owner = { capability: "capability_8ffc78a4bad2", contract: "contract_42255f86bb07" };
-const THE_PROJECT_TABS: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_3f6478fe4115" };
-const THE_OPENED_ARC: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_121f0ad943ef" };
-const ARC_QUESTION: Owner = { capability: "capability_d077e76e50d7", contract: "contract_cace364cd075" };
-const THE_APP_MENU: Owner = { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" };
-const THE_MENU_SECTIONS: Owner = { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" };
-const TEACHING_JOURNAL: Owner = { capability: "capability_197728799767", contract: "contract_16c0349a3abd" };
-const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_434965e140b6" };
-const CHOOSING_A_PROJECT: Owner = { capability: "capability_dbafdca3d022", contract: "contract_8bb3b4cd424d" };
+const THE_PROJECT_TABS: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_efbcae0d58f6" };
+const THE_OPENED_ARC: Owner = { capability: "capability_fbf7bd5f7a98", contract: "contract_b6fdfe31acec" };
+const ARC_QUESTION: Owner = { capability: "capability_d077e76e50d7", contract: "contract_23e27a9b7e41" };
+const THE_APP_MENU: Owner = { capability: "capability_dbafdca3d022", contract: "contract_0e1240b3e677" };
+const THE_MENU_SECTIONS: Owner = { capability: "capability_dbafdca3d022", contract: "contract_737fde274bff" };
+const TEACHING_JOURNAL: Owner = { capability: "capability_197728799767", contract: "contract_977c12203d93" };
+const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_f97f8284b6f8" };
+const CHOOSING_A_PROJECT: Owner = { capability: "capability_dbafdca3d022", contract: "contract_f08c833c4147" };
 const THE_CANVAS: Owner = { capability: "capability_cd7ea3b6ca01", contract: "contract_c58268454e54" };
 
 const RESET: Step[] = [{ kind: "key", key: "Escape" }, { kind: "click", selector: "[data-globe-switch=stories][aria-pressed=false]", optional: true },
@@ -110,8 +110,9 @@ const NAMED_CAPABILITY: Step[] = [...NAMED_OPEN, { kind: "click", selector: ".st
   { kind: "wait", until: { selected: "island", panel: "open", still: true } }];
 const tabClick = (tab: string): Step => ({ kind: "click", selector: `[data-rail-tab=${tab}][aria-selected=false]`, optional: true });
 const ARCS_TAB: Step[] = [...RESET, tabClick("arcs"), { kind: "wait", until: { tab: "arcs" } }];
-const NO_ARC_PRESSED: Step[] = [...ARCS_TAB, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true }, { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }];
 const UNPRESSED_LANE: Step = { kind: "click", selector: ".arc-lane[aria-pressed=false]" };
+const NO_ARC_PRESSED: Step[] = [...ARCS_TAB, UNPRESSED_LANE, { kind: "wait", until: { arc: "pressed", rings: "drawn", still: true } },
+  { kind: "click", selector: ".arc-lane[aria-pressed=true]" }, { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }];
 const switchTab = (to: "arcs" | "sessions", from: "arcs" | "sessions"): LagAction => ({ name: `switch-to-${to}`, setup: [...RESET, tabClick(from), { kind: "wait", until: { tab: from } }],
   perform: [{ kind: "click", selector: `[data-rail-tab=${to}]` }], settled: { tab: to }, budget: DEFAULT_BUDGET, limitMs: 10_000, field: `switch-to-${to}`, owner: THE_PROJECT_TABS });
 const MENU_DRAWN: Step = { kind: "wait", until: { menu: "drawn" } };

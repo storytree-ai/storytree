@@ -13,7 +13,7 @@ import { pageReading } from "@storytree/forest/page-reading";
 import { pageReads, readSurfaces, setSurface, surfaceOn } from "@storytree/app";
 import { arcSmokeProblems, boardView, watchBoard, type BoardState } from "@storytree/arc-surface";
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
-import { forestSurfaces } from "@storytree/forest/surfaces";
+import { forestSurfaces } from "@storytree/map-renderer/surfaces";
 import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
 import { connect, type DayWindow } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
@@ -21,7 +21,7 @@ import { waitUntil } from "@storytree/test-waits";
 import unbundled from "./parts/surfaces.js";
 import { partsFromList } from "./parts-list.js";
 
-test("3.8 the app's Surfaces menu lists the arc surface as Arcs, with no settings, on until the user switches it off; switched off, it is saved and reads off at the next launch", (t) => {
+test("arc-surface 3.8 · the app's Surfaces menu lists the arc surface as Arcs, with no settings, on until the user switches it off; switched off, it is saved and reads off at the next launch", (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "storytree-arc-surfaces-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
 
@@ -44,7 +44,7 @@ test("3.12 the desktop app's Surfaces menu lists the surfaces its story packages
   assert.deepEqual(unbundled.parts, [...forestSurfaces, ...sessionsSurfaces, ...arcSurfaces]);
 });
 
-test("3.1, 3.4–3.6 the open overlay reads the app's database, retries a failed read, sees a claim on its next poll, ages without new lines and reports what it drew", async () => {
+test("arc-surface 9.1, 8.2–8.3, 9.3 · the open overlay reads the app's database, retries a failed read, sees a claim on its next poll, ages without new lines and reports what it drew", async () => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "run through pnpm test, which supplies Postgres");
   const project = `t-${randomBytes(4).toString("hex")}`;

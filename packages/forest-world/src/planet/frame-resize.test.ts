@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
+import { SHEET_RADIUS } from './PlanetWorldCanvas.tsx';
+
+const FORCE_EXIT_AFTER_MS = 5000;
+
+after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 async function canvasBundle(): Promise<string> {
   const entry = `import { createElement } from 'react';
     import { createRoot } from 'react-dom/client';
-    import { PlanetWorldCanvas, SHEET_RADIUS, sheetSpot } from ${JSON.stringify(path.join(import.meta.dirname, 'PlanetWorldCanvas.tsx'))};
+    import { PlanetWorldCanvas, sheetSpot } from ${JSON.stringify(path.join(import.meta.dirname, 'PlanetWorldCanvas.tsx'))};
     const island = { story: 'a', title: 'a', x: 0, z: 0, key: 'a', trees: [{ capability: 'a1', form: 'green', status: 'healthy', contracts: 1, x: 0, z: 0, scale: 1, turn: 0 }] };
     globalThis.__storytreeCaptureGlobe = get => { globalThis.__globe = get; };
     createRoot(document.querySelector('#globe')).render(createElement(PlanetWorldCanvas, { scene: { islands: [island], links: [] },
-      spots: new Map([['a', sheetSpot({ x: 60, y: 0 })]]), radius: SHEET_RADIUS, sheet: { width: 260, height: 160 }, sideOffset: -40 }));`;
+      spots: new Map([['a', sheetSpot({ x: 60, y: 0 })]]), radius: ${SHEET_RADIUS}, sheet: { width: 260, height: 160 }, sideOffset: -40 }));`;
   const result = await build({
     stdin: { contents: entry, resolveDir: import.meta.dirname, loader: 'js' }, bundle: true, write: false, format: 'iife', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -21,7 +26,7 @@ async function canvasBundle(): Promise<string> {
 
 type Step = { canvas: number; frame: number; drawn: number; before: { left: number; right: number }; after: { left: number; right: number } };
 
-test('4.43 · the sidebar beside the map hidden or shown, or the map narrowed from its right, the canvas is at its frame\'s new size and drawn, the island kept from the edge that did not move, before the frame is painted', { timeout: 120_000 }, async t => {
+test('3.24 · the sidebar beside the map hidden or shown, or the map narrowed from its right, the canvas is at its frame\'s new size and drawn, the island kept from the edge that did not move, before the frame is painted', { timeout: 120_000 }, async t => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1200, height: 700 }, deviceScaleFactor: 1 });

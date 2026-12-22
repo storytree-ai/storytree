@@ -6,9 +6,9 @@ import type { BoardReads } from "../board/reads.js";
 import { stubMarks } from "../testing/marks.js";
 import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
-import { mountArcSurface } from "./index.js";
+import { mountArcSurface } from "./mount.js";
 
-test("3.1 · the arcs fill the rail's tab and keep reading; an arc's row click selects it and opens its expansion under the row, the selected row's click closes it, and nothing opens over the map", async (t) => {
+test("9.1 · the arcs fill the rail's tab and keep reading; an arc's row click selects it and opens its expansion under the row, the selected row's click closes it, and nothing opens over the map", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -85,7 +85,7 @@ test("3.1 · the arcs fill the rail's tab and keep reading; an arc's row click s
   assert.equal(reading.listening, 0, "and hears no more");
 });
 
-test("3.20 · an opened arc's expansion keeps its nodes across a refresh that changes nothing, and its copy button puts the arc's title on the clipboard as plain text", async (t) => {
+test("9.6 · an opened arc's expansion keeps its nodes across a refresh that changes nothing, and its copy button puts the arc's title on the clipboard as plain text", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -128,7 +128,7 @@ test("3.20 · an opened arc's expansion keeps its nodes across a refresh that ch
   assert.equal(document.querySelector("[data-copy-arc-title]")?.textContent, "Copied");
 });
 
-test("3.1 · the Arcs tab's badge counts what waits on the owner across the active arcs, whatever scope is on show", async (t) => {
+test("9.1 · the Arcs tab's badge counts what waits on the owner across the active arcs, whatever scope is on show", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -165,7 +165,7 @@ test("3.1 · the Arcs tab's badge counts what waits on the owner across the acti
   assert.deepEqual(waiting, [1], "another scope on show changes nothing");
 });
 
-test("3.21 · a question's row under an opened arc unfolds its reading in place, and the opened caret and its folds survive the live redraw", async (t) => {
+test("9.7 · a question's row under an opened arc unfolds its reading in place, and the opened caret and its folds survive the live redraw", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;
@@ -216,7 +216,7 @@ test("3.21 · a question's row under an opened arc unfolds its reading in place,
   assert.equal(document.querySelector<HTMLDetailsElement>('details[data-fold-key="rail:arc_1:intent"]')!.open, true, "and its intent");
 });
 
-test("3.27 · selecting an arc tells the host the capabilities its open increments name and the contracts they link, once each, and deselecting it tells none", async (t) => {
+test("9.8 · selecting an arc tells the host the capabilities its open increments name and the contracts they link, once each, and deselecting it tells none", async (t) => {
   const page = new Window({ url: "https://storytree.test" });
   const document = page.document as unknown as Document;
   let surface: ReturnType<typeof mountArcSurface> | undefined;

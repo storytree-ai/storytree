@@ -73,17 +73,33 @@ export function contributedHold({ root = process.cwd(), compose = (at) => contri
   };
 }
 
-export async function runGate({ root = process.cwd(), flags = {}, rerunHint = null, signal, forceSignal, log = console.log, run = runCheck, prepare = () => null, steps = contributedSteps, partsOff = readPartsOff, standIns = readStandIns, home = storytreeHome(), now = Date.now } = {}) {
+async function runStep(step, { results, reasons, run, root, signal, forceSignal, env }) {
+  try {
+    const code = await run(step.name, { root, signal, forceSignal, env, command: step.command({ root }) });
+    if (!signal?.aborted) {
+      results[step.name] = code === 0 ? "pass" : "fail";
+      if (code !== 0) reasons[step.name] = `exit ${code ?? "without a code"}`;
+    }
+  } catch (error) {
+    if (!signal?.aborted) {
+      results[step.name] = "fail";
+      reasons[step.name] = error.message;
+    }
+  }
+}
+
+export async function runGate({ root = process.cwd(), flags = {}, rerunHint = null, signal, forceSignal, log = console.log, run = runCheck, prepare = () => null, steps = contributedSteps, partsOff = readPartsOff, standIns = readStandIns, home = storytreeHome(), now = Date.now, hold = async () => () => {} } = {}) {
   const clock = startClock(now);
   const id = randomUUID();
   const unready = prepare(log);
   const results = Object.fromEntries(BASE.map((step) => [step, "not run"]));
   const reasons = {};
-  const planned = BASE.map((name) => ({ name, command: () => stepCommand(name) }));
+  const base = BASE.map((name) => ({ name, command: () => stepCommand(name) }));
+  const planned = [];
   if (unready) {
     results[CONTRIBUTED] = "not run";
     for (const step of Object.keys(results)) reasons[step] = unready;
-    planned.length = 0;
+    base.length = 0;
   } else {
     try {
       const { placed, failed } = await place(await steps(root), "gateSteps", { partsOff, standIns });
@@ -106,32 +122,44 @@ export async function runGate({ root = process.cwd(), flags = {}, rerunHint = nu
       reasons[CONTRIBUTED] = `could not be read: ${error.message}`;
     }
   }
-  for (const step of planned) {
-    if (signal?.aborted) break;
-    log(`\n=== ${step.name} ===`);
-    try {
-      const code = await run(step.name, { root, signal, forceSignal, env: { [GATE_RUN_ENV]: id }, command: step.command({ root }) });
-      if (!signal?.aborted) {
-        results[step.name] = code === 0 ? "pass" : "fail";
-        if (code !== 0) reasons[step.name] = `exit ${code ?? "without a code"}`;
+  let release;
+  let refused = false;
+  try {
+    for (const step of [...planned, ...base]) {
+      if (signal?.aborted) break;
+      const stopping = planned.filter(({ name }) => results[name] === "fail").map(({ name }) => name);
+      if (stopping.length > 0 && base.includes(step)) {
+        reasons[step.name] = `not run since ${stopping.join(", ")} failed`;
+        continue;
       }
-    } catch (error) {
-      if (!signal?.aborted) {
-        results[step.name] = "fail";
-        reasons[step.name] = error.message;
+      if (!release && base.includes(step)) {
+        const asked = now();
+        try {
+          release = await hold();
+        } catch (error) {
+          refused = true;
+          for (const { name } of base) reasons[name] = error.message;
+          break;
+        }
+        clock.started += now() - asked;
+        if (signal?.aborted) break;
+      }
+      log(`\n=== ${step.name} ===`);
+      await runStep(step, { results, reasons, run, root, signal, forceSignal, env: { [GATE_RUN_ENV]: id } });
+    }
+    if (signal?.aborted) {
+      for (const step of Object.keys(results)) {
+        if (results[step] === "not run") reasons[step] = "interrupted";
       }
     }
+    const code = signal?.aborted ? 130 : unready || refused || Object.values(results).includes("fail") ? 1 : 0;
+    log(`\n${resultsTable(results, { reasons, rerunHint: code === 0 ? null : rerunHint })}`);
+    const tested = signal?.aborted ? undefined : readWholeRuns(home).findLast((row) => row.kind === "test" && row.gate === id);
+    if (tested !== undefined) appendWholeRun(wholeRunRow("gate", clock, { scope: tested.scope, units: tested.units, result: code === 0 ? "pass" : "fail" }), { home, log });
+    return code;
+  } finally {
+    await release?.();
   }
-  if (signal?.aborted) {
-    for (const step of Object.keys(results)) {
-      if (results[step] === "not run") reasons[step] = "interrupted";
-    }
-  }
-  const code = signal?.aborted ? 130 : unready || Object.values(results).includes("fail") ? 1 : 0;
-  log(`\n${resultsTable(results, { reasons, rerunHint: code === 0 ? null : rerunHint })}`);
-  const tested = signal?.aborted ? undefined : readWholeRuns(home).findLast((row) => row.kind === "test" && row.gate === id);
-  if (tested !== undefined) appendWholeRun(wholeRunRow("gate", clock, { scope: tested.scope, units: tested.units, result: code === 0 ? "pass" : "fail" }), { home, log });
-  return code;
 }
 
 export function resultsTable(results, { reasons = {}, rerunHint = null } = {}) {

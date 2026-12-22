@@ -24,7 +24,7 @@ const lint = ({ valid, invalid }, extension = "mjs") => {
 };
 const MERGES = "packages/session-management/src/claims/merges.ts";
 const WATCH = "packages/agent-pool/src/watch.mjs";
-const ARCS = "packages/arc-surface/src/verbs/arcs.ts";
+const ARCS = "packages/arc-surface/src/door/verbs/arcs.ts";
 const OTHER = "packages/x/src/y.mjs";
 const IMPORT = `import { execFile } from "node:child_process";\n`;
 const code = (line) => IMPORT + line.replaceAll("#{", "${").replaceAll("'", "`");
@@ -33,7 +33,7 @@ const passes = (line, filename = MERGES) => ({ code: code(line), filename });
 const OPENER = String.raw`export const deps = (run, repo) => ({ openerOf: async (pr) => (await run("gh", ["pr", "view", pr, "--json", "author"], { cwd: repo })).stdout });`;
 const MERGED = String.raw`export function mergedPull(folder: string, number: string) { execFile("gh", ["pr", "view", number, "--json", "state"], { cwd: folder }, () => {}); }`;
 
-test("8.37 · storytree/gh-number-names-repo refuses, in any call's array argument, a gh pr or issue subcommand taking a number (view, checks, merge, issue view) followed by a non-literal element (a name, String(pr), a template) with no -R or --repo, including the drill's ask(command, [...prefix, ...]) shape and execFile and run wrappers; its message names escape_20e13274224a and to pass -R with the repository; -R, --repo, --repo=…, a ternary spread of a literal list holding -R, a literal number, pr list, pr create and a string pass; openerOf in packages/agent-pool/src/watch.mjs and mergedPull in packages/arc-surface/src/verbs/arcs.ts pass, the same code in another file or function is refused", () => {
+test("8.37 · storytree/gh-number-names-repo refuses, in any call's array argument, a gh pr or issue subcommand taking a number (view, checks, merge, issue view) followed by a non-literal element (a name, String(pr), a template) with no -R or --repo, including the drill's ask(command, [...prefix, ...]) shape and execFile and run wrappers; its message names escape_20e13274224a and to pass -R with the repository; -R, --repo, --repo=…, a ternary spread of a literal list holding -R, a literal number, pr list, pr create and a string pass; openerOf in packages/agent-pool/src/watch.mjs and mergedPull in packages/arc-surface/src/door/verbs/arcs.ts pass, the same code in another file or function is refused", () => {
   const message = rule?.meta?.messages?.unnamed ?? "";
   assert.match(message, /escape_20e13274224a/);
   assert.match(message, /\bpass\b[^.]*-R\b/, "says to pass -R");

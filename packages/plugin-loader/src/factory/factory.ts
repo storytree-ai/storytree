@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 import { pluginSchema, type PluginPlan, type PluginPlanHeld, type PluginRecordKind } from "@storytree/library";
 import type { OutsideWriter } from "@storytree/library/outside-writer";
 import type { VerbContext } from "@storytree/library/verbs";
-import type { SettingsReading } from "@storytree/project-and-caller";
 
 import { isServiceRun, type ServiceRun } from "../manifests/manifests.js";
 import { pluginAt, standInPlaces, type Composition, type PartsGraph } from "../switch/switch.js";
@@ -316,9 +315,21 @@ export function recordKinds(graph: PartsGraph, standIns: StandIns, off: readonly
   return { kinds, failed };
 }
 
+type Reading<Value> = { readonly value: Value; readonly source: "default" | "set" };
+
+type ServiceSettings = {
+  readonly "context-guidance": Reading<number>;
+  readonly "idle-after": Reading<string>;
+  readonly "leave-after": Reading<string>;
+  readonly "health-memory": Reading<number>;
+  readonly "health-load": Reading<number>;
+  readonly "health-disk": Reading<number>;
+  readonly library: ({ readonly location: "local" } | { readonly location: "postgres"; readonly address: string }) & { readonly source: "default" | "set" };
+};
+
 export interface ServiceHost {
   readonly folder: string;
-  readonly settings: SettingsReading;
+  readonly settings: ServiceSettings;
   log(line: string): void;
   readonly stopping: AbortSignal;
   readonly context?: VerbContext;

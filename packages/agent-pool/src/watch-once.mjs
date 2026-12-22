@@ -8,6 +8,7 @@ import { HELD_DAYS, HELD_MS, libraryOf, recordPath, records, repoOf, save } from
 
 const UNREADABLE_MS = 60 * 60_000;
 const ENQUEUE_TRIES = 3;
+const ENQUEUE_RETRY_MS = 60 * 60_000;
 
 function repeats(fixes, failures) {
   if (failures.tests.length) return failures.tests.some((test) => fixes.some((fix) => fix.tests?.includes(test)));
@@ -240,17 +241,18 @@ async function overHeld(c, record, pull) {
 async function stranded(c, record, pull) {
   const { dir, dated, enqueue } = c;
   const { pr } = record;
-  if (!(pull.stranded && enqueue && record.enqueued?.head !== pull.head)) return false;
+  const last = record.enqueueRefused?.head === pull.head ? record.enqueueRefused : undefined;
+  const waiting = last?.tries >= ENQUEUE_TRIES && c.now() - Date.parse(last.at) < ENQUEUE_RETRY_MS;
+  if (!(pull.stranded && enqueue && !waiting && (record.enqueued?.head !== pull.head || record.enqueued.refused))) return false;
   try {
     await enqueue(pull.stranded, pull.head);
     record.enqueued = { head: pull.head };
     dated(`PR #${pr} green and unheld but outside the merge queue: enqueued at ${pull.head}`);
   } catch (error) {
-    const tries = record.enqueueRefused?.head === pull.head ? record.enqueueRefused.tries + 1 : 1;
-    record.enqueueRefused = { head: pull.head, tries };
-    if (tries >= ENQUEUE_TRIES) record.enqueued = { head: pull.head, refused: true };
-    dated(`PR #${pr} green and unheld but outside the merge queue: the enqueue was refused (${error.message.split("\n")[0]})`
-      + (tries >= ENQUEUE_TRIES ? `, ${tries} times on this head: left as it is` : "; trying again next time"));
+    const tries = (last?.tries ?? 0) + 1;
+    record.enqueueRefused = { head: pull.head, tries, at: new Date(c.now()).toISOString() };
+    if (tries <= ENQUEUE_TRIES) dated(`PR #${pr} green and unheld but outside the merge queue: the enqueue was refused (${error.message.split("\n")[0]})`
+      + (tries === ENQUEUE_TRIES ? `, ${tries} times on this head: trying once an hour from now` : "; trying again next time"));
   }
   await save(dir, record);
   return true;

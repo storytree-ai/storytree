@@ -7,9 +7,4 @@ export interface ForestBridge {
   pins(project: string): Promise<readonly ForestPin[]>;
 }
 
-export const FOREST_CHANNELS = {
-  codeSurvey: "storytree:code-survey",
-  pins: "storytree:pins",
-} as const;
-
-export const forestPageChannels = [FOREST_CHANNELS];
+export { FOREST_CHANNELS, forestPageChannels } from "./page-channels.js";

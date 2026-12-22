@@ -1,5 +1,6 @@
 import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
+import * as overlap from "./capability-overlap.js";
 import { handedClosingSteps } from "./closing-steps.js";
 import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-only-work.js";
 import * as pending from "./pending-changes.js";
@@ -8,12 +9,12 @@ import * as questions from "../questions/owner-questions.js";
 import { heldOnOpen, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
 import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
-import { WorkModel, type ProjectTree } from "../../map/index.js";
+import { WorkModel, type CapabilityWriteOptions, type ProjectTree } from "../../map/index.js";
 import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdict-telling.js";
 import type { OpenIncrement, HealthEntry } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
-import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, listedSaid, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
+import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
@@ -69,14 +70,7 @@ export class WorkInFlight {
       await this.#checkLeftOut(fields.leavesOut, fields.arc);
       await checkReadOnlyListing(this.#records, fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
-      if (outcome === undefined) {
-        const follows = new Set((fields.waits ?? []).map(({ on }) => on));
-        const shared = (await this.openListing(fields.capabilities ?? [])).filter((other) => !follows.has(other.increment) && !other.capabilities.every((capability) => follows.has(capability)));
-        if (shared.length > 0) {
-          const claims = shared.flatMap((other) => other.capabilities).map((capability) => `${capability}'s claim`).join(" and ");
-          throw new RangeError(`${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
-        }
-      }
+      if (outcome === undefined) await overlap.checkCapabilityOverlap(this.#records, fields.waits ?? [], fields.capabilities ?? []);
       const waitsFor = fields.waitsFor?.map(checkedWaitFor);
       if (waitsFor !== undefined && outcome !== undefined) throw new RangeError("an increment born closed waits for nothing");
       if (new Set(waitsFor?.map(({ releaser }) => releaser)).size !== (waitsFor?.length ?? 0)) throw new RangeError("an increment waits with one note per releaser");
@@ -89,13 +83,8 @@ export class WorkInFlight {
     });
   }
 
-  async openListing(capabilities: readonly string[], except?: string): Promise<OpenListing[]> {
-    if (capabilities.length === 0) return [];
-    const open = await this.#records.select("increment", ["title", "arc", "capabilities"], { not: { status: "closed" } });
-    return open
-      .filter((other) => other.id !== except)
-      .map((other) => ({ increment: other.id, title: other.fields.title, arc: other.fields.arc, capabilities: capabilities.filter((id) => (other.fields.capabilities ?? []).includes(id)) }))
-      .filter((other) => other.capabilities.length > 0);
+  openListing(capabilities: readonly string[], except?: string): Promise<OpenListing[]> {
+    return overlap.openListing(this.#records, capabilities, except);
   }
 
   advanceIncrement(id: string, to: "active", options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
@@ -223,7 +212,7 @@ export class WorkInFlight {
     });
   }
 
-  pendChange(id: string, change: PlanChange, options?: WriteOptions): Promise<Pended | null> {
+  pendChange(id: string, change: PlanChange, options?: CapabilityWriteOptions): Promise<Pended | null> {
     return this.#serially(() => pending.pendChange(this.#records, this.#work, id, change, options));
   }
 
@@ -244,6 +233,10 @@ export class WorkInFlight {
 
   dropPending(id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
     return this.#serially(() => pending.dropPending(this.#records, id, record, reason, options));
+  }
+
+  trimPending(id: string, record: string, fields: readonly string[], options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+    return this.#serially(() => pending.trimPending(this.#records, id, record, fields, options));
   }
 
   settleClosedPending(options?: WriteOptions): Promise<SettledPending[]> {

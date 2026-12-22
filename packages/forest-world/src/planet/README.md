@@ -64,8 +64,3 @@ camera and lamp moved and zoom increased, and checked that every plate kept
 its ground and kit geometry. All six groves loaded without browser or shader
 errors. A separate cold mount checked that the globe loads its kit without
 preloading it or mounting the flat canvas first.
-
-The packed placement is shown in the
-[ADR-0648 page capture](../../../forest/src/view/evidence/packed/README.md), and the
-[glass comparison](../../../forest/src/view/evidence/glass/README.md)
-shows the current glass beside #93’s shell on the same seed.

@@ -5,26 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/door/index.ts",
-    "./surfaces": "./src/door/surfaces.ts",
-    "./view": "./src/door/view.ts",
-    "./view/styles.css": "./src/view/styles.css",
-    "./panel-parts": "./src/door/panel-parts.ts",
+    "./territories": "./src/door/territories.ts",
     "./code-survey": "./src/door/code-survey.ts",
     "./page": "./src/door/page.ts",
     "./page-reading": "./src/door/page-reading.ts",
     "./snapshot": "./src/door/snapshot.ts",
     "./claim-mark": "./src/door/claim-mark.ts",
-    "./territory-worker": "./src/door/territory-worker.ts",
-    "./lag-catalogue-inputs": "./src/door/lag-catalogue-inputs.ts"
+    "./territory-worker": "./src/door/territory-worker.ts"
   },
   "storytree": {
-    "surfaces": [
-      {
-        "from": "./surfaces",
-        "export": "forestSurfaces",
-        "order": 1
-      }
-    ],
     "pageChannels": [
       {
         "from": "./page",
@@ -46,28 +35,13 @@
     "@storytree/library": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/session-management": "workspace:*",
-    "@storytree/knowledge-core": "workspace:*",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.6.1",
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1",
-    "three": "^0.185.1",
     "@storytree/map": "workspace:*",
-    "@storytree/project-and-caller": "workspace:*",
-    "@storytree/forest-world": "workspace:*",
-    "@storytree/shown-words": "workspace:*"
+    "@storytree/forest-world": "workspace:*"
   },
   "devDependencies": {
-    "@storytree/property-checks": "workspace:*",
     "@storytree/test-waits": "workspace:*",
-    "happy-dom": "catalog:",
     "@types/node": "^24.13.6",
-    "@types/react": "^19.1.8",
-    "@types/react-dom": "^19.1.6",
-    "@types/three": "^0.185.0",
-    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "~7.0.2",
-    "playwright-core": "1.60.0"
+    "typescript": "~7.0.2"
   }
 }

@@ -442,7 +442,8 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const levels = story === undefined || parent === "none" ? {} : { levels: await levelsBehind(call, story, parent!) };
   const options = move === undefined ? { ...writer, ...levels } : { ...writer, testedNumbers: move.tested };
   const leaves = kind === "contract" && changes.edge !== undefined ? ((await library.get(target))?.fields as { capability?: string } | undefined)?.capability : undefined;
-  const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: kind, id: target, fields, live, nests: story !== undefined }, options);
+  const cited = changes.links === undefined ? [] : ((await library.get(target))?.fields as { links?: string[] } | undefined)?.links ?? [];
+  const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: kind, id: target, fields, live }, options);
   if (done === null) return { text: `Nothing in the plan has the id ${target} any more.`, refused: true };
   if ("refused" in done) return { text: done.refused, refused: true };
   if ("held" in done) {
@@ -456,8 +457,9 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const placed = kind === "contract" && to !== undefined && (changes.capability !== undefined || changes.edge !== undefined) ? placedSaid(await library.projectTree(), target, to) : "";
   const bare = await bareSaid(library, leaves, "plan_contract");
   const judged = storeLinks === undefined ? "" : ` It carries ${storeLinks.length} store ${storeLinks.length === 1 ? "link" : "links"}, drawn as judged on its stores' panels.`;
-  const nested = story === undefined ? "" : parent === "none" ? " Its parent was cleared in the live plan at once." : " Its parent went to the live plan at once, since the levels behind it were read from the code as it stands now.";
-  return { text: [`Corrected ${kind} ${quoted(title)} (${target})${placed === "" ? "." : `: ${placed}`}${renumbered}${bare}${judged}${nested}`, ...shared.map((other) => `${listedNotice(other)}.`)].join("\n"), data: { id: target } };
+  const dropped = cited.filter((link) => !(done.edited.fields as { links?: string[] }).links?.includes(link));
+  const told = dropped.length === 0 ? [] : [`links replaced the list and dropped ${dropped.join(", ")}.`];
+  return { text: [`Corrected ${kind} ${quoted(title)} (${target})${placed === "" ? "." : `: ${placed}`}${renumbered}${bare}${judged}`, ...told, ...shared.map((other) => `${listedNotice(other)}.`)].join("\n"), data: { id: target } };
 }
 
 async function levelsBehind({ library, folder }: Call, story: string, parent: string): Promise<string[]> {

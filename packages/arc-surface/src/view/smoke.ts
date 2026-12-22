@@ -1,5 +1,5 @@
 import { queueRun } from "../waits/waits.js";
-import type { BoardLog } from "../board/board-log.js";
+import type { BoardLog } from "../agents/board-log.js";
 import { boardView } from "../board/board.js";
 import { windowOf } from "../board/closed-range.js";
 import { readBoard, type BoardReads } from "../board/reads.js";

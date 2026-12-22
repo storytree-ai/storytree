@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { applyJobProofs } from "./job-proofs.mjs";
 import { contractsCoveredBy, contractsOf, creditPlatforms, dependantTestsNaming, judge, packageOf, recordHealth, sourcesOf } from "./test-run.mjs";
 
-export async function checkStory(library, story, writer, { root, folders, evidence = [], jobProofs = [], runTests, platform = process.platform, pause = sleep, log = (line) => console.log(line), error = (line) => console.error(line) }) {
+export async function checkStory(library, story, writer, { root, folders, evidence = [], jobProofs = [], loadFailures = false, runTests, platform = process.platform, pause = sleep, log = (line) => console.log(line), error = (line) => console.error(line) }) {
   const { numbers, contractIds } = contractsOf(story);
   const name = packageOf(story);
   const dirs = folders ?? sourcesOf(name);
@@ -28,13 +28,14 @@ export async function checkStory(library, story, writer, { root, folders, eviden
   log(`tests: ${run.results.length} results: ${count("passed")} passed, ${count("failed")} failed, ${count("skipped")} skipped`);
   logFailures(run.results, root, log);
 
-  const { verdicts, unmapped, stray, crashedFiles } = judge({
+  const { verdicts, unmapped, stray, crashedFiles, unloadedFiles } = judge({
     contracts: numbers,
     results: creditPlatforms(run.results, evidence, { root, commit: writer.commit }),
     coverage: (test) => (dependant(test) ? contractsCoveredBy(test, { root: path.join(root, "packages"), prefix: name }) : contractsCoveredBy(test, { root: sourceOf(test) })),
     show: (test) => path.relative(root, test),
     prefix: name,
     dependant,
+    loadFailures,
   });
   applyJobProofs(verdicts, name, jobProofs);
   const flakes = [...new Set([...verdicts.values()].flatMap((verdict) => verdict.flaky ?? []))];
@@ -50,6 +51,10 @@ export async function checkStory(library, story, writer, { root, folders, eviden
       `\n${path.relative(root, crashed)} produced no results: its process died before running any test (a known flake).\n` +
         `  Its contracts are left not checked, not failed: ${held.join(", ") || "(none found)"}. Run the check again to check them.`,
     );
+  }
+  for (const { file: unloaded, contracts: held } of unloadedFiles) {
+    const { exitCode } = run.results.find((result) => result.file === unloaded);
+    log(`\n${path.relative(root, unloaded)} could not load: it exited with code ${exitCode} before any test in it reported.\n  Its contracts are failing: ${held.join(", ") || "(none found)"}.`);
   }
   if (stray.length > 0) {
     log(`\n${stray.length} test(s) titled with "${name}" name a number "${story.title}" does not have, so that number counts for none; retitle each with its story's package:`);

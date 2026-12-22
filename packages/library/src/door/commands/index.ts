@@ -173,7 +173,7 @@ const create = verb({
     const known = writers();
     const write = Object.hasOwn(known, kind) ? known[kind] : undefined;
     if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(known).join(", ")}; not "${kind}"`, { misuse: true });
-    const everything = fieldsOf(values);
+    const everything = fieldsOf(values, kind);
     const fields = placedOnly(kind, everything);
     if (kind === "decision" && typeof fields.frontCoverOf === "string") fields.frontCoverOf = idList(fields.frontCoverOf, "frontCoverOf");
     const filed = fields.frontCoverOf !== undefined || fields.wholeProject === true || await namesAPlace(context.library, (typeof fields.supersedes === "string" ? idList(fields.supersedes, "supersedes") : fields.supersedes as string[] | undefined) ?? [], {});
@@ -335,7 +335,7 @@ function pendingSaid(pending: readonly PendingChange[]): string[] {
 
 const edit = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
-  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
+  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor; --frontCoverOf <story|capability> on an existing decision makes it that part's founding decision", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
   tool: NOT_A_TOOL,
   writes: true,
   inputs: {
@@ -352,7 +352,7 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
-    const asGiven = fieldsOf(named);
+    const asGiven = fieldsOf(named, record.type);
     const values = placedOnly(record.type, asGiven);
     const increment = typeof asGiven.increment === "string" ? asGiven.increment : undefined;
     if (record.type === "question" && record.fields.lifecycle === "settled" && (remove.length > 0 || Object.keys(values).some((field) => field !== "links" && field !== "unbuilt"))) {
@@ -374,7 +374,7 @@ const edit = verb({
     const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
     const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, nests: nesting, increment }, { ...writer, ...levels });
+      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)
@@ -386,9 +386,8 @@ const edit = verb({
     if (done === null) throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
-      const drop = `arc increment drop-pending ${done.held} ${id} --reason <why>`;
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run ${drop}, then this edit again with --live.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run this edit again with --live: it takes these fields off that pending change.`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }
@@ -396,8 +395,7 @@ const edit = verb({
     const removed = remove.length === 0 ? "" : `${changed === "" ? "" : ", "}removed ${remove.join(", ")}`;
     const from = record.type === "contract" && Object.hasOwn(values, "edge") ? (record.fields as { capability?: string }).capability : undefined;
     const bare = await bareSaid(library, from, `library new contract --capability ${from} --title <title>`);
-    const nested = !nesting ? "" : fields.parent === undefined ? " Its parent was cleared on the live plan at once: it is a top capability again." : " Its parent went to the live plan at once, since the levels behind it were read from the code as it stands now.";
-    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${bare}${nested}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
+    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${bare}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
 });
 
@@ -438,7 +436,7 @@ const refile = verb({
     const to = needed(kind, "the kind it becomes");
     let refiled;
     try {
-      refiled = await withIdLists(fieldsOf(values), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
+      refiled = await withIdLists(fieldsOf(values, to), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
     } catch (error) {
       if (error instanceof RangeError) throw new VerbRefusal(error.message, { misuse: true });
       throw error;
@@ -600,7 +598,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite } from "../../work/index.js";
+export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

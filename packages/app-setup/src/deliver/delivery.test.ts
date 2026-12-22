@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -234,6 +234,140 @@ test("1.21 on Windows, the installed app's start removes older builds' copies no
     rmSync(f.dir, { recursive: true, force: true, maxRetries: 10 });
   }
 });
+
+function heldMoves(refusalFor: (from: string, to: string) => string | undefined) {
+  const events: string[] = [];
+  const pauses: number[] = [];
+  const held: { last?: Error } = {};
+  let paused = 0;
+  const moving = {
+    rename(from: string, to: string): void {
+      const code = refusalFor(from, to);
+      if (code === undefined) {
+        renameSync(from, to);
+        events.push(/\.old-\d+$/.test(to) ? "moved aside" : "moved into place");
+        return;
+      }
+      events.push(code);
+      held.last = Object.assign(new Error(`${code}: operation not permitted, rename '${from}' -> '${to}'`), { code });
+      throw held.last;
+    },
+    async pause(ms: number): Promise<void> {
+      paused += ms;
+      if (paused > 120_000 || pauses.length > 10_000) throw new Error("still trying after two minutes of waits");
+      pauses.push(ms);
+      await new Promise((resolve) => setImmediate(resolve));
+      events.push("waited");
+    },
+  };
+  return { moving, events, pauses, held };
+}
+
+test("1.25 · On Windows, the installed app's start tries again a move of the new copy refused with EPERM, EACCES or EBUSY, waiting between tries, and the record and connected agent name the new copy", async () => {
+  const f = fixture();
+  const user = path.join(f.dir, "user");
+  mkdirSync(path.join(user, ".claude"), { recursive: true });
+  const run: RunHarness = async (_executable, args) => { if (args[0] === "--version") return "a harness"; throw new Error(`unexpected ${args.join(" ")}`); };
+  const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  try {
+    const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
+    await connectAgents({ harnesses: ["claude-code"], installed: installedToolServerCommand(older.node, older.mcp), ...connections });
+    writeFileSync(f.tools.cli, "the next build");
+    writePayloadManifest(f.tools.dir, "arm64", "24.21.0");
+    const refusals = ["EPERM", "EACCES", "EBUSY"];
+    const hold = heldMoves(() => refusals.shift());
+
+    assert.deepEqual(await followBuildTools({ ...options, moving: hold.moving }), { moved: ["Claude Code"], notMoved: [] });
+    assert.deepEqual(hold.events, ["EPERM", "waited", "EACCES", "waited", "EBUSY", "waited", "moved into place"]);
+    const record = JSON.parse(readFileSync(path.join(f.home, "delivery.json"), "utf8"));
+    assert.notEqual(record.tools.dir, older.dir);
+    assert.equal(path.dirname(record.tools.dir), path.join(f.home, "app-tools"));
+    assert.equal(readFileSync(record.tools.cli, "utf8"), "the next build");
+    const claude = JSON.parse(readFileSync(path.join(user, ".claude.json"), "utf8"));
+    assert.deepEqual([claude.mcpServers.storytree.command, claude.mcpServers.storytree.args], [record.tools.node, [record.tools.mcp]]);
+  } finally { f.close(); }
+});
+
+test("1.25 · On Windows, finish tries again a refused move of a damaged copy out of the way and of the whole copy into place", async () => {
+  const f = fixture();
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "" };
+  const effects = { launch: async () => {}, waitForApp: async () => {} };
+  try {
+    const first = (await finishDelivery(options, effects)).tools;
+    writeFileSync(first.hook, "damaged");
+    const aside = ["EPERM", "EACCES"];
+    const into = ["EBUSY"];
+    const hold = heldMoves((_from, to) => (/\.old-\d+$/.test(to) ? aside : into).shift());
+
+    const again = await finishDelivery({ ...options, moving: hold.moving }, effects);
+    assert.deepEqual(hold.events, ["EPERM", "waited", "EACCES", "waited", "moved aside", "EBUSY", "waited", "moved into place"]);
+    assert.equal(again.tools.dir, first.dir);
+    assert.equal(readFileSync(first.hook, "utf8"), "a runnable fixture");
+    assert.equal(JSON.parse(readFileSync(path.join(f.home, "delivery.json"), "utf8")).tools.dir, first.dir);
+    assert.deepEqual(readdirSync(path.join(f.home, "app-tools")), [path.basename(first.dir)]);
+  } finally { f.close(); }
+});
+
+for (const entry of ["finish", "the installed app's start"] as const) {
+  test(`1.25 · On Windows, a move refused for good fails ${entry} with Windows' refusal after a minute of short waits, leaving the delivery record as it was`, async () => {
+    const f = fixture();
+    const user = path.join(f.dir, "user");
+    mkdirSync(user, { recursive: true });
+    const run: RunHarness = async () => { throw new Error("no agent is here"); };
+    const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
+    const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+    const effects = { launch: async () => {}, waitForApp: async () => {} };
+    const recordFile = path.join(f.home, "delivery.json");
+    try {
+      await finishDelivery(options, effects);
+      const record = readFileSync(recordFile, "utf8");
+      writeFileSync(f.tools.cli, "the next build");
+      writePayloadManifest(f.tools.dir, "arm64", "24.21.0");
+      const hold = heldMoves(() => "EPERM");
+      const held = { ...options, moving: hold.moving };
+
+      const error = await (entry === "finish" ? finishDelivery(held, effects) : followBuildTools(held)).then(() => undefined, (e: NodeJS.ErrnoException) => e);
+      assert.ok(error, `${entry} must fail`);
+      assert.equal(error.message, hold.held.last?.message);
+      assert.equal(error.code, "EPERM");
+      const waited = hold.pauses.reduce((sum, ms) => sum + ms, 0);
+      assert.ok(waited >= 59_000 && waited <= 61_000, `waited ${waited} ms in all`);
+      assert.ok(hold.pauses.every((ms) => ms > 0 && ms <= 1_000), `waited at most a second between tries: ${Math.max(...hold.pauses)} ms`);
+      assert.equal(readFileSync(recordFile, "utf8"), record);
+    } finally { f.close(); }
+  });
+}
+
+for (const { platform, code } of [{ platform: "win32", code: "ENOSPC" }, { platform: "linux", code: "EPERM" }, { platform: "darwin", code: "EPERM" }] as const) {
+  test(`1.25 · a move refused with ${code} on ${platform} fails at the first try with no wait, leaving the delivery record as it was`, async () => {
+    const f = fixture();
+    const user = path.join(f.dir, "user");
+    mkdirSync(user, { recursive: true });
+    const run: RunHarness = async () => { throw new Error("no agent is here"); };
+    const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
+    const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform, searchPath: "", connections };
+    try {
+      const tools = toolPaths(f.install, platform);
+      if (platform !== "win32") {
+        mkdirSync(tools.dir, { recursive: true });
+        mkdirSync(path.dirname(tools.app), { recursive: true });
+        for (const file of [tools.node, tools.mcp, tools.hook, tools.setup, tools.cli, tools.deliver, tools.app]) writeFileSync(file, "a runnable fixture");
+        writePayloadManifest(tools.dir, "arm64", "24.21.0", platform);
+      }
+      const record = JSON.stringify({ schema: 1, installDir: path.resolve(f.install), tools });
+      mkdirSync(f.home, { recursive: true });
+      writeFileSync(path.join(f.home, "delivery.json"), record);
+      const hold = heldMoves(() => code);
+
+      const error = await followBuildTools({ ...options, moving: hold.moving }).then(() => undefined, (e: NodeJS.ErrnoException) => e);
+      assert.ok(error, "the start must fail");
+      assert.equal(error.message, hold.held.last?.message);
+      assert.deepEqual(hold.events, [code]);
+      assert.equal(readFileSync(path.join(f.home, "delivery.json"), "utf8"), record);
+    } finally { f.close(); }
+  });
+}
 
 test("1.4: failure to launch or reach the app never publishes a successful installation over the last usable record", async () => {
   const f = fixture();

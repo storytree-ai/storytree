@@ -12,6 +12,7 @@ import { contributedHold, runGate } from "./gate.mjs";
 
 const command = () => ({ command: process.execPath, args: [], shell: false });
 const composition = { parts: [{ name: "check:lint", command }, { name: "check:spelling", command }], owners: ["linter", "linter"], graph: { linter: [] } };
+const noContributed = { parts: [], owners: [], graph: {} };
 const noStandIns = () => ({ folder: undefined, plugins: {} });
 const gate = (options) => runGate({ steps: async () => composition, partsOff: () => [], standIns: noStandIns, ...options });
 
@@ -96,7 +97,7 @@ test("1.2 cancelling the foreground gate stops the typecheck process and its com
     else process.env.npm_execpath = previous;
     for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch {} }
   });
-  const running = gate({ root, signal: controller.signal, log: () => {} });
+  const running = gate({ root, steps: async () => noContributed, signal: controller.signal, log: () => {} });
   const pidIn = (file) => existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
   for (const file of ["manager.pid", "compiler.pid"].map((name) => path.join(root, name))) {
     pids.push(await waitUntil(() => pidIn(file) > 0 && pidIn(file), 10_000, `a real pid in ${path.basename(file)}`));
@@ -138,7 +139,7 @@ test("1.2 cancelling the foreground gate's Windows path gives taskkill a three-s
     syncBuiltinESMExports();
   });
 
-  const running = gate({ root, signal: controller.signal, log: () => {} });
+  const running = gate({ root, steps: async () => noContributed, signal: controller.signal, log: () => {} });
   const pidFile = path.join(root, "manager.pid");
   await waitUntil(() => existsSync(pidFile), 10_000, "the gate's child to start");
   const pid = Number(readFileSync(pidFile, "utf8"));

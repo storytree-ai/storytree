@@ -160,8 +160,8 @@ for (const backend of [memory, postgres]) {
     await flight.pendChange(increment.id, { record: receipts.id, fields: { parent: form.id } }, options);
     await flight.pendChange(increment.id, { record: labels.id, fields: { parent: undefined } });
     const branch = await flight.withPending(increment.id, live);
-    const nesting = branch!.stories[0]!.capabilities.map((capability) => [capability.id, "parent" in capability ? capability.parent : "top"]);
-    assert.deepEqual(nesting, [[form.id, "top"], [receipts.id, form.id], [labels.id, "top"]]);
+    const nesting = Object.fromEntries(branch!.stories[0]!.capabilities.map((capability) => [capability.id, "parent" in capability ? capability.parent : "top"]));
+    assert.deepEqual(nesting, { [form.id]: "top", [receipts.id]: form.id, [labels.id]: "top" });
     assert.deepEqual(await work.projectTree(), live, "every other reader reads the live nesting");
   });
 
@@ -312,7 +312,7 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.description, "Typed elsewhere", "never applied over the newer value");
   });
 
-  contract("10.56", "a landing, given no code levels, applies a pending parent and a pending clear; a parent retired since it was queued, or one that now closes a loop, is parked as residue and not applied", async ({ work, flight, records }) => {
+  contract("4.53, 10.56", "a parent queued with no levels is refused, and one queued with levels is applied at a landing given none, as is a pending clear; a parent retired since it was queued, or one that now closes a loop, is parked as residue and not applied", async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const add = async (title: string) => (await work.addCapability({ title, story: story.id })).id;
@@ -327,6 +327,7 @@ for (const backend of [memory, postgres]) {
     await work.editCapability(labels, { parent: form }, options);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     await flight.advanceIncrement(increment.id, "active");
+    await assert.rejects(flight.pendChange(increment.id, { record: receipts, fields: { parent: form } }), /has no folder with its own entry file/);
     await flight.pendChange(increment.id, { record: receipts, fields: { parent: form } }, options);
     await flight.pendChange(increment.id, { record: labels, fields: { parent: undefined } });
     await flight.pendChange(increment.id, { record: hints, fields: { parent: coupons } }, options);

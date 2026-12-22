@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
+import { Worker } from "node:worker_threads";
 
 import { tmpdir } from "node:os";
 
@@ -199,11 +200,11 @@ async function nestingPlan(t: { after: (hook: () => Promise<void>) => void }) {
   const read = async (id: string): Promise<{ title?: string; parent?: string } | undefined> => (await library.get(id))?.fields as { title?: string; parent?: string } | undefined;
   const pending = async () => ((await library.get(increment.id))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] } | undefined)?.pending ?? [];
   const edit = (id: string, fields: Record<string, unknown>, options: { actor: string; levels?: string[] } = writer) => editPlanRecord(library, claims, "lane", { type: "capability", id, fields }, options);
-  return { library, increment, claims, writer, levels, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held };
+  return { library, increment, claims, writer, levels, nest, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held };
 }
 
 test("10.67 · a capability edit giving or clearing its parent, alone or beside other fields, from a session holding an increment claimed on a branch, to a capability it did not plan and not given live, waits pending with the live plan unchanged; a parent with no code level, not live, pending retirement, in another story or closing a loop, each with the increment's pending changes laid over, is refused with nothing written; given live, from a session holding none, or to a capability the increment planned, it goes live", async (t) => {
-  const { library, increment, claims, writer, levels, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held } = await nestingPlan(t);
+  const { library, increment, claims, writer, levels, nest, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held } = await nestingPlan(t);
 
   for (const [what, id, fields, options] of [
     ["a parent alone", alone, { parent: form }, writer],
@@ -223,6 +224,9 @@ test("10.67 · a capability edit giving or clearing its parent, alone or beside 
   await library.pendChange(increment.id, { record: retiring, retire: "gifts are dropped" });
   await edit(first, { parent: second });
   await edit(held, { parent: undefined });
+  await nest(second, first);
+  const watchdog = new Worker("setTimeout(() => process.kill(process.pid, 'SIGKILL'), 60_000)", { eval: true });
+  t.after(() => watchdog.terminate());
   const judged: [string, string][] = [];
   const expected: [string, string][] = [];
   for (const [what, id, parent, found, reason] of [
@@ -232,6 +236,7 @@ test("10.67 · a capability edit giving or clearing its parent, alone or beside 
     ["a parent pending retirement on the increment", unlevelled, retiring, levels.levels, /retir|no live capability/],
     ["a loop in the live plan", outer, inner, levels.levels, /cannot sit inside itself/],
     ["a loop only the increment's pending parent closes", second, first, levels.levels, /cannot sit inside itself/],
+    ["a loop of a pending parent and a live one that does not pass through it", unlevelled, first, levels.levels, /cannot sit inside itself/],
   ] as const) {
     const state = async () => [await library.get(id), await pending()];
     const before = await state();
@@ -254,11 +259,13 @@ test("10.67 · a capability edit giving or clearing its parent, alone or beside 
   const tax = await add("Tax");
   const free = await editPlanRecord(library, [], "other-lane", { type: "capability", id: tax, fields: { title: "Taxes", parent: form } }, { ...writer, actor: "session:other-lane" });
   assert.ok(free !== null && "edited" in free, `from a session holding no increment it is applied live: ${JSON.stringify(free)}`);
+  assert.equal((await read(tax))?.title, "Taxes");
   assert.equal((await read(tax))?.parent, form);
 
   const own = await add("Confirmation link");
-  const planned = await edit(own, { parent: form });
+  const planned = await edit(own, { title: "Confirmation mail", parent: form });
   assert.ok(planned !== null && "edited" in planned, `to a capability the increment planned it is applied live: ${JSON.stringify(planned)}`);
+  assert.equal((await read(own))?.title, "Confirmation mail");
   assert.equal((await read(own))?.parent, form);
 });
 

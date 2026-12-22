@@ -256,7 +256,7 @@ test("3.23 `library edit <capability> --parent <id>` nests it under a parent who
   });
 });
 
-test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest goes to the live plan", async () => {
+test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async () => {
   await inWorld(command, async (world) => {
     const { library, story, claims, pricing, receipts, parentOf } = await shopWithCart(world);
     const labels = await library.addCapability({ story: story.id, title: "Labels" });
@@ -288,6 +288,9 @@ test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run
         [pricing.id, { title: "Prices", parent: claims.id }],
         [labels.id, { parent: null }],
       ]);
+      const cleared = await world.run(["library", "edit", labels.id, "--parent", "none", "--live", "--project", world.project], as);
+      assert.equal(cleared.code, 0, `${cleared.stderr}${cleared.stdout}`);
+      assert.equal(await parentOf(labels.id), undefined, "with --live the clear makes it a top capability again");
     } finally {
       await log.close();
     }

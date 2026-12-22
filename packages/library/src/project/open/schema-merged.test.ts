@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -11,8 +11,12 @@ import { schemaMerged } from "./schema-merged.js";
 
 test("1.29 · the schema counts as merged outside a checkout or in a bundle, or when its last change is on origin/main with nothing uncommitted", async (t: TestContext) => {
   const retryTest = { diagnostic: (message: string) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
-  const timedOut = (error: unknown) => (error as { code?: unknown } | null | undefined)?.code === "ETIMEDOUT";
-  const read = (target: string) => retryStep(retryTest, "schemaMerged", () => schemaMerged(target), { retries: 2, retryable: timedOut });
+  const unanswered = (error: unknown) => /did not answer/.test((error as { message?: unknown } | null | undefined)?.message as string);
+  const read = (target: string) => retryStep(retryTest, "schemaMerged", () => {
+    const standing = schemaMerged(target);
+    if (!standing.merged && /did not answer/.test(standing.why)) throw new Error(standing.why);
+    return standing;
+  }, { retries: 2, retryable: unanswered });
   const folder = mkdtempSync(path.join(tmpdir(), "schema-merged-"));
   const git = (...args: string[]) => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const file = path.join(folder, "schema.ts");
@@ -56,3 +60,33 @@ test("1.29 · the schema counts as merged outside a checkout or in a bundle, or 
     await removeTemp(folder);
   }
 });
+
+const SLOW_LIMIT_MS = 1500;
+const SLOW_GIT = ["#!/bin/sh", 'if [ "$3 $4" = "$SLOW_GIT_CALL" ]; then exec sleep 60; fi', 'PATH="$REAL_PATH" exec git "$@"', ""].join("\n");
+
+for (const slowed of ["rev-parse --show-toplevel", "status --porcelain", "merge-base --is-ancestor"]) {
+  test(`1.29 · a git call (${slowed.split(" ")[0]}) that does not answer within its time limit gives merged false saying git did not answer, and does not throw`, { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "schema-merged-slow-"));
+    try {
+      const bin = path.join(folder, "bin");
+      mkdirSync(bin);
+      writeFileSync(path.join(bin, "git"), SLOW_GIT);
+      chmodSync(path.join(bin, "git"), 0o755);
+      const repo = path.join(folder, "repo");
+      mkdirSync(repo);
+      const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+      git("init", "-q", "-b", "work");
+      writeFileSync(path.join(repo, "schema.ts"), "a");
+      git("add", "schema.ts");
+      git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      const env = (call: string): NodeJS.ProcessEnv => ({ ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, REAL_PATH: process.env.PATH ?? "", SLOW_GIT_CALL: call });
+      assert.deepEqual(schemaMerged(path.join(repo, "schema.ts"), { env: env("none"), timeoutMs: SLOW_LIMIT_MS }), { merged: true }, "with no slow call, its last change is on origin/main");
+      const standing = schemaMerged(path.join(repo, "schema.ts"), { env: env(slowed), timeoutMs: SLOW_LIMIT_MS });
+      assert.equal(standing.merged, false);
+      assert.match(standing.merged ? "" : standing.why, /did not answer/);
+    } finally {
+      await removeTemp(folder);
+    }
+  });
+}

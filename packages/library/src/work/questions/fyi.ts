@@ -89,6 +89,19 @@ async function listed(library: FyiLibrary, increment: string | undefined): Promi
   return [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi, at) => fyiLine(fyi, false, folded[at]!.folds))].join("\n");
 }
 
+async function inEachNamed(library: FyiLibrary, projects: readonly string[] = [], body: (library: FyiLibrary) => Promise<string>): Promise<string> {
+  const sections: string[] = [];
+  for (const reached of await librariesNamed(library, projects)) {
+    if (reached.opened === undefined) {
+      sections.push(unopenedSaid(reached.project, reached.unopened));
+      continue;
+    }
+    const text = await body(reached.opened);
+    sections.push(projects.length === 0 ? text : `project ${reached.project}:\n${text}`);
+  }
+  return sections.join("\n\n");
+}
+
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
   command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches", usage: "fyi list [--increment <id>] [--project <project|all>]" },
@@ -98,28 +111,22 @@ const list = verb({
     project: PROJECTS_INPUT,
   },
   async act({ increment, project }, context: FyiContext) {
-    const named = project === undefined || project.length === 0 ? undefined : project;
-    const sections: string[] = [];
-    for (const reached of await librariesNamed(context.library, named)) {
-      if (reached.opened === undefined) {
-        sections.push(unopenedSaid(reached.project, reached.unopened));
-        continue;
-      }
-      const body = await listed(reached.opened, increment);
-      sections.push(named === undefined ? body : `project ${reached.project}:\n${body}`);
-    }
-    return { text: sections.join("\n\n") };
+    return { text: await inEachNamed(context.library, project, (library) => listed(library, increment)) };
   },
 });
 
+async function listedUnplaced(library: FyiLibrary): Promise<string> {
+  const fyis = await library.unplacedFyis();
+  if (fyis.length === 0) return "No FYIs are unplaced.";
+  return [`Unplaced FYIs, newest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false))].join("\n");
+}
+
 const unplaced = verb({
-  command: { family: "fyi", name: "unplaced", summary: "the FYIs placed on no arc, heard or not, newest first, for the sweep that places them", usage: "fyi unplaced" },
+  command: { family: "fyi", name: "unplaced", summary: "the FYIs placed on no arc, heard or not, newest first, for the sweep that places them", usage: "fyi unplaced [--project <project|all>]" },
   tool: NO_TOOL,
-  inputs: {},
-  async act(_inputs, context: FyiContext) {
-    const fyis = await context.library.unplacedFyis();
-    if (fyis.length === 0) return { text: "No FYIs are unplaced." };
-    return { text: [`Unplaced FYIs, newest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false))].join("\n") };
+  inputs: { project: PROJECTS_INPUT },
+  async act({ project }, context: FyiContext) {
+    return { text: await inEachNamed(context.library, project, listedUnplaced) };
   },
 });
 

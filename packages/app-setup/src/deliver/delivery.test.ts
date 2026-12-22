@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -368,6 +368,56 @@ for (const { platform, code } of [{ platform: "win32", code: "ENOSPC" }, { platf
     } finally { f.close(); }
   });
 }
+
+function placedByAnother(from: string, to: string): void {
+  cpSync(from, to, { recursive: true });
+  writeFileSync(path.join(to, "placed-by-another"), "another process");
+}
+
+test("1.25 · On Windows, when another process puts a whole copy in place during the wait after a refused move, the installed app's start records that copy and tries no further move", async () => {
+  const f = fixture();
+  const user = path.join(f.dir, "user");
+  mkdirSync(user, { recursive: true });
+  const run: RunHarness = async () => { throw new Error("no agent is here"); };
+  const connections = { home: user, env: { PATH: "", STORYTREE_HOME: f.home }, run };
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "win32" as const, searchPath: "", connections };
+  try {
+    const older = (await finishDelivery(options, { launch: async () => {}, waitForApp: async () => {} })).tools;
+    writeFileSync(f.tools.cli, "the next build");
+    writePayloadManifest(f.tools.dir, "arm64", "24.21.0");
+    let wanted = "";
+    const hold = heldMoves((_from, to) => { wanted = to; return "EPERM"; });
+    const pause = async (ms: number) => { await hold.moving.pause(ms); placedByAnother(f.tools.dir, wanted); };
+
+    assert.deepEqual(await followBuildTools({ ...options, moving: { rename: hold.moving.rename, pause } }), { moved: [], notMoved: [] });
+    assert.deepEqual(hold.events, ["EPERM", "waited"]);
+    const record = JSON.parse(readFileSync(path.join(f.home, "delivery.json"), "utf8"));
+    assert.notEqual(record.tools.dir, older.dir);
+    assert.equal(record.tools.dir, wanted);
+    assert.equal(readFileSync(record.tools.cli, "utf8"), "the next build");
+    assert.equal(readFileSync(path.join(wanted, "placed-by-another"), "utf8"), "another process");
+    assert.deepEqual(readdirSync(path.join(f.home, "app-tools")), [path.basename(wanted)]);
+  } finally { f.close(); }
+});
+
+test("1.25 · a move refused with ENOTEMPTY on linux, another process having put a whole copy in place, does not fail finish, which records that copy with no wait", async () => {
+  const f = fixture();
+  const tools = toolPaths(f.install, "linux");
+  const options = { installDir: f.install, home: f.home, arch: "arm64" as const, platform: "linux" as const, searchPath: "" };
+  try {
+    for (const file of [tools.node, tools.app]) writeFileSync(file, "a runnable fixture");
+    writePayloadManifest(tools.dir, "arm64", "24.21.0", "linux");
+    let wanted = "";
+    const hold = heldMoves((from, to) => { wanted = to; placedByAnother(from, to); return "ENOTEMPTY"; });
+
+    const finished = await finishDelivery({ ...options, moving: hold.moving }, { launch: async () => {}, waitForApp: async () => {} });
+    assert.deepEqual(hold.events, ["ENOTEMPTY"]);
+    assert.equal(finished.tools.dir, wanted);
+    assert.equal(JSON.parse(readFileSync(path.join(f.home, "delivery.json"), "utf8")).tools.dir, wanted);
+    assert.equal(readFileSync(path.join(wanted, "placed-by-another"), "utf8"), "another process");
+    assert.deepEqual(readdirSync(path.join(f.home, "app-tools")), [path.basename(wanted)]);
+  } finally { f.close(); }
+});
 
 test("1.4: failure to launch or reach the app never publishes a successful installation over the last usable record", async () => {
   const f = fixture();

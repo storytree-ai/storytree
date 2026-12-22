@@ -215,7 +215,7 @@ interface Entries {
   readonly nodes: readonly { id: string; entry: string | null; exported: number; behind: number }[];
 }
 
-test("5.11 · of the imports between siblings, the share landing on the imported sibling's entry, a proposed node's entry else its outermost index file (one no other index file under it imports, the shallowest first, then by name), each other one named with its files; each imported sibling reads its entry's exported names against those behind it", () => {
+test("5.11 · of the imports between siblings, the share landing on the imported sibling's entry, a proposed node's entry else its outermost index file of its own, never one a nested node covers (one no other index file of its own imports, the shallowest first, then by name), each other one named with its files; each imported sibling reads its entry's exported names against those behind it", () => {
   const files = [
     source("k/keys.ts", [
       'import { version } from "../v/api.js";',
@@ -261,7 +261,7 @@ test("5.11 · of the imports between siblings, the share landing on the imported
   const tree = proposedTreeOf(proposal, plan);
   const { entries } = treeStructureOf(tree, importsOf(files)) as TreeStructure & { entries?: Entries };
   assert.ok(entries !== undefined, "an entries reading");
-  assert.deepEqual({ share: entries.share, through: entries.through, total: entries.total }, { share: 3 / 8, through: 3, total: 8 });
+  assert.deepEqual({ share: entries.share, through: entries.through, total: entries.total }, { share: 2 / 8, through: 2, total: 8 });
   assert.deepEqual(
     [...entries.offenders].map(({ from, to, sibling }) => [from, to, sibling]).sort((a, b) => a.join().localeCompare(b.join())),
     [
@@ -269,16 +269,17 @@ test("5.11 · of the imports between siblings, the share landing on the imported
       [at("k/keys.ts"), at("n/plain.ts"), "N"],
       [at("k/keys.ts"), at("v/impl.ts"), "V"],
       [at("t/tool.ts"), at("v/api.ts"), "S"],
+      [at("v/impl.ts"), at("k/index.ts"), "K"],
       [at("v/impl.ts"), at("k/keys.ts"), "K"],
     ],
   );
   assert.deepEqual([...entries.nodes].sort((a, b) => a.id.localeCompare(b.id)), [
-    { id: "K", entry: at("k/index.ts"), exported: 2, behind: 3 },
+    { id: "K", entry: at("k/deep/index.ts"), exported: 1, behind: 2 },
     { id: "M", entry: at("m/index.mts"), exported: 1, behind: 2 },
     { id: "N", entry: null, exported: 0, behind: 1 },
-    { id: "S", entry: at("k/index.ts"), exported: 2, behind: 12 },
+    { id: "S", entry: null, exported: 0, behind: 12 },
     { id: "V", entry: at("v/api.ts"), exported: 4, behind: 5 },
-  ], "behind counts the files other than the entry: Values' label, exported only by its entry, is not behind it");
+  ], "Keys reads its own deeper index, not the one its nested Key entry covers, and Store, owning no file, reads none; behind counts the files other than the entry: Values' label, exported only by its entry, is not behind it");
 });
 
 test("5.11 · a node's entry with no declared one is its outermost index file: an index file that re-exports another of the node's, deeper or later by name, is the entry the imports must land on", () => {

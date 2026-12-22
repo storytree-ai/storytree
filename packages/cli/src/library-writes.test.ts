@@ -352,3 +352,33 @@ test("3.23 · `library edit <capability> --parent <id>` run in a git worktree re
     assert.equal(await parentOf(receipts.id), claims.id, "nested under claims, whose src/cart/index.ts the worktree's branch adds");
   });
 });
+
+test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision", async () => {
+  await inWorld(command, async (world) => {
+    const help = await world.run(["library", "edit", "--help"]);
+
+    assert.equal(help.code, 0, help.stderr);
+    const naming = help.stdout.split("\n").filter((line) => line.includes("--frontCoverOf <story|capability>"));
+    assert.ok(naming.some((line) => /existing decision/.test(line) && /founding decision/.test(line)), `no line names --frontCoverOf <story|capability> as how an existing decision becomes a founding decision: ${help.stdout}`);
+  });
+});
+
+test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and the decision is unchanged", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const story = await library.addStory({ title: "Sign up" });
+    const form = await library.addCapability({ story: story.id, title: "Form" });
+    const decision = await library.recordDecision({ title: "Mailer", text: "Use the service", status: "accepted" });
+    const before = await library.get(decision.id);
+    const history = await library.history({ id: decision.id });
+
+    const refused = await world.run(["library", "edit", decision.id, "--links", form.id, "--project", world.project]);
+
+    const said = `${refused.stderr}${refused.stdout}`;
+    assert.notEqual(refused.code, 0, said);
+    assert.match(said, new RegExp(`library edit (<decision>|${decision.id}) --frontCoverOf (<story\\|capability>|${form.id})`), said);
+    assert.match(said, /founding decision|front cover/i, said);
+    assert.deepEqual(await library.get(decision.id), before, "the decision is unchanged");
+    assert.deepEqual(await library.history({ id: decision.id }), history, "nothing was written to it");
+  });
+});

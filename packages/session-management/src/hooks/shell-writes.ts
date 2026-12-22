@@ -12,6 +12,7 @@ const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
+const KEYWORDS = /^(then|do|else|elif|if|while|until|!|\{)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
 export function tokens(command: string): Token[] {
@@ -237,12 +238,13 @@ export function shellWrites(command: string, folder: string): ShellWrites {
         i = close;
         continue;
       }
+      if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const { files, interpreters } = written(words, here);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
-      if (SOURCES.test(words[0] ?? "")) for (const name of known.keys()) known.set(name, null);
+      if (SOURCES.test(words.find((word) => !KEYWORDS.test(word)) ?? "")) for (const name of known.keys()) known.set(name, null);
       const into = words[0] === "cd" || words[0] === "pushd" ? operands(words.slice(1), [])[0] : undefined;
       if (into !== undefined && into !== "-") here = path.resolve(here, into);
       if (token.op === "(") outer.push({ here, known: new Map(known) });

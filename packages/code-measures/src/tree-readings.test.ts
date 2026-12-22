@@ -87,13 +87,13 @@ test("5.17 · the printed scorecard's deep modules line, under Readings before G
   assert.match(head, /entry/i, "it says each node's entry is read");
   assert.match(head, /exported names/i);
   assert.match(head, /behind/i);
-  assert.match(head, /\b3 of 4 nodes\b/, "Shared bits, Pages and First page have an entry; Second page has none");
-  assert.match(head, /\b2 exported names\b/, "sh/index.ts's bit and p1/index.ts's front, Pages' and First page's shared entry counted once");
+  assert.match(head, /\b2 of 4 nodes\b/, "Shared bits and First page have an entry; Pages, owning no index file, and Second page have none");
+  assert.match(head, /\b2 exported names\b/, "sh/index.ts's bit and p1/index.ts's front");
   assert.match(head, /\b15 lines\b/, "3 + 12");
   assert.match(head, /\b398 lines\b/, "p1/more.ts's 340 and p2/two.ts's 58");
   assert.deepEqual(readings.slice(where + 1, where + 5), [
     `    1 · Shared bits: entry ${at("sh/index.ts")}, 1 exported name, 3 lines against 0 lines behind it`,
-    `    2 · Pages: entry ${at("p1/index.ts")}, 1 exported name, 12 lines against 398 lines behind it`,
+    "    2 · Pages: entry none, 0 exported names, 0 lines against 410 lines behind it",
     `    First page: entry ${at("p1/index.ts")}, 1 exported name, 12 lines against 340 lines behind it`,
     "    Second page: entry none, 0 exported names, 0 lines against 58 lines behind it",
   ]);

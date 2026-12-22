@@ -99,7 +99,7 @@ test("9.45 plan_capability and edit_plan run from a git worktree read that workt
   });
 });
 
-test("9.45 edit_plan's parent for a capability planned before the increment the session holds on a branch is applied at once to the live plan, not held as a pending change, and its reply says so", async () => {
+test("9.45 edit_plan's parent for a capability planned before the increment the session holds on a branch waits pending on that increment, as any other field does, the live plan unchanged, and its reply says so", async () => {
   await withProject(async ({ folder, library }) => {
     git(folder, "init", "-b", "claude/cart-lines");
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -119,17 +119,15 @@ test("9.45 edit_plan's parent for a capability planned before the increment the 
 
       const moved = await agent.call("edit_plan", { id: receipts, parent: claims });
       assert.equal(moved.isError, false, moved.text);
-      assert.doesNotMatch(moved.text, /pending on increment/, moved.text);
-      assert.match(moved.text, /live plan/, `the reply says it went to the live plan: ${moved.text}`);
-      assert.match(moved.text, /code/, `and why, its levels read from the code: ${moved.text}`);
-      assert.equal(((await library.get(receipts))?.fields as { parent?: string }).parent, claims, "the live capability sits under its parent");
+      assert.match(moved.text, new RegExp(`pending on increment ${increment}`), moved.text);
+      assert.equal("parent" in (((await library.get(receipts))?.fields ?? {}) as object), false, "the live capability is not nested");
       const pending = ((await library.get(increment))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] }).pending ?? [];
-      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [[receipts, { description: "What the shopper keeps" }]], "no pending change carries the parent");
+      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [[receipts, { description: "What the shopper keeps", parent: claims }]], "the increment's pending change carries the parent");
     });
   });
 });
 
-test("9.46 edit_plan clears a capability's parent with parent \"none\" in the live plan while the session holds an increment on a branch, and show_plan lists it unindented as a top capability", async () => {
+test("9.46 edit_plan clears a capability's parent with parent \"none\": while the session holds an increment on a branch the clear waits pending on it, and with live: true it goes at once in the live plan, where show_plan lists it unindented as a top capability", async () => {
   await withProject(async ({ folder, library }) => {
     git(folder, "init", "-b", "claude/cart-lines");
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -144,11 +142,18 @@ test("9.46 edit_plan clears a capability's parent with parent \"none\" in the li
       writeFileSync(path.join(src, "claims.test.ts"), 'import { add } from "./cart/index.js";\ntest("1.1 a claim holds", () => add());\n');
       const increment = idOf(await agent.call("park_increment", { arc, title: "Cart lines", objective: "Unnest receipts", body: "Red then green" }));
       assert.equal((await agent.call("claim", { increment, reason: "driving the cart lines" })).isError, false);
-      assert.equal((await agent.call("edit_plan", { id: receipts, parent: claims })).isError, false);
+      assert.equal((await agent.call("edit_plan", { id: receipts, parent: claims, live: true })).isError, false);
       const node = async () => (await library.projectTree()).stories[0]!.capabilities.find(({ id }) => id === receipts)!;
       assert.equal((await node()).parent, claims, "nested first");
 
-      const cleared = await agent.call("edit_plan", { id: receipts, parent: "none" });
+      const held = await agent.call("edit_plan", { id: receipts, parent: "none" });
+      assert.equal(held.isError, false, held.text);
+      assert.match(held.text, new RegExp(`pending on increment ${increment}`), held.text);
+      assert.equal((await node()).parent, claims, "the live plan keeps the parent while the clear waits");
+      const pending = ((await library.get(increment))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] }).pending ?? [];
+      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [[receipts, { parent: null }]]);
+
+      const cleared = await agent.call("edit_plan", { id: receipts, parent: "none", live: true });
       assert.equal(cleared.isError, false, cleared.text);
       assert.equal("parent" in (await node()), false, "the live plan's capability has no parent");
       assert.equal("parent" in (((await library.get(receipts))?.fields ?? {}) as object), false, "its stored parent is gone");

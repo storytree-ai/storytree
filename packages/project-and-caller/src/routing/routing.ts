@@ -3,9 +3,10 @@ import path from "node:path";
 
 import type { ConnectOptions, Library, OpenOptions, Storytree } from "@storytree/library";
 
+import { storytreeHome } from "../settings/home.js";
 import { readLibrary } from "../settings/settings.js";
 
-import { approvedTrunk, machineOf, ProjectFolderError, remembered, rememberApproval, storytreeHome } from "./trunks.js";
+import { approvedTrunk, machineOf, ProjectFolderError, remembered, rememberApproval } from "./trunks.js";
 
 export { storytreeHome };
 import { authenticatedLocalUrl, HANDOFF_UNAVAILABLE, HandoffPrivacyError, type LocalOwner } from "./local-handoff.js";

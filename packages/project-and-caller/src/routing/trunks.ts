@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { hostname } from "node:os";
 import path from "node:path";
 
 import type { Storytree } from "@storytree/library";
 import type { Pool } from "pg";
+
+import { storytreeHome } from "../settings/home.js";
 
 export const TRUNKS_DATABASE = "storytree-trunks";
 
@@ -160,11 +162,6 @@ export async function forgetTrunk(storytree: Storytree, { project, machine }: { 
   else await pool.query("DELETE FROM imports WHERE project = $1 AND machine = $2", [project, machine]);
   forgetApproval(home, project, machine);
   return (rowCount ?? 0) > 0;
-}
-
-export function storytreeHome(): string {
-  const home = process.env.STORYTREE_HOME;
-  return home !== undefined && home !== "" ? path.resolve(home) : path.join(homedir(), ".storytree", "0.3");
 }
 
 const APPROVALS_FILE = "approved-trunks.json";

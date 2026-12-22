@@ -109,17 +109,9 @@ export class WorkInFlight {
 
   closeIncrement(id: string, close: CloseInput, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
     return this.#serially(async () => {
-      let increment = await liveRecord(this.#records, id, ["increment"]);
-      if (increment === null) return null;
-      if (increment.fields.status === "closed") throw new LifecycleError(id, "closed", "closed");
-      if (close.disposition === "landed" && (increment.fields.pending ?? []).length > 0) {
-        await pending.applyPending(this.#records, this.#work, this.#retireOne, increment, close.pr, options);
-        increment = (await liveRecord(this.#records, id, ["increment"]))!;
-      }
-      const dropped = increment.fields.pending?.length ?? 0;
-      const fields = { status: "closed" as const, outcome: outcomeOf(close), ...escapeAnswer(increment.fields.escape, close), ...(dropped === 0 ? {} : { pending: undefined }) };
-      const write = dropped === 0 ? options : { ...options, reason: pending.droppedReason(dropped, close.disposition) };
-      const closed = (await this.#records.edit(id, fields, write)) as SchemaRecord<"increment"> | null;
+      const written = await this.#writeClosed(id, close, options);
+      if (written === null) return null;
+      const { increment, closed } = written;
       await this.#clearAfter(async () => {
         if (close.disposition === "landed") await waitWrites.clearWaitsOn(this.#records, "increment", id, `its blocker ${id} landed, so the wait on it is cleared`, options);
         await this.#clearIfClosed(increment.fields.arc, options);
@@ -128,6 +120,24 @@ export class WorkInFlight {
       await this.#offerFindings(increment, close, options);
       return closed;
     });
+  }
+
+  async #writeClosed(id: string, close: CloseInput, options?: WriteOptions): Promise<{ increment: SchemaRecord<"increment">; closed: SchemaRecord<"increment"> | null } | null> {
+    for (;;) {
+      const step = await this.#records.inOneWrite<{ increment: SchemaRecord<"increment">; closed?: SchemaRecord<"increment"> | null } | null>(async () => {
+        const increment = await liveRecord(this.#records, id, ["increment"]);
+        if (increment === null) return null;
+        if (increment.fields.status === "closed") throw new LifecycleError(id, "closed", "closed");
+        if (close.disposition === "landed" && (increment.fields.pending ?? []).length > 0) return { increment };
+        const dropped = increment.fields.pending?.length ?? 0;
+        const fields = { status: "closed" as const, outcome: outcomeOf(close), ...escapeAnswer(increment.fields.escape, close), ...(dropped === 0 ? {} : { pending: undefined }) };
+        const write = dropped === 0 ? options : { ...options, reason: pending.droppedReason(dropped, close.disposition) };
+        return { increment, closed: (await this.#records.edit(id, fields, write)) as SchemaRecord<"increment"> | null };
+      }, options?.signal);
+      if (step === null) return null;
+      if (step.closed !== undefined) return { increment: step.increment, closed: step.closed };
+      await pending.applyPending(this.#records, this.#work, this.#retireOne, step.increment, close.pr, options);
+    }
   }
 
   async #openedAt({ id, createdAt }: SchemaRecord<"increment">): Promise<number> {

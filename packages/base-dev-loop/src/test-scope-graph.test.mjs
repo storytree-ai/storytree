@@ -1038,6 +1038,7 @@ test("2.18 · a named outside-workspace call beside a second non-literal import 
   assert.ok(scopeLine(views).includes("apps/desktop/src/renderer/plugin-views.ts"), scopeLine(views));
 });
 
+const inDesktop = (...parts) => ["apps", "desktop", "src", ...parts].join("/");
 const INDEX = "packages/lib/src/index.mjs";
 const BOTH = 'export { a } from "./a.mjs";\nexport { b } from "./b.mjs";\n';
 const ONLY_A = 'export { a } from "./a.mjs";\n';
@@ -1122,7 +1123,7 @@ test("2.21 · a re-export-only file the renderer's bundle holds runs the page-ru
       },
       "packages/core": {
         name: "@x/core",
-        files: { "src/page.test.ts": 'import { launch } from "../../../apps/desktop/src/capture/index.js";\nvoid launch;\n', "src/other.test.ts": "" },
+        files: { "src/page.test.ts": `import { launch } from "${UP}apps/desktop/src/capture/index.js";\nvoid launch;\n`, "src/other.test.ts": "" },
       },
     },
   });
@@ -1140,13 +1141,13 @@ test("2.21 · a re-export-only file the renderer's bundle holds runs the page-ru
 test("2.21 · readWorkspace keeps the files the renderer's bundle holds as a Set beside the renderer's packages", () => {
   const ws = readWorkspace(repoRoot);
   assert.ok(ws.bundled instanceof Set, "ws.bundled must be a Set of repo-relative files");
-  assert.ok(ws.bundled.has("apps/desktop/src/door/page.ts"));
-  assert.ok(!ws.bundled.has("apps/desktop/src/capture/index.ts"));
+  assert.ok(ws.bundled.has(inDesktop("door", "page.ts")));
+  assert.ok(!ws.bundled.has(inDesktop("capture", "index.ts")));
 });
 
-test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at the merge base runs only the test reading the index whole, no page-running package whole and not packages/cli, and the scope line names the file and the name", () => {
-  const index = "apps/desktop/src/capture/index.ts";
-  const now = readFileSync(path.join(repoRoot, index), "utf8");
+test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at the merge base runs the test reading the index whole and the door test whose closure is widened to a script importing the name, no package whole, not packages/cli, and the scope line names the file and the name", () => {
+  const index = inDesktop("capture", "index.ts");
+  const now = readFileSync(path.join(repoRoot, ...index.split("/")), "utf8");
   const then = now.split("\n").filter((line) => !line.startsWith("export { refreshSeedLayouts }")).join("\n");
   assert.notEqual(then, now);
   const ws = readWorkspace(repoRoot);
@@ -1155,8 +1156,10 @@ test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at
   assert.equal(decision.mode, "graph", decision.reason);
   assert.ok(!decision.dirs.includes("packages/cli"), decision.dirs.join(", "));
   for (const dir of decision.dirs) assert.notEqual(decision.select[dir], undefined, `${dir} runs whole: ${decision.reason}`);
-  assert.deepEqual(decision.select, { "apps/desktop": ["apps/desktop/src/capture/runner.test.ts"] });
-  assert.match(scopeLine(decision), /apps\/desktop\/src\/capture\/index\.ts.*refreshSeedLayouts/);
+  const door = "packages/forest/src/door/door.test.ts";
+  assert.deepEqual(decision.select, { "apps/desktop": [inDesktop("capture", "runner.test.ts")], "packages/forest": [door] });
+  assert.deepEqual(decision.dirs, ["apps/desktop", "packages/forest"]);
+  assert.ok(scopeLine(decision).includes(index) && scopeLine(decision).includes("refreshSeedLayouts"), decision.reason);
 });
 
 test("2.21 · scopeFor reads the merge base's text of a changed file: a named re-export added on the branch selects only the importer of the new name", (t) => {
@@ -1169,4 +1172,31 @@ test("2.21 · scopeFor reads the merge base's text of a changed file: a named re
   const decision = scopeFor(root, readWorkspace(root), { graph: true });
   assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/lib"], select: { "packages/lib": REACHING } }, decision.reason);
   assert.match(scopeLine(decision), /packages\/lib\/src\/index\.mjs.*\bb\b/);
+});
+
+test("2.21 · a test whose closure is widened to its package is selected when a file in the package imports the changed name from the file, and a test naming the file's folder by a literal path still holds the change", (t) => {
+  const folder = "packages/lib/src/idx";
+  const root = workspace(t, {
+    packages: {
+      "packages/lib": {
+        name: "@x/lib",
+        files: {
+          "src/idx/index.mjs": BOTH,
+          "src/idx/a.mjs": "export const a = 1;\n",
+          "src/idx/b.mjs": "export const b = 2;\n",
+          "src/tool.mjs": 'import { b } from "./idx/index.mjs";\nvoid b;\n',
+          "src/a.test.mjs": 'import { a } from "./idx/index.mjs";\nvoid a;\n',
+          "src/b.test.mjs": 'import { b } from "./idx/index.mjs";\nvoid b;\n',
+          "src/folder.test.mjs": 'import "./idx";\n',
+          "src/widened.test.mjs": "const name = process.env.PICK;\nawait import(name);\n",
+        },
+      },
+    },
+  });
+  const ws = readWorkspace(root);
+  const graph = api("readImportGraph")(root, ws);
+  const file = `${folder}/index.mjs`;
+  const decision = api("classifyGraph")([file], ws, graph, { before: (at) => (at === file ? ONLY_A : undefined) });
+  const chosen = ["b", "folder", "widened"].map((name) => `packages/lib/src/${name}.test.mjs`);
+  assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/lib"], select: { "packages/lib": chosen } }, decision.reason);
 });

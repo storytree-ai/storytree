@@ -77,6 +77,46 @@ test("7.1 judge: a test file that produced no results leaves the contracts it ho
   assert.deepEqual(crashedFiles, [{ file: crashed, contracts: ["2.1", "2.2"] }]);
 });
 
+test("7.26 · judge: with loadFailures, a file that exits with an error code before any test in it reports fails each contract its titles name, named by the file; without it, once a test in the file reported, or with no exit code, the file is a crash and they are not checked", () => {
+  const at = (name) => `/factory/plugins/cli/src/${name}`;
+  const fileFailure = (name, extra = {}) => ({ name, suites: [], file: at(name), status: "failed", message: "test failed", ...extra });
+  const held = { [at("load.test.mjs")]: ["2.2", "2.1", "9.9"], [at("reported.test.mjs")]: ["3.1", "3.2"], [at("killed.test.mjs")]: ["4.1"] };
+  const judged = (options) => judge({
+    contracts: ["2.1", "2.2", "3.1", "3.2", "4.1"],
+    results: [
+      fileFailure("load.test.mjs", { exitCode: 1 }),
+      fileFailure("reported.test.mjs", { exitCode: 1 }),
+      { name: "3.1 reported before the file died", suites: [], file: at("reported.test.mjs"), status: "passed" },
+      fileFailure("killed.test.mjs"),
+      { name: "2.2 elsewhere", suites: [], file: at("other.test.mjs"), status: "passed" },
+    ],
+    coverage: (file) => new Set(held[file]),
+    show: (file) => file.slice("/factory/".length),
+    ...options,
+  });
+  const states = (verdicts) => [...verdicts.values()].map(({ number, state, passed, failed }) => [number, state, passed, failed]);
+
+  const factory = judged({ loadFailures: true });
+  assert.deepEqual(states(factory.verdicts), [["2.1", "failing", 0, 1], ["2.2", "failing", 1, 1], ["3.1", "not-checked", 1, 0], ["3.2", "not-checked", 0, 0], ["4.1", "not-checked", 0, 0]]);
+  assert.match(factory.verdicts.get("2.1").note, /load\.test\.mjs/, "the file is named as the failure");
+  assert.deepEqual(factory.unloadedFiles, [{ file: at("load.test.mjs"), contracts: ["2.1", "2.2"] }]);
+  assert.deepEqual(factory.crashedFiles, [{ file: at("reported.test.mjs"), contracts: ["3.1", "3.2"] }, { file: at("killed.test.mjs"), contracts: ["4.1"] }]);
+  assert.deepEqual(factory.unmapped, []);
+
+  const own = judged({});
+  assert.deepEqual(states(own.verdicts), [["2.1", "not-checked", 0, 0], ["2.2", "not-checked", 1, 0], ["3.1", "not-checked", 1, 0], ["3.2", "not-checked", 0, 0], ["4.1", "not-checked", 0, 0]]);
+  assert.deepEqual(own.unloadedFiles, []);
+  assert.deepEqual(own.crashedFiles.map(({ file }) => file), [at("load.test.mjs"), at("reported.test.mjs"), at("killed.test.mjs")]);
+});
+
+test("7.27 · judge: a range written with a hyphen counts for each contract in it, so a failed test so titled fails every contract in its leading list", () => {
+  const named = ["2.2", "2.8", "2.9", "2.15", "2.16", "2.17", "2.34"];
+  const result = { name: "2.2, 2.8, 2.9, 2.15-2.17, 2.34 against the real command line", suites: [], file: "/factory/plugins/voice/src/real.test.ts", status: "failed", message: "boom" };
+  const { verdicts, unmapped } = judge({ contracts: [...named, "2.14", "2.18"], results: [result], coverage: () => new Set() });
+  assert.deepEqual(unmapped, []);
+  assert.deepEqual([...verdicts.values()].map(({ number, state, failed }) => [number, state, failed]), [...named.map((number) => [number, "failing", 1]), ["2.14", "not-checked", 0], ["2.18", "not-checked", 0]]);
+});
+
 test("7.1 · judge: every contract in a leading list shares the test's result, once each", async (t) => {
   for (const [title, numbers] of [
     ["2.2, 2.4 · choosing a project mentions 9.9 in prose", ["2.2", "2.4"]],

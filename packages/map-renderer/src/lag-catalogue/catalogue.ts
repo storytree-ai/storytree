@@ -93,7 +93,7 @@ const ARC_QUESTION: Owner = { capability: "capability_d077e76e50d7", contract: "
 const THE_APP_MENU: Owner = { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" };
 const THE_MENU_SECTIONS: Owner = { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" };
 const TEACHING_JOURNAL: Owner = { capability: "capability_197728799767", contract: "contract_16c0349a3abd" };
-const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_434965e140b6" };
+const FEEDBACK_CORNER: Owner = { capability: "capability_5316acb58631", contract: "contract_f97f8284b6f8" };
 const CHOOSING_A_PROJECT: Owner = { capability: "capability_dbafdca3d022", contract: "contract_8bb3b4cd424d" };
 const THE_CANVAS: Owner = { capability: "capability_cd7ea3b6ca01", contract: "contract_c58268454e54" };
 

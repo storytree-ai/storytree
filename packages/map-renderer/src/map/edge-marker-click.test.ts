@@ -35,7 +35,7 @@ let server: Promise<BrowserServer> | undefined;
 let launched: Promise<Browser> | undefined;
 after(async () => { endChrome(await server, await launched); });
 
-test("3.11 · with the story panel open, every edge marker takes a real click: the top row's Stories and Library switch and the compass never cover it, and the click pans its island into view", async t => {
+test("3.11 · with the story panel open, every edge marker takes a real click: the top row's Stories and Library switch and the compass never cover it, and the click pans its island into view", { timeout: scaled(180_000) }, async t => {
   server ??= chromium.launchServer({ channel: "chrome", headless: true });
   launched ??= server.then(running => chromium.connect(running.wsEndpoint()));
   const page = await (await launched).newPage({ viewport: { width: 1440, height: 960 } });

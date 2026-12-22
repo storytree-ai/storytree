@@ -78,7 +78,7 @@ test("app-setup 11.20 · storytree pipeline wire <folder> --test --install --sys
     const workflow = readFileSync(path.join(shop, WORKFLOW), "utf8");
     assert.ok(workflow.includes('- run: "npm ci"\n      - run: "npm test"'), workflow);
     assert.match(workflow, /os: \[ubuntu-latest, windows-latest\]/);
-    assert.ok(workflow.includes(`git -C "../viewer-b" checkout --quiet ${IN_B}`), workflow);
+    assert.ok(workflow.includes(JSON.stringify(`git -C "../viewer-b" checkout --quiet ${IN_B}`)), workflow);
     assert.equal(workflow.includes(IN_A), false, "the running folder's project's imports are not fetched for a checkout whose marker names another project");
     assert.ok(workflow.includes(`my-check --at ${storytreeRef()} "$GITHUB_WORKSPACE"`), workflow);
     assert.match(wired.stdout, /Wrote storytree's workflow to \.github\/workflows\/storytree\.yml/);
@@ -102,7 +102,7 @@ test("app-setup 11.20 · storytree pipeline wire <folder> for a checkout naming 
     assertExitCode(wired, 0);
     assert.ok(existsSync(path.join(shop, WORKFLOW)), `no workflow was written in the named checkout: ${wired.stdout}`);
     const workflow = readFileSync(path.join(shop, WORKFLOW), "utf8");
-    assert.ok(workflow.includes(`git -C "../viewer-a" checkout --quiet ${IN_A}`), workflow);
+    assert.ok(workflow.includes(JSON.stringify(`git -C "../viewer-a" checkout --quiet ${IN_A}`)), workflow);
     assert.match(workflow, /os: \[ubuntu-latest\]/);
     assert.doesNotMatch(workflow, /my-check/);
     assert.match(wired.stdout, /"contexts":\["test \(ubuntu-latest\)"\]/);

@@ -179,8 +179,8 @@ test("11.19 · wire_pipeline given a folder wires that checkout, resolved agains
     assert.equal(existsSync(path.join(trunk, ".github")), false, "the call's own folder is not wired");
     assert.ok(existsSync(path.join(shop, WORKFLOW)), `the named folder's workflow was not written: ${named.text}`);
     const workflow = readFileSync(path.join(shop, WORKFLOW), "utf8");
-    assert.ok(workflow.includes(`git clone --quiet --no-checkout https://github.com/someone/viewer-b.git "../viewer-b"`), workflow);
-    assert.ok(workflow.includes(`git -C "../viewer-b" checkout --quiet ${IN_B}`), workflow);
+    assert.ok(workflow.includes(JSON.stringify(`git clone --quiet --no-checkout https://github.com/someone/viewer-b.git "../viewer-b"`)), workflow);
+    assert.ok(workflow.includes(JSON.stringify(`git -C "../viewer-b" checkout --quiet ${IN_B}`)), workflow);
     assert.ok(workflow.includes('- run: "npm ci"\n      - run: "npm test"'), workflow);
     assert.match(workflow, /os: \[ubuntu-latest, windows-latest\]/);
     assert.equal(workflow.includes(IN_A), false, "the calling project's imports are not fetched for a checkout whose marker names another project");
@@ -201,7 +201,7 @@ test("11.19 · wire_pipeline given a folder whose checkout names no project fetc
     assert.equal(existsSync(path.join(trunk, ".github")), false, "the call's own folder is not wired");
     assert.ok(existsSync(path.join(scratch, WORKFLOW)), `the named folder's workflow was not written: ${answered.text}`);
     const workflow = readFileSync(path.join(scratch, WORKFLOW), "utf8");
-    assert.ok(workflow.includes(`git -C "../viewer-a" checkout --quiet ${IN_A}`), workflow);
+    assert.ok(workflow.includes(JSON.stringify(`git -C "../viewer-a" checkout --quiet ${IN_A}`)), workflow);
     assert.equal(workflow.includes(IN_B), false, workflow);
   });
 });

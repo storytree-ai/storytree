@@ -1,1 +1,1 @@
-export * from "../render/page.js";
+export * from "../render/page-channels.js";

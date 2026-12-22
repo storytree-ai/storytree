@@ -2,6 +2,7 @@ import { leaveReplaced } from "@storytree/library/message-links";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { fyiLine } from "@storytree/library/fyi";
 import type { SchemaRecord } from "@storytree/library";
+import { refuseHoldOffArc } from "@storytree/library/commands";
 
 import { labelOf, listOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
 import { wholeNumberOf } from "./verb-fields.js";
@@ -44,13 +45,9 @@ const raise = verb({
     const { library } = context;
     const arc = typeof fields.arc === "string" ? fields.arc : undefined;
     const increments = holds.length === 0 || arc === undefined ? [] : ((await library.arcView(arc))?.increments ?? []);
-    const held = holds.map((id) => {
-      const increment = increments.find((one) => one.id === id);
-      if (increment === undefined) {
-        throw new VerbRefusal(`${id} is not an increment on ${arc ?? "the question's arc"}: hold it afterwards with \`storytree arc increment edit ${id} --held-on <question>\``);
-      }
-      return increment;
-    });
+    const off = refuseHoldOffArc(holds, increments.map((one) => one.id), arc);
+    if (off !== undefined) throw new VerbRefusal(off);
+    const held = holds.map((id) => increments.find((one) => one.id === id)!);
     const question = await library.raiseQuestion(fields as never, context.writer).catch(refused);
     let released = "";
     for (const increment of held) {

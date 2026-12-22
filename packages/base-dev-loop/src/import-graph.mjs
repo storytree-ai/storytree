@@ -1,7 +1,7 @@
 import { globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { DOCS, full, HASH_SPECIFIER, isGuidance, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
+import { DOCS, full, HASH_SPECIFIER, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
 
 const CONDITIONS = ["import", "default", "require"];
 
@@ -145,6 +145,7 @@ export function classifyGraph(files, workspace, graph) {
   if (changed.length === 0) return { mode: "graph", dirs: [], select: {}, reason: "no change against origin/main was found, so no test can reach one" };
   const docs = changed.filter((file) => file.startsWith(DOCS));
   const guidance = changed.filter(isGuidance);
+  const workflows = changed.filter(isWorkflow);
   const select = new Map();
   const whole = new Set();
   const unheld = [];
@@ -179,19 +180,24 @@ export function classifyGraph(files, workspace, graph) {
   }
   const readers = workspace.filter((pkg) => docs.some((file) => reads(pkg, file))).map((pkg) => pkg.dir);
   for (const dir of readers) whole.add(dir);
-  const guidanceReaders = new Set();
-  for (const pkg of workspace) {
-    for (const file of guidance) {
-      if (!reads(pkg, file)) continue;
-      guidanceReaders.add(pkg.dir);
-      const sources = readersOf(pkg, file);
-      if (sources.length === 0 || sources.some((at) => !TEST_FILE.test(at))) whole.add(pkg.dir);
-      for (const at of sources.filter((at) => TEST_FILE.test(at))) {
-        if (!select.has(pkg.dir)) select.set(pkg.dir, new Set());
-        select.get(pkg.dir).add(at);
+  const readingPackages = (measured) => {
+    const readingDirs = new Set();
+    for (const pkg of workspace) {
+      for (const file of measured) {
+        if (!reads(pkg, file)) continue;
+        readingDirs.add(pkg.dir);
+        const sources = readersOf(pkg, file);
+        if (sources.length === 0 || sources.some((at) => !TEST_FILE.test(at))) whole.add(pkg.dir);
+        for (const at of sources.filter((at) => TEST_FILE.test(at))) {
+          if (!select.has(pkg.dir)) select.set(pkg.dir, new Set());
+          select.get(pkg.dir).add(at);
+        }
       }
     }
-  }
+    return readingDirs;
+  };
+  const guidanceReaders = readingPackages(guidance);
+  const workflowReaders = readingPackages(workflows);
   const runners = renders ? workspace.filter((pkg) => pkg.runsPage && !whole.has(pkg.dir)).map((pkg) => pkg.dir) : [];
   for (const dir of runners) whole.add(dir);
   const chosen = {};
@@ -204,6 +210,7 @@ export function classifyGraph(files, workspace, graph) {
   if (widened.size) parts.push(`${[...widened].sort().join(", ")} imports by a name the graph cannot read, so tests reaching it depend on its whole package`);
   if (docs.length) parts.push(`${docs.length} under docs/, ${readers.length ? `read by ${readers.sort().join(", ")}` : "which no test reads"}`);
   if (guidance.length) parts.push(`${guidance.length} generated guidance files, ${guidanceReaders.size ? `read by ${[...guidanceReaders].sort().join(", ")}` : "which no test reads"}`);
+  if (workflows.length) parts.push(`${workflows.length} workflow file${workflows.length === 1 ? "" : "s"}, ${workflowReaders.size ? `read by ${[...workflowReaders].sort().join(", ")}` : "which no test reads"}`);
   if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
   return { mode: "graph", dirs, select: chosen, reason: `import graph: ${parts.join("; ") || "no test reaches the change"}` };
 }

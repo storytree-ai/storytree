@@ -22,6 +22,7 @@ import noUnboundedSyncKill from "./no-unbounded-sync-kill.mjs";
 import noUnawaitedRelease from "./no-unawaited-release.mjs";
 import linuxOnlyTestSkips from "./linux-only-test-skips.mjs";
 import noUnscopedPgStatActivity from "./no-unscoped-pg-stat-activity.mjs";
+import noRewrittenLeaseTeardown from "./no-rewritten-lease-teardown.mjs";
 import noUnguardedBatchFetch from "./no-unguarded-batch-fetch.mjs";
 import noWholeListProcessMock from "./no-whole-list-process-mock.mjs";
 import numberedTestAsserts from "./numbered-test-asserts.mjs";
@@ -67,6 +68,7 @@ export default {
     "no-file-url-pathname": noFileUrlPathname,
     "no-polynomial-prefix-regex": noPolynomialPrefixRegex,
     "no-unscoped-pg-stat-activity": noUnscopedPgStatActivity,
+    "no-rewritten-lease-teardown": noRewrittenLeaseTeardown,
     "linux-only-test-skips": linuxOnlyTestSkips,
   },
 };

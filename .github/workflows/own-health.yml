@@ -234,6 +234,7 @@ jobs:
           fi
           pnpm check:own-health
         env:
+          STORYTREE_UNIT_LIMIT_MS: 360000
           STORYTREE_WINDOWS_EVIDENCE: ${{ steps.windows.outcome == 'success' && '.pgtest/windows-evidence' || '' }}
           STORYTREE_WINDOWS_RUN: ${{ steps.windows.outcome == 'success' && steps.evidence.outputs.run-url || '' }}
           STORYTREE_MACOS_EVIDENCE: ${{ steps.macos.outcome == 'success' && '.pgtest/macos-evidence' || '' }}

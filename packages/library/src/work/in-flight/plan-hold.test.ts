@@ -518,3 +518,59 @@ test("10.82 · refuseHeldIncrementEdit names the live holder of the increment, a
   assert.equal(planHold.refuseHeldIncrementEdit(claims, "person:owner", "increment_a", { body: "new", capabilities: [] }, had), undefined);
   assert.equal(planHold.refuseHeldIncrementEdit(claims, "other-lane", "increment_b", { body: "new" }, had), undefined, "a claim on another increment holds nothing here");
 });
+
+test("10.84 · Given the claims, the library's planned-work write guards (shared capability, held unstart, kept none-needed reason, hold off the question's arc) return the refusal the arc commands and edit_plan print, word for word, or nothing when the write may go through", async () => {
+  const listed: Record<string, readonly string[]> = { increment_mail: ["capability_form", "capability_mail"], increment_page: ["capability_page"] };
+  const library = { get: async (id: string) => (listed[id] === undefined ? null : { id, type: "increment", fields: { capabilities: listed[id] } }) } as unknown as Parameters<typeof planHold.refuseSharedCapability>[0];
+  const since = "2026-12-20T14:00:00.000Z";
+  const claims: PlanClaim[] = [
+    { session: "page-lane", increment: "increment_page", since, holder: "live", label: "builder", reason: "building the page" },
+    { session: "mail-lane", increment: "increment_mail", since, holder: "live", label: "test writer", reason: "red mail tests" },
+  ];
+
+  assert.equal(
+    await planHold.refuseSharedCapability(library, claims, "other-lane", "increment_new", ["capability_other", "capability_mail"]),
+    "capability_mail is already on the capabilities list of increment_mail, which test writer session mail-lane holds (red mail tests): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.",
+  );
+  assert.equal(
+    await planHold.refuseSharedCapability(library, claims, "other-lane", "increment_new", ["capability_page"]),
+    "capability_page is already on the capabilities list of increment_page, which builder session page-lane holds (building the page): two sessions never plan changes to the same capability (ADR-1528 D3). Leave it off this list, or take other work.",
+  );
+  assert.equal(await planHold.refuseSharedCapability(library, claims, "other-lane", "increment_new", ["capability_other"]), undefined, "a capability on no one's list goes through");
+  assert.equal(await planHold.refuseSharedCapability(library, claims, "other-lane", "increment_new", []), undefined, "no added capability goes through");
+  assert.equal(await planHold.refuseSharedCapability(library, claims, "mail-lane", "increment_new", ["capability_mail"]), undefined, "the holder's own list is not another session's");
+  assert.equal(await planHold.refuseSharedCapability(library, claims, "other-lane", "increment_mail", ["capability_mail"]), undefined, "the increment's own list is not shared with itself");
+  assert.equal(await planHold.refuseSharedCapability(library, claims.map((claim) => ({ ...claim, holder: "idle" })), "other-lane", "increment_new", ["capability_mail"]), undefined, "an idle holder does not refuse");
+  assert.equal(
+    await planHold.refuseSharedCapability(library, [...claims, { session: "form-lane", capability: "capability_mail", since, holder: "live" }], "other-lane", "increment_new", ["capability_mail"]),
+    undefined,
+    "a capability another live session holds itself is not refused here",
+  );
+
+  assert.equal(
+    planHold.refuseHeldUnstart(claims, "increment_mail"),
+    "increment_mail is held by test writer session mail-lane (red mail tests): it is work in progress. Its holder releases it, which returns it to proposal.",
+  );
+  assert.equal(planHold.refuseHeldUnstart(claims, "increment_other"), undefined, "an increment nobody holds goes through");
+  assert.equal(planHold.refuseHeldUnstart([{ session: "form-lane", capability: "capability_mail", since, holder: "live" }], "capability_mail"), undefined, "a capability claim is no hold on an increment");
+
+  assert.equal(
+    planHold.refuseNoneNeededOverwrite("increment_mail", "no code change", ["capability_mail"], false),
+    `increment_mail holds a none-needed reason ("no code change"): give --none-needed none in the same edit to clear it before setting capabilities`,
+  );
+  assert.equal(planHold.refuseNoneNeededOverwrite("increment_mail", "no code change", ["capability_mail"], true), undefined, "clearing it in the same edit goes through");
+  assert.equal(planHold.refuseNoneNeededOverwrite("increment_mail", undefined, ["capability_mail"], false), undefined, "no kept reason goes through");
+  assert.equal(planHold.refuseNoneNeededOverwrite("increment_mail", "no code change", [], false), undefined, "emptying the list goes through");
+  assert.equal(planHold.refuseNoneNeededOverwrite("increment_mail", "no code change", undefined, false), undefined, "an edit that leaves the list alone goes through");
+
+  assert.equal(
+    planHold.refuseHoldOffArc(["increment_mail", "increment_gone"], ["increment_mail", "increment_page"], "arc_launch"),
+    "increment_gone is not an increment on arc_launch: hold it afterwards with `storytree arc increment edit increment_gone --held-on <question>`",
+  );
+  assert.equal(
+    planHold.refuseHoldOffArc(["increment_gone", "increment_alsogone"], ["increment_mail"], undefined),
+    "increment_gone is not an increment on the question's arc: hold it afterwards with `storytree arc increment edit increment_gone --held-on <question>`",
+  );
+  assert.equal(planHold.refuseHoldOffArc(["increment_mail", "increment_page"], ["increment_mail", "increment_page"], "arc_launch"), undefined, "holds all on the arc go through");
+  assert.equal(planHold.refuseHoldOffArc([], [], "arc_launch"), undefined, "no hold goes through");
+});

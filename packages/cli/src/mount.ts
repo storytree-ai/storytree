@@ -1,4 +1,3 @@
-import type { PipelineJob } from "@storytree/app-setup/pipeline";
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
@@ -57,6 +56,12 @@ export async function projectRecords(home?: string): Promise<readonly ProjectRec
 export async function pipelineJobs(home?: string): Promise<readonly PipelineJob[]> {
   const [{ mount, standIn }, { readPartsOff, readStandIns }] = await Promise.all([import("@storytree/plugin-loader"), import("@storytree/project-and-caller")]);
   return mount(standIn((await import("#parts/pipelineJobs")).default, "pipelineJobs", readStandIns(home)), readPartsOff(home)).mounted;
+}
+
+export interface PipelineJob {
+  readonly name: string;
+  readonly needsHistory?: boolean;
+  commands(ref: string, workspace: string): readonly string[];
 }
 
 export interface ArmCheck {

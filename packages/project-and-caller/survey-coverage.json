@@ -5,43 +5,95 @@
  "src/caller/harnesses.ts": {
   "3": 24
  },
+ "src/door/view/decision-rights.ts": {
+  "2": 18
+ },
+ "src/door/view/index.ts": {
+  "8": 30
+ },
+ "src/door/view/render.ts": {
+  "2": 6,
+  "8": 37
+ },
+ "src/identity/client.ts": {
+  "6": 170
+ },
+ "src/identity/command.ts": {
+  "6": 3
+ },
+ "src/identity/desktop.ts": {
+  "6": 119
+ },
+ "src/identity/http.ts": {
+  "5": 18
+ },
+ "src/identity/service.ts": {
+  "5": 60
+ },
+ "src/identity/session-store.ts": {
+  "6": 149
+ },
+ "src/identity/store.ts": {
+  "5": 30
+ },
+ "src/identity/verbs.ts": {
+  "6": 4
+ },
+ "src/identity/workos-token.ts": {
+  "6": 42
+ },
  "src/routing/local-handoff.ts": {
-  "1": 179,
-  "2": 24
+  "1": 173,
+  "2": 5
  },
  "src/routing/routing.ts": {
-  "1": 268,
-  "2": 17
+  "1": 368,
+  "2": 21
  },
  "src/routing/trunks.ts": {
-  "1": 269,
-  "2": 45
+  "1": 333,
+  "2": 27
  },
  "src/settings/decision-rights.ts": {
+  "2": 2
+ },
+ "src/settings/home.ts": {
+  "1": 12,
   "2": 1
  },
  "src/settings/panel.ts": {
-  "2": 21
+  "2": 7,
+  "8": 14
+ },
+ "src/settings/parts.ts": {
+  "2": 98
+ },
+ "src/settings/services.ts": {
+  "2": 2
  },
  "src/settings/settings.ts": {
-  "1": 155,
-  "2": 217
+  "1": 201,
+  "2": 511,
+  "8": 44
+ },
+ "src/settings/stored-checks.ts": {
+  "1": 52,
+  "2": 313,
+  "8": 6
+ },
+ "src/settings/system.ts": {
+  "2": 2
  },
  "src/testing/folders.ts": {
-  "1": 48,
-  "2": 41
+  "1": 54,
+  "2": 30,
+  "8": 7
+ },
+ "src/testing/github-remotes.ts": {
+  "1": 1
  },
  "src/testing/pg.ts": {
-  "1": 90,
-  "2": 9
- },
- "src/view/decision-rights.ts": {
-  "2": 5
- },
- "src/view/index.ts": {
-  "2": 28
- },
- "src/view/render.ts": {
-  "2": 41
+  "1": 120,
+  "2": 10
  }
 }

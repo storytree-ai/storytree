@@ -1,4 +1,4 @@
-import { mountDecisionRights, mountSettings, type SettingsBridge } from "@storytree/project-and-caller/view";
+import { mountDecisionRights, mountSettings } from "@storytree/project-and-caller/view";
 import type { ProjectSelection } from "../projects/selection.js";
 import type { SurfacesBridge } from "../surfaces/bridge.js";
 import { COPY_ICON, factoryOf, renderAppMenu, renderProjectPicker } from "./render.js";
@@ -9,6 +9,8 @@ import { mountInstallChoice, mountReleaseChannel, mountSignIn, mountUpdates, typ
 import type { UpdatesBridge } from "../updates/bridge.js";
 
 export { renderNoProjects } from "./render.js";
+
+type SettingsBridge = Parameters<typeof mountSettings>[1];
 
 interface MenuOptions {
   background: HTMLElement;

@@ -1,6 +1,6 @@
 import { VerbRefusal } from "@storytree/library/verbs";
 
-import { storytreeHome } from "../routing/index.js";
+import { storytreeHome } from "./home.js";
 import { setSystemSwitch, type SystemSwitches } from "./settings.js";
 
 export function switchSystem(name: string, state: string, home: string = storytreeHome()): SystemSwitches {

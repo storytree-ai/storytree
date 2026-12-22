@@ -4,7 +4,6 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { connect } from "@storytree/library";
-import { storytreeRef } from "@storytree/app-setup/pipeline";
 import { machineOf, recordImport } from "@storytree/project-and-caller";
 import { git, writeMarker } from "@storytree/project-and-caller/testing/folders";
 
@@ -80,7 +79,7 @@ test("app-setup 11.20 · storytree pipeline wire <folder> --test --install --sys
     assert.match(workflow, /os: \[ubuntu-latest, windows-latest\]/);
     assert.ok(workflow.includes(JSON.stringify(`git -C "../viewer-b" checkout --quiet ${IN_B}`)), workflow);
     assert.equal(workflow.includes(IN_A), false, "the running folder's project's imports are not fetched for a checkout whose marker names another project");
-    assert.ok(workflow.includes(`my-check --at ${storytreeRef()} "$GITHUB_WORKSPACE"`), workflow);
+    assert.ok(workflow.includes(`my-check --at main "$GITHUB_WORKSPACE"`), workflow);
     assert.match(wired.stdout, /Wrote storytree's workflow to \.github\/workflows\/storytree\.yml/);
     assert.match(wired.stdout, /"contexts":\["test \(ubuntu-latest\)","test \(windows-latest\)","my check"\]/);
     assert.match(wired.stdout, /gh repo edit someone\/shop --enable-auto-merge/);

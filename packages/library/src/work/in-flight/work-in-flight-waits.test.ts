@@ -162,13 +162,13 @@ for (const backend of BACKENDS) {
 
     const next = await flight.addIncrement({ arc: arc.id, title: "Then the form's checks", ...BARE_WORK, capabilities: [form.id], waits: [{ on: first.id, reason: "after the form" }] });
     assert.equal(next.fields.status, "proposal");
-    const stray = await flight.addIncrement({ arc: other.id, title: "Stray form work", ...BARE_WORK, capabilities: [form.id], waits: [{ on: first.id, reason: "after the form" }] });
     const chained = await flight.addIncrement({ arc: arc.id, title: "Then the step after", ...BARE_WORK, capabilities: [form.id], waits: [{ on: next.id, reason: "after the checks" }] });
     assert.equal(chained.fields.status, "proposal");
     assert.deepEqual(chained.fields.waits, [{ on: next.id, reason: "after the checks" }]);
+    const stray = await flight.addIncrement({ arc: other.id, title: "Stray form work", ...BARE_WORK, capabilities: [form.id], waits: [{ on: form.id, reason: "its claim is held" }] });
     const chain = await transactions.history();
     await assert.rejects(
-      flight.addIncrement({ arc: arc.id, title: "Beside the chain", ...BARE_WORK, capabilities: [form.id], waits: [{ on: next.id, reason: "after the checks" }, { on: checks.id, reason: "after the checks" }] }),
+      flight.addIncrement({ arc: arc.id, title: "Beside the chain", ...BARE_WORK, capabilities: [form.id], waits: [{ on: chained.id, reason: "after the step" }, { on: checks.id, reason: "after the checks" }] }),
       (error: unknown) => error instanceof RangeError && error.message.startsWith("refused") && error.message.includes(stray.id) && !error.message.includes(first.id) && !error.message.includes(next.id) && !error.message.includes(chained.id),
     );
     assert.deepEqual(await transactions.history(), chain, "nothing was written");

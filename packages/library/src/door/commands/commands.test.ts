@@ -522,3 +522,42 @@ test("17.40 · library edit given --increment as the write's naming writes a fro
   assert.equal(stored.body, body, "the increment's body was written");
   assert.equal(Object.hasOwn(stored, "increment"), false, "the increment stores no increment field");
 });
+
+test("17.47 · library edit given an FYI's id is refused, whether it changes a field, removes one or names none, the FYI unchanged, saying library edit does not edit FYIs and naming for that id fyi place, fyi heard, fyi unheard and fyi new --replaces, never that no such live FYI exists", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const arc = await library.createArc({ title: "Cookie banner", intent: "Ask before tracking", endState: "Visitors choose" });
+  const { id } = await library.recordFyi({ title: "The banner shipped", what: "Visitors are asked before any cookie is set", about: "PR 41", by: "session:lane", arc: arc.id });
+  const written = await library.get(id);
+  const history = await library.history({ id });
+
+  const asked = [
+    { name: "a field to change", fields: { what: "Visitors are asked twice" }, remove: undefined },
+    { name: "a field to remove", fields: {}, remove: ["arc"] },
+    { name: "no field", fields: {}, remove: undefined },
+  ];
+  for (const { name, fields, remove } of asked) {
+    const refusal: unknown = await edit.act({ "<id>": id, "<fields>": fields, remove } as never, context, WORDS).then(
+      (answer) => assert.fail(`${name}: not refused: ${answer.text}`),
+      (error: unknown) => error,
+    );
+    assert.ok(refusal instanceof VerbRefusal, `${name}: ${String(refusal)}`);
+    const said = refusal.message;
+    assert.match(said, /library edit does not edit FYIs/i, `${name}: ${said}`);
+    for (const verb of [`fyi place ${id}`, `fyi heard ${id}`, `fyi unheard ${id}`]) assert.ok(said.includes(verb), `${name}: names \`${verb}\`: ${said}`);
+    assert.match(said, new RegExp(`fyi new [^\\n]*--replaces ${id}`), `${name}: ${said}`);
+    assert.doesNotMatch(said, /no live|no record|no such|not found|does not exist/i, `${name}: ${said}`);
+    assert.deepEqual(await library.get(id), written, `${name}: the FYI is unchanged`);
+    assert.deepEqual(await library.history({ id }), history, `${name}: nothing was written`);
+  }
+});

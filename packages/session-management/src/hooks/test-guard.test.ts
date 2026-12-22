@@ -255,6 +255,9 @@ function unreadWrites(main: string, away: string): [string, RegExp][] {
     asWritten("D=$(mktemp -d -q) && echo x > $D/cart.ts", "$D", "cart.ts"),
     asWritten("TMPDIR=src; D=$(mktemp -d); echo x > $D/cart.ts", "$D", "cart.ts"),
     asWritten(`export TMPDIR="${away}"; D=$(mktemp -d); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten('D=$(mktemp -d -p "$BASE") && echo x > $D/cart.ts', "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d -p) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D=$(mktemp -d "${away}/a-XXXXXX" "${away}/b-XXXXXX") && echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; . ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; source ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; eval "$(cat env.sh)"; echo x > $D/cart.ts`, "$D", "cart.ts"),
@@ -283,6 +286,7 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
       'D=$(mktemp -d /tmp/x-XXXXXX) && cd "$D" && echo x > run.mjs',
       "sh -c 'D=$(mktemp -d); echo x > $D/run.mjs'",
       `D="${away}"; echo x > "$D"_notes.md`,
+      `. ./env.sh; D="${away}"; echo x > $D/cart.ts`,
     ];
 
     const code = new RegExp(`${literally(path.join(main, "src", "cart.ts"))} is code`);

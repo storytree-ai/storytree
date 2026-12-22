@@ -8,12 +8,6 @@ export function checkFrontCover(records: SchemaRecords, frontCoverOf: unknown): 
   return Array.isArray(frontCoverOf) ? checkReferences(records, "frontCoverOf", frontCoverOf, COVERABLE) : checkReference(records, "frontCoverOf", frontCoverOf, COVERABLE);
 }
 
-export function shelvesOf(fields: { readonly frontCoverOf?: unknown }): string[] {
-  const shelves = fields.frontCoverOf;
-  if (typeof shelves === "string") return [shelves];
-  return Array.isArray(shelves) ? shelves.filter((shelf): shelf is string => typeof shelf === "string") : [];
-}
-
 export function listedShelves<T extends { readonly frontCoverOf?: unknown }>(fields: T): T {
   return typeof fields.frontCoverOf === "string" ? { ...fields, frontCoverOf: [fields.frontCoverOf] } : fields;
 }

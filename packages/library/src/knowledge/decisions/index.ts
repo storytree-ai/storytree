@@ -1,4 +1,4 @@
-export { addedEdges, checkClauseSupersession, checkFrontCover, decisionEdgeTargets, DecisionLog, justifiedEdit, listedShelves, partlySupersedes, prunedEdit, restoredEdit, shelvesOf, withClauses } from "./decision-log.js";
+export { addedEdges, checkClauseSupersession, checkFrontCover, decisionEdgeTargets, DecisionLog, justifiedEdit, listedShelves, partlySupersedes, prunedEdit, restoredEdit, withClauses } from "./decision-log.js";
 export type { ArchivedDecisionLink, ArchivedLink, ClauseSupersession, DecisionLinkBacklog, DecisionLinkChanges, DecisionLinkCounts, DecisionLinkDay, DecisionLinkSpan, DecisionStatus, DecisionView, NarrowsMove, NewDecision, SupersessionPair, SupersessionPairs } from "./decision-log.js";
 export { annotate, correct } from "./corrections.js";
 export type { Annotation, Correction } from "./corrections.js";

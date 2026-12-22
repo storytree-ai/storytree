@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { removeTemp } from "@storytree/test-waits";
 
 const forest = fileURLToPath(new URL("../../", import.meta.url));
 const tsc = fileURLToPath(new URL("./bin/tsc", import.meta.resolve("typescript/package.json")));
@@ -37,7 +39,7 @@ test("8.2 · a program whose only import is any one code entry of the forest's p
   assert.notEqual(entries.length, 0, "package.json exports code entries to check");
 
   const scratch = await mkdtemp(join(tmpdir(), "forest-consumer-"));
-  t.after(() => rm(scratch, { recursive: true, force: true }));
+  t.after(() => removeTemp(scratch));
 
   const reports: string[] = [];
   const waiting = [...entries.entries()];

@@ -415,7 +415,7 @@ function lookupsOf(tree: Tree, chains: Chains, imports: readonly Import[], expor
   const namesIn = (files: readonly string[]): Set<string> => new Set(files.flatMap((file) => namesOf.get(file) ?? []));
   const entryOfNode = (id: string, entry: string | undefined): string | null => {
     if (entry !== undefined) return entry;
-    const indexes = filesOf(id, true).filter((file) => INDEX.test(file));
+    const indexes = filesOf(id, false).filter((file) => INDEX.test(file));
     const imported = new Set(imports.filter(({ from, to }) => from !== to && indexes.includes(from)).map(({ to }) => to));
     const outermost = indexes.filter((file) => !imported.has(file));
     return (outermost.length > 0 ? outermost : indexes).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))[0] ?? null;

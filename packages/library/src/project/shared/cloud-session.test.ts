@@ -149,3 +149,12 @@ test("28.30 · The cloud sessions' account is refused a kind it is not granted, 
     await owner.transactions.retire({ id: story.id, reason: "the owner is unaffected" });
   });
 });
+
+test("28.32 · The cloud sessions' account may read every table a project's library holds, except the four no pool lane reads: media, feedback_screenshot, history_repair and health_run", async () => {
+  await withCloudAccount(async ({ cloudSql }) => {
+    const unreadable = await cloudSql(
+      "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND NOT has_table_privilege(oid, 'SELECT') ORDER BY relname",
+    );
+    assert.deepEqual(unreadable.rows.map((each) => each.relname), ["feedback_screenshot", "health_run", "history_repair", "media"]);
+  });
+});

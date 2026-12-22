@@ -72,7 +72,7 @@ async function journey() {
   };
 }
 
-test("5.1 portable user identity persists its own id, first verified email and every provider subject across reopening", async () => {
+test("6.6 portable user identity persists its own id, first verified email and every provider subject across reopening", async () => {
   const j = await journey();
   try {
     j.put("user_first", [google("g1"), github("h1"), microsoft("m1")]);
@@ -89,7 +89,7 @@ test("5.1 portable user identity persists its own id, first verified email and e
   } finally { await j.close(); }
 });
 
-test("5.2 provider+subject survives email and WorkOS replacement; equal email alone never joins users", async () => {
+test("6.7 provider+subject survives email and WorkOS replacement; equal email alone never joins users", async () => {
   const j = await journey();
   try {
     j.put("user_old", [google("stable")]);
@@ -106,7 +106,7 @@ test("5.2 provider+subject survives email and WorkOS replacement; equal email al
   } finally { await j.close(); }
 });
 
-test("5.3 linked identities join atomically; evidence joining two existing people refuses with no writes", async () => {
+test("6.8 linked identities join atomically; evidence joining two existing people refuses with no writes", async () => {
   const j = await journey();
   try {
     j.put("user_a", [google("a")]);
@@ -124,7 +124,7 @@ test("5.3 linked identities join atomically; evidence joining two existing peopl
   } finally { await j.close(); }
 });
 
-test("5.4 concurrent resolutions create one durable user for one provider+subject", async () => {
+test("6.9 concurrent resolutions create one durable user for one provider+subject", async () => {
   const j = await journey();
   try {
     j.put("user_race", [google("same")]);
@@ -137,7 +137,7 @@ test("5.4 concurrent resolutions create one durable user for one provider+subjec
   } finally { await j.close(); }
 });
 
-test("5.5 invalid WorkOS tokens or identity evidence fail closed before writes and never expose secrets", async () => {
+test("6.10 invalid WorkOS tokens or identity evidence fail closed before writes and never expose secrets", async () => {
   const j = await journey();
   try {
     j.put("user_valid", [google("valid")]);
@@ -181,7 +181,7 @@ test("5.5 invalid WorkOS tokens or identity evidence fail closed before writes a
   } finally { await j.close(); }
 });
 
-test("5.5 the HTTP identity boundary verifies bearer sessions and returns only the portable id and verified email", async () => {
+test("6.10 the HTTP identity boundary verifies bearer sessions and returns only the portable id and verified email", async () => {
   const j = await journey();
   const handle = createIdentityHandler(j.service);
   const server = createServer((req, res) => {

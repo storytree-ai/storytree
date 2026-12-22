@@ -15,7 +15,7 @@ import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
 import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
-import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
+import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
 
 let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
@@ -33,6 +33,7 @@ let now;
 let deadline;
 const children = new Set();
 let jobs = 1;
+let moves;
 let interrupted = false;
 let server;
 let phase = "deciding the scope";
@@ -251,6 +252,7 @@ function patient(url) {
 }
 
 async function runTests(env, units) {
+  moves = movedTestFiles(root);
   if (units === undefined) {
     const run = await runNodeTest(env, []);
     keepReds([run]);
@@ -288,7 +290,7 @@ async function runTests(env, units) {
   writeRecord(results);
   keepReds(unitRuns);
   try {
-    recordTimings(timings, { jobs, tests });
+    recordTimings(timings, { jobs, tests, moves });
   } catch (error) {
     console.log(`test harness: could not add this run's times to the timing history: ${error.message}`);
   }
@@ -320,9 +322,9 @@ function keepReds(runs) {
 }
 
 async function runNodeTest(env, files, unit) {
-  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs }) : undefined;
+  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs, moves }) : undefined;
   const limit = withinDeadline(unit === undefined ? named.unit : unitLimit(unit, { jobs }), deadline);
-  const testLimit = unit === undefined ? named.test : unitTestLimit(unit);
+  const testLimit = unit === undefined ? named.test : unitTestLimit(unit, { moves });
   let spawned;
   try {
     const evidence = env.STORYTREE_TEST_EVIDENCE ? { directory: path.resolve(root, env.STORYTREE_TEST_EVIDENCE), unit: unit ?? "files" } : undefined;

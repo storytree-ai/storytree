@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { commandInput } from "../door/commands/verbs.js";
 import { consumersOf, judgedByLines, mounted, verb, VerbRefusal, type VerbFamily, type VerbPlace } from "./verb.js";
 
 test("16.1 · a verb is declared once with a face on each door or why a door lacks one, and its refusal is a misuse only when it says so, carrying the steps that do the job instead", async () => {
@@ -47,4 +48,16 @@ test("16.2 · a verb declares who calls it and any base-set reason beside its co
   assert.equal(judgedByLines(["agent", "user"]), false);
   assert.deepEqual(consumersOf({}), ["agent", "user"]);
   assert.deepEqual(consumersOf({ agentOnly: "it closes out the agent session that runs it" }), ["agent"]);
+});
+
+test("16.3 · a story's package reads a verb's command words and flags to its input, refusing a required text input left out as misuse", () => {
+  const water = verb({
+    command: { family: "garden", name: "water", summary: "water a bed" },
+    tool: { absent: "the command reads it" },
+    inputs: { bed: { kind: "text", word: 0, describe: "which bed" } },
+    async act() { return { text: "watered" }; },
+  });
+  const given = (words: readonly string[]) => ({ word: (index: number) => words[index], flag: () => undefined, flags: () => [], has: () => false, names: () => [] });
+  assert.deepEqual(commandInput(water, given(["north"])), { bed: "north" });
+  assert.throws(() => commandInput(water, given([])), (error: unknown) => error instanceof VerbRefusal && error.misuse && error.message === "this needs <bed>: which bed");
 });

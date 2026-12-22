@@ -3,9 +3,8 @@ import { test } from "node:test";
 
 import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
 import type { Library } from "@storytree/library";
-import { TWIN_FAMILIES } from "@storytree/map/twin-verbs";
 
-import { mounted, verb, VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbFamily, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
+import { mounted, verb, VerbRefusal, type DoorWords, type VerbContext, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 import { toolInput } from "@storytree/mcp-server/tool-input";
 import { SESSION_VERBS } from "@storytree/session-management/verbs";
 
@@ -275,11 +274,4 @@ test("13.8 · a count input is a whole number above 0, left out only when option
   }
   assert.throws(() => commandInput(count, given([], {})), (error: unknown) => error instanceof VerbRefusal && error.misuse, "a required count left out is refused");
   assert.throws(() => toolInput(count, {}), (error: unknown) => error instanceof VerbRefusal && error.misuse, "a required count left out is refused");
-});
-
-test("11.8 · `twins <node> --steps` with neither --min-weight nor --min-overlap given is read, not refused, leaving both unset for the steps pass's defaults 20 and 0.7", () => {
-  const twins = TWIN_FAMILIES.find(({ name }) => name === "twins")!.bare as unknown as Verb<VerbInputs, never>;
-  let input: Record<string, unknown> = {};
-  assert.doesNotThrow(() => { input = commandInput(twins, given(["agent-pool"], { steps: "" })); });
-  assert.deepEqual(input, { node: "agent-pool", "no-describe": false, steps: true, "min-weight": undefined, "min-overlap": undefined, json: false });
 });

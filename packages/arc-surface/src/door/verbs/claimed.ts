@@ -1,6 +1,6 @@
 import type { Holds } from "@storytree/library";
-import { agentsOnBoard, type ArcWork } from "../agents/agents.js";
-import { claimedNow, claimWaitsNow } from "../board/board.js";
+import { agentsOnBoard, type ArcWork } from "../../agents/agents.js";
+import { claimedNow, claimWaitsNow } from "../../board/board.js";
 import type { ArcVerbContext } from "./context.js";
 
 export async function holdsNow(context: ArcVerbContext, unread: Holds): Promise<Holds> {

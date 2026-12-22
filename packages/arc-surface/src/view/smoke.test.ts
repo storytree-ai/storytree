@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 import type { Line } from "@storytree/library";
-import { arcSmokeProblems, boardView, smokeArcSurface, type ArcDrawn, type BoardReads, type BoardSnapshot } from "../index.js";
+import { boardView, type BoardSnapshot } from "../board/board.js";
+import { arcSmokeProblems, type ArcDrawn } from "../board/smoke.js";
+import type { BoardReads } from "../board/reads.js";
+import { smokeArcSurface } from "./smoke.js";
 import { dayOf } from "../board/closed-range.js";
 import { boardLog } from "../testing/board-log.js";
 import { stubMarks } from "../testing/marks.js";
 import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
-import { mountArcSurface } from "./index.js";
+import { mountArcSurface } from "./mount.js";
 
 test("9.3 the public smoke check visits the mounted scopes and opens every root arc's caret, judging only drawn chips and root bars", async (t) => {
   const page = new Window({ url: "https://storytree.test" });

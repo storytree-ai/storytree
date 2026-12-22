@@ -7,7 +7,7 @@ import type { BoardReads } from "../board/reads.js";
 import { stubMarks } from "../testing/marks.js";
 import { scriptedReading } from "../testing/reading.js";
 import { record } from "../testing/records.js";
-import { mountArcSurface } from "./index.js";
+import { mountArcSurface } from "./mount.js";
 
 test("8.4 a new mount draws the kept board refreshing until its own read lands", async (t) => {
   const page = new Window({ url: "https://storytree.test" });

@@ -54,6 +54,42 @@
   "8": 629,
   "9": 423
  },
+ "src/door/verbs/arc-size.ts": {
+  "3": 35
+ },
+ "src/door/verbs/arcs.ts": {
+  "3": 608
+ },
+ "src/door/verbs/claimed.ts": {
+  "3": 94
+ },
+ "src/door/verbs/context.ts": {
+  "3": 311
+ },
+ "src/door/verbs/increment-plan.ts": {
+  "3": 36
+ },
+ "src/door/verbs/increment-waits.ts": {
+  "3": 2
+ },
+ "src/door/verbs/increments.ts": {
+  "3": 70
+ },
+ "src/door/verbs/questions.ts": {
+  "3": 573
+ },
+ "src/door/verbs/recent.ts": {
+  "3": 42
+ },
+ "src/door/verbs/status.ts": {
+  "3": 210
+ },
+ "src/door/verbs/testing/sessions.ts": {
+  "3": 147
+ },
+ "src/door/verbs/verb-fields.ts": {
+  "3": 61
+ },
  "src/live-reading/kept.ts": {
   "4": 4,
   "8": 12,
@@ -107,42 +143,6 @@
   "5": 11,
   "8": 27,
   "9": 19
- },
- "src/testing/sessions.ts": {
-  "3": 147
- },
- "src/verbs/arc-size.ts": {
-  "3": 35
- },
- "src/verbs/arcs.ts": {
-  "3": 608
- },
- "src/verbs/claimed.ts": {
-  "3": 94
- },
- "src/verbs/context.ts": {
-  "3": 311
- },
- "src/verbs/increment-plan.ts": {
-  "3": 36
- },
- "src/verbs/increment-waits.ts": {
-  "3": 2
- },
- "src/verbs/increments.ts": {
-  "3": 70
- },
- "src/verbs/questions.ts": {
-  "3": 573
- },
- "src/verbs/recent.ts": {
-  "3": 42
- },
- "src/verbs/status.ts": {
-  "3": 210
- },
- "src/verbs/verb-fields.ts": {
-  "3": 61
  },
  "src/view/mount.ts": {
   "4": 29,

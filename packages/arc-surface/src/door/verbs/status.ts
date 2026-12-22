@@ -1,7 +1,7 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
-import { boardView, type Bar, type Lane } from "../board/board.js";
-import { recentWindow } from "../board/closed-range.js";
+import { boardView, type Bar, type Lane } from "../../board/board.js";
+import { recentWindow } from "../../board/closed-range.js";
 import { oversizedSaid } from "./arc-size.js";
 import type { ArcVerbContext } from "./context.js";
 

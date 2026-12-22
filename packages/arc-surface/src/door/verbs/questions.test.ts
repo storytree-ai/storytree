@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import { connect, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
-import { stubSessions } from "../testing/sessions.js";
+import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };

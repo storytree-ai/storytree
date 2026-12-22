@@ -483,6 +483,114 @@ test("2.17 · the real workspace: guidance changes select only the one test file
   assert.deepEqual(alone.select, {});
 });
 
+function workflowWorkspace(t) {
+  const root = workspace(t, {
+    packages: {
+      "packages/reader": {
+        name: "@x/reader",
+        files: {
+          "src/relative.test.ts": `const flow = new URL("${UP}.github/workflows/x.yml", import.meta.url);\n`,
+          "src/joined.test.ts": 'import path from "node:path";\nconst flow = path.join(process.cwd(), ".github/workflows/x.yml");\n',
+          "src/segments.test.ts": 'import path from "node:path";\nconst flow = path.join(process.cwd(), ".github", "workflows", "x.yml");\n',
+          "src/plain.test.ts": "",
+        },
+      },
+      "packages/globber": {
+        name: "@x/globber",
+        files: {
+          "src/lint.mjs": 'export const FLOWS = ".github/workflows/*.yml";\n',
+          "src/lint.test.mjs": "",
+          "src/more.test.mjs": "",
+        },
+      },
+      "packages/other": { name: "@x/other", files: { "src/o.test.ts": "" } },
+    },
+  });
+  write(root, ".github/workflows/x.yml", "name: x\n");
+  write(root, ".github/workflows/lonely.yml", "name: lonely\n");
+  write(root, ".github/secret-check-exemptions.txt", "");
+  return root;
+}
+
+const WORKFLOW_READERS = ["packages/reader/src/joined.test.ts", "packages/reader/src/relative.test.ts", "packages/reader/src/segments.test.ts"];
+
+test("2.20 · import-graph scope: a changed workflow file selects the test files that read it by a relative path, by a join with a literal .github/workflows path or with the .github, workflows and file segments, and the scope line names the workflow file and its readers; not the package whole, not full", (t) => {
+  const decision = decider(workflowWorkspace(t))(".github/workflows/x.yml");
+  assert.notEqual(decision.mode, "full", decision.reason);
+  assert.equal(decision.mode, "graph", decision.reason);
+  assert.ok(decision.dirs.includes("packages/reader"), decision.reason);
+  assert.deepEqual([...decision.select["packages/reader"]].sort(), WORKFLOW_READERS);
+  assert.match(scopeLine(decision), /^scope: graph — /);
+  assert.match(decision.reason, /1 workflow file/);
+  assert.match(decision.reason, /read by/);
+  assert.match(decision.reason, /relative\.test\.ts|packages\/reader/);
+});
+
+test("2.20 · import-graph scope: a non-test source naming a literal .github/workflows/*.yml glob runs its package whole on a workflow change, with no test file narrowing it", (t) => {
+  const decision = decider(workflowWorkspace(t))(".github/workflows/x.yml");
+  assert.notEqual(decision.mode, "full", decision.reason);
+  assert.ok(decision.dirs.includes("packages/globber"), decision.reason);
+  assert.equal(decision.select["packages/globber"], undefined);
+  assert.ok(!decision.dirs.includes("packages/other"), decision.reason);
+  assert.match(decision.reason, /lint\.mjs|packages\/globber/);
+});
+
+test("2.20 · import-graph scope: a workflow file only a non-test glob reader names runs that reader's package whole, selects nothing of the other packages, is not full, and the scope line says it is read by that reader", (t) => {
+  const decision = decider(workflowWorkspace(t))(".github/workflows/lonely.yml");
+  assert.notEqual(decision.mode, "full", decision.reason);
+  assert.equal(decision.mode, "graph", decision.reason);
+  assert.deepEqual(shape(decision), { mode: "graph", dirs: ["packages/globber"], select: {} });
+  assert.match(decision.reason, /1 workflow file/);
+  assert.match(decision.reason, /read by .*(lint\.mjs|packages\/globber)/);
+  assert.doesNotMatch(decision.reason, /no test reads/);
+});
+
+test("2.20 · import-graph scope: a workflow file with no reader at all selects nothing and the scope line says no test reads it", (t) => {
+  const root = workspace(t, { packages: { "packages/quiet": { name: "@x/quiet", files: { "src/q.test.mjs": "" } } } });
+  write(root, ".github/workflows/lonely.yml", "name: lonely\n");
+  const decision = decider(root)(".github/workflows/lonely.yml");
+  assert.equal(decision.mode, "graph", decision.reason);
+  assert.deepEqual(decision.dirs, []);
+  assert.deepEqual(decision.select, {});
+  assert.match(scopeLine(decision), /^scope: graph — nothing — .*no test reads/);
+});
+
+test("2.20 · import-graph scope: a changed .github file outside workflows, and one beside a workflow change, still runs everything", (t) => {
+  const decide = decider(workflowWorkspace(t));
+  for (const files of [[".github/secret-check-exemptions.txt"], [".github/workflows/x.yml", ".github/secret-check-exemptions.txt"]]) {
+    const decision = decide(...files);
+    assert.equal(decision.mode, "full", files.join(" "));
+    assert.match(decision.reason, /secret-check-exemptions\.txt/);
+  }
+});
+
+test("2.20 · package scope: a workflow change selects the packages whose code reads it (a glob's too) and a workflow nothing reads selects no package; neither is full", (t) => {
+  const ws = readWorkspace(workflowWorkspace(t));
+  const read = api("classify")([".github/workflows/x.yml"], ws);
+  assert.equal(read.mode, "affected", read.reason);
+  assert.deepEqual([...read.dirs].sort(), ["packages/globber", "packages/reader"]);
+  assert.match(read.reason, /1 workflow file/);
+  assert.match(read.reason, /read by/);
+  const root = workspace(t, { packages: { "packages/quiet": { name: "@x/quiet", files: { "src/q.test.mjs": "" } } } });
+  write(root, ".github/workflows/lonely.yml", "name: lonely\n");
+  const none = api("classify")([".github/workflows/lonely.yml"], readWorkspace(root));
+  assert.equal(none.mode, "affected", none.reason);
+  assert.deepEqual(none.dirs, []);
+  assert.match(scopeLine(none), /^scope: affected — nothing — .*no test reads/);
+});
+
+test("2.20 · the real workspace: a change to captures-nightly.yml alone is not full and runs packages/repo-checks (its workflow-env.mjs names the .github/workflows/*.yml glob) without running every package", () => {
+  const ws = readWorkspace(repoRoot);
+  const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });
+  const decision = api("classifyGraph")([".github/workflows/captures-nightly.yml"], ws, graph);
+  assert.equal(decision.mode, "graph", decision.reason);
+  assert.ok(decision.dirs.includes("packages/repo-checks"), decision.reason);
+  assert.equal(decision.select["packages/repo-checks"], undefined);
+  assert.ok(!decision.dirs.includes("packages/forest"), decision.reason);
+  assert.ok(!decision.dirs.includes("packages/library"), decision.reason);
+  assert.match(decision.reason, /1 workflow file/);
+});
+
 test("2.11 · the real workspace: a session-management test-file-only change selects just that file; a change to the renderer runs the page-running packages; a change to unit-run.mjs runs everything", () => {
   const ws = readWorkspace(repoRoot);
   const graph = api("readImportGraph")(repoRoot, ws, { harness: HARNESS });

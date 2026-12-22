@@ -3,7 +3,7 @@ import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:
 import path from "node:path";
 
 import { classifyGraph, readImportGraph } from "./import-graph.mjs";
-import { DOCS, full, isGuidance, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
+import { DOCS, full, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments, workflowReads, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
 export { classifyGraph, readImportGraph };
 
@@ -66,7 +66,7 @@ function reachingPaths(root, packages) {
       const from = path.posix.dirname(at);
       const runs = text.replace(TYPE_ONLY, "");
       const targets = [...runs.matchAll(RELATIVE_PATH)].map(([, relative]) => path.posix.normalize(path.posix.join(from, relative)));
-      targets.push(...(DESKTOP_ONLY[at]?.targets ?? []));
+      targets.push(...(DESKTOP_ONLY[at]?.targets ?? []), ...workflowReads(runs));
       sources.push({ at, targets, reads: rootReads(root, runs), evidence: at.split("/").includes("evidence"), text, runs });
     }
   }
@@ -275,6 +275,7 @@ export function classify(files, workspace) {
   const touched = new Set();
   const docs = changed.filter((file) => file.startsWith(DOCS));
   const guidance = changed.filter(isGuidance);
+  const workflows = changed.filter(isWorkflow);
   for (const file of changed) {
     if (measuredRoot(file)) continue;
     if (file === "pnpm-lock.yaml") return full(`${file} changed: the lockfile can change what every package runs`);
@@ -294,10 +295,12 @@ export function classify(files, workspace) {
   const selected = new Set(touched);
   const readers = new Set();
   const guidanceReaders = new Set();
+  const workflowReaders = new Set();
   for (const pkg of workspace) {
     if (changed.some((file) => reads(pkg, file))) selected.add(pkg.dir);
     if (docs.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) readers.add(pkg.dir);
     if (guidance.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) guidanceReaders.add(pkg.dir);
+    if (workflows.some((file) => reads(pkg, file)) && !touched.has(pkg.dir)) workflowReaders.add(pkg.dir);
   }
   for (let grew = true; grew; ) {
     grew = false;
@@ -314,11 +317,12 @@ export function classify(files, workspace) {
   const runners = renders ? workspace.filter((p) => p.runsPage && !selected.has(p.dir)).map((p) => p.dir) : [];
   for (const dir of runners) selected.add(dir);
   const dirs = [...selected].sort();
-  const dependents = dirs.filter((dir) => !touched.has(dir) && !readers.has(dir) && !guidanceReaders.has(dir) && !runners.includes(dir));
+  const dependents = dirs.filter((dir) => !touched.has(dir) && !readers.has(dir) && !guidanceReaders.has(dir) && !workflowReaders.has(dir) && !runners.includes(dir));
   const parts = [];
   if (touched.size) parts.push(`changed: ${[...touched].sort().join(", ")}`);
   if (docs.length) parts.push(`${docs.length} under docs/, ${readers.size ? `read by ${[...readers].sort().join(", ")}` : "which no test reads"}`);
   if (guidance.length) parts.push(`${guidance.length} generated guidance files, ${guidanceReaders.size ? `read by ${[...guidanceReaders].sort().join(", ")}` : "which no test reads"}`);
+  if (workflows.length) parts.push(`${workflows.length} workflow file${workflows.length === 1 ? "" : "s"}, ${workflowReaders.size ? `read by ${[...workflowReaders].sort().join(", ")}` : "which no test reads"}`);
   if (dependents.length) parts.push(`their dependents: ${dependents.join(", ")}`);
   if (runners.length) parts.push(`running the page the renderer bundles: ${runners.sort().join(", ")}`);
   const reason = parts.join("; ");

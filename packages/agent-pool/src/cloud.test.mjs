@@ -703,48 +703,36 @@ test("3.40 · a lane with no claim 30 minutes after its fire frees no room: unde
   assert.equal(await one.cloud.wants(), false, "and the cap is taken");
 });
 
-test("3.40 · live, waiting and failed-but-beating lanes together take the cap, and once the beating lane's beat says ended one fire is made", async () => {
+test("3.40 · live and waiting lanes take the cap and a failed lane still beating takes none: under a cap of three they leave room for exactly one fire, wants() and overflow() agreeing, and that fire fills it", async () => {
   const MIN = 60_000;
   const iso = (ms) => new Date(ms).toISOString();
   const lane = (increment, state, extra = {}) => ({ increment, session: `session_${increment}`, at: iso(T0), state, ...extra });
   const lanes = [lane("a", "live"), lane("b", "waiting"), lane("c", "failed", { why: "its claim was released with no hand-over", claimed: "session_c", beating: true })];
   const found = work(["a", "b", "c", "d", "e"], { claims: [{ increment: "a", session: "session_a", holder: "live", since: iso(T0 + MIN) }] });
-  const beat = { ended: undefined };
   const one = overflowOf({ config: { enabled: true, cap: 3, trigger: "trig_01abc", reviews: true }, ledger: { text: JSON.stringify({ lanes, fireErrors: 0 }) }, clock: () => T0 + 40 * MIN, history: async () => [],
-    beats: async (one) => (one.increment === "c" ? { session: "session_c", at: iso(T0 + 39 * MIN), ...beat } : undefined) });
-  assert.equal(await one.cloud.wants(), false, "1 live + 1 waiting + 1 failed-beating fill a cap of 3");
+    beats: async (asking) => (asking.increment === "c" ? { session: "session_c", at: iso(T0 + 39 * MIN) } : undefined) });
+  const wanted = await one.cloud.wants();
   await one.cloud.overflow(found, {});
-  assert.deepEqual(one.fires, [], "nothing fires while the beating lane's session may hold a place");
-  assert.equal(JSON.parse(one.ledger.text).lanes[2].beating, true);
-
-  beat.ended = iso(T0 + 40 * MIN - 5_000);
-  await one.cloud.overflow(found, {});
-  assert.deepEqual(one.fires.map((fire) => fire.text), ["d"], "the beat ended: room for exactly one fire");
-  assert.equal("beating" in JSON.parse(one.ledger.text).lanes[2], false, "the mark went");
+  assert.deepEqual({ wanted, fired: one.fires.map((fire) => fire.text) }, { wanted: true, fired: ["d"] }, "1 live + 1 waiting leave one place of 3: the failed lane's beating session takes none");
+  assert.equal(await one.cloud.wants(), false, "1 live + 1 waiting + the new fire fill the cap");
+  assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((each) => [each.increment, each.state, each.beating]), [["a", "live", undefined], ["b", "waiting", undefined], ["c", "failed", true], ["d", "live", undefined]]);
 });
 
-test("3.40 · landed and with-the-watcher lanes still beating take the cap beside live ones, so no fire is made until their beats end", async () => {
+test("3.40 · landed and with-the-watcher lanes still beating take no place under the cap, from the look that judges them so: beside one live lane under a cap of three the overflow wants to fire, fires two and then wants nothing", async () => {
   const MIN = 60_000;
   const iso = (ms) => new Date(ms).toISOString();
   const lane = (increment, state, extra = {}) => ({ increment, session: `session_${increment}`, at: iso(T0), state, ...extra });
-  const lanes = [lane("a", "live"), lane("b", "landed", { beating: true }), lane("c", "handed", { beating: true })];
-  const found = work(["a", "b", "c", "d", "e"], {
+  const lanes = [lane("a", "live"), lane("b", "landed", { beating: true }), lane("c", "handed", { beating: true }), lane("f", "live")];
+  const found = work(["a", "b", "c", "f", "d", "e", "g"], {
     claims: [{ increment: "a", session: "session_a", holder: "live", since: iso(T0 + MIN) }],
     waitsFor: { c: [{ releaser: "event", holds: true, note: "PR #9 is open and green and handed to the pool's watcher through the library by session session_c, and closes this on its merge" }] },
-    status: { b: "closed" }, disposition: { b: "landed" },
+    status: { b: "closed", f: "closed" }, disposition: { b: "landed", f: "landed" },
   });
-  const ends = { b: undefined, c: undefined };
   const one = overflowOf({ config: { enabled: true, cap: 3, trigger: "trig_01abc", reviews: true }, ledger: { text: JSON.stringify({ lanes, fireErrors: 0 }) }, clock: () => T0 + 40 * MIN, history: async () => [],
-    beats: async (asking) => (asking.increment in ends ? { session: `session_${asking.increment}`, at: iso(T0 + 39 * MIN), ended: ends[asking.increment] } : undefined) });
-  assert.equal(await one.cloud.wants(), false, "1 live + 1 landed-beating + 1 handed-beating fill a cap of 3");
+    beats: async (asking) => (asking.increment === "a" ? undefined : { session: `session_${asking.increment}`, at: iso(T0 + 39 * MIN) }) });
+  const wanted = await one.cloud.wants();
   await one.cloud.overflow(found, {});
-  assert.deepEqual(one.fires, [], "nothing fires while the finished lanes' sessions may hold places");
-  assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((each) => [each.state, each.beating]), [["live", undefined], ["landed", true], ["handed", true]]);
-
-  ends.b = iso(T0 + 40 * MIN - 5_000);
-  await one.cloud.overflow(found, {});
-  assert.deepEqual(one.fires.map((fire) => fire.text), ["d"], "the landed lane's beat ended: room for exactly one fire");
-  assert.equal("beating" in JSON.parse(one.ledger.text).lanes[1], false, "its mark went");
-  assert.equal(JSON.parse(one.ledger.text).lanes[2].beating, true, "the handed lane's mark stays");
-  assert.equal(await one.cloud.wants(), false, "the new fire takes the room again");
+  assert.deepEqual({ wanted, fired: one.fires.map((fire) => fire.text) }, { wanted: true, fired: ["d", "e"] }, "only the live lanes hold places: f frees its own at the look that judges it landed");
+  assert.equal(await one.cloud.wants(), false, "1 live + the two new fires fill the cap");
+  assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((each) => [each.increment, each.state, each.beating]), [["a", "live", undefined], ["b", "landed", true], ["c", "handed", true], ["f", "landed", true], ["d", "live", undefined], ["e", "live", undefined]]);
 });

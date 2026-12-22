@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { commandInput } from "@storytree/library/command-input";
 import { VerbRefusal, type DoorWords, type VerbContext, type VerbValue } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
@@ -84,6 +85,11 @@ async function inFixture(body: (folder: string, library: Library) => Promise<voi
   } finally {
     await removeTemp(folder);
   }
+}
+
+function given(words: readonly string[], flags: Readonly<Record<string, string | readonly string[]>>) {
+  const all = (name: string): readonly string[] => { const value = flags[name]; return value === undefined ? [] : typeof value === "string" ? [value] : value; };
+  return { word: (index: number) => words[index], flag: (name: string) => all(name).at(-1), flags: all, has: (name: string) => name in flags, names: () => Object.keys(flags) };
 }
 
 const run = async (folder: string, library: Library, node: string, input: Record<string, VerbValue> = {}): Promise<string[]> => {
@@ -201,6 +207,12 @@ async function stepsRun(input: Record<string, VerbValue>): Promise<string> {
 test("11.8 · --steps is a switch of the twins verb, with --min-weight and --min-overlap beside it", () => {
   assert.equal(bare.inputs.steps?.kind, "switch");
   assert.ok(bare.inputs["min-weight"] !== undefined && bare.inputs["min-overlap"] !== undefined);
+});
+
+test("11.8 · `twins <node> --steps` with neither --min-weight nor --min-overlap given is read, not refused, leaving both unset for the steps pass's defaults 20 and 0.7", () => {
+  let input: Record<string, unknown> = {};
+  assert.doesNotThrow(() => { input = commandInput(bare, given(["agent-pool"], { steps: "" })); });
+  assert.deepEqual(input, { node: "agent-pool", "no-describe": false, steps: true, "min-weight": undefined, "min-overlap": undefined, json: false });
 });
 
 test("11.8 · --steps lists each pair's two places, its score and its shared step, asking no describer and reading no library description", async () => {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
+import { SHEET_RADIUS } from './PlanetWorldCanvas.tsx';
 
 const FORCE_EXIT_AFTER_MS = 5000;
 
@@ -11,11 +12,11 @@ after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 async function canvasBundle(): Promise<string> {
   const entry = `import { createElement } from 'react';
     import { createRoot } from 'react-dom/client';
-    import { PlanetWorldCanvas, SHEET_RADIUS, sheetSpot } from ${JSON.stringify(path.join(import.meta.dirname, 'PlanetWorldCanvas.tsx'))};
+    import { PlanetWorldCanvas, sheetSpot } from ${JSON.stringify(path.join(import.meta.dirname, 'PlanetWorldCanvas.tsx'))};
     const island = { story: 'a', title: 'a', x: 0, z: 0, key: 'a', trees: [{ capability: 'a1', form: 'green', status: 'healthy', contracts: 1, x: 0, z: 0, scale: 1, turn: 0 }] };
     globalThis.__storytreeCaptureGlobe = get => { globalThis.__globe = get; };
     createRoot(document.querySelector('#globe')).render(createElement(PlanetWorldCanvas, { scene: { islands: [island], links: [] },
-      spots: new Map([['a', sheetSpot({ x: 60, y: 0 })]]), radius: SHEET_RADIUS, sheet: { width: 260, height: 160 }, sideOffset: -40 }));`;
+      spots: new Map([['a', sheetSpot({ x: 60, y: 0 })]]), radius: ${SHEET_RADIUS}, sheet: { width: 260, height: 160 }, sideOffset: -40 }));`;
   const result = await build({
     stdin: { contents: entry, resolveDir: import.meta.dirname, loader: 'js' }, bundle: true, write: false, format: 'iife', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },

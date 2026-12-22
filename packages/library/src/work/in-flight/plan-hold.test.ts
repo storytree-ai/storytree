@@ -229,7 +229,7 @@ test("10.67 · a capability edit giving or clearing its parent, alone or beside 
     ["a parent with no level behind it", unlevelled, form, [], /has no folder with its own entry file/],
     ["a parent in another story", unlevelled, stranger, levels.levels, /another story/],
     ["a parent that is no live capability", unlevelled, gone, levels.levels, /no live capability/],
-    ["a parent pending retirement on the increment", unlevelled, retiring, levels.levels, /parent/],
+    ["a parent pending retirement on the increment", unlevelled, retiring, levels.levels, /retir|no live capability/],
     ["a loop in the live plan", outer, inner, levels.levels, /cannot sit inside itself/],
     ["a loop only the increment's pending parent closes", second, first, levels.levels, /cannot sit inside itself/],
   ] as const) {

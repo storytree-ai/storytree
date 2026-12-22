@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { tmpdir } from "node:os";
 
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
 import { mounted, VerbRefusal, type DoorWords } from "../../door/commands/verbs.js";
 import { connect } from "../../index.js";
+import { SchemaError } from "../../records/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import * as planHold from "./plan-hold.js";
 import { editPlanRecord, type PlanClaim } from "./plan-hold.js";
@@ -155,7 +157,7 @@ test("10.65 · Given another live session claims a capability, directly or on it
   assert.deepEqual(await placeOf(), { capability: form.id, edge: undefined });
 });
 
-test("10.67 · a capability edit giving its parent beside another field, from a session holding an increment claimed on a branch, to a capability it did not plan, not given live, is refused with nothing written, saying to give the parent alone (live at once) and the other fields in an edit of their own (pending on the increment), or the whole edit live; the parent alone goes live, and so does the edit given live, from a session holding none, or to a capability the increment planned", async (t) => {
+async function nestingPlan(t: { after: (hook: () => Promise<void>) => void }) {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -168,45 +170,96 @@ test("10.67 · a capability edit giving its parent beside another field, from a 
   const library = await storytree.openProject(project);
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const story = await library.addStory({ title: "Sign up" });
-  const form = await library.addCapability({ story: story.id, title: "Form" });
-  const receipts = await library.addCapability({ story: story.id, title: "Receipts" });
+  const elsewhere = await library.addStory({ title: "Sign in" });
+  const add = async (title: string, in_ = story.id) => (await library.addCapability({ story: in_, title })).id;
+  const levels = { levels: ["packages/sign-up/src/form"] };
+  const nest = async (id: string, parent: string) => library.editCapability(id, { parent }, levels);
+  const form = await add("Form");
+  const alone = await add("Receipts");
+  const beside = await add("Reminders");
+  const cleared = await add("Labels");
+  const unlevelled = await add("Hints");
+  const stranger = await add("Password", elsewhere.id);
+  const gone = await add("Coupons");
+  const retiring = await add("Gifts");
+  const outer = await add("Address");
+  const inner = await add("Postcode");
+  const first = await add("Phone");
+  const second = await add("Dialling code");
+  const holder = await add("Consent");
+  const held = await add("Terms");
+  await nest(cleared, form);
+  await nest(inner, outer);
+  await nest(held, holder);
+  await library.retire(gone, "never wanted");
   const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Nest receipts", body: "Red then green" });
   await library.advanceIncrement(increment.id, "active");
   const claims = [{ session: "lane", increment: increment.id, since: "2026-11-27T00:00:00.000Z", branch: "claude/address-form" }];
-  const writer = { actor: "session:lane", levels: ["packages/sign-up/src/form"] };
+  const writer = { actor: "session:lane", ...levels };
   const read = async (id: string): Promise<{ title?: string; parent?: string } | undefined> => (await library.get(id))?.fields as { title?: string; parent?: string } | undefined;
-  const pending = async (): Promise<unknown> => ((await library.get(increment.id))?.fields as { pending?: unknown[] } | undefined)?.pending ?? [];
+  const pending = async () => ((await library.get(increment.id))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] } | undefined)?.pending ?? [];
+  const edit = (id: string, fields: Record<string, unknown>, options: { actor: string; levels?: string[] } = writer) => editPlanRecord(library, claims, "lane", { type: "capability", id, fields }, options);
+  return { library, increment, claims, writer, levels, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held };
+}
 
-  const before = await library.get(receipts.id);
-  const refused = await editPlanRecord(library, claims, "lane", { type: "capability", id: receipts.id, fields: { title: "Kept receipts", parent: form.id }, nests: true }, writer);
-  assert.ok(refused !== null && "refused" in refused, `a parent beside a title from the branch's session is refused: ${JSON.stringify(refused)}`);
-  assert.ok(refused.refused.includes("parent") && refused.refused.includes("title"), `it names the parent and the field that would wait: ${refused.refused}`);
-  assert.ok(refused.refused.includes(increment.id), `it names the increment the other fields would wait on: ${refused.refused}`);
-  assert.match(refused.refused, /live/, `it says the parent goes live alone, or the whole edit is given live: ${refused.refused}`);
-  assert.deepEqual(await library.get(receipts.id), before, "the live capability is unchanged");
-  assert.deepEqual(await pending(), [], "nothing waits on the increment");
+test("10.67 · a capability edit giving or clearing its parent, alone or beside other fields, from a session holding an increment claimed on a branch, to a capability it did not plan and not given live, waits pending with the live plan unchanged; a parent with no code level, not live, pending retirement, in another story or closing a loop, each with the increment's pending changes laid over, is refused with nothing written; given live, from a session holding none, or to a capability the increment planned, it goes live", async (t) => {
+  const { library, increment, claims, writer, levels, read, pending, edit, add, form, alone, beside, cleared, unlevelled, stranger, gone, retiring, outer, inner, first, second, holder, held } = await nestingPlan(t);
 
-  const alone = await editPlanRecord(library, claims, "lane", { type: "capability", id: receipts.id, fields: { parent: form.id }, nests: true }, writer);
-  assert.ok(alone !== null && "edited" in alone, `the parent alone is applied live: ${JSON.stringify(alone)}`);
-  assert.deepEqual([(await read(receipts.id))?.title, (await read(receipts.id))?.parent], [(before?.fields as { title?: string } | undefined)?.title, form.id], "nested under form, its title untouched");
-  assert.deepEqual(await pending(), [], "the parent alone waits on nothing");
+  for (const [what, id, fields, options] of [
+    ["a parent alone", alone, { parent: form }, writer],
+    ["a parent beside a title", beside, { title: "Kept reminders", parent: form }, writer],
+    ["a cleared parent, no levels given", cleared, { parent: undefined }, { actor: "session:lane" }],
+  ] as const) {
+    const before = await library.get(id);
+    assert.deepEqual(await edit(id, fields, options), { held: increment.id }, `${what} waits on the increment`);
+    assert.deepEqual(await library.get(id), before, `${what} leaves the live capability unchanged`);
+  }
+  assert.deepEqual((await pending()).map(({ record, after }) => [record, after]), [
+    [alone, { parent: form }],
+    [beside, { title: "Kept reminders", parent: form }],
+    [cleared, { parent: null }],
+  ]);
 
-  const given = await editPlanRecord(library, claims, "lane", { type: "capability", id: receipts.id, fields: { title: "Kept receipts", parent: form.id }, nests: true, live: true }, writer);
-  assert.ok(given !== null && "edited" in given, `the whole edit given live is applied: ${JSON.stringify(given)}`);
-  assert.equal((await read(receipts.id))?.title, "Kept receipts");
+  await library.pendChange(increment.id, { record: retiring, retire: "gifts are dropped" });
+  await edit(first, { parent: second });
+  await edit(held, { parent: undefined });
+  const judged: [string, string][] = [];
+  const expected: [string, string][] = [];
+  for (const [what, id, parent, found, reason] of [
+    ["a parent with no level behind it", unlevelled, form, [], /has no folder with its own entry file/],
+    ["a parent in another story", unlevelled, stranger, levels.levels, /another story/],
+    ["a parent that is no live capability", unlevelled, gone, levels.levels, /no live capability/],
+    ["a parent pending retirement on the increment", unlevelled, retiring, levels.levels, /parent/],
+    ["a loop in the live plan", outer, inner, levels.levels, /cannot sit inside itself/],
+    ["a loop only the increment's pending parent closes", second, first, levels.levels, /cannot sit inside itself/],
+  ] as const) {
+    const state = async () => [await library.get(id), await pending()];
+    const before = await state();
+    const outcome = await edit(id, { parent }, { actor: "session:lane", levels: [...found] }).then(
+      (result) => `taken: ${JSON.stringify(result)}`,
+      (error: unknown) => (error instanceof SchemaError && reason.test(error.message) && error.message.includes(parent) ? "refused" : `refused otherwise: ${String(error)}`),
+    );
+    const after = await state();
+    judged.push([what, isDeepStrictEqual(after, before) ? outcome : `${outcome}, and wrote`]);
+    expected.push([what, "refused"]);
+  }
+  assert.deepEqual(judged, expected);
 
-  const tax = await library.addCapability({ story: story.id, title: "Tax" });
-  const free = await editPlanRecord(library, [], "other-lane", { type: "capability", id: tax.id, fields: { title: "Taxes", parent: form.id }, nests: true }, { ...writer, actor: "session:other-lane" });
+  assert.deepEqual(await edit(holder, { parent: held }), { held: increment.id }, "no loop once the increment's pending clear is laid over");
+
+  const live = await editPlanRecord(library, claims, "lane", { type: "capability", id: unlevelled, fields: { title: "Kept hints", parent: form }, live: true }, writer);
+  assert.ok(live !== null && "edited" in live, `the whole edit given live is applied: ${JSON.stringify(live)}`);
+  assert.deepEqual([(await read(unlevelled))?.title, (await read(unlevelled))?.parent], ["Kept hints", form]);
+
+  const tax = await add("Tax");
+  const free = await editPlanRecord(library, [], "other-lane", { type: "capability", id: tax, fields: { title: "Taxes", parent: form } }, { ...writer, actor: "session:other-lane" });
   assert.ok(free !== null && "edited" in free, `from a session holding no increment it is applied live: ${JSON.stringify(free)}`);
-  assert.equal((await read(tax.id))?.title, "Taxes");
-  assert.equal((await read(tax.id))?.parent, form.id);
+  assert.equal((await read(tax))?.parent, form);
 
-  const own = await library.addCapability({ story: story.id, title: "Confirmation link" });
-  const planned = await editPlanRecord(library, claims, "lane", { type: "capability", id: own.id, fields: { title: "Confirmation mail", parent: form.id }, nests: true }, writer);
+  const own = await add("Confirmation link");
+  const planned = await edit(own, { parent: form });
   assert.ok(planned !== null && "edited" in planned, `to a capability the increment planned it is applied live: ${JSON.stringify(planned)}`);
-  assert.equal((await read(own.id))?.title, "Confirmation mail");
-  assert.equal((await read(own.id))?.parent, form.id);
-  assert.deepEqual(await pending(), [], "nothing waits on the increment");
+  assert.equal((await read(own))?.parent, form);
 });
 
 async function foldedIncrements(t: { after: (hook: () => Promise<void>) => void }) {

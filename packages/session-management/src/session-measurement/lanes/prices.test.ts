@@ -19,3 +19,8 @@ test("20.1 · claude-opus-5-6 is priced at $4 input, $0.20 cache read and $20 ou
 test("20.1 · claude-sonnet-5-6 is priced at $2 input, $0.10 cache read and $10 output per million tokens, not unpriced", () => {
   assert.ok(Math.abs(dollars("claude-sonnet-5-6") - 12.5) < 1e-9);
 });
+
+test("20.1 · claude-sonnet-5-5 is priced at $2 input, $0.10 cache read and $10 output per million tokens", () => {
+  const read = dollars("claude-sonnet-5-5");
+  assert.ok(Math.abs(read - 12.5) < 1e-9, `claude-sonnet-5-5 came to ${read} dollars, not 12.5`);
+});

@@ -79,11 +79,12 @@ export async function runGate({ root = process.cwd(), flags = {}, rerunHint = nu
   const unready = prepare(log);
   const results = Object.fromEntries(BASE.map((step) => [step, "not run"]));
   const reasons = {};
-  const planned = BASE.map((name) => ({ name, command: () => stepCommand(name) }));
+  const base = BASE.map((name) => ({ name, command: () => stepCommand(name) }));
+  const planned = [];
   if (unready) {
     results[CONTRIBUTED] = "not run";
     for (const step of Object.keys(results)) reasons[step] = unready;
-    planned.length = 0;
+    base.length = 0;
   } else {
     try {
       const { placed, failed } = await place(await steps(root), "gateSteps", { partsOff, standIns });
@@ -106,8 +107,13 @@ export async function runGate({ root = process.cwd(), flags = {}, rerunHint = nu
       reasons[CONTRIBUTED] = `could not be read: ${error.message}`;
     }
   }
-  for (const step of planned) {
+  for (const step of [...planned, ...base]) {
     if (signal?.aborted) break;
+    const stopping = planned.filter(({ name }) => results[name] === "fail").map(({ name }) => name);
+    if (stopping.length > 0 && base.includes(step)) {
+      reasons[step.name] = `not run since ${stopping.join(", ")} failed`;
+      continue;
+    }
     log(`\n=== ${step.name} ===`);
     try {
       const code = await run(step.name, { root, signal, forceSignal, env: { [GATE_RUN_ENV]: id }, command: step.command({ root }) });

@@ -1174,7 +1174,7 @@ test("2.21 · scopeFor reads the merge base's text of a changed file: a named re
   assert.match(scopeLine(decision), /packages\/lib\/src\/index\.mjs.*\bb\b/);
 });
 
-test("2.21 · a test whose closure is widened to its package is selected when a file in the package imports the changed name from the file, and a test naming the file's folder by a literal path still holds the change", (t) => {
+test("2.21 · a test whose closure is widened to its package is selected when a file in the package imports the changed name from the file, and a test naming the file's folder by a literal path still holds the change, while a test reaching only the package root by its name is not selected", (t) => {
   const folder = "packages/lib/src/idx";
   const root = workspace(t, {
     packages: {
@@ -1191,6 +1191,7 @@ test("2.21 · a test whose closure is widened to its package is selected when a 
           "src/widened.test.mjs": "const name = process.env.PICK;\nawait import(name);\n",
         },
       },
+      "packages/user": { name: "@x/user", deps: ["@x/lib"], files: { "src/bare.test.mjs": 'import "@x/lib";\n' } },
     },
   });
   const ws = readWorkspace(root);

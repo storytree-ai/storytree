@@ -82,7 +82,7 @@ test("13.1 the lag catalogue opens a contract on the panel of the library's firs
   assert.equal(contract.keptThroughNews, true, "a contract opened is still open once news has arrived");
 });
 
-test("13.1 the lag catalogue times switching the left panel's tab, opening an arc and opening an arc's question, each settled on what the page shows of it", () => {
+test("13.1 · 13.31 · 13.32 · 3.64 · the lag catalogue times switching the left panel's tab, opening an arc and opening an arc's question, each settled on what the page shows of it", () => {
   const page: PageState = { selected: undefined, note: undefined, panelOpen: false, mode: "forest", sessionSelected: false, still: true, progress: false, startSettled: true };
   assert.equal(isSettled({ tab: "arcs" }, page), false, "no tab is drawn yet");
   assert.equal(isSettled({ tab: "arcs" }, { ...page, tab: "sessions" }), false, "the other tab is on show");
@@ -105,30 +105,32 @@ test("13.1 the lag catalogue times switching the left panel's tab, opening an ar
   const arcsTab = { kind: "click", selector: "[data-rail-tab=arcs][aria-selected=false]", optional: true };
   const sessionsTab = { kind: "click", selector: "[data-rail-tab=sessions][aria-selected=false]", optional: true };
   const owners = { project: "capability_fbf7bd5f7a98", arcSurface: "capability_d077e76e50d7" };
+  const ringsWritten = [
+    { kind: "click", selector: ".arc-lane[aria-pressed=false]" }, { kind: "wait", until: { arc: "pressed", rings: "drawn", still: true } },
+    { kind: "click", selector: ".arc-lane[aria-pressed=true]" }, { kind: "wait", until: { arc: "none", rings: "drawn", still: true } },
+  ];
 
   const toArcs = by.get("switch-to-arcs")!;
   assert.deepEqual([toArcs.setup, toArcs.perform, toArcs.settled, toArcs.field, toArcs.owner], [
     [...reset, sessionsTab, { kind: "wait", until: { tab: "sessions" } }], [{ kind: "click", selector: "[data-rail-tab=arcs]" }], { tab: "arcs" }, "switch-to-arcs",
-    { capability: owners.project, contract: "contract_3f6478fe4115" }]);
+    { capability: owners.project, contract: "contract_efbcae0d58f6" }]);
   const toSessions = by.get("switch-to-sessions")!;
   assert.deepEqual([toSessions.setup, toSessions.perform, toSessions.settled, toSessions.field, toSessions.owner], [
     [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }], [{ kind: "click", selector: "[data-rail-tab=sessions]" }], { tab: "sessions" }, "switch-to-sessions",
-    { capability: owners.project, contract: "contract_3f6478fe4115" }]);
+    { capability: owners.project, contract: "contract_efbcae0d58f6" }]);
 
   const openArc = by.get("open-arc")!;
   assert.deepEqual([openArc.setup, openArc.perform, openArc.settled, openArc.field, openArc.owner], [
-    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true },
-      { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }],
+    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, ...ringsWritten],
     [{ kind: "click", selector: ".arc-lane[aria-pressed=false]" }], { arc: "pressed", rings: "drawn", still: true }, "open-arc",
-    { capability: owners.project, contract: "contract_121f0ad943ef" }]);
+    { capability: owners.project, contract: "contract_b6fdfe31acec" }]);
 
   const openQuestion = by.get("open-arc-question")!;
   assert.deepEqual([openQuestion.setup, openQuestion.perform, openQuestion.settled, openQuestion.field, openQuestion.owner], [
-    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, { kind: "click", selector: ".arc-lane[aria-pressed=true]", optional: true },
-      { kind: "wait", until: { arc: "none", rings: "drawn", still: true } }, { kind: "click", selector: ".arc-lane[aria-pressed=false]" },
+    [...reset, arcsTab, { kind: "wait", until: { tab: "arcs" } }, ...ringsWritten, { kind: "click", selector: ".arc-lane[aria-pressed=false]" },
       { kind: "wait", until: { arc: "pressed", still: true } }, { kind: "click", selector: ".arc-question-row[open] > summary", optional: true }],
     [{ kind: "click", selector: ".arc-question-row:not([open]) > summary" }], { question: "open" }, "open-arc-question",
-    { capability: owners.arcSurface, contract: "contract_cace364cd075" }]);
+    { capability: owners.arcSurface, contract: "contract_23e27a9b7e41" }]);
 
   for (const name of ["switch-to-arcs", "switch-to-sessions", "open-arc", "open-arc-question"]) {
     assert.deepEqual([by.get(name)!.budget, by.get(name)!.limitMs], [DEFAULT_BUDGET, 10_000], name);
@@ -188,14 +190,14 @@ test("13.1 · the lag catalogue judges a part picked by the open panel showing a
   assert.equal(isSettled({ panel: "open", still: true }, { ...page, part: undefined }), true);
 });
 
-test("13.1 · the lag catalogue times opening the app menu, the teaching journal, a menu section and the feedback corner, each named in the field, the menu, journal and section owned by the contract that draws it and the feedback corner by its own budget contract", () => {
+test("13.1 · 12.14 · 12.15 · 3.11 · the lag catalogue times opening the app menu, the teaching journal, a menu section and the feedback corner, each named in the field, the menu, journal and section owned by the contract that draws it and the feedback corner by its own budget contract", () => {
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
   const reset = by.get("hover-sweep")!.setup;
   const menuDrawn = { kind: "wait", until: { menu: "drawn" } };
   const owners = {
-    "open-app-menu": { capability: "capability_dbafdca3d022", contract: "contract_7fe3a26af563" },
-    "open-teaching-journal": { capability: "capability_197728799767", contract: "contract_16c0349a3abd" },
-    "open-menu-section": { capability: "capability_dbafdca3d022", contract: "contract_896cc49b26c7" },
+    "open-app-menu": { capability: "capability_dbafdca3d022", contract: "contract_0e1240b3e677" },
+    "open-teaching-journal": { capability: "capability_197728799767", contract: "contract_977c12203d93" },
+    "open-menu-section": { capability: "capability_dbafdca3d022", contract: "contract_737fde274bff" },
     "open-feedback": { capability: "capability_5316acb58631", contract: "contract_f97f8284b6f8" },
   };
   const performs = {
@@ -249,7 +251,7 @@ test("13.1 · the lag catalogue judges the menu opened by a section drawn, a sec
   assert.equal(isSettled({ journal: "shown", still: true }, { ...page, journal: true, still: false }), false, "the glide is not over");
 });
 
-test("13.1 · the lag catalogue times switching project, named in the field and owned by the contract that switches the forest, from the other project back to the run's own", () => {
+test("13.1 · 12.16 · the lag catalogue times switching project, named in the field and owned by the contract that switches the forest, from the other project back to the run's own", () => {
   const by = new Map(CATALOGUE.map(action => [action.name, action]));
   const action = by.get("switch-project");
   assert.ok(action !== undefined, "switch-project is in the catalogue");
@@ -257,7 +259,7 @@ test("13.1 · the lag catalogue times switching project, named in the field and 
   assert.deepEqual(action.setup.slice(0, reset.length), reset, "starts from the reset");
   assert.deepEqual(action.setup.slice(reset.length), [{ kind: "switch", to: "other" }, { kind: "wait", until: { start: "settled", still: true } }]);
   assert.deepEqual([action.perform, action.settled, action.field, action.owner, action.budget, action.limitMs],
-    [[{ kind: "switch", to: "home" }], { project: "switched", start: "settled", still: true }, "switch-project", { capability: "capability_dbafdca3d022", contract: "contract_8bb3b4cd424d" }, DEFAULT_BUDGET, 30_000]);
+    [[{ kind: "switch", to: "home" }], { project: "switched", start: "settled", still: true }, "switch-project", { capability: "capability_dbafdca3d022", contract: "contract_f08c833c4147" }, DEFAULT_BUDGET, 30_000]);
   const order = CATALOGUE.map(one => one.name);
   assert.equal(order.indexOf("switch-project"), order.indexOf("open-app-fresh") + 1);
 });

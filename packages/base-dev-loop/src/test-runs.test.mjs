@@ -138,3 +138,75 @@ describe("suite", () => {
     { file: "suite.test.mjs", name: "9.3 · skipped", suites: ["suite"], status: "skipped" },
   ]);
 });
+
+test("4.44 · pnpm test whose whole scope selects nothing to run in a checkout with every file committed keeps an empty run under the commit, told apart from a commit no run kept and leaving an earlier run's tests, and keeps none with an uncommitted change or for an empty selection narrowed by --rerun-failed, --only or --shard", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "test-runs-empty-")));
+  t.after(() => removeTemp(dir));
+  const clone = path.join(dir, "clone");
+  const worktree = path.join(dir, "worktree");
+  const git = (cwd, ...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).stdout.trim();
+  const write = (root, file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  mkdirSync(clone);
+  git(clone, "init", "-q");
+  write(clone, ".gitignore", ".pgtest/\n");
+  write(clone, "package.json", JSON.stringify({ name: "fixture", private: true }));
+  write(clone, "packages/quiet/package.json", JSON.stringify({ name: "@fixture/quiet" }));
+  write(clone, "suite.test.mjs", `import { test } from "node:test";\ntest("9.1 · passes", () => {});\n`);
+  git(clone, "add", "-A");
+  git(clone, "commit", "-q", "-m", "base");
+  git(clone, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(clone, "worktree", "add", "-q", "-b", "lane", worktree);
+  write(worktree, "docs/note.md", "# a note no test reads\n");
+  git(worktree, "add", "-A");
+  git(worktree, "commit", "-q", "-m", "guidance only");
+
+  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const env = { ...process.env, STORYTREE_HOME: path.join(dir, "home"), STORYTREE_TEST_PG_URL: "postgres://unused" };
+  for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "STORYTREE_TEST_SCOPE", "NODE_TEST_CONTEXT"]) delete env[name];
+  const pnpmTest = (...argv) => {
+    const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(worktree)} });`;
+    const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env, encoding: "utf8", timeout: 120_000 });
+    const output = result.stdout + result.stderr;
+    assert.equal(result.status, 0, output);
+    return output;
+  };
+  const nothingToRun = (...argv) => {
+    const output = pnpmTest(...argv);
+    assert.match(output, /^nothing to run$/m, output);
+    return output;
+  };
+  const head = () => git(worktree, "rev-parse", "HEAD");
+  const commitAgain = () => {
+    git(worktree, "commit", "-q", "--allow-empty", "-m", "again");
+    return head();
+  };
+  const { readTestRun, testRunKept } = await import("./test-runs.mjs");
+
+  const unrun = head();
+  const whole = commitAgain();
+  const output = nothingToRun();
+  assert.equal(testRunKept?.(clone, whole), true, `a run is kept at the commit whose whole scope had nothing to run:\n${output}`);
+  assert.deepEqual(readTestRun(clone, whole), []);
+  assert.equal(testRunKept(clone, unrun), false, "no run is kept at a commit no run ran at");
+
+  const narrowed = commitAgain();
+  for (const flag of ["--rerun-failed", "--only=quiet", "--shard=1/2"]) {
+    const narrow = nothingToRun(flag);
+    assert.equal(testRunKept(clone, narrowed), false, `${flag} with an empty selection keeps no run:\n${narrow}`);
+  }
+
+  const dirty = commitAgain();
+  write(worktree, "docs/loose.md", "not committed\n");
+  const uncommitted = nothingToRun();
+  assert.equal(testRunKept(clone, dirty), false, `an uncommitted change keeps no run:\n${uncommitted}`);
+  rmSync(path.join(worktree, "docs", "loose.md"));
+
+  const ran = commitAgain();
+  pnpmTest("suite.test.mjs");
+  nothingToRun();
+  assert.deepEqual(readTestRun(clone, ran), [{ file: "suite.test.mjs", name: "9.1 · passes", suites: [], status: "passed" }]);
+  assert.equal(testRunKept(clone, ran), true);
+});

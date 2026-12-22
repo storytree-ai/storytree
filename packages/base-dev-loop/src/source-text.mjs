@@ -3,6 +3,8 @@ import path from "node:path";
 
 export const WORKSPACE_ROOTS = ["packages", "apps"];
 export const DOCS = "docs/";
+export const WORKFLOWS = ".github/workflows/";
+const WORKFLOW_TOKEN = /(?<![\w./-])\.github\/workflows[\w./*-]*/g;
 export const GUIDANCE = ["CLAUDE.md", "AGENTS.md", ".claude/agents/", ".codex/agents/", ".agents/skills/"];
 export const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 export const RELATIVE_PATH = /["'`](\.{1,2}\/[^"'`$\r\n]*)["'`]/g;
@@ -35,6 +37,22 @@ export function rootReads(root, runs) {
     try {
       if (statSync(path.join(root, joined)).isFile()) reads.add(joined);
     } catch {}
+  }
+  return [...reads];
+}
+
+export function workflowReads(runs) {
+  const reads = new Set();
+  const named = (token) => {
+    const star = token.indexOf("*");
+    const cut = star < 0 ? token : token.slice(0, token.lastIndexOf("/", star) + 1);
+    reads.add(cut === ".github/workflows" ? WORKFLOWS : cut);
+  };
+  for (const [token] of runs.matchAll(WORKFLOW_TOKEN)) named(token);
+  for (const [, run] of runs.matchAll(ROOTED)) {
+    const joined = path.posix.normalize([...run.matchAll(LITERAL)].map(([, segment]) => segment).join("/"));
+    if (joined === ".github") reads.add(WORKFLOWS);
+    else if (joined === ".github/workflows" || joined.startsWith(WORKFLOWS)) named(joined);
   }
   return [...reads];
 }
@@ -130,8 +148,12 @@ export function isGuidance(file) {
   return GUIDANCE.some((entry) => (entry.endsWith("/") ? file.startsWith(entry) : file === entry));
 }
 
+export function isWorkflow(file) {
+  return file.startsWith(WORKFLOWS);
+}
+
 export function measuredRoot(file) {
-  return file.startsWith(DOCS) || isGuidance(file);
+  return file.startsWith(DOCS) || isGuidance(file) || isWorkflow(file);
 }
 
 export function readersOf(pkg, file) {

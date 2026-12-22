@@ -6,14 +6,15 @@ this project's library (ADR-0636 D1); edit those, not this file, then run `pnpm 
 The text above that marker is written by hand, and it counts toward the file's 40,000-byte budget.
 
 - A fresh or stale worktree is installed at session start (`packages/base-dev-loop/src/provision-worktree.mjs`).
-- `pnpm gate` runs typecheck, scoped tests and the repository's own checks in one foreground run, with a
+- `pnpm gate` runs the repository's own checks first, then typecheck and scoped tests, in one foreground run, with a
   PASS / FAIL / NOT RUN table. On a computer that names Mick's factory plugin (`storytree settings set
   module micks-dev-loop plugin micks-dev-loop`) it also runs that plugin's checks: the guidance check when
   generated roles changed (otherwise NOT RUN with the reason; after editing a role or note in the library,
   use `pnpm run gate --guidance`, even if regeneration left no Git diff), check:plan-edges every time
   (a capability depending on another story's against the code's package direction fails it when the branch
   changes both stories' packages, and is printed as a note otherwise, ADR-0840 D2) and check:owner-applies.
-  A failure does not stop the remaining checks.
+  Every own and plugin check runs even when one fails; if any fails, typecheck and the tests are NOT RUN
+  naming it, so fix it and run the gate again (ADR-1513 D2 as amended).
 - `pnpm test` runs against a throwaway local Postgres; its scope and flags are in the "Affected-only test scope" note (`pnpm storytree library search affected-only`).
   `pnpm typecheck` checks types.
 - In Windows PowerShell 5.1, never cut a command's output with `| Select-Object -First N`: it kills the

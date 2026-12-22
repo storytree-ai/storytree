@@ -64,8 +64,8 @@ test("1.29 · the schema counts as merged outside a checkout or in a bundle, or 
 const SLOW_LIMIT_MS = 1500;
 const SLOW_GIT = ["#!/bin/sh", 'if [ "$3 $4" = "$SLOW_GIT_CALL" ]; then exec sleep 60; fi', 'PATH="$REAL_PATH" exec git "$@"', ""].join("\n");
 
-for (const slowed of ["rev-parse --show-toplevel", "status --porcelain", "merge-base --is-ancestor"]) {
-  test(`1.29 · a git call (${slowed.split(" ")[0]}) that does not answer within its time limit gives merged false saying git did not answer, and does not throw`, { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
+for (const slowed of ["rev-parse --show-toplevel", "check-ignore --quiet", "ls-files --error-unmatch", "status --porcelain", "rev-parse --verify", "merge-base --is-ancestor"]) {
+  test(`1.29 · a git call (${slowed}) that does not answer within its time limit gives merged false saying git did not answer, and does not throw`, { skip: process.platform === "win32" && "platform:posix: the stand-in git is a shell script" }, async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "schema-merged-slow-"));
     try {
       const bin = path.join(folder, "bin");

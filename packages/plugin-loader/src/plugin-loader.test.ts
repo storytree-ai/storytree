@@ -352,6 +352,7 @@ test("5.7 `plugin contract`, on the command line and as a tool, says what a plug
   const { text } = await act({});
   assert.match(text, /"interface": 1\b/);
   for (const kind of ["verbs", "tools", "claimChecks", "pipelineJobs", "projectRecords", "surfaces", "services"]) assert.match(text, new RegExp(`^  ${kind} \\(mounted by`, "m"));
+  assert.match(text, /^  pipelineJobs \(mounted by the command line and the MCP server\): /m, "pipelineJobs are mounted by the command line as well as the MCP server");
   assert.match(text, /"recordKinds": \[\{ "kind": "<plugin>\.<kind>", "version": 1, "fields": <a JSON Schema of type "object">, "writers"/, "and a plugin's own kinds of record");
   assert.match(text, /"librarian": \{ "role": "<database role>", "update"\?: true \}/, "and its own librarian's role and update right");
   assert.match(text, /"plan": "\.\/plan\.json": a file in its folder holding \{ story: \{ title, description\?, text\? \}, capabilities: \[/, "and its own story's plan");

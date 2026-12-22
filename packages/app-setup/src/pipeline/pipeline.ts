@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Storytree } from "@storytree/library";
 import { ask, type Answer } from "@storytree/session-management";
 import { importsOf, machineOf, storytreeHome } from "@storytree/project-and-caller";
+import { findProject } from "@storytree/project-and-caller/routing";
 
 declare const STORYTREE_RELEASE: string | undefined;
 
@@ -226,7 +227,9 @@ function protectionFrom(answer: Answer): Protection {
   return "unknown";
 }
 
-export async function wirePipeline({ folder, storytree, project, test, install, systems, readProtection, jobs }: { folder: string; storytree: Storytree; project: string; test: string; install?: string | undefined; systems: readonly System[]; readProtection: ProtectionReader; jobs: readonly PipelineJob[] }): Promise<{ text: string; data: Record<string, unknown> }> {
+export async function wirePipeline({ here, folder: named, storytree, project: caller, test, install, systems, readProtection, jobs }: { here: string; folder?: string | undefined; storytree: Storytree; project: string; test: string; install?: string | undefined; systems: readonly System[]; readProtection: ProtectionReader; jobs: readonly PipelineJob[] }): Promise<{ text: string; data: Record<string, unknown> }> {
+  const folder = path.resolve(here, named ?? ".");
+  const project = findProject(folder).project ?? caller;
   const ref = storytreeRef();
   const repository = githubRepository(folder);
   const imports = await importFetches({ storytree, project, folder });

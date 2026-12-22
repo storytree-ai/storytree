@@ -23,7 +23,7 @@ test("13.1 the gate installs an uninstalled worktree before its first check, and
   const { root } = checkout(t);
   const calls = [];
   const code = await gate({ root, provision: () => (calls.push("install"), 0), run: async (step) => (calls.push(step), 0), log: () => {} });
-  assert.deepEqual(calls, ["install", "typecheck", "test", "lint", "check:seed-records", "check:leaks", "check:secrets", "check:evidence", "check:capture-runs", "fyi:comment-hatches"]);
+  assert.deepEqual(calls, ["install", "lint", "check:seed-records", "check:leaks", "check:secrets", "check:evidence", "check:capture-runs", "fyi:comment-hatches", "typecheck", "test"]);
   assert.equal(code, 0);
 
   const ran = [];
@@ -48,7 +48,7 @@ test("13.3 the gate takes its hold once installed, before its first check, and w
   await started;
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(completed, false, "the gate stays incomplete while its release is pending");
-  assert.deepEqual(calls.slice(0, 3), ["install", "take for pnpm gate", "typecheck"]);
+  assert.deepEqual(calls.slice(0, 3), ["install", "take for pnpm gate", "lint"]);
   assert.deepEqual(calls.slice(-2), ["table", "release started"]);
   finishRelease();
   assert.equal(await running, 0);

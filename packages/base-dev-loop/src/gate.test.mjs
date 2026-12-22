@@ -12,6 +12,7 @@ import { contributedHold, runGate } from "./gate.mjs";
 
 const command = () => ({ command: process.execPath, args: [], shell: false });
 const composition = { parts: [{ name: "check:lint", command }, { name: "check:spelling", command }], owners: ["linter", "linter"], graph: { linter: [] } };
+const noContributed = { parts: [], owners: [], graph: {} };
 const noStandIns = () => ({ folder: undefined, plugins: {} });
 const gate = (options) => runGate({ steps: async () => composition, partsOff: () => [], standIns: noStandIns, ...options });
 
@@ -21,22 +22,37 @@ function project(t) {
   return root;
 }
 
-test("1.1 the gate runs its base steps, then each step a part contributes: a failing one turns it red, and a switched-off part's is NOT RUN with why", async (t) => {
-  const root = project(t);
-  const composition = {
-    parts: [{ name: "check:lint", command }, { name: "check:spelling", command }, { name: "check:quiet", when: () => ({ run: false, reason: "nothing to read" }), command }],
-    owners: ["linter", "speller", "linter"],
-    graph: { linter: [], speller: [] },
-  };
+const contributing = {
+  parts: [{ name: "check:lint", command }, { name: "check:spelling", command }, { name: "check:quiet", when: () => ({ run: false, reason: "nothing to read" }), command }, { name: "check:links", command }],
+  owners: ["linter", "speller", "linter", "linker"],
+  graph: { linter: [], speller: [], linker: [] },
+};
+
+async function attempt(root, failing) {
   const calls = [];
   const output = [];
-  const code = await runGate({ root, steps: async () => composition, partsOff: () => ["speller"], standIns: noStandIns, log: (line) => output.push(line), run: async (step) => (calls.push(step), step === "check:lint" ? 1 : 0) });
-  assert.deepEqual(calls, ["typecheck", "test", "check:lint"]);
-  assert.equal(code, 1);
-  const table = output.at(-1);
-  assert.match(table, /FAIL\s+check:lint — exit 1/);
-  assert.match(table, /NOT RUN\s+check:spelling — speller is switched off on this computer/);
-  assert.match(table, /NOT RUN\s+check:quiet — nothing to read/);
+  const code = await runGate({ root, steps: async () => contributing, partsOff: () => ["speller"], standIns: noStandIns, log: (line) => output.push(line), run: async (step) => (calls.push(step), failing.includes(step) ? 1 : 0) });
+  return { code, calls, table: output.at(-1) };
+}
+
+test("1.1 the gate runs each step a part contributes, then typecheck and test, and a switched-off or declined step is NOT RUN with why", async (t) => {
+  const passing = await attempt(project(t), []);
+  assert.deepEqual(passing.calls, ["check:lint", "check:links", "typecheck", "test"]);
+  assert.equal(passing.code, 0);
+  assert.match(passing.table, /NOT RUN\s+check:spelling — speller is switched off on this computer/);
+  assert.match(passing.table, /NOT RUN\s+check:quiet — nothing to read/);
+});
+
+test("1.1 a failing contributed step turns the gate red, all contributed steps still run, and typecheck and test are never run and read NOT RUN naming the failed steps", async (t) => {
+  const failing = await attempt(project(t), ["check:lint", "check:links"]);
+  assert.deepEqual(failing.calls, ["check:lint", "check:links"]);
+  assert.equal(failing.code, 1);
+  assert.match(failing.table, /FAIL\s+check:lint — exit 1/);
+  assert.match(failing.table, /FAIL\s+check:links — exit 1/);
+  assert.match(failing.table, /NOT RUN\s+typecheck — .*check:lint.*check:links/);
+  assert.match(failing.table, /NOT RUN\s+test — .*check:lint.*check:links/);
+  assert.match(failing.table, /NOT RUN\s+check:spelling — speller is switched off on this computer/);
+  assert.ok(failing.table.indexOf("typecheck") < failing.table.indexOf("check:lint"), "base rows stay first");
 });
 
 test("1.2 interruption leaves the current and remaining checks NOT RUN and exits nonzero", async (t) => {
@@ -50,7 +66,7 @@ test("1.2 interruption leaves the current and remaining checks NOT RUN and exits
     return 0;
   } });
   assert.equal(code, 130);
-  assert.deepEqual(calls, ["typecheck"]);
+  assert.deepEqual(calls, ["check:lint"]);
   assert.match(output.at(-1), /NOT RUN\s+typecheck.*interrupted/);
   assert.match(output.at(-1), /NOT RUN\s+test.*interrupted/);
   assert.match(output.at(-1), /NOT RUN\s+check:lint.*interrupted/);
@@ -81,7 +97,7 @@ test("1.2 cancelling the foreground gate stops the typecheck process and its com
     else process.env.npm_execpath = previous;
     for (const pid of pids) { try { process.kill(pid, "SIGKILL"); } catch {} }
   });
-  const running = gate({ root, signal: controller.signal, log: () => {} });
+  const running = gate({ root, steps: async () => noContributed, signal: controller.signal, log: () => {} });
   const pidIn = (file) => existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
   for (const file of ["manager.pid", "compiler.pid"].map((name) => path.join(root, name))) {
     pids.push(await waitUntil(() => pidIn(file) > 0 && pidIn(file), 10_000, `a real pid in ${path.basename(file)}`));
@@ -123,7 +139,7 @@ test("1.2 cancelling the foreground gate's Windows path gives taskkill a three-s
     syncBuiltinESMExports();
   });
 
-  const running = gate({ root, signal: controller.signal, log: () => {} });
+  const running = gate({ root, steps: async () => noContributed, signal: controller.signal, log: () => {} });
   const pidFile = path.join(root, "manager.pid");
   await waitUntil(() => existsSync(pidFile), 10_000, "the gate's child to start");
   const pid = Number(readFileSync(pidFile, "utf8"));
@@ -154,16 +170,16 @@ test("1.4 a factory plugin's gate steps run where this computer names it, in its
   };
 
   const inPlace = await run({ linter: "my-speller", extra: "my-extra" }, ["linter", "extra"]);
-  assert.deepEqual(inPlace.calls, ["typecheck", "test", "check:my-spelling", "check:my-extra"]);
+  assert.deepEqual(inPlace.calls, ["check:my-spelling", "check:my-extra", "typecheck", "test"]);
   assert.equal(inPlace.code, 0);
   assert.match(inPlace.table, /NOT RUN\s+check:lint — linter is switched off on this computer/);
 
   const partOn = await run({ linter: "my-speller" }, []);
-  assert.deepEqual(partOn.calls, ["typecheck", "test", "check:lint", "check:spelling"]);
+  assert.deepEqual(partOn.calls, ["check:lint", "check:spelling", "typecheck", "test"]);
   assert.doesNotMatch(partOn.table, /my-spelling/);
 
   const broken = await run({ extra: "my-broken" }, ["extra"]);
-  assert.deepEqual(broken.calls, ["typecheck", "test", "check:lint", "check:spelling"]);
+  assert.deepEqual(broken.calls, ["check:lint", "check:spelling", "typecheck", "test"]);
   assert.match(broken.table, /NOT RUN\s+my-broken — its stand-in my-broken could not be loaded/);
 });
 
@@ -264,8 +280,8 @@ test("plugin-loader 5.19 · a factory plugin named as the part it stands in for 
     return { code, calls, table: output.at(-1) };
   };
   const off = await run(["linter"]);
-  assert.deepEqual(off.calls, ["typecheck", "test", "check:my-lint"]);
+  assert.deepEqual(off.calls, ["check:my-lint", "typecheck", "test"]);
   assert.match(off.table, /NOT RUN\s+check:lint — linter is switched off/);
   assert.doesNotMatch(off.table, /check:my-lint — /, "the plugin's own step is not said off");
-  assert.deepEqual((await run([])).calls, ["typecheck", "test", "check:lint", "check:spelling"]);
+  assert.deepEqual((await run([])).calls, ["check:lint", "check:spelling", "typecheck", "test"]);
 });

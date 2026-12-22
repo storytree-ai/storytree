@@ -2,10 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { classifyGraph, readImportGraph } from "./import-graph.mjs";
+import { classifyGraph, readImportGraph, reexportNames } from "./import-graph.mjs";
 import { DOCS, full, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments, workflowReads, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
-export { classifyGraph, readImportGraph };
+export { classifyGraph, readImportGraph, reexportNames };
 
 const INFRA = "infra";
 const PATH_TOKEN = /[\w.*-]+(?:\/[\w.*-]+)*\/?/g;
@@ -32,7 +32,9 @@ export function readWorkspace(root) {
   for (const pkg of packages) Object.assign(pkg, reachesOf(pkg, packages, reaching, reached));
   for (const pkg of packages) pkg.runsPage = runsPage(pkg, sources);
   packages.sort((a, b) => (a.dir < b.dir ? -1 : 1));
-  packages.renderer = rendererClosure(packages, reached);
+  const bundled = reached.bundled();
+  packages.renderer = rendererClosure(packages, bundled);
+  packages.bundled = new Set([...bundled.files, ...bundled.folders, ...[...bundled.dirs].map((dir) => `${dir}/`)]);
   packages.rootDeps = dependencyNames(readManifest(path.join(root, "package.json")) ?? {}).filter((n) => names.has(n));
   return packages;
 }
@@ -174,8 +176,7 @@ function reachedFiles(root, packages, sources, kept) {
   return { reach, bundled };
 }
 
-function rendererClosure(packages, { bundled }) {
-  const { files, folders, dirs } = bundled();
+function rendererClosure(packages, { files, folders, dirs }) {
   const ownerOf = (file) => packages.find((p) => file.startsWith(`${p.dir}/`))?.dir;
   const closure = new Set([...dirs, ...[...files, ...folders].map(ownerOf)].filter(Boolean));
   for (let grew = true; grew; ) {
@@ -329,9 +330,17 @@ export function classify(files, workspace) {
   return { mode: "affected", dirs, reason };
 }
 
+function gitIn(root, ...args) {
+  return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+
+function mergeBaseOf(root, base = "origin/main") {
+  return gitIn(root, "merge-base", base, "HEAD").trim();
+}
+
 export function changedFiles(root, base = "origin/main") {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  const mergeBase = git("merge-base", base, "HEAD").trim();
+  const git = (...args) => gitIn(root, ...args);
+  const mergeBase = mergeBaseOf(root, base);
   const lines = (text) => text.split("\n").filter(Boolean);
   const tracked = lines(git("diff", "--name-only", "--no-renames", "-z", mergeBase).replaceAll("\0", "\n"));
   const untracked = lines(git("ls-files", "--others", "--exclude-standard", "-z").replaceAll("\0", "\n"));
@@ -346,7 +355,16 @@ export function scopeFor(root, workspace = readWorkspace(root), { graph = false,
     const detail = String(error.stderr ?? error.message).trim().split("\n")[0];
     return full(`the changes against origin/main could not be read (${detail})`);
   }
-  return graph ? classifyGraph(files, workspace, readImportGraph(root, workspace, { harness })) : classify(files, workspace);
+  if (!graph) return classify(files, workspace);
+  const mergeBase = mergeBaseOf(root);
+  const before = (file) => {
+    try {
+      return gitIn(root, "show", `${mergeBase}:${file}`);
+    } catch {
+      return undefined;
+    }
+  };
+  return classifyGraph(files, workspace, readImportGraph(root, workspace, { harness }), { before });
 }
 
 export function testScope({ flags, env }) {

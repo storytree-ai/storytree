@@ -136,15 +136,16 @@ function defineWirePipeline(define: Define, readProtection: ProtectionReader, jo
     "wire_pipeline",
     "When the user wants CI for this project, add its tests and storytree's checks to its CI: on GitHub this writes storytree's workflow, elsewhere it gives the commands to add. A Python project's CI gets Python and uv, and Poetry where it is locked by Poetry; run pytest with -rA, from the repository's top or a package folder, so its numbered tests are credited. It proposes branch protection and auto-merge for the user to approve and never turns either on.",
     z.object({
+      folder: z.string().min(1).optional().describe("The checkout to wire, a path from this folder; this folder when not given"),
       test: z.string().min(1).describe("The command that runs the project's tests, as its CI should run it"),
       install: z.string().min(1).optional().describe("The command that installs its dependencies first, if any"),
       systems: z.array(z.enum(["linux", "macos", "windows"] satisfies System[])).min(1).optional().describe("The systems the user chose to test on; linux when not given"),
     }),
-    async ({ test, install, systems = ["linux"] as System[] }, call) => {
+    async ({ folder: named, test, install, systems = ["linux"] as System[] }, call) => {
       const refused = otherProject(call);
       if (refused !== undefined) return refused;
       const { folder, storytree, library } = call;
-      return wirePipeline({ folder, storytree, project: library.name, test, install, systems, readProtection, jobs });
+      return wirePipeline({ here: folder, folder: named, storytree, project: library.name, test, install, systems, readProtection, jobs });
     },
     WRITES,
   );

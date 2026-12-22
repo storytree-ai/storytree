@@ -121,7 +121,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await flight.waitHolds(prune.id), [{ on: again.id, reason: "the second pass", forGood: true }], "a withdrawn blocker holds for good");
   });
 
-  contract("10.35", "parking an increment whose capabilities list names one already on another open increment's list is refused, naming every such increment, its title and its arc in the one refusal, and the wait on that capability's claim as a way out, unless it is born waiting on that increment or on the claim of every capability they share", async ({ work, flight, transactions }) => {
+  contract("10.35", "parking an increment whose capabilities list names one already on another open increment's list is refused, leading with the word refused and naming every such increment, its title and its arc in the one refusal, and the wait on that capability's claim as a way out, unless it is born waiting on that increment, directly or through a chain of waits, or on the claim of every capability they share", async ({ work, flight, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ story: story.id, title: "Form" });
     const checks = await work.addCapability({ story: story.id, title: "Checks" });
@@ -132,7 +132,7 @@ for (const backend of BACKENDS) {
     const history = await transactions.history();
     await assert.rejects(
       flight.addIncrement({ arc: other.id, title: "Route the form again", ...BARE_WORK, capabilities: [checks.id, form.id] }),
-      (error: unknown) => error instanceof RangeError && error.message.includes(first.id) && error.message.includes("Route the form") && error.message.includes(arc.id) && error.message.includes(form.id) && !error.message.includes(checks.id)
+      (error: unknown) => error instanceof RangeError && error.message.startsWith("refused") && error.message.includes(first.id) && error.message.includes("Route the form") && error.message.includes(arc.id) && error.message.includes(form.id) && !error.message.includes(checks.id)
         && error.message.includes(`on ${form.id}'s claim`),
     );
     await assert.rejects(
@@ -162,6 +162,18 @@ for (const backend of BACKENDS) {
 
     const next = await flight.addIncrement({ arc: arc.id, title: "Then the form's checks", ...BARE_WORK, capabilities: [form.id], waits: [{ on: first.id, reason: "after the form" }] });
     assert.equal(next.fields.status, "proposal");
+    const chained = await flight.addIncrement({ arc: arc.id, title: "Then the step after", ...BARE_WORK, capabilities: [form.id], waits: [{ on: next.id, reason: "after the checks" }] });
+    assert.equal(chained.fields.status, "proposal");
+    assert.deepEqual(chained.fields.waits, [{ on: next.id, reason: "after the checks" }]);
+    const stray = await flight.addIncrement({ arc: other.id, title: "Stray form work", ...BARE_WORK, capabilities: [form.id], waits: [{ on: form.id, reason: "its claim is held" }] });
+    const chain = await transactions.history();
+    await assert.rejects(
+      flight.addIncrement({ arc: arc.id, title: "Beside the chain", ...BARE_WORK, capabilities: [form.id], waits: [{ on: chained.id, reason: "after the step" }, { on: checks.id, reason: "after the checks" }] }),
+      (error: unknown) => error instanceof RangeError && error.message.startsWith("refused") && error.message.includes(stray.id) && !error.message.includes(first.id) && !error.message.includes(next.id) && !error.message.includes(chained.id),
+    );
+    assert.deepEqual(await transactions.history(), chain, "nothing was written");
+    await flight.closeIncrement(chained.id, { note: "Not needed", disposition: "withdrawn" });
+    await flight.closeIncrement(stray.id, { note: "Not needed", disposition: "withdrawn" });
     await flight.addIncrement({ arc: other.id, title: "Done before", ...BARE_WORK, capabilities: [form.id], outcome: { pr: "#3", disposition: "landed" } });
     await flight.closeIncrement(first.id, { pr: "#4", disposition: "landed" });
     await flight.closeIncrement(next.id, { pr: "#5", disposition: "landed" });

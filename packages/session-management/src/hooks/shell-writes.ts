@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-type Word = { word: string; live: { at: number; bare: boolean }[]; substitution?: Token[] };
+type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
 type Token = Word | { op: string };
 type Known = Map<string, string | null>;
 
@@ -11,6 +11,8 @@ const WRITES = new Set([">", ">>", ">|", "&>", "&>>", ">&"]);
 const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
+const SOURCES = /^(source|\.|eval)$/;
+const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
 export function tokens(command: string): Token[] {
   const found: Token[] = [];
@@ -29,6 +31,10 @@ export function tokens(command: string): Token[] {
     heredoc = undefined;
   };
   let i = 0;
+  const reference = (at: number, bare: boolean) => {
+    const [whole = "", plain, braced] = REFERENCE.exec(command.slice(i)) ?? [];
+    live.push({ at, name: plain ?? braced, length: whole.length, bare });
+  };
   while (i < command.length) {
     const c = command[i]!;
     if (c === "\\") {
@@ -46,7 +52,7 @@ export function tokens(command: string): Token[] {
       i += 1;
       while (i < command.length && command[i] !== '"') {
         if (command[i] === "\\" && '"\\$`'.includes(command[i + 1] ?? "")) i += 1;
-        else if ("$`".includes(command[i]!)) live.push({ at: (word ?? "").length + text.length, bare: false });
+        else if ("$`".includes(command[i]!)) reference((word ?? "").length + text.length, false);
         text += command[i] ?? "";
         i += 1;
       }
@@ -78,7 +84,7 @@ export function tokens(command: string): Token[] {
       if (op === "<<" || op === "<<-") heredoc = op;
       i += op.length;
     } else {
-      if (c === "$" || c === "`") live.push({ at: (word ?? "").length, bare: true });
+      if (c === "$" || c === "`") reference((word ?? "").length, true);
       word = (word ?? "") + c;
       i += 1;
     }
@@ -90,37 +96,28 @@ export function tokens(command: string): Token[] {
 function expanded({ word, live }: Word, known: Known): string | undefined {
   let text = "";
   let done = 0;
-  for (const { at, bare } of live) {
-    const [whole = "", plain, braced] = /^\$(?:(\w+)|\{(\w+)\})/.exec(word.slice(at)) ?? [];
-    const value = known.get(plain ?? braced ?? "");
+  for (const { at, name, length, bare } of live) {
+    const value = known.get(name ?? "");
     if (typeof value !== "string" || (bare && /[\s*?[]/.test(value))) return undefined;
     text += word.slice(done, at) + value;
-    done = at + whole.length;
+    done = at + length;
   }
   return text + word.slice(done);
 }
 
 function made(words: readonly Token[], known: Known, folder: string): string | undefined {
   const [name, ...args] = words.map((token) => ("word" in token ? expanded(token, known) : undefined));
-  if (name !== "mktemp") return undefined;
+  if (name !== "mktemp" || known.has("TMPDIR")) return undefined;
   let under: string | undefined;
   const templates: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
-    if (arg === undefined) return undefined;
-    const given = /^(?:-[dqu]*p|--tmpdir=)(.*)$/.exec(arg);
-    if (given !== null) {
-      under = given[1] || (arg.startsWith("--") ? "" : args[++i]);
-      if (under === undefined) return undefined;
-    } else if (arg === "--tmpdir" || /^-[dqu]*t[dqu]*$/.test(arg)) under ??= "";
-    else if (arg === "--suffix") i += 1;
-    else if (!arg.startsWith("-")) templates.push(arg);
-    else if (!/^(-[dqu]+|--directory|--quiet|--dry-run|--suffix=.*)$/.test(arg)) return undefined;
+    if (arg === "-p" && args[i + 1]) under = args[++i];
+    else if (arg === undefined || (arg.startsWith("-") && arg !== "-d")) return undefined;
+    else if (arg !== "-d") templates.push(arg);
   }
   if (templates.length > 1) return undefined;
-  under ??= templates.length === 0 ? "" : ".";
-  const base = under || (known.has("TMPDIR") ? known.get("TMPDIR") : os.tmpdir());
-  return typeof base === "string" ? path.resolve(folder, base, templates[0] ?? "tmp.XXXXXXXXXX") : undefined;
+  return path.resolve(folder, under ?? (templates.length === 0 ? os.tmpdir() : "."), templates[0] ?? "tmp.XXXXXXXXXX");
 }
 
 function valueOf(assignment: Word, from: number, known: Known, folder: string): string | undefined {
@@ -245,10 +242,15 @@ export function shellWrites(command: string, folder: string): ShellWrites {
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
+      if (SOURCES.test(words[0] ?? "")) for (const name of known.keys()) known.set(name, null);
       const into = words[0] === "cd" || words[0] === "pushd" ? operands(words.slice(1), [])[0] : undefined;
       if (into !== undefined && into !== "-") here = path.resolve(here, into);
       if (token.op === "(") outer.push({ here, known: new Map(known) });
-      if (token.op === ")") ({ here, known } = outer.pop() ?? { here, known });
+      if (token.op === ")") {
+        const inner = known;
+        ({ here, known } = outer.pop() ?? { here, known });
+        for (const [name, value] of inner) if (known.get(name) !== value) known.set(name, null);
+      }
       argv = [];
     }
   }

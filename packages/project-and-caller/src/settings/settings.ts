@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { storytreeHome } from "../routing/index.js";
+import { storytreeHome } from "./home.js";
 import {
   checkedExperiment, checkedLibrary, checkedPartsOff, checkedServicesOn, checkedSetupApprovals, checkedStandIns, checkedStandInsHistory,
   checkedStandInsSwitched, checkedSurfaces, checkedSwitched, checkedSystem, FACTORY_SWITCHED, MODULES_OFF, PARTS_OFF, refuse, SERVICES_ON,

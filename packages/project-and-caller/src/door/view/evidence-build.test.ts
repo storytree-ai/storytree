@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-const pkg = fileURLToPath(new URL("../..", import.meta.url));
+const pkg = fileURLToPath(new URL("../../..", import.meta.url));
 const checkout = path.resolve(pkg, "../..");
 const run = promisify(execFile);
 const promise: Record<string, string> = { "idle-setting": "2.10", "library-address": "2.13" };

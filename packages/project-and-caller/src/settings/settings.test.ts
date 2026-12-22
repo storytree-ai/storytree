@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import path from "node:path";
 import { test } from "node:test";
 
-import * as agentLink from "../index.js";
+import * as agentLink from "./settings.js";
 import { withTempDir } from "../testing/folders.js";
 
 test("2.1 without a settings file, context guidance reads as 600,000 tokens with its type and meaning", async () => {

@@ -1,5 +1,5 @@
-import type { PanelReadings, SettingsResult } from "../settings/bridge.js";
-import type { SettingGroup } from "../settings/settings.js";
+import type { PanelReadings, SettingsResult } from "../../settings/bridge.js";
+import type { SettingGroup } from "../../settings/settings.js";
 
 export const SETTING_GROUPS: Readonly<Record<SettingGroup, { readonly title: string; readonly description: string }>> = {
   sessions: { title: "Sessions", description: "How sessions are guided and listed. Yours on this computer, for all projects." },

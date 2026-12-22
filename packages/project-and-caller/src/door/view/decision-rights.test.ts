@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
-import { decisionRights } from "../settings/decision-rights.js";
+import { decisionRights } from "../../settings/decision-rights.js";
 import { mountDecisionRights, renderDecisionRights } from "./decision-rights.js";
 
 test("2.14 the app shows who decides what, read-only, from the card's own lines, with the project's standing delegations when it has them", () => {

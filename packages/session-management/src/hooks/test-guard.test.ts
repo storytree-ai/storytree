@@ -220,6 +220,47 @@ function literally(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function unreadWrites(main: string, away: string): [string, RegExp][] {
+  const asWritten = (command: string, ...written: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(main, ...written))} is code`)];
+  return [
+    asWritten("echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}"; D=src; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D=src; D="${away}"; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("for D in src; do echo x > $D/cart.ts; done", "$D", "cart.ts"),
+    asWritten(`D="${away}"; for D in src; do echo x > $D/cart.ts; done`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; echo src | read -r D; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(pwd) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten('D="$(git rev-parse --show-toplevel)" && echo x > $D/cart.ts', "$D", "cart.ts"),
+    asWritten("D=`pwd` && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}"; D=$(pwd); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$ELSEWHERE/x && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}" true; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten('args="/tmp/a src/cart.ts"; touch $args', "$args"),
+    asWritten(`args="${away}/*"; touch $args`, "$args"),
+    asWritten(`D="${away}"; echo x > '$D/cart.ts'`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; echo x > \\$D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; echo x > "\\$D/cart.ts"`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; sh -c 'echo x > $D/cart.ts'`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; D+=/sub; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`(D="${away}"); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; (D=src); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d 2>/dev/null) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}"; D=$(mktemp -d 2>/dev/null); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d | cat) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`D="${away}"; D=$(mktemp -d | cat); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d -t x-XXXXXX) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d --tmpdir) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d --tmpdir=src) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d --suffix=.ts) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("D=$(mktemp -d -q) && echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten("TMPDIR=src; D=$(mktemp -d); echo x > $D/cart.ts", "$D", "cart.ts"),
+    asWritten(`export TMPDIR="${away}"; D=$(mktemp -d); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; . ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; source ./env.sh; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; eval "$(cat env.sh)"; echo x > $D/cart.ts`, "$D", "cart.ts"),
+  ];
+}
+
 test("3.86 · The test guard reads a variable in a test writer's shell write as the value the same command gave it: a write landing outside every checkout or on test code goes through, one landing on code is refused naming the resolved path, and a variable it cannot read is judged by the path as written", async () => {
   await withTempDir(async (dir) => {
     const main = path.join(dir, "main");
@@ -241,6 +282,7 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
       "f=src/cart.test.ts && sed -i s/a/b/ $f",
       'D=$(mktemp -d /tmp/x-XXXXXX) && cd "$D" && echo x > run.mjs',
       "sh -c 'D=$(mktemp -d); echo x > $D/run.mjs'",
+      `D="${away}"; echo x > "$D"_notes.md`,
     ];
 
     const code = new RegExp(`${literally(path.join(main, "src", "cart.ts"))} is code`);
@@ -253,28 +295,7 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
       ["D=$(mktemp -d scratch-XXXXXX) && echo x > $D/run.mjs", madeInMain],
       ["D=$(mktemp -d src/h-XXXXXX) && echo x > $D/run.mjs", madeInSrc],
       ['D="$(mktemp -d -p src)" && echo x > $D/run.mjs', madeInSrc],
-    ];
-
-    const asWritten = (command: string, ...written: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(main, ...written))} is code`)];
-    const unread = [
-      asWritten("echo x > $D/cart.ts", "$D", "cart.ts"),
-      asWritten(`D="${away}"; D=src; echo x > $D/cart.ts`, "$D", "cart.ts"),
-      asWritten(`D=src; D="${away}"; echo x > $D/cart.ts`, "$D", "cart.ts"),
-      asWritten("for D in src; do echo x > $D/cart.ts; done", "$D", "cart.ts"),
-      asWritten(`D="${away}"; for D in src; do echo x > $D/cart.ts; done`, "$D", "cart.ts"),
-      asWritten(`D="${away}"; echo src | read -r D; echo x > $D/cart.ts`, "$D", "cart.ts"),
-      asWritten("D=$(pwd) && echo x > $D/cart.ts", "$D", "cart.ts"),
-      asWritten('D="$(git rev-parse --show-toplevel)" && echo x > $D/cart.ts', "$D", "cart.ts"),
-      asWritten("D=`pwd` && echo x > $D/cart.ts", "$D", "cart.ts"),
-      asWritten(`D="${away}"; D=$(pwd); echo x > $D/cart.ts`, "$D", "cart.ts"),
-      asWritten("D=$ELSEWHERE/x && echo x > $D/cart.ts", "$D", "cart.ts"),
-      asWritten(`D="${away}" true; echo x > $D/cart.ts`, "$D", "cart.ts"),
-      asWritten('args="/tmp/a src/cart.ts"; touch $args', "$args"),
-      asWritten(`args="${away}/*"; touch $args`, "$args"),
-      asWritten(`D="${away}"; echo x > '$D/cart.ts'`, "$D", "cart.ts"),
-      asWritten(`D="${away}"; echo x > \\$D/cart.ts`, "$D", "cart.ts"),
-      asWritten(`D="${away}"; echo x > "\\$D/cart.ts"`, "$D", "cart.ts"),
-      asWritten(`D="${away}"; sh -c 'echo x > $D/cart.ts'`, "$D", "cart.ts"),
+      [`D=src/cart; D_x="${away}"; echo x > "$D"_x.ts`, new RegExp(`${literally(path.join(main, "src", "cart_x.ts"))} is code`)],
     ];
 
     const wrong: string[] = [];
@@ -283,7 +304,7 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
         const answer = await shell(harness, "test-writer", command, main);
         if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
       }
-      for (const [command, expected] of [...resolved, ...unread]) {
+      for (const [command, expected] of [...resolved, ...unreadWrites(main, away)]) {
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);

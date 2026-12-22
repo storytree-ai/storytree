@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { type DoorWords, mounted } from "@storytree/library/verbs";
+import { CATALOGUE } from "@storytree/map-renderer/actions";
 
 import { RELEASE_FAMILIES } from "./updates-verbs.js";
 
@@ -32,24 +33,7 @@ function fakeLibrary() {
   };
 }
 
-const named = [
-  "contract_0e1240b3e677",
-  "contract_23e27a9b7e41",
-  "contract_42255f86bb07",
-  "contract_67d023b8c77f",
-  "contract_737fde274bff",
-  "contract_7c6061e3f4cf",
-  "contract_977c12203d93",
-  "contract_b36003348949",
-  "contract_b6fdfe31acec",
-  "contract_c1a39674d85d",
-  "contract_c58268454e54",
-  "contract_e2f4b79c7350",
-  "contract_efbcae0d58f6",
-  "contract_f08c833c4147",
-  "contract_f93fcab7b3c3",
-  "contract_f97f8284b6f8",
-];
+const named = [...new Set(CATALOGUE.map((action) => action.owner.contract))].sort();
 
 test("4.53 · `release prune-history` without --apply asks the library for a dry run, keeping every contract the action catalogue names as an action's owner, and prints the rows and bytes it would delete without saying it deleted them", async () => {
   const library = fakeLibrary();
@@ -57,6 +41,7 @@ test("4.53 · `release prune-history` without --apply asks the library for a dry
 
   assert.equal(library.calls.length, 1);
   assert.equal(library.calls[0]!.apply, false);
+  assert.notDeepEqual(named, [], "the action catalogue names at least one owner");
   assert.deepEqual([...new Set(library.calls[0]!.keep)].sort(), named, "every catalogue owner's contract is kept");
   assert.match(answer.text, /\b7341\b/, "the rows");
   assert.match(answer.text, /\b512\b/, "the bytes");
@@ -69,6 +54,7 @@ test("4.53 · `release prune-history --apply` asks the library to delete, keepin
 
   assert.equal(library.calls.length, 1);
   assert.equal(library.calls[0]!.apply, true);
+  assert.notDeepEqual(named, [], "the action catalogue names at least one owner");
   assert.deepEqual([...new Set(library.calls[0]!.keep)].sort(), named, "every catalogue owner's contract is kept");
   assert.match(answer.text, /deleted/i, "it says it deleted");
   assert.match(answer.text, /\b7341\b/, "the rows");

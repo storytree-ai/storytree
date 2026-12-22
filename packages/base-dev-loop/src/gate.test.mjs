@@ -149,6 +149,111 @@ test("1.2 cancelling the foreground gate's Windows path gives taskkill a three-s
   assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", String(pid), "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
 });
 
+test("1.6 · the gate runs its contributed steps, then takes its hold, waits for it, runs typecheck and test, prints its one table, and lets the hold go and waits for that too", async (t) => {
+  const root = project(t);
+  const calls = [];
+  const asked = Promise.withResolvers();
+  const granted = Promise.withResolvers();
+  const letting = Promise.withResolvers();
+  const letGo = Promise.withResolvers();
+  const hold = async () => {
+    calls.push("take");
+    asked.resolve();
+    await granted.promise;
+    calls.push("held");
+    return async () => {
+      calls.push("release started");
+      letting.resolve();
+      await letGo.promise;
+      calls.push("release finished");
+    };
+  };
+  const log = (line) => line.includes("results:") && calls.push("table");
+  let completed = false;
+  const running = gate({ root, hold, log, run: async (step) => (calls.push(step), 0) }).then((code) => ((completed = true), code));
+
+  await Promise.race([asked.promise, running]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ["check:lint", "check:spelling", "take"], "the hold is asked for after the contributed steps, and typecheck waits for it");
+
+  granted.resolve();
+  await Promise.race([letting.promise, running]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(completed, false, "the gate stays incomplete while its release is pending");
+  assert.deepEqual(calls.slice(3), ["held", "typecheck", "test", "table", "release started"]);
+  letGo.resolve();
+  assert.equal(await running, 0);
+  assert.deepEqual(calls.slice(8), ["release finished"]);
+
+  calls.length = 0;
+  const code = await gate({ root, hold: async () => () => calls.push("release"), log, run: async (step) => (calls.push(step), step === "typecheck" ? 1 : 0) });
+  assert.equal(code, 1);
+  assert.deepEqual(calls, ["check:lint", "check:spelling", "typecheck", "test", "table", "release"], "a red base step still lets the hold go");
+});
+
+test("1.6 · the gate takes its hold once when a base step will run, and not at all after a failed contributed step, in an uninstalled worktree, or interrupted before typecheck", async (t) => {
+  const root = project(t);
+  let takes = 0;
+  const hold = async () => ((takes += 1), () => {});
+  const taken = async (options) => {
+    takes = 0;
+    const code = await gate({ root, hold, log: () => {}, run: async () => 0, ...options });
+    return { code, takes };
+  };
+
+  assert.deepEqual(await taken({}), { code: 0, takes: 1 });
+  assert.deepEqual(await taken({ run: async (step) => (step === "check:spelling" ? 1 : 0) }), { code: 1, takes: 0 }, "a failed contributed step");
+  assert.deepEqual(await taken({ prepare: () => "worktree not installed" }), { code: 1, takes: 0 }, "an uninstalled worktree");
+  const controller = new AbortController();
+  const interrupted = await taken({ signal: controller.signal, run: async (step) => (step === "check:spelling" && controller.abort(), 0) });
+  assert.deepEqual(interrupted, { code: 130, takes: 0 }, "interrupted in the last contributed step");
+});
+
+test("1.6 · a hold refused still prints the one table, with typecheck and test NOT RUN and the refusal's message, and exits 1", async (t) => {
+  const root = project(t);
+  const calls = [];
+  const output = [];
+  const hold = async () => {
+    throw new Error("gave up waiting for the run hold");
+  };
+
+  const code = await gate({ root, hold, log: (line) => output.push(line), run: async (step) => (calls.push(step), 0) });
+
+  assert.equal(code, 1);
+  assert.deepEqual(calls, ["check:lint", "check:spelling"]);
+  const tables = output.filter((line) => line.includes("results:"));
+  assert.equal(tables.length, 1, `one table: ${output.join("\n")}`);
+  assert.match(tables[0], /NOT RUN\s+typecheck — .*gave up waiting for the run hold/);
+  assert.match(tables[0], /NOT RUN\s+test — .*gave up waiting for the run hold/);
+  assert.match(tables[0], /PASS\s+check:lint/);
+  assert.match(tables[0], /PASS\s+check:spelling/);
+});
+
+test("1.6 · an interruption while waiting for the hold exits 130 with typecheck and test NOT RUN, interrupted, whether the wait is then refused or granted, and a granted hold is let go", async (t) => {
+  const root = project(t);
+  const interrupted = async (waiting) => {
+    const controller = new AbortController();
+    const calls = [];
+    const output = [];
+    const code = await gate({ root, signal: controller.signal, hold: () => waiting(controller), log: (line) => output.push(line), run: async (step) => (calls.push(step), 0) });
+    assert.equal(code, 130);
+    assert.deepEqual(calls, ["check:lint", "check:spelling"]);
+    const tables = output.filter((line) => line.includes("results:"));
+    assert.equal(tables.length, 1, `one table: ${output.join("\n")}`);
+    assert.match(tables[0], /NOT RUN\s+typecheck — interrupted/);
+    assert.match(tables[0], /NOT RUN\s+test — interrupted/);
+  };
+
+  await interrupted((controller) => new Promise((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(new Error("stopped waiting")), { once: true });
+    setImmediate(() => controller.abort());
+  }));
+
+  const released = [];
+  await interrupted(async (controller) => (controller.abort(), () => released.push("release")));
+  assert.deepEqual(released, ["release"]);
+});
+
 test("1.4 a factory plugin's gate steps run where this computer names it, in its part's place or as a part it adds, and one that cannot be loaded is NOT RUN with why", async (t) => {
   const root = project(t);
   const factory = project(t);

@@ -80,6 +80,65 @@ test("7.8, 7.11 · a story whose code is a factory plugin has that folder's test
   });
 });
 
+test("7.26 · in a factory run, a test file that fails to load fails every contract its titles name, with the file named in the note and a red FYI for each, and is logged as no known flake; a file that ends itself with a signal leaves its contract not checked", async (t) => {
+  const factory = mkdtempSync(path.join(tmpdir(), "factory-unloaded-"));
+  t.after(() => removeTemp(factory));
+  const write = (file, lines) => {
+    mkdirSync(path.dirname(path.join(factory, file)), { recursive: true });
+    writeFileSync(path.join(factory, file), lines.join("\n"));
+  };
+  const commit = (message) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", message], { cwd: factory });
+  const suite = (...titles) => ['import { test } from "node:test";', ...titles.map((title) => `test(${JSON.stringify(title)}, () => {});`)];
+  mkdirSync(path.join(factory, "node_modules"));
+  symlinkSync(tsx, path.join(factory, "node_modules", "tsx"), "junction");
+  write("scripts/test.mjs", [
+    'import { spawnSync } from "node:child_process";',
+    'import { readdirSync } from "node:fs";',
+    'import path from "node:path";',
+    "const files = process.argv.slice(2).flatMap((dir) => readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.test.mjs')).map((f) => path.join(dir, f)));",
+    "process.exitCode = spawnSync(process.execPath, ['--test', ...files], { stdio: 'inherit' }).status ?? 1;",
+  ]);
+  write("plugins/cli/package.json", ['{ "name": "cli" }']);
+  write("plugins/cli/src/load.test.mjs", suite("1.1 it does a", "1.2 it does b"));
+  write("plugins/cli/src/dies.test.mjs", suite("1.3 it does c"));
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  commit("factory");
+
+  await withLibrary(async (lib) => {
+    const story = await lib.addStory({ title: "The cli" });
+    const capability = await lib.addCapability({ story: story.id, title: "1 · Front door" });
+    for (const [number, words] of [[1, "a"], [2, "b"], [3, "c"]]) await lib.addContract({ capability: capability.id, title: `1.${number} · It does ${words}` });
+    const { stories } = await lib.projectTree();
+    const { contractIds } = contractsOf(stories[0]);
+    const lines = [];
+    const record = () => recordFactory(lib, stories, factory, { log: (line) => lines.push(line), error: (line) => lines.push(line) });
+    const verified = async (number) => (await lib.health(contractIds.get(number))).verified;
+    const redFyis = async () => (await lib.unheardFyis()).filter(({ fields }) => fields.title.startsWith("Red: "));
+
+    assert.equal(await record(), 0);
+    for (const number of ["1.1", "1.2", "1.3"]) assert.equal((await verified(number)).state, "passing", `${number} before the break:\n${lines.join("\n")}`);
+    assert.deepEqual(await redFyis(), []);
+
+    write("plugins/cli/src/load.test.mjs", ['import "@storytree/no-such-package";', ...suite("1.1 it does a", "1.2 it does b")]);
+    write("plugins/cli/src/dies.test.mjs", ['process.kill(process.pid, "SIGKILL");', ...suite("1.3 it does c")]);
+    commit("the merge that breaks them");
+    lines.length = 0;
+    assert.equal(await record(), 0);
+
+    for (const number of ["1.1", "1.2"]) {
+      const { state, note } = await verified(number);
+      assert.equal(state, "failing", `${number}, whose file could not load:\n${lines.join("\n")}`);
+      assert.match(note, /load\.test\.mjs/, `${number}'s note names the file`);
+    }
+    const noSignals = process.platform === "win32";
+    assert.equal((await verified("1.3")).state, noSignals ? "failing" : "not-checked", "a signal is no load failure; Windows has no signals, so a self-killed file exits with an error code there");
+    const red = await redFyis();
+    assert.deepEqual(red.map(({ fields }) => fields.title).sort(), ["Red: 1.1 · It does a", "Red: 1.2 · It does b", ...(noSignals ? ["Red: 1.3 · It does c"] : [])]);
+    for (const { fields } of red.filter(({ fields }) => fields.about !== contractIds.get("1.3"))) assert.match(fields.what, /load\.test\.mjs/, `${fields.title} names the file`);
+    assert.deepEqual(lines.filter((line) => line.includes("load.test.mjs") && line.includes("known flake")), [], "the file that could not load is logged as no known flake");
+  });
+});
+
 test("7.8 · a factory run that dies of a signal fails with no results, and `--factory` names the folder after it or else this computer's factory", async (t) => {
   const factory = mkdtempSync(path.join(tmpdir(), "factory-killed-"));
   t.after(() => removeTemp(factory));

@@ -332,7 +332,7 @@ function pendingSaid(pending: readonly PendingChange[]): string[] {
 
 const edit = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
-  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
+  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor; --frontCoverOf <story|capability> on an existing decision makes it that part's founding decision", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
   tool: NOT_A_TOOL,
   writes: true,
   inputs: {

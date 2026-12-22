@@ -42,7 +42,7 @@ export async function recordFactory(library, stories, linked, { unrecorded = fal
       log(`\n"${story.title}" (${folder}) is already recorded at commit ${writer.commit}, so its tests are not run again.`);
       continue;
     }
-    if (!(await checkStory(library, story, writer, { root: factory, folders: [folder], runTests: () => runTests(folder), log, error }))) code = 1;
+    if (!(await checkStory(library, story, writer, { root: factory, folders: [folder], loadFailures: true, runTests: () => runTests(folder), log, error }))) code = 1;
   }
   return code;
 }

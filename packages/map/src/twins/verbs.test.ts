@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { commandInput, VerbRefusal, type DoorWords, type VerbContext, type VerbValue } from "@storytree/library/verbs";
+import { commandInput } from "@storytree/library/command-input";
+import { VerbRefusal, type DoorWords, type VerbContext, type VerbValue } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
 import { readNodeFunctions } from "./functions.js";

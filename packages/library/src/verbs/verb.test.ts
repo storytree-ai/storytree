@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { commandInput } from "../door/commands/verbs.js";
+import { commandInput } from "./command-input.js";
 import { consumersOf, judgedByLines, mounted, verb, VerbRefusal, type VerbFamily, type VerbPlace } from "./verb.js";
 
 test("16.1 · a verb is declared once with a face on each door or why a door lacks one, and its refusal is a misuse only when it says so, carrying the steps that do the job instead", async () => {

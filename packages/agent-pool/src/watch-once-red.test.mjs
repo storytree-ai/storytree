@@ -190,11 +190,15 @@ test("4.31 · the watcher enqueues a stranded pull request at its head once, and
   assert.equal(b.fixes.length, 0);
   refuse = true;
   b.looks[41] = { state: "pending", head: "h2", stranded: "PR_41" };
-  for (let i = 0; i < 3; i++) await look(30);
+  for (let i = 0; i < 3; i++) await look();
   assert.equal(triesOn("h2"), 3, "the first three tries run at each look");
-  assert.equal(b.lines.filter((line) => /refused/.test(line)).length, 3, "each of the three refusals is logged");
+  const refusals = b.lines.filter((line) => /refused/.test(line));
+  assert.equal(refusals.length, 3, "each of the three refusals is logged");
+  for (const line of refusals.slice(0, 2)) assert.match(line, /; trying again next time$/);
+  assert.match(refusals[2], /trying once an hour from now$/);
   const logged = b.lines.length;
   await look();
+  assert.equal(triesOn("h2"), 3, "a fourth look at that same time adds none");
   await look(59);
   assert.equal(triesOn("h2"), 3, "no try inside the hour after the third refusal");
   await look(2);
@@ -213,12 +217,12 @@ test("4.31 · the watcher enqueues a stranded pull request at its head once, and
   await look(61);
   assert.equal(triesOn("h2"), 6, "an accepted enqueue is not repeated");
   refuse = true;
-  b.looks[41] = { state: "pending", head: "h3", stranded: "PR_41" };
+  b.looks[41] = { state: "pending", head: "h2b", stranded: "PR_41" };
   for (let i = 0; i < 3; i++) await look();
   refuse = false;
-  b.looks[41] = { state: "pending", head: "h4", stranded: "PR_41" };
+  b.looks[41] = { state: "pending", head: "h3", stranded: "PR_41" };
   await look();
-  assert.deepEqual(enqueued.at(-1), ["PR_41", "h4"], "a new head is enqueued afresh");
+  assert.deepEqual(enqueued.at(-1), ["PR_41", "h3"], "a new head is enqueued afresh");
 });
 
 test("4.31 · a head a hand-off record already marks refused, with no time of the last refusal, is tried at the next look and then once an hour", async (t) => {

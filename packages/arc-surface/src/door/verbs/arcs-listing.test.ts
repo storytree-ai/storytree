@@ -272,3 +272,31 @@ test("3.62 · arc show prints an FYI read with an open question beneath that que
   assert.ok(lines[at + 4]!.startsWith(`  - ${next.id}`), `the next message follows the With lines:\n${text}`);
   assert.ok(!lines.some((line) => line.startsWith("  - fyi_")), `an FYI read with the question is not its own message:\n${text}`);
 });
+
+test("3.65 · `arc increment edit --links` names by id each of the links it dropped and neither a kept nor an added one; an edit that drops none replies as an edit of another field does", async (t) => {
+  const { library, project } = await aProject(t);
+  const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+  const [first, kept, second, added] = [
+    (await library.addStory({ title: "Visitor can sign up" })).id,
+    (await library.addStory({ title: "Visitor can sign in" })).id,
+    (await library.addStory({ title: "Visitor can sign out" })).id,
+    (await library.addStory({ title: "Visitor can reset a password" })).id,
+  ];
+  const arc = await library.createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
+  const work = await library.addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", links: [first, kept, second] });
+  const edit = verbOf("edit");
+  const linksOf = async () => ((await library.get(work.id))?.fields as { links?: string[] }).links;
+
+  const { text } = await edit.act({ increment: work.id, links: `${kept},${added}` }, context, WORDS);
+  assert.deepEqual(await linksOf(), [kept, added], text);
+  assert.ok(text.includes(first) && text.includes(second), `both dropped links are named by id: ${text}`);
+  assert.ok(!text.includes(kept) && !text.includes(added), `only the dropped links are named: ${text}`);
+
+  const plain = (await edit.act({ increment: work.id, objective: "Route the whole form" }, context, WORDS)).text;
+  assert.ok(![first, kept, second, added].some((link) => plain.includes(link)), `an edit without --links names no link: ${plain}`);
+  for (const links of [[added, kept], [added, kept, first]]) {
+    const told = (await edit.act({ increment: work.id, links: links.join(",") }, context, WORDS)).text;
+    assert.deepEqual(await linksOf(), links, told);
+    assert.equal(told, plain, "an edit that drops none says nothing of dropped links");
+  }
+});

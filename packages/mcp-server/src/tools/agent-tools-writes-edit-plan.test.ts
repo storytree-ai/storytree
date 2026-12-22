@@ -581,3 +581,34 @@ test("9.54 · edit_plan's append_body on an increment adds the text after its st
     });
   });
 });
+
+test("9.56 · edit_plan's links names by id each of an increment's links it dropped and neither a kept nor an added one; an edit that drops none replies as an edit of another field does", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc, story: kept } = await planned(agent);
+      const [first, second, added] = [
+        (await library.addStory({ title: "Visitor can sign in" })).id,
+        (await library.addStory({ title: "Visitor can sign out" })).id,
+        (await library.addStory({ title: "Visitor can reset a password" })).id,
+      ];
+      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green", links: [first, kept, second] })).id;
+      const linksOf = async () => ((await library.get(increment))?.fields as { links?: string[] }).links;
+
+      const replaced = await agent.call("edit_plan", { id: increment, links: [kept, added] });
+      assert.equal(replaced.isError, false, replaced.text);
+      assert.deepEqual(await linksOf(), [kept, added]);
+      assert.ok(replaced.text.includes(first) && replaced.text.includes(second), `both dropped links are named by id: ${replaced.text}`);
+      assert.ok(!replaced.text.includes(kept) && !replaced.text.includes(added), `only the dropped links are named: ${replaced.text}`);
+
+      const plain = await agent.call("edit_plan", { id: increment, objective: "Send every mail" });
+      assert.equal(plain.isError, false, plain.text);
+      assert.ok(![first, kept, second, added].some((link) => plain.text.includes(link)), `an edit without links names no link: ${plain.text}`);
+      for (const links of [[added, kept], [added, kept, first]]) {
+        const told = await agent.call("edit_plan", { id: increment, links });
+        assert.equal(told.isError, false, told.text);
+        assert.deepEqual(await linksOf(), links);
+        assert.equal(told.text, plain.text, "an edit that drops none says nothing of dropped links");
+      }
+    });
+  });
+});

@@ -10,6 +10,7 @@ import { VerbRefusal, type DoorWords } from "../../verbs/verb.js";
 
 import { connect, useStoryKinds, type Library } from "../../index.js";
 import { connect as connectProject } from "../../project/index.js";
+import { SchemaError } from "../../records/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
@@ -633,6 +634,7 @@ async function shelfWorld(t: TestContext) {
       whole: (context: LibraryVerbContext, title: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "whole-project": true } as never, context, WORDS),
       both: (context: LibraryVerbContext, title: string, cover: string) => world.verbOf("new").act({ title, text: "Decide it.", status: "accepted", basis: "agent-derived", "front-cover-of": cover, "whole-project": true } as never, context, WORDS),
       flags: ["--front-cover-of", "--whole-project"],
+      conflict: VerbRefusal,
     },
     {
       door: "library",
@@ -641,6 +643,7 @@ async function shelfWorld(t: TestContext) {
       whole: (context: LibraryVerbContext, title: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, wholeProject: "true" } } as never, context, WORDS),
       both: (context: LibraryVerbContext, title: string, cover: string) => libraryVerb.act({ "<kind>": "decision", "<fields>": { title, text: "Decide it.", status: "accepted", authority, frontCoverOf: cover, wholeProject: "true" } } as never, context, WORDS),
       flags: ["--frontCoverOf", "--wholeProject"],
+      conflict: SchemaError,
     },
   ];
   const stored = async (title: string) => (await world.library.list("decision")).filter((one) => one.fields.title === title);
@@ -713,11 +716,15 @@ for (const door of ["adr", "library"] as const) {
   });
 
   test(`31.35 · \`${door}\` given a front cover and the whole-project mark is refused, and writes nothing`, async (t) => {
-    const { library, forms, holding, stored, both, whole } = await doorOf(t);
+    const { library, forms, holding, stored, both, whole, conflict } = await doorOf(t);
     await whole(holding(), "Mark alone");
     assert.equal(((await stored("Mark alone"))[0]?.fields as { wholeProject?: boolean } | undefined)?.wholeProject, true, "the mark alone is written");
     const { cursor } = await library.changesSince(0);
-    await assert.rejects(both(holding(), "Both given", forms.id));
+    await assert.rejects(both(holding(), "Both given", forms.id), (error: unknown) => {
+      assert.ok(error instanceof conflict, `a ${conflict.name}, got: ${String(error)}`);
+      assert.ok(error.message.includes('"frontCoverOf" or "wholeProject", not both'), `names both conflicting fields:\n${error.message}`);
+      return true;
+    });
     assert.deepEqual(await stored("Both given"), [], "nothing written");
     assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
   });

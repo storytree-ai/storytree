@@ -311,6 +311,11 @@ test("26.14 · the supersede tool refuses a new successor naming no frontCoverOf
     await assert.rejects(supersede([bare.id], { title: "Mail by machine", text: "By machine." }), (error: Error) => error.message.includes("frontCoverOf") && error.message.includes("wholeProject"), "a successor naming neither, over an old one with neither");
     assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
     assert.equal((await library.decision(bare.id))?.status, "accepted", "the old decision is unchanged");
+    for (const [second, what] of [[shelved, "a shelved one"], [whole, "a whole-project one"]] as const) {
+      await assert.rejects(supersede([bare.id, second.id], { title: "Mail by both", text: "Both." }), (error: Error) => error.message.includes("frontCoverOf") && error.message.includes("wholeProject"), `the first replaced has neither, though the second is ${what}`);
+      assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
+      assert.deepEqual([(await library.decision(bare.id))?.status, (await library.decision(second.id))?.status], ["accepted", "accepted"], "both old decisions are unchanged");
+    }
 
     assert.deepEqual((await fieldsOf(await supersede([shelved.id, bare.id], { title: "Mail by Postmark", text: "Postmark." }))).frontCoverOf, [form.id, story.id], "the first old one's whole shelf list");
     const marked = await fieldsOf(await supersede([whole.id], { title: "Everything is tested twice", text: "Twice." }));
@@ -335,6 +340,13 @@ test("26.15 · the worklist's rest.wholeProject and the view's counts.wholeProje
       const oldBare = await decide("Bare when old");
       const story = await library.addStory({ title: "Visitor can sign up" });
 
+      t.mock.timers.setTime(Date.parse("2026-12-20T23:59:59.999Z"));
+      const justBefore = await decide("Marked the instant before the day", { wholeProject: true });
+      assert.equal((await library.decision(justBefore.id))?.record.createdAt, "2026-12-20T23:59:59.999Z", "created just before the day");
+      t.mock.timers.setTime(Date.parse("2026-12-21T00:00:00.000Z"));
+      const atStart = await decide("Marked as the day begins", { wholeProject: true });
+      assert.equal((await library.decision(atStart.id))?.record.createdAt, "2026-12-21T00:00:00.000Z", "created at the day's first instant");
+
       t.mock.timers.setTime(Date.parse("2027-03-01T12:00:00.000Z"));
       await library.editNote(oldBare.id, { wholeProject: true });
       const first = await decide("Marked first", { wholeProject: true });
@@ -347,7 +359,7 @@ test("26.15 · the worklist's rest.wholeProject and the view's counts.wholeProje
 
       for (const options of [{}, { since: 0 }]) {
         const full = await worklist(library, options);
-        const counted = [first, second, replacing].length;
+        const counted = [atStart, first, second, replacing].length;
         assert.equal(full.rest?.wholeProject, counted, `rest.wholeProject (${JSON.stringify(options)})`);
         const view = worklistView(full);
         assert.equal(view.rest?.counts.wholeProject, counted, `counts.wholeProject (${JSON.stringify(options)})`);

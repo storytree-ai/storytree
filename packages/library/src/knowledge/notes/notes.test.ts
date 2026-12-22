@@ -479,6 +479,18 @@ test("6.54 · write_note refuses front_cover_of on a definition, saying only a d
   assert.deepEqual(await library.list("definition"), [], "no definition was written");
 });
 
+test("6.62 · write_note refuses whole_project on a definition, saying only a decision can be about the whole project and writing nothing", async (t) => {
+  const { library, write, context } = await blankNoteWriter(t);
+  const { cursor } = await library.changesSince(0);
+
+  await assert.rejects(
+    write.act({ kind: "definition", fields: {}, term: "Sweeping", meaning: "Not a decision.", title: undefined, text: undefined, links: [], front_cover_of: undefined, whole_project: true } as never, context, WORDS),
+    (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision can be about the whole project.",
+  );
+  assert.deepEqual(await library.list("definition"), [], "no definition was written");
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+});
+
 test("6.55 · write_note refuses justifications on a definition, saying only a decision carries them and writing nothing", async (t) => {
   const { library, write, context } = await blankNoteWriter(t);
 

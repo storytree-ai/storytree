@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -89,4 +89,33 @@ test("7.12 · `pnpm check:own-health` interrupted while it waits on the library 
   child.kill("SIGINT");
   assert.deepEqual(await closed, { code: 130, signal: null }, stderr);
   assert.match(stderr, /check: interrupted; stopping Postgres/);
+});
+
+function stepEnv(workflow, opener) {
+  const lines = readFileSync(path.join(root, ".github/workflows", workflow), "utf8").split("\n");
+  const start = lines.findIndex((line) => opener.test(line));
+  assert.notEqual(start, -1, `${workflow} has a step opening with ${opener}`);
+  const indent = lines[start].search(/\S/);
+  const end = lines.findIndex((line, at) => at > start && line.trim() !== "" && line.search(/\S/) <= indent);
+  const step = lines.slice(start + 1, end === -1 ? undefined : end);
+  const envAt = step.findIndex((line) => /^\s*env:\s*$/.test(line));
+  assert.notEqual(envAt, -1, `${workflow}'s step ${opener} has an env block`);
+  const envIndent = step[envAt].search(/\S/);
+  const env = {};
+  for (const line of step.slice(envAt + 1)) {
+    if (line.trim() === "" || line.trim().startsWith("#")) continue;
+    if (line.search(/\S/) <= envIndent) break;
+    const text = line.trim();
+    const colon = text.indexOf(":");
+    const key = text.slice(0, colon);
+    if (colon > 0 && /^[A-Za-z_]\w*$/.test(key)) env[key] = text.slice(colon + 1).trim();
+  }
+  return env;
+}
+
+test("7.25 · own-health.yml's `Record own health` step sets STORYTREE_UNIT_LIMIT_MS to the value ci.yml's `pnpm run test` step sets", () => {
+  const ci = stepEnv("ci.yml", /^\s*- run: pnpm run test\b/).STORYTREE_UNIT_LIMIT_MS;
+  const ownHealth = stepEnv("own-health.yml", /^\s*- name: Record own health\s*$/).STORYTREE_UNIT_LIMIT_MS;
+  assert.match(ci ?? "", /^\d+$/, "ci.yml's test step sets a per-unit time limit");
+  assert.equal(ownHealth, ci, "own-health.yml's Record own health step runs each story's tests under CI's per-unit time limit");
 });

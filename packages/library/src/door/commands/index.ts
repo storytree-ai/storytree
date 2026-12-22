@@ -173,7 +173,7 @@ const create = verb({
     const known = writers();
     const write = Object.hasOwn(known, kind) ? known[kind] : undefined;
     if (write === undefined) throw new VerbRefusal(`storytree library new writes ${Object.keys(known).join(", ")}; not "${kind}"`, { misuse: true });
-    const everything = fieldsOf(values);
+    const everything = fieldsOf(values, kind);
     const fields = placedOnly(kind, everything);
     const shelf = kind === "decision" && fields.frontCoverOf === undefined ? await shelfOfHeld(context.library, await context.claims(), context.session) : undefined;
     if (shelf?.frontCoverOf !== undefined) fields.frontCoverOf = shelf.frontCoverOf;
@@ -349,7 +349,7 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
-    const asGiven = fieldsOf(named);
+    const asGiven = fieldsOf(named, record.type);
     const values = placedOnly(record.type, asGiven);
     const increment = typeof asGiven.increment === "string" ? asGiven.increment : undefined;
     if (record.type === "question" && record.fields.lifecycle === "settled" && (remove.length > 0 || Object.keys(values).some((field) => field !== "links" && field !== "unbuilt"))) {
@@ -433,7 +433,7 @@ const refile = verb({
     const to = needed(kind, "the kind it becomes");
     let refiled;
     try {
-      refiled = await withIdLists(fieldsOf(values), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
+      refiled = await withIdLists(fieldsOf(values, to), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
     } catch (error) {
       if (error instanceof RangeError) throw new VerbRefusal(error.message, { misuse: true });
       throw error;

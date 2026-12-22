@@ -194,6 +194,14 @@ function holds(set, file) {
   return false;
 }
 
+function holdsByFolder(nodes, file, workspace) {
+  for (let at = file.lastIndexOf("/"); at > 0; at = file.lastIndexOf("/", at - 1)) {
+    const folder = file.slice(0, at + 1);
+    if (nodes.has(folder) && (nodes.get(folder) !== "" || !workspace.some((pkg) => `${pkg.dir}/` === folder))) return true;
+  }
+  return false;
+}
+
 function changedNames(file, graph, before) {
   const then = TEST_FILE.test(file) || before === undefined ? undefined : before(file);
   const was = then === undefined ? undefined : reexportNames(then);
@@ -205,8 +213,7 @@ function changedNames(file, graph, before) {
 }
 
 function readsName(test, file, names, graph) {
-  for (const [node, via] of test.nodes) {
-    if (via !== "") continue;
+  for (const node of test.nodes.keys()) {
     const read = graph.namesFrom(node, file);
     if (read !== undefined && (read.has("*") || names.some((name) => read.has(name)))) return true;
   }
@@ -243,7 +250,7 @@ export function classifyGraph(files, workspace, graph, { before } = {}) {
     if (names !== undefined) narrowed.push(`${file} changed only in its re-exports (${names.join(", ")}), so only tests importing those names run`);
     if (workspace.renderer?.includes(owner.dir) && !TEST_FILE.test(file) && (names === undefined || holds(workspace.bundled, file))) renders = true;
     const held = graph.tests.filter((test) => heldVia(test.nodes, file) !== undefined);
-    const holders = names === undefined ? held : held.filter((test) => (test.nodes.has(file) ? readsName(test, file, names, graph) : heldVia(test.nodes, file) !== ""));
+    const holders = names === undefined ? held : held.filter((test) => (test.nodes.has(file) ? readsName(test, file, names, graph) : holdsByFolder(test.nodes, file, workspace)));
     if (held.length === 0) {
       whole.add(owner.dir);
       unheld.push(file);

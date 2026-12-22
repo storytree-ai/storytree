@@ -356,9 +356,10 @@ export function scopeFor(root, workspace = readWorkspace(root), { graph = false,
     return full(`the changes against origin/main could not be read (${detail})`);
   }
   if (!graph) return classify(files, workspace);
+  const mergeBase = mergeBaseOf(root);
   const before = (file) => {
     try {
-      return gitIn(root, "show", `${mergeBaseOf(root)}:${file}`);
+      return gitIn(root, "show", `${mergeBase}:${file}`);
     } catch {
       return undefined;
     }

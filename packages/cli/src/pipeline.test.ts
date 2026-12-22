@@ -45,21 +45,24 @@ function checksPlugin(home: string): void {
   writeFileSync(settings, JSON.stringify({ ...kept, factory: path.join(home, "factory"), "parts-off": ["my-checks"], "stand-ins": { "my-checks": "my-checks" } }));
 }
 
+const GH_STAND_IN_UNREACHABLE = process.platform === "win32" && "platform:posix: a stand-in gh on PATH must be an .exe on Windows, which a program started without a shell finds and a .cmd file it does not";
+
 function fakeGh(world: World): { env: Record<string, string>; calls(): string[][] } {
+  if (GH_STAND_IN_UNREACHABLE) return { env: {}, calls: () => [] };
   const bin = path.join(world.elsewhere, "bin");
   mkdirSync(bin);
   const log = path.join(bin, "gh-calls.jsonl");
   const fake = path.join(bin, "gh.mjs");
   writeFileSync(fake, `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");\nconsole.log(JSON.stringify({ message: "Branch not protected", status: "404" }));\nprocess.exit(1);\n`);
-  writeFileSync(path.join(bin, process.platform === "win32" ? "gh.cmd" : "gh"), process.platform === "win32" ? `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
-  if (process.platform !== "win32") chmodSync(path.join(bin, "gh"), 0o755);
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+  chmodSync(path.join(bin, "gh"), 0o755);
   return {
     env: { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` },
     calls: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[]) : []),
   };
 }
 
-test("app-setup 11.20 · storytree pipeline wire <folder> --test --install --systems writes that checkout's workflow, fetching the imports of the project its marker names, with the CI jobs the command line's mounted parts contribute, and proposes protection, only reading the repository's setting", async () => {
+test("app-setup 11.20 · storytree pipeline wire <folder> --test --install --systems writes that checkout's workflow, fetching the imports of the project its marker names, with the CI jobs the command line's mounted parts contribute, and proposes protection, only reading the repository's setting", async (t) => {
   await inWorld(command, async (world) => {
     const other = uniqueProjectName();
     const shop = checkout(world, "shop", true);
@@ -84,6 +87,7 @@ test("app-setup 11.20 · storytree pipeline wire <folder> --test --install --sys
     assert.match(wired.stdout, /"contexts":\["test \(ubuntu-latest\)","test \(windows-latest\)","my check"\]/);
     assert.match(wired.stdout, /gh repo edit someone\/shop --enable-auto-merge/);
     assert.match(wired.stdout, /run this only if the user approves/);
+    if (GH_STAND_IN_UNREACHABLE) return t.diagnostic(`gh-call log not checked, ${GH_STAND_IN_UNREACHABLE}`);
     const asked = gh.calls();
     assert.ok(asked.length > 0, "the setting was read through gh");
     for (const call of asked) assert.deepEqual(call, ["api", "repos/someone/shop/branches/main/protection"], "only reads the setting");

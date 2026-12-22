@@ -341,7 +341,7 @@ test("17.19 · library new decision refuses an accepted decision with no authori
   assert.equal((stored!.fields as { authority?: { basis: string } }).authority?.basis, "agent-derived", "its authority is stored");
 });
 
-test("17.37 · library new and library edit store a one-line field (title, term) without one final line break (\\n or \\r\\n), as a file given with @file ends; a multi-line field such as text keeps it, byte for byte", async (t) => {
+test("17.37 · library new, library edit and library refile store a one-line field without one final line break (\\n or \\r\\n), as a file given with @file ends: title or term, or any field whose kind's schema refuses the value with that break and takes it without (a process's skill); a free-text field such as text keeps it, byte for byte", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -373,6 +373,19 @@ test("17.37 · library new and library edit store a one-line field (title, term)
   assert.equal((definition!.fields as { term?: string }).term, "Postcode", "new drops the term's final \\r\\n");
   await verbOf("edit").act({ "<id>": definition!.id, "<fields>": { term: "Zip code\n" } }, context, WORDS);
   assert.equal((await fieldsOf(definition!.id)).term, "Zip code", "edit drops the term's final \\n");
+
+  const processFields = { title: "Grill the owner", description: "Ask until it is clear", statement: "Ask one question at a time.\n", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" };
+  const processOf = async (id: string) => (await library.get(id))?.fields as { skill?: string; statement?: string };
+  const written = await verbOf("new").act({ "<kind>": "process", "<fields>": { ...processFields, skill: "grill-me\n" } } as never, context, WORDS);
+  const [process] = await library.list("process");
+  assert.ok(process, written.text);
+  assert.deepEqual(await processOf(process.id).then(({ skill, statement }) => [skill, statement]), ["grill-me", "Ask one question at a time.\n"], "new drops the skill's final \\n and keeps the statement's");
+  const edited = await verbOf("edit").act({ "<id>": process.id, "<fields>": { skill: "ask-first\r\n" } }, context, WORDS);
+  assert.deepEqual(await processOf(process.id).then(({ skill, statement }) => [skill, statement]), ["ask-first", "Ask one question at a time.\n"], `edit drops the skill's final \\r\\n: ${edited.text}`);
+
+  const term = await library.defineTerm({ term: "Seed", meaning: "Where it starts." });
+  const refiled = await verbOf("refile").act({ "<id>": term.id, "<kind>": "process", "<fields>": { ...processFields, skill: "refiled-skill\n" } } as never, context, WORDS);
+  assert.deepEqual(await library.get(term.id).then((record) => [record?.type, (record?.fields as { skill?: string; statement?: string }).skill, (record?.fields as { statement?: string }).statement]), ["process", "refiled-skill", "Ask one question at a time.\n"], `refile drops the skill's final \\n and keeps the statement's: ${refiled.text}`);
 });
 
 test("17.38 · Given another live session claims a capability, when library new contract, library edit or library retire writes a contract on it, then the command is refused naming the holder's session and the capability, and nothing is written", async (t) => {

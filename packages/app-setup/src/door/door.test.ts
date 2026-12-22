@@ -64,7 +64,7 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   for (const name of Object.keys(doorView)) assert.equal(typeof (doorView as Module)[name], "function", `door/view's ${name} is a function`);
 
   handsOutExactly(doorVerbs, ["SETUP_FAMILIES"], "door/verbs");
-  assert.deepEqual(doorVerbs.SETUP_FAMILIES.map((family) => family.name), ["doctor", "setup", "project", "import"], "door/verbs hands out the doctor, setup, project and import families, in that order");
+  assert.deepEqual(doorVerbs.SETUP_FAMILIES.map((family) => family.name), ["doctor", "setup", "project", "import", "pipeline"], "door/verbs hands out the doctor, setup, project, import and pipeline families, in that order");
 
   handsOutExactly(doorTools, ["setupToolParts", "setupTools"], "door/tools");
   const registered = (extension: { registerTools?: (define: (name: string) => void) => void }): string[] => {

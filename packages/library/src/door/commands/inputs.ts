@@ -16,8 +16,15 @@ export interface LibraryVerbContext extends VerbContext<Library, Pick<Storytree,
 
 export type Fields = Record<string, unknown>;
 
-export function fieldsOf(given: Readonly<Record<string, string>>): Fields {
-  return Object.fromEntries(Object.entries(given).map(([name, text]) => [name, fieldValue(name === "title" || name === "term" ? text.replace(/\r?\n$/, "") : text)]));
+export function fieldsOf(given: Readonly<Record<string, string>>, kind?: string): Fields {
+  const shape: Record<string, { safeParse(value: unknown): { success: boolean } } | undefined> = RECORD_SCHEMAS[kind as keyof typeof RECORD_SCHEMAS]?.shape ?? {};
+  const withoutBreak = (name: string, text: string): string => {
+    const dropped = text.replace(/\r?\n$/, "");
+    if (dropped === text || name === "title" || name === "term") return dropped;
+    const schema = shape[name];
+    return schema !== undefined && !schema.safeParse(fieldValue(text)).success && schema.safeParse(fieldValue(dropped)).success ? dropped : text;
+  };
+  return Object.fromEntries(Object.entries(given).map(([name, text]) => [name, fieldValue(withoutBreak(name, text))]));
 }
 
 function commaSeparatedIds(value: string, name: string): string[] {

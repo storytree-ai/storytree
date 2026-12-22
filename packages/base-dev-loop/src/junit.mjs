@@ -3,7 +3,7 @@ export function parseJunit(xml) {
   const suites = [];
   let open;
   const tags = /<(\/?)([A-Za-z][\w:.-]*)((?:\s+[\w:.-]+\s*=\s*"[^"]*")*)\s*(\/?)>/g;
-  const fileExit = /[^<]*?cause: 'test failed',\s*exitCode: (\d+),\s*signal: null/y;
+  const fileExit = /cause: 'test failed',\s*exitCode: (\d+),\s*signal: null/;
   for (const match of xml.matchAll(tags)) {
     const [whole, closing, tag, attributeText, selfClosing] = match;
     const attributes = attributesOf(attributeText);
@@ -22,8 +22,9 @@ export function parseJunit(xml) {
     } else if (!closing && open !== undefined && (tag === "failure" || tag === "error")) {
       open.status = "failed";
       if (attributes.message !== undefined) open.message = attributes.message;
-      fileExit.lastIndex = match.index + whole.length;
-      const exitCode = fileExit.exec(xml)?.[1];
+      const bodyStart = match.index + whole.length;
+      const bodyEnd = xml.indexOf("<", bodyStart);
+      const exitCode = fileExit.exec(xml.slice(bodyStart, bodyEnd === -1 ? xml.length : bodyEnd))?.[1];
       if (exitCode !== undefined) open.exitCode = Number(exitCode);
     } else if (!closing && open !== undefined && tag === "skipped" && open.status !== "failed") {
       open.status = "skipped";

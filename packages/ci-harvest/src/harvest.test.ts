@@ -589,6 +589,50 @@ test("1.8 · The harvest sends a flaky test that failed inside a shared fixture'
   assert.equal(counts.flakes, 4);
 });
 
+test("1.9 · The harvest's evidence for a flaky test that failed on a lost Postgres connection names the run's test-postgres-log artifact and says the test may be the victim, and a flake that failed another way in the same log gets no such pointer", async () => {
+  const SWEEP = "4.36 a folder under .claude/worktrees that git no longer lists goes once idle if git has all its content";
+  const ASSERTED = "4.37 the sweep keeps a folder holding work git does not have";
+  const FAILURE = "4.38 the sweep names each folder it removed";
+  const TERMINATED = "4.39 the sweep waits for a claim being taken";
+  const CLOSED = "4.40 the sweep drops the database of a folder it removed";
+  const UNEXPECTED = "4.41 the sweep releases a lapsed claim";
+  const LAST = "4.42 the sweep reports what it kept";
+  const store = "D:\\a\\storytree\\storytree\\node_modules\\.pnpm";
+  const pooled = `      at ${store}\\pg-pool@3.14.0_pg@8.23.0\\node_modules\\pg-pool\\index.js:45:11`;
+  const ticks = "      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)";
+  const opening = "      at async ServerConnection.#databaseExists (D:\\a\\storytree\\storytree\\packages\\library\\src\\project\\open\\storytree.ts:346:13) {";
+  const fatal = (message: string, code: string) => [`  error: ${message}`, pooled, ticks, opening, "    length: 176,", "    severity: 'FATAL',", `    code: '${code}',`, "  }"];
+  const asserted = ["  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:", "  ", "  false !== true", "  ", "      at TestContext.<anonymous> (D:\\a\\storytree\\storytree\\packages\\session-management\\src\\claims\\sweep.test.ts:88:10)", ticks];
+  const stamped = (lines: readonly string[], at = "2026-12-22T07:11:40.4512093Z") => lines.map((line) => `${at} ${line}`);
+  const log = [
+    ...stamped(["=== packages/session-management ==="]),
+    ...stamped([`✖ ${SWEEP} (26.2788ms)`, ...fatal("the database system is not yet accepting connections", "57P03"), "    detail: 'Consistent recovery state has not been yet reached.',"]),
+    ...stamped([`✖ ${ASSERTED} (31.0042ms)`, ...asserted], "2026-12-22T07:11:41.0800657Z"),
+    ...stamped([`✖ ${FAILURE} (19.5530ms)`, ...fatal("connection failure", "08006")]),
+    ...stamped([`✖ ${TERMINATED} (44.1187ms)`, ...fatal("terminating connection due to administrator command", "57P01")]),
+    ...stamped([`✖ ${CLOSED} (102.6034ms)`, "  Error: Command failed: psql -c DROP DATABASE sweep", "  server closed the connection unexpectedly", "  \tThis probably means the server terminated abnormally", ticks]),
+    ...stamped([`✖ ${UNEXPECTED} (57.9001ms)`, "  Error: Connection terminated unexpectedly", `      at Connection.<anonymous> (${store}\\pg@8.23.0\\node_modules\\pg\\lib\\client.js:192:73)`, ticks]),
+    ...stamped([`✖ ${LAST} (8.2210ms)`, ...asserted, "FAIL    packages/session-management", "  error: Connection terminated unexpectedly", "    code: '57P03',"]),
+  ].join("\r\n");
+  const run = failed(50580448805, { event: "push", branch: "main" });
+  const facts: HarvestSource["facts"] = async () => ({ jobs: [{ name: "verify on Windows 2/2", conclusion: "failure", steps: 2, log }], reach: new Set(), passedSameHead: true });
+  const base = watcherOf();
+  const watcher = watcherOf({ readFailures: (read, reach) => base.readFailures(read.map((one) => ({ ...one, jobs: one.jobs.map((job) => ({ ...job, log: job.log.replaceAll(/\.\d{4}ms\)/g, "ms)").replaceAll("\r", "") })) })), reach) });
+  const { library, flakes } = libraryOf();
+
+  await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher, now: NOW });
+
+  const pointed = (test: string) => ({ test, namesRun: true, namesLog: true, saysVictim: true });
+  const unpointed = (test: string) => ({ test, namesRun: true, namesLog: false, saysVictim: false });
+  assert.deepEqual(flakes.map(({ test, evidence }) => ({
+    test,
+    namesRun: String(evidence).includes("run 50580448805"),
+    namesLog: String(evidence).includes("test-postgres-log"),
+    saysVictim: /\bvictim\b/i.test(String(evidence)),
+  })), [pointed(SWEEP), unpointed(ASSERTED), pointed(FAILURE), pointed(TERMINATED), pointed(CLOSED), pointed(UNEXPECTED), unpointed(LAST)],
+  flakes.map(({ test, evidence }) => `${String(test)} :: ${String(evidence)}`).join("\n"));
+});
+
 const OXLINT = "packages/repo-checks/src/oxlint.test.mjs";
 const FRONT_DOOR = "packages/cli/src/front-door.test.ts";
 

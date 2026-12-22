@@ -304,6 +304,25 @@ test("7.1 checking a story runs its own package's tests and records each contrac
   });
 });
 
+test("7.1, 7.2 · storytree's own check of a story records a contract not checked, never failing, and tells no red FYI, when its test file exited with an error before any test in it reported", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "own-health-unloaded-"));
+  t.after(() => removeTemp(root));
+  mkdirSync(path.join(root, "packages/cli/src"), { recursive: true });
+  const name = "packages/cli/src/kettle.test.mjs";
+  const file = path.join(root, name);
+  writeFileSync(file, 'test("1.1 it does a", () => {});\n');
+  await withLibrary(async (lib) => {
+    const story = await kettle(lib);
+    const { contractIds } = contractsOf(story);
+    await lib.recordVerified(contractIds.get("1.1"), "passing");
+    const run = async () => ({ code: 1, results: [{ name, suites: [], file, status: "failed", message: "test failed", exitCode: 1 }] });
+    assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
+    const { state, was } = (await lib.health(contractIds.get("1.1"))).verified;
+    const fyis = (await lib.unplacedFyis()).map(({ fields }) => fields.title);
+    assert.deepEqual({ state, was: was?.state, fyis }, { state: "not-checked", was: "passing", fyis: [] });
+  });
+});
+
 test("7.4 a range wider than 256 contracts names none for the pending marks, so a fixture's oversized title stops no run", (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), "own-health-"));
   t.after(() => removeTemp(directory));

@@ -11,10 +11,10 @@ import { SETUP_FAMILIES, type SetupVerbContext } from "../door/verbs.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-test("8.10 · the app setup declares doctor, setup, project and import at their places, each run without a caller but import; setup install | remove runs the installed setup script, and any other word is a misuse", async (t) => {
-  assert.deepEqual(SETUP_FAMILIES.map((family) => [family.name, family.order]), [["doctor", 8], ["setup", 20], ["project", 21], ["import", 22]]);
+test("8.10 · the app setup declares doctor, setup, project, import and pipeline at their places, each run without a caller but import and pipeline wire; setup install | remove runs the installed setup script, and any other word is a misuse", async (t) => {
+  assert.deepEqual(SETUP_FAMILIES.map((family) => [family.name, family.order]), [["doctor", 8], ["setup", 20], ["project", 21], ["import", 22], ["pipeline", 23]]);
   const verbs = SETUP_FAMILIES.flatMap((family) => [...(family.bare === undefined ? [] : [family.bare]), ...family.verbs]);
-  assert.deepEqual(verbs.filter((one) => !one.callerless).map((one) => "name" in one.command && one.command.name), ["import"]);
+  assert.deepEqual(verbs.filter((one) => !one.callerless).map((one) => "name" in one.command && one.command.name), ["import", "wire"]);
 
   const dir = mkdtempSync(path.join(tmpdir(), "setup-verbs-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

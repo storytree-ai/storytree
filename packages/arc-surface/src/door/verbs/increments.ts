@@ -126,12 +126,15 @@ export const incrementEdit = verb({
     const added =((fields.capabilities as string[] | undefined) ?? []).filter((capability) => !had.includes(capability));
     const shared = await refuseSharedCapability(library, claims, context.session, id, added);
     if (shared !== undefined) throw new VerbRefusal(shared);
+    const cited = fields.links === undefined ? [] : ((await library.get(id))?.fields as { links?: string[] } | undefined)?.links ?? [];
     const edited = await library.editIncrement(id, fields as never, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     });
     if (edited === null) throw new VerbRefusal(`no increment "${id}" in this project`);
     const listing = await library.openListing(added, id);
-    return { text: [`Edited increment ${id}.`, ...listing.map((other) => `${listedNotice(other)}.`)].join("\n") };
+    const dropped = cited.filter((link) => !(edited.fields as { links?: string[] }).links?.includes(link));
+    const told = dropped.length === 0 ? [] : [`--links replaced the list and dropped ${dropped.join(", ")}.`];
+    return { text: [`Edited increment ${id}.`, ...told, ...listing.map((other) => `${listedNotice(other)}.`)].join("\n") };
   },
 });
 

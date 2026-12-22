@@ -85,9 +85,9 @@ test("3.63 with --test-guard by-agent only the test-writer agent edits test code
   assert.equal(await runHook({ argv: ["claude-code", TEST_GUARD, "by-agent"], input: "not json" }), undefined);
 });
 
-function shell(harness: "claude-code" | "codex", agent: string | undefined, command: string): Promise<string | undefined> {
+function shell(harness: "claude-code" | "codex", agent: string | undefined, command: string, cwd = folder): Promise<string | undefined> {
   const who = agent === undefined ? {} : { agent_id: "a1", agent_type: agent };
-  return runHook({ argv: [harness, TEST_GUARD, "by-agent"], input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd: folder, ...who, tool_name: "Bash", tool_input: { command } }) });
+  return runHook({ argv: [harness, TEST_GUARD, "by-agent"], input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd, ...who, tool_name: "Bash", tool_input: { command } }) });
 }
 
 test("3.64 with --test-guard by-agent a test-writer's shell command writing a code path is refused naming the path and the builder; one writing only test code or no file goes through, and other agents' shell commands are not judged", async () => {
@@ -214,4 +214,81 @@ test("3.73 · A shared contract suite holds test code, written only by the test 
       assert.match(toWriter, /test-writer/);
     }
   }
+});
+
+function literally(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+test("3.86 · The test guard reads a variable in a test writer's shell write as the value the same command gave it: a write landing outside every checkout or on test code goes through, one landing on code is refused naming the resolved path, and a variable it cannot read is judged by the path as written", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    const away = outside.replaceAll("\\", "/");
+
+    const through = [
+      "D=$(mktemp -d /tmp/x-XXXXXX) && echo x > $D/initdb.log",
+      "D=$(mktemp -d /tmp/x-XXXXXX)\ncat > $D/run.mjs <<'EOF'\nexport {};\nEOF",
+      'D="$(mktemp -d)" && echo x > "${D}/initdb.log"',
+      "D=$(mktemp -d); touch ${D}/run.mjs",
+      `out="${away}" && echo x > $out/notes.md`,
+      `export out="${away}" && echo x > "$out/notes.md"`,
+      `base="${away}"; log=$base/initdb.log; echo x > "$log"`,
+      `d="${away}/with space"; echo x > "$d/notes.md"`,
+      "f=src/cart.test.ts && sed -i s/a/b/ $f",
+      'D=$(mktemp -d /tmp/x-XXXXXX) && cd "$D" && echo x > run.mjs',
+      "sh -c 'D=$(mktemp -d); echo x > $D/run.mjs'",
+    ];
+
+    const code = new RegExp(`${literally(path.join(main, "src", "cart.ts"))} is code`);
+    const madeInMain = new RegExp(`${literally(main + path.sep)}[^$]*run\\.mjs is code`);
+    const madeInSrc = new RegExp(`${literally(path.join(main, "src") + path.sep)}[^$]*run\\.mjs is code`);
+    const resolved: [string, RegExp][] = [
+      ["f=src/cart.ts && echo x > $f", code],
+      ['a=src; b=$a/cart.ts; touch "$b"', code],
+      ["d=src && cd $d && echo x > cart.ts", code],
+      ["D=$(mktemp -d scratch-XXXXXX) && echo x > $D/run.mjs", madeInMain],
+      ["D=$(mktemp -d src/h-XXXXXX) && echo x > $D/run.mjs", madeInSrc],
+      ['D="$(mktemp -d -p src)" && echo x > $D/run.mjs', madeInSrc],
+    ];
+
+    const asWritten = (command: string, ...written: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(main, ...written))} is code`)];
+    const unread = [
+      asWritten("echo x > $D/cart.ts", "$D", "cart.ts"),
+      asWritten(`D="${away}"; D=src; echo x > $D/cart.ts`, "$D", "cart.ts"),
+      asWritten(`D=src; D="${away}"; echo x > $D/cart.ts`, "$D", "cart.ts"),
+      asWritten("for D in src; do echo x > $D/cart.ts; done", "$D", "cart.ts"),
+      asWritten(`D="${away}"; for D in src; do echo x > $D/cart.ts; done`, "$D", "cart.ts"),
+      asWritten(`D="${away}"; echo src | read -r D; echo x > $D/cart.ts`, "$D", "cart.ts"),
+      asWritten("D=$(pwd) && echo x > $D/cart.ts", "$D", "cart.ts"),
+      asWritten('D="$(git rev-parse --show-toplevel)" && echo x > $D/cart.ts', "$D", "cart.ts"),
+      asWritten("D=`pwd` && echo x > $D/cart.ts", "$D", "cart.ts"),
+      asWritten(`D="${away}"; D=$(pwd); echo x > $D/cart.ts`, "$D", "cart.ts"),
+      asWritten("D=$ELSEWHERE/x && echo x > $D/cart.ts", "$D", "cart.ts"),
+      asWritten(`D="${away}" true; echo x > $D/cart.ts`, "$D", "cart.ts"),
+      asWritten('args="/tmp/a src/cart.ts"; touch $args', "$args"),
+      asWritten(`args="${away}/*"; touch $args`, "$args"),
+      asWritten(`D="${away}"; echo x > '$D/cart.ts'`, "$D", "cart.ts"),
+      asWritten(`D="${away}"; echo x > \\$D/cart.ts`, "$D", "cart.ts"),
+      asWritten(`D="${away}"; echo x > "\\$D/cart.ts"`, "$D", "cart.ts"),
+      asWritten(`D="${away}"; sh -c 'echo x > $D/cart.ts'`, "$D", "cart.ts"),
+    ];
+
+    const wrong: string[] = [];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const command of through) {
+        const answer = await shell(harness, "test-writer", command, main);
+        if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
+      }
+      for (const [command, expected] of [...resolved, ...unread]) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
 });

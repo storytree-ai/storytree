@@ -1,3 +1,4 @@
+import type { PipelineJob } from "@storytree/app-setup/pipeline";
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
@@ -25,6 +26,7 @@ export interface CommandPlace extends VerbPlace {
   parts(): Promise<PartsGraph>;
   hostVerbs(): Promise<Composition<ProvidingFamily>>;
   projectRecords(): Promise<readonly ProjectRecords[]>;
+  pipelineJobs(): Promise<readonly PipelineJob[]>;
   claims(): Promise<readonly Claim[]>;
   testedNumbers(capability: string): Promise<{ tested: string[]; untested: string[] }>;
   placeFiles(paths: readonly string[]): Promise<readonly FilePlaceOf[]>;
@@ -50,6 +52,11 @@ async function surfaces(): Promise<readonly SurfaceDeclaration[]> {
 export async function projectRecords(home?: string): Promise<readonly ProjectRecords[]> {
   const [{ mount, standIn }, { readPartsOff, readStandIns }] = await Promise.all([import("@storytree/plugin-loader"), import("@storytree/project-and-caller")]);
   return mount(standIn((await import("#parts/projectRecords")).default, "projectRecords", readStandIns(home)), readPartsOff(home)).mounted;
+}
+
+export async function pipelineJobs(home?: string): Promise<readonly PipelineJob[]> {
+  const [{ mount, standIn }, { readPartsOff, readStandIns }] = await Promise.all([import("@storytree/plugin-loader"), import("@storytree/project-and-caller")]);
+  return mount(standIn((await import("#parts/pipelineJobs")).default, "pipelineJobs", readStandIns(home)), readPartsOff(home)).mounted;
 }
 
 export interface ArmCheck {
@@ -145,7 +152,7 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const named = whereOf({ ...fieldsOf(declared, given), ...given });
         const input = Object.fromEntries(Object.entries(given).filter(([key]) => !(where as readonly string[]).includes(key)));
         if (declared.agentOnly !== undefined && commandSession() === undefined) throw new Refusal(`Run storytree ${face.family} ${face.name} from the agent's shell: ${declared.agentOnly}.`);
-        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent), watcher };
+        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), pipelineJobs: () => pipelineJobs(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent), watcher };
         const activity = declared.callerless ? undefined : await context.activityContext();
         const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
         const writes = writesNow(declared, given);

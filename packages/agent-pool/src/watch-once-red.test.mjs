@@ -193,7 +193,7 @@ test("4.31 · the watcher enqueues a stranded pull request at its head once, and
   for (let i = 0; i < 3; i++) await look();
   assert.equal(triesOn("h2"), 3, "the first three tries run at each look");
   const refusals = b.lines.filter((line) => /refused/.test(line));
-  assert.equal(refusals.length, 3, "each of the three refusals is logged");
+  assert.equal(b.lines.filter((line) => /refused/.test(line)).length, 3, "each of the three refusals is logged");
   for (const line of refusals.slice(0, 2)) assert.match(line, /; trying again next time$/);
   assert.match(refusals[2], /trying once an hour from now$/);
   const logged = b.lines.length;

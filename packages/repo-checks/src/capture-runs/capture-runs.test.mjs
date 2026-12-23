@@ -251,7 +251,7 @@ const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 async function runPastLimit(t, { marker, limit, error }, run) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let code;
-  const running = run().then((got) => { code = got; });
+  run().then((got) => { code = got; });
   const ended = () => code !== undefined;
   try {
     await waitUntil(() => read(marker).endsWith("\n") || ended(), 60_000, "the hanging step to write its line");
@@ -265,10 +265,11 @@ async function runPastLimit(t, { marker, limit, error }, run) {
   } finally {
     const pid = Number(read(`${marker}.pid`));
     if (!ended() && pid > 0) {
-      try {
-        process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
-      } catch {}
-      await running;
+      for (const target of [-pid, pid]) {
+        try {
+          process.kill(target, "SIGKILL");
+        } catch {}
+      }
     }
     t.mock.timers.reset();
   }

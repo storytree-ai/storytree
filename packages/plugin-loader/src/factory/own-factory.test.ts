@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -17,7 +17,7 @@ import { unnamedOwnerOf, unnamedPlugins } from "./factory.js";
 
 function factory(t: TestContext, plugins: Readonly<Record<string, { manifest: object; exports: Record<string, string>; files: Record<string, string> }>>): string {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-factory-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => removeTemp(root));
   for (const [name, plugin] of Object.entries(plugins)) {
     const dir = path.join(root, "plugins", name);
     mkdirSync(dir, { recursive: true });
@@ -146,6 +146,30 @@ const answers = {
 console.log(JSON.stringify({ answers, plans: imported }));
 `;
 
+const verbsFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "verbs.ts");
+
+async function runFromCheckout(checkout: string, home: string, script: string, args: readonly string[] = []): Promise<string> {
+  const out = path.join(checkout, "dist");
+  mkdirSync(out);
+  const entry = path.join(out, "entry.ts");
+  writeFileSync(entry, script);
+  await build({
+    entryPoints: { bundle: entry },
+    outdir: out,
+    outExtension: { ".js": ".mjs" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node24",
+    logLevel: "silent",
+    banner: { js: `import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);` },
+  });
+  const { STORYTREE_FACTORY: _, ...env } = process.env;
+  const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs"), ...args], { cwd: path.dirname(checkout), encoding: "utf8", env: { ...env, STORYTREE_HOME: home, NODE_OPTIONS: "" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  return ran.stdout;
+}
+
 test("5.31 · `plugin check`, `plugin fence` and `plugin import-plan` with no --from read a plugin from the folder the hosts load it from, the checkout's own factory folder before this computer's", async (t) => {
   const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-checkout-")));
   t.after(() => removeTemp(root));
@@ -159,29 +183,46 @@ test("5.31 · `plugin check`, `plugin fence` and `plugin import-plan` with no --
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "stand-ins": { "ci-health": "a-quiet", forest: "z-fenced" } }));
   setLibrary(["postgres", "postgresql://nobody@127.0.0.1:1/none"], home);
 
-  const out = path.join(checkout, "dist");
-  mkdirSync(out);
-  const entry = path.join(out, "entry.ts");
-  writeFileSync(entry, runsTheVerbs(path.join(path.dirname(fileURLToPath(import.meta.url)), "verbs.ts")));
-  await build({
-    entryPoints: { bundle: entry },
-    outdir: out,
-    outExtension: { ".js": ".mjs" },
-    bundle: true,
-    platform: "node",
-    format: "esm",
-    target: "node24",
-    logLevel: "silent",
-    banner: { js: `import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);` },
-  });
-  const { STORYTREE_FACTORY: _, ...env } = process.env;
-  const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs"), lane], { cwd: root, encoding: "utf8", env: { ...env, STORYTREE_HOME: home, NODE_OPTIONS: "" } });
-  assert.equal(ran.status, 0, ran.stderr);
-  const { answers, plans } = JSON.parse(ran.stdout) as { answers: Record<string, string>; plans: string[] };
+  const printed = await runFromCheckout(checkout, home, runsTheVerbs(verbsFile), [lane]);
+  const { answers, plans } = JSON.parse(printed) as { answers: Record<string, string>; plans: string[] };
 
   assert.match(answers.checked!, /^both would load: it adds verbs \(1\), plan \(0\)\.\nboth stands in for ci-health and provides every command and tool it does\.$/);
   assert.match(answers.checkedHomeOnly!, /^home-only would load: it adds plan \(0\)\./);
   assert.deepEqual(plans, ["the checkout's plan", "the checkout's only", "the computer's only", "the lane's plan"], JSON.stringify(answers));
   assert.match(answers.importedFromWithout!, /the factory has no plugin called a-quiet/, "--from reads only the folder it names");
   assert.equal(answers.fenced, `a-quiet declares no kinds of record, so no role to fence.\nz-fenced's roles were not fenced: z-fenced's record kind "wrong.note" is not named z-fenced.<kind>`);
+});
+
+const startsPlugins = (): string => `
+import { PLUGIN_FAMILIES } from ${JSON.stringify(verbsFile)};
+const verb = PLUGIN_FAMILIES[0].verbs.find((each) => each.command.name === "new");
+const said = async (plugin) => {
+  try {
+    return (await verb.act({ plugin }, { folder: process.cwd() }, { door: "command", say: (step) => step.command })).text;
+  } catch (error) {
+    return error.message;
+  }
+};
+console.log(JSON.stringify({ taken: await said("taken"), fresh: await said("fresh") }));
+`;
+
+test("5.5 · `plugin new <plugin>` run from a checkout whose own factory/ already holds the plugin is refused, naming that folder and writing nothing in this computer's factory folder; a name neither holds is still started there", async (t) => {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-checkout-new-")));
+  t.after(() => removeTemp(root));
+  const home = path.join(root, "home");
+  const checkout = path.join(root, "checkout");
+  const held = path.join(checkout, "factory", "plugins", "taken");
+  const computers = path.join(home, "your-factory", "plugins");
+  mkdirSync(held, { recursive: true });
+  mkdirSync(path.join(computers, "other"), { recursive: true });
+  writeFileSync(path.join(held, "package.json"), JSON.stringify({ name: "taken" }));
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "storytree", type: "module" }));
+
+  const { taken, fresh } = JSON.parse(await runFromCheckout(checkout, home, startsPlugins())) as { taken: string; fresh: string };
+
+  assert.match(taken, /already/);
+  assert.ok(taken.includes(held), taken);
+  assert.match(fresh, /^Started fresh in /);
+  assert.deepEqual(readdirSync(computers).sort(), ["fresh", "other"]);
+  assert.deepEqual(readdirSync(held), ["package.json"]);
 });

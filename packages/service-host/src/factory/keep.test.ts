@@ -103,7 +103,12 @@ test("4.4 · After the host's own code moves, the host stops its services and ex
   }
 });
 
-async function checkoutHost(t: TestContext) {
+interface Arranged {
+  readonly beforeStart?: (at: { home: string; checkout: string }) => void;
+  readonly heard?: (line: string) => void;
+}
+
+async function checkoutHost(t: TestContext, { beforeStart, heard }: Arranged = {}) {
   const home = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-service-host-checkout-")));
   t.after(() => removeTemp(home));
   const voice = (said: string) => plugin("my-voice", "listen", listening(said));
@@ -132,11 +137,13 @@ async function checkoutHost(t: TestContext) {
     setServiceOn(`${part}/listen`, true, home);
   }
 
+  beforeStart?.({ home, checkout });
+
   const clock = handClock();
   let cadences = 0;
   const counted = { now: clock.now, after: (ms: number, fire: () => void) => { if (ms === PULL_MS) cadences += 1; return clock.after(ms, fire); } };
   const lines: string[] = [];
-  const host = startHost({ home, hostDir, clock: counted, log: (line) => lines.push(line), install: async () => {}, ownCode: () => "fixed" });
+  const host = startHost({ home, hostDir, clock: counted, log: (line) => { lines.push(line); heard?.(line); }, install: async () => {}, ownCode: () => "fixed" });
   const pid = (id: string) => host.supervisor.states().find((one) => one.id === id)?.pid;
   const pids = (...ids: string[]) => ids.map((id) => pid(`${id}/listen`));
   const said = (id: string, from = 0) => waitUntil(() => lines.slice(from).find((line) => line.startsWith(`${id}/listen: `) && / as pid \d+$/.test(line)), 20_000, `${id}/listen's line`);
@@ -247,6 +254,63 @@ test("4.5 · A cadence at which Git cannot be read in the checkout restarts noth
     assert.deepEqual(pids("echo", "quiet"), held);
     assert.deepEqual(restarted(mark), alone("voice"));
     assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · Git unreadable as the host starts, the first reading of the checkout once it can be read restarts nothing, and a later change is followed", async (t) => {
+  let restore = () => {};
+  const beforeStart = ({ home, checkout }: { home: string; checkout: string }) => {
+    const repository = path.join(checkout, ".git");
+    const aside = path.join(home, "git-aside");
+    renameSync(repository, aside);
+    restore = () => renameSync(aside, repository);
+  };
+  const { host, voice, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout } = await checkoutHost(t, { beforeStart });
+  try {
+    let held = pids("voice", "echo", "quiet");
+    restore();
+    let mark = await nextCadence();
+    assert.deepEqual(pids("voice", "echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), []);
+    assert.deepEqual(hostSaid(mark), []);
+
+    commit(inCheckout(voice("voice checkout two")));
+    held = pids("echo", "quiet");
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /);
+    assert.deepEqual(pids("echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("voice"));
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · A cadence that fails after the services are read again says why, and the next cadence still comes and restarts the moved service", async (t) => {
+  let breakSettings: (() => void) | undefined;
+  const beforeStart = ({ home }: { home: string }) => void setPartOff("ghost", true, home, "my-ghost");
+  const heard = (line: string) => { if (line.startsWith("service host: ghost hosts no services: ")) breakSettings?.(); };
+  const { home, host, voice, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone } = await checkoutHost(t, { beforeStart, heard });
+  try {
+    const settings = path.join(home, "settings.json");
+    const readable = readFileSync(settings, "utf8");
+    let held = pids("voice", "echo", "quiet");
+    commit(inCheckout(voice("voice checkout two")));
+    breakSettings = () => writeFileSync(settings, "{ not json");
+    let mark = await nextCadence();
+    assert.deepEqual(pids("voice", "echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), []);
+    assert.match(hostSaid(mark).at(-1) ?? "", /^service host: the services whose code moved were not restarted: Invalid settings file /);
+
+    breakSettings = undefined;
+    writeFileSync(settings, readable);
+    held = pids("echo", "quiet");
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /);
+    assert.deepEqual(pids("echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("voice"));
   } finally {
     await host.stop();
   }

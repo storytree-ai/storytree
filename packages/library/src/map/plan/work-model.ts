@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
-import { capabilityNumber, contractNumber, nextFree, separated, within } from "./plan-numbers.js";
+import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
 import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
 import { historyOf, PR_CUTOVER_ID, type PrCutover } from "./pr-cutover.js";
@@ -226,14 +226,9 @@ export class WorkModel {
       await this.refusePluginEdit(own, fields);
       await checkReference(this.#records, "capability", fields.capability, "capability");
       await checkReference(this.#records, "edge", fields.edge, "edge");
-      const owner: ContractEdit = fields.edge !== undefined && !("capability" in fields) ? { capability: undefined } : fields.capability !== undefined && !("edge" in fields) ? { edge: undefined } : {};
-      const renumbered = fields.title === undefined && fields.capability !== undefined && fields.capability !== own.fields.capability ? await this.#movedTitle(own.fields.title, fields.capability, tested) : undefined;
-      if (renumbered !== undefined) fields = { ...fields, title: renumbered };
-      const onEdge = { ...own.fields, ...fields, ...owner };
-      if (onEdge.edge !== undefined && onEdge.capability === undefined && (fields.title !== undefined || fields.edge !== undefined) && typeof onEdge.title === "string" && contractNumber(onEdge.title) === undefined) {
-        const number = contractNumber(own.fields.title);
-        fields = { ...fields, title: number !== undefined ? `${number} · ${onEdge.title}` : await this.#numbered(onEdge.title, (await this.#fromOf(onEdge.edge))!, tested) };
-      }
+      const owner = ownerOf(fields);
+      const titled = await this.contractTitle(own.fields, fields, tested, id);
+      if (titled !== undefined) fields = { ...fields, title: titled };
       const after = { ...own.fields, ...fields, ...owner };
       if (fields.title !== undefined || fields.capability !== undefined || fields.edge !== undefined) {
         const title = after.title;
@@ -245,11 +240,26 @@ export class WorkModel {
     });
   }
 
-  async #movedTitle(title: string, capability: string, tested: readonly string[]): Promise<string | undefined> {
-    const number = contractNumber(title);
+  async contractTitle(own: FieldsOf<"contract">, edit: ContractEdit, tested: readonly string[], self: string): Promise<string | undefined> {
+    const moved = edit.title === undefined && edit.capability !== undefined && edit.capability !== own.capability ? await this.#movedTitle(own.title, edit.capability, tested, self) : undefined;
+    const after = { ...own, ...edit, ...ownerOf(edit) };
+    const title = moved ?? after.title;
+    if (after.edge === undefined || after.capability !== undefined || (edit.title === undefined && edit.edge === undefined) || typeof title !== "string" || contractNumber(title) !== undefined) return moved;
+    const number = contractNumber(own.title);
+    return number !== undefined ? `${number} · ${title}` : this.#numbered(title, (await this.#fromOf(after.edge))!, tested, self);
+  }
+
+  async refusePendedNumber(title: unknown, { capability, edge }: Readonly<Record<string, unknown>>, self: string): Promise<void> {
+    const number = typeof title === "string" ? contractNumber(title) : undefined;
+    if (number === undefined) return;
+    const owners = couldBeId(capability) ? await this.#beside(capability) : await this.#storyOwners(edge);
+    if (owners !== undefined) await this.#refusePended(number, owners, self);
+  }
+
+  async #movedTitle(title: string, capability: string, tested: readonly string[], self: string): Promise<string | undefined> {
     const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
-    if (number === undefined || prefix === undefined || number.startsWith(`${prefix}.`)) return undefined;
-    return this.#numbered(title.slice(number.length).replace(/^\s*·?\s*/, ""), capability, tested);
+    if (prefix === undefined || contractNumber(title)?.startsWith(`${prefix}.`)) return undefined;
+    return this.#numbered(numberedAs(title, undefined), capability, tested, self);
   }
 
   async projectTree(): Promise<ProjectTree> {
@@ -295,7 +305,7 @@ export class WorkModel {
     });
   }
 
-  async #numbered(title: string, capability: string, tested: readonly string[]): Promise<string> {
+  async #numbered(title: string, capability: string, tested: readonly string[], self?: string): Promise<string> {
     if (typeof title !== "string" || !couldBeId(capability)) return title;
     if (contractNumber(title) !== undefined) {
       await this.#refuseTakenNumber(title, capability);
@@ -304,16 +314,49 @@ export class WorkModel {
     const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
     if (prefix === undefined) return title;
     const own = (numbers: readonly (string | undefined)[]) => numbers.flatMap((number) => (number?.startsWith(`${prefix}.`) ? [Number(number.slice(prefix.length + 1))] : []));
-    const planned = own([...(await contractsOf(this.#records, capability)), ...(await this.#edgeContractsBeside(capability))].map((contract) => contractNumber(contract.fields.title)));
+    const beside = await this.#beside(capability);
+    const live = (await this.#records.list("contract")).filter(({ fields }) => fields.capability === capability || beside.has(fields.edge ?? ""));
+    const planned = own([...live.map((contract) => contractNumber(contract.fields.title)), ...(await this.#pended(beside, self)).map(({ number }) => number)]);
     return `${prefix}.${Math.max(0, ...planned, ...own(tested)) + 1} · ${title}`;
   }
 
-  async #edgeContractsBeside(capability: string): Promise<SchemaRecord<"contract">[]> {
+  async #beside(capability: string): Promise<Set<string>> {
     const capabilities = await this.#records.list("capability");
     const story = capabilities.find(({ id }) => id === capability)?.fields.story;
     const inStory = new Set(capabilities.filter((one) => one.fields.story === story).map(({ id }) => id));
-    const edges = new Set((await this.#records.list("edge")).filter(({ fields }) => inStory.has(fields.from)).map(({ id }) => id));
-    return (await this.#records.list("contract")).filter((contract) => contract.fields.edge !== undefined && edges.has(contract.fields.edge));
+    const edges = (await this.#records.list("edge")).filter(({ fields }) => inStory.has(fields.from)).map(({ id }) => id);
+    return new Set([capability, ...edges]);
+  }
+
+  async #storyOwners(edge: unknown): Promise<Set<string> | undefined> {
+    const from = await this.#fromOf(edge);
+    const story = from === undefined ? undefined : ((await this.#records.get(from)) as SchemaRecord<"capability"> | null)?.fields.story;
+    if (story === undefined) return undefined;
+    const capabilities = (await this.#records.list("capability")).filter((capability) => capability.fields.story === story).map(({ id }) => id);
+    const edges = (await this.#records.list("edge")).filter((other) => capabilities.includes(other.fields.from)).map(({ id }) => id);
+    return new Set([...capabilities, ...edges]);
+  }
+
+  async #pended(owners: ReadonlySet<string>, self: string | undefined): Promise<{ number: string | undefined; contract: string; increment: string }[]> {
+    const held: { number: string | undefined; contract: string; increment: string }[] = [];
+    for (const increment of await this.#records.select("increment", ["pending"], { not: { status: "closed" } })) {
+      for (const change of increment.fields.pending ?? []) {
+        if (change.type !== "contract" || change.record === self || !("after" in change)) continue;
+        const { title, capability, edge } = change.after as ContractEdit;
+        if (title === undefined && capability === undefined && edge === undefined) continue;
+        const live = (await this.#records.get(change.record)) as SchemaRecord<"contract"> | null;
+        if (live === null || !owners.has(capability ?? edge ?? live.fields.capability ?? live.fields.edge ?? "")) continue;
+        held.push({ number: contractNumber(title ?? live.fields.title), contract: change.record, increment: increment.id });
+      }
+    }
+    return held;
+  }
+
+  async #refusePended(number: string, owners: ReadonlySet<string>, self: string | undefined): Promise<void> {
+    const holder = (await this.#pended(owners, self)).find((one) => one.number === number);
+    if (holder !== undefined) {
+      throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: a pending change on ${holder.increment} gives it to ${holder.contract}; leave the number off to be given the next free one` }]);
+    }
   }
 
   async #capabilityNumbered(title: string, story: string, pending: readonly PendingPlanChange[]): Promise<string> {
@@ -429,6 +472,7 @@ export class WorkModel {
     if (holder !== undefined) {
       throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: ${holder.id} carries it in this capability; leave the number off to be given the next free one` }]);
     }
+    await this.#refusePended(number, await this.#beside(capability), self);
   }
 
   async #titleOf(capability: string): Promise<string | undefined> {
@@ -463,16 +507,13 @@ export class WorkModel {
 
   async #refuseTakenStoryNumber(title: string, edge: string, self?: string): Promise<void> {
     const number = contractNumber(title);
-    const from = await this.#fromOf(edge);
-    const story = from === undefined ? undefined : ((await this.#records.get(from)) as SchemaRecord<"capability"> | null)?.fields.story;
-    if (number === undefined || story === undefined) return;
-    const capabilities = (await this.#records.list("capability")).filter((capability) => capability.fields.story === story).map(({ id }) => id);
-    const edges = (await this.#records.list("edge")).filter((other) => capabilities.includes(other.fields.from)).map(({ id }) => id);
-    const owners = new Set([...capabilities, ...edges]);
+    const owners = await this.#storyOwners(edge);
+    if (number === undefined || owners === undefined) return;
     const holder = (await this.#records.list("contract")).find((contract) => contract.id !== self && owners.has(contract.fields.capability ?? contract.fields.edge ?? "") && contractNumber(contract.fields.title) === number);
     if (holder !== undefined) {
       throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: ${holder.id} carries it in this story` }]);
     }
+    await this.#refusePended(number, owners, self);
   }
 
   #serially<T>(write: () => Promise<T>): Promise<T> {
@@ -480,6 +521,10 @@ export class WorkModel {
     this.#lastWrite = result.catch(() => undefined);
     return result;
   }
+}
+
+function ownerOf(edit: ContractEdit): ContractEdit {
+  return edit.edge !== undefined && !("capability" in edit) ? { capability: undefined } : edit.capability !== undefined && !("edge" in edit) ? { edge: undefined } : {};
 }
 
 function refuseMapped(fields: object): void {

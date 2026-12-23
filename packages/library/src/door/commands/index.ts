@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PendingChange, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
 import { PR_CUTOVER_ID } from "../../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldPlanWrite, type PlanEdit } from "../../work/index.js";
+import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, type PlanEdit } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
@@ -373,8 +373,11 @@ const edit = verb({
     if (nesting && fields.parent === "none") fields.parent = undefined;
     const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
     const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
+    const moved = record.type === "contract" && typeof fields.capability === "string" && fields.title === undefined ? fields.capability : undefined;
+    const numbers = moved === undefined ? {} : { testedNumbers: [...(await context.testedNumbers(moved)).tested] };
+    const renumbered = (title: string | undefined, pending: boolean) => (moved === undefined ? "" : renumberedSaid((record.fields as { title: string }).title, title, pending));
     const done = await withIdLists(fields, async (fields): Promise<PlanEdit | null> => {
-      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels });
+      if (isPlanRecordType(record.type)) return editPlanRecord(library, await context.claims(), context.session, { type: record.type, id, fields, live, increment }, { ...writer, ...levels, ...numbers });
       const edited =
         record.type === "question"
           ? await library.editQuestion(id, fields as never, writer)
@@ -387,7 +390,7 @@ const edit = verb({
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)} To apply it now, run this edit again with --live: it takes these fields off that pending change.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)}${renumbered(done.title, true)} To apply it now, run this edit again with --live: it takes these fields off that pending change.`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }
@@ -395,7 +398,8 @@ const edit = verb({
     const removed = remove.length === 0 ? "" : `${changed === "" ? "" : ", "}removed ${remove.join(", ")}`;
     const from = record.type === "contract" && Object.hasOwn(values, "edge") ? (record.fields as { capability?: string }).capability : undefined;
     const bare = await bareSaid(library, from, `library new contract --capability ${from} --title <title>`);
-    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${bare}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
+    const renamed = renumbered((done.edited.fields as { title?: string }).title, false);
+    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${renamed}${bare}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
 });
 
@@ -598,7 +602,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability } from "../../work/index.js";
+export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

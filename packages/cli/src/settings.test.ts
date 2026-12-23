@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -346,11 +346,7 @@ test("1.55 · the same refusal, asked from a folder that is no git checkout and 
   assert.ok(refused.stderr.includes("from a storytree checkout"), refused.stderr);
 });
 
-test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory clone 2 commits behind origin/main with 3 changed paths, says so first on standard error with STORYTREE_FACTORY=<worktree>, and still answers as it would; a built-in command says nothing", async (t) => {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stale-factory-")));
-  t.after(() => removeTemp(dir));
-  const home = path.join(dir, "home");
-  const factory = healthPlugin(dir);
+function makeStale(dir: string, factory: string): void {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...args], { cwd, stdio: "ignore" });
   const origin = path.join(dir, "origin.git");
   git(dir, "init", "-q", "--bare", origin);
@@ -369,6 +365,21 @@ test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory 
   git(elsewhere, "push", "-q", "origin", "HEAD:main");
   git(factory, "fetch", "-q", "origin", "main");
   for (const mine of ["mine-1.txt", "mine-2.txt", "mine-3.txt"]) writeFileSync(path.join(factory, mine), mine);
+}
+
+function placedInCheckout(dir: string): { readonly checkout: string; readonly script: string } {
+  const checkout = path.join(dir, "checkout");
+  cpSync(command.dir, path.join(checkout, "dist"), { recursive: true });
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "storytree" }));
+  return { checkout, script: path.join(checkout, "dist", path.basename(command.script)) };
+}
+
+test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory clone 2 commits behind origin/main with 3 changed paths, says so first on standard error with STORYTREE_FACTORY=<worktree>, and still answers as it would; a built-in command says nothing", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-stale-factory-")));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const factory = healthPlugin(dir);
+  makeStale(dir, factory);
   const invoke = (args: string[]) => storytree(command.script, args, { cwd: dir, home, env: { STORYTREE_FACTORY: factory } });
   assert.equal((await invoke(["settings", "set", "module", "ci-health", "plugin", "my-health"])).code, 0);
 
@@ -384,6 +395,34 @@ test("plugin-loader 5.25 · a command a factory plugin adds, run from a factory 
   const builtIn = await invoke(["settings", "show"]);
   assert.equal(builtIn.code, 0, builtIn.stderr);
   assert.doesNotMatch(builtIn.stderr, /behind origin\/main|changed paths|STORYTREE_FACTORY=/);
+});
+
+test("plugin-loader 5.25 · a command whose plugin loads from the running checkout's own factory/ says nothing of this computer's stale, changed clone or of the checkout's changed paths; one whose plugin only the clone holds still warns", async (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "storytree-own-factory-")));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const clone = healthPlugin(dir);
+  const own = placedInCheckout(dir);
+  const invoke = (script: string, args: string[]) => storytree(script, args, { cwd: dir, home, env: { STORYTREE_FACTORY: "" } });
+  for (const args of [["settings", "set", "factory", clone], ["plugin", "new", "my-extra"], ["settings", "set", "module", "ci-health", "plugin", "my-health"], ["settings", "set", "module", "my-extra", "plugin", "my-extra"]]) {
+    const set = await invoke(command.script, args);
+    assert.equal(set.code, 0, set.stderr);
+  }
+  makeStale(dir, clone);
+  const verbs = path.join(healthPlugin(own.checkout), "plugins", "my-health", "verbs.js");
+  writeFileSync(verbs, readFileSync(verbs, "utf8").replace("my health is fine", "the checkout's health is fine"));
+  execFileSync("git", ["init", "-q", own.checkout], { stdio: "ignore" });
+
+  const fromCheckout = await invoke(own.script, ["health", "check"]);
+  assert.equal(fromCheckout.code, 0, fromCheckout.stderr);
+  assert.equal(fromCheckout.stdout.trim().split("\n")[0], `the checkout's health is fine in ${dir}`);
+  assert.doesNotMatch(fromCheckout.stderr, /behind origin\/main|changed path|STORYTREE_FACTORY=/);
+
+  const fromClone = await invoke(own.script, ["my-extra", "hello"]);
+  assert.equal(fromClone.code, 0, fromClone.stderr);
+  const first = fromClone.stderr.split("\n")[0]!;
+  assert.ok(first.includes(clone), fromClone.stderr);
+  assert.match(first, /behind origin\/main by 2 commits/);
 });
 
 test("1.40 · with a factory folder chosen and `settings set module ci-health plugin my-health`, the command line lists and runs the factory plugin's family where ci-health's was, its verb handed the door's place; `settings set module ci-health on` mounts ci-health's own again", async (t) => {
@@ -468,14 +507,11 @@ export const families = [{ name: "health", summary: "my own health, from my fact
   });
 });
 
-test("1.46 · library list of a plugin's kind this computer does not mount says how many records of it the library holds, that they are dormant here, and the command that mounts the plugin from this computer's factory, or that the factory has no such plugin (ADR-1178 D3)", async () => {
-  await inWorld(command, async (world) => {
-    const folder = path.join(world.elsewhere, "factory");
-    const plugin = path.join(folder, "plugins", "my-health");
-    mkdirSync(plugin, { recursive: true });
-    const reading = { kind: "my-health.reading", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["my_health"] };
-    writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-health", type: "module", exports: { "./verbs": "./verbs.js" }, storytree: { interface: 1, verbs: [{ from: "./verbs", export: "families" }], recordKinds: [reading] } }));
-    writeFileSync(path.join(plugin, "verbs.js"), `const note = {
+function keepsReadings(plugin: string): void {
+  mkdirSync(plugin, { recursive: true });
+  const reading = { kind: "my-health.reading", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["my_health"] };
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-health", type: "module", exports: { "./verbs": "./verbs.js" }, storytree: { interface: 1, verbs: [{ from: "./verbs", export: "families" }], recordKinds: [reading] } }));
+  writeFileSync(path.join(plugin, "verbs.js"), `const note = {
   consumers: ["agent", "user"],
   command: { family: "my-health", name: "note", summary: "keep a health reading" },
   tool: { name: "my_health_note", description: "keep a health reading" },
@@ -484,6 +520,13 @@ test("1.46 · library list of a plugin's kind this computer does not mount says 
 };
 export const families = [{ name: "my-health", summary: "my own health, from my factory", order: 18, verbs: [note] }];
 `);
+}
+
+test("1.46 · library list of a plugin's kind this computer does not mount says how many records of it the library holds, that they are dormant here, and the command that mounts the plugin from this computer's factory, or that the factory has no such plugin (ADR-1178 D3)", async () => {
+  await inWorld(command, async (world) => {
+    const folder = path.join(world.elsewhere, "factory");
+    const plugin = path.join(folder, "plugins", "my-health");
+    keepsReadings(plugin);
     assert.equal((await world.run(["settings", "set", "factory", folder])).code, 0);
     assert.equal((await world.run(["settings", "set", "module", "my-health", "plugin", "my-health"])).code, 0);
     assert.equal((await world.run(["my-health", "note", "steady"])).code, 0);
@@ -496,6 +539,21 @@ export const families = [{ name: "my-health", summary: "my own health, from my f
     rmSync(plugin, { recursive: true, force: true });
     const absent = await world.run(["library", "list", "my-health.reading"]);
     assert.match(absent.stdout, /^1 my-health\.reading record is dormant here: its plugin, my-health, is not mounted on this computer; my-health is not in this computer's factory, so it cannot be mounted here\.$/m);
+  });
+});
+
+test("plugin-loader 5.30 · library list does not say a dormant plugin is missing from this computer's factory when only the running checkout's own factory/ holds it", async () => {
+  await inWorld(command, async (world) => {
+    const own = placedInCheckout(world.elsewhere);
+    keepsReadings(path.join(own.checkout, "factory", "plugins", "my-health"));
+    const run = (args: string[]) => storytree(own.script, args, { cwd: world.folder, home: world.home, env: { STORYTREE_FACTORY: "" } });
+    for (const args of [["settings", "set", "module", "my-health", "plugin", "my-health"], ["my-health", "note", "steady"], ["settings", "set", "module", "my-health", "on"]]) {
+      const ran = await run(args);
+      assert.equal(ran.code, 0, ran.stderr);
+    }
+    const dormant = await run(["library", "list", "my-health.reading"]);
+    assert.equal(dormant.code, 0, dormant.stderr);
+    assert.match(dormant.stdout, /^1 my-health\.reading record is dormant here: its plugin, my-health, is not mounted on this computer; mount it with storytree settings set module my-health plugin my-health\.$/m);
   });
 });
 

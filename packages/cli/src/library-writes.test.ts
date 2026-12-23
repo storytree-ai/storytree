@@ -452,17 +452,21 @@ test("3.131 · library edit <capability> --parent <id> --increment <increment>, 
   });
 });
 
-test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision", async () => {
+test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too", async () => {
   await inWorld(command, async (world) => {
     const help = await world.run(["library", "edit", "--help"]);
 
     assert.equal(help.code, 0, help.stderr);
     const naming = help.stdout.split("\n").filter((line) => line.includes("--frontCoverOf <story|capability>"));
     assert.ok(naming.some((line) => /existing decision/.test(line) && /founding decision/.test(line)), `no line names --frontCoverOf <story|capability> as how an existing decision becomes a founding decision: ${help.stdout}`);
+    const said = naming.join("\n");
+    assert.match(said, /\blist\b/i, said);
+    assert.match(said, /\breplaces\b[^.;]*\bwhole\b/i, said);
+    assert.match(said, /\bkeep\b/i, said);
   });
 });
 
-test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and the decision is unchanged", async () => {
+test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too, and the decision is unchanged", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign up" });
@@ -477,6 +481,9 @@ test("3.130 · `library edit <decision> --links <capability>` is refused naming 
     assert.notEqual(refused.code, 0, said);
     assert.match(said, new RegExp(`library edit (<decision>|${decision.id}) --frontCoverOf (<story\\|capability>|${form.id})`), said);
     assert.match(said, /founding decision|front cover/i, said);
+    assert.match(said, /\blist\b/i, said);
+    assert.match(said, /\breplaces\b[^.;]*\bwhole\b/i, said);
+    assert.match(said, /\bkeep\b/i, said);
     assert.deepEqual(await library.get(decision.id), before, "the decision is unchanged");
     assert.deepEqual(await library.history({ id: decision.id }), history, "nothing was written to it");
   });

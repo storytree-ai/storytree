@@ -126,12 +126,13 @@ export async function applyPending(records: SchemaRecords, work: WorkModel, reti
   for (const change of pending) {
     const { record, type, base } = change;
     const [latest] = await records.history({ id: record, newest: 1 });
-    if (latest !== undefined && latest.seq !== base && appliedBy(latest.reason, increment.id)) {
+    const ours = latest !== undefined && latest.seq !== base && appliedBy(latest.reason, increment.id);
+    if (ours && carriedOut(change, latest)) {
       applied.push(record);
       done.push(change);
       continue;
     }
-    if (latest === undefined || movedSince(change, latest)) {
+    if (latest === undefined || (!ours && movedSince(change, latest))) {
       const moved = latest === undefined
         ? { seq: base, action: "retired" as const, at: "", actor: undefined }
         : { seq: latest.seq, action: latest.action, at: latest.at, actor: latest.actor };
@@ -303,6 +304,12 @@ function residueBody(increment: string, mark: string, unapplied: readonly Unappl
     ...lines,
     "Redo each against the record as it reads now, or let it go with a reason, then close this.",
   ].join("\n");
+}
+
+function carriedOut(change: PendingChange, written: HistoryEntry): boolean {
+  if ("retire" in change) return written.action === "retired";
+  const live = written.record.fields as Record<string, unknown>;
+  return Object.entries(change.after).every(([field, value]) => isDeepStrictEqual(live[field] ?? null, value));
 }
 
 function movedSince(change: PendingChange, latest: HistoryEntry): boolean {

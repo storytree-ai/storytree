@@ -242,3 +242,17 @@ test("2.31 · The factory folders plugins load from are the running checkout's o
     }
   });
 });
+
+test("2.31 · a package.json that cannot be read or is not JSON, between the starting place and the checkout's root, does not stop the root being found, and one of another name is passed by", async () => {
+  await withTempDir((dir) => {
+    const main = path.join(dir, "main");
+    const own = checkout(main);
+    const other = path.join(main, "packages");
+    const invalid = path.join(other, "part");
+    const unreadable = path.join(invalid, "src");
+    mkdirSync(path.join(unreadable, "package.json"), { recursive: true });
+    writeFileSync(path.join(invalid, "package.json"), "{ not json");
+    writeFileSync(path.join(other, "package.json"), JSON.stringify({ name: "other" }));
+    assert.equal(settings.ownFactory(unreadable), own);
+  });
+});

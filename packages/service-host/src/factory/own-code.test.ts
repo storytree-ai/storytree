@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { git } from "../testing/factory-repo.js";
+import * as code from "./own-code.js";
 import { ownCodeVersion } from "./own-code.js";
 
 test("4.4 · Given the host's checkout, when a commit changes the host's package or a workspace package it stands on, then the host's own code has moved; when a commit lands elsewhere or an edit is uncommitted, then it has not", (t) => {
@@ -47,4 +48,18 @@ test("4.4 · Given the host's checkout, when a commit changes the host's package
   commit();
   assert.notEqual(ownCodeVersion(host), moved, "a lockfile change moves it");
   assert.equal(ownCodeVersion(path.join(tmpdir())), undefined, "a folder in no checkout has no version");
+});
+
+test("4.5 · the checkout's plugin folders are unknown where Git cannot be read, and none where the checkout has no factory/plugins", (t) => {
+  const top = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-own-plugins-")));
+  t.after(() => removeTemp(top));
+  const hostDir = path.join(top, "packages", "host");
+  mkdirSync(hostDir, { recursive: true });
+  writeFileSync(path.join(hostDir, "package.json"), JSON.stringify({ name: "host" }));
+  assert.equal(code.ownPlugins(hostDir), undefined);
+
+  git(top, "init", "-q", "-b", "main");
+  git(top, "add", "-A");
+  git(top, "commit", "-q", "-m", "a change");
+  assert.deepEqual(code.ownPlugins(hostDir), new Map());
 });

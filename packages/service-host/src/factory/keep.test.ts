@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader";
 import { setFactory, setPartOff, setServiceOn } from "@storytree/project-and-caller";
@@ -103,7 +103,7 @@ test("4.4 · After the host's own code moves, the host stops its services and ex
   }
 });
 
-test("4.5 · After the storytree checkout moves, only the services whose plugin folder in its own factory/ changed restart", async (t) => {
+async function checkoutHost(t: TestContext) {
   const home = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-service-host-checkout-")));
   t.after(() => removeTemp(home));
   const voice = (said: string) => plugin("my-voice", "listen", listening(said));
@@ -133,14 +133,18 @@ test("4.5 · After the storytree checkout moves, only the services whose plugin 
   }
 
   const clock = handClock();
+  let cadences = 0;
+  const counted = { now: clock.now, after: (ms: number, fire: () => void) => { if (ms === PULL_MS) cadences += 1; return clock.after(ms, fire); } };
   const lines: string[] = [];
-  const host = startHost({ home, hostDir, clock, log: (line) => lines.push(line), install: async () => {}, ownCode: () => "fixed" });
+  const host = startHost({ home, hostDir, clock: counted, log: (line) => lines.push(line), install: async () => {}, ownCode: () => "fixed" });
   const pid = (id: string) => host.supervisor.states().find((one) => one.id === id)?.pid;
   const pids = (...ids: string[]) => ids.map((id) => pid(`${id}/listen`));
   const said = (id: string, from = 0) => waitUntil(() => lines.slice(from).find((line) => line.startsWith(`${id}/listen: `) && / as pid \d+$/.test(line)), 20_000, `${id}/listen's line`);
   const nextCadence = async (): Promise<number> => {
     const mark = lines.length;
+    const before = cadences;
     await clock.move(PULL_MS);
+    await waitUntil(() => cadences > before, 20_000, "the cadence to finish");
     return mark;
   };
   const hostSaid = (from: number) => lines.slice(from).filter((line) => line.startsWith("service host: "));
@@ -151,7 +155,16 @@ test("4.5 · After the storytree checkout moves, only the services whose plugin 
     assert.match(await said("voice"), /^voice\/listen: voice checkout as pid /);
     await said("echo");
     await said("quiet");
+  } catch (error) {
+    await host.stop();
+    throw error;
+  }
+  return { home, repo, checkout, hostDir, host, lines, voice, echo, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout };
+}
 
+test("4.5 · After the storytree checkout moves, only the services whose plugin folder in its own factory/ changed restart", async (t) => {
+  const { repo, checkout, host, voice, echo, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout } = await checkoutHost(t);
+  try {
     let held = pids("voice", "quiet");
     repo.push({ ...voice("voice computer newer"), ...echo("echo computer newer") }, "both move on this computer");
     let mark = await nextCadence();
@@ -183,6 +196,57 @@ test("4.5 · After the storytree checkout moves, only the services whose plugin 
     assert.deepEqual(pids("voice", "quiet"), held);
     assert.deepEqual(restarted(mark), alone("echo"));
     assert.deepEqual(hostSaid(mark), [movedInCheckout("my-echo")]);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · When the services cannot be read again after a move, every service keeps running, the host says so, and the next cadence restarts the moved service on its new code", async (t) => {
+  const { hostDir, host, voice, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout } = await checkoutHost(t);
+  try {
+    const manifest = path.join(hostDir, "package.json");
+    const readable = readFileSync(manifest, "utf8");
+    let held = pids("voice", "echo", "quiet");
+    commit(inCheckout(voice("voice checkout two")));
+    writeFileSync(manifest, "{ not json");
+    let mark = await nextCadence();
+    assert.deepEqual(pids("voice", "echo", "quiet"), held, "every service keeps running");
+    assert.deepEqual(restarted(mark), []);
+    const [moved, unread, ...more] = hostSaid(mark);
+    assert.equal(moved, movedInCheckout("my-voice"));
+    assert.match(unread ?? "", /^service host: the services could not be read again after the move, so every service keeps its code from before until a later check reads them: /);
+    assert.deepEqual(more, []);
+
+    writeFileSync(manifest, readable);
+    held = pids("echo", "quiet");
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /, "with no further commit");
+    assert.deepEqual(pids("echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("voice"));
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · A cadence at which Git cannot be read in the checkout restarts nothing, and a later change is still followed", async (t) => {
+  const { home, checkout, host, voice, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout } = await checkoutHost(t);
+  try {
+    const repository = path.join(checkout, ".git");
+    const aside = path.join(home, "git-aside");
+    let held = pids("voice", "echo", "quiet");
+    renameSync(repository, aside);
+    let mark = await nextCadence();
+    assert.deepEqual(pids("voice", "echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), []);
+
+    renameSync(aside, repository);
+    commit(inCheckout(voice("voice checkout two")));
+    held = pids("echo", "quiet");
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /);
+    assert.deepEqual(pids("echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("voice"));
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
   } finally {
     await host.stop();
   }

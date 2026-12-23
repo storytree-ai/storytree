@@ -362,6 +362,35 @@ test("10.12 park_increment parks an increment born waiting on another increment,
   });
 });
 
+test("10.83 · queue_increment with waits_on naming a capability queues an increment born waiting on that capability's claim, refused while another session holds it and claimable once released; its listed waits_on description names both an increment and a capability's claim", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("holding"), async (holder) => {
+      await withAgent(folder, claudeCode("queueing"), async (agent) => {
+        const { arc, capability } = await planned(holder);
+        const held = await holder.call("claim", { capability, reason: "building the form" });
+        assert.equal(held.isError, false, held.text);
+
+        const welcome = idOf(await agent.call("queue_increment", { arc, title: "Welcome email", objective: "Send it", body: "Red then green", waits_on: [{ increment: capability, reason: "changes the same form" }] }));
+        assert.deepEqual((await library.waitHolds(welcome)).map(({ on, reason, forGood, claim }) => ({ on, reason, forGood, claim })), [{ on: capability, reason: "changes the same form", forGood: false, claim: true }]);
+        const refused = await agent.call("claim", { increment: welcome, reason: "driving it" });
+        assert.equal(refused.isError, true, refused.text);
+        assert.match(refused.text, new RegExp(`waits on ${capability} \\(changes the same form\\)`));
+
+        const released = await holder.call("release", { capability });
+        assert.equal(released.isError, false, released.text);
+        const claimed = await agent.call("claim", { increment: welcome, reason: "driving it" });
+        assert.equal(claimed.isError, false, claimed.text);
+
+        const waitsOn = ((await agent.inputSchema("queue_increment")).properties as { waits_on: { description: string; items: { properties: { increment: { description: string } } } } }).waits_on;
+        assert.match(waitsOn.description, /increment/i);
+        assert.match(waitsOn.description, /capability.*claim|claim.*capability/i);
+        assert.match(waitsOn.items.properties.increment.description, /increment/i);
+        assert.match(waitsOn.items.properties.increment.description, /capability/i);
+      });
+    });
+  });
+});
+
 test("10.17 park_increment parks an increment born waiting for the owner with its note, why and any rank, so a claim on it is refused until the wait is cleared", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

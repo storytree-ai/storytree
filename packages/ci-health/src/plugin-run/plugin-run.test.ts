@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { build } from "esbuild";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -127,3 +131,93 @@ test("4.2 · a factory plugin's run that skips a test for another platform than 
   run("platform:win32");
   assert.equal((await verified("linux")).state, "passing", "the box cannot re-run a Windows-only test, so the laptop's pass stands");
 });
+
+function checkoutWithPlugins(t: TestContext) {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-checkout-health-")));
+  t.after(() => removeTemp(root));
+  const home = path.join(root, "home");
+  const checkout = path.join(root, "checkout");
+  const own = path.join(checkout, "factory");
+  const computers = path.join(home, "your-factory");
+  const plugin = (factory: string, name: string, passes: boolean) => {
+    const folder = path.join(factory, "plugins", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name, type: "module", scripts: { test: "node --test" } }));
+    writeFileSync(path.join(folder, "hello.test.mjs"), `import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("1.1 · ${name} says hello", () => assert.ok(${passes}));\n`);
+  };
+  plugin(own, "both", true);
+  plugin(computers, "both", false);
+  plugin(computers, "alone", true);
+  mkdirSync(path.join(own, "plugins", "alone", "node_modules"), { recursive: true });
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "storytree", type: "module" }));
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
+  const commit = (folder: string, message: string) => {
+    git(folder, "init");
+    git(folder, "add", "-A");
+    git(folder, "-c", "user.name=Health test", "-c", "user.email=health@example.test", "-c", "commit.gpgsign=false", "commit", "-m", message);
+    git(folder, "update-ref", "refs/remotes/origin/main", "HEAD");
+    return git(folder, "rev-parse", "HEAD");
+  };
+  const ownHead = commit(checkout, "the checkout");
+  const computerHead = commit(computers, "this computer's factory");
+
+  const run = async <T>(script: string): Promise<T> => {
+    const out = path.join(checkout, "dist");
+    mkdirSync(out, { recursive: true });
+    const entry = path.join(out, "entry.ts");
+    writeFileSync(entry, `import { HEALTH_FAMILIES } from ${JSON.stringify(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "verbs.ts"))};\n${script}`);
+    await build({
+      entryPoints: { bundle: entry },
+      outdir: out,
+      outExtension: { ".js": ".mjs" },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node24",
+      logLevel: "silent",
+      banner: { js: `import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);` },
+    });
+    const { STORYTREE_FACTORY: _, NODE_TEST_CONTEXT: __, ...env } = process.env;
+    const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs")], { cwd: checkout, encoding: "utf8", env: { ...env, STORYTREE_HOME: home, NODE_OPTIONS: "" } });
+    assert.equal(ran.status, 0, ran.stderr);
+    return JSON.parse(ran.stdout.trim().split("\n").at(-1)!) as T;
+  };
+  return { checkout, ownHead, computerHead, run };
+}
+
+test("4.3 · `health plugin <name>` run from a checkout runs and records the checkout's own factory/ copy of a plugin that it and this computer's factory folder both hold, and this computer's copy of one its factory/ holds no package of, each under that copy's commit", async (t) => {
+  const world = checkoutWithPlugins(t);
+  const { texts, runs, recorded } = await world.run<{ texts: string[]; runs: string[]; recorded: string[][] }>(`
+const runs = [];
+const recorded = [];
+const story = (name) => ({ id: "story-" + name, title: name, plugin: name, capabilities: [{ id: "cap-" + name, title: "1 · Hello", contracts: [{ id: "contract-" + name, title: "1.1 · " + name + " says hello" }] }] });
+const library = {
+  projectTree: async () => ({ arcs: [], stories: [story("both"), story("alone")] }),
+  recordVerifiedAll: async (entries) => { recorded.push(...entries.map((one) => [one.contractId, one.state])); return entries.map(() => true); },
+  recordHealthRun: async (run) => { runs.push(run.commit); },
+};
+const plugin = HEALTH_FAMILIES[0].verbs.find((one) => one.command.name === "plugin");
+const texts = [];
+for (const name of ["both", "alone"]) texts.push((await plugin.act({ plugin: name }, { library, folder: process.cwd(), project: "fixture", session: "test" }, { door: "command", say: (step) => step.command })).text);
+console.log(JSON.stringify({ texts, runs, recorded }));
+`);
+  assert.deepEqual(recorded, [["contract-both", "passing"], ["contract-alone", "passing"]], texts.join("\n"));
+  assert.deepEqual(runs, [world.ownHead.slice(0, 12), world.computerHead.slice(0, 12)]);
+});
+
+test("map 4.6: `health worklist` run from a checkout reads a plugin's latest main commit from the checkout's own factory/ when it holds the plugin, else from this computer's factory folder", async (t) => {
+  const world = checkoutWithPlugins(t);
+  const { text, plugins } = await world.run<{ text: string; plugins: [string, { commit: string }][] }>(`
+let plugins = [];
+const story = (name) => ({ id: "story-" + name, title: name, plugin: name, capabilities: [] });
+const library = {
+  projectTree: async () => ({ arcs: [], stories: [story("both"), story("alone")] }),
+  healthWorklist: async (options) => { plugins = [...options.plugins]; return []; },
+};
+const worklist = HEALTH_FAMILIES[0].verbs.find((one) => one.command.name === "worklist");
+const { text } = await worklist.act({}, { library, folder: process.cwd(), project: "fixture", session: "test" }, { door: "command", say: (step) => step.command });
+console.log(JSON.stringify({ text, plugins }));
+`);
+  assert.deepEqual(plugins.map(([story, { commit }]) => [story, commit]), [["story-both", world.ownHead], ["story-alone", world.computerHead]], text);
+});
+

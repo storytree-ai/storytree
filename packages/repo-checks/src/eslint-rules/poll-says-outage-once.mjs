@@ -1,7 +1,8 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { FUNCTIONS, some } from "./assertions.mjs";
 import { children, methodOf, repoFile, unchained } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 
 const calledName = (call) => {
@@ -73,7 +74,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     const helpers = new Map();
     const timers = [];
     const named = (fn) => {

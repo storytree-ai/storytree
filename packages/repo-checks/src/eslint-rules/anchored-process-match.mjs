@@ -1,6 +1,7 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { literal, methodOf, readsCmdline, regexOf, repoFile, unchained } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 const MATCHES = new Set(["test", "exec"]);
 const SPAWNS = new Set(["execFile", "execFileSync", "spawn", "spawnSync"]);
@@ -43,7 +44,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     return {
       CallExpression(node) {
         if (unanchoredRegex(node) || unanchoredFullMatch(node)) context.report({ node, messageId: "unanchored" });

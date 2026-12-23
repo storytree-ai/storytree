@@ -9,6 +9,7 @@ import { mappedCode, mappedSurveyReader, type ImportedFolder, type MappedStory }
 import { usePythonParser } from "./python-reader.js";
 import { parsePythonNow, pythonLanguage } from "./tree-sitter.js";
 import { pytestTestedNumbers } from "./python-tests.js";
+import { packageFolder, packageFolders } from "./package-of.js";
 import { folderLanguages } from "./folder-languages.js";
 import { drawImportedStory, manifestsOf, type Drawing } from "./drawing.js";
 import { declaredPlumbing, surveyOwnStory, withDerivedEdges, type Kept, type SurveyedStory } from "./story-reading.js";
@@ -87,7 +88,7 @@ export async function capabilitiesOfFiles(root: string, files: readonly string[]
   const surveyed = await survey(tree);
   const inferred = new Map<string, string>();
   for (const story of tree.stories) {
-    const base = `packages/${packageOf(story)}`;
+    const base = packageFolder(story);
     for (const found of surveyed[story.id]?.files ?? []) if (found.capability !== undefined) inferred.set(path.posix.join(base, found.path), found.capability);
   }
   for (const file of undeclared) if (inferred.has(file)) owners.set(file, { capability: inferred.get(file)!, inferred: true });
@@ -128,8 +129,8 @@ function onlyReExports(file: string, text: string): boolean {
 function storyHolding(tree: AnnotatedTree, file: string, alsoOwned: AlsoOwned): { story: AnnotatedTree["stories"][number]; folder: string } | undefined {
   for (const story of tree.stories) {
     if (story.mapped !== undefined) continue;
-    const name = packagesOf(story, alsoOwned).find((one) => file.startsWith(`packages/${one}/`));
-    if (name !== undefined) return { story, folder: `packages/${name}` };
+    const folder = packageFolders(story, alsoOwned).find((one) => file.startsWith(`${one}/`));
+    if (folder !== undefined) return { story, folder };
     if (packageOf(story) === "app" && file.startsWith("apps/desktop/")) return { story, folder: "apps/desktop" };
     if (story.plugin !== undefined && file.startsWith(`plugins/${story.plugin}/`)) return { story, folder: `plugins/${story.plugin}` };
   }
@@ -255,7 +256,7 @@ export async function storyTests(root: string, tree: AnnotatedTree, capability: 
   }
   const surveyed = (await survey({ ...tree, stories: [story] }))[story.id];
   const numbered = (surveyed?.tests ?? []).flatMap((test) => test.titles.filter((title) => title.package === undefined || own.includes(title.package)).map((title) => title.number));
-  const pytest = await pytestTestedNumbers(root, tree, story.id, surveyed === undefined ? [] : own.map((name) => `packages/${name}`));
+  const pytest = await pytestTestedNumbers(root, tree, story.id, surveyed === undefined ? [] : packageFolders(story, alsoOwned));
   const seen = surveyed !== undefined || pytest.length > 0;
   const languages = seen ? undefined : await folderLanguages(root).catch(() => undefined);
   const unreadable = languages !== undefined && languages.read.length === 0 && languages.unread.length > 0 ? languages.unread : undefined;

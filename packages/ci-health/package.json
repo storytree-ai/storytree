@@ -20,6 +20,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/plugin-loader": "workspace:*",
     "@storytree/base-dev-loop": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
@@ -29,7 +30,7 @@
     "@storytree/plan-usage": "workspace:*"
   },
   "devDependencies": {
-    "@storytree/plugin-loader": "workspace:*",
+    "esbuild": "^0.28.2",
     "@storytree/test-waits": "workspace:*",
     "@types/node": "^24.13.6",
     "tsx": "^4.23.15",

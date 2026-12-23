@@ -11,7 +11,7 @@ import { recordSession } from "./session-outcome.mjs";
 if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath ??= "1";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
-const WORKSPACE_GROUPS = ["packages", "apps"];
+const WORKSPACE_GROUPS = ["packages", "apps", "factory/plugins"];
 
 function runGit(root, args, timeout = 5_000) {
   return spawnSync("git", args, {

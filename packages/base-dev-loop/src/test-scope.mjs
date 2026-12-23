@@ -3,9 +3,9 @@ import { existsSync, globSync, readdirSync, readFileSync, statSync } from "node:
 import path from "node:path";
 
 import { classifyGraph, readImportGraph, reexportNames } from "./import-graph.mjs";
-import { DOCS, full, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments, workflowReads, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
+import { DOCS, full, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, rootReads, SOURCE, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, inWorkspace, withoutComments, workflowReads, RELATIVE_PATH, SPECIFIER } from "./source-text.mjs";
 
-export { classifyGraph, readImportGraph, reexportNames };
+export { classifyGraph, inWorkspace, readImportGraph, reexportNames, WORKSPACE_ROOTS };
 
 const INFRA = "infra";
 const PATH_TOKEN = /[\w.*-]+(?:\/[\w.*-]+)*\/?/g;
@@ -285,8 +285,7 @@ export function classify(files, workspace) {
     }
     const owner = workspace.find((p) => file.startsWith(`${p.dir}/`));
     if (owner === undefined) {
-      const inWorkspace = WORKSPACE_ROOTS.some((base) => file.startsWith(`${base}/`));
-      return full(inWorkspace ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
+      return full(inWorkspace(file) ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
     }
     if (workspace.rootDeps?.includes(owner.name)) {
       return full(`${file} changed in ${owner.name}, which the test harness runs on`);

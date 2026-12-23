@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { affectedProject, changedOnMain, movedInFactory, namedOnMain, type AffectedOptions } from "./affected.js";
+import { affectedProject, changedOnMain, movedInFactory, namedOnMain, type AffectedOptions, type FactoryOf } from "./affected.js";
 import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
 import { readFile } from "node:fs/promises";
 import { codeSurveyReader, surveyCodeName, type ImportedFolder } from "./code-survey/read-survey.js";
@@ -121,9 +121,9 @@ export type { CrossingAnswer, CrossingOptions, ImportedFolder, LinksAnswer };
 
 const MAIN_READ_BACK = 24 * 60 * 60 * 1000;
 
-export async function healthWorklistAt(library: Pick<Library, "projectTree" | "healthWorklist">, folder: string, factory?: string): Promise<HealthWorkItem[]> {
+export async function healthWorklistAt(library: Pick<Library, "projectTree" | "healthWorklist">, folder: string, factoryOf?: FactoryOf): Promise<HealthWorkItem[]> {
   const tree = await library.projectTree();
-  const [changed, plugins] = await Promise.all([changedOnMain(tree.stories, folder, { within: MAIN_READ_BACK }), movedInFactory(tree.stories, factory)]);
+  const [changed, plugins] = await Promise.all([changedOnMain(tree.stories, folder, { within: MAIN_READ_BACK }), movedInFactory(tree.stories, factoryOf)]);
   const offered = await library.healthWorklist({ changed, plugins });
   const unnamed = new Set(offered.flatMap(({ why, waits }) => (waits === undefined && why.reason === "no test names it" ? why.contracts : [])));
   if (unnamed.size === 0) return offered;

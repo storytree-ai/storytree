@@ -99,6 +99,48 @@ test("8.70 a file under plugins/<plugin>/ is placed in that plugin's story by th
   ]);
 });
 
+test("8.75 a changed file under factory/plugins/<plugin>/ is placed in that plugin's story by its capability, declared or inferred by the survey, and one under factory/plugins/ of no plugin story is placed nowhere", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-factory-places-"));
+  const voice = { id: "story-voice", title: "Talk to storytree by voice", plugin: "voice", capabilities: [{ id: "cap-listen", title: "1 · Listening" }, { id: "cap-hush", title: "2 · Hushing" }] };
+  const shop = { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-shop-hush", title: "2 · Hushing" }] };
+  const plan = { arcs: [], stories: [shop, voice] } as unknown as AnnotatedTree;
+  const written = {
+    "factory/plugins/voice/src/capability.json": JSON.stringify({ exceptions: { "new.ts": "2 · Hushing" } }),
+    "factory/plugins/voice/src/listen.ts": "export const listen = 1;\n",
+    "factory/plugins/voice/src/listen.test.ts": 'import { listen } from "./listen.js";\ntest("1.1 listens", () => listen);\n',
+    "factory/plugins/voice/scripts/run.mjs": "console.log(1);\n",
+    "factory/plugins/voicemail/src/listen.ts": "export const listen = 1;\n",
+    "factory/plugins/shop/src/listen.ts": "export const listen = 1;\n",
+  };
+  try {
+    for (const [file, text] of Object.entries(written)) {
+      await mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+      await writeFile(path.join(folder, file), text);
+    }
+    const places = await placeFiles(folder, [
+      "factory/plugins/voice/src/listen.ts",
+      "factory/plugins/voice/src/listen.test.ts",
+      "factory/plugins/voice/src/new.ts",
+      "factory/plugins/voice/src/capability.json",
+      "factory/plugins/voice/scripts/run.mjs",
+      "factory/plugins/voicemail/src/listen.ts",
+      "factory/plugins/shop/src/listen.ts",
+    ], plan);
+    const held = (file: string) => ({ file, path: file, story: { id: voice.id, title: voice.title }, package: "factory/plugins/voice" });
+    assert.deepEqual(places, [
+      { ...held("factory/plugins/voice/src/listen.ts"), capability: "cap-listen", inferred: true },
+      { ...held("factory/plugins/voice/src/listen.test.ts"), capability: "cap-listen", inferred: false },
+      { ...held("factory/plugins/voice/src/new.ts"), capability: "cap-hush", inferred: false },
+      { ...held("factory/plugins/voice/src/capability.json"), capability: "cap-hush", inferred: false },
+      held("factory/plugins/voice/scripts/run.mjs"),
+      { file: "factory/plugins/voicemail/src/listen.ts", path: "factory/plugins/voicemail/src/listen.ts" },
+      { file: "factory/plugins/shop/src/listen.ts", path: "factory/plugins/shop/src/listen.ts" },
+    ]);
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
 test("8.15 a changed file opening with a \"Capability N · title\" header and covered by no capability.json is not placed by it: the survey's inference places it, or nowhere", async () => {
   const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }, { id: "cap-cart", title: "4 · Cart" }] }] } as unknown as AnnotatedTree;
   const texts: Record<string, string> = {

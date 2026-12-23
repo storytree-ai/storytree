@@ -2,7 +2,8 @@ import path from "node:path";
 
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 
-import { dependenciesOf, packageOf, readersReady, specifiersOf } from "./code-survey.js";
+import { dependenciesOf, readersReady, specifiersOf } from "./code-survey.js";
+import { packageFolder } from "./package-of.js";
 import { pythonReader } from "./python-reader.js";
 import { manifestFrom } from "./survey-source.js";
 import { aliasesOf, aliasTargets, type PathAliases } from "./tsconfig.js";
@@ -86,7 +87,7 @@ export async function islandImports(
     const read = survey[story.id];
     if (story.mapped !== undefined || read === undefined) continue;
     for (const file of [...read.files, ...read.tests ?? []]) {
-      const shown = path.posix.normalize(`packages/${packageOf(story)}/${file.path}`);
+      const shown = path.posix.normalize(`${packageFolder(story)}/${file.path}`);
       known.set(`${root}/${shown}`, { full: `${root}/${shown}`, side: "built", shown, story: story.id });
     }
   }

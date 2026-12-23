@@ -166,3 +166,16 @@ test("14.17 · a workspace package.json that is not valid JSON fails the rule wi
   });
   assert.throws(() => partAwaitProblems(root), (error) => error instanceof Error && !(error instanceof SyntaxError) && /packages\/broken\/package\.json/.test(error.message) && /not valid JSON/.test(error.message));
 });
+
+test("14.18 · pnpm lint's part-await rule reports a top-level await that the part of a package under factory/plugins/ reaches, with its module, line, part and import chain there", async (t) => {
+  const plugin = "factory/plugins/voice";
+  const root = workspace(t, {
+    [`${plugin}/package.json`]: JSON.stringify({ name: "@storytree/voice", exports: { "./verbs": "./src/verbs.mjs" }, storytree: { verbs: [{ from: "./verbs", export: "FAMILIES" }] } }),
+    [`${plugin}/src/verbs.mjs`]: `import { main } from "./feed.mjs";\nexport const FAMILIES = [main];\n`,
+    [`${plugin}/src/feed.mjs`]: GUARDED,
+  });
+  const problems = await partAwaitProblems(root);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.ok(problems[0].startsWith(`${plugin}/src/feed.mjs:3 holds a top-level await, and @storytree/voice's verbs part ./verbs reaches it by static import (${plugin}/src/verbs.mjs → ${plugin}/src/feed.mjs)`), problems[0]);
+  assert.match(problems[0], /escape_52f3a00865d7/);
+});

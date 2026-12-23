@@ -5,34 +5,29 @@ import { packageProblems } from "../rules/package-rule/package-rule.ts";
 
 const STORY_ID = /^story_[0-9a-f]{12}$/;
 
-function markedPackages(root) {
-  const dir = path.join(root, "packages");
+function packagesIn(root, group) {
   let folders;
   try {
-    folders = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    folders = readdirSync(path.join(root, group), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
   } catch {
     return [];
   }
-  const marked = [];
-  for (const folder of folders) {
-    let manifest;
-    try {
-      manifest = JSON.parse(readFileSync(path.join(dir, folder, "package.json"), "utf8").replace(/^\uFEFF/, ""));
-    } catch {
-      continue;
-    }
+  return folders.flatMap((folder) => {
+    const manifest = readManifest(path.join(root, group, folder, "package.json"));
+    if (manifest === undefined) return [];
     const story = manifest?.story;
-    if (typeof story === "string" && STORY_ID.test(story)) marked.push({ folder, story });
-  }
-  return marked;
+    return [{ folder, dir: `${group}/${folder}`, story: typeof story === "string" && STORY_ID.test(story) ? story : undefined }];
+  });
 }
+
+const markedPackages = (root, group = "packages") => packagesIn(root, group).filter(({ story }) => story !== undefined);
 
 function sharedStoryProblems(marked) {
   const byStory = new Map();
-  for (const { folder, story } of marked) byStory.set(story, [...(byStory.get(story) ?? []), folder]);
+  for (const { dir, story } of marked) byStory.set(story, [...(byStory.get(story) ?? []), dir]);
   return [...byStory]
-    .filter(([, folders]) => folders.length > 1)
-    .map(([story, folders]) => `${folders.map((folder) => `packages/${folder}`).join(" and ")} name the same story ${story} in their package.json: a story owns exactly one package (ADR-1078 rule 4)`);
+    .filter(([, dirs]) => dirs.length > 1)
+    .map(([story, dirs]) => `${dirs.join(" and ")} name the same story ${story} in their package.json: a story owns exactly one package (ADR-1078 rule 4)`);
 }
 
 function readManifest(file) {
@@ -158,5 +153,7 @@ export const EDGES = { edges: DECLARED.edges };
 export function boundaryProblems(root) {
   const marked = markedPackages(root);
   const stories = marked.map(({ folder }) => folder);
-  return [...sharedStoryProblems(marked), ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES }), ...undiscoveredPartProblems(root)];
+  const plugins = packagesIn(root, "factory/plugins");
+  const storyless = plugins.filter(({ story }) => story === undefined).map(({ dir }) => `${dir} names no story in its package.json: every package belongs to a story (ADR-0805 D5)`);
+  return [...sharedStoryProblems([...marked, ...plugins.filter(({ story }) => story !== undefined)]), ...storyless, ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES }), ...undiscoveredPartProblems(root)];
 }

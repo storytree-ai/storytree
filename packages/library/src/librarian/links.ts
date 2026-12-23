@@ -44,7 +44,7 @@ export async function unrestedDecisions(library: LibrarianLibrary, read: Promise
   const restedOn = new Set(notes.flatMap((note) => note.fields.links ?? []));
   const accepted = new Set((await library.decisions()).filter(({ status }) => status === "accepted").map(({ record }) => record.id));
   return notes.filter((note): note is SchemaRecord<"decision"> =>
-    note.type === "decision" && note.fields.frontCoverOf === undefined && !restedOn.has(note.id) && accepted.has(note.id));
+    note.type === "decision" && note.fields.frontCoverOf === undefined && note.fields.wholeProject !== true && !restedOn.has(note.id) && accepted.has(note.id));
 }
 
 export async function unfiledDecisions(library: LibrarianLibrary, cursor: number, read: Promise<readonly Note[]> | readonly Note[] = allNotes(library)): Promise<SchemaRecord<"decision">[]> {
@@ -52,7 +52,7 @@ export async function unfiledDecisions(library: LibrarianLibrary, cursor: number
   const written = new Set((await library.history({ since: cursor, types: ["decision"] })).map((change) => change.recordId));
   const accepted = new Set((await library.decisions()).filter(({ status }) => status === "accepted").map(({ record }) => record.id));
   return notes.filter((note): note is SchemaRecord<"decision"> =>
-    note.type === "decision" && note.fields.frontCoverOf === undefined && written.has(note.id) && accepted.has(note.id));
+    note.type === "decision" && note.fields.frontCoverOf === undefined && note.fields.wholeProject !== true && written.has(note.id) && accepted.has(note.id));
 }
 
 export async function relatedUnlinked(library: LibrarianLibrary, cursor: number, read: Promise<readonly Note[]> | readonly Note[] = allNotes(library)): Promise<Related[]> {
@@ -76,5 +76,5 @@ export async function brokenEdges(library: LibrarianLibrary, read: Promise<reado
 }
 
 function frontCoverOf(note: Note): BrokenEdge[] {
-  return note.type === "decision" && note.fields.frontCoverOf !== undefined ? [{ from: note.id, field: "frontCoverOf", to: note.fields.frontCoverOf }] : [];
+  return note.type === "decision" ? (note.fields.frontCoverOf ?? []).map((to) => ({ from: note.id, field: "frontCoverOf", to })) : [];
 }

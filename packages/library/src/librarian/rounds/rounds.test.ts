@@ -258,7 +258,7 @@ test("26.10 a plugin's curation guidance is offered only when its own kinds were
   });
 });
 
-test("26.13 the worklist lists, with its count, each accepted decision written or edited since the session started that sits on no shelf, whatever links to it, apart from the unrested-links list", async () => {
+test("26.13 the worklist lists, with its count, each accepted decision written or edited since the session started that sits on no shelf, whatever links to it, leaving out one carrying the whole-project mark, apart from the unrested-links list", async () => {
   await withLibrary(async (library) => {
     const decide = (title: string, more: object = {}) => library.recordDecision({ title, text: `${title}.`, status: "accepted", ...more });
     const story = await library.addStory({ title: "Visitor can sign up" });
@@ -271,6 +271,8 @@ test("26.13 the worklist lists, with its count, each accepted decision written o
     const resting = await decide("Written resting on another");
     await library.editNote(resting.id, { links: [linked.id], justifications: { [linked.id]: "Follow it for where the rest sits." } });
     await decide("Written on a shelf", { frontCoverOf: story.id });
+    await decide("Written on two shelves", { frontCoverOf: [story.id, (await library.addCapability({ story: story.id, title: "Email form" })).id] });
+    const whole = await decide("Written about the whole project", { wholeProject: true });
     await library.recordDecision({ title: "Written but proposed", text: "Not yet accepted.", status: "proposed" });
     await library.editNote(edited.id, { text: "Edited during the session, again." });
 
@@ -278,15 +280,96 @@ test("26.13 the worklist lists, with its count, each accepted decision written o
     const unfiled = [bare, linked, resting, edited];
     const full = await worklist(library, { since: cursor });
     assert.deepEqual(full.rest?.unfiled?.map(({ id }) => id).sort(byId), unfiled.map(({ id }) => id).sort(byId));
-    assert.deepEqual(full.rest?.links.map(({ id }) => id).sort(byId), [old.id, edited.id, bare.id, resting.id].sort(byId), "the unrested-links list is as before: linked-to and shelved decisions leave it");
+    assert.deepEqual(full.rest?.links.map(({ id }) => id).sort(byId), [old.id, edited.id, bare.id, resting.id].sort(byId), "the unrested-links list: linked-to, shelved and whole-project decisions leave it");
 
     const view = worklistView(full);
     assert.deepEqual([...(view.rest?.unfiled ?? [])].sort((a, b) => byId(a.id, b.id)), unfiled.map(({ id, fields }) => ({ id, type: "decision", title: fields.title })).sort((a, b) => byId(a.id, b.id)));
     assert.equal(view.rest?.counts.unfiled, 4);
     assert.equal(view.rest?.counts.links, 4);
 
+    assert.ok(!full.rest?.unfiled?.some(({ id }) => id === whole.id), "a whole-project decision is filed, as the whole project's");
     const unsure = await worklist(library, {});
     assert.equal(unsure.rest?.unfiled, undefined, "with no session start the list is left out");
+  });
+});
+
+test("26.14 · the supersede tool refuses a new successor naming no frontCoverOf and no wholeProject when the first replaced decision has neither, naming both, and writes nothing; one naming either, or inheriting a shelf list or the mark from the first replaced decision, is recorded", async () => {
+  await withLibrary(async (library) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = await library.addCapability({ story: story.id, title: "Email form" });
+    const decide = (title: string, more: object = {}) => library.recordDecision({ title, text: `${title}.`, status: "accepted", ...more });
+    const bare = await decide("Mail by hand");
+    const shelved = await decide("Mail by queue", { frontCoverOf: [form.id, story.id] });
+    const whole = await decide("Everything is tested", { wholeProject: true });
+    const call: ToolCall = { library, project: library.name, folder: ".", caller: { session: "curator" }, writer: { actor: "curator" }, log: { lines: async () => [] } };
+    const acts = new Map<string, (args: unknown) => Promise<ToolAnswer>>();
+    librarianTools().registerTools!((name, _description, input, act) => void acts.set(name, (args) => act(input.parse(args), call)));
+    const supersede = (olds: string[], successor: object) => acts.get("supersede")!({ olds, successor, justifications: Object.fromEntries(olds.map((old) => [old, "It replaces that."])) });
+    const fieldsOf = async (answer: ToolAnswer) => (await library.get(answer.data!.id as string))?.fields as { frontCoverOf?: string[]; wholeProject?: boolean };
+
+    const { cursor } = await library.changesSince(0);
+    await assert.rejects(supersede([bare.id], { title: "Mail by machine", text: "By machine." }), (error: Error) => error.message.includes("frontCoverOf") && error.message.includes("wholeProject"), "a successor naming neither, over an old one with neither");
+    assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
+    assert.equal((await library.decision(bare.id))?.status, "accepted", "the old decision is unchanged");
+    for (const [second, what] of [[shelved, "a shelved one"], [whole, "a whole-project one"]] as const) {
+      await assert.rejects(supersede([bare.id, second.id], { title: "Mail by both", text: "Both." }), (error: Error) => error.message.includes("frontCoverOf") && error.message.includes("wholeProject"), `the first replaced has neither, though the second is ${what}`);
+      assert.deepEqual((await library.changesSince(cursor)).changes, [], "nothing was written");
+      assert.deepEqual([(await library.decision(bare.id))?.status, (await library.decision(second.id))?.status], ["accepted", "accepted"], "both old decisions are unchanged");
+    }
+
+    assert.deepEqual((await fieldsOf(await supersede([shelved.id, bare.id], { title: "Mail by Postmark", text: "Postmark." }))).frontCoverOf, [form.id, story.id], "the first old one's whole shelf list");
+    const marked = await fieldsOf(await supersede([whole.id], { title: "Everything is tested twice", text: "Twice." }));
+    assert.equal(marked.wholeProject, true, "the first old one's mark");
+    assert.equal(marked.frontCoverOf, undefined);
+
+    const one = await decide("Mail is logged");
+    assert.deepEqual((await fieldsOf(await supersede([one.id], { title: "Mail is logged daily", text: "Daily.", frontCoverOf: form.id }))).frontCoverOf, [form.id], "one id named");
+    const two = await decide("Mail is signed");
+    assert.deepEqual((await fieldsOf(await supersede([two.id], { title: "Mail is signed twice", text: "Twice.", frontCoverOf: [story.id, form.id] }))).frontCoverOf, [story.id, form.id], "several ids named");
+    const three = await decide("Mail is polite");
+    assert.equal((await fieldsOf(await supersede([three.id], { title: "Mail is polite always", text: "Always.", wholeProject: true }))).wholeProject, true, "the mark named");
+  });
+});
+
+test("26.15 · the worklist's rest.wholeProject and the view's counts.wholeProject count the accepted decisions carrying the whole-project mark that were created on or after the day the mark was introduced, a decision marked later by an edit not counted, and the count is a number with no list of them", async (t) => {
+  await withLibrary(async (library) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T12:00:00.000Z") });
+    try {
+      const decide = (title: string, more: object = {}) => library.recordDecision({ title, text: `${title}.`, status: "accepted", ...more });
+      await decide("Marked when old", { wholeProject: true });
+      const oldBare = await decide("Bare when old");
+      const story = await library.addStory({ title: "Visitor can sign up" });
+
+      t.mock.timers.setTime(Date.parse("2026-12-20T23:59:59.999Z"));
+      const justBefore = await decide("Marked the instant before the day", { wholeProject: true });
+      assert.equal((await library.decision(justBefore.id))?.record.createdAt, "2026-12-20T23:59:59.999Z", "created just before the day");
+      t.mock.timers.setTime(Date.parse("2026-12-21T00:00:00.000Z"));
+      const atStart = await decide("Marked as the day begins", { wholeProject: true });
+      assert.equal((await library.decision(atStart.id))?.record.createdAt, "2026-12-21T00:00:00.000Z", "created at the day's first instant");
+
+      t.mock.timers.setTime(Date.parse("2027-03-01T12:00:00.000Z"));
+      await library.editNote(oldBare.id, { wholeProject: true });
+      const first = await decide("Marked first", { wholeProject: true });
+      const second = await decide("Marked second", { wholeProject: true });
+      const replaced = await decide("Marked then replaced", { wholeProject: true });
+      const replacing = await decide("Marked replacing", { wholeProject: true, supersedes: [replaced.id], justifications: { [replaced.id]: "It replaces that." } });
+      await library.recordDecision({ title: "Marked but proposed", text: "Maybe.", status: "proposed", wholeProject: true });
+      await decide("On a shelf", { frontCoverOf: story.id });
+      await decide("Bare");
+
+      for (const options of [{}, { since: 0 }]) {
+        const full = await worklist(library, options);
+        const counted = [atStart, first, second, replacing].length;
+        assert.equal(full.rest?.wholeProject, counted, `rest.wholeProject (${JSON.stringify(options)})`);
+        const view = worklistView(full);
+        assert.equal(view.rest?.counts.wholeProject, counted, `counts.wholeProject (${JSON.stringify(options)})`);
+        assert.equal(typeof full.rest?.wholeProject, "number");
+        assert.deepEqual(Object.keys(view.rest ?? {}).filter((key) => /whole/i.test(key)), [], "no list of them in the view");
+        assert.deepEqual(Object.keys(full.rest ?? {}).filter((key) => /whole/i.test(key) && key !== "wholeProject"), [], "no list of them in the worklist");
+      }
+    } finally {
+      t.mock.timers.reset();
+    }
   });
 });
 
@@ -328,7 +411,7 @@ test("26.12 · the link tool takes why, the supersede tool justifications and th
     await acts.get("link")!({ from: term.id, to: queue.id });
     assert.deepEqual(((await library.get(term.id))?.fields as { links?: string[] }).links, [queue.id], "a definition's link to its decision needs no why");
 
-    const answer = await acts.get("supersede")!({ olds: [hand.id], successor: { title: "Mail by machine", text: "By machine." }, justifications: { [hand.id]: "Machines replace sending by hand." } });
+    const answer = await acts.get("supersede")!({ olds: [hand.id], successor: { title: "Mail by machine", text: "By machine.", wholeProject: true }, justifications: { [hand.id]: "Machines replace sending by hand." } });
     assert.deepEqual(await justified(answer.data!.id as string), { [hand.id]: "Machines replace sending by hand." });
 
     await acts.get("annotate")!({ target: log.id, by: retries.id, note: "Retries are logged once.", date: "2026-11-20", clauses: ["D1"], why: "Retries narrow what is logged." });

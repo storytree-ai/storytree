@@ -18,7 +18,8 @@ export const DECISION_RECORD_SCHEMAS = {
       title: nonEmpty,
       text: nonEmpty,
       links: ids.optional(),
-      frontCoverOf: z.string().optional(),
+      frontCoverOf: z.array(z.string()).min(1).optional(),
+      wholeProject: z.literal(true).optional(),
       status: z.enum(["proposed", "accepted"]),
       number: z.number().int().positive().optional(),
       supersedes: ids.optional(),
@@ -61,6 +62,13 @@ export const DECISION_RECORD_SCHEMAS = {
     })
     .strict()
     .superRefine((fields, context) => {
+      if (fields.frontCoverOf !== undefined && fields.wholeProject === true) {
+        context.addIssue({
+          code: "custom",
+          path: ["wholeProject"],
+          message: 'a decision on a shelf is not about the whole project: it carries "frontCoverOf" or "wholeProject", not both',
+        });
+      }
       const authority = fields.authority;
       if (authority !== undefined && authority.basis.startsWith("owner-") && authority.ownerSaid === undefined) {
         context.addIssue({
@@ -80,7 +88,7 @@ export const DECISION_RECORD_SCHEMAS = {
 } as const;
 
 export const DECISION_SCHEMA_VERSIONS: Readonly<Record<keyof typeof DECISION_RECORD_SCHEMAS, number>> = {
-  decision: 2,
+  decision: 3,
   decisionNumbering: 1,
 };
 
@@ -91,5 +99,12 @@ export const DECISION_UPGRADES: readonly UpgradeStep[] = [
     name: "decision-status",
     reads: [],
     up: (fields) => ({ ...fields, status: "accepted" }),
+  },
+  {
+    type: "decision",
+    from: 2,
+    name: "decision-front-cover-list",
+    reads: ["frontCoverOf"],
+    up: (fields) => (typeof fields.frontCoverOf === "string" ? { ...fields, frontCoverOf: [fields.frontCoverOf] } : fields),
   },
 ];

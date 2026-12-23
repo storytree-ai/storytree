@@ -57,13 +57,13 @@ function numberIn(text: string): number {
 
 test("6.1 two `adr new` run at once get different, increasing numbers", async () => {
   await inWorld(command, async (world) => {
-    const first = await world.run(["adr", "new", "--title", "Use Postgres", "--text", "One database per project", "--status", "accepted", "--project", world.project]);
+    const first = await world.run(["adr", "new", "--title", "Use Postgres", "--text", "One database per project", "--status", "accepted", "--whole-project", "--project", world.project]);
     assert.equal(first.code, 0, first.stderr);
     const before = numberIn(first.stdout);
 
     const [a, b] = await Promise.all([
-      world.run(["adr", "new", "--title", "Send through Mailgun", "--text", "Simplest API", "--status", "accepted", "--project", world.project]),
-      world.run(["adr", "new", "--title", "Ship on Tuesdays", "--text", "Quietest day", "--status", "accepted", "--project", world.project]),
+      world.run(["adr", "new", "--title", "Send through Mailgun", "--text", "Simplest API", "--status", "accepted", "--whole-project", "--project", world.project]),
+      world.run(["adr", "new", "--title", "Ship on Tuesdays", "--text", "Quietest day", "--status", "accepted", "--whole-project", "--project", world.project]),
     ]);
 
     assert.equal(a.code, 0, a.stderr);
@@ -114,7 +114,7 @@ test("6.4 a composed statement reads stale after its decision's text changes", a
 
 test("6.6 `adr new --number` keeps the supplied number and refuses reuse or invalid numbers", async () => {
   await inWorld(command, async (world) => {
-    const args = ["adr", "new", "--title", "Imported", "--text", "Full record: ADR-0621", "--status", "accepted", "--project", world.project, "--number"];
+    const args = ["adr", "new", "--title", "Imported", "--text", "Full record: ADR-0621", "--status", "accepted", "--whole-project", "--project", world.project, "--number"];
     const created = await world.run([...args, "621"]);
     assert.equal(created.code, 0, created.stderr);
     assert.equal(numberIn(created.stdout), 621);

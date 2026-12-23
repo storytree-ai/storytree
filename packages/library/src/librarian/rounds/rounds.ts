@@ -42,6 +42,7 @@ export interface Worklist {
     readonly unread?: string;
     readonly processes?: ProcessGaps;
     readonly questions: SchemaRecord<"question">[];
+    readonly wholeProject: number;
   };
   readonly plugins?: PluginGuidance[];
 }
@@ -83,6 +84,8 @@ async function pluginGuidance(library: LibrarianLibrary, due: readonly string[],
   });
 }
 
+const WHOLE_PROJECT_FROM = "2026-12-21";
+
 export async function worklist(library: LibrarianLibrary, options: WorklistOptions): Promise<Worklist> {
   const phase = async (name: string): Promise<void> => options.progress?.(name);
   await phase("graduation");
@@ -113,6 +116,7 @@ export async function worklist(library: LibrarianLibrary, options: WorklistOptio
   await phase("questions");
   const questions = await library.lapsedQuestions(options.now);
   const offered = await plugins();
+  const wholeProject = (await library.decisions()).filter(({ status, record }) => status === "accepted" && record.fields.wholeProject === true && record.createdAt >= WHOLE_PROJECT_FROM).length;
   return {
     graduation,
     rest: {
@@ -124,6 +128,7 @@ export async function worklist(library: LibrarianLibrary, options: WorklistOptio
       health,
       ...(processes === undefined ? {} : { processes }),
       questions,
+      wholeProject,
     },
     ...offered,
   };
@@ -149,7 +154,7 @@ export interface WorklistView {
     readonly unread?: string;
     readonly processes?: { processes: NoteRef[]; tools: string[] };
     readonly questions: NoteRef[];
-    readonly counts: { links: number; unfiled?: number; related?: number; health: number; catalogue?: number; marked?: number; processes?: number; questions: number };
+    readonly counts: { links: number; unfiled?: number; related?: number; health: number; catalogue?: number; marked?: number; processes?: number; questions: number; wholeProject: number };
   };
   readonly plugins?: { plugin: string; kinds: readonly string[]; guidance: NoteRef[]; framing: string }[];
 }
@@ -184,6 +189,7 @@ export function worklistView(full: Worklist): WorklistView {
         ...(rest.marked === undefined ? {} : { marked: rest.marked.length }),
         ...(rest.processes === undefined ? {} : { processes: rest.processes.processes.length }),
         questions: rest.questions.length,
+        wholeProject: rest.wholeProject,
       },
     },
     ...(plugins === undefined ? {} : { plugins }),

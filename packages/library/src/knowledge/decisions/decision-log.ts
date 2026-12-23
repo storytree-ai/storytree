@@ -5,10 +5,14 @@ import { byCreation, checkReference, checkReferences, type Expected, type Fields
 const COVERABLE: Expected = { name: "story or capability", types: ["story", "capability"] };
 
 export function checkFrontCover(records: SchemaRecords, frontCoverOf: unknown): Promise<void> {
-  return checkReference(records, "frontCoverOf", frontCoverOf, COVERABLE);
+  return Array.isArray(frontCoverOf) ? checkReferences(records, "frontCoverOf", frontCoverOf, COVERABLE) : checkReference(records, "frontCoverOf", frontCoverOf, COVERABLE);
 }
 
-export type NewDecision = Omit<FieldsOf<"decision">, "composed">;
+export function listedShelves<T extends { readonly frontCoverOf?: unknown }>(fields: T): T {
+  return typeof fields.frontCoverOf === "string" ? { ...fields, frontCoverOf: [fields.frontCoverOf] } : fields;
+}
+
+export type NewDecision = Omit<FieldsOf<"decision">, "composed" | "frontCoverOf"> & { readonly frontCoverOf?: string | string[] | undefined };
 export type DecisionStatus = FieldsOf<"decision">["status"] | "superseded";
 export interface DecisionView {
   readonly record: SchemaRecord<"decision">;
@@ -200,8 +204,8 @@ export class DecisionLog {
     await this.#checkFrontCover(decision.frontCoverOf);
     await checkReferences(this.#records, "supersedes", decision.supersedes, "decision");
     await checkClauseSupersession(this.#records, decision);
-    const justified = await justifiedEdit(this.#records, undefined, undefined, decision);
-    return this.#records.create("decision", justified, {
+    const justified = await justifiedEdit(this.#records, undefined, undefined, listedShelves(decision));
+    return this.#records.create("decision", justified as FieldsOf<"decision">, {
       ...options, sequence: "number",
       ...(floor === undefined ? {} : { sequenceFloor: floor }),
       ...(own ? { sequenceNeverHeld: true } : {}),

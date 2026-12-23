@@ -2,7 +2,7 @@ import { byCreation, checkReference, checkReferences, type Expected, type Fields
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
-import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
+import { addedEdges, checkClauseSupersession, checkFrontCover, DecisionLog, justifiedEdit, listedShelves, partlySupersedes, prunedEdit, restoredEdit, type ArchivedDecisionLink, type DecisionLinkBacklog, type DecisionLinkChanges, type DecisionLinkSpan, type DecisionView, type NarrowsMove, type NewDecision, type SupersessionPairs } from "../decisions/index.js";
 import { keptVectors, keyOf, MemoryVectors, rankByMeaning, renderNote, type EmbedderSource, type VectorStore } from "../search/embedding.js";
 import { artifactsOnly, frontCovers } from "./front-covers.js";
 import { relatedEach, relatedTo, type Related, type RelatedOptions, type SimilarityDoc } from "./similarity.js";
@@ -69,7 +69,7 @@ function movedEdges(stored: object, edit: NoteEdit): NoteEdit {
 }
 
 export type NoteEdit = {
-  [K in NoteType]: { [F in keyof FieldsOf<K>]?: FieldsOf<K>[F] | undefined };
+  [K in NoteType]: { [F in keyof FieldsOf<K>]?: (F extends "frontCoverOf" ? FieldsOf<K>[F] | string : FieldsOf<K>[F]) | undefined };
 }[NoteType];
 
 export const KNOWLEDGE_KINDS: readonly KnowledgeKind[] = Object.keys(ARTIFACT_KINDS) as KnowledgeKind[];
@@ -253,7 +253,10 @@ export class Knowledge {
     const references = checked(note.fields, fields);
     await this.#checkNoteReferences(references, note.type);
     if (LINK_FIELDS.some((field) => field in fields)) await this.#refuseLinkLoop(id, { ...note.fields, ...fields });
-    if ("frontCoverOf" in fields) await this.#checkFrontCover(fields.frontCoverOf);
+    if ("frontCoverOf" in fields) {
+      await this.#checkFrontCover(fields.frontCoverOf);
+      fields = listedShelves(fields);
+    }
     if ("supersedes" in fields) {
       await checkReferences(this.#records, "supersedes", (references as Partial<FieldsOf<"decision">>).supersedes, "decision");
       if (Array.isArray(fields.supersedes)) await this.#refuseSupersessionLoop(id, fields.supersedes);

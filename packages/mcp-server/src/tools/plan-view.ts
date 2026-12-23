@@ -274,10 +274,9 @@ interface Spine {
 function shelvesOf(decisions: readonly DecisionView[]): Map<string, Spine[]> {
   const shelves = new Map<string, Spine[]>();
   for (const { record, status } of decisions) {
-    const node = record.fields.frontCoverOf;
-    if (node === undefined || status === "superseded") continue;
+    if (status === "superseded") continue;
     const { title, number } = record.fields;
-    shelves.set(node, [...(shelves.get(node) ?? []), { id: record.id, title, ...(number === undefined ? {} : { number }) }]);
+    for (const node of record.fields.frontCoverOf ?? []) shelves.set(node, [...(shelves.get(node) ?? []), { id: record.id, title, ...(number === undefined ? {} : { number }) }]);
   }
   return shelves;
 }

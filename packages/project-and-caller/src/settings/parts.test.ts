@@ -56,7 +56,7 @@ test("2.20 `settings set factory <folder>` chooses this computer's factory folde
     assert.deepEqual(setFactory(path.join(home, "factory"), home), { status: "already a factory", folder: path.join(home, "factory") }, "a folder with the factory's shape is accepted as it is");
 
     assert.deepEqual(switchPart("forest", "plugin", parts, home, "my-forest"), ["forest"]);
-    assert.deepEqual({ ...readStandIns(home), switched: undefined }, { folder: path.join(home, "factory"), plugins: { forest: "my-forest" }, switched: undefined, history: {} });
+    assert.deepEqual({ ...readStandIns(home, home), switched: undefined },{ folder: path.join(home, "factory"), plugins: { forest: "my-forest" }, switched: undefined, history: {} });
     const standIns = readStandIns(home).plugins;
     assert.match(switchedSaid(new Map([["forest", "forest"]]), standIns), /forest \(my-forest stands in for it\)/);
     assert.match(partsSaid(parts, new Map([["forest", "forest"]]), standIns), /^  forest: off, my-forest stands in for it$/m);
@@ -99,7 +99,7 @@ test("2.21 With no factory setting, storytree makes and uses its own factory fol
     assert.equal(existsSync(made), false, "reading it writes nothing");
     assert.deepEqual(makeFactoryFolder(home), { folder: made, chosen: false });
     assert.ok(statSync(path.join(made, "plugins")).isDirectory(), "the factory's shape: a plugins folder");
-    assert.deepEqual(readStandIns(home), { folder: made, plugins: {}, switched: {}, history: {} }, "the hosts load plugins from it");
+    assert.deepEqual(readStandIns(home, dir), { folder: made,plugins: {}, switched: {}, history: {} }, "the hosts load plugins from it");
     assert.equal(existsSync(path.join(home, "settings.json")), false, "the default is not saved as a setting");
 
     mkdirSync(path.join(made, "plugins", "my-forest"));

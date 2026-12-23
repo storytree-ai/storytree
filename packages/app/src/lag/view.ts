@@ -34,6 +34,17 @@ function readOverlays(document: Document): Pick<PageState, "menu" | "menuDrawn" 
   };
 }
 
+function readSurface(document: Document): string {
+  const { menu, journal, feedback } = readOverlays(document);
+  if (menu !== undefined) return `menu:${menu}`;
+  if (journal) return "journal";
+  if (feedback) return "feedback";
+  const panel = document.querySelector<HTMLElement>(".story-panel");
+  if (panel !== null && !panel.hidden) return "story-panel";
+  if (document.body.dataset.start === "settling") return "opening";
+  return document.querySelector<HTMLElement>("[data-forest-mode]")?.dataset.forestMode ?? "app";
+}
+
 function readPage(win: RecorderWindow, withProgress: boolean): PageState {
   const document = win.document;
   const panel = document.querySelector<HTMLElement>(".story-panel");
@@ -60,6 +71,7 @@ export function mountLagRecorder(bridge: LagBridge, win: RecorderWindow = window
     catalogue: CATALOGUE,
     send: (readings) => bridge.recordLag(readings),
     size: (story) => win.storytreeGlobe?.islands().find((island) => island.story === story)?.capabilities,
+    surface: () => readSurface(win.document),
   });
   let watching = false;
   const watch = () => {
@@ -73,6 +85,7 @@ export function mountLagRecorder(bridge: LagBridge, win: RecorderWindow = window
   };
   const onInput = (event: Event) => {
     if (!event.isTrusted) return recorder.scripted();
+    recorder.made(event.timeStamp, event.type as "pointerdown" | "keydown");
     const mode = event.type === "pointerdown" && (event.target as Element | null)?.tagName === "CANVAS" && sheetDrag(event as PointerEvent) === "spin"
       ? readPage(win, false).mode : undefined;
     if (mode === "forest" || mode === "library") recorder.turnStart(event.timeStamp, mode);

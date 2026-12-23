@@ -15,7 +15,8 @@ const loadModule = () => import("./capture-runs.mjs");
 
 const OK = `import { appendFileSync } from "node:fs";\nappendFileSync(process.argv[2], process.argv.slice(3).join(" ") + "\\n");\n`;
 const THROWS = (message) => `import { appendFileSync } from "node:fs";\nappendFileSync(process.argv[2], "ran\\n");\nthrow new Error(${JSON.stringify(message)});\n`;
-const HANGS = `import { appendFileSync } from "node:fs";\nappendFileSync(process.argv[2], "started\\n");\nsetInterval(() => {}, 1000);\n`;
+const BEATS = `setInterval(() => appendFileSync(process.argv[2] + ".beat", "."), 20);\n`;
+const HANGS = `import { appendFileSync, writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2] + ".pid", String(process.pid));\nappendFileSync(process.argv[2], "started\\n");\n${BEATS}`;
 
 function checkout(t, scripts) {
   const root = mkdtempSync(path.join(tmpdir(), "capture-runs-"));
@@ -245,6 +246,35 @@ test("12.2 · runCaptures exits 0 and reports every run passed when all steps pa
   assert.equal(log.text().split("\n").filter((line) => /passed/.test(line)).length, 2);
 });
 
+const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+
+async function runPastLimit(t, { marker, limit, error }, run) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let code;
+  run().then((got) => { code = got; });
+  const ended = () => code !== undefined;
+  try {
+    await waitUntil(() => read(marker).endsWith("\n") || ended(), 60_000, "the hanging step to write its line");
+    t.mock.timers.tick(limit - 1);
+    const beats = read(`${marker}.beat`).length;
+    await waitUntil(() => read(`${marker}.beat`).length >= beats + 3 || ended(), 60_000, "the step to go on running just under its limit");
+    assert.equal(code, undefined, `the run ended before the step's limit passed: ${error.text()}`);
+    t.mock.timers.tick(1);
+    await waitUntil(ended, 60_000, "the run to end once the step's limit passed");
+    return code;
+  } finally {
+    const pid = Number(read(`${marker}.pid`));
+    if (!ended() && pid > 0) {
+      for (const target of [-pid, pid]) {
+        try {
+          process.kill(target, "SIGKILL");
+        } catch {}
+      }
+    }
+    t.mock.timers.reset();
+  }
+}
+
 test("12.2 · a step that outlives the timeout is killed and its run fails saying it timed out; a run's own timeoutMinutes overrides timeoutMs", async (t) => {
   const { runCaptures } = await loadModule();
   const fx = checkout(t, {
@@ -254,7 +284,7 @@ test("12.2 · a step that outlives the timeout is killed and its run fails sayin
   });
   const log = sink();
   const error = sink();
-  const code = await runCaptures({
+  const code = await runPastLimit(t, { marker: fx.marker, limit: 1500, error }, () => runCaptures({
     root: fx.root,
     timeoutMs: 1500,
     runs: [
@@ -263,20 +293,21 @@ test("12.2 · a step that outlives the timeout is killed and its run fails sayin
     ],
     log: log.write,
     error: error.write,
-  });
-  assert.equal(code, 1);
+  }));
+  assert.equal(code, 1, error.text());
   assert.match(error.text(), /packages\/a\/testing\/hang\/capture\.mjs[\s\S]*timed out/);
   assert.deepEqual(fx.lines(), ["started", "fine"]);
 
   const own = sink();
-  const ownCode = await runCaptures({
+  const slow = path.join(fx.root, "slow.txt");
+  const ownCode = await runPastLimit(t, { marker: slow, limit: 1800, error: own }, () => runCaptures({
     root: fx.root,
     timeoutMs: 60 * 60 * 1000,
-    runs: [{ steps: [["packages/b/testing/slow/capture.mjs", fx.marker]], timeoutMinutes: 0.03 }],
+    runs: [{ steps: [["packages/b/testing/slow/capture.mjs", slow]], timeoutMinutes: 0.03 }],
     log: () => {},
     error: own.write,
-  });
-  assert.equal(ownCode, 1);
+  }));
+  assert.equal(ownCode, 1, own.text());
   assert.match(own.text(), /packages\/b\/testing\/slow\/capture\.mjs[\s\S]*timed out/);
 });
 
@@ -321,12 +352,12 @@ test("12.3 · the root package.json scripts check:capture-runs and captures:run 
   assert.match(scripts["captures:run"] ?? "", /packages\/repo-checks\/src\/door\/capture-runs\.mjs --run\b/);
 });
 
-const GRANDCHILD = `import { appendFileSync } from "node:fs";
+const GRANDCHILD = `import { appendFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
+writeFileSync(process.argv[2] + ".pid", String(process.pid));
 const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
 appendFileSync(process.argv[2], child.pid + "\\n");
-setInterval(() => {}, 1000);
-`;
+${BEATS}`;
 
 function alive(pid) {
   try {
@@ -337,19 +368,20 @@ function alive(pid) {
   }
 }
 
-test("12.2 · a timed-out step is killed with the processes it started, so the run ends and no grandchild is left running", { skip: process.platform === "win32" && "platform:posix: windows kills only the step's own process", timeout: 30000 }, async (t) => {
+test("12.2 · a timed-out step is killed with the processes it started, so the run ends and no grandchild is left running", { skip: process.platform === "win32" && "platform:posix: windows kills only the step's own process" }, async (t) => {
   const { runCaptures } = await loadModule();
   const fx = checkout(t, { "packages/a/testing/spawns/capture.mjs": GRANDCHILD });
   const error = sink();
   let pids = [];
   try {
-    const code = await runCaptures({ root: fx.root, timeoutMs: 1500, runs: [{ steps: [["packages/a/testing/spawns/capture.mjs", fx.marker]] }], log: () => {}, error: error.write });
+    const code = await runPastLimit(t, { marker: fx.marker, limit: 1500, error }, () => runCaptures({ root: fx.root, timeoutMs: 1500, runs: [{ steps: [["packages/a/testing/spawns/capture.mjs", fx.marker]] }], log: () => {}, error: error.write }));
     pids = fx.lines().map(Number);
-    assert.equal(code, 1);
+    assert.equal(code, 1, error.text());
     assert.match(error.text(), /timed out/);
     assert.ok(pids.length === 1 && Number.isInteger(pids[0]), "the step started a grandchild");
-    await waitUntil(() => !alive(pids[0]), 5000, "the grandchild the timed-out step started to be gone");
+    await waitUntil(() => !alive(pids[0]), 60_000, "the grandchild the timed-out step started to be gone");
   } finally {
+    pids = fx.lines().map(Number);
     for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL");
   }
 });

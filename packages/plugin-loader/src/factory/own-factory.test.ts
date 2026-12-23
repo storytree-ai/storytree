@@ -8,12 +8,14 @@ import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 
+import { commandInput } from "@storytree/library/command-input";
 import { setLibrary } from "@storytree/project-and-caller";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as loader from "../index.js";
 import { mount, PLUGIN_INTERFACE, recordKinds, standIn } from "../index.js";
 import { unnamedOwnerOf, unnamedPlugins } from "./factory.js";
+import { PLUGIN_FAMILIES } from "./verbs.js";
 
 function factory(t: TestContext, plugins: Readonly<Record<string, { manifest: object; exports: Record<string, string>; files: Record<string, string> }>>): string {
   const root = mkdtempSync(path.join(tmpdir(), "storytree-factory-"));
@@ -225,4 +227,10 @@ test("5.5 · `plugin new <plugin>` run from a checkout whose own factory/ alread
   assert.match(fresh, /^Started fresh in /);
   assert.deepEqual(readdirSync(computers).sort(), ["fresh", "other"]);
   assert.deepEqual(readdirSync(held), ["package.json"]);
+});
+
+test("5.31 · `plugin import-plan <plugin>` is taken with no --from", () => {
+  const importPlan = PLUGIN_FAMILIES[0]!.verbs.find((each) => "name" in each.command && each.command.name === "import-plan")!;
+  const given = { word: (at: number) => ["both"][at], flag: () => undefined, flags: () => [], has: () => false, names: () => [] };
+  assert.deepEqual(commandInput(importPlan, given), { plugin: "both", adopt: undefined, from: undefined });
 });

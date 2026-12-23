@@ -411,7 +411,7 @@ function sleep(ms: number): Promise<void> {
 function showPage(query: WindowQuery, open: boolean): void {
   windowQuery = query;
   showPageQuery(BrowserWindow.getAllWindows(), query, {
-    load: (window, shown) => window.loadURL(pageUrl(shown)).catch(() => {}),
+    load: (window, shown) => window.loadURL(pageAddress(shown)).catch(() => {}),
     open: open ? openWindow : undefined,
   });
 }
@@ -513,6 +513,8 @@ function open(): PageReads {
   return reads;
 }
 
+function pageAddress(query: WindowQuery): string { return pageUrl({ ...query, ...(recordsLag(args, process.env.STORYTREE_LAG_RECORDER) ? {} : { "lag-recorder": "off" }) }); }
+
 function openWindow(query: WindowQuery): BrowserWindow {
   return pageWindow(query).window;
 }
@@ -533,11 +535,10 @@ function pageWindow(query: WindowQuery): { window: BrowserWindow; loaded: Promis
   keepPageInWindow(window, { headless: args.smoke || args.pageCheck });
   logPageErrors(window.webContents, line => console.error(line));
   titleWindow(window, build);
-  const recorder = recordsLag(args, process.env.STORYTREE_LAG_RECORDER) ? {} : { "lag-recorder": "off" };
   freezes?.window(window);
   window.once("ready-to-show", () => marks.mark("window ready to show"));
   window.once("closed", () => opening.abandon());
-  const loaded = window.loadURL(pageUrl({ ...query, ...recorder }));
+  const loaded = window.loadURL(pageAddress(query));
   loaded.catch(() => {});
   return { window, loaded };
 }

@@ -595,6 +595,18 @@ for (const backend of [memory, postgres]) {
     assert.equal(await titleOf(cites), "5.2 · Cites every source");
   });
 
+  contract("10.87", "a move pended after a retitle numbers the pended words for the new capability, keeping the live title as the one before", async (library) => {
+    const { flight, transactions } = library;
+    const { retrieval, api, cites, active, pendedOn } = await numberedPlan(library);
+    const increment = await active();
+    const base = (await transactions.history({ id: cites, newest: 1 }))[0]!.seq;
+    await flight.pendChange(increment, { record: cites, fields: { title: "5.2 · Cites every source" } });
+
+    const moved = { record: cites, type: "contract", base, before: { title: "5.2 · Cites its sources", capability: api.id }, after: { title: "3.2 · Cites every source", capability: retrieval.id } };
+    assert.deepEqual(await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id } }), { pending: moved });
+    assert.deepEqual(await pendedOn(increment), [moved]);
+  });
+
   contract("10.87", "the landing gives a moved contract exactly the title the pend answered, whatever was planned meanwhile; one with no number moved to an edge is pended numbered too", async (library) => {
     const { work, flight } = library;
     const { retrieval, api, ranks, logs, planned, active, titleOf, afterOf } = await numberedPlan(library);

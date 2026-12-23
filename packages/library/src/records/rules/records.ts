@@ -169,6 +169,10 @@ export class SchemaRecords {
     }));
   }
 
+  inOneWrite<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.#transactions.inOneWrite(work, signal);
+  }
+
   async history(filter?: HistoryFilter): Promise<HistoryEntry[]> {
     return this.#transactions.history(filter);
   }

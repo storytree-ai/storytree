@@ -1,58 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
-import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type SchemaRecord, type Transactions } from "../../records/index.js";
-import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
-import { WorkModel } from "../../map/index.js";
+import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
+import type { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../index.js";
-
-interface Library {
-  readonly work: WorkModel;
-  readonly flight: WorkInFlight;
-  readonly records: SchemaRecords;
-  readonly transactions: Transactions;
-  cleanup(): Promise<void>;
-}
-
-interface Backend {
-  readonly label: string;
-  open(): Promise<Library>;
-}
-
-const memory: Backend = {
-  label: "memory",
-  async open() {
-    const transactions = new MemoryTransactions();
-    const records = new SchemaRecords(transactions, LIBRARY_SCHEMA);
-    return { work: new WorkModel(records), flight: new WorkInFlight(records), records, transactions, cleanup: async () => {} };
-  },
-};
-
-const postgres: Backend = {
-  label: "postgres",
-  async open() {
-    const name = uniqueProjectName();
-    const storytree = await connect({ url: testServerUrl() });
-    const cleanup = async (): Promise<void> => {
-      try {
-        await storytree.close();
-      } finally {
-        await dropTestDatabases([`storytree_${name}`]);
-      }
-    };
-    try {
-      const project = await storytree.openProject(name);
-      return { work: project.work, flight: project.flight, records: project.records, transactions: project.transactions, cleanup };
-    } catch (error) {
-      await cleanup();
-      throw error;
-    }
-  },
-};
-
-const ARC = { title: "Launch v1", intent: "Ship sign-up", endState: "Visitors can sign up" };
-const WORK = { title: "Email form", objective: "Build the form", body: "Form, then its checks." };
+import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
 
 for (const backend of [memory, postgres]) {
   const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {

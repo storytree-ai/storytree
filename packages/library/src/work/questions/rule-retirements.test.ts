@@ -9,8 +9,8 @@ const AT = "2026-12-01T09:00:00.000Z";
 
 type Basis = "owner-directed" | "owner-ratified" | "agent-derived" | "agent-flipped";
 
-const said = (basis: Basis) => ({ basis, scribedBy: "mickh", at: AT, ...(basis.startsWith("owner-") ? { ownerSaid: "Send it through Mailgun" } : {}) });
-const across = (basis: Basis) => ({ basis: "brought-across" as const, scribedBy: "mickh", at: AT, broughtFrom: { record: "ADR-0404", basis } });
+const said = (basis: Basis) => ({ basis, scribedBy: "owner", at: AT, ...(basis.startsWith("owner-") ? { ownerSaid: "Send it through Mailgun" } : {}) });
+const across = (basis: Basis) => ({ basis: "brought-across" as const, scribedBy: "owner", at: AT, broughtFrom: { record: "ADR-0404", basis } });
 
 function decisions(records: SchemaRecords): (title: string, extra?: Partial<NewDecision>) => Promise<string> {
   const knowledge = new Knowledge(records);

@@ -462,7 +462,7 @@ async function typed(context: ArcVerbContext, name: string, words: readonly stri
   return (await verb.act(input, context, WORDS)).text;
 }
 
-const HIS = { basis: "owner-directed", ownerSaid: "Send it through Mailgun", scribedBy: "mickh", at: "2026-12-01T09:00:00.000Z" } as const;
+const HIS = { basis: "owner-directed", ownerSaid: "Send it through Mailgun", scribedBy: "owner", at: "2026-12-01T09:00:00.000Z" } as const;
 const theRule = (library: Library, title = "Send through Mailgun", number?: number) => library.recordDecision({ status: "accepted", title, text: `${title}.`, authority: HIS, ...(number === undefined ? {} : { number }) });
 
 test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> retires the question as the prep's and names the rule and the increments released; a question question retire retires is not recorded as the prep's", async (t) => {

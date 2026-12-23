@@ -306,7 +306,7 @@ for (const backend of BACKENDS) {
     await flight.addWait(launch.id, copy.id, "needs the words");
     const question = await flight.raiseQuestion({ arc: copy.id, ...ASK });
     await flight.addIncrement({ arc: copy.id, title: "Draft", outcome: { pr: "#1", disposition: "landed" }, ...BARE_WORK });
-    const rule = await new Knowledge(records).recordDecision({ status: "accepted", title: "Write it plainly", text: "Plain words.", authority: { basis: "owner-directed", ownerSaid: "Plain words", scribedBy: "mickh", at: "2026-12-01T09:00:00.000Z" } });
+    const rule = await new Knowledge(records).recordDecision({ status: "accepted", title: "Write it plainly", text: "Plain words.", authority: { basis: "owner-directed", ownerSaid: "Plain words", scribedBy: "owner", at: "2026-12-01T09:00:00.000Z" } });
     const waiting = async (): Promise<string[] | undefined> => ((await records.get(launch.id))?.fields as { waits?: { on: string }[] }).waits?.map(({ on }) => on);
     assert.deepEqual(await waiting(), [copy.id], "the open question keeps the arc open");
 

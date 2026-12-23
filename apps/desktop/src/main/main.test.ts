@@ -44,13 +44,14 @@ const path = require("node:path");
 const dir = path.dirname(process.argv[2]);
 const anything = new Proxy(function () {}, { get: (_, key) => key === "then" ? undefined : anything, apply: () => anything, construct: () => anything });
 const standIn = (target) => new Proxy(target, { get: (own, key) => key === "then" ? undefined : key in own ? own[key] : anything });
+const startCheck = process.argv.includes("--start-check");
 const windows = [];
 const powerMonitor = standIn(new EventEmitter());
 const BrowserWindow = function () {
   let destroyed = false;
   const window = Object.assign(new EventEmitter(), {
     webContents: standIn({ executeJavaScript: async () => "" }),
-    loadURL: async (url) => { process.send({ loaded: url }); },
+    loadURL: async (url) => { process.send({ loaded: url }); if (startCheck) window.emit("unresponsive"); },
     isDestroyed: () => destroyed,
     destroy: () => { destroyed = true; },
     isVisible: () => false,
@@ -67,7 +68,11 @@ const app = standIn(Object.assign(new EventEmitter(), {
   isReady: () => true,
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
-  exit: (code) => process.exit(code),
+  exit: (code) => {
+    if (!startCheck) process.exit(code);
+    process.exitCode = code;
+    process.channel.unref();
+  },
 }));
 const electron = standIn({ app, BrowserWindow, powerMonitor });
 process.on("exit", () => require("node:fs").writeFileSync(path.join(dir, "destroyed.json"), JSON.stringify(windows.map((window) => window.isDestroyed()))));
@@ -201,8 +206,9 @@ test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads
   assert.deepEqual(app.freezes(), [], app.said());
 });
 
-test("5.13 · a start check's page is told to mount no lag recorder", { timeout: 120_000 }, async (t) => {
+test("5.13 · a start check's page is told to mount no lag recorder, and its window that stops responding writes no freeze", { timeout: 120_000 }, async (t) => {
   const app = await running(t, ["--start-check", "--page-check"]);
   assert.equal(await app.exited, 0, app.said());
   assert.deepEqual(app.loaded, ["storytree-app://page/index.html?lag-recorder=off"]);
+  assert.deepEqual(app.freezes(), [], app.said());
 });

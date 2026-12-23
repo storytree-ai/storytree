@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
 import { connect } from "@storytree/library";
-import { recordRemovedProjects } from "@storytree/project-and-caller";
+import { recordRemovedProjects } from "../project/removed-projects.js";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { projectsOnThisComputer } from "../project/index.js";
 import { setupHelpActions } from "../door/help-actions.js";

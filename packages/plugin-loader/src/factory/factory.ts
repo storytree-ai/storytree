@@ -16,6 +16,7 @@ export type { ServiceRun };
 
 export interface StandIns {
   readonly folder?: string;
+  readonly factories?: readonly string[];
   readonly plugins: Readonly<Record<string, string>>;
 }
 
@@ -69,6 +70,10 @@ function pluginPackage(folder: string | undefined, plugin: string): { dir: strin
   const file = path.join(dir, "package.json");
   if (!existsSync(file)) throw new Error(`the factory has no plugin called ${plugin} (no ${file})`);
   return { dir, pkg: JSON.parse(readFileSync(file, "utf8")) as { exports?: unknown; storytree?: unknown } };
+}
+
+export function pluginFolder(standIns: Pick<StandIns, "folder" | "factories"> & { readonly plugins?: unknown }, plugin: string): string | undefined {
+  return standIns.factories?.find((folder) => existsSync(path.join(folder, "plugins", plugin, "package.json"))) ?? standIns.folder;
 }
 
 export function pluginExport(folder: string | undefined, plugin: string, from: string): string {
@@ -127,18 +132,21 @@ export interface UnnamedPlugin {
 
 const UNMOUNTED_FIELDS = new Set(["interface", "for", "plan"]);
 
-export function unnamedPlugins(standIns: StandIns): UnnamedPlugin[] {
-  const { folder } = standIns;
-  if (folder === undefined) return [];
-  const named = new Set(Object.values(standIns.plugins));
-  let plugins: string[];
+function pluginsIn(folder: string): string[] {
   try {
-    plugins = readdirSync(path.join(folder, "plugins")).sort();
+    return readdirSync(path.join(folder, "plugins"));
   } catch {
     return [];
   }
+}
+
+export function unnamedPlugins(standIns: StandIns): UnnamedPlugin[] {
+  const folders = standIns.factories ?? (standIns.folder === undefined ? [] : [standIns.folder]);
+  const named = new Set(Object.values(standIns.plugins));
+  const plugins = [...new Set(folders.flatMap(pluginsIn))].sort();
   return plugins.filter((plugin) => !named.has(plugin)).flatMap((plugin) => {
     try {
+      const folder = pluginFolder(standIns, plugin);
       const { manifest } = pluginManifest(folder, plugin);
       if (Object.keys(manifest).every((field) => UNMOUNTED_FIELDS.has(field))) return [];
       return [{ plugin, part: pluginFor(folder, plugin) ?? plugin }];
@@ -151,7 +159,7 @@ export function unnamedPlugins(standIns: StandIns): UnnamedPlugin[] {
 export function unnamedOwnerOf(standIns: StandIns, kind: string, name: string): UnnamedPlugin | undefined {
   return unnamedPlugins(standIns).find(({ plugin }) => {
     try {
-      return pluginParts(standIns.folder, plugin, kind).some((one) => typeof one === "object" && one !== null && (one as { name?: unknown }).name === name);
+      return pluginParts(pluginFolder(standIns, plugin), plugin, kind).some((one) => typeof one === "object" && one !== null && (one as { name?: unknown }).name === name);
     } catch {
       return false;
     }
@@ -167,7 +175,7 @@ export function standIn<Part>(composition: Composition<Part>, kind: string, stan
   for (const [part, plugin] of Object.entries(standIns.plugins)) {
     let declared: unknown[];
     try {
-      declared = pluginParts(standIns.folder, plugin, kind);
+      declared = pluginParts(pluginFolder(standIns, plugin), plugin, kind);
     } catch (error) {
       failed[part] = `its stand-in ${plugin} could not be loaded: ${(error as Error).message}`;
       continue;
@@ -307,7 +315,7 @@ export function recordKinds(graph: PartsGraph, standIns: StandIns, off: readonly
   for (const [part, plugin] of Object.entries(standIns.plugins)) {
     if (!places.has(part)) continue;
     try {
-      kinds.push(...pluginRecordKinds(standIns.folder, plugin));
+      kinds.push(...pluginRecordKinds(pluginFolder(standIns, plugin), plugin));
     } catch (error) {
       failed[part] = `its stand-in ${plugin}'s record kinds could not be read: ${(error as Error).message}`;
     }

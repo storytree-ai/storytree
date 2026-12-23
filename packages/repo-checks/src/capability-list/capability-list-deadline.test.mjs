@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { removeTemp, waitUntil } from "@storytree/test-waits";
+
+import * as capabilityList from "./capability-list.mjs";
+import { RETAKEN, WHOLE_TAKEN } from "../testing/review-ledger.mjs";
+
+function temporary(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "capability-list-deadline-"));
+  t.after(() => removeTemp(dir));
+  return dir;
+}
+
+function repo(t) {
+  const root = temporary(t);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  return root;
+}
+
+function inCi(t, name, payload) {
+  const file = path.join(temporary(t), "event.json");
+  writeFileSync(file, JSON.stringify(payload));
+  return { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: file };
+}
+
+const branchOf = (increment) => `claude/increment-${increment.slice("increment_".length)}-abc123`;
+const queued = (t, increment) => inCi(t, "merge_group", { merge_group: { head_commit: { message: `Merge pull request #1 from storytree-ai/${branchOf(increment)}` } } });
+const pullRequest = (t, increment) => ({ ...inCi(t, "pull_request", { pull_request: { user: { login: "a-person" } } }), GITHUB_HEAD_REF: branchOf(increment) });
+const textOf = (lines) => lines.join("\n");
+
+async function stallingLibrary(t, url) {
+  const upstream = new URL(url);
+  const sockets = new Set();
+  const proxy = net.createServer((client) => {
+    const server = net.connect(Number(upstream.port), upstream.hostname);
+    for (const socket of [client, server]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+    }
+    client.pipe(server);
+    client.on("close", () => server.destroy());
+    let opened = false;
+    let pending = Buffer.alloc(0);
+    server.on("data", (chunk) => {
+      if (opened) return;
+      pending = Buffer.concat([pending, chunk]);
+      let at = 0;
+      while (!opened && pending.length >= at + 5 && pending.length >= at + 1 + pending.readUInt32BE(at + 1)) {
+        opened = pending[at] === "Z".charCodeAt(0);
+        at += 1 + pending.readUInt32BE(at + 1);
+      }
+      client.write(pending.subarray(0, at));
+      pending = pending.subarray(at);
+    });
+  });
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const address = new URL(url);
+  address.password = "";
+  address.hostname = "127.0.0.1";
+  address.port = String(proxy.address().port);
+  return { address: address.href, password: decodeURIComponent(upstream.password) };
+}
+
+test("4.52 · run as a script against a library that accepts the connection and then stops answering, the check exits 1 by itself on the deadline STORYTREE_CAPABILITY_LIST_DEADLINE_MS shortens, with one line on stderr saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const library = await stallingLibrary(t, url);
+  const home = mkdtempSync(path.join(tmpdir(), "capability-list-stall-"));
+  t.after(() => removeTemp(home));
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address } }));
+
+  const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
+  const child = spawn(process.execPath, ["--import", "tsx", script], {
+    cwd: path.resolve(path.dirname(script), "../../../.."),
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      ...queued(t, RETAKEN),
+      GITHUB_HEAD_REF: branchOf(RETAKEN),
+      STORYTREE_HOME: home,
+      PGPASSWORD: library.password,
+      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "5000",
+    },
+  });
+  t.after(() => child.kill("SIGKILL"));
+  let stderr = "";
+  child.stdout.resume();
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  let ended;
+  child.on("close", (code, signal) => (ended = { code, signal }));
+  await waitUntil(() => ended, 30_000, "the check to exit by itself once its library stopped answering");
+
+  assert.deepEqual(ended, { code: 1, signal: null }, stderr);
+  assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
+  assertStalledLine(stderr);
+});
+
+function assertStalledLine(line) {
+  assert.match(line, /stopped answering/i);
+  assert.match(line, /could not be reached/i);
+  assert.match(line, /not judged/i);
+}
+
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+async function assertGivesUpAtSixtySeconds(t, env) {
+  const root = repo(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  let answer;
+  const reach = () => {
+    asked += 1;
+    return new Promise(() => {});
+  };
+  capabilityList.checkBranch({ root, env, reach, changedFiles: () => [] }).then((result) => (answer = result));
+  await turn();
+  assert.equal(asked, 1, "the library was asked");
+
+  t.mock.timers.tick(59_999);
+  await turn();
+  assert.equal(answer, undefined, "the check gave up before 60 seconds");
+
+  t.mock.timers.tick(1);
+  await turn();
+  assert.ok(answer !== undefined, "the check is still waiting on the library after 60 seconds");
+  assert.deepEqual({ code: answer.code, stalled: answer.stalled, errLines: answer.err.length }, { code: 1, stalled: true, errLines: 1 }, textOf(answer.err));
+  assertStalledLine(answer.err[0]);
+  assert.ok(!answer.err[0].includes("\n"), answer.err[0]);
+}
+
+test("4.52 · a pull request's check whose library never answers is still waiting just before 60 seconds, and at 60 seconds answers code 1, stalled, with one line saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  await assertGivesUpAtSixtySeconds(t, pullRequest(t, WHOLE_TAKEN));
+});
+
+test("4.52 · a merge queue check whose library never answers is still waiting just before 60 seconds, and at 60 seconds answers code 1, stalled, with one line saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  await assertGivesUpAtSixtySeconds(t, queued(t, RETAKEN));
+});
+
+function ending(t, stop) {
+  assert.equal(typeof capabilityList.endStalled, "function", "capability-list.mjs exports no endStalled(code, { stop, exit })");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const exits = [];
+  capabilityList.endStalled(2, { stop, exit: (code) => exits.push(code) });
+  return exits;
+}
+
+test("4.52 · a stalled check waits for the library it started to stop, then exits once with its code", async (t) => {
+  let stopped;
+  const exits = ending(t, () => new Promise((resolve) => (stopped = resolve)));
+  await turn();
+  assert.deepEqual(exits, [], "it exited before the library had stopped");
+  stopped();
+  await turn();
+  assert.deepEqual(exits, [2]);
+  t.mock.timers.tick(3_000);
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a stalled check whose library fails to stop still exits with its code", async (t) => {
+  const exits = ending(t, () => Promise.reject(new Error("the server would not stop")));
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a stalled check whose library never finishes stopping is still waiting just before 3 seconds and exits with its code at 3 seconds", async (t) => {
+  const exits = ending(t, () => new Promise(() => {}));
+  await turn();
+  t.mock.timers.tick(2_999);
+  await turn();
+  assert.deepEqual(exits, [], "it gave the stop less than 3 seconds");
+  t.mock.timers.tick(1);
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a check whose library answers, or throws, before the deadline clears its 60 second timer", async (t) => {
+  const set = t.mock.method(globalThis, "setTimeout");
+  const cleared = t.mock.method(globalThis, "clearTimeout");
+  const check = (reach) => capabilityList.checkBranch({ root: repo(t), env: queued(t, RETAKEN), reach });
+  const assertCleared = (when) => {
+    const deadlines = set.mock.calls.filter((call) => call.arguments[1] === 60_000).map((call) => call.result);
+    const gone = new Set(cleared.mock.calls.map((call) => call.arguments[0]));
+    assert.ok(deadlines.length > 0, `no 60 second timer was set ${when}`);
+    assert.deepEqual(deadlines.filter((timer) => !gone.has(timer)).length, 0, `the 60 second timer is still running ${when}`);
+    set.mock.resetCalls();
+  };
+
+  assert.equal((await check(async () => [])).code, 0);
+  assertCleared("after the library answered");
+  await assert.rejects(check(async () => { throw new Error("the read failed"); }), /the read failed/);
+  assertCleared("after the library threw");
+});

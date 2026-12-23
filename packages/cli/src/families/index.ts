@@ -129,10 +129,11 @@ export const FAMILIES: readonly Family[] = familiesOf(declared);
 
 export const UNLOADABLE: readonly string[] = Object.values(declared.failed ?? {});
 
-const FROM_PLUGINS = new Set(declared.parts.flatMap((family, at) => pluginAt(declared, at) === undefined ? [] : [family.name]));
-
-export function fromFactoryPlugin(family: string): boolean {
-  return FROM_PLUGINS.has(family);
+export function pluginsBehind(family: string): readonly string[] {
+  return declared.parts.flatMap((part, at) => {
+    const plugin = part.name === family ? pluginAt(declared, at) : undefined;
+    return plugin === undefined ? [] : [plugin];
+  });
 }
 
 const WAY_BACK = "settings";

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
-import { findProject, forgetTrunk, keepOnThisComputer, machineOf, markerIn, PROJECT_FILE, ProjectFolderError, projectOnShow, readLibrary, readProjectChoice, recordRemovedProjects, removedProjects, storytreeHome, trunksOn } from "@storytree/project-and-caller";
+import { findProject, forgetTrunk, machineOf, markerIn, PROJECT_FILE, ProjectFolderError, projectOnShow, readLibrary, readProjectChoice, storytreeHome, trunksOn } from "@storytree/project-and-caller";
 import type { Storytree } from "@storytree/library";
 import { folderLanguages } from "@storytree/map/folder-languages";
 import { unreadableOf } from "@storytree/map/languages";
@@ -10,6 +10,7 @@ import { unreadableOf } from "@storytree/map/languages";
 import { runPowerShell } from "../deliver/powershell.js";
 import { openStorytree } from "../setup/open-storytree.js";
 import { setUpProject, suggestProjectName, unusedName } from "./making.js";
+import { keepOnThisComputer, recordRemovedProjects, removedProjects } from "./removed-projects.js";
 
 export { keepOnThisComputer, unusedName };
 export { COMMIT_STORYTREE, IGNORE_FILE, STORYTREE_FOLDER } from "./storytree-folder.js";

@@ -124,9 +124,9 @@ async function watcher(): Promise<unknown> {
 }
 
 async function pluginInFactory(plugin: string): Promise<boolean> {
-  const [{ factoryFolder }, { pluginFor }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
+  const [{ readStandIns }, { pluginFolder, pluginFor }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
   try {
-    pluginFor(factoryFolder().folder, plugin);
+    pluginFor(pluginFolder(readStandIns(), plugin), plugin);
     return true;
   } catch {
     return false;

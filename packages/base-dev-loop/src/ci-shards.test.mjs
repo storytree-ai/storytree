@@ -136,10 +136,12 @@ test("4.45 · ci.yml runs the units in two Linux shards and three Windows shards
   }
 });
 
-test("4.45 · ci.yml's shards repeat a pull request's added tests once on Linux and once on Windows, and build and run the desktop app in one Linux job", () => {
+test("4.45 · ci.yml's shards repeat a pull request's added tests once on Linux and once on Windows through a pnpm script, and build and run the desktop app in one Linux job", () => {
   const { matrix, steps } = job("platforms");
+  const { scripts } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  const commandOf = (run) => scripts[/^pnpm run (\S+)$/.exec(run)?.[1]] ?? run;
   const only = (part) => {
-    const found = steps.filter(({ run }) => run?.includes(part));
+    const found = steps.filter(({ run }) => run !== undefined && commandOf(run).includes(part));
     assert.equal(found.length, 1, `one step runs ${part}`);
     return found[0];
   };
@@ -150,7 +152,10 @@ test("4.45 · ci.yml's shards repeat a pull request's added tests once on Linux 
     return runs(step, context);
   }).map(({ system }) => system).sort();
 
-  assert.deepEqual(systemsRunning(only("repeat-new-tests.mjs")), ["Linux", "Windows"], "the added tests are repeated");
+  const repeat = only("repeat-new-tests.mjs");
+  assert.deepEqual(systemsRunning(repeat), ["Linux", "Windows"], "the added tests are repeated");
+  assert.match(repeat.run, /^pnpm run \S+$/, "the repeats run through pnpm, so a repeated test finds pnpm as it does in the test step");
+  assert.match(commandOf(repeat.run), /(?:^|&& )node (?:--import tsx )?packages\/base-dev-loop\/src\/repeat-new-tests\.mjs packages\/repo-checks\/src\/door\/test\.mjs$/);
   assert.deepEqual(systemsRunning(only("@storytree/desktop build")), ["Linux"], "the desktop app is built");
   assert.deepEqual(systemsRunning(only("check-app-linux.mjs")), ["Linux"], "the real app is run");
 });

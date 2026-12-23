@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { removeTemp } from "@storytree/test-waits";
 import { makeDevHome, removeDevHome } from "./dev-home.js";
 
 const original = '{"refresh":"synthetic-original"}';
@@ -16,7 +17,7 @@ const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Wind
 for (const permissive of [false, true]) {
   test(`20.1 · Windows developer-home sign-ins are private at first write under ${permissive ? "permissive" : "default"} parents`, windowsOnly, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-['é] $-"));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTemp(root));
     if (permissive) allowUnrelated([root]);
     const codex = path.join(root, "source");
     fs.mkdirSync(codex);
@@ -55,7 +56,7 @@ for (const permissive of [false, true]) {
 for (const conflict of [false, true]) {
   test(`20.1 · Windows repairs legacy homes and protects refreshed hand-back with ${conflict ? "conflicting" : "unchanged"} source sign-in`, windowsOnly, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-refresh-"));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTemp(root));
     allowUnrelated([root]);
     const codex = path.join(root, "source");
     fs.mkdirSync(codex);
@@ -108,7 +109,7 @@ for (const conflict of [false, true]) {
 for (const operation of ["copy", "hand-back"] as const) {
   test(`20.1 · Windows permission refusal prevents sign-in ${operation}`, async (t) => {
     const root = fs.mkdtempSync(path.join(tmpdir(), "storytree-dev-acl-refusal-"));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTemp(root));
     const codex = path.join(root, "source"), dir = path.join(root, "dev");
     fs.mkdirSync(codex);
     const source = path.join(codex, "auth.json"), inside = path.join(dir, "home", ".codex", "auth.json");

@@ -273,3 +273,9 @@ test("13.1 · the lag catalogue judges a project switched by a project on show, 
   assert.equal(isSettled(want, { ...page, project: "other", still: false }), false, "the map is still moving");
   assert.equal(isSettled({}, page), true, "an action naming no project is not held by it");
 });
+
+test("13.1 · the lag catalogue names both kinds of opening the app in the field as open-app, each under the 60 s limit", () => {
+  const by = new Map(CATALOGUE.map(action => [action.name, action]));
+  assert.deepEqual(["open-app-kept", "open-app-fresh"].map(name => [name, by.get(name)!.field, by.get(name)!.limitMs]),
+    [["open-app-kept", "open-app", 60_000], ["open-app-fresh", "open-app", 60_000]]);
+});

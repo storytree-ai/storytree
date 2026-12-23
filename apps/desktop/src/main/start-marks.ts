@@ -8,13 +8,15 @@ export function processLaunchedAt(): number {
   return Date.now() - process.uptime() * 1000;
 }
 
-export function startMarks({ launchedAt, log, now = Date.now }: { launchedAt: number; log: AppLog; now?: () => number }): StartMarks {
+export function startMarks({ launchedAt, log, now = Date.now, told }: { launchedAt: number; log: AppLog; now?: () => number; told?: (name: string, ms: number) => void }): StartMarks {
   const written = new Set<string>();
   return {
     mark(name, at = now()) {
       if (written.has(name)) return;
       written.add(name);
-      log.write(`start mark: ${name} +${Math.round(at - launchedAt)} ms`);
+      const ms = Math.round(at - launchedAt);
+      log.write(`start mark: ${name} +${ms} ms`);
+      told?.(name, ms);
     },
   };
 }

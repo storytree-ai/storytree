@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { connectAgents, installedToolServerCommand, type RunHarness } from "@storytree/app-setup/connect";
+import { removeTemp } from "@storytree/test-waits";
 
 import { toolPaths } from "./payload.js";
 import { openUninstaller, uninstall, uninstallAsks, withoutPathEntry } from "./uninstall.js";
@@ -21,9 +22,9 @@ const run: RunHarness = async (_executable, args, options) => {
   throw new Error(`Unexpected command ${args.join(" ")}`);
 };
 
-async function installedMachine(t: { after(fn: () => void): void }) {
+async function installedMachine(t: { after(fn: () => Promise<void>): void }) {
   const user = mkdtempSync(path.join(tmpdir(), "storytree uninstall "));
-  t.after(() => rmSync(user, { recursive: true, force: true, maxRetries: 10 }));
+  t.after(() => removeTemp(user));
   const installDir = path.join(user, "AppData", "Local", "Programs", "storytree-0.3");
   const localAppData = path.join(user, "AppData", "Local");
   const home = path.join(user, ".storytree", "0.3");
@@ -229,9 +230,9 @@ test("1.8: a connection that cannot be removed is named, and the rest is still r
 
 const posix = { skip: process.platform === "win32" && "platform:posix: install.sh writes the PATH line under a POSIX shell, which Windows CI does not provide" };
 
-async function installedLinuxMachine(t: { after(fn: () => void): void }) {
+async function installedLinuxMachine(t: { after(fn: () => Promise<void>): void }) {
   const user = mkdtempSync(path.join(tmpdir(), "storytree linux uninstall "));
-  t.after(() => rmSync(user, { recursive: true, force: true }));
+  t.after(() => removeTemp(user));
   const installDir = path.join(user, ".local", "share", "storytree-0.3");
   const home = path.join(user, ".storytree", "0.3");
   const tools = toolPaths(installDir, "linux");
@@ -286,9 +287,9 @@ test("1.8: on Linux a library is kept or removed only on the user's say", posix,
   assert.match(said, new RegExp(m.home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 
-async function installedMacMachine(t: { after(fn: () => void): void }, zdotdir?: string) {
+async function installedMacMachine(t: { after(fn: () => Promise<void>): void }, zdotdir?: string) {
   const user = mkdtempSync(path.join(tmpdir(), "storytree mac uninstall "));
-  t.after(() => rmSync(user, { recursive: true, force: true }));
+  t.after(() => removeTemp(user));
   const applications = path.join(user, "Applications");
   const installDir = path.join(applications, "storytree-0.3.app");
   const home = path.join(user, ".storytree", "0.3");
@@ -329,7 +330,7 @@ test("1.8: uninstalling on a Mac removes the .app and the marked .zprofile line,
 
 test("1.8: on a Mac the .zprofile line goes from ZDOTDIR when zsh reads it there, and a library stays only on the user's say", posix, async (t) => {
   const zdotdir = path.join(tmpdir(), `storytree zdotdir ${process.pid}`);
-  t.after(() => rmSync(zdotdir, { recursive: true, force: true }));
+  t.after(() => removeTemp(zdotdir));
   const m = await installedMacMachine(t, zdotdir);
   await assert.rejects(openUninstaller(undefined, m.helper, m.options), /--keep-library or --remove-library/);
   writeFileSync(path.join(m.home, "app.json"), JSON.stringify({ pid: process.pid }));

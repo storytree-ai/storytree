@@ -1,6 +1,7 @@
 import { isSettled, turnFrames, type LagAction, type PageState } from "@storytree/map-renderer/actions";
 
 import type { LagReading } from "./bridge.js";
+import { opensTheApp } from "./start.js";
 
 export type Entry = { start: number; duration: number };
 
@@ -9,7 +10,7 @@ const KEEP_ENTRIES_MS = 30_000;
 
 function fieldActions(catalogue: readonly LagAction[]): (LagAction & { field: string })[] {
   const byField = new Map<string, LagAction & { field: string }>();
-  for (const action of catalogue) if (action.field !== undefined && !byField.has(action.field)) byField.set(action.field, { ...action, field: action.field });
+  for (const action of catalogue) if (action.field !== undefined && !opensTheApp(action) && !byField.has(action.field)) byField.set(action.field, { ...action, field: action.field });
   return [...byField.values()];
 }
 

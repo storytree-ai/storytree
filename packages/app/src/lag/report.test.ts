@@ -45,3 +45,36 @@ test("5.5 · the report prints each action's count, median, 75th percentile and 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+const opened = (kept: boolean, appReady: number, libraryOpen: number, windowReady: number, settled: number, days = 1) =>
+  ({ ...read("open-app", days, 0, 0, settled, true), start: { kept, appReady, libraryOpen, windowReady } });
+const reported = (readings: KeptReading[]) => lagReport(readings, { now, catalogue: CATALOGUE, file: "/tmp/lag.jsonl" }).split("\n");
+const rowsOf = (lines: string[]) => lines.filter((line) => /^open-(app|island) {2}/.test(line)).map((line) => line.split(/ {2,}/));
+const stagesOf = (lines: string[]) => lines.filter((line) => /^open-app (kept|fresh):/.test(line));
+
+test("5.7 · the open-app row sits beside another action's, its settle judged against 60 s and its response and longest frame left '-', with a line of stages each for kept and fresh starts", () => {
+  const lines = reported([
+    read("open-island", 1, 40, 0, 200), read("open-island", 2, 24, 0, 300),
+    opened(true, 900, 2100, 3300, 4200), opened(true, 600, 2900, 1500, 3900), opened(true, 1200, 2400, 1800, 8100), opened(true, 750, 5300, 2700, 5000),
+    opened(false, 800, 12_000, 2000, 31_000), opened(false, 1100, 38_000, 2600, 61_000), opened(false, 700, 9000, 2200, 18_000),
+    opened(false, 950, 15_000, 3100, 24_000), opened(false, 1300, 22_000, 2400, 27_000),
+    opened(false, 90_000, 90_000, 90_000, 90_000, 8),
+  ]);
+  assert.deepEqual(rowsOf(lines), [
+    ["open-app", "9", "-", "-", "18000 / 27000 / 61000", "- / - / 60000", "settled"],
+    ["open-island", "2", "24 / 40 / 40", "<50 / <50 / <50", "200 / 300 / 300", "100 / 50 / 1000", "-"],
+  ]);
+  assert.deepEqual(stagesOf(lines), [
+    "open-app kept: app ready 750 / 900 / 1200, library open 2400 / 2900 / 5300, window ready 1800 / 2700 / 3300, settled 4200 / 5000 / 8100 (p50 / p75 / worst ms from launch, 4 starts)",
+    "open-app fresh: app ready 950 / 1100 / 1300, library open 15000 / 22000 / 38000, window ready 2400 / 2600 / 3100, settled 27000 / 31000 / 61000 (p50 / p75 / worst ms from launch, 5 starts)",
+  ]);
+});
+
+test("5.7 · opening the app is over budget only past 60 s, and a kind of start with no readings has no line", () => {
+  const atLimit = reported([opened(true, 800, 2000, 2500, 60_000), opened(true, 800, 2000, 2500, 60_000)]);
+  assert.deepEqual(rowsOf(atLimit), [["open-app", "2", "-", "-", "60000 / 60000 / 60000", "- / - / 60000", "-"]]);
+  assert.deepEqual(stagesOf(atLimit), ["open-app kept: app ready 800 / 800 / 800, library open 2000 / 2000 / 2000, window ready 2500 / 2500 / 2500, settled 60000 / 60000 / 60000 (p50 / p75 / worst ms from launch, 2 starts)"]);
+  const past = reported([opened(false, 800, 2000, 2500, 60_001), opened(false, 800, 2000, 2500, 60_001)]);
+  assert.deepEqual(rowsOf(past), [["open-app", "2", "-", "-", "60001 / 60001 / 60001", "- / - / 60000", "settled"]]);
+  assert.deepEqual(stagesOf(past), ["open-app fresh: app ready 800 / 800 / 800, library open 2000 / 2000 / 2000, window ready 2500 / 2500 / 2500, settled 60001 / 60001 / 60001 (p50 / p75 / worst ms from launch, 2 starts)"]);
+});

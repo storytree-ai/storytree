@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,13 +7,14 @@ import { randomBytes } from "node:crypto";
 import { connect } from "@storytree/library";
 import { recordRemovedProjects } from "../project/removed-projects.js";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { removeTemp } from "@storytree/test-waits";
 import { projectsOnThisComputer } from "../project/index.js";
 import { setupHelpActions } from "../door/help-actions.js";
 import { addedSentence } from "./add-project.js";
 
 test("3.4 Add project: the picked folder becomes a project under its own name (kept apart from an existing one of that name) and is shown; a folder already a project is simply selected, and a removed project's folder brings that project back; cancelling does nothing", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-add-project-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const token = `t-${randomBytes(4).toString("hex")}`;
   const [blog, site] = [`blog-posts-${token}`, `site-${token}`];
@@ -63,7 +64,7 @@ test("3.4 Add project: the picked folder becomes a project under its own name (k
 
 test("3.6 the project the app shows when none was chosen, the first on this computer's list, is never offered for deletion and never deleted", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-delete-shown-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const token = `t-${randomBytes(4).toString("hex")}`;
   const [first, second] = [`0-first-${token}`, `0-second-${token}`];
@@ -92,7 +93,7 @@ test("3.6 the project the app shows when none was chosen, the first on this comp
 
 test("3.17 Add project on a folder whose marker names a project this computer's library lacks sets it up here under that name, replacing the marker, and says it is set up before why, never \"already project\"", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-add-missing-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const checkbox = `checkbox-t-${randomBytes(4).toString("hex")}`;
   const url = process.env.STORYTREE_TEST_PG_URL;
@@ -122,7 +123,7 @@ test("3.17 Add project on a folder whose marker names a project this computer's 
 
 test("3.19 Add project on a folder whose code is only in languages the map cannot read says so in its reply, naming them and what still works", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-add-unread-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const service = `go-service-t-${randomBytes(4).toString("hex")}`;
   const url = process.env.STORYTREE_TEST_PG_URL;

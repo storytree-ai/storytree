@@ -33,7 +33,7 @@ const load = Module._load;
 Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
 process.on("exit", () => process.stdout.write("\\nASKED " + JSON.stringify(asked) + "\\n"));
 require(process.argv[2]);
-setTimeout(() => process.exit(0), 500);
+setImmediate(() => process.exit(0));
 `;
 
 const RUNNING_STAND_IN = `
@@ -73,31 +73,39 @@ const electron = standIn({ app, BrowserWindow, powerMonitor });
 process.on("exit", () => require("node:fs").writeFileSync(path.join(dir, "destroyed.json"), JSON.stringify(windows.map((window) => window.isDestroyed()))));
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
-let histogram, held = false;
-const monitor = perf.monitorEventLoopDelay;
+const delays = [];
 perf.monitorEventLoopDelay = (options) => {
-  histogram = monitor(options);
-  const reset = histogram.reset.bind(histogram);
-  histogram.reset = () => { reset(); if (held) process.send({ stallRead: true }); };
-  return histogram;
+  const resolution = options?.resolution ?? 10;
+  let enabled = false;
+  const delay = {
+    max: 0,
+    enable: () => { enabled = true; return true; },
+    disable: () => { enabled = false; return true; },
+    reset: () => { if (delay.max > 0) process.send({ stallRead: true }); delay.max = 0; },
+    meet: (ms) => { if (enabled) delay.max = Math.max(delay.max, (ms + resolution) * 1e6); },
+  };
+  delays.push(delay);
+  return delay;
 };
-const whenMeasuring = (then) => histogram === undefined || histogram.count === 0 ? setImmediate(whenMeasuring, then) : then();
-const block = (ms) => {
-  const until = performance.now() + ms;
-  while (performance.now() < until);
-};
-process.on("message", (say) => {
+const meet = (ms) => delays.forEach((delay) => delay.meet(ms));
+process.on("message", ([say, ms]) => {
   if (say === "stop responding") windows[0].emit("unresponsive");
-  if (say === "sleep, then hold the loop") whenMeasuring(() => {
+  if (say === "sleep through a delay") {
     powerMonitor.emit("suspend");
-    block(2000);
+    meet(ms);
     powerMonitor.emit("resume");
-    whenMeasuring(() => { block(400); held = true; });
-  });
-  if (say === "quit") app.emit("before-quit", { preventDefault() {} });
+  }
+  if (say === "delay") meet(ms);
+  if (say === "delay, then quit") {
+    meet(ms);
+    app.emit("before-quit", { preventDefault() {} });
+  }
 });
 require(process.argv[2]);
 `;
+
+const unresponsive = { name: "freeze", response: 0, longFrames: 0, longestFrame: 0, settled: 0, progress: false, freeze: { side: "main", kind: "unresponsive" } };
+const stall = (longestFrame: number) => ({ name: "freeze", response: 0, longFrames: 1, longestFrame, settled: 0, progress: false, freeze: { side: "main", kind: "stall" } });
 
 async function bundledMain(t: TestContext, standIn: string) {
   const dist = mkdtempSync(path.join(tmpdir(), "storytree-main-"));
@@ -144,8 +152,8 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   const freezes = () => {
     const file = path.join(home, "lag-readings.jsonl");
     if (!existsSync(file)) return [];
-    return readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => {
-      const { at: _at, version: _version, ...reading } = JSON.parse(line) as { at: string; version: string; longestFrame: number; freeze?: { side: string; kind: string } };
+    return readFileSync(file, "utf8").split("\n").slice(0, -1).map((line) => {
+      const { at: _at, version: _version, ...reading } = JSON.parse(line) as { at: string; version: string };
       return reading;
     });
   };
@@ -155,7 +163,7 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
     return found;
   }, budgetMs, what);
   const destroyed = () => JSON.parse(readFileSync(path.join(dist, "destroyed.json"), "utf8")) as boolean[];
-  return { say: (what: string) => child.send(what), until, loaded, freezes, stallRead: () => stallRead, destroyed, exited, said: () => said };
+  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, exited, said: () => said };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -167,32 +175,30 @@ test("1.27 · a second start while the app is open hands over to it: it quits at
   assert.ok(!existsSync(path.join(home, "app.json")), "the open app's launch record is left alone");
 });
 
-test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it loads mount its recorder, records its window that stops responding and a real stall of its main process but none for a loop held while the computer sleeps, hands over the stall it still holds when it quits, and destroys its window as it goes", { timeout: 120_000 }, async (t) => {
+test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it loads mount its recorder, records its window that stops responding and a delay of its main process's event loop as a stall of that length, but none for a delay met between the computer's suspend and resume, hands over when it quits the stalls it still holds, one met since its last read included, and destroys its window as it goes", { timeout: 120_000 }, async (t) => {
   const app = await running(t);
   await app.until(() => app.loaded.length > 1, "a window to open its page and load it again", 30_000);
   assert.deepEqual(app.loaded.map(recorderAsked), app.loaded.map(() => null), app.loaded.join(", "));
-  const unresponsive = () => app.freezes().filter((reading) => reading.freeze?.kind === "unresponsive");
   app.say("stop responding");
-  await app.until(() => unresponsive().length > 0, "the window's unresponsive reading");
-  assert.deepEqual(unresponsive(), [{ name: "freeze", response: 0, longFrames: 0, longestFrame: 0, settled: 0, progress: false, freeze: { side: "main", kind: "unresponsive" } }]);
-  app.say("sleep, then hold the loop");
-  await app.until(() => app.stallRead(), "the held loop to be read as a stall");
-  const before = app.freezes().length;
-  app.say("quit");
+  await app.until(() => app.freezes().length > 0, "the window's unresponsive reading");
+  assert.deepEqual(app.freezes(), [unresponsive]);
+  app.say("sleep through a delay", 3_600_000);
+  app.say("delay", 437);
+  await app.until(() => app.stallRead(), "the delay to be read as a stall");
+  app.say("delay, then quit", 612);
   assert.equal(await app.exited, 0, app.said());
-  const asleep = app.freezes().filter((reading) => reading.freeze?.kind === "stall" && reading.longestFrame >= 1500);
-  assert.deepEqual(asleep, [], "the 2000 ms the loop was held while the computer slept is no stall");
-  const handedOver = app.freezes().slice(before);
-  const stall = handedOver.find((reading) => reading.longestFrame >= 380);
-  assert.ok(stall !== undefined, `the stall of 400 ms held until the quit was handed over then: ${JSON.stringify(handedOver)}`);
-  assert.deepEqual(stall, { name: "freeze", response: 0, longFrames: 1, longestFrame: stall.longestFrame, settled: 0, progress: false, freeze: { side: "main", kind: "stall" } });
-  assert.equal(app.destroyed()[0], true, "the window it opened was destroyed");
+  assert.deepEqual(app.freezes(), [unresponsive, stall(437), stall(612)], app.said());
+  assert.deepEqual(app.destroyed(), [true], "the window it opened was destroyed");
 });
 
-test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder", { timeout: 120_000 }, async (t) => {
+test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder, and writes no freeze for a window that stops responding or a delay of its main process's event loop, its quit included", { timeout: 120_000 }, async (t) => {
   const app = await running(t, [], { STORYTREE_LAG_RECORDER: "off" });
   await app.until(() => app.loaded.length > 1, "a window to open its page and load it again", 30_000);
   assert.deepEqual(app.loaded.map(recorderAsked), app.loaded.map(() => "off"), app.loaded.join(", "));
+  app.say("stop responding");
+  app.say("delay, then quit", 612);
+  assert.equal(await app.exited, 0, app.said());
+  assert.deepEqual(app.freezes(), [], app.said());
 });
 
 test("5.13 · a start check's page is told to mount no lag recorder", { timeout: 120_000 }, async (t) => {

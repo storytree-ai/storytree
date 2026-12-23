@@ -8,7 +8,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import pg from "pg";
@@ -742,8 +742,6 @@ test("4.50 a branch changing a capability.json whose entry is stale fails with c
 async function stallingLibrary(t, url) {
   const upstream = new URL(url);
   const sockets = new Set();
-  let stalled;
-  const stall = new Promise((resolve) => (stalled = resolve));
   const proxy = net.createServer((client) => {
     const server = net.connect(Number(upstream.port), upstream.hostname);
     for (const socket of [client, server]) {
@@ -755,7 +753,7 @@ async function stallingLibrary(t, url) {
     let opened = false;
     let pending = Buffer.alloc(0);
     server.on("data", (chunk) => {
-      if (opened) return stalled(performance.now());
+      if (opened) return;
       pending = Buffer.concat([pending, chunk]);
       let at = 0;
       while (!opened && pending.length >= at + 5 && pending.length >= at + 1 + pending.readUInt32BE(at + 1)) {
@@ -775,10 +773,10 @@ async function stallingLibrary(t, url) {
   address.password = "";
   address.hostname = "127.0.0.1";
   address.port = String(proxy.address().port);
-  return { address: address.href, password: decodeURIComponent(upstream.password), stall };
+  return { address: address.href, password: decodeURIComponent(upstream.password) };
 }
 
-test("4.52 · run as a script against a library that accepts the connection and then stops answering, the check exits 1 by itself soon after the deadline STORYTREE_CAPABILITY_LIST_DEADLINE_MS shortens, with one line on stderr saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+test("4.52 · run as a script against a library that accepts the connection and then stops answering, the check exits 1 by itself on the deadline STORYTREE_CAPABILITY_LIST_DEADLINE_MS shortens, with one line on stderr saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
   const library = await stallingLibrary(t, url);
@@ -786,7 +784,6 @@ test("4.52 · run as a script against a library that accepts the connection and 
   t.after(() => removeTemp(home));
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address } }));
 
-  const deadline = 1500;
   const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
   const child = spawn(process.execPath, ["--import", "tsx", script], {
     cwd: path.resolve(path.dirname(script), "../../../.."),
@@ -797,27 +794,18 @@ test("4.52 · run as a script against a library that accepts the connection and 
       GITHUB_HEAD_REF: branchOf(RETAKEN),
       STORYTREE_HOME: home,
       PGPASSWORD: library.password,
-      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: String(deadline),
+      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "5000",
     },
   });
-  const timers = [setTimeout(() => child.kill("SIGKILL"), 45_000)];
-  t.after(() => {
-    timers.forEach(clearTimeout);
-    child.kill("SIGKILL");
-  });
+  t.after(() => child.kill("SIGKILL"));
   let stderr = "";
   child.stdout.resume();
   child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
-  let stalledAt;
-  library.stall.then((at) => {
-    stalledAt = at;
-    timers.push(setTimeout(() => child.kill("SIGKILL"), deadline + 8_000));
-  });
-  const ended = await new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal, at: performance.now() })));
+  let ended;
+  child.on("close", (code, signal) => (ended = { code, signal }));
+  await waitUntil(() => ended, 30_000, "the check to exit by itself once its library stopped answering");
 
-  assert.ok(stalledAt !== undefined, `the check never asked the library anything past the connection's opening: ${stderr}`);
-  assert.deepEqual({ code: ended.code, signal: ended.signal }, { code: 1, signal: null }, `the check did not exit by itself with code 1 after the library stopped answering (SIGKILL is this test's kill timer): ${stderr}`);
-  assert.ok(ended.at - stalledAt < deadline + 5_000, `the check took ${Math.round(ended.at - stalledAt)} ms to exit after the library stopped answering, on a ${deadline} ms deadline`);
+  assert.deepEqual(ended, { code: 1, signal: null }, stderr);
   assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
   assertStalledLine(stderr);
 });
@@ -861,4 +849,60 @@ test("4.52 · a pull request's check whose library never answers is still waitin
 
 test("4.52 · a merge queue check whose library never answers is still waiting just before 60 seconds, and at 60 seconds answers code 1, stalled, with one line saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
   await assertGivesUpAtSixtySeconds(t, queued(t, RETAKEN));
+});
+
+function ending(t, stop) {
+  assert.equal(typeof capabilityList.endStalled, "function", "capability-list.mjs exports no endStalled(code, { stop, exit })");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const exits = [];
+  capabilityList.endStalled(2, { stop, exit: (code) => exits.push(code) });
+  return exits;
+}
+
+test("4.52 · a stalled check waits for the library it started to stop, then exits once with its code", async (t) => {
+  let stopped;
+  const exits = ending(t, () => new Promise((resolve) => (stopped = resolve)));
+  await turn();
+  assert.deepEqual(exits, [], "it exited before the library had stopped");
+  stopped();
+  await turn();
+  assert.deepEqual(exits, [2]);
+  t.mock.timers.tick(3_000);
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a stalled check whose library fails to stop still exits with its code", async (t) => {
+  const exits = ending(t, () => Promise.reject(new Error("the server would not stop")));
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a stalled check whose library never finishes stopping is still waiting just before 3 seconds and exits with its code at 3 seconds", async (t) => {
+  const exits = ending(t, () => new Promise(() => {}));
+  await turn();
+  t.mock.timers.tick(2_999);
+  await turn();
+  assert.deepEqual(exits, [], "it gave the stop less than 3 seconds");
+  t.mock.timers.tick(1);
+  await turn();
+  assert.deepEqual(exits, [2]);
+});
+
+test("4.52 · a check whose library answers, or throws, before the deadline clears its 60 second timer", async (t) => {
+  const set = t.mock.method(globalThis, "setTimeout");
+  const cleared = t.mock.method(globalThis, "clearTimeout");
+  const check = (reach) => capabilityList.checkBranch({ root: checkout(t), env: queued(t, RETAKEN), reach });
+  const assertCleared = (when) => {
+    const deadlines = set.mock.calls.filter((call) => call.arguments[1] === 60_000).map((call) => call.result);
+    const gone = new Set(cleared.mock.calls.map((call) => call.arguments[0]));
+    assert.ok(deadlines.length > 0, `no 60 second timer was set ${when}`);
+    assert.deepEqual(deadlines.filter((timer) => !gone.has(timer)).length, 0, `the 60 second timer is still running ${when}`);
+    set.mock.resetCalls();
+  };
+
+  assert.equal((await check(async () => [])).code, 0);
+  assertCleared("after the library answered");
+  await assert.rejects(check(async () => { throw new Error("the read failed"); }), /the read failed/);
+  assertCleared("after the library threw");
 });

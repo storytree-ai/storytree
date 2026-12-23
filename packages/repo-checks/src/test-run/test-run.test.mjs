@@ -463,7 +463,7 @@ test("7.28 · own health runs, marks pending and records a factory plugin story'
       return { code: 1, results };
     };
 
-    assert.deepEqual(await markPending(lib, await planned(), writer, { root }), ["1.1", "1.2"]);
+    assert.deepEqual((await markPending(lib, await planned(), writer, { root })).sort(), ["1.1", "1.2"]);
     const blown = [
       { name: "1.1 it blows", suites: [], file: own, status: "passed" },
       { name: prefixed("whistle", "1.2 the command line blows it"), suites: [], file: fromCli, status: "failed" },

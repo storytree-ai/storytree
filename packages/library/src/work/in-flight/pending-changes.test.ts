@@ -664,6 +664,56 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(counts)) as SchemaRecord<"contract">).fields.title, "7.2 · Counts every read");
   });
 
+  contract("10.88", "a live move onto an edge takes a pending move onto a capability off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+    const { work, flight, records } = library;
+    const { retrieval, api, ranks, cites, active, pendedOn } = await numberedPlan(library);
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const increment = await active();
+    await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id } });
+    await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id } });
+    await flight.pendChange(increment, { record: cites, fields: { title: "3.3 · Cites every source" } });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [ranks, cites]) {
+      await work.editContract(record, { edge: link.id });
+      await flight.trimPending(increment, record, ["edge"]);
+    }
+    assert.deepEqual(await pendedOn(increment), [
+      { record: cites, type: "contract", base, before: { title: "5.2 · Cites its sources" }, after: { title: "5.2 · Cites every source" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#904"), { applied: [cites] });
+    const landed = ((await records.get(cites)) as SchemaRecord<"contract">).fields;
+    assert.deepEqual([landed.edge, landed.capability, landed.title], [link.id, undefined, "5.2 · Cites every source"]);
+  });
+
+  contract("10.88", "a live move onto a capability takes a pending move onto an edge off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+    const { work, flight, records } = library;
+    const { story, retrieval, api, notes, names, logs, planned, active, titleOf, pendedOn } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const counts = await planned(notes.id, "Counts each read");
+    const increment = await active();
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { title: "3.3 · Counts every read" } });
+    await flight.pendChange(increment, { record: names, fields: { edge: link.id } });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [logs, counts, names]) {
+      await work.editContract(record, { capability: reports.id });
+      await flight.trimPending(increment, record, ["capability"]);
+    }
+    assert.deepEqual([await titleOf(logs), await titleOf(counts), await titleOf(names)], ["7.1 · Logs each read", "7.2 · Counts each read", "7.3 · Names its matter"]);
+    assert.deepEqual(await pendedOn(increment), [
+      { record: counts, type: "contract", base, before: { title: "7.2 · Counts each read" }, after: { title: "7.2 · Counts every read" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#905"), { applied: [counts] });
+    const landed = ((await records.get(counts)) as SchemaRecord<"contract">).fields;
+    assert.deepEqual([landed.capability, landed.edge, landed.title], [reports.id, undefined, "7.2 · Counts every read"]);
+  });
+
   contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });

@@ -212,8 +212,9 @@ async function listWithout(records: SchemaRecords, id: string, done: readonly Pe
     const handled = done.find((change) => change.record === entry.record);
     if (handled === undefined) list.push(entry);
     else if (!isDeepStrictEqual(entry, handled)) {
-      const written = (await records.history({ id: entry.record })).findLast((one) => appliedBy(one.reason, id))!;
-      if (written.action !== "retired") list.push(rebased(entry, written));
+      const written = (await records.history({ id: entry.record })).findLast((one) => one.seq > handled.base && appliedBy(one.reason, id));
+      if (written === undefined) list.push(entry);
+      else if (written.action !== "retired") list.push(rebased(entry, written));
     }
   }
   return list;

@@ -451,6 +451,15 @@ function keywordRefused(main: string): [string, RegExp][] {
     inSrc("{ cd src && echo x > cart.ts; }"),
     inSrc("{ pushd src; touch cart.ts; }"),
     inSrc("if true; then { cd src && touch cart.ts; }; fi"),
+    inSrc("time touch src/cart.ts"),
+    inSrc("time -p cp a src/cart.ts"),
+    inSrc("function f { touch src/cart.ts; }; f"),
+    inSrc("for p in a; do time sh -c 'touch src/cart.ts'; done"),
+    inSrc("time -p ! { function f { time tee src/cart.ts; }; }"),
+    inSrc("time cd src; echo x > cart.ts"),
+    inSrc("time -p pushd src; touch cart.ts"),
+    inSrc("function f { cd src && echo x > cart.ts; }; f"),
+    inSrc("if time cd src; then echo x > cart.ts; fi"),
     refusedAt("if true; then cp src/cart.test.ts do; fi", "do"),
     refusedAt("echo do cd tests && echo x > helper.ts", "helper.ts"),
   ];
@@ -475,10 +484,17 @@ function keywordThrough(away: string): string[] {
     "echo do touch src/cart.ts",
     "echo then cp a src/cart.ts",
     "echo { tee src/cart.ts",
+    "time touch src/cart.test.ts",
+    "time -p cd tests; echo x > helper.ts",
+    "function f { touch src/cart.test.ts; }; f",
+    "function f { cd tests && echo x > helper.ts; }; f",
+    `time -p cp src/cart.ts "${away}/cart.ts"`,
+    `function f { cd "${away}" && echo x > cart.ts; }; f`,
+    "echo time touch src/cart.ts",
   ];
 }
 
-test("3.88 · The test guard reads a command straight after a shell keyword or an opening brace in a test writer's shell writes: its write, sh -c, interpreter one-liner, cd and pushd are judged as if it stood alone, the same shapes writing test code or outside every checkout go through, and a keyword that is only an argument starts no command", async () => {
+test("3.88 · The test guard reads a command straight after a shell keyword, time, a function's name or an opening brace in a test writer's shell writes: its write, sh -c, interpreter one-liner, cd and pushd are judged as if it stood alone, the same shapes writing test code or outside every checkout go through, and a keyword that is only an argument starts no command", async () => {
   await withTempDir(async (dir) => {
     const main = path.join(dir, "main");
     const outside = path.join(dir, "storytree-lanes");

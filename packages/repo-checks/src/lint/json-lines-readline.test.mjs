@@ -86,3 +86,24 @@ test("14.15 · this repository's tracked sources split JSON lines without readli
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   assert.deepEqual(await jsonLinesReadlineRepoProblems(root), []);
 });
+
+test("14.18 · pnpm lint's json-lines-readline rule reports a breach in a tracked source file under factory/plugins/ as it does one under packages/", async (t) => {
+  const OFFENDS = "const lines = createInterface({ input });\nconst event = JSON.parse(line);\n";
+  const root = mkdtempSync(path.join(tmpdir(), "json-lines-factory-"));
+  t.after(() => removeTemp(root));
+  const files = {
+    "factory/plugins/voice/src/held.mjs": OFFENDS,
+    "factory/plugins/voice/src/held.test.mjs": OFFENDS,
+    "factory/plugins/voice/src/loose.mjs": OFFENDS,
+    "docs/factory/plugins/voice/src/held.mjs": OFFENDS,
+    "packages/x/src/held.mjs": OFFENDS,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "--", ...Object.keys(files).filter((file) => !file.endsWith("/loose.mjs"))], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+
+  assert.deepEqual((await jsonLinesReadlineRepoProblems(root)).sort(), [message("factory/plugins/voice/src/held.mjs", 2), message("packages/x/src/held.mjs", 2)]);
+});

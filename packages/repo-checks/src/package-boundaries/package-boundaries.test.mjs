@@ -433,3 +433,81 @@ test("5.6 · boundaryProblems includes the unmounted-half refusal", (t) => {
     `boundaryProblems: ${JSON.stringify(boundaryProblems(planted))}`,
   );
 });
+
+const factory = (folder, manifest) => ({ [`factory/plugins/${folder}/package.json`]: JSON.stringify(manifest) });
+const ALPHA = { name: "@planted/alpha", story: "story_aaaaaaaaaaaa", exports: { ".": "./src/index.ts", "./readings": "./src/readings.ts" } };
+const VOICE = { name: "@planted/voice", story: "story_cccccccccccc", exports: { ".": "./src/index.ts" }, dependencies: { "@planted/alpha": "workspace:*" } };
+
+test("5.7 · a package under factory/plugins/ that names no story, or a story another package names, is refused by its folder there", (t) => {
+  const kept = plantTree(t, { packages: { alpha: ALPHA }, files: factory("voice", VOICE) });
+  assert.deepEqual(boundaryProblems(kept), []);
+
+  const bare = boundaryProblems(plantTree(t, { packages: { alpha: ALPHA }, files: factory("bare", { name: "@planted/bare" }) }));
+  assert.equal(bare.length, 1, JSON.stringify(bare));
+  assert.match(bare[0], /^factory\/plugins\/bare\b.*story/);
+
+  const twin = boundaryProblems(plantTree(t, { packages: { alpha: ALPHA }, files: factory("twin", { name: "@planted/twin", story: ALPHA.story }) }));
+  assert.equal(twin.length, 1, JSON.stringify(twin));
+  assert.match(twin[0], /packages\/alpha\b/);
+  assert.match(twin[0], /factory\/plugins\/twin\b/);
+  assert.match(twin[0], /story_aaaaaaaaaaaa/);
+  assert.doesNotMatch(twin[0], /packages\/twin/);
+});
+
+test("5.7 · a package under factory/plugins/ that reaches past another package's exports, a base one's or another factory plugin's, by name or by path, is refused naming the file and what it names", (t) => {
+  const specifiers = {
+    "factory/plugins/voice/src/by-name.ts": "@planted/alpha/src/inner.ts",
+    "factory/plugins/voice/src/by-path.ts": "../../../../packages/alpha/src/inner.js",
+    "factory/plugins/voice/src/sideways.ts": "../../other/src/secret.js",
+  };
+  const problems = boundaryProblems(plantTree(t, {
+    packages: { alpha: ALPHA },
+    files: {
+      ...factory("voice", VOICE),
+      ...factory("other", { name: "@planted/other", story: "story_dddddddddddd", exports: { ".": "./src/index.ts" } }),
+      "factory/plugins/voice/src/kept.ts": 'import "@planted/alpha";\nimport "@planted/alpha/readings";\nimport "./by-name.js";\n',
+      ...Object.fromEntries(Object.entries(specifiers).map(([file, specifier]) => [file, `import { inner } from "${specifier}";\n`])),
+    },
+  }));
+  assert.equal(problems.length, 3, JSON.stringify(problems));
+  for (const [file, specifier] of Object.entries(specifiers)) {
+    assert.ok(problems.some((problem) => problem.startsWith(`${file} `) && problem.includes(specifier)), `${file} naming ${specifier}: ${JSON.stringify(problems)}`);
+  }
+});
+
+test("5.7 · two packages under factory/plugins/ that depend on each other are refused as a cycle", (t) => {
+  const problems = boundaryProblems(plantTree(t, {
+    files: {
+      ...factory("voice", { name: "@planted/voice", story: "story_cccccccccccc", dependencies: { "@planted/other": "workspace:*" } }),
+      ...factory("other", { name: "@planted/other", story: "story_dddddddddddd", devDependencies: { "@planted/voice": "workspace:*" } }),
+    },
+  }));
+  assert.equal(problems.length, 1, JSON.stringify(problems));
+  assert.match(problems[0], /@planted\/other → @planted\/voice → @planted\/other/);
+});
+
+test("5.8 · the parts a package under factory/plugins/ declares are never refused for a base host that does not depend on it, while the plugin itself is still held to the package rule", (t) => {
+  const planted = plantTree(t, {
+    packages: {
+      cli: { ...host("@storytree/cli", "verbs"), story: "story_111111111111" },
+      "mcp-server": { ...host("@storytree/mcp-server", "verbs"), story: "story_222222222222" },
+      "service-host": { name: "@storytree/service-host", story: "story_333333333333" },
+      alpha: ALPHA,
+    },
+    apps: { desktop: { ...host("@storytree/desktop", "hooks"), story: "story_444444444444" } },
+    files: {
+      ...factory("voice", {
+        name: "@planted/voice",
+        story: ALPHA.story,
+        exports: { "./verbs": "./verbs.ts" },
+        storytree: { verbs: [{ from: "./verbs", export: "verbs" }], services: [], hooks: [], gateSteps: [] },
+      }),
+      "factory/plugins/voice/verbs.ts": verbsModule(`${toolHalf}, ${commandHalf}`),
+    },
+  });
+  const problems = boundaryProblems(planted);
+  assert.equal(problems.length, 1, `only the shared story, got: ${JSON.stringify(problems)}`);
+  assert.match(problems[0], /factory\/plugins\/voice\b/);
+  assert.match(problems[0], /story_aaaaaaaaaaaa/);
+  assert.deepEqual(undiscovered(planted), []);
+});

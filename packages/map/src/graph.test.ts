@@ -297,3 +297,35 @@ test("4.1 a change to a file of either capability an edge joins reaches the edge
   const reached = impact(built, ["file:packages/app/src/cache.ts"], "working tree", { mode: "show" }).rows?.map(row => row.id);
   assert.ok(reached?.includes(onEdge.id) && reached.includes("projects"), `reached: ${reached?.join(", ")}`);
 });
+
+test("1.6 the graph names a plugin story's files and tests by their paths under factory/plugins/<plugin>/, a test there that names another story's contract included", () => {
+  const proof = (id: string, title: string) => ({ id, title, health });
+  const part = (id: string, title: string, contracts: readonly object[]) => ({ ...projects, id, title, dependsOn: [], contracts });
+  const plan = { arcs: [], stories: [
+    { id: "shop", title: "Shop", health, capabilities: [part("claims", "3 · Claims", [proof("claims-proof", "3.1 · claims")])] },
+    { id: "ears", title: "Hearing", plugin: "ears", health, capabilities: [part("hearing", "4 · Hearing", [proof("hears-proof", "4.1 · hears")])] },
+    { id: "voice", title: "Talk to storytree by voice", plugin: "voice", health, capabilities: [part("listening", "1 · Listening", [proof("listens-proof", "1.1 · listens")])] },
+  ] } as unknown as AnnotatedTree;
+  const built = buildGraph(plan, { voice: {
+    files: [{ path: "src/listen.ts", lines: 3, capability: "listening" }, { path: "src/tune.ts", lines: 1 }],
+    imports: [{ from: "src/listen.ts", to: "src/tune.ts" }],
+    tests: [{ kind: "test", path: "src/listen.test.ts", titles: [
+      { number: "1.1", title: "1.1 listens" }, { package: "ears", number: "4.1", title: "ears 4.1 hears" }, { number: "3.1", title: "3.1 claims" },
+    ], imports: [{ from: "src/listen.test.ts", to: "src/listen.ts" }] }],
+    dependsOn: ["shop"],
+  } });
+  const listen = "factory/plugins/voice/src/listen.ts";
+  const tune = "factory/plugins/voice/src/tune.ts";
+  const proofFile = "factory/plugins/voice/src/listen.test.ts";
+  assert.deepEqual(built.nodes.filter(node => node.path !== undefined).map(node => [node.id, node.path, node.title]).sort(), [
+    [`file:${listen}`, listen, listen],
+    [`file:${tune}`, tune, tune],
+    [`test:${proofFile}`, proofFile, proofFile],
+  ]);
+  assert.deepEqual(built.edges.filter(edge => edge.kind === "imports").map(edge => [edge.from, edge.to]).sort(), [
+    [`file:${listen}`, `file:${tune}`],
+    [`test:${proofFile}`, `file:${listen}`],
+  ]);
+  assert.deepEqual(built.edges.filter(edge => edge.from === `test:${proofFile}` && edge.kind === "tests").map(edge => edge.to).sort(), ["hears-proof", "listens-proof"]);
+  assert.deepEqual(built.nodes.find(node => node.id === "claims-proof")?.elsewhere, [{ path: proofFile, title: "3.1 claims", prefix: "shop" }]);
+});

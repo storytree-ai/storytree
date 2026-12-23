@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-export const WORKSPACE_ROOTS = ["packages", "apps"];
+export const WORKSPACE_ROOTS = ["packages", "apps", "factory/plugins"];
+export const inWorkspace = (file) => WORKSPACE_ROOTS.some((base) => file.startsWith(`${base}/`));
 export const DOCS = "docs/";
 export const WORKFLOWS = ".github/workflows/";
 const WORKFLOW_TOKEN = /(?<![\w./-])\.github\/workflows[\w./*-]*/g;
@@ -33,7 +34,7 @@ export function rootReads(root, runs) {
   const reads = new Set();
   for (const [, run] of runs.matchAll(ROOTED)) {
     const joined = path.posix.normalize([...run.matchAll(LITERAL)].map(([, segment]) => segment).join("/"));
-    if (!WORKSPACE_ROOTS.some((base) => joined.startsWith(`${base}/`))) continue;
+    if (!inWorkspace(joined)) continue;
     try {
       if (statSync(path.join(root, joined)).isFile()) reads.add(joined);
     } catch {}

@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "apps/*"
+  - "factory/plugins/*"
 
 catalog:
   happy-dom: 20.14.5

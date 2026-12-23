@@ -7,6 +7,7 @@ import { dependenciesOf, isCodeFile, isTestFile, packagesOf, readersReady, reads
 import { nestedParts } from "./nested-parts.js";
 import { pyprojectFrom } from "./pyproject.js";
 import { manifestFrom, SKIPPED, type SurveySource } from "./survey-source.js";
+import { packageFolders } from "./package-of.js";
 
 const COVERAGE_MAP = "survey-coverage.json";
 
@@ -86,11 +87,11 @@ export async function declaredPlumbing(source: SurveySource, checkout: string): 
   if (!Array.isArray(calls)) return new Map();
   return new Map(calls.flatMap((call: { from?: unknown; to?: unknown; kind?: unknown }) =>
     typeof call?.from === "string" && typeof call.to === "string" && (call.kind === "build step" || call.kind === "cleanup")
-      ? [[`${path.posix.normalize(call.from)} packages/${call.to}`, call.kind] as const] : []));
+      ? [[`${path.posix.normalize(call.from)} ${call.to}`, call.kind] as const] : []));
 }
 
-function packagesRead(storyPackage: string, manifests: readonly (SourceFile | undefined)[], pyprojects: readonly (SourceFile | undefined)[]): ReadPackage[] {
-  const rootOf = (file: SourceFile) => path.posix.dirname(path.posix.normalize(`packages/${storyPackage}/${file.path}`)) + "/";
+function packagesRead(base: string, manifests: readonly (SourceFile | undefined)[], pyprojects: readonly (SourceFile | undefined)[]): ReadPackage[] {
+  const rootOf = (file: SourceFile) => path.posix.dirname(path.posix.join(base, file.path)) + "/";
   return manifests.flatMap((file) => {
     const manifest = file === undefined ? undefined : manifestFrom(file.text);
     return manifest === undefined ? [] : [{ ...manifest, root: rootOf(file!) }];
@@ -148,7 +149,7 @@ async function followTests(context: ReadContext, root: string, sources: SourceFi
 }
 
 function freshSurvey(story: Story, owned: readonly string[], sources: readonly SourceFile[], maps: readonly (SourceFile | undefined)[], read: readonly ReadPackage[], at: Located): StorySurvey {
-  const coverage = Object.fromEntries(maps.flatMap((map, index) => map === undefined ? [] : Object.entries(coverageFrom(map.text)).map(([file, counts]) => [path.posix.normalize(`packages/${owned[index]}/${file}`), counts] as const)));
+  const coverage = Object.fromEntries(maps.flatMap((map) => map === undefined ? [] : Object.entries(coverageFrom(map.text)).map(([file, counts]) => [at.inCheckout(path.posix.join(path.posix.dirname(map.path), file)), counts] as const)));
   const measured = surveyStory(sources.map(at.inRepository), story.capabilities, coverage, owned, read);
   const relativeImport = ({ from, to }: { from: string; to: string }) => ({ from: at.inPackage(from), to: at.inPackage(to) });
   const fresh: StorySurvey = {
@@ -172,8 +173,10 @@ export async function surveyOwnStory(context: ReadContext, story: Story): Promis
   const { kept, source, checkout, seen, surveyed } = context;
   const owned = packagesOf(story, context.alsoOwned);
   const storyPackage = owned[0]!;
-  const root = path.join(checkout, "packages", storyPackage);
-  const roots = owned.map((name) => path.join(checkout, "packages", name));
+  const folders = packageFolders(story, context.alsoOwned);
+  const base = folders[0]!;
+  const root = path.join(checkout, base);
+  const roots = folders.map((folder) => path.join(checkout, folder));
   const sources = await storySources(context, storyPackage, roots, root);
   if (sources.length === 0) return [];
   const beside = (await Promise.all(roots.map((dir) => codeBeside(source, dir, dir)))).flat();
@@ -183,8 +186,7 @@ export async function surveyOwnStory(context: ReadContext, story: Story): Promis
   const maps = await Promise.all(roots.map((dir) => fileAt(kept, source, root, path.join(dir, COVERAGE_MAP), seen)));
   const capabilities = JSON.stringify(story.capabilities.map(({ id, title }) => [id, title]));
   const last = surveyed.get(story.id);
-  const read = packagesRead(storyPackage, manifests, pyprojects);
-  const base = `packages/${storyPackage}`;
+  const read = packagesRead(base, manifests, pyprojects);
   const at = locating(context.positioned, base);
   const outside = new Map(beside.map(full => [path.relative(checkout, full).split(path.sep).join("/"), full]));
   const loaded = new Map(sources.map(file => [at.inCheckout(file.path), file]));
@@ -217,7 +219,7 @@ export function withDerivedEdges(
     const edges = (derived.get(id) ?? []).map((edge) => ({
       ...edge,
       files: edge.files.map((file) => {
-        const plumbing = plumbingOf.get(`${file.from} ${baseOf.get(edge.story)}`);
+        const plumbing = plumbingOf.get(`${file.from} ${path.posix.basename(baseOf.get(edge.story)!)}`);
         return { ...file, from: path.posix.relative(baseOf.get(id)!, file.from), ...(file.to === undefined ? {} : { to: path.posix.relative(baseOf.get(edge.story)!, file.to) }), ...(plumbing === undefined ? {} : { plumbing }) };
       }),
     }));

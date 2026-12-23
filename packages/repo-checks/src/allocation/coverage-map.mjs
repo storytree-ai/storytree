@@ -87,7 +87,8 @@ function captureFiles(dir) {
 export function staleBrowserCoverage(root, stories) {
   const problems = [];
   for (const story of stories) {
-    const pkgDir = path.join(root, "packages", story);
+    const folder = story.includes("/") ? story : `packages/${story}`;
+    const pkgDir = path.join(root, folder);
     const proofs = browserProofs(pkgDir);
     const captures = captureFiles(path.join(pkgDir, "testing"));
     for (const [proof, files] of Object.entries(proofs)) {
@@ -97,10 +98,10 @@ export function staleBrowserCoverage(root, stories) {
         .filter(file => readFileSync(file, "utf8").includes(proof))
         .map(file => path.relative(root, file).split(path.sep).join("/"));
       for (const file of missing) {
-        const named = `packages/${story}/${file}`;
+        const named = `${folder}/${file}`;
         problems.push(recorders.length > 0
           ? `${named} is recorded in ${BROWSER_FILE} under "${proof}" but no longer exists: rerun ${recorders.join(", ")} to re-record it`
-          : `${named} is recorded in ${BROWSER_FILE} under "${proof}" but no longer exists, and no capture under packages/${story}/testing/ records that proof: remove the stale entry from ${BROWSER_FILE}`);
+          : `${named} is recorded in ${BROWSER_FILE} under "${proof}" but no longer exists, and no capture under ${folder}/testing/ records that proof: remove the stale entry from ${BROWSER_FILE}`);
       }
     }
   }

@@ -1,0 +1,14 @@
+{
+  "name": "ci-fixture",
+  "story": "story_000000000000",
+  "private": true,
+  "type": "module",
+  "description": "A made-up plugin that proves CI covers factory/plugins/; it is removed when real plugins stand there.",
+  "scripts": { "typecheck": "tsc -p .", "test": "pnpm -w test" },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

@@ -231,7 +231,7 @@ async function prepare({ where, made, root }: Placed, locate: LocateOptions | un
   const home = storytreeHome();
   const firstLine = made.lines[0];
   if (trusted && root !== undefined && firstLine !== undefined) made = { ...made, lines: [...made.lines, ...shellEdits(home, root, firstLine, (error) => failed("observe", error), git)] };
-  if (trusted && guarded && root !== undefined && firstLine !== undefined) watchWorktree(home, root, firstLine, failed, git);
+  if (guarded && firstLine !== undefined) watchWorktree(home, homeOf(locate), where.project, made.folder, firstLine, failed, git);
   return { where, made, firstLine };
 }
 
@@ -340,9 +340,8 @@ async function coveredByTool(harness: string, flags: readonly string[], made: Ho
   const where = route(made.folder, locate);
   const { due } = await import("../claims/merges.js");
   if (where.status === "routed" && due(`${where.project}-after-tool`, UPKEEP_EVERY_MS)) return false;
-  const { worktreeRoot } = await import("../activity/branch.js");
-  const [root, first] = [worktreeRoot(made.folder), made.lines[0]];
-  if (guarded && root !== undefined && first !== undefined && where.status !== "not-a-project" && approvedHere(where.project, made.folder, homeOf(locate))) watchWorktree(storytreeHome(), root, first, failed, git);
+  const first = made.lines[0];
+  if (guarded && first !== undefined && where.status !== "not-a-project") watchWorktree(storytreeHome(), homeOf(locate), where.project, made.folder, first, failed, git);
   return true;
 }
 

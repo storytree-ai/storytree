@@ -72,3 +72,22 @@ test("5.3 a type-only import whose importer also imports the same story by value
   assert.match(problems[0], /packages\/shop\/src\/price\.ts \(capability 1\) by value/);
   assert.match(problems[0], /move the type to the value edge's side/);
 });
+
+test("5.7 a type-only import by a package under factory/plugins/ ending at a story other than the library is refused and named by its path there; one at the library is not", async (t) => {
+  const root = plant({
+    "packages/library/package.json": manifest("@t/library"),
+    "packages/library/src/index.ts": 'export type { Row } from "./row.js";\n',
+    "packages/library/src/row.ts": "export type Row = { id: string };\n",
+    "packages/shop/package.json": manifest("@t/shop"),
+    "packages/shop/src/index.ts": 'export type { Cart } from "./cart.js";\n',
+    "packages/shop/src/cart.ts": "export type Cart = { items: string[] };\n",
+    "factory/plugins/voice/package.json": { ...manifest("@t/voice"), story: "story_0123456789ab", dependencies: { "@t/library": "workspace:*", "@t/shop": "workspace:*" } },
+    "factory/plugins/voice/src/show.ts": 'import type { Row } from "@t/library";\nimport type { Cart } from "@t/shop";\nexport const show = (cart: Cart, rows: Row[]) => cart.items.length + rows.length;\n',
+  });
+  t.after(() => removeTemp(root));
+
+  const problems = await typeImportProblems(root, ["library", "shop"]);
+
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.ok(problems[0].startsWith("factory/plugins/voice/src/show.ts imports, type-only, a name packages/shop/src/cart.ts defines"), problems[0]);
+});

@@ -33,3 +33,12 @@ export function packagesOf(story: StoryNamed, alsoOwned: Readonly<Record<string,
   const own = packageOf(story);
   return [own, ...(Object.hasOwn(alsoOwned, own) ? alsoOwned[own]! : [])];
 }
+
+export function packageFolder(story: StoryNamed): string {
+  const name = packageOf(story);
+  return name === story.plugin ? `factory/plugins/${name}` : `packages/${name}`;
+}
+
+export function packageFolders(story: StoryNamed, alsoOwned: Readonly<Record<string, readonly string[]>> = ALSO_OWNED): string[] {
+  return [packageFolder(story), ...packagesOf(story, alsoOwned).slice(1).map((name) => `packages/${name}`)];
+}

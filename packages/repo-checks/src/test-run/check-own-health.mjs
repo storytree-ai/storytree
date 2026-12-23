@@ -25,7 +25,7 @@ let server;
 
 export const stop = () => server?.stop() ?? Promise.resolve();
 
-export async function main({ factory } = {}) {
+export async function main({ factory, loadedFrom } = {}) {
   const home = appHome();
   const target = recordingTarget({ env: process.env, setting: readLibrary(home.dir) });
   if (!target.record) {
@@ -61,7 +61,7 @@ export async function main({ factory } = {}) {
     try {
       let code = 0;
       const { stories } = await library.projectTree();
-      if (factory !== undefined) return await recordFactory(library, stories, factory.folder, { unrecorded: factory.unrecorded, env: withoutLibrarySignIn(process.env) });
+      if (factory !== undefined) return await recordFactory(library, stories, factory.folder, { unrecorded: factory.unrecorded, loadedFrom, env: withoutLibrarySignIn(process.env) });
       let pending = 0;
       for (const story of stories) pending += (await markPending(library, story, target.writer, { root })).length;
       console.log(`marked ${pending} contracts pending: this run's numbered tests name them and their verified health is not yet passing`);

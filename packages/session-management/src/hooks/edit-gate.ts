@@ -106,9 +106,11 @@ export async function editGate(harness: string, input: unknown, declared: Declar
 }
 
 async function refusalFor(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, declared: DeclaredCapabilities, locate: LocateOptions | undefined, home: string, limitMs: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<{ reason: string; ask: boolean } | undefined> {
-  const [{ editRefusal, refusalMessage }, { factoryFolder }] = await Promise.all([import("../claims/edit-gate.js"), import("@storytree/project-and-caller")]);
-  return gated(harness, edit, locate, home, async (context, checkout, imports) => {
-    const refusal = await editRefusal(context, checkout, edit.files, declared, imports, readsCode, isCode, factoryFolder(home).folder);
+  const [{ editRefusal, refusalMessage }, { factoryAt, sessionFolder }] = await Promise.all([import("../claims/edit-gate.js"), import("../claims/factory-checkout.js")]);
+  const factory = factoryAt(home);
+  const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path) }));
+  return gated(harness, { ...edit, folder: sessionFolder(edit.folder, factory), files }, locate, home, async (context, checkout, imports) => {
+    const refusal = await editRefusal(context, checkout, files, declared, imports, readsCode, isCode, factory);
     return refusal === undefined ? undefined : { reason: refusalMessage(refusal), ask: refusal.refused === "ask" };
   }, limitMs);
 }

@@ -436,6 +436,52 @@ test("7.5 a dependant's test titled with the story's package and a number the st
   });
 });
 
+test("7.28 · own health runs, marks pending and records a factory plugin story's tests from factory/plugins/<plugin>/src, and counts a test there that names another story's contract", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "own-health-plugin-"));
+  t.after(() => removeTemp(root));
+  const planted = (file, ...titles) => {
+    const at = path.join(root, file);
+    mkdirSync(path.dirname(at), { recursive: true });
+    writeFileSync(at, titles.map((title) => `test(${JSON.stringify(title)}, () => {});\n`).join(""));
+    return at;
+  };
+  const prefixed = (story, rest) => [story, rest].join(" ");
+  const own = planted("factory/plugins/whistle/src/blow.test.mjs", "1.1 it blows", prefixed("whistle", "1.1 it blows again"));
+  const door = planted("factory/plugins/whistle/src/door.test.ts", prefixed("cli", "1.3 the whistle opens the door"));
+  const fromCli = planted("packages/cli/src/blows.test.mjs", prefixed("whistle", "1.2 the command line blows it"));
+  await withLibrary(async (lib) => {
+    const cli = await kettle(lib);
+    await lib.importPluginPlan("whistle", { story: { title: "Hear the kettle whistle" }, capabilities: [{ title: "1 · Blowing", contracts: [{ title: "1.1 · It blows" }, { title: "1.2 · It trills" }, { title: "1.3 · It stops" }] }] });
+    const planned = async () => (await lib.projectTree()).stories.find(({ plugin }) => plugin === "whistle");
+    const { contractIds } = contractsOf(await planned());
+    const writer = { by: "storytree test run" };
+    const quiet = { log: () => {}, error: () => {} };
+    const ran = [];
+    const running = (results) => async (globs) => {
+      ran.length = 0;
+      ran.push(...globs);
+      return { code: 1, results };
+    };
+
+    assert.deepEqual((await markPending(lib, await planned(), writer, { root })).sort(), ["1.1", "1.2"]);
+    const blown = [
+      { name: "1.1 it blows", suites: [], file: own, status: "passed" },
+      { name: prefixed("whistle", "1.2 the command line blows it"), suites: [], file: fromCli, status: "failed" },
+    ];
+    assert.equal(await checkStory(lib, await planned(), writer, { root, runTests: running(blown), ...quiet }), true);
+    assert.deepEqual(ran, ["factory/plugins/whistle/src/**/*.test.ts", "factory/plugins/whistle/src/**/*.test.mjs", "packages/cli/src/blows.test.mjs"]);
+    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing");
+    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing");
+    assert.deepEqual(await lib.healthHistory(contractIds.get("1.3")), []);
+
+    const opened = [{ name: prefixed("cli", "1.3 the whistle opens the door"), suites: [], file: door, status: "passed" }];
+    mkdirSync(path.join(root, "packages/cli/src"), { recursive: true });
+    assert.equal(await checkStory(lib, cli, writer, { root, runTests: running(opened), ...quiet }), true);
+    assert.deepEqual(ran, ["packages/cli/src/**/*.test.ts", "packages/cli/src/**/*.test.mjs", "factory/plugins/whistle/src/door.test.ts"]);
+    assert.equal((await lib.health(contractsOf(cli).contractIds.get("1.3"))).verified.state, "passing");
+  });
+});
+
 test("7.6 own health's log names each failing test, with the suites around it, its file and its assertion message, and no test that passed", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "own-health-failing-"));
   t.after(() => removeTemp(root));

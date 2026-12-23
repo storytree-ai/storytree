@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 
-import { factoryFolder } from "@storytree/project-and-caller";
+import { pluginFolder } from "@storytree/plugin-loader";
+import { factoryFolder, readStandIns } from "@storytree/project-and-caller";
 
 import { main, stop } from "../test-run/check-own-health.mjs";
 import { factoryArgument } from "../test-run/factory-run.mjs";
@@ -10,7 +11,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     console.error("\ncheck: interrupted; stopping Postgres");
     void stop().finally(() => process.exit(130));
   });
-  main({ factory: factoryArgument(process.argv.slice(2), () => factoryFolder().folder) }).then(
+  const standIns = readStandIns();
+  main({ factory: factoryArgument(process.argv.slice(2), () => factoryFolder().folder), loadedFrom: (plugin) => pluginFolder(standIns, plugin) }).then(
     (code) => {
       process.exitCode = code;
     },

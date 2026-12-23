@@ -3,10 +3,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
+
 const NAME = /[A-Za-z_$][\w$]*/g;
 const TIMEOUT_SHAPED = /(?:ms|timeout)$|^grace/i;
 const UNION = /"SIGTERM"\s*\|\s*"SIGKILL"/;
-const SOURCE = /^(?:packages|apps)\/.*\.(?:m?js|tsx?)$/;
+const SOURCE = /\.(?:m?js|tsx?)$/;
 const TEST = /\.(?:test|spec)\./;
 const WINDOW = 6;
 const AFTER = 2;
@@ -32,7 +34,7 @@ export function killWaitProblems(file, text) {
 }
 
 export async function killWaitRepoProblems(root) {
-  const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", "packages", "apps"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", ...WORKSPACE_ROOTS], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const problems = [];
   for (const file of stdout.split("\0").filter((one) => SOURCE.test(one) && !TEST.test(one))) problems.push(...killWaitProblems(file, await readFile(path.join(root, file), "utf8")));
   return problems;

@@ -219,6 +219,78 @@ test("10.12 · an edge-list entry no package.json uses any more is reported", (t
   assert.match(problems[0]!, /@storytree\/forest → @storytree\/library.*no package\.json/);
 });
 
+const VOICE = {
+  "factory/plugins/voice/package.json": pkg("voice", { ".": "./src/index.ts", "./verbs": "./src/verbs.ts" }),
+  "factory/plugins/voice/src/index.ts": 'export const speak = () => "";\n',
+  "factory/plugins/voice/src/verbs.ts": 'import { arc } from "@storytree/library/readings";\nimport "@storytree/library";\nexport const verbs = [arc];\n',
+};
+
+test("10.14 · a code file of a package under packages/ or apps/, tests included, importing a factory plugin by relative path or by name (import, export from, a literal import() or require) is refused naming the file and what it names; a factory plugin importing a base package's exports is not", (t: TestContext) => {
+  assert.deepEqual(packageProblems(plant(t, VOICE), DECLARED), []);
+
+  const reaching: Record<string, readonly [string, string]> = {
+    "packages/forest/src/by-path.ts": ['import { speak } from "../../../factory/plugins/voice/src/index.js";\n', "../../../factory/plugins/voice/src/index.js"],
+    "packages/cli/src/families/re-export.ts": ['export { speak } from "@storytree/voice";\n', "@storytree/voice"],
+    "apps/desktop/src/main/dynamic.ts": ['export const load = () => import("@storytree/voice/verbs");\n', "@storytree/voice/verbs"],
+    "packages/library/testing/required.cjs": ['const voice = require("@storytree/voice");\n', "@storytree/voice"],
+    "packages/forest/src/bare.test.ts": ['import "@storytree/voice";\n', "@storytree/voice"],
+    "apps/desktop/check-voice.mjs": ['const voice = require("../../factory/plugins/voice/src/index.js");\n', "../../factory/plugins/voice/src/index.js"],
+  };
+  const problems = packageProblems(
+    plant(t, {
+      ...VOICE,
+      ...Object.fromEntries(Object.entries(reaching).map(([file, [text]]) => [file, text])),
+      "packages/forest/src/innocent.ts": 'import "@storytree/voice-over";\nimport "./factory/plugins.js";\n',
+    }),
+    DECLARED,
+  );
+  assert.equal(problems.length, 6, problems.join("\n"));
+  for (const [file, [, named]] of Object.entries(reaching)) {
+    assert.ok(problems.some((problem) => problem.startsWith(`${file} `) && problem.includes(named)), `${file} naming ${named}:\n${problems.join("\n")}`);
+  }
+});
+
+test("10.15 · a package.json at the root or under packages/ or apps/ that depends on a factory plugin, or holds a path into factory/, is refused naming the file and what it names", (t: TestContext) => {
+  const exported = { ".": "./src/index.ts", "./readings": "./src/readings.ts" };
+  const clean = plant(t, {
+    ...VOICE,
+    "factory/plugins/voice/package.json": pkg("voice", { ".": "./src/index.ts", "./verbs": "./src/verbs.ts" }, { dependencies: { "@storytree/library": "workspace:*" } }),
+    "packages/forest-world/package.json": pkg("forest-world", { ".": "./src/index.ts", "./factory": "./src/factory/factory.ts" }, { dependencies: { "@storytree/voice-over": "1.0.0" } }),
+  });
+  assert.deepEqual(packageProblems(clean, DECLARED), []);
+
+  const depends = { "@storytree/voice": "workspace:*" };
+  const problems = packageProblems(
+    plant(t, {
+      ...VOICE,
+      "package.json": JSON.stringify({ name: "storytree", devDependencies: depends }),
+      "packages/forest/package.json": pkg("forest", undefined, { dependencies: depends }),
+      "packages/library/package.json": pkg("library", exported, { peerDependencies: depends }),
+      "packages/cli/package.json": pkg("cli", undefined, { optionalDependencies: depends }),
+      "apps/desktop/package.json": pkg("desktop", undefined, { build: { files: ["dist/**", "../../factory/plugins/voice/**"] } }),
+      "packages/app/package.json": pkg("app", undefined, { build: { extraResources: [{ from: "../../factory/plugins/voice/src", to: "voice" }] } }),
+    }),
+    DECLARED,
+  );
+  const named = [
+    ["package.json", "@storytree/voice"],
+    ["packages/forest/package.json", "@storytree/voice"],
+    ["packages/library/package.json", "@storytree/voice"],
+    ["packages/cli/package.json", "@storytree/voice"],
+    ["apps/desktop/package.json", "../../factory/plugins/voice/**"],
+    ["packages/app/package.json", "../../factory/plugins/voice/src"],
+  ] as const;
+  assert.equal(problems.length, named.length, problems.join("\n"));
+  for (const [file, what] of named) {
+    const names = new RegExp(`(?:^|\\s)${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w/])`);
+    assert.ok(problems.some((problem) => names.test(problem) && problem.includes(what)), `${file} naming ${what}:\n${problems.join("\n")}`);
+  }
+
+  const atRoot = packageProblems(plant(t, { ...VOICE, "package.json": JSON.stringify({ name: "storytree", build: { files: ["factory/plugins/voice/**"] } }) }), DECLARED);
+  assert.equal(atRoot.length, 1, atRoot.join("\n"));
+  assert.ok(atRoot[0]!.includes("package.json") && atRoot[0]!.includes("factory/plugins/voice/**"), atRoot[0]);
+});
+
 function pkg(name: string, exports: Record<string, string> | undefined = { ".": "./src/index.ts" }, fields: Record<string, unknown> = {}): string {
   return JSON.stringify({ name: `@storytree/${name}`, exports, ...fields });
 }

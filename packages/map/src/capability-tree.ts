@@ -1,7 +1,7 @@
 import type { AnnotatedTree, CapabilityStatus, CapabilityWhy } from "@storytree/library";
 import { PLACES } from "@storytree/shown-words";
 
-import { packageOf } from "./code-survey/code-survey.js";
+import { packageFolder } from "./code-survey/package-of.js";
 import type { ProjectSurvey } from "./code-survey/read-survey.js";
 import { normalizePath } from "./graph.js";
 
@@ -32,7 +32,7 @@ export function capabilityTreeOf(tree: AnnotatedTree, survey: ProjectSurvey, sel
   const read = survey[story.id];
   const pathname = (file: string): string => read?.mapped !== undefined
     ? `${read.mapped.folder.replaceAll("\\", "/").replace(/\/$/, "")}/${file}`
-    : normalizePath(`packages/${packageOf(story)}/${file}`);
+    : normalizePath(`${packageFolder(story)}/${file}`);
   const files = (capability: string | undefined): TreeFile[] => (read?.files ?? [])
     .filter(file => file.capability === capability)
     .map(file => ({ path: pathname(file.path), lines: file.lines }));

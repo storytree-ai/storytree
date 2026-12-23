@@ -27,8 +27,8 @@ test("8.1, 8.5 Constructor stories survey alongside ordinary stories and storytr
   const ordinary = { arcs: [], stories: stories.slice(0, -1) } as unknown as AnnotatedTree;
   const reader = codeSurveyReader();
   try {
-    for (const [, , name] of fixtures) {
-      const src = path.join(folder, "packages", name, "src");
+    for (const [id, , name] of fixtures) {
+      const src = path.join(folder, id === "story-voice" ? "factory/plugins" : "packages", name, "src");
       await mkdir(src, { recursive: true });
       await writeFile(path.join(src, "value.ts"), "export const value = 1;\n");
       await writeFile(path.join(src, "value.test.ts"), 'import { value } from "./value.js";\ntest("1.1 a value", () => value);\n');
@@ -47,6 +47,62 @@ test("8.1, 8.5 Constructor stories survey alongside ordinary stories and storytr
     assert.equal(after["story-shop"]?.files[0]?.lines, 2);
     assert.equal(after["story-constructor"], undefined);
     assert.equal(after["story_f9fb5136c28f"], before["story_f9fb5136c28f"]);
+  } finally {
+    await removeTemp(folder);
+  }
+});
+
+test("8.75 a plugin's story is surveyed from factory/plugins/<plugin>/ in the checkout: its files, tests, imports and links to a package and to another plugin are named by their paths there, and nothing under packages/<plugin>/ is read for it", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-factory-"));
+  const plan = { arcs: [], stories: [
+    { id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }] },
+    { id: "story-ears", title: "Hearing", plugin: "ears", capabilities: [{ id: "cap-hearing", title: "1 · Hearing" }] },
+    { id: "story-voice", title: "Talk to storytree by voice", plugin: "voice", capabilities: [{ id: "cap-listen", title: "1 · Listening" }, { id: "cap-hush", title: "2 · Hushing" }] },
+  ] } as unknown as AnnotatedTree;
+  const written = {
+    "packages/shop/package.json": JSON.stringify({ name: "@x/shop", exports: { "./claim": "./src/claim.ts" } }),
+    "packages/shop/src/claim.ts": "export const claim = 1;\n",
+    "packages/shop/src/claim.test.ts": 'import { claim } from "./claim.js";\ntest("3.1 claims", () => claim);\n',
+    "factory/plugins/ears/package.json": JSON.stringify({ name: "@x/ears", exports: { "./hear": "./src/hear.ts" } }),
+    "factory/plugins/ears/src/hear.ts": "export const ears = 1;\n",
+    "factory/plugins/ears/src/hear.test.ts": 'import { ears } from "./hear.js";\ntest("1.1 hears", () => ears);\n',
+    "factory/plugins/voice/package.json": JSON.stringify({ name: "@x/voice", exports: { "./listen": "./src/listen.ts" }, dependencies: { "@x/shop": "workspace:*", "@x/ears": "workspace:*" } }),
+    "factory/plugins/voice/src/listen.ts": 'import { claim } from "@x/shop/claim";\nimport { ears } from "@x/ears/hear";\nimport { tune } from "./tune.js";\nexport const listen = () => claim + ears + tune;\n',
+    "factory/plugins/voice/src/tune.ts": "export const tune = 1;\n",
+    "factory/plugins/voice/src/listen.test.ts": 'import { listen } from "@x/voice/listen";\ntest("1.1 listens", () => listen());\n',
+    "factory/plugins/voice/src/hush.ts": "export const hush = 1;\n",
+    "factory/plugins/voice/src/loud.ts": "export const loud = 1;\n",
+    "factory/plugins/voice/survey-coverage.json": JSON.stringify({ "src/loud.ts": { "2": 1 } }),
+    "factory/plugins/voice/test/fake-ears.ts": 'export { hush } from "../src/hush.js";\n',
+    "factory/plugins/voice/test/hush.test.ts": 'import { hush } from "./fake-ears.js";\ntest("2.1 hushes", () => hush);\n',
+    "packages/voice/src/decoy.ts": "export const decoy = 1;\n",
+  };
+  const byPath = <T extends { readonly path: string }>(items: readonly T[]) => [...items].sort((a, b) => a.path.localeCompare(b.path));
+  try {
+    for (const [file, text] of Object.entries(written)) {
+      await mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+      await writeFile(path.join(folder, file), text);
+    }
+    const survey = await codeSurveyReader().read(folder, plan);
+    const voice = survey["story-voice"];
+    assert.deepEqual(byPath(voice?.files ?? []), [
+      { path: "src/hush.ts", lines: 1, capability: "cap-hush" },
+      { path: "src/listen.ts", lines: 4, capability: "cap-listen" },
+      { path: "src/loud.ts", lines: 1, capability: "cap-hush" },
+      { path: "src/tune.ts", lines: 1, capability: "cap-listen" },
+    ]);
+    assert.deepEqual(voice?.imports, [{ from: "src/listen.ts", to: "src/tune.ts" }]);
+    assert.deepEqual(byPath(voice?.tests ?? []).map((file) => [file.path, file.imports.map((one) => one.to)]), [
+      ["src/listen.test.ts", ["src/listen.ts"]],
+      ["test/fake-ears.ts", ["src/hush.ts"]],
+      ["test/hush.test.ts", ["test/fake-ears.ts"]],
+    ]);
+    assert.deepEqual(voice?.dependsOn, ["story-shop", "story-ears"]);
+    assert.deepEqual([...voice?.edges ?? []].sort((a, b) => a.story.localeCompare(b.story)).map(({ from, story, to, files }) => ({ from, story, to, files: files.map((file) => [file.from, file.to]) })), [
+      { from: "cap-listen", story: "story-ears", to: "cap-hearing", files: [["src/listen.ts", "src/hear.ts"]] },
+      { from: "cap-listen", story: "story-shop", to: "cap-claims", files: [["src/listen.ts", "src/claim.ts"]] },
+    ]);
+    assert.deepEqual(survey["story-ears"]?.files, [{ path: "src/hear.ts", lines: 1, capability: "cap-hearing" }]);
   } finally {
     await removeTemp(folder);
   }

@@ -16,6 +16,8 @@ export interface ImportGraph {
   harness: Map<string, string> | undefined;
 }
 
+export declare const WORKSPACE_ROOTS: readonly string[];
+export declare function inWorkspace(file: string): boolean;
 export declare function readWorkspace(root: string): Workspace;
 export declare function classify(files: readonly string[], workspace: Workspace): ScopeDecision;
 export declare function readImportGraph(root: string, workspace: Workspace, options?: { harness?: string }): ImportGraph;

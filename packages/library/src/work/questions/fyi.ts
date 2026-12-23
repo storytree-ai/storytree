@@ -129,6 +129,7 @@ const list = verb({
     project: PROJECTS_INPUT,
   },
   async act({ increment, project, since, "held-back": heldBack }, context: FyiContext) {
+    if (since !== undefined && !heldBack) throw new VerbRefusal("--since goes with --held-back, which lists what was kept from the owner", { misuse: true });
     return { text: await inEachNamed(context.library, project, (library) => (heldBack ? listedHeldBack(library, since) : listed(library, increment))) };
   },
 });

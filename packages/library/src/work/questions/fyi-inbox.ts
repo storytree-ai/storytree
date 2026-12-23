@@ -119,16 +119,12 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const arc = aboutArc ?? given;
       const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }), ...(reason === undefined ? {} : { reason }) };
       if (word === undefined && !reachesOwner(fields)) {
-        for (const id of fields.replaces ?? []) {
-          const older = await records.get(id);
-          if (older?.type !== "fyi") continue;
-          const waiting = older.fields as FieldsOf<"fyi">;
-          if (waiting.heardAt === undefined && reachesOwner(waiting)) throw new RangeError(`${older.id} is waiting for the owner, and this FYI would replace it without reaching him: give a reason (${FYI_REASONS.join(", ")}), or none if the trouble is over; nothing was recorded`);
-        }
+        const waiting = (await liveMessages(records)).unheard.find((older) => fields.replaces?.includes(older.id) && reachesOwner(older.fields));
+        if (waiting !== undefined) throw new RangeError(`${waiting.id} is waiting for the owner, and this FYI would replace it without reaching him: give a reason (${FYI_REASONS.join(", ")}), or none if the trouble is over; nothing was recorded`);
       }
       if (about?.type === "research" || about?.type === "experiment") {
         const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
-        const replaced = unheard === undefined ? null : await records.edit(unheard.id, withoutOwnId(fields, unheard.id), options);
+        const replaced = unheard === undefined ? null : await records.edit(unheard.id, { ...withoutOwnId(fields, unheard.id), ...(word === undefined ? {} : { reason }) }, options);
         if (replaced !== null) return replaced as SchemaRecord<"fyi">;
       }
       return records.create("fyi", fields, options);

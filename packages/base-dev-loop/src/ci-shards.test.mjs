@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { repoRoot } from "./testing/test-scope-fixtures.mjs";
+import { shardPlan } from "./unit-pool.mjs";
 
 const LINES = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split(/\r?\n/);
 const POSIX = process.platform === "win32" && "platform:posix: the workflow's own bash steps run here as the Linux runner runs them";
@@ -196,6 +197,36 @@ test("4.45 · verify passes shard plans that agree within each system, and refus
     assert.equal(refused((plans) => { plans[planName(entry)] = "another split\n"; }), true, `${shard} planned differently`);
     assert.equal(refused((plans) => { delete plans[planName(entry)]; }), true, `${shard} left no plan`);
     assert.equal(refused((plans) => { plans[planName(entry)] = "an earlier attempt's split\n"; plans[planName(entry, 2)] = planOf(entry); }), false, `${shard}'s latest attempt is the one compared`);
+  }
+});
+
+test("4.45 · ci.yml's step asking whether a shard tests anything says yes for a shard its plan gives units and nothing for one given none, so an empty Windows shard only warns of missing test evidence", { skip: POSIX }, (t) => {
+  const { matrix, steps } = job("platforms");
+  const asking = steps.find(({ id }) => id === "shard");
+  const evidence = steps.find((step) => step.with?.path === ".pgtest/windows-evidence");
+  const at = mkdtempSync(path.join(tmpdir(), "ci-shard-"));
+  t.after(() => removeTemp(at));
+  mkdirSync(path.join(at, ".pgtest"));
+  const asked = (entry, hasUnits) => {
+    const context = contextOf(entry);
+    const plan = Array.from({ length: entry.shards }, (_, i) => ((i + 1 === entry.shard) === hasUnits ? ["packages/cli", "packages/library"] : []));
+    const output = path.join(at, "output");
+    writeFileSync(path.join(at, ".pgtest/shard-plan.txt"), shardPlan(plan));
+    writeFileSync(output, "");
+    const ran = spawnSync("bash", ["-eo", "pipefail", "-c", filled(asking.run, context)], { cwd: at, env: { ...process.env, GITHUB_OUTPUT: output }, encoding: "utf8" });
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+    const said = readFileSync(output, "utf8");
+    context.steps.shard.outputs = Object.fromEntries(said.split("\n").filter(Boolean).map((line) => line.split("=")));
+    const missing = runs(evidence, context) ? filled(evidence.with["if-no-files-found"], context) : "not uploaded";
+    return [said, missing];
+  };
+
+  assert.deepEqual(matrix.map((entry) => [entry.system, `${entry.shard}/${entry.shards}`]).sort(), SHARDS);
+  for (const entry of matrix) {
+    const shard = `${entry.system} ${entry.shard}/${entry.shards}`;
+    const windows = entry.system === "Windows";
+    assert.deepEqual(asked(entry, true), ["units=true\n", windows ? "error" : "not uploaded"], `${shard}, given units`);
+    assert.deepEqual(asked(entry, false), ["", windows ? "warn" : "not uploaded"], `${shard}, given none`);
   }
 });
 

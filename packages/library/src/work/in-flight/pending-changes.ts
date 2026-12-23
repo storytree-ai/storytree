@@ -87,11 +87,9 @@ async function pendOnList(records: SchemaRecords, work: WorkModel, id: string, c
     await checkReference(records, "edge", record.type === "contract" ? change.fields["edge"] : undefined, "edge");
     entry = { ...head, before, after };
     if (record.type === "contract") {
-      if (change.fields["title"] !== undefined) await work.refusePendedNumber(change.fields["title"], merged, record.id);
-      else {
-        const title = await pendedTitle(work, record as SchemaRecord<"contract">, earlier?.after ?? {}, change.fields, merged, tested);
-        if (title !== undefined) entry = { ...head, before: { title: live["title"], ...before }, after: { ...after, title } };
-      }
+      const title = change.fields["title"] === undefined ? await pendedTitle(work, record as SchemaRecord<"contract">, earlier?.after ?? {}, change.fields, merged, tested) : undefined;
+      if (title !== undefined) entry = { ...head, before: { title: live["title"], ...before }, after: { ...after, title } };
+      if (["title", "capability", "edge"].some((field) => Object.hasOwn(change.fields, field))) await work.refusePendedNumber(title ?? merged["title"], merged, record.id);
     }
     if (record.type === "capability" && change.fields["parent"] !== undefined) {
       await work.refuseParent(change.fields["parent"], merged["story"], record.id, { levels: options?.levels, pending: [...pending.filter((other) => other !== earlier), entry] });

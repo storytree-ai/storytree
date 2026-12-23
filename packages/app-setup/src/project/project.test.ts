@@ -9,6 +9,7 @@ import { connect, type Storytree } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog } from "@storytree/session-management";
 import { requireApproval, setLibrary } from "@storytree/project-and-caller";
+import { removeTemp } from "@storytree/test-waits";
 
 import { setUpProject } from "./making.js";
 import { addProject, deleteProject, markerNamed, projectFolder, projectsOnThisComputer, removeProject, whoLoses, type ProjectRecords } from "./index.js";
@@ -59,9 +60,9 @@ test("3.4: a chosen folder becomes a project (created if missing, suggested its 
   assert.equal(existsSync(path.join(dir, ".storytree", "project.json")), false);
 });
 
-test("removing a project takes it off this computer's list, keeps its records and frees its folder here: set up afresh, or joined on purpose, which brings it back; an unknown name is refused", async (t) => {
+test("3.7 removing a project takes it off this computer's list, keeps its records and frees its folder here: set up afresh, or joined on purpose, which brings it back; an unknown name is refused", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-remove-project-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `downloads-${token}`;
   const library = await testLibrary(t, [name, `site-${token}`]);

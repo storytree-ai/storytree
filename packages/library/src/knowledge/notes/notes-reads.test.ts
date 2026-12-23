@@ -265,6 +265,65 @@ test("6.46 · library search and read, and the search_notes and open tools, read
   assert.match(named.text, /project elsewhere: not read: it could not be opened from this computer: permission denied for table record/);
 });
 
+test("6.64 · The open tool given another project's name and an increment's id there refuses it naming `storytree library read <id> --project <name>`; the folder's own project, named or not, keeps the command without --project", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [factoryName, productName] = [uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const product = await storytree.openProject(productName);
+  await product.recordFactory(factoryName);
+  const incrementIn = async (library: typeof factory, title: string): Promise<string> => {
+    const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    return (await library.addIncrement({ arc: arc.id, title, objective: "Build it", body: "Steps." })).id;
+  };
+  const inFactory = await incrementIn(factory, "Land by pull request");
+  const inProduct = await incrementIn(product, "Email form");
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const read: Verb<VerbInputs, LibraryVerbContext> = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")!;
+  const open: Verb<VerbInputs, NoteToolContext> = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")!;
+  const contextOf = (library: typeof factory): LibraryVerbContext & NoteToolContext => ({
+    library, project: library.name, session: "lane", folder: process.cwd(),
+    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+    notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  });
+  const fromFactory = contextOf(factory);
+  const fromProduct = contextOf(product);
+  const refusal = (id: string, project: string | undefined, context: NoteToolContext): Promise<string> => open.act({ id, field: undefined, project }, context, WORDS).then(
+    (answer) => assert.fail(`open answered for ${id}: ${answer.text}`),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, String(error));
+      return error.message;
+    },
+  );
+  const saying = (id: string, command: string): string => `${id} is an increment: read it with \`${command}\`.`;
+
+  assert.deepEqual(
+    {
+      productFromFactory: await refusal(inProduct, productName, fromFactory),
+      factoryFromProduct: await refusal(inFactory, factoryName, fromProduct),
+      ownNamed: await refusal(inProduct, productName, fromProduct),
+      ownUnnamed: await refusal(inProduct, undefined, fromProduct),
+      factorysOwnNamed: await refusal(inFactory, factoryName, fromFactory),
+    },
+    {
+      productFromFactory: saying(inProduct, `storytree library read ${inProduct} --project ${productName}`),
+      factoryFromProduct: saying(inFactory, `storytree library read ${inFactory} --project ${factoryName}`),
+      ownNamed: saying(inProduct, `storytree library read ${inProduct}`),
+      ownUnnamed: saying(inProduct, `storytree library read ${inProduct}`),
+      factorysOwnNamed: saying(inFactory, `storytree library read ${inFactory}`),
+    },
+  );
+  const whole = await read.act({ ids: [inProduct], linked: false, field: undefined, out: undefined, project: productName }, fromFactory, WORDS);
+  assert.match(whole.text, new RegExp(`^project ${productName}:\\n[\\s\\S]*${inProduct}[\\s\\S]*Email form`), "the command named reads the increment from the folder that was refused");
+});
+
 test("33.3 · Every kind ARTIFACT_KINDS registers or a story hands is ranked by library search --kind; one whose note declares it captured is refused by library new and write_note naming its capture command and tool, and any other reaches its writer, refused only for its missing fields; the core registers neither friction nor a re-steer", async (t) => {
   t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });

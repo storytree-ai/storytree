@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import { AFTER_TOOL, BACKGROUND, codexDelivers, registeredHookScripts, scriptsIn } from "@storytree/session-management";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { removeTemp } from "@storytree/test-waits";
 
 import { buildBins } from "../bins/build.js";
 import { runSetupCheck } from "./index.js";
@@ -22,9 +23,7 @@ before(async () => {
   hookScript = (await buildBins(bins))["storytree-hook"]!;
 });
 
-after(() => {
-  rmSync(bins, { recursive: true, force: true });
-});
+after(() => removeTemp(bins));
 
 test("2.15 in a throwaway home with only the tool server installed, the first session start in Claude Code and in Codex registers that agent's hooks without touching any other setting", async () => {
   await withTempDir(async (dir) => {

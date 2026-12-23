@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { ProjectSelection } from "../projects/selection.js";
-import { deferred, page, settled, story, tree } from "./testing/page-fixture.js";
+import { deferred, page, settled, story, tree, type PageAnswers } from "./testing/page-fixture.js";
 
 test("13.2 · the factory's stand-in views are mounted, each while its surface is on, and none is asked for when the factory offers none", async (t) => {
   const asked: string[][] = [];
@@ -280,3 +280,76 @@ test("13.23 · a gate picked on the map opens its story's panel on the pair it j
   assert.equal(project.rendered.at(-1), second!.id);
 });
 
+
+const settleMarks = (on: ReturnType<typeof page>) => on.marks.filter((mark) => mark.startsWith("start settled"));
+
+async function settleShown(on: ReturnType<typeof page>): Promise<void> {
+  await on.land();
+  on.last().reading!.onSettled!();
+  on.last().view.painted.resolve();
+  await settled();
+  assert.equal(on.body.dataset.start, "settled");
+}
+
+test("13.33 · a start that drew a kept forest first marks its start settled as kept, only once the body's start is settled, and no later switch or redraw marks it again", async (t) => {
+  const answers: PageAnswers = { kept: tree };
+  const on = page(t, answers);
+  await settled();
+  await on.land();
+  on.last().reading!.onSettled!();
+  await settled();
+  assert.deepEqual(settleMarks(on), [], "the globe has drawn no frame of the fresh tree yet");
+  on.last().view.painted.resolve();
+  await settled();
+  assert.deepEqual(settleMarks(on), ["start settled kept"]);
+
+  delete answers.kept;
+  on.choose({ projects: ["site", "shop"], current: "shop" });
+  await on.page.refresh();
+  await settled();
+  assert.equal(on.last().name, "shop");
+  await settleShown(on);
+  await on.page.surfacesChanged();
+  await settleShown(on);
+  assert.deepEqual(settleMarks(on), ["start settled kept"]);
+});
+
+test("13.33 · a start with nothing kept marks its start settled as fresh once, and a later switch to a kept forest marks no more", async (t) => {
+  const answers: PageAnswers = {};
+  const on = page(t, answers);
+  await settled();
+  await on.land();
+  assert.deepEqual(settleMarks(on), [], "the forest reading has not settled");
+  await settleShown(on);
+  on.last().reading!.onSettled!();
+  await settled();
+  assert.deepEqual(settleMarks(on), ["start settled fresh"]);
+
+  answers.kept = tree;
+  on.choose({ projects: ["site", "shop"], current: "shop" });
+  await on.page.refresh();
+  await settled();
+  assert.equal(on.last().name, "shop");
+  await settleShown(on);
+  assert.deepEqual(settleMarks(on), ["start settled fresh"]);
+});
+
+test("13.33 · a start with no projects marks its start settled as fresh once; a page showing a problem or waiting for the library marks neither", async (t) => {
+  let selection: ProjectSelection = { projects: [], current: undefined };
+  const none = page(t, { projectSelection: async () => selection });
+  await settled();
+  assert.equal(none.body.dataset.state, "empty");
+  assert.deepEqual(settleMarks(none), ["start settled fresh"]);
+  selection = { projects: ["site"], current: "site" };
+  await none.page.refresh();
+  await settled();
+  await settleShown(none);
+  assert.deepEqual(settleMarks(none), ["start settled fresh"]);
+
+  const problem = page(t, { problem: "the database refused the password" });
+  const waiting = page(t, { waiting: "The library cannot be reached yet" });
+  const unread = page(t, { projectSelection: async () => { throw new Error("the library stopped answering"); } });
+  await settled();
+  assert.deepEqual([problem, waiting, unread].map((on) => on.body.dataset.state), ["error", "waiting", "error"]);
+  assert.deepEqual([problem, waiting, unread].map(settleMarks), [[], [], []]);
+});

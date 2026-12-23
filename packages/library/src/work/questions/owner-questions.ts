@@ -3,7 +3,7 @@ import { VERDICTS } from "../schema.js";
 import { noteTypes } from "../../knowledge/index.js";
 import { checkMessageLinks } from "./message-links.js";
 
-export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt">;
+export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt" | "retiredByPrep">;
 
 export interface QuestionEdit {
   readonly title?: string;
@@ -65,7 +65,7 @@ export interface QuestionLease {
 const RETIRE_REFUSALS = {
   heldOn: { kind: "question", why: "hold on it (take it off their heldOn first, or settle it instead)" },
   dependsOn: { kind: "capability", why: "depend on it (take it off their dependsOn first)" },
-  frontCoverOf: { kind: "capability", why: "name it as their frontCoverOf (edit each decision's frontCoverOf to the capability or story that took the work first)" },
+  frontCoverOf: { kind: "capability", why: "name it in their frontCoverOf list (first replace it in each decision's list with the capability or story that took the work, naming the shelves to keep too: an edit of frontCoverOf replaces the whole list)" },
 } as const;
 
 export class RetireRefusedError extends Error {

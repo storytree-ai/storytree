@@ -7,9 +7,12 @@ export interface LagReading {
   progress: boolean;
   size?: number;
   frames?: TurnFrames;
+  start?: StartStages;
 }
 
 export type TurnFrames = { p50: number; p95: number; max: number; over: number };
+
+export type StartStages = { kept: boolean; appReady: number; libraryOpen: number; windowReady: number };
 
 export interface LagBridge {
   recordLag(readings: LagReading[]): Promise<void>;

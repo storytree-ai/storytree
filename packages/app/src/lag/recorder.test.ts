@@ -485,3 +485,35 @@ test("5.1 · a change of project is the page answering, so a second click while 
   recorder.flush();
   assert.deepEqual(names(sent), [["probe", 100]]);
 });
+
+const namedStarts = CATALOGUE.map((action) => (action.perform.some((step) => step.kind === "start") ? { ...action, field: "open-app" } : action));
+
+function recordingWithNamedStarts() {
+  const sent: LagReading[][] = [];
+  const recorder = createRecorder({ catalogue: namedStarts, send: async (batch) => { sent.push(batch); } });
+  return { sent, recorder };
+}
+
+test("5.1 · a click made while the app's start is still settling is never a reading of open-app when that start then settles", () => {
+  const { sent, recorder } = recordingWithNamedStarts();
+  const starting: PageState = { ...closed, startSettled: false };
+  recorder.input(1000, starting);
+  recorder.frame(1016, starting);
+  takeAll(recorder, 4200, closed);
+  recorder.flush();
+  assert.deepEqual(sent, []);
+});
+
+test("5.1 · a field name on the app's start does not lengthen how long an input or a change of project is waited on", () => {
+  const { sent, recorder } = recordingWithNamedStarts();
+  recorder.input(1000, closed);
+  recorder.frame(1000 + 10_001, closed);
+  assert.equal(recorder.pending, false, "an input that changed nothing is given up past 10 s");
+  takeAll(recorder, 1000 + 12_000, open("story_lib"));
+  recorder.input(100_000, at("home"));
+  recorder.frame(100_000 + 30_001, at("other", { startSettled: false }));
+  assert.equal(recorder.pending, false, "a change of project still loading is given up past 30 s");
+  takeAll(recorder, 100_000 + 32_000, at("other"));
+  recorder.flush();
+  assert.deepEqual(sent, []);
+});

@@ -49,6 +49,7 @@ import { FEEDBACK_IDENTITY_CHANNELS, FEEDBACK_IDENTITY_OFFERED, SETUP_HELP_CHANN
 import { createJourneyRuntime, type JourneyRuntime } from "@storytree/app-setup/journey-events/runtime";
 import { JOURNEY_CHANNELS } from "@storytree/app-setup/journey-events/bridge";
 import { LIFECYCLE_CHANNELS } from "@storytree/app/lifecycle/bridge";
+import { createLagRuntime, startReading } from "@storytree/app/lag/runtime";
 import { restartLimit } from "@storytree/app/updates/restart-limit";
 import { answerStartWhileInstalling, installUnderway } from "@storytree/app/updates/install-underway";
 import { appShutdown } from "@storytree/app/lifecycle/stopping";
@@ -91,7 +92,7 @@ import { smokeElectronFiles, smokePhases } from "../main/smoke-phases.js";
 import { drewText, pageState, stressWindow, windowSteps } from "../main/smoke-stress.js";
 import { smokeVerdict } from "../main/smoke-verdict.js";
 import { lateReads, projectAnswers, readerPerChannel } from "../main/late-reads.js";
-import { keepPageInWindow } from "../main/page-window.js";
+import { keepPageInWindow, pageWebPreferences } from "../main/page-window.js";
 import { keepTray } from "../main/tray.js";
 import { titleWindow } from "../main/window-title.js";
 import { bringWindowForward, showPageQuery } from "../main/window-shown.js";
@@ -135,7 +136,12 @@ logMainErrors(process, {
 const home = appHome();
 const log = appLog(path.join(home.dir, "app.log"));
 if (!args.smoke && !args.startCheck && !args.callbackCheck) teeConsole(console, log);
-const marks = args.startCheck || args.callbackCheck ? { mark() {} } : startMarks({ launchedAt: processLaunchedAt(), log });
+const opening = startReading({
+  start: args,
+  recorder: process.env.STORYTREE_LAG_RECORDER,
+  record: (readings) => createLagRuntime({ home: home.dir, appVersion: runningVersion({ packaged: app.isPackaged, packagedVersion: () => app.getVersion(), appPath: app.getAppPath() }) }).recordLag(readings),
+});
+const marks = args.startCheck || args.callbackCheck ? { mark() {} } : startMarks({ launchedAt: processLaunchedAt(), log, told: opening.mark });
 const SMOKE_TIMEOUT_MS = 180_000;
 
 const scratch = args.smoke ? smokeElectronFiles({ shared: home.electron, tmp: tmpdir() }) : undefined;
@@ -522,25 +528,17 @@ function pageWindow(query: WindowQuery): { window: BrowserWindow; loaded: Promis
     icon: createWindowIcon(iconColourway(nativeTheme)),
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#17191c" : "#fbfbfa",
     autoHideMenuBar: true,
-    webPreferences: pageWebPreferences(),
+    webPreferences: pageWebPreferences(__dirname),
   });
   keepPageInWindow(window, { headless: args.smoke || args.pageCheck });
   logPageErrors(window.webContents, line => console.error(line));
   titleWindow(window, build);
   const recorder = process.env.STORYTREE_LAG_RECORDER === "off" ? { "lag-recorder": "off" } : {};
   window.once("ready-to-show", () => marks.mark("window ready to show"));
+  window.once("closed", () => opening.abandon());
   const loaded = window.loadURL(pageUrl({ ...query, ...recorder }));
   loaded.catch(() => {});
   return { window, loaded };
-}
-
-function pageWebPreferences(): Electron.WebPreferences {
-  return {
-    preload: path.join(__dirname, "preload.cjs"),
-    contextIsolation: true,
-    sandbox: true,
-    nodeIntegration: false,
-  };
 }
 
 async function smoke(window: BrowserWindow, project: string | undefined): Promise<void> {

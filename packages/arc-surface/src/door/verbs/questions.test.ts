@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
+import { commandInput } from "@storytree/library/command-input";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 
 import { stubSessions } from "./testing/sessions.js";
@@ -446,4 +447,162 @@ test("3.61 · question list --ready's prep-failed line ends (storytree question 
 
   const ready = await run("list", { arc: undefined, ready: true });
   assert.ok(ready.split("\n").includes(`Prep failed, unheard: ${failure.id} (storytree question show <question> names them).`), ready);
+});
+
+async function typed(context: ArcVerbContext, name: string, words: readonly string[], flags: Readonly<Record<string, string>> = {}): Promise<string> {
+  const verb = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext> | undefined;
+  assert.ok(verb !== undefined, `the question family declares ${name}`);
+  const input = commandInput(verb, {
+    word: (index) => words[index],
+    flag: (flag) => flags[flag],
+    flags: (flag) => (flags[flag] === undefined ? [] : [flags[flag]]),
+    has: (flag) => flags[flag] !== undefined,
+    names: () => Object.keys(flags),
+  });
+  return (await verb.act(input, context, WORDS)).text;
+}
+
+const HIS = { basis: "owner-directed", ownerSaid: "Send it through Mailgun", scribedBy: "owner", at: "2026-12-01T09:00:00.000Z" } as const;
+const theRule = (library: Library, title = "Send through Mailgun", number?: number) => library.recordDecision({ status: "accepted", title, text: `${title}.`, authority: HIS, ...(number === undefined ? {} : { number }) });
+
+test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> retires the question as the prep's and names the rule and the increments released; a question question retire retires is not recorded as the prep's", async (t) => {
+  const { library, context } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const plain = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
+  const rule = await theRule(library);
+  const hold = async (title: string, on: string) => library.addIncrement({ arc: arc.id, title, objective: "Build it", body: "Steps.", heldOn: [on] });
+  const form = await hold("Email form", question.id);
+  const receipt = await hold("Receipt email", question.id);
+  const other = await hold("Sender name", plain.id);
+
+  const answer = await typed(context, "retire-by-rule", [question.id], { rule: rule.id, why: "His rule names the mailer" });
+  for (const named of [question.id, rule.id, form.id, receipt.id]) assert.ok(answer.includes(named), `the answer names ${named}: ${answer}`);
+  assert.ok(!answer.includes(other.id), answer);
+  assert.equal(await library.get(question.id), null);
+  assert.deepEqual(await library.heldOnQuestion(form.id), []);
+
+  await typed(context, "retire", [plain.id], { reason: "His rule names the mailer" });
+  assert.deepEqual(
+    (await library.questionsRetiredByRule()).map(({ id, rule: cited, why }) => ({ id, rule: cited, why })),
+    [{ id: question.id, rule: rule.id, why: "His rule names the mailer" }],
+  );
+  const last = (await library.history({ id: question.id })).at(-1)!;
+  assert.deepEqual([last.action, last.actor], ["retired", "person:test"]);
+});
+
+test("3.66 · question retire-by-rule refuses, writing nothing, while another live session is putting the question to the owner, and allows the caller's own presenting", async (t) => {
+  const { library, context } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const rule = await theRule(library);
+  const held = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps.", heldOn: [question.id] });
+  const presentedBy = (session: string): ArcVerbContext => ({
+    ...context,
+    session: "claude-prep",
+    sessions: stubSessions({
+      async presenters(_context, questions) {
+        return new Map(questions.filter(({ id }) => id === question.id).map(({ id }) => [id, { session, label: "Claude Code" }]));
+      },
+    }),
+  });
+  const given = { rule: rule.id, why: "His rule names the mailer" };
+
+  const history = await library.history();
+  await assert.rejects(
+    typed(presentedBy("claude-lane-7"), "retire-by-rule", [question.id], given),
+    (error: unknown) => error instanceof VerbRefusal && error.message.includes(question.id) && /being put to|putting/i.test(error.message),
+  );
+  assert.deepEqual(await library.history(), history, "nothing was written");
+  assert.deepEqual(await library.heldOnQuestion(held.id), [question.id]);
+
+  const answer = await typed(presentedBy("claude-prep"), "retire-by-rule", [question.id], given);
+  assert.ok(answer.includes(held.id), answer);
+  assert.equal(await library.get(question.id), null);
+});
+
+test("3.66 · question retire-by-rule prints the library's refusal of a rule that is not the owner's, or of a question that is not there, writing nothing", async (t) => {
+  const { library, context } = await opened(t);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const rule = await theRule(library);
+  const agents = await library.recordDecision({ status: "accepted", title: "Retry twice", text: "Twice." });
+
+  const history = await library.history();
+  await assert.rejects(typed(context, "retire-by-rule", [question.id], { rule: agents.id, why: "It says so" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(agents.id) && /\bhis\b|owner/i.test(error.message));
+  for (const ghost of ["question_000000000000", "nonsense"]) {
+    await assert.rejects(typed(context, "retire-by-rule", [ghost], { rule: rule.id, why: "It says so" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(ghost), ghost);
+  }
+  assert.deepEqual(await library.history(), history, "nothing was written");
+});
+
+test("3.67 · question retired-by-rule [--project <project|all>] counts and lists the questions the prep retired in this project, a named one or every one, each with its id, title, arc, when, the rule and why, in one command", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
+  const storytree = await connect({ url });
+  const [factoryName, productName] = [0, 1].map(() => `t-${randomBytes(4).toString("hex")}`) as [string, string];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const product = await storytree.openProject(productName);
+  await product.recordFactory(factoryName);
+  const context: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
+
+  assert.equal(await typed(context, "retired-by-rule", []), "0 questions retired by the prep.");
+  const retiredIn = async (library: Library, title: string, why: string, ruleTitle: string, number: number) => {
+    const arc = await library.createArc({ title: `Arc of ${title}`, intent: "Ship it", endState: "It is live" });
+    const question = await library.raiseQuestion({ arc: arc.id, ...ASK, title });
+    const rule = await theRule(library, ruleTitle, number);
+    await library.retireQuestionByRule(question.id, { rule: rule.id, why });
+    const { at } = (await library.questionsRetiredByRule()).find(({ id }) => id === question.id)!;
+    const as = (named: string) => ({ id: question.id, entry: `  - ${question.id}  [${arc.id}]  ${title}\n      retired ${at} under ${named}: ${why}` });
+    return { rule: rule.id, as };
+  };
+  const mailer = await retiredIn(factory, "Which mailer?", "His rule names the mailer", "Mail goes through Mailgun", 42);
+  const sender = await retiredIn(factory, "Which sender?", "His rule names the sender", "One address sends", 43);
+  const region = await retiredIn(product, "Which region?", "His rule names the region", "Data stays in Europe", 7);
+  await factory.retire(sender.rule, "withdrawn");
+  const inFactory = [mailer.as(`ADR-0042 Mail goes through Mailgun [${mailer.rule}]`), sender.as(sender.rule)];
+  const inProduct = [region.as(`ADR-0007 Data stays in Europe [${region.rule}]`)];
+  const plainArc = await product.createArc({ title: "Plain", intent: "Ship it", endState: "It is live" });
+  const plain = await product.raiseQuestion({ arc: plainArc.id, ...ASK, title: "Which footer?" });
+  await product.retireQuestion(plain.id, "asked in error");
+
+  const holds = (text: string, entries: typeof inFactory, absent: typeof inFactory): void => {
+    for (const { entry } of entries) assert.ok(text.includes(entry), `lists ${entry}: ${text}`);
+    for (const { id } of absent) assert.ok(!text.includes(id), `leaves out ${id}: ${text}`);
+    assert.ok(!text.includes(plain.id), `a plain retirement is not listed: ${text}`);
+  };
+  const two = "2 questions retired by the prep:";
+  const one = "1 question retired by the prep:";
+
+  const own = await typed(context, "retired-by-rule", []);
+  holds(own, inFactory, inProduct);
+  assert.equal(own.split("\n")[0], two);
+
+  const named = await typed(context, "retired-by-rule", [], { project: productName });
+  assert.ok(named.startsWith(`project ${productName}:\n`), named);
+  holds(named, inProduct, inFactory);
+  assert.equal(named.split("\n")[1], one);
+
+  const all = await typed(context, "retired-by-rule", [], { project: "all" });
+  const sectionOf = (name: string): string => all.split(/^(?=project )/m).find((section) => section.startsWith(`project ${name}:\n`)) ?? "";
+  holds(sectionOf(factoryName), inFactory, inProduct);
+  holds(sectionOf(productName), inProduct, inFactory);
+  assert.equal(sectionOf(factoryName).split("\n")[1], two);
+  assert.equal(sectionOf(productName).split("\n")[1], one);
+
+  const get = (async (id: string) => {
+    const found = await factory.get(id);
+    return found && { ...found, fields: { ...found.fields, number: undefined } };
+  }) as Library["get"];
+  holds(await typed({ ...context, library: { ...factory, get } }, "retired-by-rule", []), [mailer.as(`Mail goes through Mailgun [${mailer.rule}]`)], []);
+  const usage = (ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "retired-by-rule")!.command as { usage?: string }).usage;
+  assert.match(usage ?? "", /^question retired-by-rule \[--project <project\|all>\]$/);
 });

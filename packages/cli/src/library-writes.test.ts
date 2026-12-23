@@ -333,17 +333,140 @@ test("3.23 · `library edit <capability> --parent <id>` run in a git worktree re
   });
 });
 
-test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision", async () => {
+async function reCutShop(world: World) {
+  const shop = await shopWithCart(world);
+  const { library, claims } = shop;
+  writeFileSync(path.join(world.folder, "packages/shop/src/claims.test.ts"), 'import { add } from "./cart/index.js";\ntest("5.1 a claim holds", () => add());\n');
+  const promise = await library.addContract({ capability: claims.id, title: "A claim holds" });
+  const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Re-cut claims", objective: "Renumber claims and nest receipts", body: "Red then green" });
+  const pendingOn = async (id: string) => (((await library.get(id))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] }).pending ?? []).map(({ record, after }) => [record, after]);
+  return { ...shop, promise, arc, increment, pendingOn };
+}
+
+test("3.131 · library edit <capability> --parent <id>, under a claimed increment whose pending retitle gives the parent the number its tests carry, waits on that increment with the live plan unchanged; with --live, or from a session holding no increment, it is refused for want of a level and nothing is written", async () => {
+  await inWorld(command, async (world) => {
+    const { library, claims, receipts, promise, increment, pendingOn } = await reCutShop(world);
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const as = { CLAUDE_CODE_SESSION_ID: "caller" };
+      assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/re-cut" }, increment.id, "re-cutting claims")).ok, true);
+      for (const args of [[claims.id, "--title", "5 · Claims"], [promise.id, "--title", "5.1 · A claim holds"]]) {
+        const retitled = await world.run(["library", "edit", ...args, "--project", world.project], as);
+        assert.equal(retitled.code, 0, `${retitled.stderr}${retitled.stdout}`);
+      }
+      const retitles = [[claims.id, { title: "5 · Claims" }], [promise.id, { title: "5.1 · A claim holds" }]];
+      assert.deepEqual(await pendingOn(increment.id), retitles, "the re-cut waits on the increment");
+      const before = [await library.get(receipts.id), await library.get(claims.id), await library.get(promise.id)];
+      const history = await library.history({ id: receipts.id });
+      const nest = ["library", "edit", receipts.id, "--parent", claims.id, "--project", world.project];
+
+      for (const [what, args, env] of [
+        ["with --live", [...nest, "--live"], as],
+        ["from a session holding no increment", nest, { CLAUDE_CODE_SESSION_ID: "bystander" }],
+      ] as const) {
+        const refused = await world.run([...args], env);
+        const said = `${refused.stderr}${refused.stdout}`;
+        assert.notEqual(refused.code, 0, `${what}: ${said}`);
+        assert.ok(said.includes(`${claims.id} has no folder with its own entry file`), `${what}, judged by the live plan: ${said}`);
+      }
+      assert.deepEqual(await library.history({ id: receipts.id }), history, "nothing was written");
+      assert.deepEqual(await pendingOn(increment.id), retitles, "nor pended");
+
+      const nested = await world.run(nest, as);
+      assert.equal(nested.code, 0, `${nested.stderr}${nested.stdout}`);
+      assert.match(nested.stdout, new RegExp(`pending on increment ${increment.id}`), nested.stdout);
+      assert.deepEqual(await pendingOn(increment.id), [...retitles, [receipts.id, { parent: claims.id }]]);
+      assert.deepEqual([await library.get(receipts.id), await library.get(claims.id), await library.get(promise.id)], before, "the live plan is unchanged");
+    } finally {
+      await log.close();
+    }
+  });
+});
+
+test("3.131 · library edit <capability> --parent <id>, under a claimed increment on which the capability's move to the parent's story is pending, waits on that increment with the live plan unchanged", async () => {
+  await inWorld(command, async (world) => {
+    const { library, receipts, increment, pendingOn } = await reCutShop(world);
+    const billing = await library.addStory({ title: "Billing" });
+    const invoices = await library.addCapability({ story: billing.id, title: "Invoices" });
+    const totals = await library.addCapability({ story: billing.id, title: "7 · Totals" });
+    const src = path.join(world.folder, "packages/billing/src");
+    mkdirSync(path.join(src, "invoice"), { recursive: true });
+    writeFileSync(path.join(world.folder, "packages/billing/package.json"), JSON.stringify({ name: "@x/billing", type: "module" }));
+    writeFileSync(path.join(src, "invoice/index.ts"), "export const draw = () => 3;\n");
+    writeFileSync(path.join(src, "invoices.test.ts"), 'import { draw } from "./invoice/index.js";\ntest("1.1 an invoice is drawn", () => draw());\n');
+    const live = await world.run(["library", "edit", totals.id, "--parent", invoices.id, "--project", world.project]);
+    assert.equal(live.code, 0, `the parent's level is in the live code: ${live.stderr}${live.stdout}`);
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const as = { CLAUDE_CODE_SESSION_ID: "caller" };
+      assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/re-cut" }, increment.id, "moving receipts to billing")).ok, true);
+      const moved = await world.run(["library", "edit", receipts.id, "--story", billing.id, "--project", world.project], as);
+      assert.equal(moved.code, 0, `${moved.stderr}${moved.stdout}`);
+      assert.deepEqual(await pendingOn(increment.id), [[receipts.id, { story: billing.id }]], "the move waits on the increment");
+      const before = await library.get(receipts.id);
+
+      const nested = await world.run(["library", "edit", receipts.id, "--parent", invoices.id, "--project", world.project], as);
+
+      assert.equal(nested.code, 0, `${nested.stderr}${nested.stdout}`);
+      assert.match(nested.stdout, new RegExp(`pending on increment ${increment.id}`), nested.stdout);
+      assert.deepEqual(await pendingOn(increment.id), [[receipts.id, { story: billing.id, parent: invoices.id }]]);
+      assert.deepEqual(await library.get(receipts.id), before, "the live plan is unchanged");
+    } finally {
+      await log.close();
+    }
+  });
+});
+
+test("3.131 · library edit <capability> --parent <id> --increment <increment>, from a session holding two increments, reads the parent's code levels with the named increment's pending changes laid over and waits on it, though the same edit naming none is refused", async () => {
+  await inWorld(command, async (world) => {
+    const { library, claims, receipts, arc, increment, pendingOn } = await reCutShop(world);
+    const other = await library.addIncrement({ arc: arc.id, title: "Price list", objective: "Price the shop", body: "Red then green" });
+    const log = await openActivityLog(testServerUrl());
+    try {
+      const as = { CLAUDE_CODE_SESSION_ID: "caller" };
+      for (const [held, branch] of [[increment, "claude/re-cut"], [other, "claude/price-list"]] as const) {
+        assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch }, held.id, "driving both")).ok, true);
+      }
+      const retitled = await world.run(["library", "edit", claims.id, "--title", "5 · Claims", "--increment", increment.id, "--project", world.project], as);
+      assert.equal(retitled.code, 0, `${retitled.stderr}${retitled.stdout}`);
+      const retitles = [[claims.id, { title: "5 · Claims" }]];
+      assert.deepEqual(await pendingOn(increment.id), retitles, "the re-cut waits on the increment named");
+      const before = await library.get(receipts.id);
+      const nest = ["library", "edit", receipts.id, "--parent", claims.id, "--project", world.project];
+
+      const unnamed = await world.run(nest, as);
+      assert.notEqual(unnamed.code, 0, `${unnamed.stderr}${unnamed.stdout}`);
+      assert.ok(`${unnamed.stderr}${unnamed.stdout}`.includes(`${claims.id} has no folder with its own entry file`), `it would wait on the increment claimed last, which holds no re-cut: ${unnamed.stderr}${unnamed.stdout}`);
+
+      const named = await world.run([...nest, "--increment", increment.id], as);
+
+      assert.equal(named.code, 0, `${named.stderr}${named.stdout}`);
+      assert.match(named.stdout, new RegExp(`pending on increment ${increment.id}`), named.stdout);
+      assert.deepEqual(await pendingOn(increment.id), [...retitles, [receipts.id, { parent: claims.id }]]);
+      assert.deepEqual(await pendingOn(other.id), [], "nothing waits on the other increment");
+      assert.deepEqual(await library.get(receipts.id), before, "the live plan is unchanged");
+    } finally {
+      await log.close();
+    }
+  });
+});
+
+test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too", async () => {
   await inWorld(command, async (world) => {
     const help = await world.run(["library", "edit", "--help"]);
 
     assert.equal(help.code, 0, help.stderr);
     const naming = help.stdout.split("\n").filter((line) => line.includes("--frontCoverOf <story|capability>"));
     assert.ok(naming.some((line) => /existing decision/.test(line) && /founding decision/.test(line)), `no line names --frontCoverOf <story|capability> as how an existing decision becomes a founding decision: ${help.stdout}`);
+    const said = naming.join("\n");
+    assert.match(said, /\blist\b/i, said);
+    assert.match(said, /\breplaces\b[^.;]*\bwhole\b/i, said);
+    assert.match(said, /\bkeep\b/i, said);
   });
 });
 
-test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and the decision is unchanged", async () => {
+test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too, and the decision is unchanged", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign up" });
@@ -358,6 +481,9 @@ test("3.130 · `library edit <decision> --links <capability>` is refused naming 
     assert.notEqual(refused.code, 0, said);
     assert.match(said, new RegExp(`library edit (<decision>|${decision.id}) --frontCoverOf (<story\\|capability>|${form.id})`), said);
     assert.match(said, /founding decision|front cover/i, said);
+    assert.match(said, /\blist\b/i, said);
+    assert.match(said, /\breplaces\b[^.;]*\bwhole\b/i, said);
+    assert.match(said, /\bkeep\b/i, said);
     assert.deepEqual(await library.get(decision.id), before, "the decision is unchanged");
     assert.deepEqual(await library.history({ id: decision.id }), history, "nothing was written to it");
   });

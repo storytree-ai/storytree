@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { waitUntil } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { buildBins } from "../bins/build.js";
 import { runSetupCheck } from "./index.js";
@@ -21,9 +21,7 @@ before(async () => {
   hookScript = (await buildBins(bins))["storytree-hook"]!;
 });
 
-after(() => {
-  rmSync(bins, { recursive: true, force: true });
-});
+after(() => removeTemp(bins));
 
 test("18.1 in a throwaway home, the first start puts a storytree command on the path, a second changes nothing, and removing storytree takes it out", async () => {
   await withTempDir(async (dir) => {

@@ -15,7 +15,6 @@
     "./testing/github-remotes": "./src/testing/github-remotes.ts",
     "./testing/folders": "./src/testing/folders.ts",
     "./testing/egress": "./src/testing/egress.ts",
-    "./identity": "./src/identity/index.ts",
     "./identity/client": "./src/identity/client.ts",
     "./identity/session-store": "./src/identity/session-store.ts",
     "./identity/command": "./src/identity/command.ts",

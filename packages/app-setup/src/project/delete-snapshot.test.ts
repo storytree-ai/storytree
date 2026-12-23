@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { ProjectSnapshot, Storytree } from "@storytree/library";
+import { removeTemp } from "@storytree/test-waits";
 import { deleteProject } from "./index.js";
 
 const project = "synthetic";
@@ -44,7 +45,7 @@ for (const existing of [false, true]) {
   test(`3.6 · deletion snapshots are private at the first write under umask 022 with ${existing ? "existing" : "new"} backup folders`, posix, async (t) => {
     const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-privacy-"));
     const previousMask = process.umask(0o022);
-    t.after(() => { process.umask(previousMask); fs.rmSync(home, { recursive: true, force: true }); });
+    t.after(async () => { process.umask(previousMask); await removeTemp(home); });
     fs.chmodSync(home, 0o755);
     const backups = path.join(home, "backups"), folder = path.join(backups, project), file = path.join(folder, stamp);
     if (existing) {
@@ -77,7 +78,7 @@ for (const existing of [false, true]) {
 
 test("3.6 · wrong confirmation, either in-use project and a live claim write no snapshot and delete nothing; skipping the snapshot still deletes", async (t) => {
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-controls-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   for (const refusal of ["confirmation", "folder", "app", "claim"]) {
     const { library, calls } = inertLibrary(refusal === "claim");
     fs.writeFileSync(path.join(home, "project-choice.json"), JSON.stringify({ current: refusal === "app" ? project : "elsewhere" }));
@@ -97,7 +98,7 @@ test("3.6 · wrong confirmation, either in-use project and a live claim write no
 
 test("3.6 · a colliding snapshot is preserved and prevents deletion", async (t) => {
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-collision-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const folder = path.join(home, "backups", project), file = path.join(folder, stamp);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(file, "existing snapshot");
@@ -109,7 +110,7 @@ test("3.6 · a colliding snapshot is preserved and prevents deletion", async (t)
 
 test("3.6 · a linked backup folder cannot redirect the snapshot or change another folder's permissions", posix, async (t) => {
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-link-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const outside = path.join(home, "unrelated"), backups = path.join(home, "backups");
   fs.mkdirSync(outside);
   fs.chmodSync(outside, 0o755);
@@ -130,7 +131,7 @@ const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Wind
 for (const existing of [false, true]) {
   test(`3.6 · Windows excludes an unrelated user before the first deletion snapshot byte with ${existing ? "existing" : "new"} backup folders`, windowsOnly, async (t) => {
     const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-['é] $-"));
-    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    t.after(() => removeTemp(home));
     const backups = path.join(home, "backups"), folder = path.join(backups, project), file = path.join(folder, stamp);
     const outside = path.join(home, "unrelated.txt"), notes = path.join(folder, "notes.txt");
     fs.writeFileSync(outside, "unrelated home data");
@@ -170,7 +171,7 @@ for (const existing of [false, true]) {
 
 test("3.6 · a Windows ACL refusal prevents snapshot bytes and project removal", async (t) => {
   const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-delete-acl-refusal-"));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const { library, calls } = inertLibrary();
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });

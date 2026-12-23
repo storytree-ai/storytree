@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { removeTemp } from "@storytree/test-waits";
 
 import { installedToolServerCommand, type RunHarness } from "../index.js";
 
@@ -26,9 +28,9 @@ export const run: RunHarness = async (executable, args, options) => {
   return "";
 };
 
-export function fixture(t: { after(fn: () => void): void }) {
+export function fixture(t: { after(fn: () => Promise<void>): void }) {
   const home = mkdtempSync(path.join(tmpdir(), "storytree connect "));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const claude = path.join(home, ".claude");
   const codex = path.join(home, ".codex");
   const bin = path.join(home, "bin");

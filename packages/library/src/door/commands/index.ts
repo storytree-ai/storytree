@@ -335,7 +335,7 @@ function pendingSaid(pending: readonly PendingChange[]): string[] {
 
 const edit = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
-  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor; --frontCoverOf <story|capability> on an existing decision makes it that part's founding decision", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
+  command: { family: "library", name: "edit", summary: "change only the named fields, through the kind's editor; --frontCoverOf <story|capability>[,…] on an existing decision makes it that part's founding decision, and replaces the whole list, so name the shelves to keep too", usage: "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]" },
   tool: NOT_A_TOOL,
   writes: true,
   inputs: {
@@ -371,8 +371,9 @@ const edit = verb({
     if (!isPlanRecordType(record.type)) await refuseStaleEdit(library, id, writer, readGiven);
     const nesting = record.type === "capability" && typeof fields.parent === "string";
     if (nesting && fields.parent === "none") fields.parent = undefined;
-    const story = typeof fields.story === "string" ? fields.story : String((record.fields as { story?: string }).story);
-    const levels = nesting && fields.parent !== undefined ? { levels: (await context.levelsBehind?.(story, fields.parent as string)) ?? [] } : {};
+    const parent = nesting ? (fields.parent as string | undefined) : undefined;
+    const pendingOf = parent === undefined || live ? undefined : heldIncrement((await context.claims()).filter((claim) => increment === undefined || claim.increment === increment), context.session);
+    const levels = parent === undefined ? {} : { levels: (await context.levelsBehind?.(parent, pendingOf)) ?? [] };
     const moved = record.type === "contract" && typeof fields.capability === "string" && fields.title === undefined ? fields.capability : undefined;
     const numbers = moved === undefined ? {} : { testedNumbers: [...(await context.testedNumbers(moved)).tested] };
     const renumbered = (title: string | undefined, pending: boolean) => (moved === undefined ? "" : renumberedSaid((record.fields as { title: string }).title, title, pending));
@@ -602,7 +603,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "../../work/index.js";
+export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

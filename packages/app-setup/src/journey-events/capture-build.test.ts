@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { removeTemp } from "@storytree/test-waits";
+
 const pkg = fileURLToPath(new URL("../..", import.meta.url));
 const run = promisify(execFile);
 test("13.10–13.11 the consent and settings capture's renderer builds", { timeout: 130_000 }, async t => {
   const dist = mkdtempSync(path.join(tmpdir(), "journey-capture-build-"));
-  t.after(() => rmSync(dist, { recursive: true, force: true }));
+  t.after(() => removeTemp(dist));
   await run(process.execPath, ["--import", "tsx", path.join(pkg, "testing/journey-events/build.mjs"), dist], { cwd: path.resolve(pkg, "../.."), timeout: 120_000 });
   const linked = [...readFileSync(path.join(dist, "index.html"), "utf8").matchAll(/(?:src|href)="([^"]+)"/g)].map(([, file]) => file!);
   assert.ok(linked.includes("renderer.js"), linked.join(", "));

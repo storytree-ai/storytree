@@ -1,6 +1,7 @@
 import type { Budget, LagAction } from "@storytree/map-renderer/actions";
 
 import type { KeptReading } from "./readings.js";
+import { opensTheApp } from "./start.js";
 
 const WINDOW_DAYS = 7;
 const ENOUGH = 10;
@@ -10,17 +11,19 @@ function percentile(values: readonly number[], p: number): number {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
 }
 
-type Row = { name: string; readings: KeptReading[]; budget: Budget | undefined; over: string[]; score: number };
+type Row = { name: string; readings: KeptReading[]; budget: Budget | undefined; start: boolean; over: string[]; score: number };
 
-function row(name: string, readings: KeptReading[], budget: Budget | undefined): Row {
-  if (budget === undefined) return { name, readings, budget, over: [], score: -1 };
-  const settledMiss = Math.max(0, ...readings.filter((r) => !r.progress).map((r) => r.settled));
+function row(name: string, readings: KeptReading[], budget: Budget | undefined, start: boolean): Row {
+  if (budget === undefined) return { name, readings, budget, start, over: [], score: -1 };
+  const settledMiss = Math.max(0, ...readings.filter((r) => start || !r.progress).map((r) => r.settled));
   const ratios = {
-    response: Math.max(...readings.map((r) => r.response)) / budget.responseMs,
-    frame: Math.max(...readings.map((r) => r.longestFrame)) / budget.frameMs,
+    ...(start ? {} : {
+      response: Math.max(...readings.map((r) => r.response)) / budget.responseMs,
+      frame: Math.max(...readings.map((r) => r.longestFrame)) / budget.frameMs,
+    }),
     settled: settledMiss / budget.settledMs,
   };
-  return { name, readings, budget, over: Object.entries(ratios).filter(([, ratio]) => ratio > 1).map(([what]) => what), score: Math.max(...Object.values(ratios)) };
+  return { name, readings, budget, start, over: Object.entries(ratios).filter(([, ratio]) => ratio > 1).map(([what]) => what), score: Math.max(...Object.values(ratios)) };
 }
 
 function spread(values: number[], under?: number): string {
@@ -33,22 +36,34 @@ export function lagReport(readings: readonly KeptReading[], options: { now: numb
   const recent = readings.filter((r) => Date.parse(r.at) >= since);
   if (recent.length === 0) return `No lag readings in the last ${WINDOW_DAYS} days in ${options.file}. The desktop app records them as you use it.`;
   const budgets = new Map<string, Budget>();
-  for (const action of options.catalogue) if (action.field !== undefined && !budgets.has(action.field)) budgets.set(action.field, action.budget);
+  const starts = new Set<string>();
+  for (const action of options.catalogue) if (action.field !== undefined && !budgets.has(action.field)) {
+    if (opensTheApp(action)) starts.add(action.field);
+    budgets.set(action.field, opensTheApp(action) ? { ...action.budget, settledMs: action.limitMs } : action.budget);
+  }
   const names = [...new Set(recent.map((r) => r.name))];
-  const rows = names.map((name) => row(name, recent.filter((r) => r.name === name), budgets.get(name))).sort((a, b) => b.score - a.score);
+  const rows = names.map((name) => row(name, recent.filter((r) => r.name === name), budgets.get(name), starts.has(name))).sort((a, b) => b.score - a.score);
   const table = [["action", "readings", "response p50/p75/worst", "longest frame p50/p75/worst", "settled p50/p75/worst", "budget", "over budget"],
-    ...rows.map(({ name, readings: rs, budget, over }) => [name, String(rs.length), spread(rs.map((r) => r.response), 16), spread(rs.map((r) => r.longestFrame), 50),
-      spread(rs.map((r) => r.settled)), budget === undefined ? "none in this version's catalogue" : `${budget.responseMs} / ${budget.frameMs} / ${budget.settledMs}`,
+    ...rows.map(({ name, readings: rs, budget, start, over }) => [name, String(rs.length), start ? "-" : spread(rs.map((r) => r.response), 16), start ? "-" : spread(rs.map((r) => r.longestFrame), 50),
+      spread(rs.map((r) => r.settled)), budget === undefined ? "none in this version's catalogue" : `${start ? "- / -" : `${budget.responseMs} / ${budget.frameMs}`} / ${budget.settledMs}`,
       over.length === 0 ? "-" : over.join(", ")])];
   const widths = table[0]!.map((_, column) => Math.max(...table.map((line) => line[column]!.length)));
   const turns = rows.map(({ name, readings: rs }) => ({ name, frames: rs.flatMap((r) => (r.frames === undefined ? [] : [r.frames])) })).filter((turn) => turn.frames.length > 0)
     .map(({ name, frames }) => `${name} frames: p50 ${percentile(frames.map((f) => f.p50), 0.5)} ms, p95 ${percentile(frames.map((f) => f.p95), 0.5)} ms (medians over ${frames.length} turns), `
       + `longest ${Math.max(...frames.map((f) => f.max))} ms, ${frames.reduce((sum, f) => sum + f.over, 0)} over 50 ms`);
+  const stages = rows.flatMap(({ name, readings: rs }) => [true, false].flatMap((kept) => {
+    const of = rs.flatMap((r) => (r.start?.kept === kept ? [{ ...r.start, settled: r.settled }] : []));
+    if (of.length === 0) return [];
+    const each = ([["app ready", "appReady"], ["library open", "libraryOpen"], ["window ready", "windowReady"], ["settled", "settled"]] as const)
+      .map(([label, key]) => `${label} ${spread(of.map((one) => one[key]))}`);
+    return `${name} ${kept ? "kept" : "fresh"}: ${each.join(", ")} (p50 / p75 / worst ms from launch, ${of.length} ${of.length === 1 ? "start" : "starts"})`;
+  }));
   const few = rows.filter((r) => r.readings.length < ENOUGH).map((r) => `${r.name} has fewer than ${ENOUGH} readings: too few to judge.`);
   return [
     `Lag in real use, the last ${WINDOW_DAYS} days, against each action's budget (response / longest frame / settled, in ms; settled may run longer while progress is on show).`,
     ...table.map((line) => line.map((cell, column) => cell.padEnd(widths[column]!)).join("  ").trimEnd()),
     ...turns,
+    ...stages,
     ...few,
   ].join("\n");
 }

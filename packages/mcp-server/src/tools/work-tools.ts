@@ -39,7 +39,7 @@ const queueIncrementInput = z.object({
   links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
   remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
   held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
-  waits_on: z.array(z.object({ increment: id("increment"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("The increments it is born waiting on: it is not ready until each closes as landed"),
+  waits_on: z.array(z.object({ increment: id("increment to close as landed, or of the capability whose claim it waits on"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("What it is born waiting on: it is not ready until each increment closes as landed and no other live session holds the claim on each capability"),
   wait_for_owner: z.string().min(1).optional().describe("What the owner must do before it can start, in a line: it is born waiting for him until the wait is cleared (clear_wait)"),
   wait_for_owner_why: z.string().min(1).optional().describe("With wait_for_owner, required: what his action protects or unblocks, in a line"),
   wait_for_owner_rank: z.number().int().min(1).optional().describe("With wait_for_owner: where it ranks among his actions, 1 first"),

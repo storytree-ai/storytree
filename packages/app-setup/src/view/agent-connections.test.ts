@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -12,7 +12,7 @@ import { setupHelpActions } from "../door/index.js";
 
 test("3.5 the first-run guide says Codex waits for the user to trust storytree's hooks, with the one step, until one has run, then that they run; with no Codex hooks it says nothing of Codex", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-agents-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const storytreeHome = path.join(dir, ".storytree", "0.3");
   const codexHome = path.join(dir, ".codex");
   mkdirSync(codexHome, { recursive: true });
@@ -33,7 +33,7 @@ test("3.5 the first-run guide says Codex waits for the user to trust storytree's
 
 test("3.13 the guide's agents are the ones this computer runs, connected only when one is chosen, to the tools the installer recorded or else the app's own", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-connect-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const user = path.join(dir, "user");
   const storytreeHome = path.join(user, ".storytree", "0.3");
   const node = process.platform === "win32" ? "node.exe" : "node";
@@ -74,7 +74,7 @@ test("3.13 the guide's agents are the ones this computer runs, connected only wh
 
 test("3.13 a copy the installer did not deliver (no delivery record, no agent tools of its own) is told plainly that connecting is for installed copies, with no error", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-connect-dev-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const user = path.join(dir, "user");
   const unused = async () => { throw new Error("not used here"); };
   const help = setupHelpActions({ licenseFile: "", storytreeHome: path.join(user, ".storytree", "0.3"), chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); }, agentTools: path.join(dir, "app", "agent-tools"), connections: { home: user, env: {}, run: unused } });
@@ -87,7 +87,7 @@ test("3.13 a copy the installer did not deliver (no delivery record, no agent to
 
 test("3.20 an agent that has not answered within the search's bound reaches the guide with its note", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-app-connect-slow-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const user = path.join(dir, "user");
   const own = path.join(dir, "app", "agent-tools");
   mkdirSync(own, { recursive: true });

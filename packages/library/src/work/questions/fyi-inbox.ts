@@ -106,7 +106,7 @@ function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefi
   return fields.replaces === undefined ? fields : { ...fields, replaces: fields.replaces.filter((one) => one !== id) };
 }
 
-export function fyiMethods(records: FyiStore): FyiInbox {
+function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiReason"> {
   return {
     async recordFyi({ at, arc: given, reason: word, ...fyi }, options = {}) {
       const reason = statedReason(word);
@@ -129,6 +129,17 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       }
       return records.create("fyi", fields, options);
     },
+    async nameFyiReason(id, word, options = {}) {
+      const reason = statedReason(word);
+      const named = couldBeId(id) && (await records.get(id))?.type === "fyi" ? await records.edit(id, { reason }, options) : null;
+      if (named === null) throw new RangeError(`no FYI ${id}; nothing was recorded`);
+      return named as SchemaRecord<"fyi">;
+    },
+  };
+}
+
+function fyiReading(records: FyiStore): Pick<FyiInbox, "unheardFyis" | "fyisWith" | "offeredFyis" | "heldBackFyis" | "unplacedFyis" | "fyisTouching"> {
+  return {
     async unheardFyis() {
       return (await liveMessages(records)).unheard;
     },
@@ -157,12 +168,6 @@ export function fyiMethods(records: FyiStore): FyiInbox {
         .filter(({ fields }) => fields.heardAt === undefined && !reachesOwner(fields) && Date.parse(fields.at) >= from)
         .sort((one, other) => one.fields.at.localeCompare(other.fields.at));
     },
-    async nameFyiReason(id, word, options = {}) {
-      const reason = statedReason(word);
-      const named = couldBeId(id) && (await records.get(id))?.type === "fyi" ? await records.edit(id, { reason }, options) : null;
-      if (named === null) throw new RangeError(`no FYI ${id}; nothing was recorded`);
-      return named as SchemaRecord<"fyi">;
-    },
     async unplacedFyis() {
       return (await records.list("fyi")).filter(({ fields }) => fields.arc === undefined).sort(newestFirst);
     },
@@ -174,6 +179,11 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const about = new Set([...capabilities, ...contracts]);
       return (await records.list("fyi")).filter(({ fields }) => about.has(fields.about)).sort(newestFirst);
     },
+  };
+}
+
+function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFyisUnheard" | "placeFyis"> {
+  return {
     async markFyisHeard(ids, options = {}) {
       const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
       const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
@@ -224,4 +234,8 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       return placed;
     },
   };
+}
+
+export function fyiMethods(records: FyiStore): FyiInbox {
+  return { ...fyiWriting(records), ...fyiReading(records), ...fyiMarking(records) };
 }

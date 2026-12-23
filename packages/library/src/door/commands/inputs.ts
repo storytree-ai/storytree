@@ -11,7 +11,7 @@ export interface LibraryVerbContext extends VerbContext<Library, Pick<Storytree,
   claims(): Promise<readonly HeldClaim[]>;
   testedNumbers(capability: string): Promise<{ readonly tested: readonly string[]; readonly untested: readonly string[] }>;
   pluginInFactory?(plugin: string): Promise<boolean>;
-  levelsBehind?(story: string, parent: string): Promise<string[]>;
+  levelsBehind?(parent: string, pendingOf: string | undefined): Promise<string[]>;
 }
 
 export type Fields = Record<string, unknown>;

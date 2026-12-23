@@ -30,7 +30,7 @@ export interface CommandPlace extends VerbPlace {
   testedNumbers(capability: string): Promise<{ tested: string[]; untested: string[] }>;
   placeFiles(paths: readonly string[]): Promise<readonly FilePlaceOf[]>;
   pluginInFactory(plugin: string): Promise<boolean>;
-  levelsBehind(story: string, parent: string): Promise<string[]>;
+  levelsBehind(parent: string, pendingOf: string | undefined): Promise<string[]>;
   watcher(): Promise<unknown>;
 }
 
@@ -110,12 +110,13 @@ async function placeFilesOf(cwd: string, library: Library, paths: readonly strin
   return placeFiles(cwd, paths, await library.projectTree());
 }
 
-async function levelsBehindOf(cwd: string, library: Library, story: string, parent: string): Promise<string[]> {
+async function levelsBehindOf(cwd: string, library: Library, parent: string, pendingOf: string | undefined): Promise<string[]> {
   const { codeSurveyReader } = await import("@storytree/map/code-survey");
-  const tree = await library.projectTree();
-  const survey = await codeSurveyReader({ checkout: "current" }).read(cwd, { ...tree, stories: tree.stories.filter(({ id }) => id === story) });
+  const tree = await library.projectTree({ pendingOf });
+  const holding = tree.stories.filter(({ capabilities }) => capabilities.some(({ id }) => id === parent));
+  const survey = await codeSurveyReader({ checkout: "current" }).read(cwd, { ...tree, stories: holding });
   const folders = (parts: readonly SurveyedPart[]): string[] => parts.flatMap((part) => [part.folder, ...folders(part.parts)]);
-  return folders(survey[story]?.parts?.capabilities[parent] ?? []);
+  return folders(holding.flatMap(({ id }) => survey[id]?.parts?.capabilities[parent] ?? []));
 }
 
 async function watcher(): Promise<unknown> {
@@ -157,7 +158,7 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const named = whereOf({ ...fieldsOf(declared, given), ...given });
         const input = Object.fromEntries(Object.entries(given).filter(([key]) => !(where as readonly string[]).includes(key)));
         if (declared.agentOnly !== undefined && commandSession() === undefined) throw new Refusal(`Run storytree ${face.family} ${face.name} from the agent's shell: ${declared.agentOnly}.`);
-        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), pipelineJobs: () => pipelineJobs(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (story, parent) => levelsBehindOf(context.cwd, await context.library(), story, parent), watcher };
+        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), pipelineJobs: () => pipelineJobs(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (parent, pendingOf) => levelsBehindOf(context.cwd, await context.library(), parent, pendingOf), watcher };
         const activity = declared.callerless ? undefined : await context.activityContext();
         const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
         const writes = writesNow(declared, given);

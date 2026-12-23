@@ -1,7 +1,7 @@
 import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
 
-import { bareSaid, editPlanRecord, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid } from "@storytree/library/commands";
+import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid } from "@storytree/library/commands";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
@@ -149,7 +149,7 @@ function planCapabilityTool(define: Define): void {
       const { library, writer } = call;
       const drawn = await drawnBy(call, story);
       if (drawn !== undefined) return { text: `Not planned: storytree draws ${drawn.said} capabilities from its code's imports, and the agent does not add, merge, split or redraw them. ${holdingSaid(drawn, paths ?? [])}`, refused: true };
-      const levels = inside === undefined ? {} : { levels: await levelsBehind(call, story, inside) };
+      const levels = inside === undefined ? {} : { levels: await levelsBehind(call, inside, heldIncrement(await claimsOf(call), call.caller.session)) };
       const capability = await library.addCapability({ title: name, story, ...optional({ description: about, dependsOn, parent: inside, covers: paths }) }, { ...writer, ...levels, pending: await heldPending(library, await claimsOf(call), call.caller.session) });
       const book = await library.recordDecision({ ...decision, status: "accepted", frontCoverOf: capability.id }, writer);
       return {
@@ -438,8 +438,8 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const listing = (fields as { capabilities?: string[] }).capabilities;
   const had = kind !== "increment" || listing === undefined ? [] : ((await library.get(target))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
   const move = kind === "contract" && changes.capability !== undefined && changes.title === undefined ? await movedNumber(target, changes.capability, call) : undefined;
-  const story = kind === "capability" && changes.parent !== undefined ? (changes.story ?? ((await library.get(target))?.fields as { story?: string } | undefined)?.story) : undefined;
-  const levels = story === undefined || parent === "none" ? {} : { levels: await levelsBehind(call, story, parent!) };
+  const nested = kind !== "capability" || parent === "none" ? undefined : parent;
+  const levels = nested === undefined ? {} : { levels: await levelsBehind(call, nested, live ? undefined : heldIncrement(await claimsOf(call), call.caller.session)) };
   const options = move === undefined ? { ...writer, ...levels } : { ...writer, testedNumbers: move.tested };
   const leaves = kind === "contract" && changes.edge !== undefined ? ((await library.get(target))?.fields as { capability?: string } | undefined)?.capability : undefined;
   const cited = changes.links === undefined ? [] : ((await library.get(target))?.fields as { links?: string[] } | undefined)?.links ?? [];
@@ -462,11 +462,12 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   return { text: [`Corrected ${kind} ${quoted(title)} (${target})${placed === "" ? "." : `: ${placed}`}${renumbered}${bare}${judged}`, ...told, ...shared.map((other) => `${listedNotice(other)}.`)].join("\n"), data: { id: target } };
 }
 
-async function levelsBehind({ library, folder }: Call, story: string, parent: string): Promise<string[]> {
-  const tree = await library.projectTree();
-  const survey = await codeSurveyReader({ checkout: "current" }).read(folder, { ...tree, stories: tree.stories.filter(({ id }) => id === story) });
+async function levelsBehind({ library, folder }: Call, parent: string, pendingOf: string | undefined): Promise<string[]> {
+  const tree = await library.projectTree({ pendingOf });
+  const holding = tree.stories.filter(({ capabilities }) => capabilities.some(({ id }) => id === parent));
+  const survey = await codeSurveyReader({ checkout: "current" }).read(folder, { ...tree, stories: holding });
   const folders = (parts: readonly SurveyedPart[]): string[] => parts.flatMap((part) => [part.folder, ...folders(part.parts)]);
-  return folders(survey[story]?.parts?.capabilities[parent] ?? []);
+  return folders(holding.flatMap(({ id }) => survey[id]?.parts?.capabilities[parent] ?? []));
 }
 
 async function movedNumber(id: string, capability: string, call: Call): Promise<{ title: string; tested: string[] }> {

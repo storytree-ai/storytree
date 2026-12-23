@@ -36,8 +36,7 @@ Drives and judges every app guardrail one review lists, from a fresh context: br
 9. Answer the session with the take's output whole, and end.
 
 
-**Escalation.** `quality drives` refuses (no review of the increment taken, or none listing drives): there is nothing to drive; hand the message back whole and end. A drive whose answers are already recorded for this review is not driven again: say so and end. A take refused for a reason you cannot correct: hand it back whole and end. Never judge a drive from anything but your own pictures and trace against its check, and never record a drive you did not run.
-
+**Escalation.** `quality drives` refuses (no review of the increment taken, or none listing drives): there is nothing to drive; hand the message back whole and end. A drive this review already judged passed or failed is not driven again: say so and end. One it read inconclusive, or that could not run, may be: `quality drives` lists only those once the review is answered, and you answer each one you drive again. A take refused for a reason you cannot correct: hand it back whole and end. Never judge a drive from anything but your own pictures and trace against its check, and never record a drive you did not run.
 
 **Stands on:** notes in the library; find one by its title with the MCP server's `search_notes`.
 - **Required reading:** Read a screen: can you tell it, and where do you look · Raise what a user would trip on, not what a reviewer would prefer · Drive and capture the map

@@ -412,7 +412,7 @@ function showPage(query: WindowQuery, open: boolean): void {
   windowQuery = query;
   showPageQuery(BrowserWindow.getAllWindows(), query, {
     load: (window, shown) => window.loadURL(pageAddress(shown)).catch(() => {}),
-    open: open ? openWindow : undefined,
+    open: open && !stopping.stopping() ? openWindow : undefined,
   });
 }
 

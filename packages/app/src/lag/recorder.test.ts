@@ -496,7 +496,7 @@ function recordingWithNamedStarts() {
 
 test("5.1 · a click made while the app's start is still settling is never a reading of open-app when that start then settles", () => {
   const { sent, recorder } = recordingWithNamedStarts();
-  const starting: PageState = { ...closed, startSettled: false, still: false };
+  const starting: PageState = { ...closed, startSettled: false };
   recorder.input(1000, starting);
   recorder.frame(1016, starting);
   takeAll(recorder, 4200, closed);

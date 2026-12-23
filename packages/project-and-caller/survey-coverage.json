@@ -25,16 +25,16 @@
   "6": 119
  },
  "src/identity/http.ts": {
-  "5": 18
+  "6": 18
  },
  "src/identity/service.ts": {
-  "5": 60
+  "6": 60
  },
  "src/identity/session-store.ts": {
   "6": 149
  },
  "src/identity/store.ts": {
-  "5": 30
+  "6": 30
  },
  "src/identity/verbs.ts": {
   "6": 4

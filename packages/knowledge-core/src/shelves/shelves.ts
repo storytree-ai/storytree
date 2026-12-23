@@ -1,6 +1,6 @@
 import type { Change } from "@storytree/library";
 
-import { linksOf, type Knowledge } from "../ghosts/ghosts.js";
+import { coverOf, linksOf, type Knowledge } from "../ghosts/ghosts.js";
 
 export const EMPTY_SHELF = "no knowledge on this shelf yet";
 export const LOOP_LABEL = "loop: a refused shape; the knowledge graph allows no loops (ADR-0647)";
@@ -50,15 +50,16 @@ export function underShelves(changes: readonly Change[], { notes, active }: Know
 
   const noteAge = new Map<string, number>();
   for (const change of changes) if (change.action === "created" && !noteAge.has(change.recordId)) noteAge.set(change.recordId, change.seq);
-  const coverShelf = new Map<string, string>();
+  const coverShelf = new Map<string, string[]>();
   for (const id of active) {
     const note = notes.get(id);
-    const shelf = note?.type === "measure" ? note.fields.story : note?.fields.frontCoverOf;
-    const onStory = note?.type !== "measure" || (typeof shelf === "string" && nodes.get(shelf)?.story === shelf);
-    if (typeof shelf === "string" && nodes.has(shelf) && onStory) coverShelf.set(id, shelf);
+    if (note === undefined) continue;
+    const named = note.type === "measure" ? [note.fields.story] : coverOf(note);
+    const live = named.filter((shelf): shelf is string => typeof shelf === "string" && nodes.has(shelf) && (note.type !== "measure" || nodes.get(shelf)?.story === shelf));
+    if (live.length > 0) coverShelf.set(id, live);
   }
   const shelves: Shelf[] = order.map((node) => {
-    const covers = [...coverShelf].filter(([, shelf]) => shelf === node).map(([cover]) => cover).sort((a, b) => (noteAge.get(a) ?? 0) - (noteAge.get(b) ?? 0));
+    const covers = [...coverShelf].filter(([, held]) => held.includes(node)).map(([cover]) => cover).sort((a, b) => (noteAge.get(a) ?? 0) - (noteAge.get(b) ?? 0));
     return { node, story: nodes.get(node)!.story, covers, ...(covers.length === 0 ? { empty: EMPTY_SHELF } : {}) };
   });
 
@@ -70,10 +71,12 @@ export function underShelves(changes: readonly Change[], { notes, active }: Know
 
   const depth: (number | undefined)[] = groups.map(() => undefined);
   const reachedFrom: Set<string>[] = groups.map(() => new Set());
-  for (const [cover, shelf] of coverShelf) {
+  const homesFrom: Set<string>[] = groups.map(() => new Set());
+  for (const [cover, held] of coverShelf) {
     const group = groupOf.get(cover)!;
     depth[group] = 1;
-    reachedFrom[group]!.add(shelf);
+    for (const shelf of held) reachedFrom[group]!.add(shelf);
+    homesFrom[group]!.add(held[0]!);
   }
   for (let group = groups.length - 1; group >= 0; group--) {
     const at = depth[group];
@@ -81,6 +84,7 @@ export function underShelves(changes: readonly Change[], { notes, active }: Know
     for (const next of groupOut[group]!) {
       depth[next] = Math.max(depth[next] ?? 0, at + 1);
       for (const shelf of reachedFrom[group]!) reachedFrom[next]!.add(shelf);
+      for (const shelf of homesFrom[group]!) homesFrom[next]!.add(shelf);
     }
   }
 
@@ -103,7 +107,7 @@ export function underShelves(changes: readonly Change[], { notes, active }: Know
       continue;
     }
     const entrances = [...reachedFrom[group]!].sort(byAge);
-    placed.set(id, { note: id, depth: at, home: coverShelf.get(id) ?? entrances[0]!, entrances, loop: loopOf.get(group) });
+    placed.set(id, { note: id, depth: at, home: coverShelf.get(id)?.[0] ?? [...homesFrom[group]!].sort(byAge)[0] ?? entrances[0]!, entrances, loop: loopOf.get(group) });
   }
   return { shelves, placed, outside, loops };
 }

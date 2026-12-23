@@ -64,6 +64,107 @@ test("6.44 · write_note files a decision on no guessed part: a part in links is
   assert.deepEqual((await library.frontCovers(packets.id)).map(({ id }) => id), [(filed.data as { id: string }).id]);
 });
 
+async function shelvesWorld(t: { after(fn: () => Promise<void>): void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const write = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "write_note")!;
+  const story = await library.addStory({ title: "Context service" });
+  const packets = await library.addCapability({ story: story.id, title: "4 · Packet compilation" });
+  const api = await library.addCapability({ story: story.id, title: "5 · HTTP API" });
+  const held: { claims: HeldClaim[] } = { claims: [] };
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => held.claims, notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+  const note = (title: string) => ({ kind: "decision", fields: {}, title, text: "Decide it.", term: undefined, meaning: undefined, links: [], front_cover_of: undefined, whole_project: false });
+  const stored = async (title: string) => (await library.list("decision")).filter((one) => one.fields.title === title);
+  const holding = (...capabilities: string[]): void => {
+    held.claims = capabilities.map((capability, index) => ({ session: "lane", capability, since: `2026-11-11T15:0${index}:00.000Z` }));
+  };
+  return { library, write, packets, api, context, note, stored, holding };
+}
+
+test("6.62 · write_note files a decision on each id of front_cover_of, one id stored as a one-id list and several in the order given, and says what each shelf holds", async (t) => {
+  const { library, write, packets, api, context, note, stored } = await shelvesWorld(t);
+
+  const one = await write.act({ ...note("On one shelf"), front_cover_of: packets.id } as never, context, WORDS);
+  assert.deepEqual((await stored("On one shelf"))[0]?.fields.frontCoverOf, [packets.id], "one id is stored as a one-id list");
+  const several = await write.act({ ...note("On two shelves"), front_cover_of: `${api.id},${packets.id}` } as never, context, WORDS);
+  assert.deepEqual((await stored("On two shelves"))[0]?.fields.frontCoverOf, [api.id, packets.id], "several ids are stored in the order given");
+
+  const idOf = (answer: { data?: unknown }) => (answer.data as { id: string }).id;
+  assert.deepEqual((await library.frontCovers(api.id)).map(({ id }) => id), [idOf(several)]);
+  assert.deepEqual((await library.frontCovers(packets.id)).map(({ id }) => id).sort(), [idOf(one), idOf(several)].sort());
+  for (const title of ["4 · Packet compilation", "5 · HTTP API"]) assert.ok(several.text.includes(`"${title}"`), `the reply says what the shelf of ${title} holds:\n${several.text}`);
+});
+
+test("6.62 · write_note with whole_project files a decision on no shelf with the whole-project mark, whatever parts the session holds, and refuses it beside a front_cover_of", async (t) => {
+  const { library, write, packets, api, context, note, stored, holding } = await shelvesWorld(t);
+
+  await write.act({ ...note("About the whole project"), whole_project: true } as never, context, WORDS);
+  const marked = (await stored("About the whole project"))[0];
+  assert.equal(marked?.fields.wholeProject, true);
+  assert.equal(marked?.fields.frontCoverOf, undefined, "on no shelf");
+
+  holding(packets.id);
+  await write.act({ ...note("Whole, holding one"), whole_project: true } as never, context, WORDS);
+  holding(packets.id, api.id);
+  await write.act({ ...note("Whole, holding two"), whole_project: true } as never, context, WORDS);
+  for (const title of ["Whole, holding one", "Whole, holding two"]) {
+    const [written] = await stored(title);
+    assert.equal(written?.fields.wholeProject, true, `${title}: the mark is stored`);
+    assert.equal(written?.fields.frontCoverOf, undefined, `${title}: not on the held part's shelf`);
+  }
+
+  const { cursor } = await library.changesSince(0);
+  await assert.rejects(write.act({ ...note("Both"), front_cover_of: packets.id, whole_project: true } as never, context, WORDS), VerbRefusal);
+  assert.deepEqual(await stored("Both"), [], "nothing written");
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+});
+
+test("6.62 · write_note refuses a decision naming neither front_cover_of nor whole_project while holding no part, naming both ways to fill it, and writes nothing", async (t) => {
+  const { library, write, context, note, stored } = await shelvesWorld(t);
+  const { cursor } = await library.changesSince(0);
+
+  await assert.rejects(write.act(note("Neither") as never, context, WORDS), (error: unknown) => {
+    assert.ok(error instanceof VerbRefusal, `a refusal, got: ${String(error)}`);
+    assert.ok(error.message.includes("front_cover_of") && error.message.includes("whole_project"), `names both ways to fill it:\n${error.message}`);
+    return true;
+  });
+  assert.deepEqual(await stored("Neither"), [], "nothing written");
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+});
+
+test("6.62 · write_note naming neither front_cover_of nor whole_project files a decision that names links on the one held capability's shelf, and refuses it holding none, naming both ways to fill it, nothing written", async (t) => {
+  const { library, write, packets, context, note, stored, holding } = await shelvesWorld(t);
+  const term = await library.defineTerm({ term: "Packet", meaning: "What is compiled." });
+
+  holding(packets.id);
+  const filed = await write.act({ ...note("Linked and held"), links: [term.id] } as never, context, WORDS);
+  const [written] = await stored("Linked and held");
+  assert.equal(written?.id, (filed.data as { id: string }).id);
+  assert.deepEqual(written?.fields.frontCoverOf, [packets.id], "filed on the held capability's shelf though it names links");
+  assert.deepEqual(written?.fields.links, [term.id], "and keeps its links");
+
+  holding();
+  const { cursor } = await library.changesSince(0);
+  await assert.rejects(write.act({ ...note("Linked and nothing held"), links: [term.id] } as never, context, WORDS), (error: unknown) => {
+    assert.ok(error instanceof VerbRefusal, `a refusal, got: ${String(error)}`);
+    assert.ok(error.message.includes("front_cover_of") && error.message.includes("whole_project"), `names both ways to fill it:\n${error.message}`);
+    return true;
+  });
+  assert.deepEqual(await stored("Linked and nothing held"), [], "nothing written");
+  assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
+});
+
 test("6.45 · A decision filed on a part answers with that part's and each part one link from it on the map: their descriptions and contract titles quoted, a part with none said so, the edit_plan sentence, and nothing of a part two links away", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
@@ -282,6 +383,37 @@ test("6.48 · The open tool and library read, on a story or a capability, list e
   }
 });
 
+test("6.48 · The open tool lists a decision naming two shelves among the covers of each, and not among the records naming it", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")! as Verb<VerbInputs, NoteToolContext>;
+  const context: NoteToolContext = {
+    library, project, session: "lane", folder: process.cwd(), writer: { actor: "session:lane" },
+    claims: async () => [], notesRead: async () => [], recordReads: async () => undefined, presenterOf: async () => undefined,
+  };
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const link = await library.addCapability({ story: story.id, title: "Confirmation link" });
+  const both = await library.recordDecision({ status: "accepted", title: "One mailer for every form", text: "Mailgun.", frontCoverOf: [form.id, link.id] });
+  const wide = await library.recordDecision({ status: "accepted", title: "Sign up is one flow", text: "One flow.", frontCoverOf: [story.id, form.id] });
+
+  const attached = async (id: string) => (await open.act({ id }, context, WORDS)).data as { shelf: { id: string }[]; attached: { shelf: { id: string }[]; namedBy: { id: string }[] } };
+  for (const [part, covers] of [[form.id, [both.id, wide.id]], [link.id, [both.id]], [story.id, [wide.id]]] as const) {
+    const shown = await attached(part);
+    assert.deepEqual(shown.shelf.map(({ id }) => id).sort(), [...covers].sort(), `${part}'s covers`);
+    assert.deepEqual(shown.attached.shelf.map(({ id }) => id).sort(), [...covers].sort(), `${part}'s attached covers`);
+    for (const cover of covers) assert.ok(!shown.attached.namedBy.some(({ id }) => id === cover), `${cover} is a cover of ${part}, not among what names it`);
+  }
+});
+
 test("6.49 · A search hit on a decision superseded in part says so after its title: \"(D2, D3 superseded by ADR-1379)\" with the clauses named, \"(partly superseded by ADR-1379)\" with none", () => {
   assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379, clauses: ["D2", "D3"] }]), "  (D2, D3 superseded by ADR-1379)");
   assert.equal(narrowedSaid([{ id: "decision_0123456789ab", number: 1379 }]), "  (partly superseded by ADR-1379)");
@@ -370,4 +502,20 @@ test("13.6 · search_notes on a meaning-ranked answer groups it as the words fal
   assert.equal(asked[0]!.query, "verified sender");
   assert.equal(asked[0]!.options.history, true);
   assert.deepEqual(asked[0]!.options.kinds, ["contract"]);
+});
+
+test("13.6 · search_notes on a meaning-ranked answer groups a decision naming two shelves once, under the first shelf it names", async (t) => {
+  const { library, toolOf, tools } = await justifiedWorld(t);
+  const story = await library.addStory({ title: "Sign up" });
+  const email = await library.addCapability({ story: story.id, title: "Email" });
+  const billing = await library.addCapability({ story: story.id, title: "Billing" });
+  const both = await library.recordDecision({ status: "accepted", title: "One verified sender", text: "Every mail leaves from it.", frontCoverOf: [billing.id, email.id] });
+  t.mock.method(library, "rankAll", async () => ({ by: "meaning", hits: [{ note: both, score: 0.9 }] }));
+
+  const answer = await toolOf("search_notes").act({ query: "verified sender", limit: undefined, history: false, kinds: undefined, projects: undefined }, tools, WORDS);
+  const lines = answer.text.split("\n");
+  const at = lines.flatMap((line, index) => (line.includes(`(${both.id})`) ? [index] : []));
+  assert.equal(at.length, 1, `the decision is listed once:\n${answer.text}`);
+  const header = lines.slice(0, at[0]).reverse().find((line) => line.includes(" > "));
+  assert.ok(header?.includes(billing.id) === true && !header.includes(email.id), `under the first shelf it names, Billing:\n${answer.text}`);
 });

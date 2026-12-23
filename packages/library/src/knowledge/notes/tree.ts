@@ -103,7 +103,7 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
     if (note.type === "capability") return onCapability(note.id);
     if (note.type === "contract") return note.fields.capability === undefined ? {} : onCapability(note.fields.capability);
     if (note.type === "decision" && note.fields.frontCoverOf !== undefined) {
-      const covered = note.fields.frontCoverOf;
+      const covered = note.fields.frontCoverOf[0]!;
       if (capabilities.has(covered)) return onCapability(covered);
       if (stories.has(covered)) return { story: covered };
     }

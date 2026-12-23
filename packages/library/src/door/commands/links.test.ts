@@ -191,7 +191,7 @@ test("17.35 · The open tool shows each decision a decision links to with its ju
   const { library, toolOf, tools } = await justifiedWorld(t);
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
   const term = await library.defineTerm({ term: "Retry", meaning: "Sending again." });
-  const note = { kind: "decision", fields: {}, title: "Retries are twice", text: "Retry twice.", term: undefined, meaning: undefined, front_cover_of: undefined };
+  const note = { kind: "decision", fields: {}, title: "Retries are twice", text: "Retry twice.", term: undefined, meaning: undefined, front_cover_of: undefined, whole_project: true };
 
   const { cursor } = await library.changesSince(0);
   await assert.rejects(toolOf("write_note").act({ ...note, links: [queue.id] }, tools, WORDS), (error: Error) => error.message.includes("justification") && error.message.includes(queue.id));

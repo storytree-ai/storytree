@@ -78,6 +78,19 @@ test("35.4 the worklist names each accepted decision on no shelf that no note re
   });
 });
 
+test("35.4 the worklist does not name a decision carrying the whole-project mark, whatever rests on it", async () => {
+  await withLibrary(async (library) => {
+    const bare = await wholeProject(library, "The MVP spec");
+    const marked = await library.recordDecision({ title: "The license", text: "MIT.", status: "accepted", wholeProject: true });
+    const other = await library.recordDecision({ title: "Every change is tested", text: "Always.", status: "accepted", wholeProject: true });
+
+    assert.deepEqual((await unrestedDecisions(library)).map((decision) => decision.id), [bare.id], "only the unmarked one is named");
+    const report = await worklist(library, { since: 0 });
+    assert.deepEqual(report.rest?.links.map(({ id }) => id), [bare.id], "the worklist's links list leaves out the marked ones");
+    assert.ok(![marked.id, other.id].some((id) => report.rest?.links.some((decision) => decision.id === id)));
+  });
+});
+
 test("35.5 the worklist finds related but unlinked neighbours for live notes written since the cursor, including edits", async () => {
   await withLibrary(async (library) => {
     const source = await wholeProject(library, "Verify Mailgun confirmation domains");
@@ -141,6 +154,28 @@ test("35.6 the health report names a front cover naming a retired story or capab
       { from: storyCover.id, field: "frontCoverOf", to: story.id },
       { from: cover.id, field: "frontCoverOf", to: capability.id },
     ]);
+  });
+});
+
+test("35.6 the health report names one broken edge per retired or missing id of a front-cover list, in the list's order, and none for a live id of it", async () => {
+  await withLibrary(async (library) => {
+    const live = await library.addStory({ title: "Visitor can pay" });
+    const goneStory = await library.addStory({ title: "Visitor can refund" });
+    const goneCapability = await library.addCapability({ title: "Refund form", story: live.id });
+    const liveCapability = await library.addCapability({ title: "Payment form", story: live.id });
+    const listed = await library.recordDecision({ title: "Take cards only", text: "Cards cover most visitors.", status: "accepted", frontCoverOf: [goneStory.id, liveCapability.id, goneCapability.id, live.id] });
+    const whole = await library.recordDecision({ title: "Everything is tested", text: "Every change carries a test.", status: "accepted", wholeProject: true });
+    assert.deepEqual(await brokenEdges(library), [], "every id of the list is live");
+
+    const recorded = (await library.history({ id: listed.id }))[0]!.seq;
+    await library.editNote(listed.id, { frontCoverOf: live.id });
+    await library.retire(goneStory.id, "wrongly recorded");
+    await library.retire(goneCapability.id, "wrongly recorded");
+    await library.revert(listed.id, recorded, (await library.history({ id: listed.id })).at(-1)!.seq);
+    assert.deepEqual(await brokenEdges(library), [
+      { from: listed.id, field: "frontCoverOf", to: goneStory.id },
+      { from: listed.id, field: "frontCoverOf", to: goneCapability.id },
+    ], `one edge for each missing id, none for the live ones, none for ${whole.id}`);
   });
 });
 

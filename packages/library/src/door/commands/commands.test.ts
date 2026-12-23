@@ -329,7 +329,7 @@ test("17.19 · library new decision refuses an accepted decision with no authori
   const library = await storytree.openProject(project);
   const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
   const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
-  const decision = { title: "Ship nightly", text: "We ship every night.", status: "accepted", decided: "2026-11-04" };
+  const decision = { title: "Ship nightly", text: "We ship every night.", status: "accepted", decided: "2026-11-04", wholeProject: "true" };
 
   await assert.rejects(create.act({ "<kind>": "decision", "<fields>": decision } as never, context, WORDS), (error: unknown) => error instanceof VerbRefusal && /authority/.test(error.message) && /adr new/.test(error.message));
   assert.deepEqual(await library.list("decision"), [], "no decision was written");
@@ -339,6 +339,47 @@ test("17.19 · library new decision refuses an accepted decision with no authori
   const [stored] = await library.list("decision");
   assert.match(written.text, new RegExp(`Wrote decision ${stored!.id}`));
   assert.equal((stored!.fields as { authority?: { basis: string } }).authority?.basis, "agent-derived", "its authority is stored");
+});
+
+test("6.45 · `library new decision` filed on two shelves answers, shelf by shelf in the order given, with that part and each part one link from it, their descriptions and contract titles quoted, and says to correct them with library edit", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const story = await library.addStory({ title: "Context service" });
+  const part = (title: string, description: string) => library.addCapability({ story: story.id, title, description });
+  const api = await part("5 · HTTP API", "Serves packets.");
+  const packets = await part("4 · Packet compilation", "Compiles packets.");
+  const disk = await part("2 · Disk", "Writes pages.");
+  const store = await part("3 · Store", "Stores records.");
+  await library.addEdge({ from: api.id, to: packets.id });
+  await library.addEdge({ from: store.id, to: disk.id });
+  await library.addContract({ capability: api.id, title: "5.1 · A packet is served" });
+  await library.addContract({ capability: packets.id, title: "4.1 · A packet is compiled once" });
+  const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-11-04T12:00:00.000Z" });
+
+  const written = await create.act({ "<kind>": "decision", "<fields>": { title: "No cache", text: "Compile each packet fresh.", status: "accepted", authority, frontCoverOf: `${disk.id},${api.id}` } } as never, context, WORDS);
+  const [stored] = await library.list("decision");
+  const correct = "If this decision overtook any of these descriptions or contracts, correct it with `storytree library edit`.";
+  assert.equal(written.text, [
+    `Wrote decision ${stored!.id}.`,
+    `It is filed on "2 · Disk" (${disk.id}): Writes pages. It has no contracts.`,
+    "One link from it on the map:",
+    `- "3 · Store" (${store.id}), which depends on it: Stores records. It has no contracts.`,
+    correct,
+    `It is filed on "5 · HTTP API" (${api.id}): Serves packets. It has contracts "5.1 · A packet is served".`,
+    "One link from it on the map:",
+    `- "4 · Packet compilation" (${packets.id}), which it depends on: Compiles packets. It has contracts "4.1 · A packet is compiled once".`,
+    correct,
+  ].join("\n"));
 });
 
 test("17.37 · library new, library edit and library refile store a one-line field without one final line break (\\n or \\r\\n), as a file given with @file ends: title or term, or any field whose kind's schema refuses the value with that break and takes it without (a process's skill); a free-text field such as text keeps it, byte for byte", async (t) => {
@@ -358,7 +399,7 @@ test("17.37 · library new, library edit and library refile store a one-line fie
   const fieldsOf = async (id: string) => (await library.get(id))?.fields as { title?: string; term?: string; text?: string };
   const authority = JSON.stringify({ basis: "agent-derived", scribedBy: "lane", at: "2026-11-04T12:00:00.000Z" });
 
-  await verbOf("new").act({ "<kind>": "decision", "<fields>": { title: "Ship nightly\n", text: "We ship every night.\n", status: "accepted", decided: "2026-11-04", authority } } as never, context, WORDS);
+  await verbOf("new").act({ "<kind>": "decision", "<fields>": { title: "Ship nightly\n", text: "We ship every night.\n", status: "accepted", decided: "2026-11-04", wholeProject: "true", authority } } as never, context, WORDS);
   const [decision] = await library.list("decision");
   assert.deepEqual([decision!.fields.title, (decision!.fields as { text?: string }).text], ["Ship nightly", "We ship every night.\n"], "new drops the title's final \\n and keeps the text's");
 
@@ -521,4 +562,31 @@ test("17.40 · library edit given --increment as the write's naming writes a fro
   const stored = (await library.get(increment.id))?.fields as Record<string, unknown>;
   assert.equal(stored.body, body, "the increment's body was written");
   assert.equal(Object.hasOwn(stored, "increment"), false, "the increment stores no increment field");
+});
+
+test("31.34 · library edit --frontCoverOf given one id stores a one-id list and given a comma list stores each id in order; a decision's shelves move with the edit", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")! as Verb<VerbInputs, LibraryVerbContext>;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const link = await library.addCapability({ story: story.id, title: "Confirmation link" });
+  const decision = await library.recordDecision({ title: "One mailer", text: "Mailgun.", status: "accepted", frontCoverOf: story.id });
+  const shelves = async () => ((await library.get(decision.id))?.fields as { frontCoverOf?: unknown }).frontCoverOf;
+
+  await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: form.id } }, context, WORDS);
+  assert.deepEqual(await shelves(), [form.id], "one id stored as a one-id list");
+  await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: `${link.id},${form.id}` } }, context, WORDS);
+  assert.deepEqual(await shelves(), [link.id, form.id], "a comma list stored in the order given");
+  assert.deepEqual((await library.frontCovers(link.id)).map(({ id }) => id), [decision.id]);
+  assert.deepEqual((await library.frontCovers(form.id)).map(({ id }) => id), [decision.id]);
 });

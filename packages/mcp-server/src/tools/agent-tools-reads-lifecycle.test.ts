@@ -381,6 +381,28 @@ test("9.36 show_plan gives each capability's description and the decisions on it
   });
 });
 
+test("9.36 show_plan puts a decision naming two shelves on each of them, in its lines and in its data", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { story, capability } = await planned(agent);
+      const other = idOf(await agent.call("plan_capability", { story, title: "Password form", ...FOUNDED }));
+      const both = await library.recordDecision({ status: "accepted", title: "One mailer for every form", text: "Because", frontCoverOf: [capability, other] });
+      const once = await library.recordDecision({ status: "accepted", title: "Check the domain", text: "Because", frontCoverOf: capability });
+
+      const plan = await agent.call("show_plan");
+      const lines = plan.text.split("\n");
+      const under = (id: string) => lines.slice(lines.findIndex((line) => line.includes(`(${id})`)) + 1, lines.findIndex((line) => line.includes(`(${id})`)) + 3).join("\n");
+      for (const id of [capability, other]) assert.match(under(id), new RegExp(`"One mailer for every form" \\(${both.id}`), `the decision is on ${id}'s shelf:\n${plan.text}`);
+      assert.doesNotMatch(under(other), /Check the domain/, "a one-shelf decision stays on its one shelf");
+      const shown = (plan.data.stories as { capabilities: { id: string; decisions: { id: string }[] }[] }[])[0]!.capabilities;
+      assert.ok(shown.find((each) => each.id === capability)?.decisions.some(({ id }) => id === both.id));
+      assert.ok(shown.find((each) => each.id === capability)?.decisions.some(({ id }) => id === once.id));
+      assert.ok(shown.find((each) => each.id === other)?.decisions.some(({ id }) => id === both.id));
+      assert.ok(!shown.find((each) => each.id === other)?.decisions.some(({ id }) => id === once.id));
+    });
+  });
+});
+
 test("9.14 show_plan lists live arcs and those closed yesterday or today; given closed (today, yesterday, week) or from and to, only the arcs closed in that window", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

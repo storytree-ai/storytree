@@ -273,7 +273,9 @@ async function trimOnList(records: SchemaRecords, id: string, record: string, fi
   const pending = increment.fields.pending ?? [];
   const change = pending.find((entry) => entry.record === record);
   if (change === undefined || "retire" in change) return null;
-  const taken = Object.keys(change.after).filter((field) => fields.includes(field));
+  const places = ["capability", "edge"];
+  const edited = change.type === "contract" && places.some((field) => fields.includes(field)) ? [...fields, ...places] : fields;
+  const taken = Object.keys(change.after).filter((field) => edited.includes(field));
   if (taken.length === 0) return null;
   const without = (values: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([field]) => !taken.includes(field)));
   const after = without(change.after);

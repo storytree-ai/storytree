@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { mainBuild } from "./bundles.js";
 
@@ -36,16 +36,147 @@ require(process.argv[2]);
 setTimeout(() => process.exit(0), 500);
 `;
 
-test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
+const RUNNING_STAND_IN = `
+const Module = require("node:module");
+const { EventEmitter } = require("node:events");
+const perf = require("node:perf_hooks");
+const path = require("node:path");
+const dir = path.dirname(process.argv[2]);
+const anything = new Proxy(function () {}, { get: (_, key) => key === "then" ? undefined : anything, apply: () => anything, construct: () => anything });
+const standIn = (target) => new Proxy(target, { get: (own, key) => key === "then" ? undefined : key in own ? own[key] : anything });
+const windows = [];
+const BrowserWindow = function () {
+  const window = Object.assign(new EventEmitter(), {
+    webContents: standIn({ executeJavaScript: async () => "" }),
+    loadURL: async (url) => { process.send({ loaded: url }); },
+    isDestroyed: () => false,
+    isVisible: () => false,
+  });
+  windows.push(window);
+  return standIn(window);
+};
+BrowserWindow.getAllWindows = () => windows.map(standIn);
+const app = standIn(Object.assign(new EventEmitter(), {
+  isPackaged: false,
+  getVersion: () => "0.0.0",
+  getAppPath: () => dir,
+  getPath: () => dir,
+  isReady: () => true,
+  requestSingleInstanceLock: () => true,
+  whenReady: () => Promise.resolve(),
+  exit: (code) => { process.exitCode = code; process.disconnect(); },
+}));
+const electron = standIn({ app, BrowserWindow });
+const load = Module._load;
+Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
+let histogram, held = false;
+const monitor = perf.monitorEventLoopDelay;
+perf.monitorEventLoopDelay = (options) => {
+  histogram = monitor(options);
+  const reset = histogram.reset.bind(histogram);
+  histogram.reset = () => { reset(); if (held) process.send({ stallRead: true }); };
+  return histogram;
+};
+const holdTheLoop = () => {
+  if (histogram === undefined || histogram.count === 0) return setImmediate(holdTheLoop);
+  const until = performance.now() + 400;
+  while (performance.now() < until);
+  held = true;
+};
+process.on("message", (say) => {
+  if (say === "stop responding") windows[0].emit("unresponsive");
+  if (say === "hold the loop") holdTheLoop();
+  if (say === "quit") app.emit("before-quit", { preventDefault() {} });
+});
+require(process.argv[2]);
+`;
+
+async function bundledMain(t: TestContext, standIn: string) {
   const dist = mkdtempSync(path.join(tmpdir(), "storytree-main-"));
-  t.after(() => removeTemp(dist));
-  await build({ ...mainBuild(dist), entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))], logLevel: "silent" });
+  let ended: (() => Promise<unknown>) | undefined;
+  t.after(async () => {
+    await ended?.();
+    await removeTemp(dist);
+  });
+  const main = mainBuild(dist);
+  await build({
+    ...main,
+    entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))],
+    define: { ...main.define, STORYTREE_JOURNEY_KEY: "undefined", STORYTREE_WORKOS_CLIENT_ID: "undefined" },
+    logLevel: "silent",
+  });
   const runner = path.join(dist, "run.cjs");
-  writeFileSync(runner, STAND_IN);
-  const home = path.join(dist, "home");
-  const out = execFileSync(process.execPath, [runner, path.join(dist, "main.cjs")], { encoding: "utf8", env: { ...process.env, STORYTREE_HOME: home }, cwd: dist });
+  writeFileSync(runner, standIn);
+  return { dist, runner, home: path.join(dist, "home"), bundle: path.join(dist, "main.cjs"), stopWith: (end: () => Promise<unknown>) => { ended = end; } };
+}
+
+async function running(t: TestContext, args: string[] = []) {
+  const { dist, runner, home, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
+  mkdirSync(home);
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: "postgres://nobody@127.0.0.1:1/none" } }));
+  const inherited = Object.fromEntries(["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"].flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
+  const env = { ...inherited, HOME: dist, USERPROFILE: dist, APPDATA: dist, LOCALAPPDATA: dist, XDG_CONFIG_HOME: dist, STORYTREE_HOME: home };
+  const child = spawn(process.execPath, [runner, bundle, ...args], { env, cwd: dist, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  let said = "";
+  child.stdout!.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });
+  child.stderr!.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });
+  const exited = new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
+  stopWith(async () => {
+    child.kill("SIGKILL");
+    await exited;
+  });
+  const loaded: string[] = [];
+  let stallRead = false;
+  child.on("message", (heard: { loaded?: string; stallRead?: boolean }) => {
+    if (heard.loaded !== undefined) loaded.push(heard.loaded);
+    if (heard.stallRead) stallRead = true;
+  });
+  const freezes = () => {
+    const file = path.join(home, "lag-readings.jsonl");
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => {
+      const { at: _at, version: _version, ...reading } = JSON.parse(line) as { at: string; version: string; longestFrame: number; freeze?: { side: string; kind: string } };
+      return reading;
+    });
+  };
+  const until = <T>(check: () => T, what: string) => waitUntil(() => {
+    const found = check();
+    if (!found && child.exitCode !== null) throw new Error(`the app exited with code ${child.exitCode} before ${what}: ${said}`);
+    return found;
+  }, 30_000, what);
+  return { say: (what: string) => child.send(what), until, loaded, freezes, stallRead: () => stallRead, exited, said: () => said };
+}
+
+test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
+  const { dist, runner, home, bundle } = await bundledMain(t, STAND_IN);
+  const out = execFileSync(process.execPath, [runner, bundle], { encoding: "utf8", env: { ...process.env, STORYTREE_HOME: home }, cwd: dist });
   const asked = JSON.parse(/^ASKED (.*)$/m.exec(out)![1]!) as string[];
   assert.deepEqual(asked.filter((one) => one !== "requestSingleInstanceLock"), ["quit"]);
   assert.ok(!existsSync(path.join(home, "pgdata")), "no database was started");
   assert.ok(!existsSync(path.join(home, "app.json")), "the open app's launch record is left alone");
+});
+
+test("5.10 · 5.11 · 5.2 · the desktop app records its own window that stops responding and a real stall of its main process, and hands over the stall it still holds when it quits", { timeout: 120_000 }, async (t) => {
+  const app = await running(t);
+  await app.until(() => app.loaded.length > 0, "a window to open its page");
+  assert.equal(new URL(app.loaded[0]!).searchParams.get("lag-recorder"), null, "this start's page mounts its recorder");
+  const unresponsive = () => app.freezes().filter((reading) => reading.freeze?.kind === "unresponsive");
+  app.say("stop responding");
+  await app.until(() => unresponsive().length > 0, "the window's unresponsive reading");
+  assert.deepEqual(unresponsive(), [{ name: "freeze", response: 0, longFrames: 0, longestFrame: 0, settled: 0, progress: false, freeze: { side: "main", kind: "unresponsive" } }]);
+  app.say("hold the loop");
+  await app.until(() => app.stallRead(), "the held loop to be read as a stall");
+  const before = app.freezes().length;
+  app.say("quit");
+  assert.equal(await app.exited, 0, app.said());
+  const handedOver = app.freezes().slice(before);
+  const stall = handedOver.find((reading) => reading.longestFrame >= 380);
+  assert.ok(stall !== undefined, `the stall of 400 ms held until the quit was handed over then: ${JSON.stringify(handedOver)}`);
+  assert.deepEqual(stall, { name: "freeze", response: 0, longFrames: 1, longestFrame: stall.longestFrame, settled: 0, progress: false, freeze: { side: "main", kind: "stall" } });
+});
+
+test("5.13 · a start check's page is told to mount no lag recorder", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, ["--start-check", "--page-check"]);
+  assert.equal(await app.exited, 0, app.said());
+  assert.deepEqual(app.loaded, ["storytree-app://page/index.html?lag-recorder=off"]);
 });

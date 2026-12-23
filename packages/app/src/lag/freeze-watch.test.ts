@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
 
 import type { LagReading } from "./bridge.js";
 
@@ -78,25 +77,6 @@ test("5.10 · time the computer is asleep, from its suspend to its resume, is ne
   second(300);
   watch.stop();
   assert.deepEqual(calls.flat(), [stall(300)]);
-});
-
-test("5.10 · a real stall of the event loop is read from Node's own delay histogram as one stall reading of at least its length", async (t) => {
-  const { watchFreezes } = await import("./freeze-watch.js");
-  t.mock.timers.enable({ apis: ["setInterval"] });
-  const calls: LagReading[][] = [];
-  const watch = watchFreezes({ start: waitedOn, recorder: undefined, record: async (readings: LagReading[]) => { calls.push([...readings]); }, power: new EventEmitter() });
-  t.after(() => watch.stop());
-  await pause(100);
-  const until = performance.now() + 400;
-  while (performance.now() < until);
-  await pause(100);
-  t.mock.timers.tick(1_000);
-  watch.stop();
-  const [read, ...more] = calls.flat();
-  assert.deepEqual(more, []);
-  assert.ok(read !== undefined, "the stall was read");
-  assert.deepEqual(read, stall(read.longestFrame));
-  assert.ok(read.longestFrame >= 380, `${read.longestFrame} ms read for a loop held 400 ms`);
 });
 
 test("5.11 · each time a window stops responding one freeze reading of no length is handed over at once, together with any stall still held", async (t) => {

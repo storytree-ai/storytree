@@ -9,6 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
 import { changedOnMain, focusProject, healthWorklistAt, mapCommand } from "./read.js";
+import { mapTools } from "./tools.js";
 
 async function repository(t: TestContext) {
   const folder = await mkdtemp(path.join(tmpdir(), "map-affected-"));
@@ -267,7 +268,7 @@ test("4.5 the health worklist read at a checkout with a factory folder gives the
   };
   const plugins = () => asked.at(-1)?.plugins as ReadonlyMap<string, { plugin: string; commit: string; at: string }> | undefined;
 
-  await healthWorklistAt(library, repo.folder, factory);
+  await healthWorklistAt(library, repo.folder, () => factory);
   assert.deepEqual([...(plugins()?.keys() ?? [])], ["loop"], "only the story whose plugin's folder main changed; a plugin with no folder and a story no plugin owns have none");
   const read = plugins()!.get("loop")!;
   assert.equal(read.plugin, "micks-dev-loop");
@@ -280,6 +281,72 @@ test("4.5 the health worklist read at a checkout with a factory folder gives the
 
   asked.length = 0;
   git("update-ref", "-d", "refs/remotes/origin/main");
-  await healthWorklistAt(library, repo.folder, factory);
+  await healthWorklistAt(library, repo.folder, () => factory);
   assert.ok(asked.length > 0 && asked.every(options => (options?.plugins?.size ?? 0) === 0), "no origin/main in the factory: none");
 });
+
+test("4.7 · a commit on fetched origin/main that changes a file under factory/plugins/<plugin>/ reads as a change to that plugin's story, and one under factory/plugins/ of a longer name or of no plugin story does not", async t => {
+  const repo = await repository(t);
+  const now = new Date();
+  const ago = (minutes: number) => new Date(now.getTime() - minutes * 60 * 1000);
+  const at = (when: Date, message: string) => execFileSync("git", ["-c", "user.name=Map test", "-c", "user.email=map@example.test", "-c", "commit.gpgsign=false", "commit", "-m", message], { cwd: repo.folder, env: { ...process.env, GIT_COMMITTER_DATE: when.toISOString(), GIT_AUTHOR_DATE: when.toISOString() }, stdio: "ignore" });
+  await repo.write("factory/plugins/voice/src/listen.ts", "export const listen = 1;\n");
+  repo.git("add", "-A"); at(ago(50), "voice");
+  const voice = repo.git("rev-parse", "HEAD");
+  await repo.write("factory/plugins/voicemail/src/take.ts", "export const take = 1;\n");
+  await repo.write("factory/plugins/pantry/src/shelf.ts", "export const shelf = 1;\n");
+  repo.git("add", "-A"); at(ago(10), "other folders under factory/plugins");
+  repo.git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const stories = [{ id: "voice", title: "Talk to storytree by voice", plugin: "voice" }, { id: "pantry", title: "Pantry" }];
+
+  const changed = await changedOnMain(stories, repo.folder, { within: 24 * 60 * 60 * 1000, now });
+  assert.deepEqual([...changed], [["voice", { commit: voice, at: new Date(Math.floor(ago(50).getTime() / 1000) * 1000).toISOString() }]]);
+});
+
+test("4.6 · the health worklist reads each plugin's latest main commit from the factory folder given for that plugin, a checkout's own factory/ within its repository for one and another repository for another, through healthWorklistAt and the health_worklist tool", async t => {
+  const repo = await repository(t);
+  const computer = await mkdtemp(path.join(tmpdir(), "map-computer-factory-"));
+  t.after(() => removeTemp(computer));
+  const now = Date.now();
+  const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000);
+  const seconds = (when: Date) => new Date(Math.floor(when.getTime() / 1000) * 1000).toISOString();
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
+  const commit = async (cwd: string, file: string, text: string, days: number) => {
+    await mkdir(path.dirname(path.join(cwd, file)), { recursive: true });
+    await writeFile(path.join(cwd, file), text);
+    git(cwd, "add", "-A");
+    execFileSync("git", ["-c", "user.name=Map test", "-c", "user.email=map@example.test", "-c", "commit.gpgsign=false", "commit", "-m", file], { cwd, env: { ...process.env, GIT_COMMITTER_DATE: daysAgo(days).toISOString(), GIT_AUTHOR_DATE: daysAgo(days).toISOString() }, stdio: "ignore" });
+    return git(cwd, "rev-parse", "HEAD");
+  };
+  const inside = await commit(repo.folder, "factory/plugins/inside/index.mjs", "export const inside = 1;\n", 5);
+  await commit(repo.folder, "plugins/inside/index.mjs", "export const elsewhere = 1;\n", 2);
+  git(repo.folder, "update-ref", "refs/remotes/origin/main", "HEAD");
+  await commit(repo.folder, "factory/plugins/inside/index.mjs", "export const inside = 2;\n", 0);
+  git(computer, "init");
+  const outside = await commit(computer, "plugins/outside/index.mjs", "export const outside = 1;\n", 4);
+  await commit(computer, "plugins/inside/index.mjs", "export const stale = 1;\n", 1);
+  git(computer, "update-ref", "refs/remotes/origin/main", "HEAD");
+
+  const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+  const plan = { arcs: [], stories: ["inside", "outside", "unheld"].map(name => ({ id: name, title: name, plugin: name, health, capabilities: [] })) } as unknown as AnnotatedTree;
+  const asked: Parameters<Library["healthWorklist"]>[0][] = [];
+  const library = {
+    projectTree: async () => plan,
+    healthWorklist: async (options?: Parameters<Library["healthWorklist"]>[0]) => { asked.push(options); return []; },
+  };
+  const factories: Record<string, string> = { inside: path.join(repo.folder, "factory"), outside: computer };
+  const factoryOf = (plugin: string) => factories[plugin];
+  const expected = [["inside", { plugin: "inside", commit: inside, at: seconds(daysAgo(5)) }], ["outside", { plugin: "outside", commit: outside, at: seconds(daysAgo(4)) }]];
+
+  await healthWorklistAt(library, repo.folder, factoryOf);
+  assert.deepEqual([...asked.at(-1)?.plugins ?? []], expected);
+
+  asked.length = 0;
+  let tool: ((args: never, call: never) => Promise<unknown>) | undefined;
+  mapTools({ imports: async () => [], heldBack: () => undefined, factory: factoryOf }).registerTools!((name, _description, _input, act) => {
+    if (name === "health_worklist") tool = act as typeof tool;
+  });
+  await tool!({} as never, { library, folder: repo.folder } as never);
+  assert.deepEqual([...asked.at(-1)?.plugins ?? []], expected, "the health_worklist tool reads the same folders");
+});
+

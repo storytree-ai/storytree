@@ -13,7 +13,7 @@ import { printable } from "@storytree/library/printable";
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
 import { batch } from "./batch.js";
-import { FAMILIES, familiesOff, fromFactoryPlugin, GUESSES, NO_SUCH_JOB, POINTERS, UNLOADABLE, verbsOff } from "./families/index.js";
+import { FAMILIES, familiesOff, GUESSES, NO_SUCH_JOB, pluginsBehind, POINTERS, UNLOADABLE, verbsOff } from "./families/index.js";
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "./writer.js";
 
@@ -154,10 +154,15 @@ type Heard = { verb: string };
 
 async function warnStaleFactory(word: string | undefined, io: Io): Promise<void> {
   const family = word === undefined ? undefined : FAMILIES.find((candidate) => candidate.name === word || candidate.aliases?.includes(word));
-  if (family === undefined || !fromFactoryPlugin(family.name)) return;
+  const plugins = family === undefined ? [] : pluginsBehind(family.name);
+  if (plugins.length === 0) return;
   try {
-    const [{ factoryFolder }, { factoryStale }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
-    const line = await factoryStale(factoryFolder().folder);
+    const [{ ownFactory, readStandIns }, { factoryStale, pluginFolder }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
+    const standIns = readStandIns();
+    const own = ownFactory();
+    const outside = plugins.map((plugin) => pluginFolder(standIns, plugin)!).find((folder) => folder !== own);
+    if (outside === undefined) return;
+    const line = await factoryStale(outside);
     if (line !== undefined) io.err(`${line}\n`);
   } catch {
   }

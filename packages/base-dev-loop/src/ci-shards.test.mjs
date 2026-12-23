@@ -136,6 +136,25 @@ test("4.45 · ci.yml runs the units in two Linux shards and three Windows shards
   }
 });
 
+test("4.45 · ci.yml's shards repeat a pull request's added tests once on Linux and once on Windows, and build and run the desktop app in one Linux job", () => {
+  const { matrix, steps } = job("platforms");
+  const only = (part) => {
+    const found = steps.filter(({ run }) => run?.includes(part));
+    assert.equal(found.length, 1, `one step runs ${part}`);
+    return found[0];
+  };
+  const detect = steps.find(({ id }) => id === "desktop");
+  const systemsRunning = (step) => matrix.filter((entry) => {
+    const context = contextOf(entry);
+    context.steps.desktop.outputs.changed = runs(detect, context) ? "true" : "";
+    return runs(step, context);
+  }).map(({ system }) => system).sort();
+
+  assert.deepEqual(systemsRunning(only("repeat-new-tests.mjs")), ["Linux", "Windows"], "the added tests are repeated");
+  assert.deepEqual(systemsRunning(only("@storytree/desktop build")), ["Linux"], "the desktop app is built");
+  assert.deepEqual(systemsRunning(only("check-app-linux.mjs")), ["Linux"], "the real app is run");
+});
+
 test("4.45 · verify passes shard plans that agree within each system, and refuses when a system's plans differ or one of its shards left none", { skip: POSIX }, async (t) => {
   const { matrix, steps } = job("platforms");
   const verify = job("verify").steps;

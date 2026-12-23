@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { connect } from "@storytree/library";
+import { start as startPostgres } from "@storytree/local-postgres";
 import { removeTemp } from "@storytree/test-waits";
 
 import { runStoryTests } from "./check-own-health.mjs";
+import { contractsOf } from "./test-run.mjs";
 
 const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -89,6 +92,55 @@ test("7.12 · `pnpm check:own-health` interrupted while it waits on the library 
   child.kill("SIGINT");
   assert.deepEqual(await closed, { code: 130, signal: null }, stderr);
   assert.match(stderr, /check: interrupted; stopping Postgres/);
+});
+
+test("7.29 · `pnpm check:own-health --factory <folder>` leaves out a plugin this computer's loader takes from another folder, naming that folder, and records nothing for it", async (t) => {
+  const made = (prefix) => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+    t.after(() => removeTemp(folder));
+    return folder;
+  };
+  const factory = made("own-health-factory-");
+  const elsewhere = made("own-health-loaded-");
+  const home = mkdtempSync(path.join(tmpdir(), "own-health-home-"));
+  mkdirSync(path.join(factory, "plugins", "kettle"), { recursive: true });
+  writeFileSync(path.join(factory, "plugins", "kettle", "package.json"), JSON.stringify({ name: "kettle" }));
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "factory"], { cwd: factory });
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ factory: elsewhere }));
+
+  t.after(() => removeTemp(home));
+  const inLibrary = async (body) => {
+    const server = await startPostgres({ dataDir: path.join(home, "pgdata") });
+    try {
+      const storytree = await connect({ url: server.url });
+      try {
+        const library = await storytree.openProject("storytree");
+        try {
+          await body(library);
+        } finally {
+          await library.close();
+        }
+      } finally {
+        await storytree.close();
+      }
+    } finally {
+      await server.stop();
+    }
+  };
+
+  await inLibrary((library) => library.importPluginPlan("kettle", { story: { title: "Boil the water" }, capabilities: [{ title: "1 · Boiling", contracts: [{ title: "1.1 · It boils" }] }] }));
+  const env = { ...process.env, STORYTREE_HOME: home };
+  delete env.STORYTREE_FACTORY;
+  delete env.GITHUB_ACTIONS;
+  const run = spawnSync(process.execPath, ["--import", "tsx", door, "--factory", factory], { cwd: root, encoding: "utf8", env });
+  const said = `${run.stdout}${run.stderr}`;
+  assert.ok(said.split("\n").some((line) => line.includes("plugins/kettle") && line.includes(elsewhere)), `no line leaves out plugins/kettle, naming ${elsewhere}:\n${said}`);
+  assert.equal(run.status, 0, said);
+  await inLibrary(async (library) => {
+    const { stories } = await library.projectTree();
+    assert.deepEqual(await library.healthHistory(contractsOf(stories[0]).contractIds.get("1.1")), []);
+  });
 });
 
 function stepEnv(workflow, opener) {

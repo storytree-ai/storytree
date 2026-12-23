@@ -37,10 +37,10 @@ const create = verb({
   },
   callerless: true,
   async act({ plugin, for: part }) {
-    const [{ makeFactoryFolder }, { newPlugin }] = await Promise.all([import("@storytree/project-and-caller"), import("./contract.js")]);
+    const [{ factoryFolder, ownFactory }, { newPlugin }] = await Promise.all([import("@storytree/project-and-caller"), import("./contract.js")]);
     let made: { dir: string; files: readonly string[] };
     try {
-      made = newPlugin(makeFactoryFolder().folder, plugin, part);
+      made = newPlugin(factoryFolder().folder, plugin, part, ownFactory());
     } catch (error) {
       throw refused(error);
     }
@@ -63,7 +63,7 @@ const check = verb({
   command: { family: "plugin", name: "check", summary: "say whether this storytree would load a plugin in your factory, and why not, switching nothing" },
   tool: {
     name: "check_plugin",
-    description: "Say whether this storytree would load a plugin in this computer's factory folder in a module's place, and why not: it loads the plugin as a host does and reads its verb families as a door mounts them, switching nothing. For a plugin standing in for a module, it lists the commands and tools that module provides and the plugin does not.",
+    description: "Say whether this storytree would load a plugin in a module's place, and why not, reading it from the running checkout's own factory/ folder when that holds it, else from this computer's factory folder: it loads the plugin as a host does and reads its verb families as a door mounts them, switching nothing. For a plugin standing in for a module, it lists the commands and tools that module provides and the plugin does not.",
   },
   inputs: {
     plugin: { kind: "text", word: 0, describe: "the plugin's name: its folder in the factory's plugins folder" },
@@ -146,12 +146,12 @@ const importPlan = verb({
   command: { family: "plugin", name: "import-plan", summary: "write a plugin's own story, capabilities and contracts into this project's plan from the plan file it carries" },
   tool: {
     name: "import_plugin_plan",
-    description: "Write a factory plugin's own story, its capabilities and contracts into this project's plan from the plan file its manifest names: the plugin's file is their one source, so they are then edited only there and imported again. It reads this computer's factory folder, or the one from names, such as a lane's own factory worktree right after its push. Capabilities and contracts are matched by number: what changed is edited, what is new added, and what the file no longer holds retired, so a kept contract keeps its id and health. From a git checkout it retires only what a committed version of the plan there held, leaving (and naming) any other live record, such as one another lane landed after the folder was cut, and edits a kept record's text only from a value such a version held, leaving (and naming) one another lane changed since. The first time, adopt names the live story it takes over, else a new story is made. From a git checkout it refuses, writing nothing, while the plugin's plan file there is not committed as it stands.",
+    description: "Write a factory plugin's own story, its capabilities and contracts into this project's plan from the plan file its manifest names: the plugin's file is their one source, so they are then edited only there and imported again. It reads the plugin from the running checkout's own factory/ folder when that holds it, else from this computer's factory folder, or only from the one from names, such as a lane's own factory worktree right after its push. Capabilities and contracts are matched by number: what changed is edited, what is new added, and what the file no longer holds retired, so a kept contract keeps its id and health. From a git checkout it retires only what a committed version of the plan there held, leaving (and naming) any other live record, such as one another lane landed after the folder was cut, and edits a kept record's text only from a value such a version held, leaving (and naming) one another lane changed since. The first time, adopt names the live story it takes over, else a new story is made. From a git checkout it refuses, writing nothing, while the plugin's plan file there is not committed as it stands.",
   },
   inputs: {
     plugin: { kind: "text", word: 0, describe: "the plugin's name: its folder in the factory's plugins folder" },
     adopt: { kind: "text", optional: true, describe: "the first time only: the live story the plugin's plan takes over, keeping its id" },
-    from: { kind: "text", optional: true, describe: "the factory folder to read the plugin from, such as a lane's own factory worktree, instead of this computer's" },
+    from: { kind: "text", optional: true, describe: "the factory folder to read the plugin from, such as a lane's own factory worktree, instead of the running checkout's own factory/ or this computer's" },
   },
   writes: true,
   async act({ plugin, adopt, from }, { library, writer, session, claims }: VerbContext & Partial<Pick<LibraryVerbContext, "claims">>) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { connect } from "@storytree/library";
 import { machineOf, recordImport } from "@storytree/project-and-caller";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
@@ -67,39 +67,55 @@ test("3.36 · a failure while judging the nested factory worktree's changed file
   });
 });
 
+async function inSlowNestedGit(t: TestContext, world: NestedFactory, spends: readonly number[]) {
+  const { factory, folder, nested } = world;
+  const worktrees = [nested, ...[2, 3].map((n) => path.join(path.dirname(nested), `factory-increment-voice-${n}`))];
+  for (const worktree of worktrees.slice(1)) git(factory, "worktree", "add", "-q", "-b", path.basename(worktree), worktree, "HEAD");
+  const names = worktrees.map((worktree) => path.basename(worktree));
+  const { failures, watch, afterCommand } = await inThisProcess(world);
+  const measured = async <T>(step: (git: Git) => Promise<T>) => {
+    const ran: string[] = [];
+    const slowed = new Set<string>();
+    failures.length = 0;
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const result = await step((args, options) => {
+      const name = path.basename(options.cwd);
+      ran.push(name);
+      if (names.includes(name) && !slowed.has(name)) {
+        t.mock.timers.tick(spends[slowed.size]!);
+        slowed.add(name);
+      }
+      return runGit(args, options);
+    }).finally(() => t.mock.timers.reset());
+    const own = path.basename(folder);
+    const ownFirst = ran.includes(own) && ran.lastIndexOf(own) < ran.findIndex((name) => names.includes(name));
+    return { result, seen: { ownFirst, nestedStarted: slowed.size, skipped: failures.map(({ stage }) => stage) } };
+  };
+
+  const started = await measured((slow) => watch(slow));
+  await watch();
+  changeTools(path.join(folder, OWN_TOOLS));
+  for (const worktree of worktrees) changeTools(path.join(worktree, "plugins", "voice", "src", "tools.ts"));
+  const after = await measured((slow) => afterCommand(declaredInTests, slow));
+  return { started, after };
+}
+
 test("3.36 · with several factory worktrees nested in the session's .claude/worktrees folder and Git slow in them, the session's start and the check after a command handle the session's own worktree first, start no further nested one once the time they share is spent, record each one skipped as an observe failure, and tell the own worktree's and the started one's changes", { timeout: 150_000 }, async (t) => {
   await inNestedFactory(async (world) => {
-    const { factory, folder, nested } = world;
-    const worktrees = [nested, ...[2, 3].map((n) => path.join(path.dirname(nested), `factory-increment-voice-${n}`))];
-    for (const worktree of worktrees.slice(1)) git(factory, "worktree", "add", "-q", "-b", path.basename(worktree), worktree, "HEAD");
-    const names = worktrees.map((worktree) => path.basename(worktree));
-    const { failures, watch, afterCommand } = await inThisProcess(world);
-    const measured = async <T>(step: (git: Git) => Promise<T>) => {
-      const ran: string[] = [];
-      const slowed = new Set<string>();
-      failures.length = 0;
-      t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-      const result = await step((args, options) => {
-        const name = path.basename(options.cwd);
-        ran.push(name);
-        if (names.includes(name) && !slowed.has(name)) {
-          slowed.add(name);
-          t.mock.timers.tick(2_100);
-        }
-        return runGit(args, options);
-      }).finally(() => t.mock.timers.reset());
-      const own = path.basename(folder);
-      const ownFirst = ran.includes(own) && ran.lastIndexOf(own) < ran.findIndex((name) => names.includes(name));
-      return { result, seen: { ownFirst, nestedStarted: slowed.size, skipped: failures.map(({ stage }) => stage) } };
-    };
-
-    const started = await measured((slow) => watch(slow));
-    await watch();
-    changeTools(path.join(folder, OWN_TOOLS));
-    for (const worktree of worktrees) changeTools(path.join(worktree, "plugins", "voice", "src", "tools.ts"));
-    const after = await measured((slow) => afterCommand(declaredInTests, slow));
+    const { started, after } = await inSlowNestedGit(t, world, [2_100, 2_100, 2_100]);
 
     const expected = { ownFirst: true, nestedStarted: 1, skipped: ["observe", "observe"] };
+    assert.deepEqual({ atStart: started.seen, afterCommand: after.seen }, { atStart: expected, afterCommand: expected });
+    assert.ok(after.result.includes(`changed ${OWN_TOOLS}, which`), after.result);
+    assert.ok(after.result.includes("changed plugins/voice/src/tools.ts, which"), after.result);
+  });
+});
+
+test("3.36 · with several factory worktrees nested in the session's .claude/worktrees folder whose Git calls together spend under the 2 s they share, the session's start and the check after a command read every one, record none skipped, and tell the own worktree's changed file and the file changed in the nested ones", { timeout: 150_000 }, async (t) => {
+  await inNestedFactory(async (world) => {
+    const { started, after } = await inSlowNestedGit(t, world, [999, 999, 0]);
+
+    const expected = { ownFirst: true, nestedStarted: 3, skipped: [] };
     assert.deepEqual({ atStart: started.seen, afterCommand: after.seen }, { atStart: expected, afterCommand: expected });
     assert.ok(after.result.includes(`changed ${OWN_TOOLS}, which`), after.result);
     assert.ok(after.result.includes("changed plugins/voice/src/tools.ts, which"), after.result);

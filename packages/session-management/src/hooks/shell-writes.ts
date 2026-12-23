@@ -12,7 +12,7 @@ const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
-const KEYWORDS = /^(then|do|else|elif|if|while|until|!|\{)$/;
+const KEYWORDS = /^(then|do|else|elif|if|while|until|!|\{|time|function)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
 export function tokens(command: string): Token[] {
@@ -249,7 +249,7 @@ export function shellWrites(command: string, folder: string): ShellWrites {
       if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
-      const from = words.findIndex((word) => !KEYWORDS.test(word));
+      const from = words.findIndex((word, i) => !KEYWORDS.test(word) && words[i - 1] !== "function" && !(word === "-p" && words[i - 1] === "time"));
       const run = words.slice(from);
       const { files, interpreters } = written(run, landed.slice(from), here);
       found.files.push(...files);

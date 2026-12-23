@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 import { parseSync } from "oxc-parser";
 
 import { parseManifest } from "./workspace-manifest.mjs";
@@ -14,7 +15,7 @@ const isFile = (root, file) => existsSync(path.join(root, file)) && statSync(pat
 
 function workspacePackages(root) {
   const packages = new Map();
-  for (const group of ["packages", "apps"]) {
+  for (const group of WORKSPACE_ROOTS) {
     const base = path.join(root, group);
     if (!existsSync(base)) continue;
     for (const name of readdirSync(base).sort()) {

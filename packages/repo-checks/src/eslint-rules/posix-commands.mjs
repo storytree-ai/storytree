@@ -1,10 +1,11 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { children, literal, repoFile, unchained } from "./nodes.mjs";
 
 const COMMANDS = new Set(["ps", "lsof", "pgrep", "pkill"]);
 const SHELL_CALLS = new Set(["exec", "execSync"]);
 const PLATFORM = /platform|win32|windows/i;
 const BLOCKS = new Set(["Program", "BlockStatement", "StaticBlock"]);
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 
 const head = (node) => literal(node) ?? (node?.type === "TemplateLiteral" ? node.quasis[0].value.cooked : undefined);
@@ -90,7 +91,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     return {
       CallExpression(node) {
         const command = commandOf(node);

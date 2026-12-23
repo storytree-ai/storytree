@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { changedFiles } from "@storytree/base-dev-loop/test-scope";
+import { changedFiles, inWorkspace } from "@storytree/base-dev-loop/test-scope";
 import { functionsOf, kindOf, sizeOf } from "@storytree/code-measures";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
@@ -14,8 +14,6 @@ useStoryKinds(pinKinds);
 
 export const LIMITS = { function: 80, file: 600 };
 export const EXCEPTIONS_RECORD = "guardrail_1ed26ae185d5";
-
-const STORY_CODE = /^(?:packages|apps)\//;
 
 const ADVICE = `: decompose it (refactoring a piece grown past its limit is authorised, ADR-1419 D1) or justify it on the library's exceptions list ${EXCEPTIONS_RECORD}; "it was already this long" is no justification`;
 
@@ -151,7 +149,7 @@ export async function lengthWarnings(root, { changed, base, exceptions = library
   const list = await exceptions();
   const entries = list.entries ?? [];
   const warnings = list.unread === undefined ? [] : [`could not read the exceptions list ${EXCEPTIONS_RECORD} (${list.unread}), so every piece is warned on as if none were listed`];
-  for (const file of changed.filter((one) => STORY_CODE.test(one))) {
+  for (const file of changed.filter(inWorkspace)) {
     const text = readTree(root, file);
     const head = text === undefined ? undefined : measured(file, text);
     if (head === undefined) continue;

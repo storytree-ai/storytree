@@ -1,6 +1,7 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { regexOf, repoFile } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 const HOST = /github\\\.com/;
 const LOOKAROUND = /^\(\?<?[=!]/;
@@ -85,7 +86,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     const check = (node) => {
       const messageId = unanchored(node) ? "unanchored" : anchoredFault(node);
       if (messageId !== undefined) context.report({ node, messageId });

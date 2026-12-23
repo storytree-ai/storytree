@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { ALSO_OWNED, packageOf } from "@storytree/map/package-of";
+import { ALSO_OWNED, packageFolder, packageOf } from "@storytree/map/package-of";
 
 import { CI_PLATFORMS, recordHealth, unseenPlatform, verdictOf } from "@storytree/ci-health";
 
@@ -100,26 +100,27 @@ function titlesIn(text, prefix) {
 }
 
 export function dependantTestsNaming(own, { root }) {
-  const packages = path.join(root, "packages");
-  let names;
-  try {
-    names = readdirSync(packages);
-  } catch {
-    return [];
-  }
   const files = [];
   const owned = ownedBy(own);
-  for (const name of names.filter((name) => !owned.includes(name)).sort()) {
-    const source = path.join(packages, name, "src");
-    let entries;
+  for (const group of ["packages", "factory/plugins"]) {
+    let names;
     try {
-      entries = readdirSync(source, { recursive: true });
+      names = readdirSync(path.join(root, group));
     } catch {
       continue;
     }
-    for (const entry of entries.map(String).filter((entry) => /\.test\.m?[jt]s$/.test(entry) && !entry.split(/[\\/]/).includes("node_modules")).sort()) {
-      const file = path.join(source, entry);
-      if (contractsCoveredBy(file, { root: source, prefix: own }).size > 0) files.push(path.relative(root, file).replaceAll("\\", "/"));
+    for (const name of names.filter((name) => !owned.includes(name)).sort()) {
+      const source = path.join(root, group, name, "src");
+      let entries;
+      try {
+        entries = readdirSync(source, { recursive: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries.map(String).filter((entry) => /\.test\.m?[jt]s$/.test(entry) && !entry.split(/[\\/]/).includes("node_modules")).sort()) {
+        const file = path.join(source, entry);
+        if (contractsCoveredBy(file, { root: source, prefix: own }).size > 0) files.push(path.relative(root, file).replaceAll("\\", "/"));
+      }
     }
   }
   return files;
@@ -253,8 +254,10 @@ export function contractsOf(story) {
   return { numbers: [...contractIds.keys()], contractIds };
 }
 
-export function sourcesOf(name) {
-  return name === "app" ? ["packages/app/src", "apps/desktop/src"] : ownedBy(name).map((owned) => `packages/${owned}/src`);
+export function sourcesOf(story) {
+  const name = packageOf(story);
+  if (name === "app") return ["packages/app/src", "apps/desktop/src"];
+  return [packageFolder(story), ...ownedBy(name).slice(1).map((owned) => `packages/${owned}`)].map((folder) => `${folder}/src`);
 }
 
 function ownedBy(name) {
@@ -268,7 +271,7 @@ function optional(field, value) {
 export async function markPending(library, story, writer, { root }) {
   const name = packageOf(story);
   const named = new Set();
-  for (const dir of sourcesOf(name)) {
+  for (const dir of sourcesOf(story)) {
     const source = path.join(root, dir);
     let entries;
     try {
@@ -281,7 +284,7 @@ export async function markPending(library, story, writer, { root }) {
     }
   }
   for (const file of dependantTestsNaming(name, { root })) {
-    for (const number of contractsCoveredBy(path.join(root, file), { root: path.join(root, "packages"), prefix: name })) named.add(number);
+    for (const number of contractsCoveredBy(path.join(root, file), { root, prefix: name })) named.add(number);
   }
   const marked = [];
   const note = `a test run${writer.commit === undefined ? "" : ` at commit ${writer.commit}`} is recording it`;

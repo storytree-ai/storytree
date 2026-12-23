@@ -3,7 +3,7 @@ import { VERDICTS } from "../schema.js";
 import { noteTypes } from "../../knowledge/index.js";
 import { checkMessageLinks } from "./message-links.js";
 
-export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt">;
+export type NewQuestion = Omit<FieldsOf<"question">, "lifecycle" | "answer" | "settledAt" | "settledBy" | "verifiedAt" | "retiredByPrep">;
 
 export interface QuestionEdit {
   readonly title?: string;

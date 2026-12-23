@@ -320,3 +320,101 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
     assert.deepEqual(wrong, []);
   });
 });
+
+function nameUnreadThrough(away: string): string[] {
+  const out = `d="${away}"`;
+  return [
+    "d=/tmp/st-logs\nfor p in one two; do\n  pg_ctl -D $d/$p start > $d/$p.log 2>&1\ndone",
+    `${out}; for p in one two; do echo x >> "$d/\${p}.log"; done`,
+    `for p in one two; do echo x 2> "${away}/$p.err"; done`,
+    `${out}; echo x > "$d/$p.log"`,
+    `${out}; printf 'a\\n' | while read p; do echo x > "$d/$p.log"; done`,
+    'D=$(mktemp -d /tmp/x-XXXXXX); for p in one two; do echo x > "$D/$p.log"; done',
+    `${out}; n=run; echo x > "$d/$n-$p.log"`,
+    `cd "${away}" && for p in one two; do echo x > $p.log; done`,
+    `${out}; for p in one two; do echo x | tee "$d/$p.log"; done`,
+    `${out}; for p in one two; do echo x | tee -a src/cart.test.ts "$d/$p.log"; done`,
+    `${out}; for p in one two; do :; touch $d/$p.log; done`,
+    `${out}; for p in one two; do :; sed -i s/a/b/ "$d/$p.conf"; done`,
+    `${out}; for p in one two; do :; perl -i -pe s/a/b/ "$d/$p.conf"; done`,
+    `${out}; for p in one two; do :; cp src/cart.ts "$d/$p.log"; done`,
+    `${out}; for p in one two; do :; mv "$d/$p.tmp" "$d/$p.log"; done`,
+    `${out}; for p in one two; do :; install -m 644 src/cart.ts "$d/$p.log"; done`,
+    'd=tests; for p in one two; do echo x > "$d/$p.log"; done',
+    'd=tests; for p in one two; do echo x | tee "$d/$p.log"; done',
+  ];
+}
+
+function nameUnreadRefused(main: string, away: string, peer: string): [string, RegExp][] {
+  const out = `d="${away}"`;
+  const lane = path.resolve(peer);
+  const resolved = (command: string, ...at: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(...at))} is code`)];
+  const inSrc = (command: string, name = "$p.log"): [string, RegExp] => resolved(command, main, "src", name);
+  const asWritten = (command: string, ...written: string[]): [string, RegExp] => resolved(command, main, ...written);
+  const each = (body: string) => `d=src; for p in one two; do ${body}; done`;
+  return [
+    inSrc(each('echo x > "$d/$p.log"')),
+    inSrc(each("echo x >> $d/${p}.log"), "${p}.log"),
+    inSrc('d=src; echo x > "$d/$p.log"'),
+    inSrc("d=src; printf 'a\\n' | while read p; do echo x > \"$d/$p.log\"; done"),
+    inSrc('for p in one two; do echo x > "src/$p.log"; done'),
+    inSrc('d=src; n=run; echo x > "$d/$n-$p.log"', "run-$p.log"),
+    inSrc('d=src; n=run; echo x > "$d/$p-$n.log"', "$p-run.log"),
+    inSrc(each('echo x | tee "$d/$p.log"')),
+    inSrc(each(':; touch "$d/$p.log"')),
+    inSrc(each(':; sed -i s/a/b/ "$d/$p.log"')),
+    inSrc(each(':; perl -i -pe s/a/b/ "$d/$p.log"')),
+    inSrc(each(':; cp a.test.ts "$d/$p.log"')),
+    inSrc(each(':; mv a.test.ts "$d/$p.log"')),
+    inSrc(each(':; install -m 644 a.test.ts "$d/$p.log"')),
+    resolved(`d="${peer}/src"; for p in one two; do echo x > "$d/$p.log"; done`, lane, "src", "$p.log"),
+    resolved(`d="${peer}/src"; for p in one two; do echo x | tee "$d/$p.log"; done`, lane, "src", "$p.log"),
+    inSrc('cd src && for p in one two; do echo x > $p.log; done'),
+    asWritten("for p in one two; do echo x > $p.log; done", "$p.log"),
+
+    asWritten(`${out}; for p in one two; do echo x > "$d/$p/run.log"; done`, "$d", "$p", "run.log"),
+    asWritten(`${out}; for p in one two; do echo x | tee "$d/run-$p/$p.log"; done`, "$d", "run-$p", "$p.log"),
+    asWritten(`${out}; echo x > "$q/$p.log"`, "$q", "$p.log"),
+    asWritten('for p in one two; do echo x > "src/$p/run.log"; done', "src", "$p", "run.log"),
+    asWritten(`${out}; e="$d/$p"; echo x > "$e/run.log"`, "$e", "run.log"),
+    asWritten(`${out}; for p in one two; do :; cd "$d/$p" && echo x > run.mjs; done`, "$d", "$p", "run.mjs"),
+    asWritten(`${out}; for p in one two; do :; cp -t "$d/$p" src/cart.ts; done`, "$d", "$p", "cart.ts"),
+    asWritten(`${out}; for p in one two; do :; mv --target-directory="$d/$p" src/cart.ts; done`, "$d", "$p", "cart.ts"),
+    asWritten(`d="${away}/with space"; for p in one two; do echo x > $d/$p.log; done`, "$d", "$p.log"),
+    asWritten(`d="${away}/*"; for p in one two; do :; touch $d/$p.log; done`, "$d", "$p.log"),
+    asWritten(`${out}; n="a b"; touch $d/$n`, "$d", "$n"),
+    asWritten(`${out}; n="*.log"; touch $d/$n`, "$d", "$n"),
+    asWritten(`${out}; n="a b"; for p in one two; do :; touch $d/$n-$p; done`, "$d", "$n-$p"),
+    asWritten(`${out}; echo x > "$d/$(date +%s).log"`, "$d", "$(date +%s).log"),
+    asWritten(`${out}; for p in one two; do echo x > "$d/\${p%.ts}.log"; done`, "$d", "${p%.ts}.log"),
+  ];
+}
+
+test("3.87 · The test guard judges a test writer's shell write by its folder when only the file name holds a variable it cannot read: outside every checkout or in a tests folder it goes through, in a code folder of a checkout or worktree it is refused naming the resolved folder and the name as written, and a folder it cannot read is judged by the path as written", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const lane = path.join(dir, "lane");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    git(main, "commit", "-q", "--allow-empty", "-m", "start");
+    git(main, "worktree", "add", "-q", "-b", "lane", lane);
+    const away = outside.replaceAll("\\", "/");
+    const peer = lane.replaceAll("\\", "/");
+
+    const wrong: string[] = [];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const command of nameUnreadThrough(away)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
+      }
+      for (const [command, expected] of nameUnreadRefused(main, away, peer)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+});

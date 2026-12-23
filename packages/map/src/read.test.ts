@@ -12,6 +12,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import type { AnnotatedTree } from "@storytree/library";
 import { capabilitiesCommand, incrementOfBranch, mapCommand } from "./read.js";
+import { capabilityTreeOf } from "./capability-tree.js";
 
 test("3.4 the map command reads the current plan and survey and exposes counts, dry-run, show and refusal as text or JSON", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "map-command-"));
@@ -103,6 +104,16 @@ test("3.11 with --capabilities, the map answers a selected story's capabilities 
   } finally {
     await removeTemp(folder);
   }
+});
+
+test("3.16 the capability tree names a plugin story's files, those in no capability included, by their paths under factory/plugins/<plugin>/", () => {
+  const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+  const plan = { arcs: [], stories: [{ id: "voice", title: "Talk to storytree by voice", plugin: "voice", health, capabilities: [
+    { id: "listening", title: "1 · Listening", health, status: "healthy", dependsOn: [], contracts: [] },
+  ] }] } as unknown as AnnotatedTree;
+  const tree = capabilityTreeOf(plan, { voice: { files: [{ path: "src/listen.ts", lines: 3, capability: "listening" }, { path: "src/tune.ts", lines: 1 }], imports: [], tests: [] } }, "story:voice");
+  assert.deepEqual(tree.capabilities.map(capability => capability.files), [[{ path: "factory/plugins/voice/src/listen.ts", lines: 3 }]]);
+  assert.deepEqual(tree.unclaimed, [{ path: "factory/plugins/voice/src/tune.ts", lines: 1 }]);
 });
 
 test("3.13 a new process's map or diff focus on an unchanged Git checkout parses no file of it, and diff focus shares the map's reading", async () => {

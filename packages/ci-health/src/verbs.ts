@@ -6,8 +6,9 @@ const worklist = verb({
   tool: { absent: "the MCP server's own health_worklist tool gives the worklist" },
   inputs: {},
   async act(_input, { library, folder }) {
-    const [{ heldBack }, { healthWorklistAt }, { factoryFolder }] = await Promise.all([import("@storytree/library"), import("@storytree/map/read"), import("@storytree/project-and-caller")]);
-    const all = await healthWorklistAt(library, folder, factoryFolder().folder);
+    const [{ heldBack }, { healthWorklistAt }, { readStandIns }, { pluginFolder }] = await Promise.all([import("@storytree/library"), import("@storytree/map/read"), import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
+    const standIns = readStandIns();
+    const all = await healthWorklistAt(library, folder, (plugin) => pluginFolder(standIns, plugin));
     const held = heldBack(all);
     const listed = all.filter(({ waits }) => waits === undefined);
     if (listed.length === 0) return { text: ["Nothing waits on the health worklist: every capability is healthy or already routed.", ...(held === undefined ? [] : [held])].join("\n") };
@@ -67,8 +68,9 @@ const plugin = verb({
   tool: { absent: "it runs the plugin's own test command, so it goes through the agent's shell, where its permission prompt applies (ADR-0630)" },
   inputs: { plugin: { kind: "text", word: 0, describe: "the plugin's name: its folder in the factory's plugins folder" } },
   async act({ plugin: name }, { library }) {
-    const [{ factoryFolder }, { recordPluginTests }] = await Promise.all([import("@storytree/project-and-caller"), import("./plugin-run/plugin-run.js")]);
-    const read = await recordPluginTests({ library, factory: factoryFolder().folder, plugin: name });
+    const [{ readStandIns }, { pluginFolder }, { recordPluginTests }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory"), import("./plugin-run/plugin-run.js")]);
+    const standIns = readStandIns();
+    const read = await recordPluginTests({ library, factory: pluginFolder(standIns, name) ?? standIns.folder, plugin: name });
     if (!read.written) return { text: read.why };
     return {
       text: `Ran ${name}'s ${read.tests} tests${read.commit === undefined ? "" : ` (factory commit ${read.commit.slice(0, 12)})`}: ${read.passing} contracts verified passing, ${read.failing} failing, ${read.notChecked} not checked` +

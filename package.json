@@ -10,6 +10,7 @@
   "scripts": {
     "storytree": "node packages/base-dev-loop/src/provision-worktree.mjs --check && node --import tsx packages/cli/src/bins/storytree.ts",
     "test": "node packages/base-dev-loop/src/provision-worktree.mjs --check && node --import tsx packages/repo-checks/src/door/test.mjs",
+    "test:repeat": "node packages/base-dev-loop/src/repeat-new-tests.mjs packages/repo-checks/src/door/test.mjs",
     "gate": "node packages/repo-checks/src/door/gate.mjs",
     "typecheck": "node packages/base-dev-loop/src/provision-worktree.mjs --check && pnpm -r --reporter=append-only typecheck",
     "lint": "node --import tsx packages/repo-checks/src/door/lint.mjs",

@@ -3,7 +3,9 @@ import path from "node:path";
 
 import { CAPABILITY_JSON, capabilityJsonFrom, codeSurveyReader, foldersAbove, isCodeFile, isTestFile, type CapabilityJson, type CodeSurveyReader, type ProjectSurvey } from "@storytree/map/code-survey";
 
-import { storiesOf } from "../package-rule/package-rule.js";
+import { packageFolder } from "@storytree/map/package-of";
+
+import { pluginStories, storiesOf } from "../package-rule/package-rule.js";
 
 type SurveyedFile = ProjectSurvey[string]["files"][number];
 
@@ -20,12 +22,17 @@ export interface Misdeclared {
   readonly reachedBy: readonly number[];
 }
 
+const withPlugins = (root: string, stories: readonly string[]): { readonly id: string; readonly title: string; readonly plugin?: string }[] =>
+  [...stories.map((id) => ({ id, title: id })), ...pluginStories(root)];
+
 async function surveyed(root: string, stories: readonly string[]): Promise<SurveyedFile[]> {
-  const tree = { arcs: [], stories: stories.map((id) => ({ id, title: id, capabilities: NUMBERS.map((n) => ({ id: `${id}#${n}`, title: `${n} · ${n}` })) })) };
+  const named = withPlugins(root, stories);
+  const folders = new Map(named.map((story) => [story.id, packageFolder(story)]));
+  const tree = { arcs: [], stories: named.map((story) => ({ ...story, capabilities: NUMBERS.map((n) => ({ id: `${story.id}#${n}`, title: `${n} · ${n}` })) })) };
   const survey = await codeSurveyReader({ checkout: "current" }).read(root, tree as unknown as Parameters<CodeSurveyReader["read"]>[1]);
   return Object.entries(survey).flatMap(([id, { files }]) => files.map((file) => ({
-    ...file, path: path.posix.normalize(`packages/${id}/${file.path}`),
-    ...(file.declaredIn === undefined ? {} : { declaredIn: path.posix.normalize(`packages/${id}/${file.declaredIn}`) }),
+    ...file, path: path.posix.join(folders.get(id)!, file.path),
+    ...(file.declaredIn === undefined ? {} : { declaredIn: path.posix.join(folders.get(id)!, file.declaredIn) }),
   })))
     .sort((a, b) => a.path.localeCompare(b.path));
 }
@@ -38,7 +45,7 @@ const misdeclaredOf = (files: readonly SurveyedFile[]): (Misdeclared & { readonl
 
 function capabilityJsons(root: string, stories: readonly string[]): Map<string, CapabilityJson> {
   const found = new Map<string, CapabilityJson>();
-  const sources = stories.flatMap((id) => id === "app" ? [path.posix.join("packages", id, "src"), "apps/desktop/src"] : [path.posix.join("packages", id, "src")]);
+  const sources = withPlugins(root, stories).map(packageFolder).flatMap((folder) => folder === "packages/app" ? [`${folder}/src`, "apps/desktop/src"] : [`${folder}/src`]);
   for (const folder of sources) {
     const src = path.join(root, folder);
     if (!existsSync(src)) continue;

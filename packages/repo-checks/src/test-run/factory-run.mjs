@@ -25,16 +25,23 @@ export function factoryArgument(args, chosen) {
   return { folder: path.resolve(named === undefined || named.startsWith("--") ? chosen() : named), unrecorded: args.includes("--unrecorded") };
 }
 
-export async function recordFactory(library, stories, linked, { unrecorded = false, env = process.env, runTests = (folder) => runFactoryTests(linked, folder, env), log = (line) => console.log(line), error = (line) => console.error(line) } = {}) {
+export async function recordFactory(library, stories, linked, { unrecorded = false, loadedFrom = () => undefined, env = process.env, runTests = (folder) => runFactoryTests(linked, folder, env), log = (line) => console.log(line), error = (line) => console.error(line) } = {}) {
   const factory = realpathSync(linked);
   const writer = { by: VERIFIED_BY_FACTORY, source: "local", commit: factoryCommit(factory) };
   const missing = [];
-  const plugins = factoryPlugins(stories, factory, missing);
+  const held = factoryPlugins(stories, factory, missing);
   for (const { story, folder } of missing) log(`"${story.title}" names its plugin at ${folder}, but the factory at ${factory} has no ${folder}/package.json, so it is not recorded.`);
-  if (plugins.length === 0) {
+  const plugins = held.filter(({ folder }) => {
+    const from = loadedFrom(path.posix.basename(folder));
+    if (from === undefined || (existsSync(from) && realpathSync(from) === factory)) return true;
+    log(`${folder} is left out: the plugin loader takes it from ${from}, not from the factory at ${factory}, so it is not recorded from here.`);
+    return false;
+  });
+  if (held.length === 0) {
     error(`the factory at ${factory}, commit ${writer.commit}: no plugin is a story's package, so nothing is recorded and the commit stays unrecorded`);
     return 1;
   }
+  if (plugins.length === 0) return 0;
   log(`the factory at ${factory}, commit ${writer.commit}: ${plugins.map(({ folder }) => folder).join(", ")}`);
   let code = 0;
   for (const { story, folder } of plugins) {

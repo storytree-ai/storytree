@@ -199,3 +199,23 @@ test("3.9 an imported Python island's imports cross a line too: a src.-prefixed 
     await rm(trunk, { recursive: true, force: true });
   }
 });
+
+test("3.16 the crossing count names a built plugin story's file by its path under factory/plugins/<plugin>/ and counts what it imports of an island", async () => {
+  const { trunk, survey, done } = await fixture();
+  try {
+    await write(trunk, {
+      "factory/plugins/voice/package.json": JSON.stringify({ name: "@x/voice" }),
+      "factory/plugins/voice/src/say.ts": "import { Menu } from \"@shop/cart/src/ui/menu\";\nexport const say = Menu;\n",
+    });
+    const voiced = { ...tree, stories: [...tree.stories, { id: "story-voice", title: "Talk by voice", plugin: "voice", capabilities: [] }] } as unknown as AnnotatedTree;
+    const shown = await crossingsOf(voiced, { ...survey, "story-voice": { files: [{ path: "src/say.ts", lines: 2 }], imports: [], tests: [] } }, trunk, { patterns: ["packages/cart/src/ui"], mode: "show" });
+    assert.deepEqual(shown.in.built, { files: 2, imports: 3 });
+    assert.deepEqual(shown.rows?.filter((row) => row.side === "built"), [
+      { direction: "in", side: "built", from: "factory/plugins/voice/src/say.ts", to: "packages/cart/src/ui/menu.ts" },
+      { direction: "in", side: "built", from: "packages/built/src/index.ts", to: "packages/cart/src/ui/menu.ts" },
+      { direction: "in", side: "built", from: "packages/built/src/index.ts", to: "packages/cart/src/ui/sidebar.tsx" },
+    ]);
+  } finally {
+    await done();
+  }
+});

@@ -2,16 +2,18 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { packageFolder } from "@storytree/map/package-of";
+
 import { applyJobProofs } from "./job-proofs.mjs";
 import { contractsCoveredBy, contractsOf, creditPlatforms, dependantTestsNaming, judge, packageOf, recordHealth, sourcesOf } from "./test-run.mjs";
 
 export async function checkStory(library, story, writer, { root, folders, evidence = [], jobProofs = [], loadFailures = false, runTests, platform = process.platform, pause = sleep, log = (line) => console.log(line), error = (line) => console.error(line) }) {
   const { numbers, contractIds } = contractsOf(story);
   const name = packageOf(story);
-  const dirs = folders ?? sourcesOf(name);
+  const dirs = folders ?? sourcesOf(story);
   const sources = dirs.map((dir) => path.join(root, dir));
   if (!existsSync(sources[0])) {
-    log(`\n"${story.title}" has no tests yet (no ${folders === undefined ? `packages/${name}` : folders[0]}), so its ${numbers.length} contracts are left not checked.`);
+    log(`\n"${story.title}" has no tests yet (no ${folders === undefined ? packageFolder(story) : folders[0]}), so its ${numbers.length} contracts are left not checked.`);
     return true;
   }
   const owned = dirs.filter((dir) => existsSync(path.join(root, dir)));
@@ -31,7 +33,7 @@ export async function checkStory(library, story, writer, { root, folders, eviden
   const { verdicts, unmapped, stray, crashedFiles, unloadedFiles } = judge({
     contracts: numbers,
     results: creditPlatforms(run.results, evidence, { root, commit: writer.commit }),
-    coverage: (test) => (dependant(test) ? contractsCoveredBy(test, { root: path.join(root, "packages"), prefix: name }) : contractsCoveredBy(test, { root: sourceOf(test) })),
+    coverage: (test) => (dependant(test) ? contractsCoveredBy(test, { root, prefix: name }) : contractsCoveredBy(test, { root: sourceOf(test) })),
     show: (test) => path.relative(root, test),
     prefix: name,
     dependant,

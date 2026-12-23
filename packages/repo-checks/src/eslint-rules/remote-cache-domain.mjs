@@ -1,6 +1,7 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { repoFile } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 const CREATE = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`]?(\w+)["`]?\s*\(([\s\S]*)\)/i;
 const TABLE_KEY = /^PRIMARY\s+KEY\s*\(([^)]*)\)/i;
@@ -49,7 +50,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     const sources = new Set();
     const tables = [];
     const imported = (node) => {

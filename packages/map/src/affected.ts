@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { AnnotatedTree, ChangedOnMain, Library, NamedOnMain, PluginOnMain } from "@storytree/library";
 import { packageOf, packagesOf } from "./code-survey/code-survey.js";
+import { packageFolders } from "./code-survey/package-of.js";
 import { codeSurveyReader, type CodeSurveyReader } from "./code-survey/read-survey.js";
 import { buildGraph, type ChangeLabel, type MapEdge, type MapNode, type ProjectGraph } from "./graph.js";
 import { impact } from "./impact.js";
@@ -73,8 +74,8 @@ async function changesAt(folder: string, comparison: Pick<DiffSummary, "base" | 
 
 function surveyInput(file: string): boolean {
   if (file.split("/").some(part => ["node_modules", "dist", "out", "evidence"].includes(part))) return false;
-  if (/^(?:packages\/[^/]+|apps\/desktop)\/(?:package\.json|survey-coverage\.json)$/.test(file)) return true;
-  return /^(?:packages\/[^/]+|apps\/desktop)\/src\/.+\.[cm]?[jt]sx?$/.test(file);
+  if (/^(?:(?:packages|factory\/plugins)\/[^/]+|apps\/desktop)\/(?:package\.json|survey-coverage\.json)$/.test(file)) return true;
+  return /^(?:(?:packages|factory\/plugins)\/[^/]+|apps\/desktop)\/src\/.+\.[cm]?[jt]sx?$/.test(file);
 }
 
 async function historicalGraph(folder: string, commit: string, tree: AnnotatedTree): Promise<ProjectGraph> {
@@ -183,7 +184,7 @@ export async function changedOnMain(stories: readonly { readonly id: string; rea
   } catch {
     return changed;
   }
-  const folders = stories.map(story => ({ id: story.id, under: [...packagesOf(story).map(name => `packages/${name}/`), ...ALSO_IN[packageOf(story)] ?? []] }));
+  const folders = stories.map(story => ({ id: story.id, under: [...packageFolders(story).map(folder => `${folder}/`), ...ALSO_IN[packageOf(story)] ?? []] }));
   for (const entry of log.split("\x01").slice(1)) {
     const [head = "", ...files] = entry.split("\n").filter(Boolean);
     const [commit = "", at = ""] = head.split(" ");
@@ -194,11 +195,14 @@ export async function changedOnMain(stories: readonly { readonly id: string; rea
   return changed;
 }
 
-export async function movedInFactory(stories: readonly { readonly id: string; readonly plugin?: string }[], factory: string | undefined): Promise<Map<string, PluginOnMain>> {
+export type FactoryOf = (plugin: string) => string | undefined;
+
+export async function movedInFactory(stories: readonly { readonly id: string; readonly plugin?: string }[], factoryOf: FactoryOf | undefined): Promise<Map<string, PluginOnMain>> {
   const moved = new Map<string, PluginOnMain>();
-  if (factory === undefined) return moved;
   for (const { id, plugin } of stories) {
-    if (plugin === undefined || !existsSync(path.join(factory, "plugins", plugin))) continue;
+    if (plugin === undefined) continue;
+    const factory = factoryOf?.(plugin);
+    if (factory === undefined || !existsSync(path.join(factory, "plugins", plugin))) continue;
     const head = await gitText(factory, ["log", "-1", "--format=%H %cI", "refs/remotes/origin/main", "--", `plugins/${plugin}/`]).catch(() => "");
     const [commit = "", at = ""] = head.split(" ");
     if (commit !== "") moved.set(id, { plugin, commit, at: new Date(at).toISOString() });

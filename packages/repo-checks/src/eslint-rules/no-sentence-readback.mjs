@@ -1,6 +1,7 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { literal, methodOf, regexOf, repoFile, unchained } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 const READS = new Set(["exec", "match", "matchAll"]);
 const QUANTIFIERS = new Set(["*", "+", "?", "{"]);
@@ -89,7 +90,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     const templates = [];
     const bound = new Map();
     const reads = [];

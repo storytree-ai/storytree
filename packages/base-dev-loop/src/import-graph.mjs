@@ -1,7 +1,7 @@
 import { globSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { DOCS, full, HASH_SPECIFIER, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, unreadableImport, WORKSPACE_ROOTS, withoutComments } from "./source-text.mjs";
+import { DOCS, full, HASH_SPECIFIER, isGuidance, isWorkflow, measuredRoot, normalized, readManifest, reads, RELATIVE_PATH, readersOf, rootReads, SOURCE, SPECIFIER, TEST_FILE, TYPE_ONLY, unreadableImport, inWorkspace, withoutComments } from "./source-text.mjs";
 
 const CONDITIONS = ["import", "default", "require"];
 
@@ -243,8 +243,7 @@ export function classifyGraph(files, workspace, graph, { before } = {}) {
     }
     const owner = workspace.find((p) => file.startsWith(`${p.dir}/`));
     if (owner === undefined) {
-      const inWorkspace = WORKSPACE_ROOTS.some((base) => file.startsWith(`${base}/`));
-      return full(inWorkspace ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
+      return full(inWorkspace(file) ? `${file} changed and is in no workspace package` : `${file} changed outside the workspace packages`);
     }
     const names = changedNames(file, graph, before);
     if (names !== undefined) narrowed.push(`${file} changed only in its re-exports (${names.join(", ")}), so only tests importing those names run`);

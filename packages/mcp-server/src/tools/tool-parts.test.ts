@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { build } from "esbuild";
 
 import { setupToolParts } from "@storytree/app-setup/tools";
 import { useStoryKinds } from "@storytree/library";
@@ -189,4 +193,54 @@ test("plugin-loader 5.15 · check_plugin, served by the tool server, is handed i
       assert.match(checked.text, /^my-lab stands in for arc-surface, which provides what my-lab does not: the commands arc show, arc list\b/m);
     });
   });
+});
+
+test("map 4.6: the MCP server hands its tool parts, for each plugin, the factory folder the plugin loader takes it from: the checkout's own factory/ when it holds the plugin, else this computer's factory folder", async (t) => {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-checkout-mcp-")));
+  t.after(() => removeTemp(root));
+  const home = path.join(root, "home");
+  const checkout = path.join(root, "checkout");
+  const own = path.join(checkout, "factory");
+  const computers = path.join(home, "your-factory");
+  const plugin = (factory: string, name: string, manifest: object, files: Record<string, string> = {}) => {
+    const folder = path.join(factory, "plugins", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name, type: "module", ...manifest }));
+    for (const [file, text] of Object.entries(files)) writeFileSync(path.join(folder, file), text);
+  };
+  plugin(own, "both", {});
+  plugin(computers, "both", {});
+  plugin(computers, "alone", {});
+  mkdirSync(path.join(own, "plugins", "alone", "node_modules"), { recursive: true });
+  plugin(computers, "my-probe", { exports: { "./tools": "./tools.js" }, storytree: { interface: 1, tools: [{ from: "./tools", export: "tools" }] } }, {
+    "tools.js": `export const tools = [(host) => { globalThis.handed = ["both", "alone", "never-made"].map((name) => host.factory?.(name)); return undefined; }];\n`,
+  });
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "storytree", type: "module" }));
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ "parts-off": ["experiments"], "stand-ins": { experiments: "my-probe" } }));
+
+  const out = path.join(checkout, "dist");
+  mkdirSync(out);
+  const entry = path.join(out, "entry.ts");
+  writeFileSync(entry, `import { createAgentTools } from ${JSON.stringify(path.join(path.dirname(fileURLToPath(import.meta.url)), "server.ts"))};
+const served = createAgentTools({ folder: ${JSON.stringify(checkout)}, setup: { storytreeHome: ${JSON.stringify(home)} } });
+console.log(JSON.stringify(globalThis.handed ?? "no tool part was handed a host"));
+await served.close();
+`);
+  await build({
+    entryPoints: { bundle: entry },
+    outdir: out,
+    outExtension: { ".js": ".mjs" },
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    splitting: true,
+    chunkNames: "chunks/[name]-[hash]",
+    target: "node24",
+    logLevel: "silent",
+    banner: { js: `import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);` },
+  });
+  const { STORYTREE_FACTORY: _, NODE_TEST_CONTEXT: __, ...env } = process.env;
+  const ran = spawnSync(process.execPath, [path.join(out, "bundle.mjs")], { cwd: checkout, encoding: "utf8", env: { ...env, STORYTREE_HOME: home, NODE_OPTIONS: "" } });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(JSON.parse(ran.stdout.trim().split("\n").at(-1)!), [own, computers, computers], ran.stderr);
 });

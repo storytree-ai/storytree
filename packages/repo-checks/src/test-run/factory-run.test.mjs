@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -279,6 +279,66 @@ test("7.20 · a factory run names each story whose own plugin field names a plug
     assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing", "the rest is recorded");
     assert.ok(lines.some((line) => line.includes("Ring the bell") && line.includes("plugins/gone")), `a line names the story and its missing folder: ${JSON.stringify(lines)}`);
     assert.deepEqual(lines.filter((line) => /teacup/i.test(line)), [], "a story with no plugin field is named by no line");
+  });
+});
+
+test("7.29 · recording a factory folder leaves out, naming its folder and the one it is taken from, each plugin the loader takes from another folder, and ends well, running and recording nothing, when that leaves none", async (t) => {
+  const made = (prefix) => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+    t.after(() => removeTemp(folder));
+    return folder;
+  };
+  const factory = made("factory-taken-");
+  const elsewhere = made("factory-checkout-");
+  for (const name of ["kettle", "whistle"]) {
+    mkdirSync(path.join(factory, "plugins", name), { recursive: true });
+    writeFileSync(path.join(factory, "plugins", name, "package.json"), JSON.stringify({ name }));
+  }
+  execFileSync("git", ["init", "-q"], { cwd: factory });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "factory"], { cwd: factory });
+  const linked = `${factory}-link`;
+  symlinkSync(factory, linked, "junction");
+  t.after(() => removeTemp(linked));
+
+  await withLibrary(async (lib) => {
+    for (const [plugin, title] of [["kettle", "Boil the water"], ["whistle", "Hear the kettle whistle"]]) {
+      await lib.importPluginPlan(plugin, { story: { title }, capabilities: [{ title: "1 · Working", contracts: [{ title: "1.1 · It works" }] }] });
+    }
+    await lib.addStory({ title: "The teacup" });
+    const { stories } = await lib.projectTree();
+    const health = (plugin) => lib.healthHistory(contractsOf(stories.find((story) => story.plugin === plugin)).contractIds.get("1.1"));
+    const lines = [];
+    const runs = [];
+    const record = async (loadedFrom, only = stories) => {
+      lines.length = 0;
+      runs.length = 0;
+      return recordFactory(lib, only, factory, {
+        loadedFrom,
+        log: (line) => lines.push(line),
+        error: (line) => lines.push(line),
+        runTests: async (folder) => (runs.push(folder), { code: 0, results: [{ name: "1.1 it works", suites: [], file: path.join(factory, folder, "src", "works.test.mjs"), status: "passed" }] }),
+      });
+    };
+    const leftOut = (plugin) => lines.some((line) => line.includes(`plugins/${plugin}`) && line.includes(elsewhere));
+    const none = (plugin) => (plugin === "kettle" || plugin === "whistle" ? elsewhere : linked);
+
+    assert.equal(await record(none), 0, lines.join("\n"));
+    assert.deepEqual(runs, []);
+    assert.ok(leftOut("kettle") && leftOut("whistle"), lines.join("\n"));
+    assert.deepEqual(await health("kettle"), []);
+    assert.deepEqual(await health("whistle"), []);
+
+    for (const plugin of ["kettle", "whistle"]) mkdirSync(path.join(factory, "plugins", plugin, "src"), { recursive: true });
+    assert.equal(await record((plugin) => (plugin === "whistle" ? elsewhere : linked)), 0, lines.join("\n"));
+    assert.deepEqual(runs, ["plugins/kettle"]);
+    assert.ok(leftOut("whistle"), lines.join("\n"));
+    assert.ok(!leftOut("kettle"), lines.join("\n"));
+    assert.equal((await health("kettle")).length, 1);
+    assert.deepEqual(await health("whistle"), []);
+
+    const teacup = stories.filter(({ title }) => title === "The teacup");
+    assert.equal(await record(() => elsewhere, teacup), 1, "a factory holding no story's plugin at all still fails");
+    assert.deepEqual(runs, []);
   });
 });
 

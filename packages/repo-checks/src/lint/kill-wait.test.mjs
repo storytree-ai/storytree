@@ -86,3 +86,25 @@ test("14.13 · this repository's tracked sources give every forced kill its own 
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   assert.deepEqual(await killWaitRepoProblems(root), []);
 });
+
+test("14.18 · pnpm lint's kill-wait rule reports a breach in a tracked source file under factory/plugins/ as it does one under packages/", async (t) => {
+  const OFFENDS = `${RUNNER.join("\n")}\n`;
+  const root = mkdtempSync(path.join(tmpdir(), "kill-wait-factory-"));
+  t.after(() => removeTemp(root));
+  const files = {
+    "factory/plugins/voice/src/held.mjs": OFFENDS,
+    "factory/plugins/voice/src/held.test.mjs": OFFENDS,
+    "factory/plugins/voice/src/loose.mjs": OFFENDS,
+    "docs/factory/plugins/voice/src/held.mjs": OFFENDS,
+    "packages/x/src/held.mjs": OFFENDS,
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "--", ...Object.keys(files).filter((file) => !file.endsWith("/loose.mjs"))], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+
+  const reuses = (file) => `${file}:5 the wait after SIGKILL reuses graceMs, the graceful-shutdown bound; give the forced kill its own wait (escape_e96183accd07)`;
+  assert.deepEqual((await killWaitRepoProblems(root)).sort(), [reuses("factory/plugins/voice/src/held.mjs"), reuses("packages/x/src/held.mjs")]);
+});

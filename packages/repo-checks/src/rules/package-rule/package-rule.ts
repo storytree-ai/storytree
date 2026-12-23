@@ -29,10 +29,16 @@ export interface Declarations {
 const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SKIP = new Set(["node_modules", "dist", ".turbo"]);
+const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const OWN_TEST = "packages/repo-checks/src/rules/package-rule/package-rule.test.ts";
+const PLUGINS = "factory/plugins";
 
 export function storiesOf(root: string): string[] {
   return packageDirs(root, "packages").map((dir) => dir.slice("packages/".length));
+}
+
+export function pluginStories(root: string): { readonly id: string; readonly title: string; readonly plugin: string }[] {
+  return packageDirs(root, PLUGINS).map((dir) => ({ id: dir, title: dir, plugin: path.posix.basename(dir) }));
 }
 
 export function packageProblems(root: string, declared: Declarations = {}): string[] {
@@ -83,16 +89,20 @@ export function packageProblems(root: string, declared: Declarations = {}): stri
     if (!entry.holds) problems.push(`${entry.path} no longer holds story code: take it off NOT_YET_MOVED (and settle ${entry.question})`);
   }
 
+  const plugins = packageDirs(root, PLUGINS);
   const storyDirs = new Map(stories.filter((id) => packages.includes(`packages/${id}`)).map((id) => [`packages/${id}`, id] as const));
-  const storyByName = new Map([...storyDirs].map(([dir, id]) => [packageName(root, dir), id] as const));
-  for (const dir of packages) {
+  const reachable = new Map([...storyDirs, ...plugins.map((dir) => [dir, path.posix.basename(dir)] as const)]);
+  for (const dir of [...packages, ...plugins]) {
+    const targets = plugins.includes(dir) ? reachable : storyDirs;
+    const byName = new Map([...targets.keys()].map((at) => [packageName(root, at), at] as const));
     for (const file of filesUnder(root, `${dir}/src`).filter((name) => CODE.test(name) && name !== OWN_TEST)) {
       for (const specifier of importsOf(readFileSync(path.join(root, file), "utf8"))) {
-        const reach = reachesInto(root, dir, file, specifier, storyDirs, storyByName);
+        const reach = reachesInto(root, dir, file, specifier, targets, byName);
         if (reach) problems.push(`${file} reaches into the ${reach} story's files with "${specifier}": import its package's exports instead`);
       }
     }
   }
+  problems.push(...baseReachingPlugins(root, packages, plugins));
   const deps = workspaceDependencies(root, packages);
   const sanctioned = new Set(edges.filter((edge) => edge.said).map((edge) => `${edge.from} ${edge.to}`));
   for (const [from, tos] of deps) {
@@ -106,10 +116,43 @@ export function packageProblems(root: string, declared: Declarations = {}): stri
   for (const { from, to } of edges) {
     if (!deps.get(from)?.includes(to)) problems.push(`${from} → ${to} is in storytree.check.json's edges but no package.json uses it any more: take it off the list`);
   }
-  for (const cycle of dependencyCycles(deps)) {
+  for (const cycle of dependencyCycles(workspaceDependencies(root, [...packages, ...plugins]))) {
     problems.push(`these packages depend on each other in a cycle: ${cycle.join(" → ")}; a workspace links it into a folder loop that git clean never leaves, so drop one of its edges`);
   }
   return problems;
+}
+
+function baseReachingPlugins(root: string, packages: readonly string[], plugins: readonly string[]): string[] {
+  const names = new Set(plugins.map((dir) => packageName(root, dir)));
+  const inPlugin = (file: string, specifier: string): boolean => {
+    if (!specifier.startsWith(".")) return names.has(packageOfSpecifier(specifier));
+    const target = path.posix.join(path.posix.dirname(file), specifier);
+    return plugins.some((dir) => target === dir || target.startsWith(`${dir}/`));
+  };
+  const problems: string[] = [];
+  for (const file of packages.flatMap((dir) => filesUnder(root, dir)).filter((name) => CODE.test(name) && name !== OWN_TEST)) {
+    const text = readFileSync(path.join(root, file), "utf8");
+    for (const specifier of new Set([...importsOf(text), ...requiresOf(text)])) {
+      if (inPlugin(file, specifier)) problems.push(`${file} imports a factory plugin with "${specifier}": nothing under packages/ or apps/ may import from factory/, since the plugin loader mounts a plugin at run time (ADR-1513 D2)`);
+    }
+  }
+  const manifests = [...(existsSync(path.join(root, "package.json")) ? ["."] : []), ...packages];
+  for (const dir of manifests) {
+    const file = path.posix.join(dir, "package.json");
+    const manifest = manifestAt(root, dir);
+    for (const name of DEPENDENCY_FIELDS.flatMap((field) => Object.keys((manifest[field] as object | undefined) ?? {})).filter((name) => names.has(name))) {
+      problems.push(`${file} depends on the factory plugin ${name}: nothing under packages/ or apps/, nor the root, may depend on factory/ (ADR-1513 D2)`);
+    }
+    for (const token of stringsIn(manifest).flatMap((value) => value.split(/[\s"'=:]+/))) {
+      if (/^factory(?:\/|$)/.test(path.posix.join(dir, token))) problems.push(`${file} holds "${token}", a path into factory/: nothing of factory/ may be built or packed with the base (ADR-1513 D2)`);
+    }
+  }
+  return problems;
+}
+
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  return typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 }
 
 function packageOfSpecifier(specifier: string): string {
@@ -129,7 +172,7 @@ function workspaceDependencies(root: string, packages: readonly string[]): Map<s
   for (const dir of packages) {
     const manifest = manifestAt(root, dir) as Record<string, unknown>;
     const name = typeof manifest.name === "string" ? manifest.name : dir;
-    named.set(name, ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].flatMap((field) => Object.keys((manifest[field] as object | undefined) ?? {})));
+    named.set(name, DEPENDENCY_FIELDS.flatMap((field) => Object.keys((manifest[field] as object | undefined) ?? {})));
   }
   return new Map([...named].map(([name, all]) => [name, [...new Set(all.filter((dep) => named.has(dep)))]]));
 }
@@ -195,11 +238,11 @@ function reachesInto(root: string, dir: string, file: string, specifier: string,
     return undefined;
   }
   const name = packageOfSpecifier(specifier);
-  const story = storyByName.get(name);
-  if (story === undefined || specifier === name) return undefined;
-  const manifest = manifestAt(root, `packages/${story}`) as { exports?: unknown };
+  const there = storyByName.get(name);
+  if (there === undefined || specifier === name) return undefined;
+  const manifest = manifestAt(root, there) as { exports?: unknown };
   const exported = typeof manifest.exports === "object" && manifest.exports !== null ? Object.keys(manifest.exports) : [];
-  return exported.includes(`./${specifier.slice(name.length + 1)}`) ? undefined : story;
+  return exported.includes(`./${specifier.slice(name.length + 1)}`) ? undefined : storyDirs.get(there);
 }
 
 function namedAfter(segment: string, id: string): boolean {
@@ -217,6 +260,10 @@ function importsOf(text: string): string[] {
     for (const match of text.matchAll(pattern)) found.push(match[1]!);
   }
   return found;
+}
+
+function requiresOf(text: string): string[] {
+  return [...text.matchAll(/\brequire\s*\(\s*["']([^"']+)["']\s*\)/g)].map((match) => match[1]!);
 }
 
 function packageDirs(root: string, parent: string): string[] {

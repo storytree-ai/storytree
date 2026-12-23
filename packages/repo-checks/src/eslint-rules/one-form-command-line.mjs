@@ -1,6 +1,7 @@
+import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+
 import { escapedBy, isReplace, literal, methodOf, readsCmdline, repoFile, unchained } from "./nodes.mjs";
 
-const SCOPE = /^(?:packages|apps)\//;
 const TEST_FILE = /\.test\.[^/]+$/;
 const COMPARES = new Set(["includes", "endsWith", "startsWith", "indexOf"]);
 const NAMES = new Set(["commandLine", "CommandLine"]);
@@ -37,7 +38,7 @@ export default {
   },
   create(context) {
     const file = repoFile(context);
-    if (!SCOPE.test(file) || TEST_FILE.test(file)) return {};
+    if (!inWorkspace(file) || TEST_FILE.test(file)) return {};
     return {
       CallExpression(node) {
         if (COMPARES.has(methodOf(node)) && commandLine(objectOf(node))) context.report({ node, messageId: "unmatched" });

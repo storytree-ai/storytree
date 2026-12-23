@@ -447,7 +447,17 @@ test("3.36 a shell command that changes files in a capability its session's incr
   });
 });
 
-test("3.36 · a shell command that changes a plugin file in a git worktree of the user's factory standing in the session's .claude/worktrees folder is told to the agent, unlisted or held, run from the session's folder or from inside that worktree; a listed capability, an edit tool's change there, a file returned to the branch's base and another session's worktree of the project say nothing", { timeout: 150_000 }, async () => {
+interface NestedFactory {
+  readonly home: string;
+  readonly folder: string;
+  readonly nested: string;
+  readonly otherLane: string;
+  readonly tools: string;
+  readonly mine: string;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+async function inNestedFactory(body: (world: NestedFactory) => Promise<void>): Promise<void> {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -490,54 +500,83 @@ test("3.36 · a shell command that changes a plugin file in a git worktree of th
       assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, held, "driving listening")).ok, true);
       assert.equal((await claim({ log, library, project, session: "shell", harness: "claude-code" }, mine, "driving speaking")).ok, true);
 
-      const env = { STORYTREE_TEST_GUARD_MS: "60000", STORYTREE_FACTORY: factory };
-      const as = (harness: "claude-code" | "codex", name: string, at = folder) => JSON.stringify({ ...JSON.parse(recorded(harness, name, at)) as object, session_id: "shell" });
-      const told = (ran: Ran) => {
-        assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
-        return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
-      };
-      const guard = (harness: "claude-code" | "codex", name: string, at = folder) => runHook(harness, as(harness, name, at), home, [SHELL_GUARD], env);
-      const gaveUp = (stages: readonly HookFailure["stage"][]) => hookFailures(home, "shell").filter(({ stage }) => stages.includes(stage)).length;
-      const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"], run = 1): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before && run < 5 ? whole(step, stages, run + 1) : ran; };
-      let tries = 0;
-      const change = (file: string, header: string) => writeFileSync(file, `/**\n * ${header}\n */\nexport const tries = ${(tries += 1)};\n`);
-      const changing = (name: string, header: string, harness: "claude-code" | "codex", event: string, at = folder) => whole(async () => {
-        change(path.join(nested, "plugins", "voice", "src", name), header);
-        return guard(harness, event, at);
-      });
-      const unchanged = async () => told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"]));
-
-      await whole(() => runHook("claude-code", as("claude-code", "session-start-startup"), home, [], env));
-      assert.equal(await unchanged(), undefined, "nothing changed");
-      assert.equal(told(await changing("speak.ts", "Capability 3 · Speaking", "claude-code", "post-tool-use-bash")), undefined, "the increment lists it");
-
-      const unlisted = told(await changing("tools.ts", "Capability 2 · The read tools", "claude-code", "post-tool-use-failure-bash"));
-      assert.equal(unlisted?.hookEventName, "PostToolUseFailure", "an unlisted capability's file changed in the factory worktree is told");
-      assert.ok(unlisted?.additionalContext?.includes(`Your last shell command changed plugins/voice/src/tools.ts, which an edit tool would have been refused: it is in "2 · The read tools" (${tools}), which the capabilities list of your increment ${mine} does not name`), unlisted?.additionalContext);
-      assert.equal(await unchanged(), undefined, "told once");
-
-      const heldBy = told(await changing("listen.ts", "Capability 1 · Listening", "codex", "post-tool-use-bash"));
-      assert.equal(heldBy?.hookEventName, "PostToolUse");
-      assert.match(heldBy?.additionalContext ?? "", /plugins\/voice\/src\/listen\.ts.*"1 · Listening".*session holder holds it/s);
-      assert.match(heldBy?.additionalContext ?? "", /Back off/);
-      git(nested, "checkout", "--", "plugins/voice/src/listen.ts");
-      assert.equal(await unchanged(), undefined, "the held file restored to its branch's base is no trespass");
-
-      const edited = path.join(nested, "plugins", "voice", "src", "tools.ts");
-      change(edited, "Capability 2 · The read tools");
-      const write = JSON.stringify({ session_id: "shell", cwd: folder, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: edited, content: "export {};\n" } });
-      await whole(() => runHook("claude-code", write, home, [], env));
-      assert.equal(await unchanged(), undefined, "an edit tool's change there is not told as the shell's");
-
-      change(path.join(otherLane, "packages", "talk-to-storytree-by-voice", "src", "tools.ts"), "Capability 2 · The read tools");
-      assert.equal(await unchanged(), undefined, "another worktree of the project's repository standing there is another session's");
-
-      const inside = told(await changing("tools.ts", "Capability 2 · The read tools", "claude-code", "post-tool-use-failure-bash", path.join(nested, "plugins", "voice")));
-      assert.equal(inside?.additionalContext, unlisted?.additionalContext, "a command run from inside the factory worktree gets the same answer");
+      await body({ home, folder, nested, otherLane, tools, mine, env: { STORYTREE_TEST_GUARD_MS: "60000", STORYTREE_FACTORY: factory } });
     } finally {
       await log.close();
       await storytree.close();
       await dropTestProjects([project]);
     }
+  });
+}
+
+test("5.80 · the hook before a file-edit tool, with the session's folder inside a git worktree of the factory standing in the session's .claude/worktrees folder, refuses an edit there to a capability the session's increment does not list, with the reason it gives from the session's own folder, the edit's path absolute or relative to the folder it was given in", { timeout: 150_000 }, async () => {
+  await inNestedFactory(async ({ home, folder, nested, tools, mine, env }) => {
+    const gate = async (harness: "claude-code" | "codex", cwd: string, tool: string, input: Record<string, unknown>) => {
+      const ran = await runHook(harness, JSON.stringify({ session_id: "shell", cwd, hook_event_name: "PreToolUse", tool_name: tool, tool_input: input }), home, [EDIT_GATE], env);
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } }).hookSpecificOutput;
+    };
+    const inner = path.join(nested, "plugins", "voice");
+    const edit = { file_path: path.join(inner, "src", "tools.ts"), old_string: " */\n", new_string: " */\nexport {};\n" };
+
+    const inside = await gate("claude-code", inner, "Edit", edit);
+    assert.equal(inside?.permissionDecision, "deny", "an edit with the session's folder inside the factory worktree is refused");
+    assert.ok(inside.permissionDecisionReason?.includes(`Your edit to plugins/voice/src/tools.ts was refused before it happened: it is in "2 · The read tools" (${tools}), which the capabilities list of your increment ${mine} does not name`), inside.permissionDecisionReason);
+    const outside = await gate("claude-code", folder, "Edit", edit);
+    assert.equal(outside?.permissionDecisionReason, inside.permissionDecisionReason, "the same reason with the session's own folder");
+    const relative = await gate("codex", inner, "apply_patch", { command: "*** Begin Patch\n*** Update File: src/tools.ts\n@@\n+export {};\n*** End Patch\n" });
+    assert.equal(relative?.permissionDecisionReason, inside.permissionDecisionReason, "a relative path is read from the folder it was given in");
+  });
+});
+
+test("3.36 · a shell command that changes a plugin file in a git worktree of the user's factory standing in the session's .claude/worktrees folder is told to the agent, unlisted or held, run from the session's folder or from inside that worktree; a listed capability, an edit tool's change there made from either folder, a file returned to the branch's base and another session's worktree of the project say nothing", { timeout: 150_000 }, async () => {
+  await inNestedFactory(async ({ home, folder, nested, otherLane, tools, mine, env }) => {
+    const as = (harness: "claude-code" | "codex", name: string, at = folder) => JSON.stringify({ ...JSON.parse(recorded(harness, name, at)) as object, session_id: "shell" });
+    const told = (ran: Ran) => {
+      assert.deepEqual({ code: ran.code, stderr: ran.stderr }, { code: 0, stderr: "" });
+      return ran.stdout === "" ? undefined : (JSON.parse(ran.stdout) as { hookSpecificOutput?: { hookEventName?: string; additionalContext?: string } }).hookSpecificOutput;
+    };
+    const guard = (harness: "claude-code" | "codex", name: string, at = folder) => runHook(harness, as(harness, name, at), home, [SHELL_GUARD], env);
+    const gaveUp = (stages: readonly HookFailure["stage"][]) => hookFailures(home, "shell").filter(({ stage }) => stages.includes(stage)).length;
+    const whole = async (step: () => Promise<Ran>, stages: readonly HookFailure["stage"][] = ["observe", "write", "hook"], run = 1): Promise<Ran> => { const before = gaveUp(stages); const ran = await step(); return gaveUp(stages) > before && run < 5 ? whole(step, stages, run + 1) : ran; };
+    let tries = 0;
+    const change = (file: string, header: string) => writeFileSync(file, `/**\n * ${header}\n */\nexport const tries = ${(tries += 1)};\n`);
+    const changing = (name: string, header: string, harness: "claude-code" | "codex", event: string, at = folder) => whole(async () => {
+      change(path.join(nested, "plugins", "voice", "src", name), header);
+      return guard(harness, event, at);
+    });
+    const unchanged = async () => told(await whole(() => guard("claude-code", "post-tool-use-bash"), ["observe"]));
+
+    await whole(() => runHook("claude-code", as("claude-code", "session-start-startup"), home, [], env));
+    assert.equal(await unchanged(), undefined, "nothing changed");
+    assert.equal(told(await changing("speak.ts", "Capability 3 · Speaking", "claude-code", "post-tool-use-bash")), undefined, "the increment lists it");
+
+    const unlisted = told(await changing("tools.ts", "Capability 2 · The read tools", "claude-code", "post-tool-use-failure-bash"));
+    assert.equal(unlisted?.hookEventName, "PostToolUseFailure", "an unlisted capability's file changed in the factory worktree is told");
+    assert.ok(unlisted?.additionalContext?.includes(`Your last shell command changed plugins/voice/src/tools.ts, which an edit tool would have been refused: it is in "2 · The read tools" (${tools}), which the capabilities list of your increment ${mine} does not name`), unlisted?.additionalContext);
+    assert.equal(await unchanged(), undefined, "told once");
+
+    const heldBy = told(await changing("listen.ts", "Capability 1 · Listening", "codex", "post-tool-use-bash"));
+    assert.equal(heldBy?.hookEventName, "PostToolUse");
+    assert.match(heldBy?.additionalContext ?? "", /plugins\/voice\/src\/listen\.ts.*"1 · Listening".*session holder holds it/s);
+    assert.match(heldBy?.additionalContext ?? "", /Back off/);
+    git(nested, "checkout", "--", "plugins/voice/src/listen.ts");
+    assert.equal(await unchanged(), undefined, "the held file restored to its branch's base is no trespass");
+
+    const edited = path.join(nested, "plugins", "voice", "src", "tools.ts");
+    change(edited, "Capability 2 · The read tools");
+    const write = JSON.stringify({ session_id: "shell", cwd: folder, hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: edited, content: "export {};\n" } });
+    await whole(() => runHook("claude-code", write, home, [], env));
+    assert.equal(await unchanged(), undefined, "an edit tool's change there is not told as the shell's");
+
+    change(edited, "Capability 2 · The read tools");
+    await whole(() => runHook("claude-code", JSON.stringify({ ...JSON.parse(write) as object, cwd: path.join(nested, "plugins", "voice") }), home, [], env));
+    assert.equal(await unchanged(), undefined, "nor one made with the session's folder inside the factory worktree");
+
+    change(path.join(otherLane, "packages", "talk-to-storytree-by-voice", "src", "tools.ts"), "Capability 2 · The read tools");
+    assert.equal(await unchanged(), undefined, "another worktree of the project's repository standing there is another session's");
+
+    const inside = told(await changing("tools.ts", "Capability 2 · The read tools", "claude-code", "post-tool-use-failure-bash", path.join(nested, "plugins", "voice")));
+    assert.equal(inside?.additionalContext, unlisted?.additionalContext, "a command run from inside the factory worktree gets the same answer");
   });
 });

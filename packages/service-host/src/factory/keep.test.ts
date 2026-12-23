@@ -9,6 +9,7 @@ import { PLUGIN_INTERFACE } from "@storytree/plugin-loader";
 import { setFactory, setPartOff, setServiceOn } from "@storytree/project-and-caller";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
+import { readStatus } from "../listing/status.js";
 import { PULL_MS, RESTART, startHost } from "../running/host.js";
 import { handClock } from "../testing/clock.js";
 import { fixtureHome } from "../testing/fixture.js";
@@ -166,7 +167,7 @@ async function checkoutHost(t: TestContext, { beforeStart, heard }: Arranged = {
     await host.stop();
     throw error;
   }
-  return { home, repo, checkout, hostDir, host, lines, voice, echo, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout };
+  return { home, repo, checkout, hostDir, host, lines, clock, cadences: () => cadences, voice, echo, commit, inCheckout, pids, said, nextCadence, hostSaid, restarted, alone, movedInCheckout };
 }
 
 test("4.5 · After the storytree checkout moves, only the services whose plugin folder in its own factory/ changed restart", async (t) => {
@@ -311,6 +312,32 @@ test("4.5 · A cadence that fails after the services are read again says why, an
     assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /);
     assert.deepEqual(pids("echo", "quiet"), held);
     assert.deepEqual(restarted(mark), alone("voice"));
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · A host stopped while it restarts moved services arms no further cadence, says nothing more, and its last status says stopped", async (t) => {
+  const open = () => process.getActiveResourcesInfo().filter((kind) => kind === "ProcessWrap" || kind === "PipeWrap").length;
+  const idle = open();
+  let stopHost: (() => void) | undefined;
+  let stopping: Promise<void> | undefined;
+  const beforeStart = ({ home }: { home: string }) => void setPartOff("ghost", true, home, "my-ghost");
+  const heard = (line: string) => { if (line === "service host: the checkout's factory plugins moved: my-voice") stopHost?.(); };
+  const { home, host, lines, clock, cadences, voice, commit, inCheckout, hostSaid, restarted, movedInCheckout } = await checkoutHost(t, { beforeStart, heard });
+  try {
+    stopHost = () => { stopping = host.stop(); };
+    commit(inCheckout(voice("voice checkout two")));
+    const mark = lines.length;
+    const armed = cadences();
+    await clock.move(PULL_MS);
+    await waitUntil(() => stopping !== undefined, 20_000, "the host to be stopped as it says what moved");
+    await stopping;
+    await waitUntil(() => open() <= idle, 20_000, "every child, the one reading the services again included, to end");
+    assert.equal(cadences(), armed, "no further cadence");
+    assert.equal(readStatus(home)?.stopped, true);
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
+    assert.deepEqual(restarted(mark), []);
   } finally {
     await host.stop();
   }

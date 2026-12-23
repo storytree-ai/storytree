@@ -45,6 +45,13 @@ const dir = path.dirname(process.argv[2]);
 const anything = new Proxy(function () {}, { get: (_, key) => key === "then" ? undefined : anything, apply: () => anything, construct: () => anything });
 const standIn = (target) => new Proxy(target, { get: (own, key) => key === "then" ? undefined : key in own ? own[key] : anything });
 const startCheck = process.argv.includes("--start-check");
+let exitAfterNextTry = false;
+let heldExit;
+const sayError = console.error;
+console.error = (...parts) => {
+  sayError(...parts);
+  if (heldExit !== undefined && String(parts[0]).includes("cannot be reached yet")) setImmediate(() => process.exit(heldExit));
+};
 const windows = [];
 const powerMonitor = standIn(new EventEmitter());
 const BrowserWindow = function () {
@@ -69,6 +76,10 @@ const app = standIn(Object.assign(new EventEmitter(), {
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
   exit: (code) => {
+    if (exitAfterNextTry) {
+      heldExit = code;
+      return;
+    }
     if (!startCheck) process.exit(code);
     process.exitCode = code;
     process.channel.unref();
@@ -101,6 +112,10 @@ process.on("message", ([say, ms]) => {
     powerMonitor.emit("resume");
   }
   if (say === "delay") meet(ms);
+  if (say === "quit, exiting only after the next try") {
+    exitAfterNextTry = true;
+    app.emit("before-quit", { preventDefault() {} });
+  }
   if (say === "delay, then quit") {
     meet(ms);
     app.emit("before-quit", { preventDefault() {} });
@@ -194,6 +209,14 @@ test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it l
   assert.equal(await app.exited, 0, app.said());
   assert.deepEqual(app.freezes(), [unresponsive, stall(437), stall(612)], app.said());
   assert.deepEqual(app.destroyed(), [true], "the window it opened was destroyed");
+});
+
+test("1.7 · quitting while the app is still trying to reach its library opens no window at a try made before it exits, so it exits with every window it opened destroyed", { timeout: 120_000 }, async (t) => {
+  const app = await running(t);
+  await app.until(() => app.loaded.length > 0, "a window to open its page while the library is being tried", 30_000);
+  app.say("quit, exiting only after the next try");
+  assert.equal(await app.exited, 0, app.said());
+  assert.deepEqual(app.destroyed(), [true], app.said());
 });
 
 test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder, and writes no freeze for a window that stops responding or a delay of its main process's event loop, its quit included", { timeout: 120_000 }, async (t) => {

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import type { LagReading } from "./bridge.js";
 import { appendReadings, KEEP, lagFile, readReadings } from "./readings.js";
@@ -40,4 +43,56 @@ test("5.4 · readings are kept in one file in the app's home, the oldest dropped
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("5.4 · two runtimes on one home recording at the same moment, while an old reading is due to drop, lose neither reading", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "lag-in-use-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const now = Date.parse("2026-10-12T09:00:00Z");
+  await appendReadings(home, [reading(31)], { version: "0.3.41", now: now - 31 * DAY });
+  const runtime = () => createLagRuntime({ home, appVersion: "0.3.43", now: () => now });
+  const [first, other] = [runtime(), runtime()];
+  const fileWorkUnderWay = () => process.getActiveResourcesInfo().some((resource) => /^(FSReq|FileHandle)/.test(resource));
+
+  const write = fsPromises.writeFile;
+  let second: Promise<void> | undefined;
+  const held = t.mock.method(fsPromises, "writeFile", async (...args: Parameters<typeof write>) => {
+    if (second === undefined) {
+      let done = false;
+      second = other.recordLag([reading(2)]).then(() => { done = true; });
+      do await setImmediate(); while (!done && fileWorkUnderWay());
+    }
+    return write(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { held.mock.restore(); syncBuiltinESMExports(); });
+
+  await first.recordLag([reading(1)]);
+  assert.ok(second !== undefined, "the first runtime's dropping of the old reading was held while the second recorded");
+  await second;
+  assert.deepEqual(readReadings(home).map((r) => r.settled).sort((a, b) => a - b), [1, 2]);
+});
+
+test("5.6 · an open-app reading keeps its four stages in the readings file, and one whose start is malformed is neither written nor read back", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "lag-in-use-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const now = Date.parse("2026-10-12T09:00:00Z");
+  const stages = { kept: false, appReady: 812, libraryOpen: 38_400, windowReady: 2_300 };
+  const opened = { name: "open-app", response: 0, longFrames: 0, longestFrame: 0, settled: 44_012, progress: true, start: stages };
+  const malformed: unknown[] = [
+    null, "kept", {},
+    { ...stages, kept: "no" },
+    { ...stages, appReady: -1 },
+    { ...stages, libraryOpen: "38400" },
+    { kept: true, appReady: 812, libraryOpen: 38_400 },
+    { appReady: 812, libraryOpen: 38_400, windowReady: 2_300 },
+  ];
+  const broken = malformed.map((start) => ({ ...opened, start }) as unknown as LagReading);
+
+  await createLagRuntime({ home, appVersion: "0.3.43", now: () => now }).recordLag([...broken, opened as LagReading]);
+  const stored = { at: "2026-10-12T09:00:00.000Z", version: "0.3.43", ...opened };
+  assert.deepEqual(readFileSync(lagFile(home), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown), [stored]);
+
+  appendFileSync(lagFile(home), broken.map((one) => `${JSON.stringify({ at: stored.at, version: "0.3.43", ...one })}\n`).join(""));
+  assert.deepEqual(readReadings(home), [stored]);
 });

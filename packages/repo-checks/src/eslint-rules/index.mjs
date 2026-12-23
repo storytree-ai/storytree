@@ -4,6 +4,7 @@ import diffFollowsRenames from "./diff-follows-renames.mjs";
 import ghNumberNamesRepo from "./gh-number-names-repo.mjs";
 import gitEndOfOptions from "./git-end-of-options.mjs";
 import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
+import noCmdStandInOnPath from "./no-cmd-stand-in-on-path.mjs";
 import noComments from "./no-comments.mjs";
 import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
@@ -70,5 +71,6 @@ export default {
     "no-unscoped-pg-stat-activity": noUnscopedPgStatActivity,
     "no-rewritten-lease-teardown": noRewrittenLeaseTeardown,
     "linux-only-test-skips": linuxOnlyTestSkips,
+    "no-cmd-stand-in-on-path": noCmdStandInOnPath,
   },
 };

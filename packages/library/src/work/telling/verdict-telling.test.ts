@@ -109,6 +109,34 @@ for (const backend of BACKENDS) {
     assert.equal(((await records.get(fix.id))?.fields as { waitsFor?: unknown }).waitsFor, undefined, "the release 10.44 does is unchanged");
   });
 
+  contract("32.5", "an unheard still-red FYI written with no reason names the reason broken, and reaches the owner, once a later still-red folds into it", async ({ work, flight, records }) => {
+    const health = new HealthRecord(records, work, flight);
+    const { capability, contract } = await smallPlan(work);
+    await health.recordVerified(contract.id, "failing", { by: "run 1" });
+    const arc = await flight.createArc({ title: "Fix sign-up", intent: "An intent", endState: "An end state" });
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const fix = await flight.addIncrement({ arc: arc.id, title: "Fix the email check", objective: "Do it", body: "The steps.", capabilities: [capability.id], waitsFor: [{ releaser: "event", note: "the next run", checkBack: tomorrow }] });
+    await later();
+    await health.recordVerified(contract.id, "failing", { by: "run 2", note: "still accepts bad@" });
+    const stillRed = async () => (await records.list("fyi")).filter(({ fields }) => fields.about === contract.id && fields.title.startsWith("Still red after a fix"));
+    const offered = async () => (await fyiMethods(records).offeredFyis()).filter(({ fields }) => fields.about === contract.id && fields.title.startsWith("Still red after a fix")).map(({ id }) => id);
+    const [first, ...others] = await stillRed();
+    assert.deepEqual(others, [], "one still-red FYI to start from");
+    await records.edit(first!.id, { reason: undefined });
+    const [unreasoned] = await stillRed();
+    assert.ok(!("reason" in unreasoned!.fields), "it now stands as one written before FYIs named a reason");
+    assert.deepEqual(await offered(), [], "which does not reach the owner");
+
+    await later();
+    await flight.addWaitFor(fix.id, { releaser: "event", note: "the next run", checkBack: tomorrow });
+    await health.recordVerified(contract.id, "failing", { by: "run 3", note: "retry still accepts bad@" });
+    const folded = await stillRed();
+    assert.deepEqual(folded.map(({ id }) => id), [first!.id], "the later still-red folds into it");
+    assert.ok(folded[0]!.fields.what.includes("retry still accepts bad@"), folded[0]!.fields.what);
+    assert.equal(folded[0]!.fields.reason, "broken", "the fold names what is broken");
+    assert.deepEqual(await offered(), [first!.id], "so it reaches the owner");
+  });
+
   contract("32.11", "a verdict FYI the telling writes about a contract (Red, Green again, Still red after a fix) names as replaces every earlier verdict FYI about that contract not already replaced, heard or not, and a Green again also every other FYI about the contract, from any writer, written at or after the Red that opened the run of verdicts (that Red live or replaced), so the arc's messages hold only the newest verdict; one already replaced is not named again, and a Red or Still red after a fix replaces only verdict FYIs, an FYI about the contract written before that Red and a verdict or other FYI on another contract are untouched", async ({ work, flight, records, transactions }) => {
     const health = new HealthRecord(records, work, flight);
     const inbox = fyiMethods(records);

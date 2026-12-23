@@ -174,6 +174,7 @@ test("10.87 · the session's held edit moving a contract answers with the increm
   const retrieval = await library.addCapability({ title: "3 · Retrieval", story: story.id });
   const api = await library.addCapability({ title: "5 · Context API", story: story.id });
   const ranks = await library.addContract({ title: "Ranks by recency", capability: api.id });
+  const cites = await library.addContract({ title: "Cites its sources", capability: api.id });
   const increment = await library.addIncrement({ arc: arc.id, title: "Ranking moves", objective: "Move it", body: "Red then green" });
   await library.advanceIncrement(increment.id, "active");
   const claims = [{ session: "lane", increment: increment.id, since: "2026-12-23T00:00:00.000Z", branch: "claude/ranking-moves" }];
@@ -185,7 +186,6 @@ test("10.87 · the session's held edit moving a contract answers with the increm
   assert.deepEqual(pending.map(({ after }) => after), [{ capability: retrieval.id, title: "3.3 · Ranks by recency" }]);
   assert.equal(((await library.get(ranks.id))?.fields as { title?: string } | undefined)?.title, "5.1 · Ranks by recency", "the live contract is left alone");
 
-  const cites = await library.addContract({ title: "Cites its sources", capability: api.id });
   const described = await editPlanRecord(library, claims, "lane", { type: "contract", id: cites.id, fields: { description: "Names each file it read" } }, writer);
   assert.deepEqual(described, { held: increment.id });
 });

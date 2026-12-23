@@ -43,10 +43,11 @@ function testGuard(args, testLimitMs) {
   const givenLimit = args.find((arg) => arg.startsWith("--test-timeout="));
   if (givenLimit !== undefined) testLimitMs = Number(givenLimit.slice("--test-timeout=".length));
   else guard.push(`--test-timeout=${testLimitMs}`);
-  if (!args.some((arg) => arg.startsWith("--test-reporter"))) {
+  const startsHidden = args.some((arg) => arg.startsWith("--test-reporter"));
+  if (!startsHidden) {
     guard.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${pathToFileURL(reporter).href}`, "--test-reporter-destination=stderr");
   }
-  return { guard, testLimitMs };
+  return { guard, testLimitMs, startsHidden };
 }
 
 function prepareEvidence({ evidence, root, platform, env }) {
@@ -160,7 +161,7 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   return { watch, stop: () => clearInterval(timer) };
 }
 
-function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, unread, idle, timedOut, running, unitLimitMs, started, cleanup }) {
+function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, unread, idle, timedOut, running, unitLimitMs, started, startsHidden, cleanup }) {
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
   const unloaded = failedUnloaded(runningFile, root);
@@ -168,7 +169,7 @@ function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHu
   const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
   const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file)).map((entry) => (unread.has(entry.file) ? { ...entry, unread: true } : entry));
   cleanup();
-  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, idle, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped };
+  const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, idle, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped, startsHidden };
   return { result, spared };
 }
 
@@ -220,7 +221,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
         rmSync(runningFile, { force: true });
         removeTemp();
       };
-      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, unread: exitWatch.watch.unread, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, cleanup });
+      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, unread: exitWatch.watch.unread, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, startsHidden: guarded.startsHidden, cleanup });
       if (report !== undefined) {
         try {
           writeUnitResult({ report, provenance, root, result, spared });
@@ -571,7 +572,7 @@ export function unitReason(run, root) {
   return `${reason}; timed out at the per-test limit of ${run.testLimitMs / 1000} s (${run.testLimitSource}): ${timeouts.map(({ file, name }) => `${file} › ${name}`).join("; ")}`;
 }
 
-function unitRowReason({ ms, timedOut, running = [], idle = [], exitHung = [], unitLimitMs, limitSource }, root) {
+function unitRowReason({ ms, timedOut, running = [], idle = [], exitHung = [], unitLimitMs, limitSource, startsHidden }, root) {
   const took = `${(ms / 1000).toFixed(1)} s`;
   const limit = `limit ${unitLimitMs / 1000} s${limitSource ? `, ${limitSource}` : ""}`;
   const shown = (file) => path.relative(root, file).replaceAll("\\", "/");
@@ -587,7 +588,8 @@ function unitRowReason({ ms, timedOut, running = [], idle = [], exitHung = [], u
   });
   const idled = idle.map((file) => `${shown(file)}: its last reported test ended, and its process sat idle without exiting`);
   const parts = [...(named.length > 0 ? [`still running: ${named.join("; ")}`] : []), ...idled];
-  const what = parts.length > 0 ? parts.join("; ") : "no test had started or all had ended; a file may be stuck loading";
+  const nothingSeen = startsHidden ? "the caller's own --test-reporter shows none, so test starts were not visible and slow and stuck cannot be told apart" : "no test had started or all had ended; a file may be stuck loading";
+  const what = parts.length > 0 ? parts.join("; ") : nothingSeen;
   return `timed out after ${took} (${limit}), killed; ${what}`;
 }
 

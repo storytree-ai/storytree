@@ -343,7 +343,7 @@ test("10.11 park_increment parks an increment born held on a question raised fir
   });
 });
 
-test("10.12 park_increment parks an increment born waiting on another increment, so a claim on it is refused naming its blocker until that lands; a blocker that is not a live increment is refused with nothing parked", async () => {
+test("10.12 park_increment parks an increment born waiting on another increment, so a claim on it is refused naming its blocker until that lands; a blocker that is neither a live increment nor a live capability is refused with nothing parked", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc } = await planned(agent);

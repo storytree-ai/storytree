@@ -22,6 +22,8 @@ export const SHELL_GUARD_STEP: Step = { name: "shell-guard", floorMs: 3_000, cei
 
 const NAMED = 20;
 
+const NESTED_BUDGET_MS = 2_000;
+
 const KILL_FROM_SEARCH = [
   /(?:(?:^|[|;&(]|\$\()\s*|\n[^\S\n]*)(?:sudo\s+)?(?:ps|pgrep)\b(?:(?!&&)[^;\n])*\|\s*(?:sudo\s+)?(?:xargs\b[^|;&\n]*?\s)?kill\b/,
   /(?:^|[|;&(\s])kill\b[^|;&\n]*(?:\$\(|`)\s*(?:sudo\s+)?(?:ps|pgrep)\b/,
@@ -87,7 +89,7 @@ export async function shellGuard(harness: string, input: unknown, made: HookLine
       return touched.length === 0 ? touched : offBase(checkout, touched, git, limit);
     };
     const own = root === undefined ? [] : changedIn(root);
-    const nested = root === undefined ? [] : nestedFactoryCheckouts(root, factory).flatMap((checkout) => changedIn(checkout).map((file) => path.join(checkout, file)));
+    const nested = root === undefined ? [] : inNestedBudget(nestedFactoryCheckouts(root, factory), failed, (checkout) => changedIn(checkout).map((file) => path.join(checkout, file)));
     if (edits.length === 0 && own.length === 0 && nested.length === 0) return undefined;
     if (edits.length > 0) enqueue(home, where.project, edits);
     const changed = edits.flatMap((edit) => (edit.kind === "file-edited" ? edit.files.map((file) => ({ folder: edit.folder!, file })) : []));
@@ -136,7 +138,18 @@ export function watchWorktree(home: string, machineHome: string, project: string
   const at = sessionFolder(folder, factory);
   const root = worktreeRoot(at);
   if (root === undefined || !approvedHere(project, at, machineHome)) return;
-  for (const checkout of [root, ...nestedFactoryCheckouts(root, factory)]) shellEdits(worktreeBaselines(home), checkout, line, (error) => failed("observe", error), git);
+  const watched = (checkout: string) => shellEdits(worktreeBaselines(home), checkout, line, (error) => failed("observe", error), git);
+  watched(root);
+  inNestedBudget(nestedFactoryCheckouts(root, factory), failed, watched);
+}
+
+function inNestedBudget<T>(checkouts: readonly string[], failed: (stage: HookFailure["stage"], error: unknown) => void, read: (checkout: string) => readonly T[]): T[] {
+  const spent = Date.now() + NESTED_BUDGET_MS;
+  return checkouts.flatMap((checkout) => {
+    if (Date.now() < spent) return read(checkout);
+    failed("observe", new Error(`the time the nested factory worktrees share was spent before ${checkout} was read`));
+    return [];
+  });
 }
 
 function offBase(root: string, files: readonly string[], run: Git, limitMs: number): string[] {

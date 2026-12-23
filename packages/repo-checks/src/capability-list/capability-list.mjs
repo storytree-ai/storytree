@@ -226,14 +226,19 @@ const DEADLINE_MS = 60_000;
 
 const STALLED = Symbol("stalled");
 
-async function beforeDeadline(env, work) {
+async function beforeDeadline(ms, work) {
   let timer;
-  const deadline = new Promise((resolve) => (timer = setTimeout(resolve, Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS, STALLED)));
+  const deadline = new Promise((resolve) => (timer = setTimeout(resolve, ms, STALLED)));
   try {
     return await Promise.race([work(), deadline]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function endStalled(code, { stop, exit }) {
+  await beforeDeadline(3_000, () => stop().catch(() => {}));
+  exit(code);
 }
 
 function stalledAnswer(out) {
@@ -244,8 +249,9 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const inCi = env.GITHUB_ACTIONS === "true";
   const queued = inCi ? incrementOfMergeGroup(env) : undefined;
   const decision = capabilityListFor(root, env);
+  const deadline = Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS;
   if (queued !== undefined) {
-    const problems = await beforeDeadline(env, () => reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND));
+    const problems = await beforeDeadline(deadline, () => reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND));
     const notChecked = "not checked: the capability list is checked on the pull request, not in the merge queue";
     if (problems === STALLED) return stalledAnswer([notChecked]);
     if (problems === undefined) return { code: 1, out: [notChecked], err: [] };
@@ -266,7 +272,7 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const err = [];
   let code = 0;
   if (rewrites.size > 0) out.push(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import to follow a package or file this branch renames or moves, so change no capability`);
-  const verdict = await beforeDeadline(env, () => reach(async (library, { ownDatabase }) => {
+  const verdict = await beforeDeadline(deadline, () => reach(async (library, { ownDatabase }) => {
     const found = await branchVerdict(library, root, branch, changed, options, env);
     if (found.missing || !inCi) return found;
     return { ...found, review: await reviewOf(library, ownDatabase, increment, touchedSlices(changed)) };

@@ -192,6 +192,28 @@ function addKeysDependency(root) {
   writeFileSync(path.join(root, "packages", "library", "package.json"), JSON.stringify(library));
 }
 
+test("3.17 · a worktree whose package under factory/plugins/ lacks a dependency its package.json names is installed, as for one under packages/", (t) => {
+  const root = worktree(t, "current");
+  for (const [folder, manifest] of [["packages/keys", { name: "@storytree/keys" }], ["factory/plugins/voice", { name: "@storytree/voice", dependencies: { "@storytree/keys": "workspace:*" } }]]) {
+    mkdirSync(path.join(root, folder), { recursive: true });
+    writeFileSync(path.join(root, folder, "package.json"), JSON.stringify(manifest));
+  }
+  const lines = [];
+  assert.equal(check({ root, install: () => ({ ok: true, code: 0 }), log: (line) => lines.push(line) }), 1, lines.join("\n"));
+  assert.match(lines.at(-1) ?? "", /@storytree\/voice → @storytree\/keys/);
+
+  const ran = [];
+  const install = (where) => {
+    ran.push(where);
+    mkdirSync(path.join(where, "factory", "plugins", "voice", "node_modules", "@storytree", "keys"), { recursive: true });
+    return { ok: true, code: 0 };
+  };
+  assert.equal(check({ root, install }), 0);
+  assert.deepEqual(ran, [root]);
+  provision({ root, install });
+  assert.deepEqual(ran, [root], "once linked, nothing is installed again");
+});
+
 test("3.2 before a storytree command, an uninstalled worktree is installed and the command runs", async (t) => {
   for (const condition of ["fresh", "unlinked"]) {
     const root = worktree(t, condition);

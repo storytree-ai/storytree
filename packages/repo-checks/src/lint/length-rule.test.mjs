@@ -258,3 +258,21 @@ test("14.11 · an exceptions-list entry for '<callback of test>' whose callback 
 
   assert.deepEqual(warnings, [`exceptions list entry packages/x/src/a.test.mjs#<callback of test> is stale (80 lines, at or under 80): drop it from ${EXCEPTIONS_RECORD}`]);
 });
+
+test("14.18 · the length rule warns on a long file and function under factory/plugins/ as it does under packages/", async (t) => {
+  const long = text(fn("big", 81), consts(520));
+  const changed = ["factory/plugins/voice/src/long.mjs", "docs/factory/plugins/voice/src/long.mjs", "packages/p/src/long.mjs"];
+  const root = tree(t, Object.fromEntries(changed.map((file) => [file, long])));
+  const warnings = await lengthWarnings(root, { changed, base: () => undefined, exceptions: none });
+
+  assert.deepEqual(
+    warnings.map((warning) => warning.split(": decompose")[0]),
+    [
+      "factory/plugins/voice/src/long.mjs is 601 lines, past the 600-line limit for a file",
+      "factory/plugins/voice/src/long.mjs:1 big is 81 lines, past the 80-line limit for a function",
+      "packages/p/src/long.mjs is 601 lines, past the 600-line limit for a file",
+      "packages/p/src/long.mjs:1 big is 81 lines, past the 80-line limit for a function",
+    ],
+    warnings.join("\n"),
+  );
+});

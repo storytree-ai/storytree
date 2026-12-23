@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { classify, readWorkspace } from "./test-scope.mjs";
+import * as scope from "./test-scope.mjs";
+import { classify, classifyGraph, planRun, readImportGraph, readWorkspace } from "./test-scope.mjs";
 import { fixture, repoRoot, workspace } from "./testing/test-scope-fixtures.mjs";
 
 test("2.1 a change inside a package runs that package and every package that depends on it, and no other", (t) => {
@@ -386,4 +387,35 @@ test("2.2 a change in the dev loop runs everything: its runner, scoper and gate 
   const decision = classify(["packages/repo-checks/src/gate.mjs"], readWorkspace(repoRoot));
   assert.equal(decision.mode, "full");
   assert.match(decision.reason, /@storytree\/repo-checks/);
+});
+
+test("2.22 · a package under factory/plugins/ is a unit of pnpm test: a change to it, or to a package it depends on, runs its tests, by package and by import graph", (t) => {
+  const root = workspace(t, {
+    packages: {
+      "packages/library": { name: "@x/library", manifest: { exports: { ".": "./src/index.ts" } }, files: { "src/index.ts": "export const a = 1;\n", "src/a.test.ts": 'import "./index.js";\n' } },
+      "packages/forest": { name: "@x/forest", files: { "src/d.test.ts": "" } },
+      "factory/plugins/voice": { name: "@x/voice", deps: ["@x/library"], files: { "src/say.ts": "export const say = 1;\n", "src/say.test.ts": 'import { say } from "./say.js";\nimport { a } from "@x/library";\n' } },
+    },
+  });
+  const ws = readWorkspace(root);
+  const own = "factory/plugins/voice/src/say.ts";
+  const under = "packages/library/src/index.ts";
+  const units = (changed) => planRun({ root, workspace: ws, decision: classify([changed], ws) }).units;
+
+  assert.deepEqual(units(own), ["factory/plugins/voice"]);
+  assert.deepEqual(units(under), ["factory/plugins/voice", "packages/library"]);
+
+  const graph = readImportGraph(root, ws);
+  const itself = classifyGraph([own], ws, graph);
+  assert.equal(itself.mode, "graph", itself.reason);
+  assert.deepEqual(itself.select, { "factory/plugins/voice": ["factory/plugins/voice/src/say.test.ts"] });
+  const through = classifyGraph([under], ws, graph);
+  assert.equal(through.mode, "graph", through.reason);
+  assert.deepEqual(through.select["factory/plugins/voice"], ["factory/plugins/voice/src/say.test.ts"]);
+});
+
+test("2.22 · WORKSPACE_ROOTS and inWorkspace name the workspace's folders, factory/plugins among them and nothing else of factory/", () => {
+  assert.deepEqual(scope.WORKSPACE_ROOTS, ["packages", "apps", "factory/plugins"]);
+  const files = ["packages/a/src/x.ts", "apps/desktop/x.mjs", "factory/plugins/voice/src/x.ts", "factory/scripts/x.mjs", "factory/plugins-old/x.mjs", "docs/factory/plugins/x.mjs", "packages-old/x.mjs"];
+  assert.deepEqual(files.filter((file) => scope.inWorkspace(file)), ["packages/a/src/x.ts", "apps/desktop/x.mjs", "factory/plugins/voice/src/x.ts"]);
 });

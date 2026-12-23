@@ -278,7 +278,7 @@ async function trimOnList(records: SchemaRecords, id: string, record: string, fi
   const without = (values: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([field]) => !taken.includes(field)));
   const after = without(change.after);
   const before = without(change.before);
-  if (change.type === "contract" && taken.includes("capability") && typeof after["title"] === "string") {
+  if (change.type === "contract" && (taken.includes("capability") || taken.includes("edge")) && typeof after["title"] === "string") {
     const live = ((await records.get(record)) as SchemaRecord<"contract">).fields.title;
     const title = numberedAs(after["title"], contractNumber(live));
     if (title === live) {

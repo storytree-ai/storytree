@@ -636,6 +636,34 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(cites)) as SchemaRecord<"contract">).fields.title, "7.2 · Cites every source");
   });
 
+  contract("10.88", "a live move onto an edge takes the pended number off too: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", async (library) => {
+    const { work, flight, records } = library;
+    const { story, retrieval, api, notes, logs, planned, active, titleOf, pendedOn, afterOf } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const reported = await work.addEdge({ from: reports.id, to: api.id });
+    const counts = await planned(notes.id, "Counts each read");
+    const increment = await active();
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { title: "3.3 · Counts every read" } });
+    assert.deepEqual(await afterOf(increment, logs), { edge: link.id, title: "3.2 · Logs each read" });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [logs, counts]) {
+      await work.editContract(record, { edge: reported.id });
+      await flight.trimPending(increment, record, ["edge"]);
+    }
+    assert.equal(await titleOf(logs), "7.1 · Logs each read");
+    assert.equal(await titleOf(counts), "7.2 · Counts each read");
+    assert.deepEqual(await pendedOn(increment), [
+      { record: counts, type: "contract", base, before: { title: "7.2 · Counts each read" }, after: { title: "7.2 · Counts every read" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#903"), { applied: [counts] });
+    assert.equal(((await records.get(counts)) as SchemaRecord<"contract">).fields.title, "7.2 · Counts every read");
+  });
+
   contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });

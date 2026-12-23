@@ -138,8 +138,6 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const once = (key, line = key) => { if (!said.has(key)) { said.add(key); say(line); } };
   const recount = () => { const line = cloudCounts(ledger); if (line !== counted) { counted = line; say(line); } };
   const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting");
-  const beatingOnes = () => ledger.lanes.filter((lane) => lane.beating);
-  const holding = () => liveOnes().length + beatingOnes().length;
   const readOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting" || lane.state === "handed" || lane.beating);
   const lookBack = async (found) => {
     const seen = {};
@@ -166,13 +164,13 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   return {
     live,
     watching: async () => (await load()).lanes.filter((lane) => lane.state !== "landed" && lane.state !== "failed").map((lane) => lane.increment),
-    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), holding() + await preps() < config.cap),
+    wants: async () => config.enabled === true && !whyRefused(config) && now() >= until && (await load(), liveOnes().length + await preps() < config.cap),
     overflow: async (found, { attempts, running = [] } = {}) => {
       if (!config.enabled) return;
       const refused = whyRefused(config);
       if (refused) { once(`cloud overflow is switched on, but ${refused}: firing nothing`); return; }
       const flying = await live(found);
-      const room = config.cap - holding() - await preps();
+      const room = config.cap - liveOnes().length - await preps();
       if (room <= 0 || now() < until) return;
       const { token, trigger: stored } = await secrets();
       const trigger = config.trigger ?? stored;

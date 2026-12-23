@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import type { SurfaceDeclaration } from "@storytree/app";
 import type { PluginRecordKind } from "@storytree/library";
-import { pluginExport, recordKinds, standIn, type StandIns } from "@storytree/plugin-loader/factory";
+import { pluginExport, pluginFolder, recordKinds, standIn, type StandIns } from "@storytree/plugin-loader/factory";
 import { mount, offSaid, pluginAt, standInPlaces, switchedOff, type Composition, type PartsGraph } from "@storytree/plugin-loader/switch";
 
 import type { PageChannelMap, PagePart, PageStandIns } from "../page-operations.js";
@@ -28,8 +28,7 @@ export function windowProjectRecords<Records>(records: Composition<Records>, sta
   return mount(standIn(records, "projectRecords", standIns), off).mounted;
 }
 
-export interface Served {
-  readonly folder?: string;
+export interface Served extends Pick<StandIns, "folder" | "factories"> {
   readonly plugins: ReadonlySet<string>;
 }
 
@@ -46,7 +45,7 @@ export function windowStandIns(parts: WindowParts, standIns: StandIns, off: read
     pageAnswers,
     pageChannels,
     page: { channels: standing(pageChannels, off).map(({ part }) => part), views },
-    served: { ...(standIns.folder === undefined ? {} : { folder: standIns.folder }), plugins },
+    served: { ...standIns, plugins },
   };
 }
 
@@ -73,5 +72,5 @@ function pluginFile(url: string, served: Served): string {
   if (protocol !== `${PLUGIN_SCHEME}:` || host !== "factory") throw new Error(`${url} is not a factory plugin's file`);
   const [plugin = "", ...rest] = pathname.slice(1).split("/").map(decodeURIComponent);
   if (!served.plugins.has(plugin)) throw new Error(`${plugin} stands in for no switched-off part`);
-  return pluginExport(served.folder, plugin, `./${rest.join("/")}`);
+  return pluginExport(pluginFolder(served, plugin), plugin, `./${rest.join("/")}`);
 }

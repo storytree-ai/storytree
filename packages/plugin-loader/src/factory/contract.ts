@@ -66,10 +66,12 @@ test(${JSON.stringify(`1.1 · ${name}'s hello says it is mounted`)}, async () =>
 `;
 }
 
-export function newPlugin(folder: string, name: string, part?: string): { readonly dir: string; readonly files: readonly string[] } {
+export function newPlugin(folder: string, name: string, part?: string, own?: string): { readonly dir: string; readonly files: readonly string[] } {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`${JSON.stringify(name)} is not a plugin's name: use lower-case letters, digits and dashes`);
   const dir = path.join(folder, "plugins", name);
-  if (existsSync(dir)) throw new Error(`the factory has a plugin called ${name} already (${dir})`);
+  const held = own === undefined ? undefined : path.join(own, "plugins", name);
+  const taken = held !== undefined && existsSync(path.join(held, "package.json")) ? held : existsSync(dir) ? dir : undefined;
+  if (taken !== undefined) throw new Error(`the factory has a plugin called ${name} already (${taken})`);
   const pkg = {
     name,
     type: "module",

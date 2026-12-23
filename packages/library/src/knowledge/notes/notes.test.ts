@@ -406,6 +406,25 @@ test("6.43 · The open tool reads a question with an Evidence line naming each r
   assert.match((await open.act({ id: question.id }, context, WORDS)).text, new RegExp(`Evidence: ${research.id} \\(no longer live\\)$`), "a link whose record was retired says so");
 });
 
+test("6.63 · The open tool given a live increment's id, open or closed, refuses it as an increment, naming `storytree library read <id>`; an id nothing has is still refused as not in the project", async (t) => {
+  const { library, context } = await blankNoteWriter(t);
+  const open = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "open")!;
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const queued = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
+  const closed = await library.addIncrement({ arc: arc.id, title: "Sign-up page", objective: "Build it", body: "Steps." });
+  await library.closeIncrement(closed.id, { pr: "#1", disposition: "landed" });
+  const refusal = (id: string): Promise<string> => open.act({ id }, context, WORDS).then(
+    (answer) => assert.fail(`open answered for ${id}: ${answer.text}`),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, String(error));
+      return error.message;
+    },
+  );
+
+  for (const { id } of [queued, closed]) assert.match(await refusal(id), new RegExp(`${id} is an increment\\b.*\`storytree library read ${id}\``));
+  assert.equal(await refusal("increment_000000000000"), "Nothing in this project has the id increment_000000000000.");
+});
+
 test("6.51 · write_note refuses non-empty fields on a decision or definition, naming the direct arguments and writing nothing", async (t) => {
   const { library, write, context } = await blankNoteWriter(t);
   const direct = { links: [], front_cover_of: undefined };

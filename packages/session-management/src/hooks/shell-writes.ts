@@ -249,12 +249,14 @@ export function shellWrites(command: string, folder: string): ShellWrites {
       if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
-      const { files, interpreters } = written(words, landed, here);
+      const from = words.findIndex((word) => !KEYWORDS.test(word));
+      const run = words.slice(from);
+      const { files, interpreters } = written(run, landed.slice(from), here);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
-      if (SOURCES.test(words.find((word) => !KEYWORDS.test(word)) ?? "")) for (const name of known.keys()) known.set(name, null);
-      const into = words[0] === "cd" || words[0] === "pushd" ? operands(words.slice(1), [])[0] : undefined;
+      if (SOURCES.test(run[0] ?? "")) for (const name of known.keys()) known.set(name, null);
+      const into = run[0] === "cd" || run[0] === "pushd" ? operands(run.slice(1), [])[0] : undefined;
       if (into !== undefined && into !== "-") here = path.resolve(here, into);
       if (token.op === "(") outer.push({ here, known: new Map(known) });
       if (token.op === ")") {

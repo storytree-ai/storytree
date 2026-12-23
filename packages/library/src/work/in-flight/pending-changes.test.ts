@@ -129,10 +129,10 @@ for (const backend of [memory, postgres]) {
     await flight.pendChange(increment.id, { record: form.id, fields: { title: "1 · Address form", description: "Where they type it" } });
     await flight.pendChange(increment.id, { record: promise.id, retire: "overtaken by the address form" });
     await flight.pendChange(increment.id, { record: link.id, fields: { title: "2 · Link" } });
+    await work.addContract({ title: "1.3 · Planned by another session", capability: form.id });
     await flight.pendChange(increment.id, { record: renumbered.id, fields: { title: "1.3 · Rejects a bad address" } });
     await work.editCapability(link.id, { title: "2 · Emailed link" }, { actor: "session:other" });
     const movedLink = (await transactions.history({ id: link.id, newest: 1 }))[0]!;
-    await work.addContract({ title: "1.3 · Planned by another session", capability: form.id });
 
     const result = await flight.applyPending(increment.id, "#41");
     const edited = (await records.get(form.id)) as SchemaRecord<"capability">;
@@ -427,6 +427,303 @@ for (const backend of [memory, postgres]) {
     assert.equal(await records.get(sends.id), null);
     assert.deepEqual(await work.dependsOn(digest.id), []);
     assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment">).fields.pending, undefined);
+  });
+
+  const numberedPlan = async ({ work, flight, records }: Library) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Context service" });
+    const retrieval = await work.addCapability({ title: "3 · Retrieval", story: story.id });
+    const api = await work.addCapability({ title: "5 · Context API", story: story.id });
+    const notes = await work.addCapability({ title: "Notes", story: story.id });
+    await work.editCapability(notes.id, { title: "Notes" });
+    const planned = async (capability: string, title: string) => (await work.addContract({ title, capability })).id;
+    const finds = await planned(retrieval.id, "Finds a matter's documents");
+    const ranks = await planned(api.id, "Ranks by recency");
+    const cites = await planned(api.id, "Cites its sources");
+    const names = await planned(api.id, "Names its matter");
+    const logs = await planned(notes.id, "Logs each read");
+    const active = async () => {
+      const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+      await flight.advanceIncrement(increment.id, "active");
+      return increment.id;
+    };
+    const titleOf = async (id: string) => ((await records.get(id)) as SchemaRecord<"contract">).fields.title;
+    const pendedOn = async (increment: string) => ((await records.get(increment)) as SchemaRecord<"increment">).fields.pending ?? [];
+    const afterOf = async (increment: string, record: string) => {
+      const change = (await pendedOn(increment)).find((entry) => entry.record === record);
+      return change !== undefined && "after" in change ? change.after : undefined;
+    };
+    return { story, retrieval, api, notes, finds, ranks, cites, names, logs, planned, active, titleOf, pendedOn, afterOf };
+  };
+
+  const takenBy = (number: string, holder: string, increment: string) => (error: unknown) => {
+    assert.ok(error instanceof SchemaError && error.type === "contract", `expected a contract SchemaError, got: ${String(error)}`);
+    assert.deepEqual(error.fields, ["title"]);
+    for (const part of [`contract number ${number} is taken`, holder, increment]) assert.ok(error.message.includes(part), `the refusal names ${part}: ${error.message}`);
+    return true;
+  };
+
+  contract("4.66", "a number an open increment's pending change gives a contract on a capability is held: another contract planned on or moved to it is numbered past it", async (library) => {
+    const { work, flight } = library;
+    const { retrieval, finds, ranks, cites, names, planned, active, titleOf } = await numberedPlan(library);
+    const [first, second] = [await active(), await active()];
+    const added = async (title: string) => titleOf(await planned(retrieval.id, title));
+
+    await flight.pendChange(first, { record: ranks, fields: { capability: retrieval.id, title: "3.4 · Ranks by recency" } });
+    assert.equal(await added("Reads notes"), "3.5 · Reads notes", "planned past a pended move's number");
+    await flight.pendChange(second, { record: finds, fields: { title: "3.8 · Finds a matter's documents" } });
+    assert.equal((await work.editContract(cites, { capability: retrieval.id }))?.fields.title, "3.9 · Cites its sources", "moved past a number another increment's retitle gives");
+    await flight.pendChange(first, { record: names, fields: { capability: retrieval.id } });
+    assert.equal(await added("Drops duplicates"), "3.11 · Drops duplicates", "planned past the number a move pended with no title takes");
+  });
+
+  contract("4.66", "a number a pending change gives a contract on an edge of the capability's story is held on its capabilities too", async (library) => {
+    const { work, flight } = library;
+    const { retrieval, api, ranks, planned, active, titleOf } = await numberedPlan(library);
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const first = await active();
+
+    await flight.pendChange(first, { record: ranks, fields: { edge: link.id, title: "3.6 · Ranks by recency" } });
+    assert.equal(await titleOf(await planned(retrieval.id, "Reads notes")), "3.7 · Reads notes");
+    await assert.rejects(work.addContract({ title: "3.6 · Asks for the matter", edge: link.id }), takenBy("3.6", ranks, first));
+  });
+
+  contract("4.66", "a title giving another contract a number a pending change holds is refused naming the increment, on planning, correcting and pending alike, with nothing written; a number a live contract holds that is itself pended off it is not refused", async (library) => {
+    const { work, flight, transactions } = library;
+    const { retrieval, finds, ranks, cites, names, active, afterOf } = await numberedPlan(library);
+    const [first, second] = [await active(), await active()];
+    await flight.pendChange(first, { record: ranks, fields: { capability: retrieval.id, title: "3.2 · Ranks by recency" } });
+
+    const before = await transactions.history();
+    const taken = takenBy("3.2", ranks, first);
+    await assert.rejects(work.addContract({ title: "3.2 · Reads notes", capability: retrieval.id }), taken);
+    await assert.rejects(work.editContract(finds, { title: "3.2 · Finds a matter's documents" }), taken);
+    await assert.rejects(work.editContract(cites, { capability: retrieval.id, title: "3.2 · Cites its sources" }), taken);
+    await assert.rejects(flight.pendChange(second, { record: cites, fields: { capability: retrieval.id, title: "3.2 · Cites its sources" } }), taken, "pended on another increment");
+    await assert.rejects(flight.pendChange(first, { record: names, fields: { capability: retrieval.id, title: "3.2 · Names its matter" } }), taken, "pended on the same increment");
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+
+    await flight.pendChange(first, { record: finds, fields: { title: "3.7 · Finds a matter's documents" } });
+    await flight.pendChange(second, { record: cites, fields: { capability: retrieval.id, title: "3.1 · Cites its sources" } });
+    assert.equal((await afterOf(second, cites))?.["title"], "3.1 · Cites its sources", "the number its live holder is pended off is pended");
+  });
+
+  contract("4.66", "a contract is never refused the number only its own pending change holds, a move takes that number, and a change dropped or left on a closed increment frees its number", async (library) => {
+    const { work, flight, records } = library;
+    const { retrieval, finds, ranks, cites, names, active, afterOf } = await numberedPlan(library);
+    const [first, second] = [await active(), await active()];
+
+    await flight.pendChange(first, { record: finds, fields: { title: "3.8 · Finds a matter's documents" } });
+    await flight.pendChange(first, { record: finds, fields: { title: "3.8 · Finds the documents" } });
+    assert.equal((await afterOf(first, finds))?.["title"], "3.8 · Finds the documents", "pended again with its own number");
+    assert.equal((await work.editContract(finds, { title: "3.8 · Finds each document" }))?.fields.title, "3.8 · Finds each document", "and given it live");
+
+    await flight.pendChange(first, { record: ranks, fields: { capability: retrieval.id, title: "3.9 · Ranks by recency" } });
+    assert.equal((await work.editContract(ranks, { capability: retrieval.id }))?.fields.title, "3.9 · Ranks by recency", "its own pending number is not one to move past");
+
+    await flight.pendChange(first, { record: cites, fields: { capability: retrieval.id, title: "3.12 · Cites its sources" } });
+    await assert.rejects(work.addContract({ title: "3.12 · Reads notes", capability: retrieval.id }), takenBy("3.12", cites, first));
+    await flight.dropPending(first, cites, "kept where it is");
+    assert.equal((await work.addContract({ title: "3.12 · Reads notes", capability: retrieval.id })).fields.title, "3.12 · Reads notes", "a dropped change frees its number");
+
+    await flight.pendChange(second, { record: names, fields: { capability: retrieval.id, title: "3.15 · Names its matter" } });
+    await assert.rejects(work.addContract({ title: "3.15 · Drops duplicates", capability: retrieval.id }), takenBy("3.15", names, second));
+    await records.edit(second, { status: "closed", outcome: { date: "2026-12-23", note: "abandoned", disposition: "failed" } });
+    assert.equal((await work.addContract({ title: "3.15 · Drops duplicates", capability: retrieval.id })).fields.title, "3.15 · Drops duplicates", "a closed increment holds none");
+  });
+
+  contract("4.66", "a move pended back to its live capability is refused the live number another pending change has since been given, naming that increment, with nothing written; that change dropped, the move back restores the number", async (library) => {
+    const { flight, transactions } = library;
+    const { retrieval, api, ranks, cites, active, afterOf } = await numberedPlan(library);
+    const [first, second] = [await active(), await active()];
+    await flight.pendChange(first, { record: ranks, fields: { capability: retrieval.id } });
+    await flight.pendChange(second, { record: cites, fields: { title: "5.1 · Cites its sources" } });
+
+    const before = await transactions.history();
+    await assert.rejects(flight.pendChange(first, { record: ranks, fields: { capability: api.id } }), takenBy("5.1", cites, second));
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+
+    await flight.dropPending(second, cites, "keeps its own number");
+    await flight.pendChange(first, { record: ranks, fields: { capability: api.id } });
+    assert.deepEqual(await afterOf(first, ranks), { capability: api.id, title: "5.1 · Ranks by recency" });
+  });
+
+  contract("10.87", "a contract move pended with no title pends the title it will take, numbered as a live move numbers it, and answers with it; pending the same move again keeps that number", async (library) => {
+    const { flight, records, transactions } = library;
+    const { retrieval, notes, ranks, cites, logs, planned, active, titleOf, afterOf } = await numberedPlan(library);
+    const increment = await active();
+    const base = async (id: string) => (await transactions.history({ id, newest: 1 }))[0]!.seq;
+    const writer = { actor: "session:lane", testedNumbers: ["3.2"] };
+
+    const ranked = await records.get(ranks);
+    const rankedBase = await base(ranks);
+    assert.deepEqual(await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id } }, writer), {
+      pending: { record: ranks, type: "contract", base: rankedBase, before: { capability: (ranked as SchemaRecord<"contract">).fields.capability, title: "5.1 · Ranks by recency" }, after: { capability: retrieval.id, title: "3.3 · Ranks by recency" } },
+    }, "past the new capability's contracts and the tests it is told of");
+    assert.deepEqual(await records.get(ranks), ranked, "the live contract is left alone");
+
+    await flight.pendChange(increment, { record: logs, fields: { capability: retrieval.id } });
+    assert.deepEqual(await afterOf(increment, logs), { capability: retrieval.id, title: "3.4 · Logs each read" }, "one with no number takes one, past the move pended before it");
+    await planned(retrieval.id, "Reads notes");
+    await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id } });
+    assert.deepEqual(await afterOf(increment, ranks), { capability: retrieval.id, title: "3.3 · Ranks by recency" }, "pended again, it keeps its number");
+
+    await flight.pendChange(increment, { record: cites, fields: { capability: notes.id } });
+    assert.deepEqual(await afterOf(increment, cites), { capability: notes.id }, "a move that renumbers nothing pends no title");
+    assert.equal(await titleOf(ranks), "5.1 · Ranks by recency");
+  });
+
+  contract("10.87", "a move pended back to its live capability restores the live number, keeping any pended words", async (library) => {
+    const { flight } = library;
+    const { retrieval, api, notes, ranks, cites, logs, active, titleOf, afterOf } = await numberedPlan(library);
+    const increment = await active();
+    const move = (record: string, capability: string) => flight.pendChange(increment, { record, fields: { capability } });
+
+    await move(ranks, retrieval.id);
+    await move(ranks, api.id);
+    assert.deepEqual(await afterOf(increment, ranks), { capability: api.id, title: "5.1 · Ranks by recency" });
+
+    await move(cites, retrieval.id);
+    await flight.pendChange(increment, { record: cites, fields: { title: "3.2 · Cites every source" } });
+    await move(cites, api.id);
+    assert.deepEqual(await afterOf(increment, cites), { capability: api.id, title: "5.2 · Cites every source" });
+
+    await move(logs, retrieval.id);
+    await move(logs, notes.id);
+    await flight.applyPending(increment, "#900");
+    assert.equal(await titleOf(logs), "Logs each read", "one with no number goes back with none");
+    assert.equal(await titleOf(cites), "5.2 · Cites every source");
+  });
+
+  contract("10.87", "a move pended after a retitle numbers the pended words for the new capability, keeping the live title as the one before", async (library) => {
+    const { flight, transactions } = library;
+    const { retrieval, api, cites, active, pendedOn } = await numberedPlan(library);
+    const increment = await active();
+    const base = (await transactions.history({ id: cites, newest: 1 }))[0]!.seq;
+    await flight.pendChange(increment, { record: cites, fields: { title: "5.2 · Cites every source" } });
+
+    const moved = { record: cites, type: "contract", base, before: { title: "5.2 · Cites its sources", capability: api.id }, after: { title: "3.2 · Cites every source", capability: retrieval.id } };
+    assert.deepEqual(await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id } }), { pending: moved });
+    assert.deepEqual(await pendedOn(increment), [moved]);
+  });
+
+  contract("10.87", "the landing gives a moved contract exactly the title the pend answered, whatever was planned meanwhile; one with no number moved to an edge is pended numbered too", async (library) => {
+    const { work, flight } = library;
+    const { retrieval, api, ranks, logs, planned, active, titleOf, afterOf } = await numberedPlan(library);
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const increment = await active();
+
+    const writer = { actor: "session:lane", testedNumbers: ["3.2"] };
+    await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id } }, writer);
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    assert.deepEqual(await afterOf(increment, logs), { edge: link.id, title: "3.4 · Logs each read" });
+    assert.equal(await titleOf(await planned(retrieval.id, "Reads notes")), "3.5 · Reads notes");
+
+    const landed = await flight.applyPending(increment, "#901");
+    assert.deepEqual(landed, { applied: [ranks, logs] });
+    assert.equal(await titleOf(ranks), "3.3 · Ranks by recency");
+    assert.equal(await titleOf(logs), "3.4 · Logs each read");
+  });
+
+  contract("10.88", "a live move of a contract whose move is pending takes the pended number off with it: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", async (library) => {
+    const { work, flight, records } = library;
+    const { story, retrieval, ranks, cites, active, titleOf, pendedOn } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const increment = await active();
+    await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id, title: "3.2 · Ranks by recency" } });
+    await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id, title: "3.3 · Cites every source" } });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [ranks, cites]) {
+      await work.editContract(record, { capability: reports.id });
+      await flight.trimPending(increment, record, ["capability"]);
+    }
+    assert.equal(await titleOf(ranks), "7.1 · Ranks by recency");
+    assert.equal(await titleOf(cites), "7.2 · Cites its sources");
+    assert.deepEqual(await pendedOn(increment), [
+      { record: cites, type: "contract", base, before: { title: "7.2 · Cites its sources" }, after: { title: "7.2 · Cites every source" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#902"), { applied: [cites] });
+    assert.equal(((await records.get(cites)) as SchemaRecord<"contract">).fields.title, "7.2 · Cites every source");
+  });
+
+  contract("10.88", "a live move onto an edge takes the pended number off too: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", async (library) => {
+    const { work, flight, records } = library;
+    const { story, retrieval, api, notes, logs, planned, active, titleOf, pendedOn, afterOf } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const reported = await work.addEdge({ from: reports.id, to: api.id });
+    const counts = await planned(notes.id, "Counts each read");
+    const increment = await active();
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { title: "3.3 · Counts every read" } });
+    assert.deepEqual(await afterOf(increment, logs), { edge: link.id, title: "3.2 · Logs each read" });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [logs, counts]) {
+      await work.editContract(record, { edge: reported.id });
+      await flight.trimPending(increment, record, ["edge"]);
+    }
+    assert.equal(await titleOf(logs), "7.1 · Logs each read");
+    assert.equal(await titleOf(counts), "7.2 · Counts each read");
+    assert.deepEqual(await pendedOn(increment), [
+      { record: counts, type: "contract", base, before: { title: "7.2 · Counts each read" }, after: { title: "7.2 · Counts every read" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#903"), { applied: [counts] });
+    assert.equal(((await records.get(counts)) as SchemaRecord<"contract">).fields.title, "7.2 · Counts every read");
+  });
+
+  contract("10.88", "a live move onto an edge takes a pending move onto a capability off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+    const { work, flight, records } = library;
+    const { retrieval, api, ranks, cites, active, pendedOn } = await numberedPlan(library);
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const increment = await active();
+    await flight.pendChange(increment, { record: ranks, fields: { capability: retrieval.id } });
+    await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id } });
+    await flight.pendChange(increment, { record: cites, fields: { title: "3.3 · Cites every source" } });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [ranks, cites]) {
+      await work.editContract(record, { edge: link.id });
+      await flight.trimPending(increment, record, ["edge"]);
+    }
+    assert.deepEqual(await pendedOn(increment), [
+      { record: cites, type: "contract", base, before: { title: "5.2 · Cites its sources" }, after: { title: "5.2 · Cites every source" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#904"), { applied: [cites] });
+    const landed = ((await records.get(cites)) as SchemaRecord<"contract">).fields;
+    assert.deepEqual([landed.edge, landed.capability, landed.title], [link.id, undefined, "5.2 · Cites every source"]);
+  });
+
+  contract("10.88", "a live move onto a capability takes a pending move onto an edge off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+    const { work, flight, records } = library;
+    const { story, retrieval, api, notes, names, logs, planned, active, titleOf, pendedOn } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const counts = await planned(notes.id, "Counts each read");
+    const increment = await active();
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: counts, fields: { title: "3.3 · Counts every read" } });
+    await flight.pendChange(increment, { record: names, fields: { edge: link.id } });
+    const base = (await pendedOn(increment))[1]!.base;
+
+    for (const record of [logs, counts, names]) {
+      await work.editContract(record, { capability: reports.id });
+      await flight.trimPending(increment, record, ["capability"]);
+    }
+    assert.deepEqual([await titleOf(logs), await titleOf(counts), await titleOf(names)], ["7.1 · Logs each read", "7.2 · Counts each read", "7.3 · Names its matter"]);
+    assert.deepEqual(await pendedOn(increment), [
+      { record: counts, type: "contract", base, before: { title: "7.2 · Counts each read" }, after: { title: "7.2 · Counts every read" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#905"), { applied: [counts] });
+    const landed = ((await records.get(counts)) as SchemaRecord<"contract">).fields;
+    assert.deepEqual([landed.capability, landed.edge, landed.title], [reports.id, undefined, "7.2 · Counts every read"]);
   });
 
   contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {

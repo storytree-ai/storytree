@@ -6,6 +6,7 @@ export { ANCHOR_ID, anchorGaps } from "./plan-tree.js";
 export type { Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityNode, ContractNode, EdgeNode, ProjectTree, StoreLink, StoryNode } from "./plan-tree.js";
 export type { ImportedPluginPlan, PluginPlan, PluginPlanCapability, PluginPlanHeld } from "./plugin-plan.js";
 export { WorkModel } from "./work-model.js";
+export { contractNumber, numberedAs } from "./plan-numbers.js";
 export type {
   CapabilityEdit,
   CapabilityWriteOptions,

@@ -137,3 +137,25 @@ test("plugin-loader 5.19 · a factory plugin named as the part it stands in for 
   assert.equal(off.page.channels.length, 1, "the plugin's channels alone, not the part's beside them");
   assert.deepEqual(windowStandIns(builtIn, { folder, plugins: { lag: "lag" } }, []).page, { channels: [], views: [] });
 });
+
+test("plugin-loader 5.30 · the window mounts a stand-in, and serves its view, from the first factory folder holding it", async (t) => {
+  const own = factory(t);
+  const computers = factory(t);
+  const ownView = "export function mount(host) { host.drawn = \"the checkout's\"; }\n";
+  writeFileSync(path.join(own, "plugins", "my-lag", "view.js"), ownView);
+  const standIns = { folder: computers, factories: [own, computers], plugins: { lag: "my-lag" } };
+  const served = async () => {
+    const composed = windowStandIns(builtIn, standIns, ["lag"]);
+    const response = pluginResponse("storytree-plugin://factory/my-lag/view", composed.served);
+    return { views: composed.page.views.map((view) => view.surface), status: response.status, text: await response.text() };
+  };
+  assert.deepEqual(await served(), { views: ["my-lag"], status: 200, text: ownView }, "both hold it: the checkout's own");
+
+  const aside = path.join(own, "aside");
+  renameSync(path.join(own, "plugins", "my-lag"), aside);
+  assert.deepEqual(await served(), { views: ["my-lag"], status: 200, text: VIEW }, "only this computer's holds it");
+
+  renameSync(aside, path.join(own, "plugins", "my-lag"));
+  rmSync(path.join(computers, "plugins", "my-lag"), { recursive: true });
+  assert.deepEqual(await served(), { views: ["my-lag"], status: 200, text: ownView }, "only the checkout's holds it");
+});

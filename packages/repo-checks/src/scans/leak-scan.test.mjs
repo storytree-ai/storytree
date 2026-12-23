@@ -95,6 +95,26 @@ test("1.1 · an address at a reserved or storytree domain, a no-reply sender or 
   }
 });
 
+test("1.1 · the first part of a contraction is not matched as a private name, though it is as the owner's username; a bare name, a possessive, a word at any other apostrophe and a name that itself holds an apostrophe are found", () => {
+  const found = (text, words = WORDS) => leakCounts(text, words);
+  for (const apostrophe of ["'", "\u2019"]) {
+    for (const ending of ["t", "re", "ll", "ve", "m", "d"]) {
+      for (const suffix of [ending, ending.toUpperCase()]) {
+        const contraction = `Zorbo${apostrophe}${suffix}`;
+        assert.deepEqual(found(`${contraction} stop`), {}, `${contraction} before a space`);
+        assert.deepEqual(found(`So ${contraction}.`), {}, `${contraction} before a full stop`);
+        assert.deepEqual(found(`${contraction} ask Zorbo`), { "a private name": 1 }, `${contraction} leaves a later bare name found`);
+        assert.deepEqual(found(`quux${apostrophe}${suffix} go`), { "the owner's username": 1 }, `the username before ${apostrophe}${suffix}`);
+      }
+    }
+    for (const text of ["Zorbo", `Zorbo${apostrophe}s plan`, `Zorbo${apostrophe}S PLAN`, `said ${apostrophe}Zorbo${apostrophe} twice`, `${apostrophe}Zorbo${apostrophe} d`, `Zorbo${apostrophe}tis`, `Zorbo${apostrophe}ds`, `Zorbo${apostrophe}m2`, `Zorbo${apostrophe}rest`]) {
+      assert.deepEqual(found(text), { "a private name": 1 }, text);
+    }
+    const held = `O${apostrophe}Zorbo`;
+    assert.deepEqual(found(`ask ${held} today`, nameWords(["O'Zorbo"])), { "a private name": 2 }, held);
+  }
+});
+
 test("1.2 · the leak scan reports a tree's leaks by folder and its worst files without the matched text, and the gate's check refuses only a file whose count of a pattern rises against the merge base", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "leak-scan-"));
   t.after(() => removeTemp(root));

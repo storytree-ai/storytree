@@ -86,6 +86,25 @@ test("3.7 removing a project takes it off this computer's list, keeps its record
   assert.equal(unknown.status, "no such project");
 });
 
+test("3.7 adding one removed project's folder again brings that project back and leaves the other removed one off this computer's list", async (t) => {
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-remove-two-")));
+  t.after(() => removeTemp(dir));
+  const token = `t-${randomBytes(4).toString("hex")}`;
+  const back = `back-${token}`, gone = `gone-${token}`;
+  const library = await testLibrary(t, [back, gone]);
+  const home = path.join(dir, "home");
+  for (const name of [back, gone]) {
+    const folder = path.join(dir, name);
+    assert.deepEqual(await addProject(folder, name, { home, library }), { status: "set up", folder, project: name });
+  }
+  for (const name of [back, gone]) assert.deepEqual(await removeProject(name, { home, library }), { status: "removed", project: name, freed: path.join(dir, name) });
+
+  const folder = path.join(dir, back);
+  assert.deepEqual(await addProject(folder, "anything", { home, library }), { status: "brought back", folder, project: back });
+  const listed = projectsOnThisComputer(await library.projectIdentities(), home);
+  assert.deepEqual([back, gone].filter((name) => listed.includes(name)), [back], "only the project whose folder was added again is back on this computer's list");
+});
+
 test("removing a project whose marker git tracks leaves the folder as it is and says so; adding it again brings the project back", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-remove-tracked-")));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

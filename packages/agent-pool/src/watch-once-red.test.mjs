@@ -395,6 +395,16 @@ test("4.41 · a code-scanning red starts a fix session that reads its alerts sig
   assert.match(theirs.fixes[0].brief, /repos\/storytree-ai\/storytree-website\/code-scanning\/alerts/);
 });
 
+test("4.71 · the security fix brief has the session's alert FYI name the reason broken", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = { state: "red", head: "h1", why: "CodeQL failed", logs: [], checks: ["CodeQL"], security: ["CodeQL"] };
+  await watchOnce(b.options);
+  const command = /`[^`]*\bfyi new\b[^`]*`/.exec(b.fixes[0].brief)?.[0];
+  assert.ok(command, b.fixes[0].brief);
+  assert.match(command, / --reason broken\b/);
+});
+
 test("4.41 · a secret-check red's fix session reshapes a plain fixture without the exemptions list, and one that may be a real credential ends as one owner question naming only the pull request and the check", async (t) => {
   const b = await box(t);
   await handOff(b);

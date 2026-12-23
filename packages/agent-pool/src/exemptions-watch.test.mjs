@@ -56,6 +56,7 @@ test("4.42 · each change to the secret-check exemptions list on main is told on
     what: `PR #7, opened by opener-of-7, changed the files the secret check passes over (${EXEMPTIONS}) on main: it now also exempts packages/keys/src/stand-in.test.ts. Commit ${merge7.slice(0, 12)}.`,
     about: `${EXEMPTIONS}@${merge7}`,
     at: await git(["log", "-1", "--format=%cI", merge7], repo),
+    reason: "asked",
   }]);
 
   await look();
@@ -73,4 +74,14 @@ test("4.42 · each change to the secret-check exemptions list on main is told on
     { title: "The secret-check exemptions list changed", what: `A commit by Committer, pushed straight to main with no pull request, changed the files the secret check passes over (${EXEMPTIONS}) on main: it no longer exempts packages/keys/src/stand-in.test.ts.` },
     { title: "The secret-check exemptions list changed (PR #9)", what: `PR #9, opened by opener-of-9, changed the files the secret check passes over (${EXEMPTIONS}) on main: it now also exempts a.test.ts, b.test.ts.` },
   ]);
+});
+
+test("4.71 · the watcher's FYI that the secret-check exemptions list changed names the reason asked, for a merged pull request and for a commit pushed straight to main", async () => {
+  const fyis = [];
+  const changes = [
+    { sha: "a".repeat(40), at: "2026-12-01T09:00:00Z", pr: "7", by: "opener", added: ["a.test.ts"], removed: [] },
+    { sha: "b".repeat(40), at: "2026-12-02T09:00:00Z", pr: undefined, by: "Committer", added: [], removed: ["a.test.ts"] },
+  ];
+  await watchExemptions({ readExemptions: async () => changes, recorded: async () => false, record: async (fyi) => { fyis.push(fyi); } });
+  assert.deepEqual(fyis.map(({ reason }) => reason), ["asked", "asked"]);
 });

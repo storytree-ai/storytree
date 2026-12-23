@@ -11,7 +11,7 @@ import { VerdictTelling } from "./verdict-telling.js";
 for (const backend of BACKENDS) {
   const contract = contractOn(backend);
 
-  contract("32.5", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause and what is being done; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own; a verdict that stays as it was records none", async ({ work, flight, records }) => {
+  contract("32.5", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause, what is being done and the reason broken; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own, with no reason; a verdict that stays as it was records none", async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const { capability, contract, sibling } = await smallPlan(work);
     const told = async (act: () => Promise<unknown>) => {
@@ -24,6 +24,7 @@ for (const backend of BACKENDS) {
     const [red, ...extra] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 2", note: "0/1 tests passed; first failure: bad@ accepted" }));
     assert.deepEqual(extra, [], "one FYI for the flip");
     assert.equal(red!.about, contract.id);
+    assert.equal(red!.reason, "broken", "a red is something broken");
     for (const said of ["Rejects a bad email", "failing", "bad@ accepted", "Being done: no open increment covers it, so the session manager triages it on its next run."]) assert.ok(`${red!.title} ${red!.what}`.includes(said), `the red FYI says ${said}`);
     assert.ok(!red!.what.includes("nothing routed"), red!.what);
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 3" })), [], "a verdict that stays red tells nothing more");
@@ -40,6 +41,7 @@ for (const backend of BACKENDS) {
     const from = new Date().toISOString();
     const [uncured, ...more] = await told(() => health.recordVerified(contract.id, "failing", { by: "run 6", note: "still accepts bad@" }));
     assert.deepEqual(more, [], "a fix that did not cure it is told once");
+    assert.equal(uncured!.reason, "broken");
     for (const said of ["still accepts bad@", fix.id, "Fix the email check", linked.id]) assert.ok(`${uncured!.title} ${uncured!.what}`.includes(said), `the uncured FYI says ${said}`);
     assert.ok(uncured!.what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), uncured!.what);
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "failing", { by: "run 7" })), [], "with nothing released, red again tells nothing");
@@ -59,6 +61,7 @@ for (const backend of BACKENDS) {
     const { what } = folded[0]!.fields;
     assert.ok(/\b2\b/.test(without(what)) && /still[- ]red/i.test(what), `and says it carries two still-red verdicts: ${what}`);
     assert.ok(what.includes("retry still accepts bad@"), "and the latest verdict's note");
+    assert.equal(folded[0]!.fields.reason, "broken", "the folded one still names it");
     assert.ok(what.endsWith(`Being done: routed to ${fix.id} (Fix the email check, ready), ${linked.id} (Re-check the email rule, ready), ${owned.id} (Approve the email wording, held).`), what);
     assert.ok((await records.history({ id: first!.id })).length > 1, "the earlier version stays in history");
 
@@ -93,9 +96,13 @@ for (const backend of BACKENDS) {
     await flight.tellUntold(from);
     assert.deepEqual(new Map((await records.list("fyi")).map(({ id, fields }) => [id, fields.what])), counts, "telling untold adds no FYI and changes none of the folded one's count");
 
+    const offeredAboutIt = async () => (await fyiMethods(records).offeredFyis()).filter(({ fields }) => fields.about === contract.id).map(({ fields }) => fields.title);
+    assert.ok((await offeredAboutIt()).some((title) => title.startsWith("Still red after a fix")), "while red, it reaches the owner");
     const [green, ...again] = await told(() => health.recordVerified(contract.id, "passing", { by: "run 8" }));
     assert.deepEqual(again, [], "one FYI for the return");
     assert.equal(green!.about, contract.id);
+    assert.ok(!("reason" in green!), "nothing is broken any more");
+    assert.deepEqual(await offeredAboutIt(), [], "it hides the reds it replaces and does not reach him itself");
     for (const said of ["Rejects a bad email", "passing"]) assert.ok(`${green!.title} ${green!.what}`.includes(said), `the green FYI says ${said}`);
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "passing", { by: "run 9" })), [], "a verdict that stays green tells nothing more");
     assert.deepEqual(await told(() => health.reportHealth(sibling.id, "failing")), [], "an agent's report is no verdict");

@@ -139,11 +139,11 @@ async function running(t: TestContext, args: string[] = []) {
       return reading;
     });
   };
-  const until = <T>(check: () => T, what: string) => waitUntil(() => {
+  const until = <T>(check: () => T, what: string, budgetMs = 10_000) => waitUntil(() => {
     const found = check();
     if (!found && child.exitCode !== null) throw new Error(`the app exited with code ${child.exitCode} before ${what}: ${said}`);
     return found;
-  }, 30_000, what);
+  }, budgetMs, what);
   return { say: (what: string) => child.send(what), until, loaded, freezes, stallRead: () => stallRead, exited, said: () => said };
 }
 
@@ -158,7 +158,7 @@ test("1.27 · a second start while the app is open hands over to it: it quits at
 
 test("5.10 · 5.11 · 5.2 · the desktop app records its own window that stops responding and a real stall of its main process, and hands over the stall it still holds when it quits", { timeout: 120_000 }, async (t) => {
   const app = await running(t);
-  await app.until(() => app.loaded.length > 0, "a window to open its page");
+  await app.until(() => app.loaded.length > 0, "a window to open its page", 30_000);
   assert.equal(new URL(app.loaded[0]!).searchParams.get("lag-recorder"), null, "this start's page mounts its recorder");
   const unresponsive = () => app.freezes().filter((reading) => reading.freeze?.kind === "unresponsive");
   app.say("stop responding");

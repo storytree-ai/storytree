@@ -57,9 +57,11 @@ export function leakCounts(text, words = OWNER_WORDS) {
   if (words.length > 0) {
     const lengths = new Set(words.map((word) => word.length));
     const byHash = new Map(words.map((word) => [`${word.exact ? "=" : "~"}${word.hash}`, word.what]));
-    for (const [token] of text.matchAll(/[A-Za-z0-9]+/g)) {
+    for (const { 0: token, index } of text.matchAll(/[A-Za-z0-9]+/g)) {
       if (!lengths.has(token.length)) continue;
-      const what = byHash.get(`~${sha256(token.toLowerCase())}`) ?? byHash.get(`=${sha256(token)}`);
+      const end = index + token.length;
+      const contracted = /^['\u2019](?:t|re|ll|ve|m|d)(?![A-Za-z0-9])/i.test(text.slice(end, end + 4));
+      const what = byHash.get(`~${sha256(token.toLowerCase())}`) ?? (contracted ? undefined : byHash.get(`=${sha256(token)}`));
       if (what !== undefined) add(what);
     }
   }

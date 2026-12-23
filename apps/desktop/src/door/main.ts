@@ -175,8 +175,8 @@ registerInstalledAppUpdate({ packaged: app.isPackaged, version: () => app.getVer
 let windowQuery: WindowQuery = {};
 let tray: Tray | undefined;
 const lifecycle = background({
-  stopPages: () => void verdict.stopping("the pages", () => { freezes?.stop(); for (const window of BrowserWindow.getAllWindows()) window.destroy(); }),
-  stopDatabase: () => verdict.stopping("the database", shutdown),
+  stopPages: () => void verdict.stopping("the pages", () => { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }),
+  stopDatabase: async () => void await Promise.all([freezes?.stop(), verdict.stopping("the database", shutdown)]),
   exit: (code) => {
     scratch?.remove();
     app.exit(verdict.exitCode(code));

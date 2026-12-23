@@ -19,14 +19,16 @@ export interface FreezeWatchOptions {
 type WatchedWindow = { on(event: "unresponsive", listener: () => void): unknown };
 
 export function watchFreezes({ start, recorder, record, power, delay = monitorEventLoopDelay({ resolution: RESOLUTION_MS }) }: FreezeWatchOptions) {
-  if (!recordsLag(start, recorder)) return { window(_window: WatchedWindow): void {}, stop(): void {} };
+  if (!recordsLag(start, recorder)) return { window(_window: WatchedWindow): void {}, stop: (): Promise<void> => Promise.resolve() };
   let held: LagReading[] = [];
   let stopped = false;
+  let writing = Promise.resolve();
   const handOver = () => {
     if (held.length === 0) return;
     const batch = held;
     held = [];
-    void record(batch).catch(() => {});
+    const write = record(batch).catch(() => {});
+    writing = writing.then(() => write);
   };
   const read = () => {
     const longest = delay.max / 1e6 - RESOLUTION_MS;
@@ -49,11 +51,13 @@ export function watchFreezes({ start, recorder, record, power, delay = monitorEv
         handOver();
       });
     },
-    stop(): void {
+    stop(): Promise<void> {
       stopped = true;
       for (const timer of timers) clearInterval(timer);
+      read();
       delay.disable();
       handOver();
+      return writing;
     },
   };
 }

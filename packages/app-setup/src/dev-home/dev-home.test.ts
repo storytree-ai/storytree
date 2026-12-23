@@ -20,7 +20,7 @@ const stopBeforeBuild = async () => { throw new Error("stopped before build"); }
 for (const mask of [0o022, 0o077]) {
   test(`20.1 developer-home markers contain no sign-in and sensitive paths are private under umask ${mask.toString(8)}`, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree private dev home "));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTemp(root));
     const codex = path.join(root, "source");
     mkdirSync(codex);
     writeFileSync(path.join(codex, "auth.json"), originalSignIn, { mode: 0o600 });
@@ -47,7 +47,7 @@ for (const mask of [0o022, 0o077]) {
 for (const control of ["no Codex", "no sign-in"] as const) {
   test(`20.1 a developer home retains no sign-in when there is ${control}`, async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "storytree unsigned dev home "));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    t.after(() => removeTemp(root));
     const codex = path.join(root, "source");
     mkdirSync(codex);
     if (control === "no Codex") writeFileSync(path.join(codex, "auth.json"), originalSignIn);
@@ -64,7 +64,7 @@ for (const legacy of [false, true]) {
   for (const change of ["inside", "outside", "both", "source removed"] as const) {
     test(`20.1 ${legacy ? "legacy" : "digest"} markers preserve sign-ins when changed ${change}`, async (t) => {
       const root = mkdtempSync(path.join(tmpdir(), "storytree dev sign-in hand-back "));
-      t.after(() => rmSync(root, { recursive: true, force: true }));
+      t.after(() => removeTemp(root));
       const codex = path.join(root, "source");
       mkdirSync(codex);
       const source = path.join(codex, "auth.json");

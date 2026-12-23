@@ -13,7 +13,7 @@ import { noteCodexHookRan } from "@storytree/session-management";
 import { locateStorytree, PROJECT_FILE, ROOT_MARKER_FILE } from "@storytree/project-and-caller";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, placeTestServer, testServerRecordedUrl, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
-import { waitUntil } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { buildBins } from "../bins/build.js";
 import { makeRepository, setUpProject } from "../project/making.js";
@@ -34,9 +34,7 @@ before(async () => {
   hookScript = (await buildBins(bins))["storytree-hook"]!;
 });
 
-after(() => {
-  rmSync(bins, { recursive: true, force: true });
-});
+after(() => removeTemp(bins));
 
 test("8.43 the check registers hooks only for an agent already connected, or the one whose session asks; another agent on this computer has none of its files written, and is named as not connected with how to connect it, never as a fix (regression: the old test laptop's Codex wired from a Claude Code session, 2026-11-03)", async () => {
   await withTempDir(async (dir) => {

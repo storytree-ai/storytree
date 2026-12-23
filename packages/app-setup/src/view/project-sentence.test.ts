@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { removeTemp } from "@storytree/test-waits";
 import { setupHelpActions } from "../door/help-actions.js";
 import { saveProjectSentence } from "./project-sentence.js";
 
@@ -18,7 +19,7 @@ test("3.9 Settings → Projects reads the selected project's sentence (what it i
   t.after(async () => {
     await library.close();
     await dropTestDatabases([`storytree_${shop}`]);
-    rmSync(home, { recursive: true, force: true });
+    await removeTemp(home);
   });
   await (await library.openProject(shop)).close();
   const actions = setupHelpActions({

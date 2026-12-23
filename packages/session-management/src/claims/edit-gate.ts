@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
 import type { AnnotatedStory, AnnotatedTree, Library, PendingChange, SchemaRecord } from "@storytree/library";
 
 import { readClaims, type Claim, type ClaimContext } from "./claims.js";
+import { factoryCheckoutOf, gitRootOf, isWithin, realOf } from "./factory-checkout.js";
 import { lapseMessage, lapsesOf, type Lapse } from "./lapses.js";
 
 export interface Replacement {
@@ -62,11 +63,9 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
     const absolute = path.resolve(checkout, file.path);
     const relative = path.relative(checkout, absolute).split(path.sep).join("/");
     if (relative.startsWith("packages/") || relative.startsWith("apps/desktop/")) return [{ ...file, root: checkout, relative }];
-    const inside = isWithin(absolute, checkout);
     const sibling = siblingCheckoutOf(absolute, checkout);
     const inSibling = sibling === undefined ? undefined : path.relative(sibling, absolute).split(path.sep).join("/");
     if (sibling !== undefined && (inSibling!.startsWith("packages/") || inSibling!.startsWith("apps/desktop/"))) return [{ ...file, root: sibling, relative: inSibling! }];
-    if (inside) return [];
     const root = factory === undefined ? undefined : factoryCheckoutOf(absolute, factory);
     const within = root === undefined ? undefined : path.relative(root, absolute).split(path.sep).join("/");
     return root !== undefined && within!.startsWith("plugins/") ? [{ ...file, root, relative: within! }] : [];
@@ -193,8 +192,8 @@ export async function unallowedImportEdits(context: GateContext, checkout: strin
   return found;
 }
 
-export async function shellEditRefusals(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities): Promise<EditRefusal[]> {
-  return refusalsOf(context, checkout, files, declared, [], false, true, undefined, undefined, undefined, true);
+export async function shellEditRefusals(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities, factory?: string): Promise<EditRefusal[]> {
+  return refusalsOf(context, checkout, files, declared, [], false, true, undefined, undefined, factory, true);
 }
 
 export type AllowAnswer = { readonly ok: true; readonly capabilities: readonly AllowedCapability[] } | { readonly ok: false; readonly reason: string };
@@ -214,11 +213,6 @@ async function recordYes(context: Pick<ClaimContext, "log" | "library" | "projec
   if (capabilities.length === 0) return { ok: false, reason: `${increment} lists no capabilities yet, so a yes would allow nothing: the agent lists the explored capability it means to change first.` };
   await context.log.append(context.project, { ...by, ...(context.folder === undefined ? {} : { folder: context.folder }), kind: "user-allowed", increment, capabilities });
   return { ok: true, capabilities };
-}
-
-function isWithin(file: string, folder: string): boolean {
-  const relative = path.relative(path.resolve(folder), file);
-  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 function coveringOf(tree: AnnotatedTree, imported: ImportedFolderPlace, file: string): { capability: string; title: string } | undefined {
@@ -370,15 +364,6 @@ function replaced(text: string, replacements: readonly Replacement[]): string {
   }, text);
 }
 
-function gitRootOf(file: string): string | undefined {
-  let root = path.dirname(file);
-  while (!existsSync(path.join(root, ".git"))) {
-    if (path.dirname(root) === root) return undefined;
-    root = path.dirname(root);
-  }
-  return root;
-}
-
 function commonDirOf(root: string): string {
   const dotGit = path.join(root, ".git");
   if (statSync(dotGit).isDirectory()) return realOf(dotGit);
@@ -394,24 +379,6 @@ function siblingCheckoutOf(file: string, checkout: string): string | undefined {
   const root = gitRootOf(file);
   if (own === undefined || root === undefined) return undefined;
   return commonDirOf(root) === commonDirOf(own) ? root : undefined;
-}
-
-function factoryCheckoutOf(file: string, factory: string): string | undefined {
-  const root = gitRootOf(file);
-  if (root === undefined) return undefined;
-  const home = realOf(factory);
-  const dotGit = path.join(root, ".git");
-  if (statSync(dotGit).isDirectory()) return realOf(root) === home ? root : undefined;
-  const pointed = /^gitdir:(.*)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
-  return pointed !== undefined && isWithin(realOf(path.resolve(root, pointed)), path.join(home, ".git", "worktrees")) ? root : undefined;
-}
-
-function realOf(folder: string): string {
-  try {
-    return realpathSync.native(folder);
-  } catch {
-    return path.resolve(folder);
-  }
 }
 
 function movedOnly(tree: AnnotatedTree, moves: readonly PendingChange[]): AnnotatedTree | undefined {

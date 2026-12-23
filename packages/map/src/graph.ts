@@ -1,6 +1,7 @@
 import type { AnnotatedTree, NodeHealth, SurveyedTest } from "@storytree/library";
 
 import { packageOf, packagesOf } from "./code-survey/code-survey.js";
+import { packageFolder } from "./code-survey/package-of.js";
 import type { ProjectSurvey } from "./code-survey/read-survey.js";
 
 export type SnapshotOrigin = "base" | "target" | "both";
@@ -164,7 +165,8 @@ function ownTestNodes(story: AnnotatedTree["stories"][number], read: StoryRead, 
 
 function ownStoryNodes(story: AnnotatedTree["stories"][number], read: StoryRead, sink: Sink, healthSource: "verified" | "reported", promisesByPackage: ReadonlyMap<string, Promises>): void {
   const ownPackage = packageOf(story);
-  const pathname = (file: string): string => normalizePath(`packages/${ownPackage}/${file}`);
+  const folder = packageFolder(story);
+  const pathname = (file: string): string => normalizePath(`${folder}/${file}`);
   const fileId = (file: string): string => `${read.tests?.some(test => test.path === file) ? "test" : "file"}:${pathname(file)}`;
   const at = { pathname, fileId };
   ownFileNodes(story, read, sink, healthSource, at);
@@ -194,7 +196,7 @@ function noteElsewhere(tree: AnnotatedTree, survey: ProjectSurvey, sink: Sink): 
         const node = nodes.get(contract.id);
         if (node?.number === undefined || proven.has(contract.id)) continue;
         const found = read.tests.flatMap(file => file.titles.filter(title => title.package === undefined && title.number === node.number)
-          .map(title => ({ path: normalizePath(`packages/${packageOf(story)}/${file.path}`), title: title.title, prefix: packageOf(home) })));
+          .map(title => ({ path: normalizePath(`${packageFolder(story)}/${file.path}`), title: title.title, prefix: packageOf(home) })));
         if (found.length > 0) nodes.set(contract.id, { ...node, elsewhere: [...node.elsewhere ?? [], ...found] });
       }
     }

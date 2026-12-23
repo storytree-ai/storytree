@@ -5,9 +5,9 @@ import path from "node:path";
 import { McpServer, type CallToolResult, type ServerContext } from "@modelcontextprotocol/server";
 import { callLines, endMergedClaims, outsideTextReads, type ActivityLog, type MergeWatch } from "@storytree/session-management";
 import { agentOf, harnessOfClient, SESSION_ENV, lineOf, requestOf, seenCaller, type Caller } from "@storytree/project-and-caller/caller";
-import { factoryFolder, findProject, idleAfterMs, importsOf, machineOf, readPartsOff, readStandIns, route, storytreeHome, type ImportedFolder, type LocateOptions, type Route } from "@storytree/project-and-caller";
+import { findProject, idleAfterMs, importsOf, machineOf, readPartsOff, readStandIns, route, storytreeHome, type ImportedFolder, type LocateOptions, type Route } from "@storytree/project-and-caller";
 import { mount, offSaid, recordKinds, standIn, switchedOff } from "@storytree/plugin-loader";
-import { unnamedPlugins } from "@storytree/plugin-loader/factory";
+import { pluginFolder, unnamedPlugins } from "@storytree/plugin-loader/factory";
 import { heldBack, type Agent, type HealthWorkItem, type Library, type Storytree, type WriteOptions } from "@storytree/library";
 import { VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type Consumer } from "@storytree/library/verbs";
 import { NOTE_TOOLS } from "@storytree/library/commands";
@@ -151,7 +151,7 @@ export interface ToolHost {
   readonly pipelineJobs: readonly PipelineJob[];
   readonly imports: (storytree: Storytree, project: string) => Promise<readonly ImportedFolder[]>;
   readonly heldBack: (items: readonly HealthWorkItem[]) => string | undefined;
-  readonly factory?: () => string | undefined;
+  readonly factory?: (plugin: string) => string | undefined;
 }
 
 export type ToolPart = (host: ToolHost) => ToolExtension | undefined;
@@ -196,7 +196,7 @@ function hostOf(options: AgentToolOptions, servedTools: readonly string[], { hom
     project: findProject(options.folder).project, tools: () => servedTools,
     imports,
     heldBack,
-    factory: () => factoryFolder(home).folder,
+    factory: (plugin) => pluginFolder(standIns, plugin),
     landing: landingOf(() => claimChecks, extensions, imports),
     pipelineJobs: mount(standIn(PIPELINE_JOB_PARTS, "pipelineJobs", standIns), off).mounted,
     ...(verbHome === undefined ? {} : { home: verbHome, ledger: path.join(path.dirname(options.dataDir!), "own") }),

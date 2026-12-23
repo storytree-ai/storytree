@@ -448,6 +448,9 @@ importers:
       '@storytree/plan-usage':
         specifier: workspace:*
         version: link:../plan-usage
+      '@storytree/plugin-loader':
+        specifier: workspace:*
+        version: link:../plugin-loader
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
@@ -455,15 +458,15 @@ importers:
         specifier: workspace:*
         version: link:../session-management
     devDependencies:
-      '@storytree/plugin-loader':
-        specifier: workspace:*
-        version: link:../plugin-loader
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
       '@types/node':
         specifier: ^24.13.6
         version: 24.13.6
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
@@ -1114,6 +1117,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       pg:
         specifier: ^8.23.0
         version: 8.23.0

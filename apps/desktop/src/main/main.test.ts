@@ -64,7 +64,7 @@ const app = standIn(Object.assign(new EventEmitter(), {
   isReady: () => true,
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
-  exit: (code) => { process.exitCode = code; process.disconnect(); },
+  exit: (code) => process.exit(code),
 }));
 const electron = standIn({ app, BrowserWindow });
 const load = Module._load;

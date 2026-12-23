@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import type { LagReading } from "./bridge.js";
 
@@ -30,12 +31,12 @@ function histogram() {
   return standIn;
 }
 
-async function watching(t: TestContext, { start = waitedOn, recorder }: { start?: typeof waitedOn; recorder?: string | undefined } = {}) {
+async function watching(t: TestContext, { start = waitedOn, recorder, written = Promise.resolve() }: { start?: typeof waitedOn; recorder?: string | undefined; written?: Promise<void> } = {}) {
   const { watchFreezes } = await import("./freeze-watch.js");
   const calls: LagReading[][] = [];
   const delay = histogram();
   const power = new EventEmitter();
-  const watch = watchFreezes({ start, recorder, record: async (readings: LagReading[]) => { calls.push([...readings]); }, power, delay });
+  const watch = watchFreezes({ start, recorder, record: async (readings: LagReading[]) => { calls.push([...readings]); await written; }, power, delay });
   const second = (...heldMs: number[]) => {
     for (const held of heldMs.length === 0 ? [0] : heldMs) delay.beat(held);
     t.mock.timers.tick(1_000);
@@ -103,9 +104,9 @@ test("5.11 · each time a window stops responding one freeze reading of no lengt
   assert.equal(calls.length, 4);
 });
 
-test("5.2 · the main process holds its stall readings, hands them over in one call at most every 30 seconds, and hands over what it still holds when stopped, which ends the watch", async (t) => {
+test("5.2 · the main process holds its stall readings, hands them over in one call at most every 30 seconds, and hands over what it still holds when stopped, a stall since its last read included, which ends the watch", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const { watch, calls, second, seconds } = await watching(t);
+  const { watch, calls, delay, second, seconds } = await watching(t);
   const window = new EventEmitter();
   watch.window(window);
   second();
@@ -125,14 +126,32 @@ test("5.2 · the main process holds its stall readings, hands them over in one c
   seconds(30);
   assert.equal(calls.length, 2, "no call when nothing is held");
   second(600);
+  second();
+  delay.beat(450);
   watch.stop();
-  assert.deepEqual(calls.slice(2), [[stall(600)]]);
+  assert.deepEqual(calls.slice(2), [[stall(600), stall(450)]]);
   second();
   second(900);
   window.emit("unresponsive");
   seconds(60);
   watch.stop();
   assert.equal(calls.length, 3);
+});
+
+test("5.2 · a stopped watch answers only once the stall it hands over has been written", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  let write!: () => void;
+  const written = new Promise<void>((resolve) => { write = resolve; });
+  const { watch, calls, second } = await watching(t, { written });
+  second();
+  second(600);
+  let answered = false;
+  const stopping = Promise.resolve(watch.stop()).then(() => { answered = true; });
+  assert.deepEqual(calls, [[stall(600)]]);
+  await setImmediate();
+  assert.equal(answered, false, "stop() answered before the stall it handed over was written");
+  write();
+  await stopping;
 });
 
 test("5.13 · a smoke run, a start check, a callback check or a start with the lag recorder off records no stall and no unresponsive window, where every other start, one in the background included, records both", async (t) => {

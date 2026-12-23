@@ -6,6 +6,7 @@ import type { NewLine, Storytree } from "@storytree/library";
 import { worktreeRoot } from "../activity/branch.js";
 import { filtersOff, runGit, type Git } from "../activity/git.js";
 import type { DeclaredCapabilities, ImportedFolderPlace, ReadsCode } from "../claims/edit-gate.js";
+import { factoryAt, nestedFactoryCheckouts, sessionFolder } from "../claims/factory-checkout.js";
 import { approvedHere, importsOf, machineOf, route, type LocateOptions } from "@storytree/project-and-caller";
 import { gated, refusalAnswer } from "./edit-gate.js";
 import { handoverGuard } from "./handover.js";
@@ -20,6 +21,8 @@ export const SHELL_GUARD = "--shell-guard";
 export const SHELL_GUARD_STEP: Step = { name: "shell-guard", floorMs: 3_000, ceilingMs: 6_000 };
 
 const NAMED = 20;
+
+const NESTED_BUDGET_MS = 2_000;
 
 const KILL_FROM_SEARCH = [
   /(?:(?:^|[|;&(]|\$\()\s*|\n[^\S\n]*)(?:sudo\s+)?(?:ps|pgrep)\b(?:(?!&&)[^;\n])*\|\s*(?:sudo\s+)?(?:xargs\b[^|;&\n]*?\s)?kill\b/,
@@ -74,20 +77,30 @@ export async function shellGuard(harness: string, input: unknown, made: HookLine
     const limit = guardMs ?? limitOf(home, SHELL_GUARD_STEP);
     const line = made?.lines[0];
     if (made === undefined || line?.kind !== "command-run") return undefined;
-    const where = route(made.folder, locate);
-    if (where.status === "not-a-project" || !approvedHere(where.project, made.folder, machineHome)) return undefined;
+    const factory = factoryAt(machineHome);
+    const folder = sessionFolder(made.folder, factory);
+    const where = route(folder, locate);
+    if (where.status === "not-a-project" || !approvedHere(where.project, folder, machineHome)) return undefined;
     const imports = rememberedImports(home, where.project);
     const edits = imports.flatMap(({ folder }) => shellEdits(baselines(home), folder, line, (error) => failed("observe", error), git));
-    const root = declared === undefined ? undefined : worktreeRoot(made.folder);
-    const touched = root === undefined ? [] : shellEdits(worktreeBaselines(home), root, line, (error) => failed("observe", error), git).flatMap((edit) => (edit.kind === "file-edited" ? edit.files : []));
-    const own = touched.length === 0 ? touched : offBase(root!, touched, git, limit);
-    if (edits.length === 0 && own.length === 0) return undefined;
+    const root = declared === undefined ? undefined : worktreeRoot(folder);
+    const changedIn = (checkout: string): string[] => {
+      const touched = shellEdits(worktreeBaselines(home), checkout, line, (error) => failed("observe", error), git).flatMap((edit) => (edit.kind === "file-edited" ? edit.files : []));
+      return touched.length === 0 ? touched : offBase(checkout, touched, git, limit);
+    };
+    const own = root === undefined ? [] : changedIn(root);
+    const nested = root === undefined ? [] : inNestedBudget(nestedFactoryCheckouts(root, factory), failed, (checkout) => changedIn(checkout).map((file) => path.join(checkout, file)));
+    if (edits.length === 0 && own.length === 0 && nested.length === 0) return undefined;
     if (edits.length > 0) enqueue(home, where.project, edits);
     const changed = edits.flatMap((edit) => (edit.kind === "file-edited" ? edit.files.map((file) => ({ folder: edit.folder!, file })) : []));
-    const result = await withinLimit(SHELL_GUARD_STEP, limit, guardMs === undefined ? home : undefined, (limitMs) => gated(harness, { session: line.session, folder: made.folder, files: [] }, locate, machineHome, async (context, checkout, known) => {
+    const result = await withinLimit(SHELL_GUARD_STEP, limit, guardMs === undefined ? home : undefined, (limitMs) => gated(harness, { session: line.session, folder, files: [] }, locate, machineHome, async (context, checkout, known) => {
       const { shellEditRefusals, unallowedImportEdits } = await import("../claims/edit-gate.js");
       const unallowed = new Set(changed.length === 0 ? [] : (await unallowedImportEdits(context, checkout, changed.map(({ folder, file }) => ({ path: path.join(folder, file) })), known, isCode)).map(({ path: file }) => file));
-      const refused = own.length === 0 ? [] : await shellEditRefusals(context, checkout, own.map((file) => ({ path: file })), declared!);
+      const refusedOf = async (files: readonly string[]) => (files.length === 0 ? [] : shellEditRefusals(context, checkout, files.map((file) => ({ path: file })), declared!, factory));
+      const refused = [...(await refusedOf(own)), ...(await refusedOf(nested).catch((error: unknown) => {
+        failed("hook", error);
+        return [];
+      }))];
       return { told: changed.filter(({ folder, file }) => unallowed.has(path.join(folder, file))), refused };
     }, limitMs).catch((error: unknown) => {
       failed("hook", error);
@@ -119,8 +132,24 @@ function notice(changed: readonly { folder: string; file: string }[]): string {
   return `[storytree] Your last shell command changed ${where}: the user's original project, imported into storytree, which is changed only on the user's explicit permission (ADR-1015), and no yes of theirs covers these files. Do not restore them on your own, since the user may have changed their project themselves: tell the user what changed, and ask the user whether to keep it or restore it (git checkout or git clean there).`;
 }
 
-export function watchWorktree(home: string, root: string, line: NewLine, failed: (stage: HookFailure["stage"], error: unknown) => void, git: Git = runGit): void {
-  if (["session-started", "command-started", "file-edited"].includes(line.kind)) shellEdits(worktreeBaselines(home), root, line, (error) => failed("observe", error), git);
+export function watchWorktree(home: string, machineHome: string, project: string, folder: string, line: NewLine, failed: (stage: HookFailure["stage"], error: unknown) => void, git: Git = runGit): void {
+  if (!["session-started", "command-started", "file-edited"].includes(line.kind)) return;
+  const factory = factoryAt(machineHome);
+  const at = sessionFolder(folder, factory);
+  const root = worktreeRoot(at);
+  if (root === undefined || !approvedHere(project, at, machineHome)) return;
+  const watched = (checkout: string) => shellEdits(worktreeBaselines(home), checkout, line, (error) => failed("observe", error), git);
+  watched(root);
+  inNestedBudget(nestedFactoryCheckouts(root, factory), failed, watched);
+}
+
+function inNestedBudget<T>(checkouts: readonly string[], failed: (stage: HookFailure["stage"], error: unknown) => void, read: (checkout: string) => readonly T[]): T[] {
+  const spent = Date.now() + NESTED_BUDGET_MS;
+  return checkouts.flatMap((checkout) => {
+    if (Date.now() < spent) return read(checkout);
+    failed("observe", new Error(`the time the nested factory worktrees share was spent before ${checkout} was read`));
+    return [];
+  });
 }
 
 function offBase(root: string, files: readonly string[], run: Git, limitMs: number): string[] {

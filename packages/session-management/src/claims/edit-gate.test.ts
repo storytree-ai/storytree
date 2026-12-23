@@ -184,32 +184,45 @@ test("5.116 · an edit the gate refuses because another live session's held incr
   }
 });
 
-test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory folder or a git worktree of it, declaring a capability of that plugin's story, is refused naming the holder or the way through as 5.31 refuses a storytree file; a session's own listed capability, a plugin file that declares none, and a folder that is no checkout of the factory are never refused", async () => {
+function factoryCheckouts(root: string) {
+  const checkout = path.join(root, "project");
+  const factory = path.join(root, "factory");
+  const lane = path.join(root, "factory-lane");
+  const elsewhere = path.join(root, "elsewhere");
+  const nested = path.join(checkout, ".claude", "worktrees", "factory-increment-voice-a1b2c3");
+  const nestedElsewhere = path.join(checkout, ".claude", "worktrees", "elsewhere-lane");
+  const plugin = (folder: string) => {
+    const src = path.join(folder, "plugins", "voice", "src");
+    mkdirSync(src, { recursive: true });
+    writeFileSync(path.join(src, "listen.ts"), "/**\n * Capability 1 · Listening: the microphone.\n */\nexport const listen = 1;\n");
+    writeFileSync(path.join(src, "tools.ts"), "/**\n * Capability 2 · The read tools: what it reads.\n */\nexport const tools = 1;\n");
+    writeFileSync(path.join(src, "plain.ts"), "export const plain = 1;\n");
+  };
+  mkdirSync(checkout, { recursive: true });
+  writeFileSync(path.join(checkout, ".gitignore"), ".claude/worktrees/\n");
+  git(checkout, "init", "-q");
+  git(checkout, "add", ".");
+  git(checkout, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "project");
+  for (const folder of [factory, elsewhere]) {
+    mkdirSync(folder, { recursive: true });
+    plugin(folder);
+    git(folder, "init", "-q");
+    git(folder, "add", ".");
+    git(folder, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "plugin");
+  }
+  git(factory, "worktree", "add", "-q", "--detach", lane, "HEAD");
+  git(factory, "worktree", "add", "-q", "--detach", nested, "HEAD");
+  git(elsewhere, "worktree", "add", "-q", "--detach", nestedElsewhere, "HEAD");
+  return { checkout, factory, lane, elsewhere, nested, nestedElsewhere };
+}
+
+test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory folder or a git worktree of it, inside the session's checkout or outside it, declaring a capability of that plugin's story, is refused naming the holder or the way through as 5.31 refuses a storytree file; a session's own listed capability, a plugin file that declares none, and a folder that is no checkout of the factory are never refused", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
   const log = await openActivityLog(testServerUrl());
   try {
     await withTempDir(async (root) => {
-      const checkout = path.join(root, "project");
-      const factory = path.join(root, "factory");
-      const lane = path.join(root, "factory-lane");
-      const elsewhere = path.join(root, "elsewhere");
-      const plugin = (folder: string) => {
-        const src = path.join(folder, "plugins", "voice", "src");
-        mkdirSync(src, { recursive: true });
-        writeFileSync(path.join(src, "listen.ts"), "/**\n * Capability 1 · Listening: the microphone.\n */\nexport const listen = 1;\n");
-        writeFileSync(path.join(src, "tools.ts"), "/**\n * Capability 2 · The read tools: what it reads.\n */\nexport const tools = 1;\n");
-        writeFileSync(path.join(src, "plain.ts"), "export const plain = 1;\n");
-      };
-      mkdirSync(checkout, { recursive: true });
-      for (const folder of [factory, elsewhere]) {
-        mkdirSync(folder, { recursive: true });
-        plugin(folder);
-        git(folder, "init", "-q");
-        git(folder, "add", ".");
-        git(folder, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "plugin");
-      }
-      git(factory, "worktree", "add", "-q", "--detach", lane, "HEAD");
+      const { checkout, factory, lane, elsewhere, nested, nestedElsewhere } = factoryCheckouts(root);
 
       const library = await storytree.openProject(project);
       const imported = await library.importPluginPlan("voice", {
@@ -233,6 +246,11 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
       assert.deepEqual(unlisted && { ...unlisted }, { refused: "unlisted", capability: tools, title: "2 · The read tools", file: "plugins/voice/src/tools.ts", increment: mine, listed: [listen] }, "in a worktree of the factory, beside the session's checkout");
       const inFactory = await gate("A", factory, "tools.ts");
       assert.deepEqual(inFactory && { ...inFactory }, { refused: "unlisted", capability: tools, title: "2 · The read tools", file: "plugins/voice/src/tools.ts", increment: mine, listed: [listen] }, "in the factory folder itself");
+      assert.equal(await gate("A", nested, "listen.ts"), undefined, "in a worktree of the factory inside the session's checkout, a capability on the session's own list");
+      assert.equal(await gate("A", nested, "plain.ts"), undefined, "inside the session's checkout, a plugin file that declares no capability");
+      const inNested = await gate("A", nested, "tools.ts");
+      assert.deepEqual(inNested && { ...inNested }, { refused: "unlisted", capability: tools, title: "2 · The read tools", file: "plugins/voice/src/tools.ts", increment: mine, listed: [listen] }, "in a worktree of the factory inside the session's checkout");
+      assert.equal(await gate("A", nestedElsewhere, "tools.ts"), undefined, "a worktree inside the session's checkout of a repository that is not the factory");
       assert.equal(await gate("A", elsewhere, "tools.ts"), undefined, "a git repository that is no checkout of the factory");
       assert.equal(await editRefusal(as("A"), checkout, [{ path: path.join(lane, "plugins", "voice", "src", "tools.ts") }], declaredInTests, [], undefined, undefined), undefined, "no factory given");
 
@@ -243,6 +261,8 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
       assert.equal(held?.refused, "held");
       assert.equal(held?.refused === "held" ? [held.holder.session, held.on, held.file].join(" ") : undefined, `B ${theirs} plugins/voice/src/tools.ts`, "held on the list of B's increment");
       assert.match(refusalMessage(held!), /session B holds it on the capabilities list/);
+      const heldNested = await gate("A", nested, "tools.ts");
+      assert.deepEqual(heldNested && { ...heldNested }, { ...held! }, "held in the worktree inside the session's checkout as in the one outside");
 
       assert.equal((await release(as("A"), mine)).ok, true);
       assert.equal((await claim(as("B"), listen, "a quick fix to listening")).ok, true);

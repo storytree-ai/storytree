@@ -67,7 +67,7 @@ test("3.36 · a failure while judging the nested factory worktree's changed file
   });
 });
 
-test("3.36 · with several factory worktrees nested in the session's .claude/worktrees folder and Git slow in them, the session's start and the check after a command handle the session's own worktree first, start no further nested one once the time they share is spent, record each one skipped as an observe failure, and tell the own worktree's and the started one's changes", { timeout: 150_000 }, async () => {
+test("3.36 · with several factory worktrees nested in the session's .claude/worktrees folder and Git slow in them, the session's start and the check after a command handle the session's own worktree first, start no further nested one once the time they share is spent, record each one skipped as an observe failure, and tell the own worktree's and the started one's changes", { timeout: 150_000 }, async (t) => {
   await inNestedFactory(async (world) => {
     const { factory, folder, nested } = world;
     const worktrees = [nested, ...[2, 3].map((n) => path.join(path.dirname(nested), `factory-increment-voice-${n}`))];
@@ -78,15 +78,16 @@ test("3.36 · with several factory worktrees nested in the session's .claude/wor
       const ran: string[] = [];
       const slowed = new Set<string>();
       failures.length = 0;
+      t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
       const result = await step((args, options) => {
         const name = path.basename(options.cwd);
         ran.push(name);
         if (names.includes(name) && !slowed.has(name)) {
           slowed.add(name);
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_100);
+          t.mock.timers.tick(2_100);
         }
         return runGit(args, options);
-      });
+      }).finally(() => t.mock.timers.reset());
       const own = path.basename(folder);
       const ownFirst = ran.includes(own) && ran.lastIndexOf(own) < ran.findIndex((name) => names.includes(name));
       return { result, seen: { ownFirst, nestedStarted: slowed.size, skipped: failures.map(({ stage }) => stage) } };

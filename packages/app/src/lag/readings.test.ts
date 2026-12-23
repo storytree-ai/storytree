@@ -99,3 +99,43 @@ test("5.6 · an open-app reading keeps its four stages in the readings file, and
   appendFileSync(lagFile(home), broken.map((one) => `${JSON.stringify({ at: stored.at, version: "0.3.43", ...one })}\n`).join(""));
   assert.deepEqual(readReadings(home), [stored]);
 });
+
+test("5.4 · a freeze reading of the page or of the main process is written and read back whole, both sides' batches in the one file, and a malformed freeze is neither written nor read back", async (t) => {
+  const home = mkdtempSync(path.join(tmpdir(), "lag-in-use-"));
+  t.after(() => removeTemp(home));
+  const now = Date.parse("2026-12-23T09:00:00Z");
+  const runtime = () => createLagRuntime({ home, appVersion: "0.3.43", now: () => now });
+  const froze = (longestFrame: number, freeze: unknown) =>
+    ({ name: "freeze", response: 0, longFrames: longestFrame === 0 ? 0 : 1, longestFrame, settled: 0, progress: false, freeze }) as unknown as LagReading;
+  const typed = froze(340, { side: "page", surface: "menu:updates", input: { kind: "keydown", ago: 12 } });
+  const pageBatch = [typed, froze(2_800, { side: "page", surface: "forest" }), froze(200, { side: "page", surface: "story-panel", input: { kind: "pointerdown", ago: 0 } })];
+  const mainBatch = [froze(61_000, { side: "main", kind: "stall" }), froze(0, { side: "main", kind: "unresponsive" })];
+  const stamped = [...pageBatch, ...mainBatch].map((reading) => ({ at: "2026-12-23T09:00:00.000Z", version: "0.3.43", ...reading }));
+  const lines = () => readFileSync(lagFile(home), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown);
+
+  const prying = froze(340, { side: "page", surface: "menu:updates", typed: "secret", input: { kind: "keydown", ago: 12, key: "a" } });
+  await runtime().recordLag([prying, ...pageBatch.slice(1)]);
+  await runtime().recordLag(mainBatch);
+  assert.deepEqual(lines(), stamped);
+  assert.deepEqual(readReadings(home), stamped);
+  assert.deepEqual(readdirSync(home), [path.basename(lagFile(home))]);
+
+  const malformed: unknown[] = [
+    null, "page", {},
+    { side: "elsewhere", kind: "stall" },
+    { side: "page" },
+    { side: "page", surface: 3 },
+    { side: "page", surface: "forest", input: null },
+    { side: "page", surface: "forest", input: { kind: "keypress", ago: 1 } },
+    { side: "page", surface: "forest", input: { kind: "keydown" } },
+    { side: "page", surface: "forest", input: { kind: "keydown", ago: -1 } },
+    { side: "page", surface: "forest", input: { kind: "pointerdown", ago: "5" } },
+    { side: "main" },
+    { side: "main", kind: "crash" },
+  ];
+  const broken = malformed.map((freeze) => froze(250, freeze));
+  await runtime().recordLag(broken);
+  assert.deepEqual(lines(), stamped, "none of them is written");
+  appendFileSync(lagFile(home), broken.map((reading) => `${JSON.stringify({ at: "2026-12-23T09:00:00.000Z", version: "0.3.43", ...reading })}\n`).join(""));
+  assert.deepEqual(readReadings(home), stamped, "none of them is read");
+});

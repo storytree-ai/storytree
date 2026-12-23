@@ -111,3 +111,27 @@ test("5.8 · a smoke run, a start check, a callback check, a background start an
     assert.deepEqual(await inFile(), [wholeReading], `recorder ${recorder}`);
   }
 });
+
+test("5.13 · the one switch both halves read is off for a smoke run, a start check, a callback check and a start with the lag recorder off, and on for every other start, one in the background included", async () => {
+  const { recordsLag } = await import("./start.js");
+  const starts: [string, typeof waitedOn, string | undefined][] = [
+    ["a smoke run", { ...waitedOn, smoke: true }, undefined],
+    ["a start check", { ...waitedOn, startCheck: true }, undefined],
+    ["a callback check", { ...waitedOn, callbackCheck: true }, undefined],
+    ["the recorder off", waitedOn, "off"],
+    ["a background start with the recorder off", { ...waitedOn, background: true }, "off"],
+    ["a start its user waits on", waitedOn, undefined],
+    ["the recorder set on", waitedOn, "on"],
+    ["a background start", { ...waitedOn, background: true }, undefined],
+  ];
+  assert.deepEqual(starts.map(([what, start, recorder]) => [what, recordsLag(start, recorder)]), [
+    ["a smoke run", false],
+    ["a start check", false],
+    ["a callback check", false],
+    ["the recorder off", false],
+    ["a background start with the recorder off", false],
+    ["a start its user waits on", true],
+    ["the recorder set on", true],
+    ["a background start", true],
+  ]);
+});

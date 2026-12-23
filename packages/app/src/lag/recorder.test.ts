@@ -52,7 +52,8 @@ test("5.1 · a catalogue action its user takes becomes one reading of its respon
   recorder.frame(42_153, open("story_lib"));
 
   recorder.flush();
-  assert.deepEqual(sent, [[
+  assert.deepEqual(sent.flat().filter((reading) => reading.name === "freeze").map((reading) => reading.longestFrame), [400]);
+  assert.deepEqual(sent.map((batch) => batch.filter((reading) => reading.name !== "freeze")), [[
     { name: "open-island", response: 136, longFrames: 2, longestFrame: 80, settled: 350, progress: true, size: 14 },
     { name: "close-panel", response: 0, longFrames: 0, longestFrame: 0, settled: 16, progress: false },
     { name: "open-island", response: 0, longFrames: 0, longestFrame: 0, settled: 16, progress: true },

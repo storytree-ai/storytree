@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -736,4 +737,128 @@ test("4.50 a branch changing a capability.json whose entry is stale fails with c
   const current = await run(t, { library: fakeLibrary({ id: WHOLE_TAKEN, capabilities: ["cap-drawer", "cap-receipts"] }), env, changed: [TILL_JSON], root });
   assert.equal(current.code, 0, textOf(current.err));
   assert.ok(!textOf(current.err).includes(TILL_JSON), textOf(current.err));
+});
+
+async function stallingLibrary(t, url) {
+  const upstream = new URL(url);
+  const sockets = new Set();
+  let stalled;
+  const stall = new Promise((resolve) => (stalled = resolve));
+  const proxy = net.createServer((client) => {
+    const server = net.connect(Number(upstream.port), upstream.hostname);
+    for (const socket of [client, server]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+    }
+    client.pipe(server);
+    client.on("close", () => server.destroy());
+    let opened = false;
+    let pending = Buffer.alloc(0);
+    server.on("data", (chunk) => {
+      if (opened) return stalled(performance.now());
+      pending = Buffer.concat([pending, chunk]);
+      let at = 0;
+      while (!opened && pending.length >= at + 5 && pending.length >= at + 1 + pending.readUInt32BE(at + 1)) {
+        opened = pending[at] === "Z".charCodeAt(0);
+        at += 1 + pending.readUInt32BE(at + 1);
+      }
+      client.write(pending.subarray(0, at));
+      pending = pending.subarray(at);
+    });
+  });
+  t.after(() => {
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const address = new URL(url);
+  address.password = "";
+  address.hostname = "127.0.0.1";
+  address.port = String(proxy.address().port);
+  return { address: address.href, password: decodeURIComponent(upstream.password), stall };
+}
+
+test("4.52 · run as a script against a library that accepts the connection and then stops answering, the check exits 1 by itself soon after the deadline STORYTREE_CAPABILITY_LIST_DEADLINE_MS shortens, with one line on stderr saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const library = await stallingLibrary(t, url);
+  const home = mkdtempSync(path.join(tmpdir(), "capability-list-stall-"));
+  t.after(() => removeTemp(home));
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address } }));
+
+  const deadline = 1500;
+  const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
+  const child = spawn(process.execPath, ["--import", "tsx", script], {
+    cwd: path.resolve(path.dirname(script), "../../../.."),
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      ...queued(t, RETAKEN),
+      GITHUB_HEAD_REF: branchOf(RETAKEN),
+      STORYTREE_HOME: home,
+      PGPASSWORD: library.password,
+      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: String(deadline),
+    },
+  });
+  const timers = [setTimeout(() => child.kill("SIGKILL"), 45_000)];
+  t.after(() => {
+    timers.forEach(clearTimeout);
+    child.kill("SIGKILL");
+  });
+  let stderr = "";
+  child.stdout.resume();
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  let stalledAt;
+  library.stall.then((at) => {
+    stalledAt = at;
+    timers.push(setTimeout(() => child.kill("SIGKILL"), deadline + 8_000));
+  });
+  const ended = await new Promise((resolve) => child.on("close", (code, signal) => resolve({ code, signal, at: performance.now() })));
+
+  assert.ok(stalledAt !== undefined, `the check never asked the library anything past the connection's opening: ${stderr}`);
+  assert.deepEqual({ code: ended.code, signal: ended.signal }, { code: 1, signal: null }, `the check did not exit by itself with code 1 after the library stopped answering (SIGKILL is this test's kill timer): ${stderr}`);
+  assert.ok(ended.at - stalledAt < deadline + 5_000, `the check took ${Math.round(ended.at - stalledAt)} ms to exit after the library stopped answering, on a ${deadline} ms deadline`);
+  assert.equal(stderr.trimEnd().split("\n").length, 1, stderr);
+  assertStalledLine(stderr);
+});
+
+function assertStalledLine(line) {
+  assert.match(line, /stopped answering/i);
+  assert.match(line, /could not be reached/i);
+  assert.match(line, /not judged/i);
+}
+
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+async function assertGivesUpAtSixtySeconds(t, env) {
+  const root = repo(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  let answer;
+  const reach = () => {
+    asked += 1;
+    return new Promise(() => {});
+  };
+  capabilityList.checkBranch({ root, env, reach, changedFiles: () => [DRAWER], options: { survey } }).then((result) => (answer = result));
+  await turn();
+  assert.equal(asked, 1, "the library was asked");
+
+  t.mock.timers.tick(59_999);
+  await turn();
+  assert.equal(answer, undefined, "the check gave up before 60 seconds");
+
+  t.mock.timers.tick(1);
+  await turn();
+  assert.ok(answer !== undefined, "the check is still waiting on the library after 60 seconds");
+  assert.deepEqual({ code: answer.code, stalled: answer.stalled, errLines: answer.err.length }, { code: 1, stalled: true, errLines: 1 }, textOf(answer.err));
+  assertStalledLine(answer.err[0]);
+  assert.ok(!answer.err[0].includes("\n"), answer.err[0]);
+}
+
+test("4.52 · a pull request's check whose library never answers is still waiting just before 60 seconds, and at 60 seconds answers code 1, stalled, with one line saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  await assertGivesUpAtSixtySeconds(t, inCi(t, personEvent, "pull_request", { GITHUB_HEAD_REF: branchOf(WHOLE_TAKEN) }));
+});
+
+test("4.52 · a merge queue check whose library never answers is still waiting just before 60 seconds, and at 60 seconds answers code 1, stalled, with one line saying the library stopped answering, could not be reached and the branch was not judged", async (t) => {
+  await assertGivesUpAtSixtySeconds(t, queued(t, RETAKEN));
 });

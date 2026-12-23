@@ -584,3 +584,16 @@ test("14.2 · pnpm lint's Oxlint step refuses PR #989's regexes /^(.*)\\{(.*) =>
     "packages/a/src/churn.ts:3 regexp/no-super-linear-move",
   ], problems.join("\n"));
 });
+
+test("14.2 · pnpm lint's Oxlint step judges a sticky regex like any other: PR #2039's /[^<]*?cause: 'test failed',\\s*exitCode: (\\d+),\\s*signal: null/y is refused by regexp/no-super-linear-move, one line naming file, line, the rule and its message, and the sticky /cause: 'test failed',\\s*exitCode: (\\d+),\\s*signal: null/y, which starts with no open-ended run, gives no problem", async (t) => {
+  const root = checkout(t, {
+    "packages/a/src/report.mjs": lines(
+      String.raw`export const anchored = /cause: 'test failed',\s*exitCode: (\d+),\s*signal: null/y;`,
+      String.raw`export const scanned = /[^<]*?cause: 'test failed',\s*exitCode: (\d+),\s*signal: null/y;`,
+    ),
+  });
+
+  const problems = await oxlintProblems(root);
+  assert.deepEqual(problems.map((problem) => problem.replace(/(: ).*$/, "")), ["packages/a/src/report.mjs:2 regexp/no-super-linear-move"], problems.join("\n"));
+  assert.match(problems[0], SAYS["regexp/no-super-linear-move"]);
+});

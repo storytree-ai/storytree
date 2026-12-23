@@ -350,3 +350,42 @@ test("4.6 · the health worklist reads each plugin's latest main commit from the
   assert.deepEqual([...asked.at(-1)?.plugins ?? []], expected, "the health_worklist tool reads the same folders");
 });
 
+
+test("4.8 · a diff selection reads a plugin story's files under factory/plugins/<plugin>/ in both code readings, so one deleted or renamed there is placed by the base reading", async t => {
+  const repo = await repository(t);
+  const at = (file: string) => `factory/plugins/voice/${file}`;
+  await repo.write(at("package.json"), JSON.stringify({ name: "@x/voice", exports: { "./hush": "./src/hush.ts" } }));
+  await repo.write(at("survey-coverage.json"), JSON.stringify({ "src/loud.ts": { "2": 1 } }));
+  await repo.write(at("src/listen.ts"), "export const listen = 1;\n");
+  await repo.write(at("src/listen.test.ts"), 'import { listen } from "./listen.js";\ntest("1.1 listens", () => listen);\n');
+  await repo.write(at("src/hush.ts"), "export const hush = 1;\n");
+  await repo.write(at("src/hush.test.ts"), 'import { hush } from "@x/voice/hush";\ntest("2.1 hushes", () => hush);\n');
+  await repo.write(at("src/loud.ts"), "export const loud = 1;\n");
+  await repo.write(at("src/tune.ts"), "export const tune = 1;\n");
+  await repo.write(at("src/tune.test.ts"), 'import { tune } from "./tune.js";\ntest("3.1 tunes", () => tune);\n');
+  repo.git("add", "-A"); repo.commit("voice");
+  const base = repo.git("rev-parse", "HEAD");
+  await repo.write(at("src/listen.ts"), "export const listen = 2;\n");
+  repo.git("rm", "-q", at("src/hush.ts"), at("src/hush.test.ts"), at("src/loud.ts"));
+  repo.git("mv", at("src/tune.ts"), at("src/pitch.ts"));
+  await repo.write(at("src/tune.test.ts"), 'import { tune } from "./pitch.js";\ntest("3.1 tunes", () => tune);\n');
+  repo.git("add", "-A"); repo.commit("voice, reshaped");
+
+  const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
+  const plan = { arcs: [], stories: [{ id: "voice", title: "Talk to storytree by voice", plugin: "voice", health, capabilities: ["listening", "hushing", "tuning"].map((id, i) => ({ id, title: `${i + 1} · ${id}`, health, dependsOn: [], contracts: [{ id: `${id}-proof`, title: `${i + 1}.1 ${id} works`, health }] })) }] } as unknown as AnnotatedTree;
+  const answer = await focusProject({ projectTree: async () => plan }, repo.folder, { select: `diff:${base}..HEAD`, mode: "show" });
+
+  const changed = (answer.rows ?? []).filter(row => row.id.includes("factory/plugins/")).map(row => [row.id, row.snapshot, row.unresolved]).sort();
+  assert.deepEqual(changed, [
+    [`file:${at("src/hush.ts")}`, "base", undefined],
+    [`file:${at("src/listen.ts")}`, "both", undefined],
+    [`file:${at("src/loud.ts")}`, "base", undefined],
+    [`file:${at("src/pitch.ts")}`, "target", undefined],
+    [`file:${at("src/tune.ts")}`, "base", undefined],
+    [`test:${at("src/hush.test.ts")}`, "base", undefined],
+    [`test:${at("src/listen.test.ts")}`, "both", undefined],
+    [`test:${at("src/tune.test.ts")}`, "both", undefined],
+  ]);
+  assert.equal(answer.diff?.unresolved, 0);
+  assert.deepEqual((answer.rows ?? []).filter(row => row.kind === "capability").map(row => row.id).sort(), ["hushing", "listening", "tuning"]);
+});

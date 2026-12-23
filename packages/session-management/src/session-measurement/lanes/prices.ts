@@ -10,7 +10,7 @@ export const LIST_PRICES: Readonly<Record<string, ListPrice>> = {
   "claude-fable-5-1": { input: 10, cacheRead: 0.25, output: 50 },
   "claude-opus-5-5": { input: 4, cacheRead: 0.2, output: 20 },
   "claude-opus-5-6": { input: 4, cacheRead: 0.2, output: 20 },
-  "claude-sonnet-5-5": { input: 2, cacheRead: 0.2, output: 10 },
+  "claude-sonnet-5-5": { input: 2, cacheRead: 0.1, output: 10 },
   "claude-sonnet-5-6": { input: 2, cacheRead: 0.1, output: 10 },
   "claude-haiku-4-5": { input: 1, cacheRead: 0.1, output: 5 },
 };

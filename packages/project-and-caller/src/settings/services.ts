@@ -1,6 +1,6 @@
 import { VerbRefusal } from "@storytree/library/verbs";
 
-import { storytreeHome } from "../routing/index.js";
+import { storytreeHome } from "./home.js";
 import { SERVICE_NAME, setServiceOn } from "./settings.js";
 
 export function switchService(service: string, state: string, home: string = storytreeHome()): readonly string[] {

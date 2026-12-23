@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export type Architecture = "x64" | "arm64";
 export interface InstalledTools {
@@ -74,7 +75,25 @@ function toolsIn(dir: string, app: string, platform: NodeJS.Platform): Installed
   };
 }
 
-export function stageTools(installDir: string, home: string, arch: Architecture, platform: NodeJS.Platform = process.platform): InstalledTools {
+export interface Moving {
+  rename?(from: string, to: string): void;
+  pause?(ms: number): Promise<void>;
+}
+
+async function moveFolder(from: string, to: string, platform: NodeJS.Platform, placed: () => boolean, { rename = renameSync, pause = sleep }: Moving): Promise<void> {
+  for (let waits = 0; !placed(); waits++) {
+    try { return rename(from, to); } catch (error) {
+      const held = platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code!);
+      if (!held || waits === 240) {
+        if (placed()) return;
+        throw error;
+      }
+      await pause(250);
+    }
+  }
+}
+
+export async function stageTools(installDir: string, home: string, arch: Architecture, platform: NodeJS.Platform = process.platform, moving: Moving = {}): Promise<InstalledTools> {
   const installed = verifyPayload(installDir, arch, platform);
   const build = createHash("sha256").update(readFileSync(path.join(installed.dir, "payload.json"))).digest("hex").slice(0, 16);
   const dir = path.join(home, "app-tools", build);
@@ -86,15 +105,14 @@ export function stageTools(installDir: string, home: string, arch: Architecture,
     rmSync(next, { recursive: true, force: true });
     mkdirSync(path.dirname(dir), { recursive: true });
     cpSync(installed.dir, next, { recursive: true });
-    if (existsSync(dir)) {
-      const old = `${dir}.old-${process.pid}`;
-      renameSync(dir, old);
-      rmSync(old, { recursive: true, force: true });
-    }
-    try { renameSync(next, dir); } catch (error) {
-      rmSync(next, { recursive: true, force: true });
-      if (!whole()) throw error;
-    }
+    try {
+      if (existsSync(dir)) {
+        const old = `${dir}.old-${process.pid}`;
+        await moveFolder(dir, old, platform, whole, moving);
+        rmSync(old, { recursive: true, force: true });
+      }
+      await moveFolder(next, dir, platform, whole, moving);
+    } finally { rmSync(next, { recursive: true, force: true }); }
     verifyTools(dir, arch, platform);
   }
   return toolsIn(dir, installed.app, platform);

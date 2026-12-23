@@ -1,9 +1,9 @@
 import type { SchemaRecord, SchemaRecords, WriteOptions } from "../../records/index.js";
 import type { PendingChange, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
-import type { WorkModel } from "../../map/index.js";
+import type { CapabilityWriteOptions, WorkModel } from "../../map/index.js";
 
-export type PlanEditors = Pick<SchemaRecords, "get" | "history">
+export type PlanEditors = Pick<SchemaRecords, "get">
   & Pick<WorkModel, "editStory" | "editCapability" | "editContract" | "editEdge">
   & Pick<WorkInFlight, "editArc" | "editIncrement" | "pendChange" | "trimPending">;
 
@@ -121,7 +121,7 @@ export function refuseHoldOffArc(holds: readonly string[], onArc: readonly strin
   return `${off} is not an increment on ${arc ?? "the question's arc"}: hold it afterwards with \`storytree arc increment edit ${off} --held-on <question>\``;
 }
 
-export async function holdPlanChange(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: WriteOptions, named?: string): Promise<string | undefined> {
+export async function holdPlanChange(library: PlanEditors, claims: readonly PlanClaim[], session: string, change: PlanChange, writer: CapabilityWriteOptions, named?: string): Promise<string | undefined> {
   const increment = named ?? heldIncrement(claims, session);
   if (increment === undefined) return undefined;
   const pended = await library.pendChange(increment, change, writer);
@@ -138,21 +138,6 @@ export async function heldPending(library: PlanEditors, claims: readonly PlanCla
   return record?.type === "increment" ? ((record.fields as { pending?: PendingChange[] }).pending ?? []) : [];
 }
 
-async function plannedBy(library: Pick<SchemaRecords, "history">, increment: string, record: string): Promise<boolean> {
-  const [created] = await library.history({ id: record, oldest: 1 });
-  const started = (await library.history({ id: increment })).find((entry) => entry.record.fields["status"] === "active");
-  return created !== undefined && started !== undefined && created.seq > started.seq;
-}
-
-async function refuseSplitNest(library: PlanEditors, claims: readonly PlanClaim[], session: string, id: string, fields: Record<string, unknown>): Promise<string | undefined> {
-  const others = Object.keys(fields).filter((field) => field !== "parent");
-  if (others.length === 0) return undefined;
-  const increment = heldIncrement(claims, session);
-  if (increment === undefined || (await plannedBy(library, increment, id))) return undefined;
-  const parent = typeof fields["parent"] === "string" ? `parent ${fields["parent"]}` : "parent (cleared)";
-  return `Refused, nothing written: the ${parent} of capability ${id} goes to the live plan at once, but its ${others.join(", ")} would wait on increment ${increment} until it lands, so one edit cannot carry both. Give --parent alone (applied to the live plan at once), the ${others.join(", ")} in an edit of their own (pending on ${increment}), or the whole edit with --live.`;
-}
-
 function namedHold(claims: readonly PlanClaim[], session: string, named: string | undefined): { readonly pend?: string; readonly refused?: string } {
   if (named === undefined) return {};
   const onBranch = claims.filter((claim) => claim.session === session && claimedOnBranch(claim));
@@ -166,7 +151,7 @@ export async function editPlanRecord(
   library: PlanEditors,
   claims: readonly PlanClaim[],
   session: string,
-  { type, id, fields, live = false, nests = false, increment }: { readonly type: PlanRecordType; readonly id: string; readonly fields: Record<string, unknown>; readonly live?: boolean; readonly nests?: boolean; readonly increment?: string | undefined },
+  { type, id, fields, live = false, increment }: { readonly type: PlanRecordType; readonly id: string; readonly fields: Record<string, unknown>; readonly live?: boolean; readonly increment?: string | undefined },
   writer: WriteOptions,
 ): Promise<PlanEdit | null> {
   if (type === "contract") {
@@ -181,11 +166,7 @@ export async function editPlanRecord(
     const refused = refuseHeldIncrementEdit(claims, session, id, { body: fields["body"], capabilities: fields["capabilities"] as readonly string[] | undefined }, had);
     if (refused !== undefined) return { refused };
   }
-  if (nests && !live) {
-    const refused = await refuseSplitNest(library, claims, session, id, fields);
-    if (refused !== undefined) return { refused };
-  }
-  if (PLAN_TYPES.has(type) && !live && !nests) {
+  if (PLAN_TYPES.has(type) && !live) {
     const named = namedHold(claims, session, increment);
     if (named.refused !== undefined) return { refused: named.refused };
     const held = increment !== undefined && named.pend === undefined ? undefined : await holdPlanChange(library, claims, session, { record: id, fields }, writer, named.pend);

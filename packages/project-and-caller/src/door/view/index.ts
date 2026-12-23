@@ -1,11 +1,11 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import type { SettingsBridge } from "../settings/bridge.js";
+import type { SettingsBridge } from "../../settings/bridge.js";
 import { escape, readState, saveState, settle, SETTING_GROUPS } from "./render.js";
-import type { SettingGroup } from "../settings/settings.js";
+import type { SettingGroup } from "../../settings/settings.js";
 import { settingsStyles } from "./styles.js";
 
-export { SETTINGS_CHANNELS, type SettingsBridge } from "../settings/bridge.js";
+export { SETTINGS_CHANNELS, type SettingsBridge } from "../../settings/bridge.js";
 export { mountDecisionRights, renderDecisionRights } from "./decision-rights.js";
 
 type MountOptions = { returnFocus: HTMLElement; embedded?: boolean; group?: SettingGroup };

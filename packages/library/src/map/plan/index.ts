@@ -8,6 +8,7 @@ export type { ImportedPluginPlan, PluginPlan, PluginPlanCapability, PluginPlanHe
 export { WorkModel } from "./work-model.js";
 export type {
   CapabilityEdit,
+  CapabilityWriteOptions,
   ContractEdit,
   ContractWriteOptions,
   EdgeEdit,

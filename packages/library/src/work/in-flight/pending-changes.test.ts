@@ -145,6 +145,26 @@ for (const backend of [memory, postgres]) {
     assert.equal(await flight.stalePending("increment_000000000000"), null);
   });
 
+  contract("10.55", "an increment's branch reads a pending parent and no longer reads a pending cleared one, while the live plan keeps its own nesting", async ({ work, flight }) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ title: "Email form", story: story.id });
+    const receipts = await work.addCapability({ title: "Receipts", story: story.id });
+    const labels = await work.addCapability({ title: "Labels", story: story.id });
+    const options = { actor: "session:lane", levels: ["packages/sign-up/src/form"] };
+    await work.editCapability(labels.id, { parent: form.id }, options);
+    const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await flight.advanceIncrement(increment.id, "active");
+    const live = await work.projectTree();
+
+    await flight.pendChange(increment.id, { record: receipts.id, fields: { parent: form.id } }, options);
+    await flight.pendChange(increment.id, { record: labels.id, fields: { parent: undefined } });
+    const branch = await flight.withPending(increment.id, live);
+    const nesting = Object.fromEntries(branch!.stories[0]!.capabilities.map((capability) => [capability.id, "parent" in capability ? capability.parent : "top"]));
+    assert.deepEqual(nesting, { [form.id]: "top", [receipts.id]: form.id, [labels.id]: "top" });
+    assert.deepEqual(await work.projectTree(), live, "every other reader reads the live nesting");
+  });
+
   contract("10.56", "pending changes apply through the editors when the increment lands, marked with the pull request; stale or refused ones are parked as residue on its arc; applying again applies nothing twice", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -290,6 +310,42 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual((await flight.stalePending(again.id))?.map(({ moved }) => moved.seq), [moved.seq], "a field the edit sets has moved: stale");
     assert.deepEqual((await flight.applyPending(again.id, "#8"))?.residue?.changes.map(({ record }) => record), [form.id]);
     assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.description, "Typed elsewhere", "never applied over the newer value");
+  });
+
+  contract("4.53, 10.56", "a parent queued with no levels is refused, and one queued with levels is applied at a landing given none, as is a pending clear; a parent retired since it was queued, or one that now closes a loop, is parked as residue and not applied", async ({ work, flight, records }) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const add = async (title: string) => (await work.addCapability({ title, story: story.id })).id;
+    const form = await add("Email form");
+    const receipts = await add("Receipts");
+    const labels = await add("Labels");
+    const coupons = await add("Coupons");
+    const hints = await add("Hints");
+    const phone = await add("Phone");
+    const dialling = await add("Dialling code");
+    const options = { actor: "session:lane", levels: ["packages/sign-up/src/form"] };
+    await work.editCapability(labels, { parent: form }, options);
+    const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await flight.advanceIncrement(increment.id, "active");
+    await assert.rejects(flight.pendChange(increment.id, { record: receipts, fields: { parent: form } }), /has no folder with its own entry file/);
+    await flight.pendChange(increment.id, { record: receipts, fields: { parent: form } }, options);
+    await flight.pendChange(increment.id, { record: labels, fields: { parent: undefined } });
+    await flight.pendChange(increment.id, { record: hints, fields: { parent: coupons } }, options);
+    await flight.pendChange(increment.id, { record: phone, fields: { parent: dialling } }, options);
+    await records.retire(coupons, "coupons are dropped");
+    await work.editCapability(dialling, { parent: phone }, options);
+
+    const result = await flight.applyPending(increment.id, "#41");
+    const parentOf = async (id: string) => ((await records.get(id)) as SchemaRecord<"capability">).fields.parent ?? "top";
+    assert.deepEqual(
+      { applied: result?.applied, parents: [await parentOf(receipts), await parentOf(labels), await parentOf(hints), await parentOf(phone)] },
+      { applied: [receipts, labels], parents: [form, "top", "top", "top"] },
+      JSON.stringify(result?.residue?.changes),
+    );
+    const residue = result?.residue?.changes.map((change) => [change.record, change.why === "refused" ? change.refusal : change.why]) ?? [];
+    assert.deepEqual(residue.map(([record]) => record), [hints, phone]);
+    assert.match(residue[0]![1]!, /no live capability/);
+    assert.match(residue[1]![1]!, /cannot sit inside itself/);
   });
 
   contract("10.57", "an increment closed failed or withdrawn drops its pending changes, its history saying so, and the live plan is left as it was", async ({ work, flight, records, transactions }) => {

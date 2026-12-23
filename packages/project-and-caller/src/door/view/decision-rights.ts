@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { decisionRights } from "../settings/decision-rights.js";
+import { decisionRights } from "../../settings/decision-rights.js";
 import { escape } from "./render.js";
 import { decisionRightsStyles } from "./styles.js";
 

@@ -256,61 +256,41 @@ test("3.23 `library edit <capability> --parent <id>` nests it under a parent who
   });
 });
 
-test("3.23 `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, go to the live plan at once, not pending on the increment, and each answer says so; none makes it a top capability again", async () => {
+test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async () => {
   await inWorld(command, async (world) => {
-    const { library, claims, receipts, parentOf } = await shopWithCart(world);
+    const { library, story, claims, pricing, receipts, parentOf } = await shopWithCart(world);
+    const labels = await library.addCapability({ story: story.id, title: "Labels" });
     const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
     const increment = await library.addIncrement({ arc: arc.id, title: "Cart lines", objective: "Nest receipts", body: "Red then green" });
     const log = await openActivityLog(testServerUrl());
     try {
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };
       assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/cart-lines" }, increment.id, "driving the cart lines")).ok, true);
-      const held = await world.run(["library", "edit", receipts.id, "--description", "What the shopper keeps", "--project", world.project], as);
-      assert.equal(held.code, 0, held.stderr);
-      assert.match(held.stdout, new RegExp(`pending on increment ${increment.id}`), "an ordinary edit waits as a pending change");
+      const nested = await world.run(["library", "edit", labels.id, "--parent", claims.id, "--live", "--project", world.project], as);
+      assert.equal(nested.code, 0, `${nested.stderr}${nested.stdout}`);
+      assert.equal(await parentOf(labels.id), claims.id, "with --live the nest goes to the live plan");
 
-      const moved = await world.run(["library", "edit", receipts.id, "--parent", claims.id, "--project", world.project], as);
-      assert.equal(moved.code, 0, `${moved.stderr}${moved.stdout}`);
-      assert.doesNotMatch(moved.stdout, /pending on increment/, moved.stdout);
-      assert.match(moved.stdout, /live plan/, `the answer says it went to the live plan: ${moved.stdout}`);
-      assert.equal(await parentOf(receipts.id), claims.id, "the live capability sits under its parent");
-
-      const cleared = await world.run(["library", "edit", receipts.id, "--parent", "none", "--project", world.project], as);
-      assert.equal(cleared.code, 0, `${cleared.stderr}${cleared.stdout}`);
-      assert.doesNotMatch(cleared.stdout, /pending on increment/, cleared.stdout);
-      assert.match(cleared.stdout, /live plan/, `the answer says it went to the live plan: ${cleared.stdout}`);
-      assert.equal(await parentOf(receipts.id), undefined, "the live capability is a top capability again");
-
+      const before = [await library.get(receipts.id), await library.get(pricing.id), await library.get(labels.id)];
+      const answers: [string, number | null, boolean][] = [];
+      for (const [what, args] of [
+        ["a parent alone", [receipts.id, "--parent", claims.id]],
+        ["a parent beside a title", [pricing.id, "--title", "Prices", "--parent", claims.id, "--increment", increment.id]],
+        ["a cleared parent", [labels.id, "--parent", "none"]],
+      ] as const) {
+        const answer = await world.run(["library", "edit", ...args, "--project", world.project], as);
+        answers.push([what, answer.code, new RegExp(`pending on increment ${increment.id}`).test(answer.stdout)]);
+      }
+      assert.deepEqual(answers, [["a parent alone", 0, true], ["a parent beside a title", 0, true], ["a cleared parent", 0, true]]);
+      assert.deepEqual([await library.get(receipts.id), await library.get(pricing.id), await library.get(labels.id)], before, "the live plan is unchanged");
       const pending = ((await library.get(increment.id))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] }).pending ?? [];
-      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [[receipts.id, { description: "What the shopper keeps" }]], "no pending change carries the parent");
-    } finally {
-      await log.close();
-    }
-  });
-});
-
-test("3.23 · `library edit <capability> --title <title> --parent <id> --increment <increment>`, run by a session holding that increment on a branch, is refused with nothing written, saying to give --parent alone and the other fields in an edit of their own, or the whole edit with --live", async () => {
-  await inWorld(command, async (world) => {
-    const { library, claims, receipts, parentOf } = await shopWithCart(world);
-    const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Cart lines", objective: "Nest receipts", body: "Red then green" });
-    const log = await openActivityLog(testServerUrl());
-    try {
-      const as = { CLAUDE_CODE_SESSION_ID: "caller" };
-      assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/cart-lines" }, increment.id, "driving the cart lines")).ok, true);
-      const title = ((await library.get(receipts.id))?.fields as { title?: string }).title;
-      const history = await library.history({ id: receipts.id });
-
-      const refused = await world.run(["library", "edit", receipts.id, "--title", "Kept receipts", "--parent", claims.id, "--increment", increment.id], as);
-      const said = `${refused.stderr}${refused.stdout}`;
-      assert.notEqual(refused.code, 0, said);
-      assert.match(said, /--parent/, `it says to give the parent alone: ${said}`);
-      assert.match(said, /title/, `it names the field that would wait: ${said}`);
-      assert.match(said, /--live/, `or the whole edit with --live: ${said}`);
-      assert.equal(((await library.get(receipts.id))?.fields as { title?: string }).title, title, "the title is unchanged");
-      assert.equal(await parentOf(receipts.id), undefined, "the capability is not nested");
-      assert.deepEqual(await library.history({ id: receipts.id }), history, "nothing was written to it");
-      assert.deepEqual(((await library.get(increment.id))?.fields as { pending?: unknown[] }).pending ?? [], [], "nothing waits on the increment");
+      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [
+        [receipts.id, { parent: claims.id }],
+        [pricing.id, { title: "Prices", parent: claims.id }],
+        [labels.id, { parent: null }],
+      ]);
+      const cleared = await world.run(["library", "edit", labels.id, "--parent", "none", "--live", "--project", world.project], as);
+      assert.equal(cleared.code, 0, `${cleared.stderr}${cleared.stdout}`);
+      assert.equal(await parentOf(labels.id), undefined, "with --live the clear makes it a top capability again");
     } finally {
       await log.close();
     }

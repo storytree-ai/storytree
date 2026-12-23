@@ -6,7 +6,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { installCommand } from "./command.js";
 import { runInstalledConnection } from "../connect/installed.js";
-import { clearOlderTools, runningFrom, stageTools, verifyPayload, type Architecture, type InstalledTools } from "./payload.js";
+import { clearOlderTools, runningFrom, stageTools, verifyPayload, type Architecture, type InstalledTools, type Moving } from "./payload.js";
 import { agentFiles, agentLabel, installedToolServerCommand, reconnectAgents, type ConnectionOptions } from "../connect/index.js";
 import { openUninstaller, uninstall, uninstallAsks, uninstallReportFile } from "./uninstall.js";
 
@@ -16,6 +16,7 @@ interface DeliveryOptions {
   arch: Architecture;
   searchPath: string;
   platform?: NodeJS.Platform;
+  moving?: Moving;
 }
 
 export interface Launched {
@@ -112,7 +113,7 @@ export async function finishDelivery(options: DeliveryOptions, effects: {
   const installed = verifyPayload(options.installDir, options.arch, options.platform);
   const launched = await effects.launch(installed.app, options.home);
   await effects.waitForApp(options.home, undefined, launched || undefined);
-  const tools = stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform);
+  const tools = await stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform, options.moving);
   const command = installCommand({ ...options, tools });
   writeRecord(options, tools);
   return { state: "ready", tools, command };
@@ -141,7 +142,7 @@ export async function followBuildTools(options: DeliveryOptions & {
   let recorded: { installDir?: unknown; tools?: { dir?: unknown }; pending?: unknown } | undefined;
   try { recorded = JSON.parse(readFileSync(path.join(options.home, "delivery.json"), "utf8")); } catch { return undefined; }
   if (typeof recorded?.installDir !== "string" || path.resolve(recorded.installDir).toLowerCase() !== path.resolve(options.installDir).toLowerCase()) return undefined;
-  const tools = stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform);
+  const tools = await stageTools(options.installDir, options.home, options.arch, options.platform ?? process.platform, options.moving);
   const pending = Array.isArray(recorded.pending) && recorded.pending.length > 0;
   let followed: FollowedTools | undefined;
   if (recorded.tools?.dir !== tools.dir || pending) {

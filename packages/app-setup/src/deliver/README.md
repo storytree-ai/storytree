@@ -25,6 +25,8 @@ registrations and hooks and the `storytree` command at its copy (`followBuildToo
 then removes every other copy no process runs (`clearOlderTools`, 1.21): a copy's node.exe is deleted
 before the rest of it, and Windows refuses that while a session's node.exe runs from it (though it
 lets the folder be moved), so that copy stays whole until a later start. Uninstall's removal of the home reports such a copy as in use.
+Windows can also refuse to move a folder while a program holds a file inside it open, so there a
+refused move of a copy (EPERM, EACCES or EBUSY) is tried again every 250 ms for up to a minute (1.25).
 
 After verifying the payload, delivery starts the app executable **even if its database is
 already running**. The existing desktop second-instance handler restores a hidden window.

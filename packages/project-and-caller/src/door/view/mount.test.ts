@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Window, type HTMLButtonElement } from "happy-dom";
-import { readSettings } from "../settings/settings.js";
-import { withTempDir } from "../testing/folders.js";
+import { readSettings } from "../../settings/settings.js";
+import { withTempDir } from "../../testing/folders.js";
 import { mountSettings, type SettingsBridge } from "./index.js";
 
 function page(t: TestContext, bridge: SettingsBridge) {
@@ -27,7 +27,7 @@ function page(t: TestContext, bridge: SettingsBridge) {
   return { window, host, panel };
 }
 
-test("2.9 the mounted panel shows a failed read without rows, and clicking Retry reads again", async (t) => {
+test("8.3 the mounted panel shows a failed read without rows, and clicking Retry reads again", async (t) => {
   await withTempDir(async (home) => {
     const readings = readSettings(home);
     let reads = 0;
@@ -58,7 +58,7 @@ test("2.9 the mounted panel shows a failed read without rows, and clicking Retry
   });
 });
 
-test("2.9 the mounted panel keeps Save available after transport failure, and clicking it again saves", async (t) => {
+test("8.3 the mounted panel keeps Save available after transport failure, and clicking it again saves", async (t) => {
   await withTempDir(async (home) => {
     const readings = readSettings(home);
     const saves: { name: string; values: readonly string[] }[] = [];

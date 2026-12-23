@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 
-test("2.31 · the shared GitHub remotes table names a remote on every row, answers an owner/name pair or none, gives a host only on an SSH GitHub row, repeats no remote and holds a timed row", () => {
+test("1.22 · the shared GitHub remotes table names a remote on every row, answers an owner/name pair or none, gives a host only on an SSH GitHub row, repeats no remote and holds a timed row", () => {
   const seen = new Set<string>();
   for (const row of GITHUB_REMOTES) {
     const said = JSON.stringify(row.remote.slice(0, 80));

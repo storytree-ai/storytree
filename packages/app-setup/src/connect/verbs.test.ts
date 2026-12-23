@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import { VerbRefusal, type DoorWords, type Verb } from "@storytree/library/verbs";
+import { removeTemp } from "@storytree/test-waits";
 
 import { SETUP_FAMILIES, type SetupVerbContext } from "../door/verbs.js";
 
@@ -15,9 +16,9 @@ function verbOf(name: string): Verb<never, SetupVerbContext> {
   return setup.verbs.find((one) => "name" in one.command && one.command.name === name)! as Verb<never, SetupVerbContext>;
 }
 
-function beside(t: { after(fn: () => void): void }): string {
+function beside(t: { after(fn: () => Promise<void>): void }): string {
   const dir = mkdtempSync(path.join(tmpdir(), "setup-verbs-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   writeFileSync(path.join(dir, "storytree-deliver.mjs"), "console.log(JSON.stringify(process.argv.slice(2)));");
   return path.join(dir, "storytree.mjs");
 }

@@ -27,7 +27,7 @@ async function testLibrary(t: { after(fn: () => Promise<void>): void }, projects
 
 test("3.4: a chosen folder becomes a project (created if missing, suggested its own name); one already a project is said and nothing is created; a refused name or folder leaves nothing", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-add-project-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `my-site-${token}`;
   const library = await testLibrary(t, [name, `other-${token}`]);
@@ -107,7 +107,7 @@ test("3.7 adding one removed project's folder again brings that project back and
 
 test("removing a project whose marker git tracks leaves the folder as it is and says so; adding it again brings the project back", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-remove-tracked-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `tracked-${token}`;
   const library = await testLibrary(t, [name]);
@@ -133,7 +133,7 @@ test("removing a project whose marker git tracks leaves the folder as it is and 
 
 test("3.7 / 3.6 removing or deleting a project drops the approval its own storytree home remembers, so its folder is refused afterwards", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-forget-approval-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const removed = `removed-${token}`, deleted = `deleted-${token}`, shown = `shown-${token}`;
   const library = await testLibrary(t, [removed, deleted, shown]);
@@ -151,7 +151,7 @@ test("3.7 / 3.6 removing or deleting a project drops the approval its own storyt
 
 test("3.6 deleting a project drops its records for every machine once its name is typed, after a snapshot into this machine's backups that restores it; refused for a wrong name, the project in use, or one a live session holds a claim in", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-delete-project-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `downloads-${token}`, shown = `shown-${token}`;
   const library = await testLibrary(t, [name, shown]);
@@ -195,7 +195,7 @@ test("3.6 deleting a project drops its records for every machine once its name i
 
 test("3.6 a deleted project leaves no activity rows behind, nor the records the host hands it from the parts it mounts and leaves every computer's hidden list: a new project of its name starts with no old claims, and is shown", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-delete-traces-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `scratch-${token}`, shown = `shown-${token}`;
   const library = await testLibrary(t, [name, shown]);
@@ -224,7 +224,7 @@ test("3.6 a deleted project leaves no activity rows behind, nor the records the 
 
 test("3.6 a new project of a deleted one's name inherits nothing: not the lines an older computer's hooks wrote under the name since, nor a hidden list on a computer that has not listed its projects since", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-delete-again-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const token = `t-${randomBytes(4).toString("hex")}`;
   const name = `scratch-${token}`, shown = `shown-${token}`;
   const library = await testLibrary(t, [name, shown]);

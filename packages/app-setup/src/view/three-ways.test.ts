@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,12 +7,13 @@ import { randomBytes } from "node:crypto";
 import { setUpProject } from "../project/making.js";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { removeTemp } from "@storytree/test-waits";
 import { projectsOnThisComputer } from "../project/index.js";
 import { setupHelpActions } from "../door/help-actions.js";
 
 test("3.3 a project added from the app and one set up in its folder (by the terminal or the agent) both appear in the running app's list, and either one opens", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-three-ways-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const home = path.join(dir, "home");
   const token = `t-${randomBytes(4).toString("hex")}`;
   const [fromApp, inFolder] = [`from-app-${token}`, `in-folder-${token}`];

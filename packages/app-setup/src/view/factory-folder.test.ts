@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setFactory } from "@storytree/project-and-caller";
+import { removeTemp } from "@storytree/test-waits";
 
 import { setupHelpActions } from "../door/help-actions.js";
 
 test("3.11 The desktop app's first launch asks for no factory folder: setting up the first-run guide makes storytree's own, ~/.storytree/your-factory, when none is chosen, and leaves a chosen one alone", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-factory-folder-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const unused = async () => { throw new Error("not used here"); };
   const launch = (storytreeHome: string) => setupHelpActions({
     licenseFile: "", storytreeHome, chooseFolder: unused, openExternal: unused, copyText: unused, library: () => { throw new Error("not used here"); },
@@ -31,7 +32,7 @@ test("3.11 The desktop app's first launch asks for no factory folder: setting up
 
 test("3.12 The app reads this computer's factory folder and imports or switches it through the native picker with no approval: an empty folder is set up, a factory kept, the desktop app recorded as who switched it, a cancelled picker changes nothing and any other folder is refused with why", async (t) => {
   const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-app-factory-switch-")));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const unused = async () => { throw new Error("not used here"); };
   let picked: string | undefined;
   const home = path.join(dir, ".storytree", "0.3");

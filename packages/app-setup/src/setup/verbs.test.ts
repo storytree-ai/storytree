@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,7 +17,7 @@ test("8.10 · the app setup declares doctor, setup, project, import and pipeline
   assert.deepEqual(verbs.filter((one) => !one.callerless).map((one) => "name" in one.command && one.command.name), ["import", "wire"]);
 
   const dir = mkdtempSync(path.join(tmpdir(), "setup-verbs-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   writeFileSync(path.join(dir, "storytree-setup.mjs"), "console.log(JSON.stringify(process.argv.slice(2)));");
   const setup = SETUP_FAMILIES.find((family) => family.name === "setup")!.bare! as Verb<never, SetupVerbContext>;
   const context: SetupVerbContext = { folder: dir, script: path.join(dir, "storytree.mjs") };

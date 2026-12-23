@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { storytreeHome } from "./home.js";
 import {
@@ -290,14 +291,38 @@ export function makeFactoryFolder(home: string = storytreeHome()): { readonly fo
   return factory;
 }
 
-export function readStandIns(home: string = storytreeHome()): {
+const THIS_MODULE = fileURLToPath((import.meta.url as string | undefined) ?? pathToFileURL(__filename).href);
+
+function packageName(dir: string): unknown {
+  try {
+    return (JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as { name?: unknown }).name;
+  } catch {
+    return undefined;
+  }
+}
+
+export function ownFactory(from: string = THIS_MODULE): string | undefined {
+  for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
+    if (packageName(dir) === "storytree") {
+      const factory = path.join(dir, "factory");
+      return existsSync(path.join(factory, "plugins")) ? factory : undefined;
+    }
+    if (dir === path.dirname(dir)) return undefined;
+  }
+}
+
+export function readStandIns(home: string = storytreeHome(), from?: string): {
   readonly folder: string;
+  readonly factories?: readonly string[];
   readonly plugins: Readonly<Record<string, string>>;
   readonly switched: Readonly<Record<string, FactorySwitched>>;
   readonly history: Readonly<Record<string, readonly StandInSwitchedBack[]>>;
 } {
   const stored = readStored(home);
-  return { folder: factoryFolder(home).folder, plugins: stored[STAND_INS] ?? {}, switched: stored[STAND_INS_SWITCHED] ?? {}, history: stored[STAND_INS_HISTORY] ?? {} };
+  const folder = factoryFolder(home).folder;
+  const own = ownFactory(from);
+  const factories = own === undefined ? undefined : [...new Set(process.env.STORYTREE_FACTORY ? [folder, own] : [own, folder])];
+  return { folder, ...(factories === undefined ? {} : { factories }), plugins: stored[STAND_INS] ?? {}, switched: stored[STAND_INS_SWITCHED] ?? {}, history: stored[STAND_INS_HISTORY] ?? {} };
 }
 
 export type FactorySwitcher = { readonly through: "desktop app" | "command line" | "agent tool"; readonly session?: string };

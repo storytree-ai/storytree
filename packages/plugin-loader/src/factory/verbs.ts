@@ -71,17 +71,17 @@ const check = verb({
   },
   callerless: true,
   async act({ plugin, for: named }, { hostVerbs }: PluginPlace) {
-    const [{ factoryFolder }, { checkPlugin }] = await Promise.all([import("@storytree/project-and-caller"), import("./contract.js")]);
-    const checked = checkPlugin(factoryFolder().folder, plugin);
+    const [{ readStandIns }, { checkPlugin }, { pluginFolder, pluginLibrarian }] = await Promise.all([import("@storytree/project-and-caller"), import("./contract.js"), import("./factory.js")]);
+    const folder = pluginFolder(readStandIns(), plugin);
+    const checked = checkPlugin(folder, plugin);
     if (!checked.loads) {
       return { text: `${plugin} would not load:\n${checked.problems.map((problem) => `  - ${problem}`).join("\n")}`, next: [{ command: "plugin contract", tool: "plugin_contract", why: "what a plugin must contain" }] };
     }
     const adds = Object.entries(checked.adds).map(([kind, count]) => `${kind} (${count})`).join(", ");
-    const { pluginLibrarian } = await import("./factory.js");
-    const librarian = checked.adds.librarian === undefined ? undefined : pluginLibrarian(factoryFolder().folder, plugin);
+    const librarian = checked.adds.librarian === undefined ? undefined : pluginLibrarian(folder, plugin);
     const keeps = librarian === undefined ? "" : ` Its librarian, librarian-${plugin}, connects as the database role ${librarian.role}, which ${granted(librarian)}.`;
     const host = hostVerbs === undefined ? undefined : await hostVerbs();
-    const lacks = host === undefined ? undefined : await lackingLine(factoryFolder().folder, plugin, named, host);
+    const lacks = host === undefined ? undefined : await lackingLine(folder, plugin, named, host);
     const ownName = host !== undefined && Object.hasOwn(host.graph, plugin)
       ? `or switch ${plugin} off with the plugin of its name in its place`
       : "or add it under its own name, standing in for no module";
@@ -155,9 +155,9 @@ const importPlan = verb({
   },
   writes: true,
   async act({ plugin, adopt, from }, { library, writer, session, claims }: VerbContext & Partial<Pick<LibraryVerbContext, "claims">>) {
-    const [{ factoryFolder }, { pluginPlan, pluginPlanHeld }, { refuseHeldPlanWrite }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js"), import("@storytree/library/commands")]);
+    const [{ readStandIns }, { pluginFolder, pluginPlan, pluginPlanHeld }, { refuseHeldPlanWrite }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js"), import("@storytree/library/commands")]);
     try {
-      const folder = from === undefined ? factoryFolder().folder : path.resolve(from);
+      const folder = from === undefined ? pluginFolder(readStandIns(), plugin) : path.resolve(from);
       const plan = pluginPlan(folder, plugin);
       if (plan === undefined) throw new Error(`${plugin}'s storytree manifest names no plan`);
       const held = pluginPlanHeld(folder, plugin);
@@ -192,7 +192,7 @@ const fence = verb({
   inputs: {},
   writes: true,
   async act(_inputs, { project }: VerbContext) {
-    const [{ readStandIns }, { locateLibrary }, { fenceProject }, { pluginFences, pluginLibrarian }] = await Promise.all([
+    const [{ readStandIns }, { locateLibrary }, { fenceProject }, { pluginFences, pluginFolder, pluginLibrarian }] = await Promise.all([
       import("@storytree/project-and-caller"),
       import("@storytree/project-and-caller/routing"),
       import("@storytree/library/outside-writer"),
@@ -207,7 +207,7 @@ const fence = verb({
     for (const plugin of plugins) {
       let grants;
       try {
-        grants = pluginFences(standIns.folder, plugin);
+        grants = pluginFences(pluginFolder(standIns, plugin), plugin);
       } catch (error) {
         throw new VerbRefusal(`${[...lines, `${plugin}'s roles were not fenced: ${(error as Error).message}`].join("\n")}`, { next: [{ command: `plugin check ${plugin}`, tool: "check_plugin", why: "what is wrong with its manifest" }] });
       }
@@ -220,7 +220,7 @@ const fence = verb({
       } catch (error) {
         throw refused(new Error([...lines, `${plugin}: ${(error as Error).message}`].join("\n")));
       }
-      const librarian = pluginLibrarian(standIns.folder, plugin)?.role;
+      const librarian = pluginLibrarian(pluginFolder(standIns, plugin), plugin)?.role;
       lines.push(`${plugin}, fenced in ${project}'s library:`, ...grants.map((grant) => `  ${grant.role} ${granted(grant)}${grant.role === librarian ? ` (librarian-${plugin} connects as it)` : ""}`));
     }
     return { text: lines.join("\n") };

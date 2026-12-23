@@ -37,3 +37,16 @@ export function ownCodeVersion(hostDir: string): string | undefined {
     return undefined;
   }
 }
+
+export function ownPlugins(hostDir: string): ReadonlyMap<string, string> | undefined {
+  try {
+    const top = path.resolve(hostDir, git(hostDir, "rev-parse", "--show-cdup"));
+    const listed = git(top, "ls-tree", "-d", "-z", "HEAD", "--", "factory/plugins/").split("\0").filter((entry) => entry !== "");
+    return new Map(listed.map((entry) => {
+      const [object, folder] = entry.split("\t") as [string, string];
+      return [path.join(top, folder), object];
+    }));
+  } catch {
+    return undefined;
+  }
+}

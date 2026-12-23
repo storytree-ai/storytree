@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { readServicesOn, readStandIns, storytreeHome } from "@storytree/project-and-caller";
 
-import { ownCodeVersion } from "../factory/own-code.js";
+import { ownCodeVersion, ownPlugins } from "../factory/own-code.js";
 import { pnpmInstall, pullFactory, type Install } from "../factory/pull.js";
 import { readStatus, takeRestarts, writeStatus, type Status } from "../listing/status.js";
 import { freshMountedServices, mountedServices, type Declared } from "./declared.js";
@@ -64,6 +64,8 @@ class Host {
   private declared: Map<string, Declared>;
   private readonly factoryFolder: string;
   private commit: string | undefined;
+  private own: ReturnType<typeof ownPlugins>;
+  private readonly moved = new Set<string>();
   private readonly began: string | undefined;
   private readonly startedAt = new Date().toISOString();
   private stopped = false;
@@ -76,6 +78,7 @@ class Host {
     this.declared = new Map(mounted.services.map((service) => [service.id, service]));
     this.factoryFolder = readStandIns(o.home).folder;
     this.commit = commitOf(this.factoryFolder);
+    this.own = ownPlugins(o.hostDir);
     this.began = o.ownCode();
     this.supervisor = new Supervisor({ clock: o.clock, log: o.log, start: (service) => o.start(this.declared.get(service.id)!, o.home, o.log), changed: () => this.write() });
     o.log(`service host: ${this.declared.size} service${this.declared.size === 1 ? "" : "s"} declared by the mounted parts${this.commit === undefined ? "" : `; factory at ${this.commit.slice(0, 12)}`}`);
@@ -116,24 +119,37 @@ class Host {
     if (!this.stopped) this.cancel = this.o.clock.after(this.o.tickMs, () => this.tick());
   }
 
-  private async restartMoved(plugins: readonly string[]): Promise<void> {
-    if (plugins.length === 0) return;
+  private followOwn(): void {
+    const now = ownPlugins(this.o.hostDir);
+    if (now === undefined) return;
+    const before = this.own ?? now;
+    this.own = now;
+    const moved = [...new Set([...before.keys(), ...now.keys()])].filter((folder) => before.get(folder) !== now.get(folder)).sort();
+    if (moved.length === 0) return;
+    this.o.log(`service host: the checkout's factory plugins moved: ${moved.map((folder) => path.basename(folder)).join(", ")}`);
+    for (const folder of moved) this.moved.add(folder);
+  }
+
+  private async restartMoved(): Promise<void> {
+    if (this.moved.size === 0) return;
     let fresh: Awaited<ReturnType<typeof freshMountedServices>>;
     try {
       fresh = await freshMountedServices(this.o.hostDir, this.o.home);
     } catch (error) {
-      this.o.log(`service host: the services could not be read again after the move, so every service keeps its code from before: ${(error as Error).message.split("\n")[0]}`);
+      this.o.log(`service host: the services could not be read again after the move, so every service keeps its code from before until a later check reads them: ${(error as Error).message.split("\n")[0]}`);
       return;
     }
     if (this.stopped) return;
     sayOff(this.o.log, fresh.off);
     const running = new Set(this.supervisor.states().map((state) => state.id));
+    const before = this.declared;
     this.declared = new Map(fresh.services.map((service) => [service.id, service]));
     this.apply();
     for (const service of this.declared.values()) {
-      if (!running.has(service.id) || !("plugin" in service.from) || !plugins.includes(service.from.plugin)) continue;
+      if (!running.has(service.id) || ![before.get(service.id), service].some((one) => one !== undefined && this.moved.has(one.folder))) continue;
       this.supervisor.restart(service.id, { run: service.run, because: "its code moved; starting it on the new code" });
     }
+    this.moved.clear();
   }
 
   async stop(): Promise<void> {
@@ -152,7 +168,7 @@ class Host {
       else if (pulled.moved) {
         this.commit = pulled.to;
         this.o.log(`service host: the factory moved from ${pulled.from.slice(0, 12)} to ${pulled.to.slice(0, 12)}${pulled.reinstalled ? ", reinstalled" : ""}; its plugins moved: ${pulled.plugins.length === 0 ? "none" : pulled.plugins.join(", ")}`);
-        await this.restartMoved(pulled.plugins);
+        for (const plugin of pulled.plugins) this.moved.add(path.join(this.factoryFolder, "plugins", plugin));
       }
     } catch (error) {
       this.o.log(`service host: the factory was not updated: ${(error as Error).message.split("\n")[0]}`);
@@ -169,6 +185,13 @@ class Host {
       this.o.exit(RESTART);
       return;
     }
+    try {
+      this.followOwn();
+      await this.restartMoved();
+    } catch (error) {
+      this.o.log(`service host: the services whose code moved were not restarted: ${(error as Error).message.split("\n")[0]}`);
+    }
+    if (this.stopped) return;
     this.write();
     this.cancelPull = this.o.clock.after(this.o.pullMs, () => void this.keep());
   }

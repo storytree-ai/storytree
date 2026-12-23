@@ -119,6 +119,14 @@ async function levelsBehindOf(cwd: string, library: Library, parent: string, pen
   return folders(holding.flatMap(({ id }) => survey[id]?.parts?.capabilities[parent] ?? []));
 }
 
+function planReads(cwd: string, library: () => Promise<Library>): Pick<CommandPlace, "testedNumbers" | "placeFiles" | "levelsBehind"> {
+  return {
+    testedNumbers: async (capability) => testedNumbersOf(cwd, await library(), capability),
+    placeFiles: async (paths) => placeFilesOf(cwd, await library(), paths),
+    levelsBehind: async (parent, pendingOf) => levelsBehindOf(cwd, await library(), parent, pendingOf),
+  };
+}
+
 async function watcher(): Promise<unknown> {
   const { agentRunnerWatcher } = await import("@storytree/agent-pool/interface");
   return agentRunnerWatcher();
@@ -158,12 +166,12 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
         const named = whereOf({ ...fieldsOf(declared, given), ...given });
         const input = Object.fromEntries(Object.entries(given).filter(([key]) => !(where as readonly string[]).includes(key)));
         if (declared.agentOnly !== undefined && commandSession() === undefined) throw new Refusal(`Run storytree ${face.family} ${face.name} from the agent's shell: ${declared.agentOnly}.`);
-        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), pipelineJobs: () => pipelineJobs(), claims: () => context.claims(), testedNumbers: async (capability) => testedNumbersOf(context.cwd, await context.library(), capability), placeFiles: async (paths) => placeFilesOf(context.cwd, await context.library(), paths), pluginInFactory, levelsBehind: async (parent, pendingOf) => levelsBehindOf(context.cwd, await context.library(), parent, pendingOf), watcher };
+        const place: CommandPlace = { folder: context.cwd, ...(context.script === undefined ? {} : { script: context.script }), journey: () => context.journey(), out: (text) => context.out(text), surfaces, parts, hostVerbs, projectRecords: () => projectRecords(), pipelineJobs: () => pipelineJobs(), claims: () => context.claims(), ...planReads(context.cwd, () => context.library()), pluginInFactory, watcher };
         const activity = declared.callerless ? undefined : await context.activityContext();
         const opened = activity === undefined ? { ...place, ...soleSession() } as CommandCaller & CommandPlace : { ...place, ...activity, sessions: arcSessions(activity.log) };
         const writes = writesNow(declared, given);
         const written = !writes || declared.callerless ? undefined : await writtenLibrary(opened.library, named);
-        const caller = written === undefined ? opened : { ...opened, library: written, claims: () => context.claims(written.name) };
+        const caller = written === undefined ? opened : { ...opened, ...planReads(context.cwd, async () => written), library: written, claims: () => context.claims(written.name) };
         const answer = await declared.act(input, writes ? writing(caller, context) : caller, WORDS);
         const seen = answer.opened === undefined || answer.opened.length === 0 ? {} : { opened: answer.opened };
         if (answer.raw) return { text: answer.text, raw: true, ...seen };

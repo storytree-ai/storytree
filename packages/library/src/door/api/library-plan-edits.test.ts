@@ -132,7 +132,7 @@ test("4.65 · retiring a capability with no live dependents retires every live e
   });
 });
 
-test("4.61 · retiring a capability live decisions name as frontCoverOf is refused naming each and frontCoverOf, nothing written, superseded and retired covers left out; succeeds once each is moved to a capability or a story", async () => {
+test("4.61 · retiring a capability live decisions name as frontCoverOf is refused naming each and frontCoverOf, and saying to replace the capability in each decision's frontCoverOf list, which the edit replaces whole, so the shelves to keep are named too, nothing written, superseded and retired covers left out; succeeds once each is moved to a capability or a story", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
@@ -153,6 +153,9 @@ test("4.61 · retiring a capability live decisions name as frontCoverOf is refus
       assert.deepEqual([...error.heldBy].sort(), [first.id, second.id].sort());
       for (const id of [target.id, first.id, second.id]) assert.ok(error.message.includes(id), error.message);
       assert.match(error.message, /frontCoverOf/);
+      assert.match(error.message, /\breplace\b[^.;]*\beach decision's\b[^.;]*\blist\b/i);
+      assert.match(error.message, /\breplaces\b[^.;]*\bwhole\b/i);
+      assert.match(error.message, /\bkeep\b/i);
       assert.ok(!error.message.includes(overtaken.id), error.message);
       assert.ok(!error.message.includes(gone.id), error.message);
       return true;

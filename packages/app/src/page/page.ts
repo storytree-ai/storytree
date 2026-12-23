@@ -119,6 +119,10 @@ function startMark<View extends ForestGlobe>(c: Context<View>, name: string): vo
   void c.parts.startMark(name).catch((error: unknown) => c.parts.failed(`the start mark "${name}" could not be sent`, error));
 }
 
+function startSettled<View extends ForestGlobe>(c: Context<View>, drewFirst: "kept" | "fresh"): void {
+  if (!c.marked.has("start settled kept") && !c.marked.has("start settled fresh")) startMark(c, `start settled ${drewFirst}`);
+}
+
 function timedRead<View extends ForestGlobe>(c: Context<View>): TimedRead {
   return (kept) => ({
     ...kept,
@@ -165,7 +169,8 @@ async function showSelection<View extends ForestGlobe>(c: Context<View>, { curre
     delete body.dataset.drew;
     delete body.dataset.selected;
     c.content.innerHTML = renderNoProjects();
-    return status.setState("empty");
+    status.setState("empty");
+    return startSettled(c, "fresh");
   }
   if (name === c.current && c.showing !== undefined) return;
   c.current = name;
@@ -277,7 +282,12 @@ function readingOptions<View extends ForestGlobe>(s: Scope<View>, view: View, la
     onTree: (fresh, news, survey, pins) => takeTree(s, view, fresh, news, survey, pins),
     onError: (error) => readFailed(s, error),
     onSettled: () => {
-      void (last === undefined ? Promise.resolve() : view.drawn()).then(() => { if (c.showing === s.mine) { c.status.showProgress(false); s.started(); } });
+      void (last === undefined ? Promise.resolve() : view.drawn()).then(() => {
+        if (c.showing !== s.mine) return;
+        c.status.showProgress(false);
+        s.started();
+        startSettled(c, last === undefined ? "fresh" : "kept");
+      });
     },
   };
 }

@@ -152,6 +152,7 @@ export const WORK_RECORD_SCHEMAS = {
           }
         })
         .optional(),
+      retiredByPrep: z.object({ rule: nonEmpty, why: nonEmpty, at: nonEmpty }).strict().optional(),
       score: z.object({ prediction: z.enum(VERDICTS).optional(), recommendation: z.enum(VERDICTS).optional(), by: nonEmpty, at: nonEmpty }).strict().optional(),
     })
     .strict()

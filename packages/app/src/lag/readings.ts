@@ -22,12 +22,20 @@ function parse(line: string): KeptReading | undefined {
   }
 }
 
+const ms = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+
 export function isReading(value: unknown): value is LagReading {
   if (typeof value !== "object" || value === null) return false;
   const r = value as Record<string, unknown>;
-  const ms = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   return typeof r.name === "string" && r.name.length > 0 && r.name.length <= 100 && ms(r.response) && ms(r.longFrames) && ms(r.longestFrame) && ms(r.settled)
-    && typeof r.progress === "boolean" && (r.size === undefined || ms(r.size)) && (r.frames === undefined || isTurnFrames(r.frames));
+    && typeof r.progress === "boolean" && (r.size === undefined || ms(r.size)) && (r.frames === undefined || isTurnFrames(r.frames))
+    && (r.start === undefined || isStartStages(r.start));
+}
+
+function isStartStages(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const s = value as Record<string, unknown>;
+  return typeof s.kept === "boolean" && ["appReady", "libraryOpen", "windowReady"].every((key) => ms(s[key]));
 }
 
 function isTurnFrames(value: unknown): boolean {

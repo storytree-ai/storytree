@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export interface PageWindow {
   readonly webContents: {
     on(event: "will-navigate", listener: (event: { preventDefault(): void }) => void): unknown;
@@ -23,4 +25,13 @@ export function keepPageInWindow(window: PageWindow, { headless }: { headless: b
   window.once("ready-to-show", () => {
     if (!window.isDestroyed()) window.show();
   });
+}
+
+export function pageWebPreferences(dir: string): Electron.WebPreferences {
+  return {
+    preload: path.join(dir, "preload.cjs"),
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+  };
 }

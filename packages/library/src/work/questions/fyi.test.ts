@@ -6,7 +6,7 @@ import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/i
 import { later } from "../../map/health/testing/health-record.js";
 import { untyped } from "../../testing/library-api.js";
 import { idList } from "../../knowledge/decisions/adr.js";
-import { connect } from "../../index.js";
+import { connect, type Library } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { commandInput } from "../../verbs/command-input.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
@@ -490,6 +490,16 @@ test("12.35 · fyi new's --about says to name the question when the FYI is about
   assert.match((create.inputs.about as { describe: string }).describe, /question/);
 });
 
+function reachingOnly(library: Library, made: readonly string[]): Library {
+  return new Proxy(library, {
+    get: (target, key) => {
+      if (key === "reachAll") return async () => (await target.reachAll()).filter(({ project }) => made.includes(project));
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 test("12.38 · fyi list --project <project|all> lists the unheard FYIs of each named library (all: this folder's and every one it reaches), each section headed `project <name>:` and each in fyi list's own form; a library it cannot open is said under its name; with no --project it lists this folder's as before", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
@@ -527,8 +537,9 @@ test("12.38 · fyi list --project <project|all> lists the unheard FYIs of each n
   assert.equal(await run(factory, [productName]), `project ${productName}:\n${productOwn}`, "a named project's unheard FYIs, in fyi list's own form");
   assert.doesNotMatch(productOwn, /The logo changed/, "a heard FYI is not listed");
 
-  assert.equal(await run(factory, ["all"]), `project ${factoryName}:\n${factoryOwn}\n\nproject ${productName}:\n${productOwn}`, "this folder's first, then each reached library, none outside the circle");
-  assert.doesNotMatch(await run(factory, ["all"]), /Somebody else's news/);
+  const ours = reachingOnly(factory, [factoryName, productName, outsideName]);
+  assert.equal(await run(ours, ["all"]), `project ${factoryName}:\n${factoryOwn}\n\nproject ${productName}:\n${productOwn}`, "this folder's first, then each reached library, none outside the circle");
+  assert.doesNotMatch(await run(ours, ["all"]), /Somebody else's news/);
 
   const unreadable = new Proxy(factory, {
     get: (target, key) => {
@@ -591,7 +602,7 @@ test("12.26 · fyi unplaced --project <project|all> lists the unplaced FYIs of e
   assert.equal(await run(product), productOwn, "with no --project it lists this folder's as before");
   assert.equal(await run(factory, productName), productSection, "another project's unplaced FYIs, as the voice sweep's step asks");
   assert.equal(await run(factory, productName, factoryName), `${productSection}\n\n${factorySection}`, "each named library");
-  assert.equal(await run(factory, "all"), `${factorySection}\n\n${productSection}`, "this folder's and every one it reaches");
+  assert.equal(await run(reachingOnly(factory, [factoryName, productName]), "all"), `${factorySection}\n\n${productSection}`, "this folder's and every one it reaches");
 
   const unreadable = new Proxy(factory, {
     get: (target, key) => {

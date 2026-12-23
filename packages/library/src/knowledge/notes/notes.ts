@@ -163,7 +163,7 @@ const open = verb({
     const elsewhere: NoteToolContext = { ...context, library, project: library.name, notesRead: async () => [], recordReads: async () => undefined };
     const data = { project: library.name };
     if (field !== undefined) return { ...(await openField(id, field, elsewhere)), data };
-    const answer = await openRecord(id, elsewhere);
+    const answer = await openRecord(id, elsewhere, ` --project ${library.name}`);
     return { ...answer, text: `project ${library.name}:\n${answer.text}`, data: { ...answer.data, ...data } };
   },
 });
@@ -223,7 +223,7 @@ const correctNote = verb({
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = [searchNotes, findText, open, writeNote, correctNote];
 
-async function openRecord(id: string, context: NoteToolContext): Promise<VerbAnswer> {
+async function openRecord(id: string, context: NoteToolContext, inProject = ""): Promise<VerbAnswer> {
   const { library } = context;
   const tree = await library.projectTree();
   for (const story of tree.stories) {
@@ -244,7 +244,7 @@ async function openRecord(id: string, context: NoteToolContext): Promise<VerbAns
   const notes = await library.search("");
   const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
-    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}\`.`);
+    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}${inProject}\`.`);
     const arc = tree.arcs.some((node) => node.id === id);
     throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing in this project has the id ${id}.`);
   }

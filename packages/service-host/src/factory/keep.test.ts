@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -11,7 +12,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { PULL_MS, RESTART, startHost } from "../running/host.js";
 import { handClock } from "../testing/clock.js";
 import { fixtureHome } from "../testing/fixture.js";
-import { factoryRepo } from "../testing/factory-repo.js";
+import { factoryRepo, git } from "../testing/factory-repo.js";
 
 const plugin = (name: string, exported: string, body: string): Record<string, string> => ({
   [`plugins/${name}/package.json`]: JSON.stringify({
@@ -97,6 +98,91 @@ test("4.4 · After the host's own code moves, the host stops its services and ex
     assert.equal(RESTART, 3);
     assert.ok(lines.includes("voice/listen: stopped"), "every service was stopped before it exited");
     assert.ok(lines.includes("service host: its own code moved (before to after); stopping every service and exiting 3, to start again on the new code"));
+  } finally {
+    await host.stop();
+  }
+});
+
+test("4.5 · After the storytree checkout moves, only the services whose plugin folder in its own factory/ changed restart", async (t) => {
+  const home = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-service-host-checkout-")));
+  t.after(() => removeTemp(home));
+  const voice = (said: string) => plugin("my-voice", "listen", listening(said));
+  const echo = (said: string) => plugin("my-echo", "listen", listening(said));
+  const repo = factoryRepo(t, { ...voice("voice computer"), ...echo("echo computer") }, home);
+  const checkout = path.join(home, "checkout");
+  const hostDir = path.join(checkout, "packages", "host");
+  const commit = (files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(checkout, file)), { recursive: true });
+      writeFileSync(path.join(checkout, file), text);
+    }
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "-q", "-m", "a change");
+  };
+  const inCheckout = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, text]) => [`factory/${file}`, text]));
+  execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+  commit({
+    "package.json": JSON.stringify({ name: "storytree" }),
+    "packages/host/package.json": JSON.stringify({ name: "host" }),
+    ...inCheckout({ ...voice("voice checkout"), ...plugin("my-quiet", "listen", listening("quiet checkout")) }),
+  });
+  setFactory(repo.clone, home);
+  for (const part of ["voice", "echo", "quiet"]) {
+    setPartOff(part, true, home, `my-${part}`);
+    setServiceOn(`${part}/listen`, true, home);
+  }
+
+  const clock = handClock();
+  const lines: string[] = [];
+  const host = startHost({ home, hostDir, clock, log: (line) => lines.push(line), install: async () => {}, ownCode: () => "fixed" });
+  const pid = (id: string) => host.supervisor.states().find((one) => one.id === id)?.pid;
+  const pids = (...ids: string[]) => ids.map((id) => pid(`${id}/listen`));
+  const said = (id: string, from = 0) => waitUntil(() => lines.slice(from).find((line) => line.startsWith(`${id}/listen: `) && / as pid \d+$/.test(line)), 20_000, `${id}/listen's line`);
+  const nextCadence = async (): Promise<number> => {
+    const mark = lines.length;
+    await clock.move(PULL_MS);
+    return mark;
+  };
+  const hostSaid = (from: number) => lines.slice(from).filter((line) => line.startsWith("service host: "));
+  const restarted = (from: number) => lines.slice(from).filter((line) => line.endsWith(": its code moved; starting it on the new code"));
+  const alone = (id: string) => [`${id}/listen: its code moved; starting it on the new code`];
+  const movedInCheckout = (name: string) => `service host: the checkout's factory plugins moved: ${name}`;
+  try {
+    assert.match(await said("voice"), /^voice\/listen: voice checkout as pid /);
+    await said("echo");
+    await said("quiet");
+
+    let held = pids("voice", "quiet");
+    repo.push({ ...voice("voice computer newer"), ...echo("echo computer newer") }, "both move on this computer");
+    let mark = await nextCadence();
+    assert.match(await said("echo", mark), /^echo\/listen: echo computer newer as pid /);
+    assert.deepEqual(pids("voice", "quiet"), held, "a move of this computer's clone restarts no service loaded from the checkout");
+    assert.deepEqual(restarted(mark), alone("echo"));
+
+    held = pids("echo", "quiet");
+    commit({ "README.md": "moved\n", ...inCheckout(voice("voice checkout two")) });
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice checkout two as pid /);
+    assert.deepEqual(pids("echo", "quiet"), held, "only the changed plugin's service restarts");
+    assert.deepEqual(restarted(mark), alone("voice"));
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
+
+    held = pids("echo", "quiet");
+    rmSync(path.join(checkout, "factory", "plugins", "my-voice"), { recursive: true });
+    commit({});
+    mark = await nextCadence();
+    assert.match(await said("voice", mark), /^voice\/listen: voice computer newer as pid /, "the checkout's copy gone, the service restarts on this computer's");
+    assert.deepEqual(pids("echo", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("voice"));
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-voice")]);
+
+    held = pids("voice", "quiet");
+    commit(inCheckout(echo("echo checkout")));
+    mark = await nextCadence();
+    assert.match(await said("echo", mark), /^echo\/listen: echo checkout as pid /, "a plugin added to the checkout takes over from this computer's");
+    assert.deepEqual(pids("voice", "quiet"), held);
+    assert.deepEqual(restarted(mark), alone("echo"));
+    assert.deepEqual(hostSaid(mark), [movedInCheckout("my-echo")]);
   } finally {
     await host.stop();
   }

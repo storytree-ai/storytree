@@ -7,6 +7,7 @@ import { VerbRefusal } from "@storytree/library/verbs";
 
 import { withTempDir } from "../testing/folders.js";
 import { partsSaid, switchedSaid, switchPart } from "./parts.js";
+import * as settings from "./settings.js";
 import { factoryFolder, makeFactoryFolder, readStandIns, setFactory } from "./settings.js";
 
 const parts = ["arc-surface", "forest", "library", "project-and-caller"];
@@ -174,6 +175,67 @@ test("2.27 STORYTREE_FACTORY names the factory folder for one run, which the hos
 
       delete process.env.STORYTREE_FACTORY;
       assert.equal(factoryFolder(home).folder, path.join(dir, "mine"), "a run without it keeps the computer's factory");
+    } finally {
+      if (before === undefined) delete process.env.STORYTREE_FACTORY;
+      else process.env.STORYTREE_FACTORY = before;
+    }
+  });
+});
+
+function checkout(at: string, factory = true): string {
+  mkdirSync(at, { recursive: true });
+  writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: "storytree" }));
+  if (factory) mkdirSync(path.join(at, "factory", "plugins"), { recursive: true });
+  return path.join(at, "factory");
+}
+
+test("2.31 · The factory folders plugins load from are the running checkout's own factory/, when it holds a plugins folder, then this computer's factory folder; a worktree names its own factory/ and never the main checkout's", async () => {
+  await withTempDir((dir) => {
+    const before = process.env.STORYTREE_FACTORY;
+    delete process.env.STORYTREE_FACTORY;
+    try {
+      const home = path.join(dir, ".storytree", "0.3");
+      const standard = path.join(dir, ".storytree", "your-factory");
+      const main = path.join(dir, "main");
+      const own = checkout(main);
+      const part = path.join(main, "packages", "part");
+      const inside = path.join(part, "src");
+      mkdirSync(inside, { recursive: true });
+      writeFileSync(path.join(part, "package.json"), JSON.stringify({ name: "@storytree/part" }));
+      mkdirSync(path.join(part, "factory", "plugins"), { recursive: true });
+
+      assert.deepEqual(readStandIns(home, inside).factories, [own, standard], "the checkout's own, past a package that is not the checkout's root, then this computer's default");
+      assert.equal(readStandIns(home, inside).folder, standard, "`folder` is still this computer's");
+      assert.equal(settings.ownFactory(inside), own);
+      assert.equal(settings.ownFactory(main), own, "the root itself");
+
+      const mine = path.join(dir, "mine");
+      mkdirSync(mine);
+      setFactory(mine, home);
+      assert.deepEqual(readStandIns(home, inside).factories, [own, mine], "the checkout's own, then the chosen folder");
+      assert.equal(readStandIns(home, inside).folder, mine);
+
+      const worktree = path.join(main, ".claude", "worktrees", "x");
+      checkout(worktree, false);
+      mkdirSync(path.join(worktree, "factory"));
+      assert.equal(settings.ownFactory(worktree), undefined, "a worktree whose factory/ holds no plugins folder has none, and never the main checkout's");
+      assert.equal("factories" in readStandIns(home, worktree), false);
+      assert.equal(readStandIns(home, worktree).folder, mine);
+
+      mkdirSync(path.join(worktree, "factory", "plugins"));
+      assert.deepEqual(readStandIns(home, worktree).factories, [path.join(worktree, "factory"), mine], "with its own, it names its own");
+
+      const elsewhere = path.join(dir, "elsewhere");
+      mkdirSync(path.join(elsewhere, "factory", "plugins"), { recursive: true });
+      assert.equal(settings.ownFactory(elsewhere), undefined, "a folder in no checkout has none");
+      assert.equal("factories" in readStandIns(home, elsewhere), false);
+
+      const forRun = path.join(dir, "factory-worktree");
+      mkdirSync(path.join(forRun, "plugins"), { recursive: true });
+      process.env.STORYTREE_FACTORY = forRun;
+      assert.deepEqual(readStandIns(home, inside).factories, [forRun, own], "STORYTREE_FACTORY first, then the checkout's own, in place of this computer's");
+      assert.equal(readStandIns(home, inside).folder, forRun);
+      assert.equal("factories" in readStandIns(home, elsewhere), false);
     } finally {
       if (before === undefined) delete process.env.STORYTREE_FACTORY;
       else process.env.STORYTREE_FACTORY = before;

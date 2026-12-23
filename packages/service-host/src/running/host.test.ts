@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 
 import { PLUGIN_INTERFACE, partsGraph, switchedOff } from "@storytree/plugin-loader";
-import { setPartOff, setServiceOn } from "@storytree/project-and-caller";
-import { waitUntil } from "@storytree/test-waits";
+import { setFactory, setPartOff, setServiceOn } from "@storytree/project-and-caller";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { fixtureHome } from "../testing/fixture.js";
 
@@ -93,4 +94,36 @@ test("1.5 · The agent runner's dispatcher and watcher run always while it is sw
   const graph = partsGraph(standing);
   assert.ok(Object.hasOwn(graph, "service-host"));
   assert.equal(switchedOff(graph, ["agent-pool"]).has("service-host"), false);
+});
+
+test("plugin-loader 5.30 · a plugin's services are hosted from the first factory folder holding it, the factory/ of the checkout the host's own folder sits in and then this computer's", (t) => {
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "storytree-service-host-own-")));
+  t.after(() => removeTemp(root));
+  const home = path.join(root, "home");
+  const computers = path.join(home, "factory");
+  const checkout = path.join(root, "checkout");
+  const own = path.join(checkout, "factory");
+  const hostDir = path.join(checkout, "packages", "host");
+  mkdirSync(hostDir, { recursive: true });
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ name: "storytree" }));
+  writeFileSync(path.join(hostDir, "package.json"), JSON.stringify({ name: "host" }));
+  const holds = (factory: string, plugin: string, service: string) => {
+    const dir = path.join(factory, "plugins", plugin);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: plugin, type: "module", exports: { "./services": "./services.js" }, storytree: { interface: PLUGIN_INTERFACE, services: [{ name: service, from: "./services", export: "listen", run: "always" }] } }));
+    writeFileSync(path.join(dir, "services.js"), "export const listen = { start() {} };\n");
+    return dir;
+  };
+  const newVoice = holds(own, "voice", "listen-new");
+  holds(computers, "voice", "listen-old");
+  const echo = holds(computers, "echo", "listen");
+  setFactory(computers, home);
+  setPartOff("voice", true, home, "voice");
+  setPartOff("echo", true, home, "echo");
+
+  const mounted = mountedServices(hostDir, home).services.map(({ id, folder, from }) => ({ id, folder, from })).sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(mounted, [
+    { id: "echo/listen", folder: echo, from: { plugin: "echo", factory: computers } },
+    { id: "voice/listen-new", folder: newVoice, from: { plugin: "voice", factory: own } },
+  ]);
 });

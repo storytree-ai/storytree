@@ -590,3 +590,56 @@ test("31.34 · library edit --frontCoverOf given one id stores a one-id list and
   assert.deepEqual((await library.frontCovers(link.id)).map(({ id }) => id), [decision.id]);
   assert.deepEqual((await library.frontCovers(form.id)).map(({ id }) => id), [decision.id]);
 });
+
+test("17.48 · library edit moving a contract to another capability says the number it takes, past the numbers its tests carry, and that its tests' titles take it; held, it names the number the change will apply", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")! as Verb<VerbInputs, LibraryVerbContext>;
+  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It serves" });
+  const story = await library.addStory({ title: "Context service" });
+  const retrieval = await library.addCapability({ title: "1 · Retrieval", story: story.id });
+  const api = await library.addCapability({ title: "2 · Context API", story: story.id });
+  const notes = await library.addCapability({ title: "Notes", story: story.id });
+  await library.editCapability(notes.id, { title: "Notes" });
+  const planned = async (capability: string, title: string) => (await library.addContract({ title, capability })).id;
+  const ranks = await planned(api.id, "Ranks by recency");
+  const cites = await planned(api.id, "Cites its sources");
+  const logs = await planned(notes.id, "Logs each read");
+  const counts = await planned(notes.id, "Counts each read");
+  const increment = await library.addIncrement({ arc: arc.id, title: "Ranking moves", objective: "Move them", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const claims: HeldClaim[] = [];
+  const context: LibraryVerbContext = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => claims,
+    testedNumbers: async (capability) => ({ tested: capability === retrieval.id ? ["1.3"] : [], untested: [] }),
+  };
+  const move = async (id: string) => (await edit.act({ "<id>": id, "<fields>": { capability: retrieval.id } }, context, WORDS)).text;
+  const titleOf = async (id: string) => ((await library.get(id))?.fields as { title: string }).title;
+
+  const live = await move(ranks);
+  assert.equal(await titleOf(ranks), "1.4 · Ranks by recency", "past the number a test carries");
+  assert.match(live, /Renumbered 2\.1 to 1\.4: rename its tests' titles to 1\.4/, live);
+  const liveUnnumbered = await move(logs);
+  assert.equal(await titleOf(logs), "1.5 · Logs each read");
+  assert.match(liveUnnumbered, /takes (number )?1\.5\b.*tests' titles/, liveUnnumbered);
+  assert.doesNotMatch(liveUnnumbered, /Its number|Renumbered/, "it had no number to change from");
+
+  claims.push({ session: "lane", increment: increment.id, since: "2026-12-23T00:00:00.000Z", branch: "claude/ranking-moves" });
+  const held = await move(cites);
+  assert.match(held, new RegExp(`pending on increment ${increment.id}`), held);
+  assert.match(held, /Its number 2\.2 becomes 1\.6 when the change applies: rename its tests' titles to 1\.6/, held);
+  const heldUnnumbered = await move(counts);
+  assert.match(heldUnnumbered, new RegExp(`pending on increment ${increment.id}`), heldUnnumbered);
+  assert.match(heldUnnumbered, /takes (number )?1\.7\b.*tests' titles/, heldUnnumbered);
+  assert.doesNotMatch(heldUnnumbered, /Its number|Renumbered/);
+  assert.deepEqual([await titleOf(cites), await titleOf(counts)], ["2.2 · Cites its sources", "Counts each read"], "the live contracts are left alone until the change applies");
+});

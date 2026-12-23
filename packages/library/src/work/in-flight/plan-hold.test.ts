@@ -158,6 +158,38 @@ test("10.65 · Given another live session claims a capability, directly or on it
   assert.deepEqual(await placeOf(), { capability: form.id, edge: undefined });
 });
 
+test("10.87 · the session's held edit moving a contract answers with the increment and the numbered title pended, past the tests it is told of; a held edit that pends nothing about the title answers with none", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Context service" });
+  const retrieval = await library.addCapability({ title: "3 · Retrieval", story: story.id });
+  const api = await library.addCapability({ title: "5 · Context API", story: story.id });
+  const ranks = await library.addContract({ title: "Ranks by recency", capability: api.id });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Ranking moves", objective: "Move it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const claims = [{ session: "lane", increment: increment.id, since: "2026-12-23T00:00:00.000Z", branch: "claude/ranking-moves" }];
+  const writer = { actor: "session:lane", testedNumbers: ["3.1", "3.2"] };
+  const move = (fields: Record<string, unknown>) => editPlanRecord(library, claims, "lane", { type: "contract", id: ranks.id, fields }, writer);
+
+  assert.deepEqual(await move({ capability: retrieval.id }), { held: increment.id, title: "3.3 · Ranks by recency" });
+  const pending = ((await library.get(increment.id))?.fields as { pending?: { after?: Record<string, unknown> }[] } | undefined)?.pending ?? [];
+  assert.deepEqual(pending.map(({ after }) => after), [{ capability: retrieval.id, title: "3.3 · Ranks by recency" }]);
+  assert.equal(((await library.get(ranks.id))?.fields as { title?: string } | undefined)?.title, "5.1 · Ranks by recency", "the live contract is left alone");
+
+  const cites = await library.addContract({ title: "Cites its sources", capability: api.id });
+  const described = await editPlanRecord(library, claims, "lane", { type: "contract", id: cites.id, fields: { description: "Names each file it read" } }, writer);
+  assert.deepEqual(described, { held: increment.id });
+});
+
 async function nestingPlan(t: { after: (hook: () => Promise<void>) => void }) {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

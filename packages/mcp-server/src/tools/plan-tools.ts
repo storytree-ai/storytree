@@ -1,7 +1,7 @@
 import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
 
-import { bareSaid, editPlanRecord, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite } from "@storytree/library/commands";
+import { bareSaid, editPlanRecord, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid } from "@storytree/library/commands";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
@@ -261,7 +261,7 @@ function editPlanTool(define: Define): void {
       title: title.optional(),
       description,
       story: z.string().min(1).optional().describe("A capability's story, to move it"),
-      capability: z.string().min(1).optional().describe("A contract's capability, to move it: with no title given, a contract whose number is another capability's takes this one's next free number"),
+      capability: z.string().min(1).optional().describe("A contract's capability, to move it: with no title given, a contract with no number, or with another capability's, takes this one's next free number, which the reply names"),
       edge: z.string().min(1).optional().describe("A contract's edge, to move it onto that link inside its story"),
       depends_on: z.array(z.string().min(1)).optional().describe("A capability's dependencies, replacing them"),
       parent: parent.describe("A capability's parent: the id of the capability of its story it sits inside, whose code holds a folder with its own entry file or a nested package for it, or \"none\" to clear it, making it a top capability of its story"),
@@ -447,12 +447,12 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   if (done === null) return { text: `Nothing in the plan has the id ${target} any more.`, refused: true };
   if ("refused" in done) return { text: done.refused, refused: true };
   if ("held" in done) {
-    const renumbers = move?.renumbers === true ? ` Its number ${move.from} is not its new capability's, so it takes that capability's next free number when the change applies: rename its tests' titles to that number then.` : "";
+    const renumbers = move === undefined ? "" : renumberedSaid(move.title, done.title, true);
     return { text: `Your change to ${kind} ${quoted(String(((await library.get(target))?.fields as { title?: string } | undefined)?.title))} (${target}) is ${heldSaid(done.held)}${renumbers}`, data: { id: target } };
   }
   const title = (done.edited.fields as { title: string }).title;
   const to = /^(\d+\.\d+) · /.exec(title)?.[1];
-  const renumbered = move?.from !== undefined && to !== undefined && to !== move.from ? ` Renumbered ${move.from} to ${to}: rename its tests' titles to ${to}, since a test's number is what credits its contract.` : "";
+  const renumbered = move === undefined ? "" : renumberedSaid(move.title, title, false);
   const shared = kind === "increment" ? await library.openListing((listing ?? []).filter((capability) => !had.includes(capability)), target) : [];
   const placed = kind === "contract" && to !== undefined && (changes.capability !== undefined || changes.edge !== undefined) ? placedSaid(await library.projectTree(), target, to) : "";
   const bare = await bareSaid(library, leaves, "plan_contract");
@@ -469,14 +469,14 @@ async function levelsBehind({ library, folder }: Call, story: string, parent: st
   return folders(survey[story]?.parts?.capabilities[parent] ?? []);
 }
 
-async function movedNumber(id: string, capability: string, call: Call): Promise<{ from?: string; renumbers: boolean; tested: string[] }> {
+async function movedNumber(id: string, capability: string, call: Call): Promise<{ title: string; tested: string[] }> {
   const tree = await call.library.projectTree();
   const titleOf = (want: string) => tree.stories.flatMap((story) => story.capabilities).find((one) => one.id === want)?.title;
   const own = ((await call.library.get(id))?.fields as { title?: string } | undefined)?.title ?? "";
   const from = /^(\d+\.\d+)(?![\d.])/.exec(own)?.[1];
   const prefix = /^(\d+) · /.exec(titleOf(capability) ?? "")?.[1];
-  const renumbers = from !== undefined && prefix !== undefined && !from.startsWith(`${prefix}.`);
-  return { ...(from === undefined ? {} : { from }), renumbers, tested: renumbers ? await testedNumbers(call, capability, tree) : [] };
+  const renumbers = prefix !== undefined && from?.startsWith(`${prefix}.`) !== true;
+  return { title: own, tested: renumbers ? await testedNumbers(call, capability, tree) : [] };
 }
 
 interface DrawnStory {

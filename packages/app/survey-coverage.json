@@ -1,12 +1,12 @@
 {
  "../../apps/desktop/src/capture/fake-bridge.ts": {
-  "2": 3,
-  "12": 12
+  "2": 5,
+  "12": 25
  },
  "../../apps/desktop/src/capture/seeds.ts": {
   "2": 1,
-  "12": 4,
-  "13": 72
+  "12": 5,
+  "13": 81
  },
  "src/door/lag-verbs.ts": {
   "5": 2
@@ -20,23 +20,32 @@
  "src/door/updates-verbs.ts": {
   "4": 9
  },
+ "src/lag/freeze-watch.ts": {
+  "5": 66
+ },
+ "src/lag/freeze.ts": {
+  "5": 51
+ },
  "src/lag/index.ts": {
-  "5": 2
+  "5": 5
  },
  "src/lag/readings.ts": {
-  "5": 24
+  "5": 157
  },
  "src/lag/recorder.ts": {
-  "5": 498
+  "5": 1736
  },
  "src/lag/report.ts": {
-  "5": 62
+  "5": 217
  },
  "src/lag/runtime.ts": {
-  "5": 4
+  "5": 44
+ },
+ "src/lag/start.ts": {
+  "5": 130
  },
  "src/lag/view.ts": {
-  "5": 133
+  "5": 532
  },
  "src/lifecycle/background.ts": {
   "1": 102,
@@ -50,7 +59,7 @@
   "1": 7,
   "2": 3,
   "3": 3,
-  "12": 9
+  "12": 10
  },
  "src/lifecycle/launch.ts": {
   "1": 9
@@ -80,35 +89,35 @@
   "13": 192
  },
  "src/page/page.ts": {
-  "13": 1116
+  "13": 1233
  },
  "src/page/rail.ts": {
-  "13": 795
+  "13": 855
  },
  "src/page/status.ts": {
-  "13": 180
+  "13": 207
  },
  "src/page/testing/page-fixture.ts": {
-  "13": 1416
+  "13": 1608
  },
  "src/projects/follow.ts": {
   "1": 40,
   "2": 14,
-  "13": 132
+  "13": 150
  },
  "src/projects/selection.ts": {
   "2": 60
  },
  "src/surfaces/bridge.ts": {
-  "13": 96
+  "13": 108
  },
  "src/surfaces/named.ts": {
   "2": 3,
   "3": 1,
   "4": 11,
   "11": 1,
-  "12": 14,
-  "13": 24
+  "12": 15,
+  "13": 27
  },
  "src/surfaces/reads.ts": {
   "3": 748
@@ -134,7 +143,7 @@
  "src/updates/install-choice.ts": {
   "2": 3,
   "4": 59,
-  "12": 30
+  "12": 33
  },
  "src/updates/install-moment.ts": {
   "4": 35
@@ -184,32 +193,32 @@
   "4": 17
  },
  "src/view/index.ts": {
-  "2": 38,
-  "12": 152
+  "2": 44,
+  "12": 220
  },
  "src/view/render.ts": {
   "2": 18,
   "3": 3,
   "4": 22,
-  "12": 60,
-  "13": 12
+  "12": 66,
+  "13": 15
  },
  "src/view/surfaces.ts": {
-  "2": 2,
+  "2": 8,
   "3": 48,
-  "12": 24
+  "12": 56
  },
  "src/view/switch.ts": {
   "2": 1,
-  "12": 6
+  "12": 7
  },
  "src/view/testing/menu-stage.ts": {
-  "2": 12,
-  "12": 48
+  "2": 13,
+  "12": 65
  },
  "src/view/updates.ts": {
   "2": 21,
   "4": 484,
-  "12": 348
+  "12": 369
  }
 }

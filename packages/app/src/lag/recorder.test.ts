@@ -53,6 +53,7 @@ test("5.1 · a catalogue action its user takes becomes one reading of its respon
 
   recorder.flush();
   assert.deepEqual(sent, [[
+    { name: "freeze", response: 0, longFrames: 1, longestFrame: 400, settled: 0, progress: false, freeze: { side: "page", surface: "app" } },
     { name: "open-island", response: 136, longFrames: 2, longestFrame: 80, settled: 350, progress: true, size: 14 },
     { name: "close-panel", response: 0, longFrames: 0, longestFrame: 0, settled: 16, progress: false },
     { name: "open-island", response: 0, longFrames: 0, longestFrame: 0, settled: 16, progress: true },

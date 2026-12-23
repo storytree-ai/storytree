@@ -47,7 +47,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./lifecycle/verbs": ["APP_FAMILIES"],
   "./lag": ["readReadings", "lagReportText"],
   "./lag/bridge": ["LAG_CHANNELS", "lagPageChannels"],
-  "./lag/runtime": ["createLagRuntime", "lagPageAnswers", "startReading"],
+  "./lag/runtime": ["createLagRuntime", "lagPageAnswers", "startReading", "recordsLag", "watchFreezes"],
   "./lag/verbs": ["LAG_FAMILIES"],
   "./lag/view": ["mountLagRecorder"],
   "./page": ["openProjectPage"],

@@ -8,7 +8,12 @@ export interface LagReading {
   size?: number;
   frames?: TurnFrames;
   start?: StartStages;
+  freeze?: Freeze;
 }
+
+export type FreezeInput = { kind: "pointerdown" | "keydown"; ago: number };
+
+export type Freeze = { side: "page"; surface: string; input?: FreezeInput } | { side: "main"; kind: "stall" | "unresponsive" };
 
 export type TurnFrames = { p50: number; p95: number; max: number; over: number };
 

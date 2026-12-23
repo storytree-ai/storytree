@@ -322,7 +322,7 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), before, "nothing was written");
   });
 
-  contract("4.45", "a contract moved to a numbered capability whose number its old one's prefix is not takes the new capability's next free number, past its contracts and tests; one given a title, or moved within its prefix, keeps its own", async ({ work }) => {
+  contract("4.45", "a contract moved to a numbered capability, its title carrying no number or one of another prefix, takes the new capability's next free number, past its contracts and tests; one given a title, or moved within its prefix, keeps its own", async ({ work }) => {
     const story = await work.addStory({ title: "Context service" });
     const retrieval = await work.addCapability({ title: "3 · Retrieval", story: story.id });
     const api = await work.addCapability({ title: "5 · Context API", story: story.id });
@@ -337,6 +337,20 @@ for (const backend of BACKENDS) {
     assert.equal(titleOf(await work.editContract(named.id, { capability: retrieval.id, title: "5.3 · Names its matter" })), "5.3 · Names its matter", "a title given is kept");
     const stray = await work.addContract({ title: "3.9 · Reads a matter's notes", capability: api.id });
     assert.equal(titleOf(await work.editContract(stray.id, { capability: retrieval.id })), "3.9 · Reads a matter's notes", "one already numbered for its new capability keeps its number");
+
+    const notes = await work.addCapability({ title: "Notes", story: story.id });
+    await work.editCapability(notes.id, { title: "Notes" });
+    const unnumbered = async (title: string) => {
+      const planned = await work.addContract({ title, capability: notes.id });
+      assert.equal(planned.fields.title, title, "planned on a capability with no number, it has none");
+      return planned;
+    };
+    const logs = await unnumbered("Logs each read");
+    const counts = await unnumbered("Counts each read");
+    const times = await unnumbered("Times each read");
+    assert.equal(titleOf(await work.editContract(logs.id, { capability: retrieval.id }, { testedNumbers: ["3.11"] })), "3.12 · Logs each read", "a title with no number is numbered past the new capability's contracts and tests");
+    assert.equal(titleOf(await work.editContract(counts.id, { capability: retrieval.id })), "3.13 · Counts each read", "the next after one moved in");
+    assert.equal(titleOf(await work.editContract(times.id, { capability: retrieval.id, title: "Times every read" })), "Times every read", "a title given with no number is kept");
   });
 
   contract("4.46", "a contract may record how it is proved (proof: a test criterion or agentic user acceptance testing, with a one-line reason): addContract and editContract store it, projectTree gives it, and any other proof or an empty reason is refused", async ({ work, transactions }) => {

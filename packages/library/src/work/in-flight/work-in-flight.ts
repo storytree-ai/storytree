@@ -9,7 +9,7 @@ import * as questions from "../questions/owner-questions.js";
 import { heldOnOpen, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
 import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
-import { WorkModel, type CapabilityWriteOptions, type ProjectTree } from "../../map/index.js";
+import { WorkModel, type ProjectTree } from "../../map/index.js";
 import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdict-telling.js";
 import type { OpenIncrement, HealthEntry } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
@@ -222,7 +222,7 @@ export class WorkInFlight {
     });
   }
 
-  pendChange(id: string, change: PlanChange, options?: CapabilityWriteOptions): Promise<Pended | null> {
+  pendChange(id: string, change: PlanChange, options?: pending.PendOptions): Promise<Pended | null> {
     return this.#serially(() => pending.pendChange(this.#records, this.#work, id, change, options));
   }
 

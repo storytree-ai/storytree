@@ -384,7 +384,7 @@ test("9.31 · plan_contract given an open increment adds the new contract to tha
   });
 });
 
-test("9.32 · edit_plan moving a contract to another capability says when its number changed, from what to what, and that its tests' titles take the new number; held, it says the number changes on apply", async () => {
+test("9.32 · edit_plan moving a contract to another capability says the number it takes, and from which when it had one, and that its tests' titles take the new number; held, it names the number the change will apply", async () => {
   await withProject(async ({ folder, library }) => {
     git(folder, "init", "-b", "claude/context-service");
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -398,6 +398,12 @@ test("9.32 · edit_plan moving a contract to another capability says when its nu
       writeFileSync(path.join(src, "retrieval.test.js"), 'import { test } from "node:test";\ntest("1.1 finds a matter\'s documents", () => {});\n');
       const ranked = idOf(await agent.call("plan_contract", { capability: api, title: "Ranks by recency" }));
       const cited = idOf(await agent.call("plan_contract", { capability: api, title: "Cites its sources" }));
+      const notes = idOf(await agent.call("plan_capability", { story, title: "Notes", ...FOUNDED }));
+      await library.editCapability(notes, { title: "Notes" });
+      const logs = idOf(await agent.call("plan_contract", { capability: notes, title: "Logs each read" }));
+      const counts = idOf(await agent.call("plan_contract", { capability: notes, title: "Counts each read" }));
+      const titleOf = async (id: string) => ((await library.get(id))?.fields as { title: string }).title;
+      assert.deepEqual([await titleOf(logs), await titleOf(counts)], ["Logs each read", "Counts each read"], "planned on a capability with no number, they have none");
 
       const moved = await agent.call("edit_plan", { id: ranked, capability: retrieval });
       assert.equal(moved.isError, false, moved.text);
@@ -409,8 +415,22 @@ test("9.32 · edit_plan moving a contract to another capability says when its nu
       assert.equal((await agent.call("claim", { increment, reason: "moving citations" })).isError, false);
       const held = await agent.call("edit_plan", { id: cited, capability: retrieval });
       assert.match(held.text, new RegExp(`pending on increment ${increment}`), held.text);
-      assert.match(held.text, /Its number 2\.2 is not its new capability's, so it takes that capability's next free number when the change applies/, held.text);
-      assert.equal(((await library.get(cited))?.fields as { title: string }).title, "2.2 · Cites its sources", "the live contract is left alone until it applies");
+      assert.match(held.text, /Its number 2\.2 becomes 1\.3 when the change applies: rename its tests' titles to 1\.3/, held.text);
+      assert.equal(await titleOf(cited), "2.2 · Cites its sources", "the live contract is left alone until it applies");
+
+      writeFileSync(path.join(src, "reads.test.js"), 'import { test } from "node:test";\ntest("1.5 logs each read", () => {});\n');
+      const heldUnnumbered = await agent.call("edit_plan", { id: logs, capability: retrieval });
+      assert.equal(heldUnnumbered.isError, false, heldUnnumbered.text);
+      assert.match(heldUnnumbered.text, new RegExp(`pending on increment ${increment}`), heldUnnumbered.text);
+      assert.match(heldUnnumbered.text, /takes (number )?1\.6\b.*tests' titles/, heldUnnumbered.text);
+      assert.doesNotMatch(heldUnnumbered.text, /Its number|Renumbered/, "it had no number to change from");
+      assert.equal(await titleOf(logs), "Logs each read");
+
+      const liveUnnumbered = await agent.call("edit_plan", { id: counts, capability: retrieval, live: true });
+      assert.equal(liveUnnumbered.isError, false, liveUnnumbered.text);
+      assert.equal(await titleOf(counts), "1.7 · Counts each read", "past the tests and the number pending");
+      assert.match(liveUnnumbered.text, /takes (number )?1\.7\b.*tests' titles/, liveUnnumbered.text);
+      assert.doesNotMatch(liveUnnumbered.text, /Its number|Renumbered/, "it had no number to change from");
     });
   });
 });

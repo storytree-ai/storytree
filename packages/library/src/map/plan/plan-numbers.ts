@@ -17,6 +17,12 @@ export function contractNumber(title: string): string | undefined {
   return /^(\d+\.\d+)(?![\d.])/.exec(title)?.[1];
 }
 
+export function numberedAs(title: string, number: string | undefined): string {
+  const own = contractNumber(title);
+  const words = own === undefined ? title : title.slice(own.length).replace(/^\s*·?\s*/, "");
+  return number === undefined ? words : `${number} · ${words}`;
+}
+
 export function sameMembers(one: readonly string[], other: readonly string[]): boolean {
   const mine = new Set(one);
   const theirs = new Set(other);

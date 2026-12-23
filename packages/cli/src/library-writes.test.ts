@@ -212,7 +212,7 @@ test("3.14 `library edit … --increment <increment>`, run by a session holding 
       assert.match(edited.stdout, new RegExp(`pending on increment ${increment.id}`), edited.stdout);
       assert.deepEqual(await library.get(promise.id), live, "the live contract is left alone");
       const pending = ((await library.get(increment.id))?.fields as { pending?: { record: string; after?: unknown }[] }).pending;
-      assert.deepEqual(pending?.map(({ record, after }) => [record, after]), [[promise.id, { capability: other.id }]]);
+      assert.deepEqual(pending?.map(({ record, after }) => [record, after]), [[promise.id, { capability: other.id, title: "2.1 · Accepts an address" }]]);
     } finally {
       await log.close();
     }

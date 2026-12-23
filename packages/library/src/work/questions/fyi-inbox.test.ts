@@ -80,6 +80,34 @@ test("12.24 recordFyi about a research or frozen experiment record replaces its 
   });
 });
 
+test("12.44 · recordFyi about an experiment record that rewrites its unheard FYI in place keeps the reason that FYI had when given no reason, and takes it away when given the reason none", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const experiment = await lib.writeKnowledge("experiment", {
+      title: "Twin build",
+      description: "Does the Map help agents?",
+      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+      hypotheses: ["Lanes with Map reads spend fewer tokens"],
+      measures: ["Tokens per landed increment"],
+      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+      budget: "The owner's subscription",
+      stopRules: ["Stop at 14 days"],
+      frozen: "2026-11-05T03:00:00.000Z",
+    });
+    const rewrite = (title: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about: experiment.id, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+    const reasonOf = async (id: string) => ((await lib.get(id))!.fields as { reason?: string }).reason;
+
+    const { id } = await rewrite("The arms cannot start", { reason: "broken" });
+    assert.equal((await rewrite("The arms still cannot start")).id, id, "rewritten in place");
+    assert.equal(await reasonOf(id), "broken", "no reason given: the one it had stays");
+
+    assert.equal((await rewrite("The arms have started", { reason: "none" })).id, id, "rewritten in place");
+    assert.equal(await reasonOf(id), undefined, "none takes the reason away");
+    assert.deepEqual((await lib.offeredFyis()).map((fyi) => fyi.id), []);
+  });
+});
+
 test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, that arc; an increment or question, its arc; a research record, the arc of the earliest increment linking it; a contract or capability, the arc of the most recently updated increment listing that capability or linking that contract; anything else is left with no arc", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
@@ -468,5 +496,25 @@ test("12.47 · recordFyi refuses an FYI that would not reach the owner and state
     await fyi("The build finished", "PR #2", { replaces: [held.id] });
     await lib.markFyisHeard([reply.id]);
     await fyi("The mailer moved", "PR #1", { replaces: [reply.id] });
+  });
+});
+
+test("12.47 · recordFyi does not refuse an FYI with no reason whose replaces names an older one that reaches the owner but that a question or a later FYI already replaced; one still waiting beside it is refused by name", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+
+    const asked = await fyi("Cloud builds are blocked", "PR #1", { reason: "broken" });
+    await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [asked.id] }));
+    const mended = await fyi("The mailer is down", "PR #2", { reason: "broken" });
+    await fyi("The mailer is back", "PR #2", { reason: "none", replaces: [mended.id] });
+
+    const later = await fyi("It moved on", "PR #1", { replaces: [asked.id, mended.id] });
+    assert.deepEqual(((await lib.get(later.id))!.fields as { replaces?: string[] }).replaces, [asked.id, mended.id]);
+
+    const waiting = await fyi("The form is down", "PR #3", { reason: "broken" });
+    await assert.rejects(fyi("It moved on again", "PR #3", { replaces: [asked.id, waiting.id] }), (error: unknown) => error instanceof Error && error.message.includes(waiting.id) && !error.message.includes(asked.id));
   });
 });

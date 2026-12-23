@@ -760,6 +760,11 @@ test("12.46 · fyi list --held-back lists every unheard FYI the rule keeps from 
   assert.deepEqual(await library.history(), history, "the list writes nothing");
 });
 
+test("12.46 · fyi list --since without --held-back is refused, saying --since goes with --held-back", async (t) => {
+  const { cli } = await fyiVerbs(t);
+  await assert.rejects(cli("list", [], { since: "2026-12-01T09:00:00.000Z" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("--since") && error.message.includes("--held-back"));
+});
+
 test("12.47 · fyi new refuses, naming the older FYI and writing nothing, an FYI with no reason whose --replaces names an unheard one that reaches the owner, and records it given --reason none", async (t) => {
   const { library, cli } = await fyiVerbs(t);
   const broken = await newFyi(cli, { title: "Cloud builds are blocked", about: "PR #1", reason: "broken" });

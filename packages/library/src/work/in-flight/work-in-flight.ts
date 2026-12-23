@@ -7,6 +7,8 @@ import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
 import { heldOnOpen, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
+import * as ruleRetirements from "../questions/rule-retirements.js";
+import type { QuestionRetiredByRule, RuleRetirement } from "../questions/rule-retirements.js";
 import * as waits from "./waits.js";
 import * as waitWrites from "./wait-writes.js";
 import { WorkModel, type ProjectTree } from "../../map/index.js";
@@ -369,6 +371,24 @@ export class WorkInFlight {
       await this.#clearAfter(() => this.#clearIfClosed(question.fields.arc, options));
       return heldBy.map((increment) => increment.id);
     });
+  }
+
+  retireQuestionByRule(id: string, retirement: RuleRetirement, options?: WriteOptions): Promise<string[]> {
+    return this.#serially(async () => {
+      const { arc, released } = await this.#records.inOneWrite(async () => {
+        const question = await ruleRetirements.refuseUnlessRuleAnswers(this.#records, id, retirement);
+        await this.#records.edit(id, { retiredByPrep: { ...retirement, at: new Date().toISOString() } }, options);
+        const heldBy = await waitWrites.releaseHolders(this.#records, id, options);
+        await this.#records.retire(id, retirement.why, options);
+        return { arc: question.fields.arc, released: heldBy.map((increment) => increment.id) };
+      }, options?.signal);
+      await this.#clearAfter(() => this.#clearIfClosed(arc, options));
+      return released;
+    });
+  }
+
+  questionsRetiredByRule(): Promise<QuestionRetiredByRule[]> {
+    return ruleRetirements.questionsRetiredByRule(this.#records);
   }
 
   retire(id: string, reason: string, options?: WriteOptions): Promise<void> {

@@ -97,7 +97,55 @@ const retire = verb({
       throw new VerbRefusal(`${id} is a ${record.type}, not a question`, { next: [{ command: `library retire ${id} --reason <why>`, why: "retire another kind of record" }] });
     }
     const released = (await library.retireQuestion(id, reason, context.writer)) ?? [];
-    return { text: `Retired ${id}.${released.length === 0 ? "" : ` Released ${released.join(", ")}, which no longer ${released.length === 1 ? "holds" : "hold"} on it.`}` };
+    return { text: `Retired ${id}.${releasedSaid(released)}` };
+  },
+});
+
+const releasedSaid = (released: readonly string[]): string =>
+  released.length === 0 ? "" : ` Released ${released.join(", ")}, which no longer ${released.length === 1 ? "holds" : "hold"} on it.`;
+
+const PREP_COMMAND = "the prep and the voice door use the command line";
+
+const retireByRule = verb({
+  command: {
+    family: "question",
+    name: "retire-by-rule",
+    summary: "the prep's: retire an open question a standing rule of the owner's already answers, citing it and releasing the increments held on it",
+    usage: "question retire-by-rule <question> --rule <decision> --why <why>",
+  },
+  tool: { absent: PREP_COMMAND },
+  inputs: {
+    question: { kind: "text", word: 0, describe: "the question's id" },
+    rule: { kind: "text", describe: "the decision of the owner's that answers it" },
+    why: { kind: "text", describe: "why that decision answers it" },
+  },
+  writes: true,
+  async act({ question: id, rule, why }, context: ArcVerbContext) {
+    const asked = await context.library.get(id);
+    if (asked?.type === "question") {
+      const by = (await context.sessions.presenters(context, [asked as SchemaRecord<"question">])).get(id);
+      if (by !== undefined && by.session !== context.session) throw new VerbRefusal(`${id} is being put to the owner by ${by.label} session ${by.session}: leave it with him.`);
+    }
+    const released = await context.library.retireQuestionByRule(id, { rule, why }, context.writer).catch(refused);
+    return { text: `Retired ${id} under ${rule}.${releasedSaid(released)}` };
+  },
+});
+
+const retiredByRule = verb({
+  command: { family: "question", name: "retired-by-rule", summary: "the questions the prep retired under a standing rule, counted, newest first", usage: "question retired-by-rule" },
+  tool: { absent: PREP_COMMAND },
+  inputs: {},
+  async act(_given, { library }: ArcVerbContext) {
+    const listed = await library.questionsRetiredByRule();
+    const lines = await Promise.all(
+      listed.map(async ({ id, title, arc, at, rule, why }) => {
+        const cited = (await library.get(rule))?.fields as { readonly title: string; readonly number?: number } | undefined;
+        const number = cited?.number === undefined ? "" : `ADR-${String(cited.number).padStart(4, "0")} `;
+        const named = cited === undefined ? rule : `${number}${labelOf(cited)} [${rule}]`;
+        return `  - ${id}  [${arc}]  ${labelOf({ title })}\n      retired ${at} under ${named}: ${why}`;
+      }),
+    );
+    return { text: [`${listed.length} ${listed.length === 1 ? "question" : "questions"} retired by the prep${listed.length === 0 ? "." : ":"}`, ...lines].join("\n") };
   },
 });
 
@@ -451,6 +499,6 @@ async function evidenceLine(library: ArcVerbContext["library"], question: Schema
   return `Evidence: ${named.join(", ")}`;
 }
 
-export const QUESTION_VERBS = [raise, readsElsewhere(show), present, readsElsewhere(settle, WRITE_PROJECT_INPUT), retire, move, readsAcross(list), check, renew, predict, readsElsewhere(prediction), score, prep, readsElsewhere(deviation), linkNamed];
+export const QUESTION_VERBS = [raise, readsElsewhere(show), present, readsElsewhere(settle, WRITE_PROJECT_INPUT), retire, retireByRule, readsAcross(retiredByRule), move, readsAcross(list), check, renew, predict, readsElsewhere(prediction), score, prep, readsElsewhere(deviation), linkNamed];
 
 export const QUESTION_GUESSES: Readonly<Record<string, string>> = { read: "question show <id>", get: "question show <id>", open: "question show <id>" };

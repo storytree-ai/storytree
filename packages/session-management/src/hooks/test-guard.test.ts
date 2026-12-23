@@ -418,3 +418,87 @@ test("3.87 · The test guard judges a test writer's shell write by its folder wh
     assert.deepEqual(wrong, []);
   });
 });
+
+function keywordRefused(main: string): [string, RegExp][] {
+  const refusedAt = (command: string, ...at: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(main, ...at))} is code.*\\bbuilder\\b`)];
+  const inSrc = (command: string) => refusedAt(command, "src", "cart.ts");
+  const interpreter = (command: string, name: string): [string, RegExp] => [command, new RegExp(`this ${name} one-liner writes a file.*\\bbuilder\\b`)];
+  return [
+    inSrc("for p in a b; do touch src/cart.ts; done"),
+    inSrc("if true; then cp a src/cart.ts; fi"),
+    inSrc("{ tee src/cart.ts; }"),
+    inSrc("if false; then :; else mv a.test.ts src/cart.ts; fi"),
+    inSrc("if false; then :; elif touch src/cart.ts; then :; fi"),
+    inSrc("if touch src/cart.ts; then :; fi"),
+    inSrc("while touch src/cart.ts; do break; done"),
+    inSrc("until touch src/cart.ts; do :; done"),
+    inSrc("! sed -i s/a/b/ src/cart.ts"),
+    inSrc("for p in a; do { touch src/cart.ts; }; done"),
+    inSrc("if ! cp a src/cart.ts; then :; fi"),
+    inSrc("if true\nthen LC_ALL=C touch src/cart.ts\nfi"),
+    inSrc("for p in a; do sh -c 'touch src/cart.ts'; done"),
+    inSrc("bash -c 'for p in a; do touch src/cart.ts; done'"),
+    interpreter("if true; then node -e \"require('fs').writeFileSync('src/a.test.ts','')\"; fi", "node"),
+    interpreter("{ python3 -c \"open('x.py','w').write('')\"; }", "python3"),
+    inSrc("for p in a; do cd src && echo x > cart.ts; done"),
+    inSrc("if true; then cd src; echo x > cart.ts; fi"),
+    inSrc("if false; then :; else cd src; echo x > cart.ts; fi"),
+    inSrc("if false; then :; elif cd src; then echo x > cart.ts; fi"),
+    inSrc("if cd src; then echo x > cart.ts; fi"),
+    inSrc("while cd src; do echo x > cart.ts; break; done"),
+    inSrc("until cd src; do :; done; echo x > cart.ts"),
+    inSrc("! cd src || echo x > cart.ts"),
+    inSrc("{ cd src && echo x > cart.ts; }"),
+    inSrc("{ pushd src; touch cart.ts; }"),
+    inSrc("if true; then { cd src && touch cart.ts; }; fi"),
+    refusedAt("if true; then cp src/cart.test.ts do; fi", "do"),
+    refusedAt("echo do cd tests && echo x > helper.ts", "helper.ts"),
+  ];
+}
+
+function keywordThrough(away: string): string[] {
+  return [
+    "for p in a b; do touch src/cart.test.ts; done",
+    "if true; then cp a src/fixtures/cart.json; fi",
+    "{ tee src/cart.test.ts; }",
+    "for p in a; do sh -c 'touch src/cart.test.ts'; done",
+    "for p in a; do cd tests && echo x > helper.ts; done",
+    "if true; then cd tests; echo x > helper.ts; fi",
+    "{ pushd tests; echo x > helper.ts; }",
+    "{ cd src && echo x > cart.test.ts; }",
+    `for p in a b; do touch "${away}/cart.ts"; done`,
+    `if true; then cp src/cart.ts "${away}/cart.ts"; fi`,
+    `{ tee "${away}/cart.ts"; }`,
+    `for p in a; do cd "${away}" && echo x > cart.ts; done`,
+    `if cd "${away}"; then touch cart.ts; fi`,
+    "{ cat src/cart.ts; }",
+    "echo do touch src/cart.ts",
+    "echo then cp a src/cart.ts",
+    "echo { tee src/cart.ts",
+  ];
+}
+
+test("3.88 · The test guard reads a command straight after a shell keyword or an opening brace in a test writer's shell writes: its write, sh -c, interpreter one-liner, cd and pushd are judged as if it stood alone, the same shapes writing test code or outside every checkout go through, and a keyword that is only an argument starts no command", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    const away = outside.replaceAll("\\", "/");
+
+    const wrong: string[] = [];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const command of keywordThrough(away)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
+      }
+      for (const [command, expected] of keywordRefused(main)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+});

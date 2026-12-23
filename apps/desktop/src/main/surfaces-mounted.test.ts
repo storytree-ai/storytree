@@ -69,7 +69,7 @@ test("arc-surface 9.1, 8.2–8.3, 9.3 · the open overlay reads the app's databa
     assert.equal(state?.status, "loading");
     await waitUntil(() => seen.some((s) => s.status === "error" && /read unavailable/.test(s.error ?? "")), 10_000, "the board to show the failed read");
     await waitUntil(() => ticks.has(2_000), 10_000, "the page reading to start asking");
-    await waitUntil(() => { ticks.get(2_000)?.(); return state?.status === "ready"; }, 10_000, "the board to be ready");
+    await waitUntil(() => state?.status === "ready", 10_000, "the board to be ready");
     const history = await library.history();
     await log.append(project, { kind: "session-started", source: "hook", harness: "codex", session: "s" });
     await log.append(project, { kind: "claimed", source: "tool", harness: "codex", session: "s", increment: increment.id, reason: "draw the lanes" });

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
+
+import { removeTemp } from "@storytree/test-waits";
 
 import { readReadings } from "./readings.js";
 import { createLagRuntime } from "./runtime.js";
@@ -14,7 +16,7 @@ const waitedOn = { smoke: false, startCheck: false, callbackCheck: false, backgr
 
 function launch(t: TestContext, start = waitedOn, recorder?: string) {
   const home = mkdtempSync(path.join(tmpdir(), "lag-start-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const runtime = createLagRuntime({ home, appVersion: "0.3.43", now: () => now });
   const writes: Promise<void>[] = [];
   const reading = startReading({ start, recorder, record: (readings) => {

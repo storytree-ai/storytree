@@ -7,6 +7,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 
+import { removeTemp, waitUntil } from "@storytree/test-waits";
+
 import type { LagReading } from "./bridge.js";
 import { appendReadings, KEEP, lagFile, readReadings } from "./readings.js";
 import { createLagRuntime } from "./runtime.js";
@@ -47,7 +49,7 @@ test("5.4 · readings are kept in one file in the app's home, the oldest dropped
 
 test("5.4 · two runtimes on one home recording at the same moment, while an old reading is due to drop, lose neither reading", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "lag-in-use-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const now = Date.parse("2026-10-12T09:00:00Z");
   await appendReadings(home, [reading(31)], { version: "0.3.41", now: now - 31 * DAY });
   const runtime = () => createLagRuntime({ home, appVersion: "0.3.43", now: () => now });
@@ -60,7 +62,8 @@ test("5.4 · two runtimes on one home recording at the same moment, while an old
     if (second === undefined) {
       let done = false;
       second = other.recordLag([reading(2)]).then(() => { done = true; });
-      do await setImmediate(); while (!done && fileWorkUnderWay());
+      await setImmediate();
+      await waitUntil(() => done || !fileWorkUnderWay(), 10_000, "the second runtime's recording to finish or to queue behind the first's");
     }
     return write(...args);
   });
@@ -75,7 +78,7 @@ test("5.4 · two runtimes on one home recording at the same moment, while an old
 
 test("5.6 · an open-app reading keeps its four stages in the readings file, and one whose start is malformed is neither written nor read back", async (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "lag-in-use-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const now = Date.parse("2026-10-12T09:00:00Z");
   const stages = { kept: false, appReady: 812, libraryOpen: 38_400, windowReady: 2_300 };
   const opened = { name: "open-app", response: 0, longFrames: 0, longestFrame: 0, settled: 44_012, progress: true, start: stages };

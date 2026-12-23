@@ -94,16 +94,23 @@ export function tokens(command: string): Token[] {
   return found;
 }
 
-function expanded({ word, live }: Word, known: Known): string | undefined {
+function expanded({ word, live }: Word, known: Known, keepInName = false): string | undefined {
   let text = "";
   let done = 0;
+  let kept: number | undefined;
   for (const { at, name, length, bare } of live) {
     const value = known.get(name ?? "");
-    if (typeof value !== "string" || (bare && /[\s*?[]/.test(value))) return undefined;
+    if (typeof value !== "string") {
+      if (!keepInName || name === undefined) return undefined;
+      kept ??= text.length + at - done;
+      continue;
+    }
+    if (bare && /[\s*?[]/.test(value)) return undefined;
     text += word.slice(done, at) + value;
     done = at + length;
   }
-  return text + word.slice(done);
+  text += word.slice(done);
+  return kept !== undefined && text.includes("/", kept) ? undefined : text;
 }
 
 function made(words: readonly Token[], known: Known, folder: string): string | undefined {
@@ -194,13 +201,14 @@ export function script(args: readonly string[]): string | undefined {
   return flag < 0 ? undefined : args.slice(flag + 1).find((arg) => !arg.startsWith("-"));
 }
 
-function written(argv: readonly string[], folder: string): ShellWrites {
+function written(argv: readonly string[], landed: readonly string[], folder: string): ShellWrites {
   const none = { files: [], interpreters: [] };
   const start = argv.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
   if (start < 0) return none;
   const name = path.basename(argv[start]!);
   const args = argv.slice(start + 1);
-  const files = (found: string[]) => ({ files: found.map((file) => path.resolve(folder, file)), interpreters: [] });
+  const lands = new Map(argv.map((word, i) => [word, landed[i]!]));
+  const files = (found: string[]) => ({ files: found.map((file) => path.resolve(folder, lands.get(file) ?? file)), interpreters: [] });
   if (oneLiner(name, args)) return { files: [], interpreters: [name] };
   if ((name === "sh" || name === "bash") && script(args) !== undefined) return shellWrites(script(args)!, folder);
   if (name === "tee") return files(operands(args, []));
@@ -226,7 +234,7 @@ export function shellWrites(command: string, folder: string): ShellWrites {
     if ("word" in token) argv.push(token);
     else if (REDIRECTS.has(token.op)) {
       const next = all[i + 1];
-      const target = next !== undefined && "word" in next ? (expanded(next, known) ?? next.word) : undefined;
+      const target = next !== undefined && "word" in next ? (expanded(next, known, true) ?? next.word) : undefined;
       if (target === undefined) continue;
       i += 1;
       if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(path.resolve(here, target));
@@ -240,7 +248,8 @@ export function shellWrites(command: string, folder: string): ShellWrites {
       }
       if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
       const words = argv.map((each) => expanded(each, known) ?? each.word);
-      const { files, interpreters } = written(words, here);
+      const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
+      const { files, interpreters } = written(words, landed, here);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);

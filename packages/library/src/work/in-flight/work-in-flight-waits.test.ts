@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
+import { Knowledge } from "../../knowledge/index.js";
 import { OBSERVED } from "../../map/health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
@@ -297,6 +298,20 @@ for (const backend of BACKENDS) {
     const heldOn = async (id: string): Promise<unknown> => ((await records.get(id))?.fields as { heldOn?: unknown } | undefined)?.heldOn;
     assert.equal(await heldOn(open.id), undefined, "its heldOn no longer names the settled question");
     assert.deepEqual(await heldOn(both.id), [other.id], "its other holds stay");
+  });
+
+  contract("10.33", "a wait on an arc is cleared when the prep's retirement of its last open question closes it", async ({ flight, records }) => {
+    const launch = await flight.createArc({ title: "Launch", ...BARE_ARC });
+    const copy = await flight.createArc({ title: "Copy", ...BARE_ARC });
+    await flight.addWait(launch.id, copy.id, "needs the words");
+    const question = await flight.raiseQuestion({ arc: copy.id, ...ASK });
+    await flight.addIncrement({ arc: copy.id, title: "Draft", outcome: { pr: "#1", disposition: "landed" }, ...BARE_WORK });
+    const rule = await new Knowledge(records).recordDecision({ status: "accepted", title: "Write it plainly", text: "Plain words.", authority: { basis: "owner-directed", ownerSaid: "Plain words", scribedBy: "owner", at: "2026-12-01T09:00:00.000Z" } });
+    const waiting = async (): Promise<string[] | undefined> => ((await records.get(launch.id))?.fields as { waits?: { on: string }[] }).waits?.map(({ on }) => on);
+    assert.deepEqual(await waiting(), [copy.id], "the open question keeps the arc open");
+
+    await flight.retireQuestionByRule(question.id, { rule: rule.id, why: "The rule names the tone" });
+    assert.deepEqual(await waiting(), undefined);
   });
 
   contract("10.40", "retiring a question releases every increment held on it, open or closed, and retires it in one step", async ({ work, flight, records, transactions }) => {

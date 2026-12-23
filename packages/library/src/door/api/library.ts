@@ -28,7 +28,7 @@ const FROM_FLIGHT = [
   "createArc", "editArc", "arcsFor", "parkArc", "unparkArc", "arcView", "arcViews", "boardArcs", "closedArcs",
   "addWait", "removeWait", "waitHolds", "addWaitFor", "removeWaitFor", "waitsFor", "holds", "tellUntold", "investigateFlake",
   "raiseQuestion", "settleQuestion", "questions", "heldOnQuestion", "checkQuestion", "renewQuestion", "editQuestion", "linkNamedEvidence", "moveQuestion", "lapsedQuestions",
-  "predictQuestion", "questionPrediction", "scoreQuestion", "prepQuestion", "questionDeviation",
+  "predictQuestion", "questionPrediction", "scoreQuestion", "prepQuestion", "questionDeviation", "retireQuestionByRule", "questionsRetiredByRule",
 ] as const satisfies readonly (keyof Project["flight"])[];
 const FROM_HEALTH = ["reportHealth", "recordVerified", "recordVerifiedAll", "recordObserved", "recordUnclaimed", "markVerifiedPending", "health", "healthHistory"] as const satisfies readonly (keyof Project["health"])[];
 const FROM_KNOWLEDGE = [

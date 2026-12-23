@@ -155,6 +155,8 @@ const LIBRARY_API = [
   "retire",
   "inOneWrite",
   "retireQuestion",
+  "retireQuestionByRule",
+  "questionsRetiredByRule",
   "returnIncrement",
   "revert",
   "revertWrites",

@@ -244,6 +244,7 @@ async function openRecord(id: string, context: NoteToolContext): Promise<VerbAns
   const notes = await library.search("");
   const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
+    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}\`.`);
     const arc = tree.arcs.some((node) => node.id === id);
     throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing in this project has the id ${id}.`);
   }

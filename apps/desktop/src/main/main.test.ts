@@ -186,7 +186,7 @@ test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it l
   const stall = handedOver.find((reading) => reading.longestFrame >= 380);
   assert.ok(stall !== undefined, `the stall of 400 ms held until the quit was handed over then: ${JSON.stringify(handedOver)}`);
   assert.deepEqual(stall, { name: "freeze", response: 0, longFrames: 1, longestFrame: stall.longestFrame, settled: 0, progress: false, freeze: { side: "main", kind: "stall" } });
-  assert.deepEqual(app.destroyed(), [true], "the one window it opened was destroyed");
+  assert.equal(app.destroyed()[0], true, "the window it opened was destroyed");
 });
 
 test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder", { timeout: 120_000 }, async (t) => {

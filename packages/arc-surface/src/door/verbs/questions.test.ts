@@ -463,7 +463,7 @@ async function typed(context: ArcVerbContext, name: string, words: readonly stri
 }
 
 const HIS = { basis: "owner-directed", ownerSaid: "Send it through Mailgun", scribedBy: "mickh", at: "2026-12-01T09:00:00.000Z" } as const;
-const theRule = (library: Library, title = "Send through Mailgun") => library.recordDecision({ status: "accepted", title, text: `${title}.`, authority: HIS });
+const theRule = (library: Library, title = "Send through Mailgun", number?: number) => library.recordDecision({ status: "accepted", title, text: `${title}.`, authority: HIS, ...(number === undefined ? {} : { number }) });
 
 test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> retires the question as the prep's and names the rule and the increments released; a question question retire retires is not recorded as the prep's", async (t) => {
   const { library, context } = await opened(t);
@@ -554,46 +554,55 @@ test("3.67 · question retired-by-rule [--project <project|all>] counts and list
   await product.recordFactory(factoryName);
   const context: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
 
-  const retiredIn = async (library: Library, title: string, why: string) => {
+  assert.equal(await typed(context, "retired-by-rule", []), "0 questions retired by the prep.");
+  const retiredIn = async (library: Library, title: string, why: string, ruleTitle: string, number: number) => {
     const arc = await library.createArc({ title: `Arc of ${title}`, intent: "Ship it", endState: "It is live" });
     const question = await library.raiseQuestion({ arc: arc.id, ...ASK, title });
-    const rule = await theRule(library, `The rule for ${title}`);
+    const rule = await theRule(library, ruleTitle, number);
     await library.retireQuestionByRule(question.id, { rule: rule.id, why });
-    const listed = (await library.questionsRetiredByRule()).find(({ id }) => id === question.id)!;
-    const when = new RegExp(`${listed.at.slice(0, 10)}[T ]${listed.at.slice(11, 16)}`);
-    return { values: [question.id, title, arc.id, rule.id, why], when };
+    const { at } = (await library.questionsRetiredByRule()).find(({ id }) => id === question.id)!;
+    const as = (named: string) => ({ id: question.id, entry: `  - ${question.id}  [${arc.id}]  ${title}\n      retired ${at} under ${named}: ${why}` });
+    return { rule: rule.id, as };
   };
-  const mailer = await retiredIn(factory, "Which mailer?", "His rule names the mailer");
-  const sender = await retiredIn(factory, "Which sender?", "His rule names the sender");
-  const region = await retiredIn(product, "Which region?", "His rule names the region");
+  const mailer = await retiredIn(factory, "Which mailer?", "His rule names the mailer", "Mail goes through Mailgun", 42);
+  const sender = await retiredIn(factory, "Which sender?", "His rule names the sender", "One address sends", 43);
+  const region = await retiredIn(product, "Which region?", "His rule names the region", "Data stays in Europe", 7);
+  await factory.retire(sender.rule, "withdrawn");
+  const inFactory = [mailer.as(`ADR-0042 Mail goes through Mailgun [${mailer.rule}]`), sender.as(sender.rule)];
+  const inProduct = [region.as(`ADR-0007 Data stays in Europe [${region.rule}]`)];
   const plainArc = await product.createArc({ title: "Plain", intent: "Ship it", endState: "It is live" });
   const plain = await product.raiseQuestion({ arc: plainArc.id, ...ASK, title: "Which footer?" });
   await product.retireQuestion(plain.id, "asked in error");
 
-  const holds = (text: string, entries: readonly (typeof mailer)[], absent: readonly (typeof mailer)[]): void => {
-    for (const entry of entries) {
-      for (const value of entry.values) assert.ok(text.includes(value), `lists ${value}: ${text}`);
-      assert.match(text, entry.when);
-    }
-    for (const entry of absent) assert.ok(!text.includes(entry.values[0]!), `leaves out ${entry.values[0]}: ${text}`);
+  const holds = (text: string, entries: typeof inFactory, absent: typeof inFactory): void => {
+    for (const { entry } of entries) assert.ok(text.includes(entry), `lists ${entry}: ${text}`);
+    for (const { id } of absent) assert.ok(!text.includes(id), `leaves out ${id}: ${text}`);
     assert.ok(!text.includes(plain.id), `a plain retirement is not listed: ${text}`);
   };
+  const two = "2 questions retired by the prep:";
+  const one = "1 question retired by the prep:";
 
   const own = await typed(context, "retired-by-rule", []);
-  holds(own, [mailer, sender], [region]);
-  assert.match(own.split("\n")[0]!, /\b2\b/, "counted");
+  holds(own, inFactory, inProduct);
+  assert.equal(own.split("\n")[0], two);
 
   const named = await typed(context, "retired-by-rule", [], { project: productName });
   assert.ok(named.startsWith(`project ${productName}:\n`), named);
-  holds(named, [region], [mailer, sender]);
-  assert.match(named.split("\n")[1]!, /\b1\b/, "counted");
+  holds(named, inProduct, inFactory);
+  assert.equal(named.split("\n")[1], one);
 
   const all = await typed(context, "retired-by-rule", [], { project: "all" });
   const sectionOf = (name: string): string => all.split(/^(?=project )/m).find((section) => section.startsWith(`project ${name}:\n`)) ?? "";
-  holds(sectionOf(factoryName), [mailer, sender], [region]);
-  holds(sectionOf(productName), [region], [mailer, sender]);
-  assert.match(sectionOf(factoryName).split("\n")[1]!, /\b2\b/, "counted");
-  assert.match(sectionOf(productName).split("\n")[1]!, /\b1\b/, "counted");
+  holds(sectionOf(factoryName), inFactory, inProduct);
+  holds(sectionOf(productName), inProduct, inFactory);
+  assert.equal(sectionOf(factoryName).split("\n")[1], two);
+  assert.equal(sectionOf(productName).split("\n")[1], one);
+
+  const get = (async (id: string) => {
+    const found = await factory.get(id);
+    return found && { ...found, fields: { ...found.fields, number: undefined } };
+  }) as Library["get"];
+  holds(await typed({ ...context, library: { ...factory, get } }, "retired-by-rule", []), [mailer.as(`Mail goes through Mailgun [${mailer.rule}]`)], []);
   const usage = (ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "retired-by-rule")!.command as { usage?: string }).usage;
   assert.match(usage ?? "", /^question retired-by-rule \[--project <project\|all>\]$/);
 });

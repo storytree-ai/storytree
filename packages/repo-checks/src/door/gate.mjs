@@ -1,7 +1,8 @@
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { check } from "@storytree/base-dev-loop/provision-worktree";
+
+import { startedDirectly } from "./started-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -26,7 +27,7 @@ export async function runGate({ root = repoRoot, guidance = false, provision = (
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2).filter((arg) => arg !== "--");
   const unknown = args.find((arg) => !["--guidance", "--help"].includes(arg));
   if (unknown) {

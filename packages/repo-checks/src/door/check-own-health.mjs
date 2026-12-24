@@ -1,12 +1,11 @@
-import { pathToFileURL } from "node:url";
-
 import { pluginFolder } from "@storytree/plugin-loader";
 import { factoryFolder, readStandIns } from "@storytree/project-and-caller";
 
 import { main, stop } from "../test-run/check-own-health.mjs";
 import { factoryArgument } from "../test-run/factory-run.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedDirectly(import.meta.url)) {
   process.once("SIGINT", () => {
     console.error("\ncheck: interrupted; stopping Postgres");
     void stop().finally(() => process.exit(130));

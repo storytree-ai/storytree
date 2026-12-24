@@ -127,6 +127,9 @@ function accessWebSocket(headers: Record<string, string>, proxy: string | undefi
           error,
         );
       }
+      if (refused[1]!.startsWith("5")) {
+        return new ConnectionError("unreachable", `${host} answered HTTP ${refused[1]}: the library's host is down or cannot be reached through its tunnel, so try again.`, error);
+      }
       return new ConnectionError(
         "access",
         `${host} refused the connection (HTTP ${refused[1]}): Cloudflare Access did not let it through. Check that CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET ` +

@@ -21,7 +21,13 @@ export function unreachableSaid(answer: unknown): unknown {
   return answer;
 }
 
-export function sayOutagesOnce(handlers: PageHandlers, log: (line: string) => void): PageHandlers {
+const CLOSED_BY_QUITTING = /^(?:[Tt]he library is not open|This library server connection is closed\.|Cannot use a pool after calling end on the pool)$/;
+
+function closedByQuitting(error: unknown): boolean {
+  return error instanceof Error && CLOSED_BY_QUITTING.test(error.message);
+}
+
+export function sayOutagesOnce(handlers: PageHandlers, log: (line: string) => void, stopping: () => boolean): PageHandlers {
   const failing = new Set<string>();
   return {
     handle(channel, listener) {
@@ -34,6 +40,7 @@ export function sayOutagesOnce(handlers: PageHandlers, log: (line: string) => vo
           }
           return answer;
         } catch (error) {
+          if (stopping() && closedByQuitting(error)) return undefined;
           if (!isUnreachable(error)) throw error;
           const message = error instanceof Error ? error.message : String(error);
           if (failing.size === 0) log(`${LIBRARY_UNREACHABLE} (first failed on ${channel}): ${message} Reads are said unreachable until it answers.`);

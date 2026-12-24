@@ -226,7 +226,7 @@ async function run(): Promise<void> {
   freezes = watchFreezes({ start: args, recorder: process.env.STORYTREE_LAG_RECORDER, record: recordLag, power: powerMonitor });
   phases.phase("starting the app's handlers");
   answerStartMarks(ipcMain, START_MARK, marks);
-  const page = sayOutagesOnce(readerPerChannel(ipcMain), (line) => console.error(line));
+  const page = sayOutagesOnce(readerPerChannel(ipcMain), (line) => console.error(line), stopping.stopping);
   const appVersion = runningVersion({ packaged: app.isPackaged, packagedVersion: () => app.getVersion(), appPath: app.getAppPath() });
   journey = createJourneyRuntime({ home: home.dir, appVersion });
   answerPage(page, JOURNEY_CHANNELS, journey);

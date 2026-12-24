@@ -1,0 +1,17 @@
+{
+  "name": "@storytree/file-replacement",
+  "story": "story_fa023d2c4de7",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "File replacement (story_fa023d2c4de7): the one rename that puts a freshly written file or folder in place, trying again while a program on Windows holds a file open there. It depends on no workspace package, so every package can import it without a cycle.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": { "typecheck": "tsc -p .", "test": "pnpm -w test" },
+  "devDependencies": {
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

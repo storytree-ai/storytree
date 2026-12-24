@@ -61,6 +61,7 @@ export interface Project {
   readonly factory: Project | undefined;
   reach(name: string): Promise<Project>;
   reachAll(): Promise<Reached<Project>[]>;
+  deleted(error: unknown): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -151,10 +152,14 @@ class ServerConnection implements Storytree {
       if (identity === undefined || (options.create === false && options.identity !== undefined && identity !== options.identity)) throw new ProjectGoneError(name);
       return await this.#openFound(name, database, identity, options);
     } catch (error) {
-      const lost = identity !== undefined && !(error instanceof ProjectGoneError) && [undefined, "57P01", "3D000", "55000"].includes(sqlState(error));
-      if (options.create === false && lost && (await this.#goneWithin(database, 5_000))) throw new ProjectGoneError(name);
+      const opened = identity !== undefined && !(error instanceof ProjectGoneError);
+      if (options.create === false && opened && (await this.#deletedUnder(database, error))) throw new ProjectGoneError(name);
       throw this.#server.explain(error);
     }
+  }
+
+  async #deletedUnder(database: string, error: unknown): Promise<boolean> {
+    return [undefined, "57P01", "3D000", "55000"].includes(sqlState(error)) && (await this.#goneWithin(database, 5_000));
   }
 
   async #goneWithin(database: string, ms: number): Promise<boolean> {
@@ -184,7 +189,7 @@ class ServerConnection implements Storytree {
       open: (other: string) => this.openProject(other, { create: false, ...(options.system === undefined ? {} : { system: options.system }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) }),
       list: () => this.listProjects(),
     };
-    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others, this.#merged);
+    const project = new ProjectLibrary(name, identity, pool, () => this.#projects.delete(project), (error) => this.#deletedUnder(database, error), this.#vectorCache, domain, this.#embedder, factory, options.system, options.kinds, this.#recordCache, others, this.#merged);
     this.#projects.add(project);
     return project;
   }
@@ -395,13 +400,14 @@ class ProjectLibrary implements Project {
   readonly health: HealthRecord;
   readonly lineage: ProjectLineage;
   readonly factory: Project | undefined;
+  readonly deleted: (error: unknown) => Promise<boolean>;
   readonly #circle: FactoryCircle<Project> | undefined;
   readonly #forget: () => void;
   #closing: Promise<void> | undefined;
 
   readonly #cache: CachedTransactions | undefined;
 
-  constructor(name: string, identity: string, pool: Pool, forget: () => void, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }, merged?: (file: string) => SchemaMerged) {
+  constructor(name: string, identity: string, pool: Pool, forget: () => void, deleted: (error: unknown) => Promise<boolean>, vectorCache: string | null, domain: VectorDomain, embedder?: EmbedderSource, factory?: Project, system?: SystemSwitches, kinds: readonly PluginRecordKind[] = [], recordCache: string | null = null, others?: { open(name: string): Promise<Project>; list(): Promise<string[]> }, merged?: (file: string) => SchemaMerged) {
     this.name = name;
     this.identity = identity;
     this.pool = pool;
@@ -418,6 +424,7 @@ class ProjectLibrary implements Project {
     this.lineage = new ProjectLineage(pool, name);
     this.#circle = others === undefined ? undefined : new FactoryCircle<Project>(this, others.open, others.list);
     this.#forget = forget;
+    this.deleted = deleted;
   }
 
   async reach(name: string): Promise<Project> {

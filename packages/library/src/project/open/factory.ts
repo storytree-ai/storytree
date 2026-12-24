@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 
 import { type FieldEdit, type LibrarySchema, type ListFilter, type RecordType, type SchemaRecord, SchemaRecords, type Transactions, type WriteOptions } from "../../records/index.js";
-import { assertProjectName } from "./names.js";
+import { assertProjectName, ProjectGoneError } from "./names.js";
 
 export const SYSTEM_KINDS: readonly RecordType[] = ["agent", "check", "principle", "guardrail", "pattern", "process"];
 
@@ -185,6 +185,7 @@ export class OutsideCircleError extends Error {
 interface CircleMember {
   readonly name: string;
   readonly lineage: Pick<ProjectLineage, "factory">;
+  deleted(error: unknown): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -242,8 +243,9 @@ export class FactoryCircle<P extends CircleMember> {
   async #member(name: string, home: string): Promise<P> {
     const project = await this.#open(name);
     const link = await project.lineage.factory().catch(async (error: unknown) => {
+      const deleted = await project.deleted(error);
       await project.close();
-      throw error;
+      throw deleted ? new ProjectGoneError(name) : error;
     });
     if ((name === home && link.kind === "factory") || (link.kind === "product" && link.factory === home)) return project;
     await project.close();

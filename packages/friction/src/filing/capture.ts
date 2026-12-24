@@ -137,14 +137,16 @@ export async function reinforceFriction(library: Library, id: string, recurrence
   requireConcreteEvidence(recurrence.evidence);
   const factory = frictionHome(library);
   const home = (await factory.get(id))?.type === "friction" ? factory : library;
-  const friction = await home.get(id);
-  if (friction?.type !== "friction") throw new CaptureError(`No live friction item ${id} to reinforce.`);
-  const saved = await home.editNote(id, { reinforcedBy: [
-    ...(friction.fields.reinforcedBy ?? []),
-    { branch: recurrence.branch, date: new Date().toISOString().slice(0, 10), evidence: recurrence.evidence },
-  ] }, options);
-  if (saved?.type !== "friction") throw new CaptureError(`Friction item ${id} is no longer there to reinforce.`);
-  return saved;
+  return home.inOneWrite(async () => {
+    const friction = await home.get(id);
+    if (friction?.type !== "friction") throw new CaptureError(`No live friction item ${id} to reinforce.`);
+    const saved = await home.editNote(id, { reinforcedBy: [
+      ...(friction.fields.reinforcedBy ?? []),
+      { branch: recurrence.branch, date: new Date().toISOString().slice(0, 10), evidence: recurrence.evidence },
+    ] }, options);
+    if (saved?.type !== "friction") throw new CaptureError(`Friction item ${id} is no longer there to reinforce.`);
+    return saved;
+  }, options?.signal === undefined ? undefined : { signal: options.signal });
 }
 
 function requireConcreteEvidence(evidence: string): void {

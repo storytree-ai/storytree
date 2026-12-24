@@ -102,12 +102,15 @@ export async function route(library: Library, id: string, to: Route, reason: str
   const judgement = { route: to, routeReason: reason, lease: undefined, ...(dischargedBy === undefined ? {} : { dischargedBy }) };
   for (const report of reports.slice(1) as SchemaRecord<"friction">[]) {
     const linked = (reports[0] as SchemaRecord<"friction">).fields.links?.includes(report.id) === true;
-    await library.editNote(report.id, linked ? judgement : { ...judgement, links: [...new Set([...(report.fields.links ?? []), id])] }, {
-      ...writer,
-      checkCurrent: (current) => {
-        if (current.type !== "friction" || current.fields.state !== "dismissed") refuseAnotherRoute(current, to);
-      },
-    });
+    await library.inOneWrite(async () => {
+      const stored = (await library.get(report.id)) as SchemaRecord<"friction"> | null;
+      await library.editNote(report.id, linked ? judgement : { ...judgement, links: [...new Set([...(stored?.fields.links ?? []), id])] }, {
+        ...writer,
+        checkCurrent: (current) => {
+          if (current.type !== "friction" || current.fields.state !== "dismissed") refuseAnotherRoute(current, to);
+        },
+      });
+    }, writer.signal === undefined ? undefined : { signal: writer.signal });
   }
   return (await library.editNote(id, judgement, { ...writer, checkCurrent: (current) => refuseAnotherRoute(current, to) })) as SchemaRecord<"friction">;
 }

@@ -112,10 +112,7 @@ export const incrementEdit = verb({
     poolOnlyOnNew(given.pool);
     const { library } = context;
     const fields: Record<string, unknown> = { ...incrementOf(given), ...(await machineGiven(given.machine, context)), ...(appendBody === undefined ? {} : { appendBody }) };
-    if (((fields.remedies as string[] | undefined) ?? []).length > 0) {
-      const had = ((await library.get(id))?.fields as { remedies?: string[] } | undefined)?.remedies ?? [];
-      fields.remedies = [...new Set([...had, ...(fields.remedies as string[])])];
-    }
+    const remedies = (fields.remedies as string[] | undefined) ?? [];
     const stored = fields.capabilities === undefined ? undefined : ((await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string } | undefined);
     const kept = refuseNoneNeededOverwrite(id, stored?.noneNeeded, fields.capabilities as string[] | undefined, given["none-needed"] !== undefined);
     if (kept !== undefined) throw new VerbRefusal(kept);
@@ -127,7 +124,8 @@ export const incrementEdit = verb({
     const shared = await refuseSharedCapability(library, claims, context.session, id, added);
     if (shared !== undefined) throw new VerbRefusal(shared);
     const cited = fields.links === undefined ? [] : ((await library.get(id))?.fields as { links?: string[] } | undefined)?.links ?? [];
-    const edited = await library.editIncrement(id, fields as never, context.writer).catch((error: unknown) => {
+    const change = remedies.length === 0 ? fields : (stored: { readonly remedies?: string[] | undefined }) => ({ ...fields, remedies: [...new Set([...(stored.remedies ?? []), ...remedies])] });
+    const edited = await library.editIncrement(id, change as never, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     });
     if (edited === null) throw new VerbRefusal(`no increment "${id}" in this project`);

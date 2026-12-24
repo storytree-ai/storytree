@@ -51,7 +51,7 @@ const raise = verb({
     const question = await library.raiseQuestion(fields as never, context.writer).catch(refused);
     let released = "";
     for (const increment of held) {
-      await library.editIncrement(increment.id, { heldOn: [...(increment.fields.heldOn ?? []), question.id] }, context.writer);
+      await library.editIncrement(increment.id, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), context.writer);
       released += await releasedAsking(context, increment.id);
     }
     return {

@@ -186,7 +186,7 @@ jobs:
     # The merge queue runs on loaded runners, where a full Windows test step that takes 13 minutes
     # unloaded ran past the old 21-minute deadline and ejected a green pull request
     # (friction_214807bf5d9d, increment_3bd2b051ab67). A run that passes takes no longer for it.
-    timeout-minutes: ${{ matrix.system == 'Windows' && 8 || 35 }}
+    timeout-minutes: 8
     steps:
       # `pnpm test` ends itself by 31 minutes into the job (its deadline) and prints its table, or
       # past that names where it stalled: a job the 35-minute limit cancels can lose its whole log,

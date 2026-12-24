@@ -10,7 +10,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("6.3 a superseded decision drops out of `--current`; filters use the library's status", async () => {
+test("library 17.80 a superseded decision drops out of `--current`; filters use the library's status", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const old = await library.recordDecision({ title: "Mailgun", text: "Simple API", status: "accepted", loadBearing: true });
@@ -33,7 +33,7 @@ test("6.3 a superseded decision drops out of `--current`; filters use the librar
   });
 });
 
-test("6.5 `adr pull` names a decision by id, number, or ADR number", async () => {
+test("library 17.82 `adr pull` names a decision by id, number, or ADR number", async () => {
   await inWorld(command, async (world) => {
     const decision = await (await world.library()).recordDecision({ title: "Mailer", text: "Mailgun", status: "accepted" });
     const byId = await world.run(["adr", "pull", decision.id]);
@@ -55,7 +55,7 @@ function numberIn(text: string): number {
   return Number(number);
 }
 
-test("6.1 two `adr new` run at once get different, increasing numbers", async () => {
+test("library 17.78 two `adr new` run at once get different, increasing numbers", async () => {
   await inWorld(command, async (world) => {
     const first = await world.run(["adr", "new", "--title", "Use Postgres", "--text", "One database per project", "--status", "accepted", "--whole-project", "--project", world.project]);
     assert.equal(first.code, 0, first.stderr);
@@ -74,7 +74,7 @@ test("6.1 two `adr new` run at once get different, increasing numbers", async ()
   });
 });
 
-test("6.2 pull then push with no edit changes nothing", async () => {
+test("library 17.79 pull then push with no edit changes nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const decision = await library.recordDecision({ title: "Send through Mailgun", text: "Simplest API.\n\nIts free tier is enough.", status: "accepted", loadBearing: true });
@@ -91,7 +91,7 @@ test("6.2 pull then push with no edit changes nothing", async () => {
   });
 });
 
-test("6.4 a composed statement reads stale after its decision's text changes", async () => {
+test("library 17.81 a composed statement reads stale after its decision's text changes", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const decision = await library.recordDecision({ title: "Send through Mailgun", text: "Simplest API.", status: "accepted" });
@@ -112,7 +112,7 @@ test("6.4 a composed statement reads stale after its decision's text changes", a
   });
 });
 
-test("6.6 `adr new --number` keeps the supplied number and refuses reuse or invalid numbers", async () => {
+test("library 17.83 `adr new --number` keeps the supplied number and refuses reuse or invalid numbers", async () => {
   await inWorld(command, async (world) => {
     const args = ["adr", "new", "--title", "Imported", "--text", "Full record: ADR-0621", "--status", "accepted", "--whole-project", "--project", world.project, "--number"];
     const created = await world.run([...args, "621"]);

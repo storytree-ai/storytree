@@ -11,7 +11,7 @@ import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
 import { readSettings } from "@storytree/project-and-caller";
 import { removeTemp } from "@storytree/test-waits";
 import unbundled from "./parts/surfaces.js";
-import { projectRecords } from "./mount.js";
+import { projectRecords } from "./door/mount.js";
 
 import { BuiltCommand, inWorld, storytree } from "./testing/cli.js";
 

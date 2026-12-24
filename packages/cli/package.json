@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/door/index.ts"
   },
   "imports": {
     "#parts/surfaces": "./src/parts/surfaces.ts",

@@ -5,10 +5,10 @@ import { arcSessions } from "@storytree/session-management/arc-sessions";
 import { consumersOf, mounted, VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type DoorWords, type Verb, type VerbContext, type VerbFamilies, type VerbInputs, type VerbPlace } from "@storytree/library/verbs";
 
 import { Refusal, type Next } from "./answer.js";
-import { commandInput, commandUsage } from "./command-input.js";
+import { commandInput, commandUsage } from "../command-input.js";
 import type { Args } from "./args.js";
 import type { Claim, ClaimContext, Context, Verb as Command, Family } from "./door.js";
-import { commandSession, soleSession } from "./writer.js";
+import { commandSession, soleSession } from "../writer.js";
 
 const WORDS: DoorWords = {
   door: "command",

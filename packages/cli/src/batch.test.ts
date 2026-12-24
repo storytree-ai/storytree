@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { after, before, test } from "node:test";
 
-import { batch as runBatch } from "./batch.js";
+import { batch as runBatch } from "./door/batch.js";
 
 import { assertExitCode, BuiltCommand, inWorld, storytree, type World } from "./testing/cli.js";
 

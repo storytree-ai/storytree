@@ -6,10 +6,10 @@ import { agentRunnerEntry } from "@storytree/agent-pool/interface";
 import { SESSION_ENV, WATCHED_HARNESSES, type WatchedHarness } from "@storytree/project-and-caller/caller";
 import { verb, VerbRefusal, type VerbFamily, type VerbPlace } from "@storytree/library/verbs";
 
-import { Refusal } from "./answer.js";
-import { parseArgs } from "./args.js";
-import type { Context } from "./door.js";
-import { command, family, type CommandCaller, type CommandPlace } from "./mount.js";
+import { Refusal } from "./door/answer.js";
+import { parseArgs } from "./door/args.js";
+import type { Context } from "./door/door.js";
+import { command, family, type CommandCaller, type CommandPlace } from "./door/mount.js";
 
 const gather = verb({
   command: { family: "garden bed", name: "gather", summary: "gather what grew" },

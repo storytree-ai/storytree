@@ -6,9 +6,9 @@ import { after, before, test } from "node:test";
 
 import { LIBRARY_FAMILIES } from "@storytree/library/commands";
 
-import { parseArgs } from "./args.js";
-import type { Context } from "./door.js";
-import { family } from "./mount.js";
+import { parseArgs } from "./door/args.js";
+import type { Context } from "./door/door.js";
+import { family } from "./door/mount.js";
 import { BuiltCommand, inWorld, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();

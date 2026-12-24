@@ -1,4 +1,4 @@
-import type { DeclaredVerb } from "../usage/reading.js";
+import type { DeclaredVerb } from "../../usage/reading.js";
 import { consumersOf } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
@@ -33,7 +33,7 @@ const read: Verb = {
     const trend = daysOf(args.text("trend"), "trend", 28);
     const { log, project } = await context.activityContext();
     const [{ FAMILIES }, { servedTools }, { readDoors }, { doorsJson, doorsTable }] = await Promise.all([
-      import("./index.js"), import("@storytree/mcp-server"), import("../usage/read.js"), import("../usage/table.js"),
+      import("../families.js"), import("@storytree/mcp-server"), import("../../usage/read.js"), import("../../usage/table.js"),
     ]);
     const tools = (await servedTools(context.cwd)).map(({ name, consumers, baseSet }) => ({ verb: name, consumers, ...(baseSet === undefined ? {} : { baseSet }) }));
     const declared = { commands: commandsOf(FAMILIES), tools };
@@ -53,7 +53,7 @@ export function learner(run?: typeof learn): Verb {
       const session = args.text("session");
       if (session === undefined) throw new Refusal(`--session names the session the learner runs for\nusage: storytree ${learnUsage}`, { code: 2 });
       const harness = args.text("harness");
-      const [{ surfaces }, drain] = await Promise.all([import("./index.js"), run === undefined ? import("./drain.js") : { learn: run }]);
+      const [{ surfaces }, drain] = await Promise.all([import("../families.js"), run === undefined ? import("./drain.js") : { learn: run }]);
       const library = await writtenFor(args, context, learnUsage);
       const said = await drain.learn(context, surfaces, { caller: { session, ...(harness === undefined ? {} : { harness }) }, writer: { actor: `session:${session}` }, library });
       return { text: said.join("\n") };

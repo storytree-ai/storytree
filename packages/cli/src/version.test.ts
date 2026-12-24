@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildBins } from "@storytree/app-setup/bins";
 
-import { run } from "./index.js";
+import { run } from "./door/index.js";
 
 test("1.9 from a source checkout, `storytree --version` prints the desktop app's 0.3.<n> for this commit, and its short commit", async () => {
   const here = path.dirname(fileURLToPath(import.meta.url));

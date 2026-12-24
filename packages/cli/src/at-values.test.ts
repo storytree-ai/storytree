@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { Refusal } from "./answer.js";
-import { parseArgs } from "./args.js";
+import { Refusal } from "./door/answer.js";
+import { parseArgs } from "./door/args.js";
 
 test("1.14 a value opening with @ is read from the file it names; prose naming a scoped package is kept as written; a missing one-word path is refused", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-1-14-"));

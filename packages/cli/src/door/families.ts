@@ -3,15 +3,9 @@ import { readPartsOff, readStandIns } from "@storytree/project-and-caller";
 import { mount, standIn, type SwitchedOff } from "@storytree/plugin-loader";
 import { pluginAt, standInPlaces } from "@storytree/plugin-loader/switch";
 
-import type { Family } from "../door.js";
-import { family as mounted } from "../mount.js";
-import { auth } from "./auth.js";
-import { capabilities } from "./capability.js";
-import { contracts } from "./contract.js";
-import { commandsOf, doors } from "./doors.js";
-import { learning, twinsOf } from "./drain.js";
-import { plan } from "./plan.js";
-import { tree } from "./tree.js";
+import type { Family } from "./door.js";
+import { family as mounted } from "./mount.js";
+import { auth, capabilities, commandsOf, contracts, doors, learning, plan, tree, twinsOf } from "./commands/index.js";
 
 export const GUESSES: Readonly<Record<string, string>> = {
   claim: "workspace <increment|capability> --reason <text>",

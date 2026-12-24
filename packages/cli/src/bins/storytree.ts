@@ -2,9 +2,8 @@ import storyKinds from "#parts/storyKinds";
 import { useStoryKinds } from "@storytree/library";
 import { printable } from "@storytree/library/printable";
 
-import { render } from "../answer.js";
-import { run } from "../door.js";
-import { changedOnItsWay, handedToPnpm } from "../handed.js";
+import { render, run } from "../door/index.js";
+import { changedOnItsWay, handedToPnpm } from "./handed.js";
 
 useStoryKinds(storyKinds.parts);
 const argv = process.argv.slice(2);

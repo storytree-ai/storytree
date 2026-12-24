@@ -4,7 +4,7 @@ import { Refusal } from "../answer.js";
 import type { Args } from "../args.js";
 import type { Family, Verb } from "../door.js";
 import { WHERE_USAGE, writtenFor } from "../mount.js";
-import { commandSession, person } from "../writer.js";
+import { commandSession, person } from "../../writer.js";
 import { edgeContracts, edgeLabel, healthOf, storyEdgeLabel } from "./tree.js";
 
 const list: Verb = {

@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { verb, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
 
-import { twinsOf } from "../families/drain.js";
+import { twinsOf } from "../door/commands/drain.js";
 import type { DoorLine } from "./reading.js";
 import { learnDoors as learnFrom, TOOLS_ALONE, type Surfaces } from "./learn.js";
 

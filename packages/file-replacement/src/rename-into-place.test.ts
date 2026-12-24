@@ -129,54 +129,79 @@ test("1.1 · given no pause of its own, each form still tries again, and the pro
   assertMoved(blocking, "renameIntoPlaceSync");
 });
 
-test("1.1 · given no pause of its own, the promise form waits out a timer of more than 0 ms between one try and the next", async (t) => {
+const refusingThrice = (events: string[]): ((from: string, to: string) => void) => {
+  let refusals = 3;
+  return (from, to) => {
+    events.push("try");
+    if (refusals-- > 0) throw refusal("EBUSY");
+    renameSync(from, to);
+  };
+};
+
+const WAITED_BETWEEN_TRIES = ["try", "waited", "try", "waited", "try", "waited", "try"];
+
+test("1.1 · given no pause of its own, the promise form sets a timer as long as the pause an injected one is handed, which keeps the process alive, and tries again only once it fires", async (t) => {
+  const injected = written(t);
+  const { pauses: handed, pause } = counted();
+  await renameIntoPlace(injected.from, injected.to, { platform: "win32", rename: refusingThrice([]), pause });
+  assert.equal(handed.length, 3);
+  assert.ok(handed.every((ms) => ms > 0), handed.join());
+
   const files = written(t);
   const events: string[] = [];
   const asked: number[] = [];
+  const pending: { fire: () => void; handle: NodeJS.Timeout }[] = [];
   const timer = globalThis.setTimeout;
   const timers = t.mock.method(globalThis, "setTimeout", ((fire: () => void, ms: number) => {
+    const handle = timer(() => {}, 60_000);
     asked.push(ms);
-    return timer(() => {
-      events.push("waited");
-      fire();
-    }, 0);
+    pending.push({ fire, handle });
+    return handle;
   }) as unknown as typeof setTimeout);
-  let refusals = 2;
-  await renameIntoPlace(files.from, files.to, {
-    platform: "win32",
-    rename: (from, to) => {
-      events.push("try");
-      if (refusals-- > 0) throw refusal("EBUSY");
-      renameSync(from, to);
-    },
-  });
+  t.after(() => pending.forEach(({ handle }) => clearTimeout(handle)));
+  let outcome: unknown = "still waiting";
+  void renameIntoPlace(files.from, files.to, { platform: "win32", rename: refusingThrice(events) }).then(
+    () => (outcome = "moved"),
+    (error: unknown) => (outcome = error),
+  );
+  for (let turns = 0; turns < 10 && outcome === "still waiting"; turns++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const waiting = pending.shift();
+    if (!waiting) continue;
+    events.push(waiting.handle.hasRef() ? "waited" : "waited on a timer the process would not stay for");
+    clearTimeout(waiting.handle);
+    waiting.fire();
+  }
   timers.mock.restore();
-  assert.deepEqual(events, ["try", "waited", "try", "waited", "try"]);
-  assert.ok(asked.every((ms) => ms > 0), asked.join());
+  assert.equal(outcome, "moved", String(outcome));
+  assert.deepEqual(events, WAITED_BETWEEN_TRIES);
+  assert.deepEqual(asked, handed);
   assertMoved(files, "renameIntoPlace");
 });
 
-test("1.1 · given no pause of its own, the blocking form blocks for more than 0 ms between one try and the next", (t) => {
+test("1.1 · given no pause of its own, the blocking form blocks on a wait that nothing cuts short, as long as the pause an injected one is handed, between one try and the next", (t) => {
+  const injected = written(t);
+  const { pauses: handed, pause } = counted();
+  renameIntoPlaceSync(injected.from, injected.to, { platform: "win32", rename: refusingThrice([]), pause });
+  assert.equal(handed.length, 3);
+  assert.ok(handed.every((ms) => ms > 0), handed.join());
+
   const files = written(t);
   const events: string[] = [];
   const asked: number[] = [];
-  const waits = t.mock.method(Atomics, "wait", ((_array: Int32Array, _index: number, _value: number, ms: number) => {
+  const woke: string[] = [];
+  const wait = Atomics.wait;
+  const waits = t.mock.method(Atomics, "wait", ((array: Int32Array, index: number, value: number, ms: number) => {
     asked.push(ms);
+    woke.push(wait(array, index, value, 0));
     events.push("waited");
     return "timed-out";
   }) as unknown as typeof Atomics.wait);
-  let refusals = 2;
-  renameIntoPlaceSync(files.from, files.to, {
-    platform: "win32",
-    rename: (from, to) => {
-      events.push("try");
-      if (refusals-- > 0) throw refusal("EBUSY");
-      renameSync(from, to);
-    },
-  });
+  renameIntoPlaceSync(files.from, files.to, { platform: "win32", rename: refusingThrice(events) });
   waits.mock.restore();
-  assert.deepEqual(events, ["try", "waited", "try", "waited", "try"]);
-  assert.ok(asked.every((ms) => ms > 0), asked.join());
+  assert.deepEqual(events, WAITED_BETWEEN_TRIES);
+  assert.deepEqual(woke, ["timed-out", "timed-out", "timed-out"]);
+  assert.deepEqual(asked, handed);
   assertMoved(files, "renameIntoPlaceSync");
 });
 

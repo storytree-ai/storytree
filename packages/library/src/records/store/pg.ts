@@ -262,6 +262,7 @@ export class PgTransactions implements Transactions {
       conditions.push(condition(`$${params.length}`));
     };
     if (filter.id !== undefined) narrow((param) => `record_id = ${param}`, filter.id);
+    if (filter.ids !== undefined) narrow((param) => `record_id = ANY(${param}::text[])`, filter.ids.filter((id) => !id.includes("\u0000")));
     if (filter.since !== undefined) narrow((param) => `seq > ${param}`, filter.since);
     if (filter.actor !== undefined) narrow((param) => `actor = ${param}`, filter.actor);
     if (filter.from !== undefined) narrow((param) => `at >= ${param}::timestamptz`, filter.from);

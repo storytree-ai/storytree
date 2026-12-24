@@ -93,6 +93,7 @@ export interface RevertedWrite {
 
 export interface HistoryFilter {
   readonly id?: string;
+  readonly ids?: readonly string[];
   readonly since?: number;
   readonly actor?: string;
   readonly from?: string;

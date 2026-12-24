@@ -113,9 +113,9 @@ export class MemoryTransactions implements Transactions {
   }
 
   async history(given: HistoryFilter = {}): Promise<HistoryEntry[]> {
-    const { id, since, actor, from, types, actions, oldest, newest, upTo, healthColumns, fields } = historyFilter(given);
+    const { id, ids, since, actor, from, types, actions, oldest, newest, upTo, healthColumns, fields } = historyFilter(given);
     const kept = this.#state().history.filter((entry) =>
-      (id === undefined || entry.recordId === id) && (since === undefined || entry.seq > since) && (actor === undefined || entry.actor === actor)
+      (id === undefined || entry.recordId === id) && (ids === undefined || ids.includes(entry.recordId)) && (since === undefined || entry.seq > since) && (actor === undefined || entry.actor === actor)
       && (from === undefined || entry.at >= from) && (types === undefined || types.includes(entry.type))
       && (actions === undefined || actions.includes(entry.action)) && (upTo === undefined || entry.seq <= upTo)
       && (healthColumns === undefined || entry.type !== "health" || healthColumns.includes(entry.record.fields.column as string)));

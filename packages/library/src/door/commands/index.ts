@@ -8,6 +8,7 @@ import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdP
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
+import { move } from "./move.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
 import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
@@ -619,5 +620,5 @@ export const LIBRARY_FAMILIES: readonly VerbFamily<LibraryVerbContext>[] = [{
   summary: "read, search and write the project's records",
   order: 1,
   guesses: { show: "library read <id>", get: "library read <id>", open: "library read <id>", view: "library read <id>", pull: "library read <id>", artifact: "library read <id>" },
-  verbs: [search, phrase, exact, links, related, create, read, edit, refile, retire, list, history, revert, undo, count, changes, find, moveToEdges],
+  verbs: [search, phrase, exact, links, related, create, read, edit, move, refile, retire, list, history, revert, undo, count, changes, find, moveToEdges],
 }, ADR_FAMILY, FYI_FAMILY, MEDIA_FAMILY];

@@ -166,6 +166,16 @@ test("4.1 outside CI, a cloud-named branch whose library throws or cannot be rea
   }
 });
 
+test("4.1 outside CI, a checkout Git cannot name a branch for is not checked, code 0, with Git's own reason, and the library is never asked", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "capability-list-no-git-"));
+  t.after(() => removeTemp(root));
+  let asked = 0;
+  const reach = async () => void (asked += 1);
+
+  assert.deepEqual(await check(root, {}, reach), { code: 0, out: ["not checked: Git cannot say which branch this is"], err: [] });
+  assert.equal(asked, 0, "the library was asked about a branch Git could not name");
+});
+
 function whenOf(t, branch) {
   const result = spawnSync(process.execPath, ["--import", "tsx", SCRIPT, "--when"], {
     cwd: REPO,

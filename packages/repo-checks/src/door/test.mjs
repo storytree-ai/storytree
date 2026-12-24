@@ -1,10 +1,10 @@
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { contributedHold } from "@storytree/base-dev-loop";
 import { testCommand } from "@storytree/base-dev-loop/test";
 
 import { fromFolder } from "../package-folder/from-folder.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -19,4 +19,4 @@ export function storytreeTest(argv = process.argv.slice(2)) {
   testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), alone: ALONE });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) storytreeTest();
+if (startedDirectly(import.meta.url)) storytreeTest();

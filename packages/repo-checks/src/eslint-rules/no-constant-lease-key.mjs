@@ -22,6 +22,12 @@ const isPropertyName = (node) => node.parent.type === "MemberExpression"
   ? node.parent.property === node && !node.parent.computed
   : node.parent.type === "Property" && node.parent.key === node && !node.parent.shorthand;
 
+function suiteOf(node, sourceCode) {
+  let parent = node.parent;
+  while (parent && !(parent.type === "CallExpression" && SUITE.test(sourceCode.getText(parent.callee)))) parent = parent.parent;
+  return parent;
+}
+
 export default {
   meta: {
     type: "problem",
@@ -67,13 +73,14 @@ export default {
       return outermost;
     }
 
-    function runsOnFailure(call, test) {
+    function runsOnFailure(call, take, test) {
       let inFinally = false;
       for (let child = call, parent = call.parent; parent; child = parent, parent = parent.parent) {
         inFinally ||= parent.type === "TryStatement" && parent.finalizer === child;
         if (FUNCTIONS.has(child.type) && parent.type === "CallExpression" && HOOKS.has(nameOf(parent))) {
           const own = testOf(parent);
-          return own === undefined || own === test;
+          const suite = suiteOf(parent, sourceCode);
+          return own ? own === test : !suite || (suite.range[0] <= take.range[0] && take.range[1] <= suite.range[1]);
         }
       }
       return inFinally && testOf(call) === test;
@@ -110,7 +117,7 @@ export default {
           if (key === undefined) continue;
           const test = testOf(take);
           const lease = leaseOf(take);
-          if (!cleanups.some((call) => runsOnFailure(call, test) && names(call, lease, key))) context.report({ node: take, messageId: "constant" });
+          if (!cleanups.some((call) => runsOnFailure(call, take, test) && names(call, lease, key))) context.report({ node: take, messageId: "constant" });
         }
       },
     };

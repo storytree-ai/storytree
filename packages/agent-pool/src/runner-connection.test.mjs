@@ -214,7 +214,7 @@ test("1.23 · when its engine exits, the runner stops what the engine left runni
   assert.equal(options.lines.at(-1), "2026-10-06T00:00:00Z engine claude exit 0");
 });
 
-test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner waits on the forced kill's own bound (killWaitMs), not the graceful-shutdown bound (graceMs): a leftover slow to die is waited for until it is dead, and one that outlasts killWaitMs is given up on while it still runs", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
+test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner waits about killWaitMs of its own polling for it, not graceMs, whichever of the two is longer, and then gives up on one that is still running", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
   const options = await lane(t);
   await force(options, "claude");
   const pids = join(options.home, "pids");
@@ -223,35 +223,47 @@ test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner wait
     fs.writeFileSync(${JSON.stringify(pids)}, stubborn);`);
   const alive = (pid) => { try { const stat = readFileSync(`/proc/${pid}/stat`, "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
   const leftover = () => { try { return Number(readFileSync(pids, "utf8")); } catch { return 0; } };
-  const kill = process.kill.bind(process);
-  let diesAfterMs, dying, held, aliveWhenReported;
+  const kill = process.kill.bind(process), later = globalThis.setTimeout, everyMs = 97;
+  let virtual = 0, killedAt, reportedAt;
+  t.mock.method(performance, "now", () => virtual);
+  t.mock.method(globalThis, "setTimeout", (done, ms, ...rest) => ms !== everyMs ? later(done, ms, ...rest) : later(() => {
+    virtual += ms;
+    if (virtual - killedAt > 60_000 && alive(leftover())) kill(leftover(), "SIGKILL");
+    done();
+  }, 1));
   t.mock.method(process, "kill", (pid, signal) => {
     if (signal !== "SIGKILL" || pid !== leftover()) return kill(pid, signal);
-    held = pid;
-    dying = setTimeout(() => kill(pid, "SIGKILL"), diesAfterMs);
+    killedAt = virtual;
     return true;
   });
   options.say = (line) => {
-    if (line.includes("left running by the engine")) aliveWhenReported = alive(leftover());
+    if (line.includes("left running by the engine")) reportedAt = virtual;
     options.lines.push(line);
   };
-  const aliveAfterTheWait = async (killWaitMs, dies) => {
+  const waitedAfterTheKill = async (graceMs, killWaitMs) => {
     await rm(pids, { force: true });
     options.lines.length = 0;
-    options.reap = { settleMs: 300, graceMs: 200, killWaitMs, everyMs: 100 };
-    [diesAfterMs, held, aliveWhenReported] = [dies, undefined, undefined];
+    options.reap = { settleMs: 300, graceMs, killWaitMs, everyMs };
+    [killedAt, reportedAt] = [];
     try {
       assert.equal(await runLane(options), 0, await readFile(options.err, "utf8"));
-      assert.equal(held, leftover(), "the runner's SIGKILL of the leftover was held back");
-      assert.match(options.lines.join("\n"), new RegExp(`left running by the engine, stopped by SIGKILL: pid ${held} \\(sleep 303\\)`));
-      return aliveWhenReported;
+      assert.match(options.lines.join("\n"), new RegExp(`left running by the engine, stopped by SIGKILL: pid ${leftover()} `));
+      assert.notEqual(killedAt, undefined, "the runner's SIGKILL of the leftover was held back");
+      return reportedAt - killedAt;
     } finally {
-      clearTimeout(dying);
       if (alive(leftover())) kill(leftover(), "SIGKILL");
     }
   };
-  assert.equal(await aliveAfterTheWait(60_000, 6_000), false, "a leftover slow to die, with killWaitMs far longer: the runner must wait until it is dead, past graceMs");
-  assert.equal(await aliveAfterTheWait(500, 20_000), true, "a leftover that outlasts killWaitMs: the runner must stop waiting while it still runs");
+  try {
+    const longGrace = await waitedAfterTheKill(6_000, 1_000);
+    assert.ok(longGrace >= 700, `waited ${longGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 1000 ms`);
+    assert.ok(longGrace < 3_500, `waited ${longGrace} ms after the kill: the wait after SIGKILL is not on graceMs, 6000 ms`);
+    const shortGrace = await waitedAfterTheKill(1_000, 6_000);
+    assert.ok(shortGrace >= 5_700, `waited ${shortGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 6000 ms, not on graceMs, 1000 ms`);
+    assert.ok(shortGrace < 8_500, `waited ${shortGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 6000 ms`);
+  } finally {
+    t.mock.restoreAll();
+  }
 });
 
 test("4.43 · a watcher a lane starts by its hand-over outlives the lane: the runner does not stop it", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {

@@ -10,7 +10,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("11.7 session close-out records its yes or no and why, lists released claims, and says when there are none", async () => {
+test("session-management 4.65 session close-out records its yes or no and why, lists released claims, and says when there are none", async () => {
   await inWorld(command, async (world) => {
     assert.equal((await world.run(["session", "close-out", "--safe", "yes", "--why", "done"])).code, 1, "a person's shell has no session to close out");
     assert.equal((await world.run(["session", "close-out", "--safe", "maybe", "--why", "done"], { CLAUDE_CODE_SESSION_ID: "claude-9" })).code, 2);

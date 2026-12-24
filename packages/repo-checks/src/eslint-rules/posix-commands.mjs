@@ -1,4 +1,5 @@
 import { inWorkspace } from "@storytree/base-dev-loop/test-scope";
+import { commandAt } from "@storytree/session-management/leading-words";
 
 import { children, literal, repoFile, unchained } from "./nodes.mjs";
 
@@ -13,26 +14,22 @@ const head = (node) => literal(node) ?? (node?.type === "TemplateLiteral" ? node
 const SHELLS = new Set(["sh", "bash", "/bin/sh", "/bin/bash"]);
 const SEGMENT = /\|\||&&|[|;]/;
 
-const firstOfSegments = (text) => text.split(SEGMENT).map((segment) => segment.trim().split(/\s/)[0]).find((word) => COMMANDS.has(word));
-
-function scriptOf(call) {
-  const args = call.arguments[1];
-  if (args?.type !== "ArrayExpression") return undefined;
-  const at = args.elements.findIndex((element) => literal(element) === "-c");
-  return at < 0 ? undefined : head(args.elements[at + 1]);
-}
+const run = (words) => words.slice(commandAt(words).at);
+const commandOfSegments = (text) => text.split(SEGMENT).map((segment) => run(segment.trim().split(/\s+/))[0]).find((word) => COMMANDS.has(word));
 
 function commandOf(call) {
   const text = head(call.arguments[0]);
   if (text === undefined) return undefined;
-  if (COMMANDS.has(text)) return text;
-  if (SHELLS.has(text)) {
-    const script = scriptOf(call);
-    return script === undefined ? undefined : firstOfSegments(script);
+  const list = call.arguments[1];
+  const [program, ...args] = run([text, ...(list?.type === "ArrayExpression" ? list.elements.map((element) => head(element) ?? "") : [])]);
+  if (COMMANDS.has(program)) return program;
+  if (SHELLS.has(program)) {
+    const at = args.indexOf("-c");
+    return at < 0 ? undefined : commandOfSegments(args[at + 1] ?? "");
   }
   const callee = unchained(call.callee);
   const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" && !callee.computed ? callee.property.name : undefined;
-  return SHELL_CALLS.has(name) ? firstOfSegments(text) : undefined;
+  return SHELL_CALLS.has(name) ? commandOfSegments(text) : undefined;
 }
 
 const not = (value) => value === undefined ? undefined : !value;

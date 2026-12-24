@@ -1,9 +1,9 @@
+import { commandAt } from "@storytree/session-management/leading-words";
+
 import { literal, methodOf, unchained } from "./nodes.mjs";
 
 const SYNCHRONOUS = new Set(["execFileSync", "execSync", "spawnSync"]);
-const KILL = /^(?:taskkill(?:\.exe)?|kill|pkill)(?:\s|$)/;
-const SYSTEMCTL = /^systemctl(?:\s|$)/;
-const STOP_WORD = /\sstop(?:\s|$)/;
+const KILL = /^(?:taskkill(?:\.exe)?|kill|pkill)$/;
 
 function commandOf(node) {
   if (node?.type === "TemplateLiteral") return node.quasis[0].value.cooked;
@@ -21,16 +21,16 @@ function resolved(node, constants) {
   return joinedLast(init) ?? commandOf(init);
 }
 
-function stops(call, command) {
-  if (!SYSTEMCTL.test(command)) return false;
-  if (STOP_WORD.test(command)) return true;
-  const list = call.arguments[1];
-  return list?.type === "ArrayExpression" && list.elements.some((element) => literal(element) === "stop");
-}
-
 function unbounded(call, constants) {
-  const command = (resolved(call.arguments[0], constants) ?? "").replace(/^\S*[\\/]/, "");
-  return KILL.test(command) || stops(call, command);
+  const list = call.arguments[1];
+  const words = [
+    ...(resolved(call.arguments[0], constants) ?? "").split(/\s+/),
+    ...(list?.type === "ArrayExpression" ? list.elements.map((element) => commandOf(element) ?? "") : []),
+  ];
+  const { at, wrappers } = commandAt(words);
+  const [program = "", ...args] = words.slice(at);
+  const name = program.replace(/^.*[\\/]/, "");
+  return !wrappers.includes("timeout") && (KILL.test(name) || (name === "systemctl" && args.includes("stop")));
 }
 
 function calleeName(call) {

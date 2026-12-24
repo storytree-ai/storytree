@@ -168,27 +168,31 @@ test("14.12 · a verb whose review closed is queued again only once its own rang
   });
 });
 
-test("14.12 · a verb is matched by its exact name, so one named only as the start of a longer name an open question or review holds gets a review of its own naming only it", async () => {
+test("14.12 · a verb is matched by its exact name: a pair and a ranged verb an earlier question names are not queued, and one named only as the start of a longer name an open question or review holds gets a review of its own naming only it", async () => {
   await inProject([], async (world, library) => {
     const command = (verb: string) => ({ verb, consumers: agent });
-    const before: Surfaces = { ...surfaces, commands: ["storytree adr pull", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all"].map(command) };
+    const before: Surfaces = {
+      commands: ["storytree adr pull", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all", "storytree quality risk"].map(command),
+      tools: [...surfaces.tools, { verb: "quality_risk", consumers: agent }],
+      twins: [{ command: "storytree quality risk", tool: "quality_risk" }],
+    };
     const after: Surfaces = { ...before, commands: [...before.commands, command("storytree quality graduate")] };
-    await mountedLongAgo(world, "storytree quality graduate", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all");
-    await askedEarlier(world, library, "storytree quality", "storytree quality ledger-all");
+    await mountedLongAgo(world, "storytree quality graduate", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all", "storytree quality risk", "quality_risk");
+    await askedEarlier(world, library, "storytree quality", "storytree quality risk / quality_risk (no call in 7 days across 124 sessions); storytree quality ledger-all (no call in 7 days across 124 sessions)");
 
     const said = await learnInDrain({ ...world, surfaces: before });
     const first = await queuedOn(world, library);
     assert.deepEqual(titlesOf(first), CUT_TITLES, said.join("\n"));
     const quality = first.find(({ fields }) => fields.title === reviewTitle("storytree quality"))!.fields;
     for (const name of ["storytree quality graduate-all", "storytree quality ledger"]) assert.ok(quality.objective.includes(`\`${name}\``), quality.objective);
-    assert.doesNotMatch(`${quality.objective}\n${quality.body}`, /storytree quality ledger-all/);
+    assert.doesNotMatch(`${quality.objective}\n${quality.body}`, /storytree quality ledger-all|storytree quality risk|quality_risk/);
 
     const later = await learnInDrain({ ...world, surfaces: after });
     const added = (await queuedOn(world, library)).filter(({ id }) => !first.some((earlier) => earlier.id === id));
     assert.deepEqual(titlesOf(added), [reviewTitle("storytree quality")], later.join("\n"));
     const { objective, body } = added[0]!.fields;
     assert.ok(objective.includes("`storytree quality graduate`"), objective);
-    assert.doesNotMatch(`${objective}\n${body}`, /storytree quality (graduate-all|ledger)/);
+    assert.doesNotMatch(`${objective}\n${body}`, /storytree quality (graduate-all|ledger|risk)|quality_risk/);
   });
 });
 
@@ -392,12 +396,18 @@ test("14.20 · the drain reads one door tally for each distinct range up to 180 
   });
 });
 
-test("14.11 · a cut's review gives a verb with a range of its own that range and its sessions beside its name", async () => {
+test("14.11 · a cut's review gives a verb with a range of its own that range and its sessions beside its name, and tells the session to read the doors over each range its verbs were judged over", async () => {
   await inProject([], async (world, library) => {
     const ranged: Surfaces = {
       ...surfaces,
-      commands: [{ verb: "storytree adr pull", consumers: agent }, { verb: "storytree quality graduate", consumers: agent, range: { days: 7, why: "every landing runs it" } }],
+      commands: [
+        { verb: "storytree adr pull", consumers: agent },
+        { verb: "storytree quality graduate", consumers: agent, range: { days: 7, why: "every landing runs it" } },
+        { verb: "storytree session archive", consumers: agent, range: { days: 7, why: "every close runs it" } },
+        { verb: "storytree session name", consumers: agent },
+      ],
     };
+    await mountedLongAgo(world, "storytree session archive", "storytree session name");
     const common = { harness: "claude-code", source: "tool" as const, kind: "door-answered" as const, door: "command" as const, outcome: "answered" as const, next: [] as string[] };
     const ago = (days: number) => new Date(world.now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
     await world.log.append(world.project, { ...common, session: "s0", verb: "storytree quality graduate" }, { at: ago(10) });
@@ -412,6 +422,14 @@ test("14.11 · a cut's review gives a verb with a range of its own that range an
     const month = of("the tools with no command");
     assert.match(month, /quality_brief/);
     assert.doesNotMatch(month, /quality_brief`? \(no call in/, "a verb judged over 28 days is named alone");
+    const week = /storytree doors --days 7\b/;
+    const fourWeeks = /storytree doors --days 28\b/;
+    const judgedAlone = /28 days across 200 sessions/;
+    for (const expected of [fourWeeks, judgedAlone]) assert.match(month, expected, "only 28-day verbs");
+    assert.doesNotMatch(month, week, "only 28-day verbs");
+    assert.match(own, week, "only ranged verbs");
+    for (const absent of [fourWeeks, /28 days across \d+ sessions/]) assert.doesNotMatch(own, absent, "only ranged verbs");
+    for (const expected of [week, fourWeeks, judgedAlone]) assert.match(of("storytree session"), expected, "both ranges");
     assert.ok(!said.includes(NONE_OVER_28_DAYS), said.join("\n"));
   });
 });

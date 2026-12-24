@@ -54,39 +54,141 @@ async function inProject(words: readonly string[], body: (world: LearnerWorld, l
 
 const NONE_OVER_28_DAYS = "  No verb judged over 28 days: disuse needs 28 days of lines and 100 sessions.";
 
-const CUT_TITLES = ["Cut, keep or merge the unused verbs in storytree quality?", "Cut, keep or merge the unused verbs in the tools with no command?"];
+const reviewTitle = (group: string) => `Review the unused verbs in ${group}`;
+const CUT_TITLES = [reviewTitle("storytree quality"), reviewTitle("the tools with no command")];
 
-test("14.12 · the drain files a want as friction and raises a cut group as a question with an increment held on it, a second drain duplicates neither, and a project without the arcs learns nothing", async () => {
+async function queuedOn(world: LearnerWorld, library: Library) {
+  return (await library.list("increment")).filter((increment) => increment.fields.arc === world.arcs.cuts);
+}
+
+const titlesOf = (increments: readonly { readonly fields: { readonly title: string } }[]) => increments.map((increment) => increment.fields.title).sort();
+
+async function mountedLongAgo(world: LearnerWorld, ...verbs: string[]): Promise<void> {
+  await world.log.append(world.project, { session: "drain-0", source: "tool", kind: "door-mounted", verbs }, { at: new Date(world.now.getTime() - 40 * 24 * 60 * 60 * 1000).toISOString() });
+}
+
+async function inUse(world: LearnerWorld, from: string, to: string, sessions: number): Promise<void> {
+  const step = (Date.parse(to) - Date.parse(from)) / sessions;
+  for (let index = 0; index < sessions; index += 1) {
+    await world.log.append(world.project, { session: `use-${from}-${index}`, harness: "claude-code", source: "tool", kind: "door-answered", door: "command", verb: "storytree adr pull", outcome: "answered", next: [] }, { at: new Date(Date.parse(from) + index * step).toISOString() });
+  }
+}
+
+async function askedEarlier(world: LearnerWorld, library: Library, group: string, verbs: string) {
+  return library.raiseQuestion({
+    arc: world.arcs.cuts,
+    title: `Cut, keep or merge the unused verbs in ${group}?`,
+    stakes: "Each one kept is another name every agent reads.",
+    statement: `Should these verbs in ${group} be cut, kept, or merged into a sibling? ${verbs}.`,
+    context: "The doors learner found them in the friction drain.",
+    options: "Cut, keep or merge.",
+  });
+}
+
+const REVIEW_INSTRUCTIONS = [
+  /accepted decisions?/i, /standing process/i,
+  /\bcut\b/i, /\bkeep\b/i, /\bmerge\b/i,
+  /time range/i, /base[- ]set/i,
+  /\bretire/i, /\brehome/i, /\bcontracts?\b/i, /same plan change/i,
+  /\b(Mick|owner)\b/, /discrepanc/i, /\btool\b[^.]*\bcommand stays\b/i,
+];
+
+test("14.12 · the drain files a want as friction and queues each cut group as one review increment held on nothing, raising no question; a second drain queues nothing more, and a project without the arcs learns nothing", async () => {
   await inProject(["plan"], async (world, library) => {
-    assert.deepEqual(await learnInDrain({ ...world, arcs: { wants: "arc_000000000000", cuts: world.arcs.cuts } }), [], "a project without the arcs learns nothing");
+    const paired: Surfaces = {
+      commands: [...surfaces.commands, { verb: "storytree adr list", consumers: agent }],
+      tools: [...surfaces.tools, { verb: "adr_list", consumers: agent }],
+      twins: [{ command: "storytree adr list", tool: "adr_list" }],
+    };
+    await mountedLongAgo(world, "storytree adr list", "adr_list");
+    const drain = { ...world, surfaces: paired };
+    assert.deepEqual(await learnInDrain({ ...drain, arcs: { wants: "arc_000000000000", cuts: world.arcs.cuts } }), [], "a project without the arcs learns nothing");
     assert.equal((await library.list("friction")).length, 0);
+    assert.deepEqual(await library.list("increment"), []);
 
-    const first = await learnInDrain(world);
+    const first = await learnInDrain(drain);
     const filed = (await library.list("friction")).filter((friction) => friction.fields.title === 'Agents type "storytree plan", which no command answers');
     assert.equal(filed.length, 1, first.join("\n"));
     assert.match(filed[0]?.fields.statement ?? "", new RegExp(world.arcs.wants), "it names the arc that measures the doors");
-    const asked = await library.questions(world.arcs.cuts);
-    assert.deepEqual(asked.map((question) => question.fields.title).sort(), CUT_TITLES);
-    const held = (await library.list("increment")).filter((increment) => increment.fields.arc === world.arcs.cuts);
-    assert.deepEqual(held.map((increment) => increment.fields.heldOn).sort(), asked.map((question) => [question.id]).sort(), "each group's increment is held on its question");
+    const queued = await queuedOn(world, library);
+    assert.deepEqual(titlesOf(queued), [reviewTitle("storytree adr"), ...CUT_TITLES], first.join("\n"));
+    assert.deepEqual(await library.questions(world.arcs.cuts), [], "no question is raised");
+    for (const { fields } of queued) {
+      assert.equal(fields.status, "proposal", fields.title);
+      assert.deepEqual(fields.heldOn ?? [], [], fields.title);
+      assert.notEqual((fields.noneNeeded ?? "").trim(), "", fields.title);
+      for (const instruction of REVIEW_INSTRUCTIONS) assert.match(fields.body, instruction, fields.title);
+    }
+    for (const [group, names] of [["storytree adr", ["storytree adr list", "adr_list"]], ["storytree quality", ["storytree quality graduate"]], ["the tools with no command", ["quality_brief"]]] as const) {
+      const objective = queued.find(({ fields }) => fields.title === reviewTitle(group))!.fields.objective;
+      for (const name of names) assert.ok(objective.includes(`\`${name}\``), `${group}: ${objective}`);
+    }
 
-    await learnInDrain(world);
+    await learnInDrain(drain);
     assert.equal((await library.list("friction")).length, 1, "a second drain files no second want");
-    assert.equal((await library.questions(world.arcs.cuts)).length, 2, "a second drain raises no second question");
-    assert.equal((await library.list("increment")).length, 2, "a second drain parks no second increment");
+    assert.deepEqual(await library.questions(world.arcs.cuts), [], "a second drain raises no question either");
+    assert.deepEqual((await queuedOn(world, library)).map(({ id }) => id).sort(), queued.map(({ id }) => id).sort(), "a second drain queues no second review");
   });
 });
 
-test("14.12 · the drain parks a cut group's increment carrying a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async () => {
-  await inProject(["plan"], async (world, library) => {
-    const parks: Parameters<Library["addIncrement"]>[0][] = [];
-    const watching: Library = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
-    await learnInDrain({ ...world, library: watching });
-    assert.equal(parks.length, 2, "each cut group's increment is parked");
-    for (const parked of parks) {
-      const { noneNeeded, capabilities } = parked;
-      assert.ok((noneNeeded ?? "").trim() !== "" || (capabilities ?? []).length > 0, `${parked.title} names a prediction: ${JSON.stringify(parked)}`);
-    }
+test("14.12 · a verb whose review closed is queued again only once its own range has wholly passed since the closing day, and one an earlier settled question names never is", async () => {
+  await inProject([], async (world, library) => {
+    const ranged: Surfaces = {
+      ...surfaces,
+      commands: [...surfaces.commands, { verb: "storytree adr list", consumers: agent, range: { days: 7, why: "every landing runs it" } }, { verb: "storytree feedback show", consumers: agent }],
+    };
+    await mountedLongAgo(world, "storytree adr list", "storytree feedback show");
+    await inUse(world, "2026-11-13T00:00:00.000Z", "2026-11-19T00:00:00.000Z", 100);
+    const asked = await askedEarlier(world, library, "storytree feedback", "storytree feedback show");
+    await library.settleQuestion(asked.id, { answer: "Keep it." });
+    const drainAt = async (at: string) => {
+      const said = await learnInDrain({ ...world, surfaces: ranged, now: new Date(at) });
+      return { queued: titlesOf(await queuedOn(world, library)), said: said.join("\n") };
+    };
+    const all = [reviewTitle("storytree adr"), ...CUT_TITLES];
+
+    const first = await drainAt(world.now.toISOString());
+    assert.deepEqual(first.queued, all, first.said);
+    for (const review of await queuedOn(world, library)) await library.closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
+    await inUse(world, "2026-11-21T00:00:00.000Z", "2026-11-28T00:00:00.000Z", 150);
+
+    const sixDays = await drainAt("2026-11-27T12:00:00.000Z");
+    assert.deepEqual(sixDays.queued, all, `the 7 days after the closing day have not passed:\n${sixDays.said}`);
+    const week = await drainAt("2026-11-28T12:00:00.000Z");
+    const again = [reviewTitle("storytree adr"), ...all];
+    assert.deepEqual(week.queued, again, week.said);
+    const open = (await queuedOn(world, library)).filter(({ fields }) => fields.status !== "closed");
+    assert.deepEqual(open.map(({ fields }) => fields.title), [reviewTitle("storytree adr")]);
+    assert.ok(open[0]!.fields.objective.includes("`storytree adr list`"), open[0]!.fields.objective);
+
+    const short = await drainAt("2026-12-18T12:00:00.000Z");
+    assert.deepEqual(short.queued, again, `the 28 days after the closing day have not passed:\n${short.said}`);
+    const month = await drainAt("2026-12-19T12:00:00.000Z");
+    assert.deepEqual(month.queued, [...again, ...CUT_TITLES].sort(), month.said);
+  });
+});
+
+test("14.12 · a verb is matched by its exact name, so one named only as the start of a longer name an open question or review holds gets a review of its own naming only it", async () => {
+  await inProject([], async (world, library) => {
+    const command = (verb: string) => ({ verb, consumers: agent });
+    const before: Surfaces = { ...surfaces, commands: ["storytree adr pull", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all"].map(command) };
+    const after: Surfaces = { ...before, commands: [...before.commands, command("storytree quality graduate")] };
+    await mountedLongAgo(world, "storytree quality graduate", "storytree quality graduate-all", "storytree quality ledger", "storytree quality ledger-all");
+    await askedEarlier(world, library, "storytree quality", "storytree quality ledger-all");
+
+    const said = await learnInDrain({ ...world, surfaces: before });
+    const first = await queuedOn(world, library);
+    assert.deepEqual(titlesOf(first), CUT_TITLES, said.join("\n"));
+    const quality = first.find(({ fields }) => fields.title === reviewTitle("storytree quality"))!.fields;
+    for (const name of ["storytree quality graduate-all", "storytree quality ledger"]) assert.ok(quality.objective.includes(`\`${name}\``), quality.objective);
+    assert.doesNotMatch(`${quality.objective}\n${quality.body}`, /storytree quality ledger-all/);
+
+    const later = await learnInDrain({ ...world, surfaces: after });
+    const added = (await queuedOn(world, library)).filter(({ id }) => !first.some((earlier) => earlier.id === id));
+    assert.deepEqual(titlesOf(added), [reviewTitle("storytree quality")], later.join("\n"));
+    const { objective, body } = added[0]!.fields;
+    assert.ok(objective.includes("`storytree quality graduate`"), objective);
+    assert.doesNotMatch(`${objective}\n${body}`, /storytree quality (graduate-all|ledger)/);
   });
 });
 
@@ -96,7 +198,7 @@ test("14.13 · a want is filed on the learner's own branch, so it never spends t
     const filed = await library.list("friction");
     assert.deepEqual(filed.map((friction) => friction.fields.provenance?.branch), ["(doors learner)", "(doors learner)", "(doors learner)"], said.join("\n"));
     assert.ok(said.includes("  1 more want waits for a later drain: the learner has filed its three for today."), said.join("\n"));
-    assert.equal((await library.questions(world.arcs.cuts)).length, 2, "the cut groups are raised all the same");
+    assert.deepEqual(titlesOf(await queuedOn(world, library)), CUT_TITLES, "the cut groups are handed to a review all the same");
     const own = { title: "A session's own", description: "Its own.", statement: "Its own.", evidence: "`pnpm test` failed", impact: "Slow." };
     for (const branch of ["claude/lane", "claude/lane", "claude/lane"]) await recordFriction(library, { ...own, branch });
     assert.equal((await library.list("friction")).length, 6);
@@ -134,7 +236,7 @@ test("14.15 · the drain writes a word's pointer line once, with its evidence, a
   });
 });
 
-test("14.16 · a drain a week or more after the last doors check reads the trailing week and files at most three standing-out items, skipping what the learner filed or raised, and records the check; a drain within the week does nothing", async () => {
+test("14.16 · a drain a week or more after the last doors check reads the trailing week and files at most three standing-out items, skipping what the learner filed or handed to a review, and records the check; a drain within the week does nothing", async () => {
   await inProject([], async (world, library) => {
     const common = { harness: "claude-code", source: "tool" as const, kind: "door-answered" as const, door: "command" as const };
     const hour = (offset: number) => new Date(world.now.getTime() - offset * 60 * 60 * 1000).toISOString();
@@ -199,13 +301,33 @@ test("14.16 · the weekly check files a group's unused verbs with another range 
   }, 50);
 });
 
+test("14.16 · the weekly check files no unused-verbs item for a verb handed to a review, while it is open or after it recently closed", async () => {
+  await inProject([], async (world, library) => {
+    const checks = async () => (await world.log.lines(world.project, { kinds: ["door-checked"] })).length;
+    const unused = async () => titlesOf(await library.list("friction")).filter((title) => title.startsWith("No agent called these verbs"));
+
+    const said = await learnInDrain(world);
+    assert.equal(await checks(), 1, said.join("\n"));
+    assert.deepEqual(await unused(), [], said.join("\n"));
+    const queued = await queuedOn(world, library);
+    assert.deepEqual(titlesOf(queued), CUT_TITLES, said.join("\n"));
+
+    for (const review of queued) await library.closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
+    const week = await learnInDrain({ ...world, now: new Date("2026-11-27T00:00:00.000Z") });
+    assert.equal(await checks(), 2, week.join("\n"));
+    assert.deepEqual(await unused(), [], week.join("\n"));
+  });
+});
+
 test("14.19 · the drain writes the verbs it sees mounted for the first time as a door-mounted line, once, and a verb first seen inside the window is not raised for a cut", async () => {
   await inProject([], async (world, library) => {
     const born = { verb: "storytree session archive", consumers: agent };
     const said = await learnInDrain({ ...world, surfaces: { ...world.surfaces, commands: [...world.surfaces.commands, born] } });
     const mounted = async () => (await world.log.lines(world.project, { kinds: ["door-mounted"] })).map((line) => (line.kind === "door-mounted" ? { verbs: line.verbs, at: new Date(line.at).toISOString() } : undefined));
     assert.deepEqual((await mounted()).slice(1), [{ verbs: ["storytree session archive"], at: world.now.toISOString() }], said.join("\n"));
-    assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title).sort(), CUT_TITLES, "the verbs seen before the window are raised, the new one is not");
+    const queued = await queuedOn(world, library);
+    assert.deepEqual(titlesOf(queued), CUT_TITLES, "the verbs seen before the window are handed to a review");
+    for (const { fields } of queued) assert.doesNotMatch(`${fields.objective}\n${fields.body}`, /storytree session archive/, "the new one is not");
     await learnInDrain({ ...world, surfaces: { ...world.surfaces, commands: [...world.surfaces.commands, born] } });
     assert.equal((await mounted()).length, 2, "a second drain writes no second line for it");
   });
@@ -226,7 +348,7 @@ test("14.20 · the drain's learner reads each distinct time range its verbs are 
     const said = await learnInDrain({ ...world, log });
     assert.match(said[0] ?? "", /from 100 sessions over 28 days/, said.join("\n"));
     assert.equal((await library.list("friction")).filter((friction) => friction.fields.title === 'Agents type "storytree plan", which no command answers').length, 1, said.join("\n"));
-    assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title).sort(), CUT_TITLES, "the cut groups are judged from the tally's calls");
+    assert.deepEqual(titlesOf(await queuedOn(world, library)), CUT_TITLES, "the cut groups are judged from the tally's calls");
   });
 });
 
@@ -270,7 +392,7 @@ test("14.20 · the drain reads one door tally for each distinct range up to 180 
   });
 });
 
-test("14.11 · a cut question gives a verb with a range of its own that range and its sessions beside its name", async () => {
+test("14.11 · a cut's review gives a verb with a range of its own that range and its sessions beside its name", async () => {
   await inProject([], async (world, library) => {
     const ranged: Surfaces = {
       ...surfaces,
@@ -283,19 +405,19 @@ test("14.11 · a cut question gives a verb with a range of its own that range an
       await world.log.append(world.project, { ...common, session: `recent-${index}`, verb: "storytree adr pull" }, { at: ago(6.9 - index * 0.06) });
     }
     const said = await learnInDrain({ ...world, surfaces: ranged });
-    const asked = await library.questions(world.arcs.cuts);
-    const of = (title: string) => asked.find((question) => question.fields.title === title)?.fields.statement ?? "";
-    const own = of("Cut, keep or merge the unused verbs in storytree quality?");
-    assert.ok(own.includes("storytree quality graduate (no call in 7 days across 124 sessions)"), `${own}\n${said.join("\n")}`);
-    const month = of("Cut, keep or merge the unused verbs in the tools with no command?");
+    const queued = await queuedOn(world, library);
+    const of = (group: string) => queued.find((increment) => increment.fields.title === reviewTitle(group))?.fields.body ?? "";
+    const own = of("storytree quality");
+    assert.match(own, /storytree quality graduate`? \(no call in 7 days across 124 sessions\)/, `${own}\n${said.join("\n")}`);
+    const month = of("the tools with no command");
     assert.match(month, /quality_brief/);
-    assert.doesNotMatch(month, /no call in/, "a verb judged over 28 days is named alone");
+    assert.doesNotMatch(month, /quality_brief`? \(no call in/, "a verb judged over 28 days is named alone");
     assert.ok(!said.includes(NONE_OVER_28_DAYS), said.join("\n"));
   });
 });
 
 test("14.11 · a drain whose log is too young for 28 days judges a verb over its own covered range and says no verb was judged over 28 days", async () => {
-  for (const [sessions, raised] of [[100, ["Cut, keep or merge the unused verbs in storytree quality?"]], [99, []]] as const) {
+  for (const [sessions, raised] of [[100, [reviewTitle("storytree quality")]], [99, []]] as const) {
     await inProject([], async (world, library) => {
       const ranged: Surfaces = {
         ...surfaces,
@@ -308,7 +430,7 @@ test("14.11 · a drain whose log is too young for 28 days judges a verb over its
         await world.log.append(world.project, { ...common, session: `recent-${index}` }, { at: ago(6.9 - index * 0.06) });
       }
       const said = await learnInDrain({ ...world, surfaces: ranged });
-      assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title), raised, said.join("\n"));
+      assert.deepEqual(titlesOf(await queuedOn(world, library)), raised, said.join("\n"));
       const nothingJudged = "  No cut candidates judged: disuse needs 28 days of lines and 100 sessions.";
       assert.deepEqual(
         said.filter((line) => line === NONE_OVER_28_DAYS || line === nothingJudged),

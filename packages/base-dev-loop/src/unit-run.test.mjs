@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import childProcess, { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { once } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -139,6 +140,52 @@ test("4.1 killTree's Windows path gives taskkill a three-second timeout", (t) =>
 
   assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "42", "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
   assert.deepEqual(fallback, []);
+});
+
+test("4.1 a child the runner starts while killTree lists processes is dead afterwards", { timeout: 30_000, skip: process.platform === "win32" && "platform:posix: on Windows killTree hands the whole tree to taskkill /t and lists no processes itself" }, async (t) => {
+  const listProcesses = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
+  const dir = fixture(t, {
+    "runner.mjs": `import { spawn } from "node:child_process"; import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+let next = 0;
+setInterval(() => {
+  if (!existsSync("ask-" + next)) return;
+  appendFileSync("started", spawn("sleep", ["60"], { stdio: "ignore" }).pid + "\\n");
+  writeFileSync("done-" + next++, "");
+}, 10);`,
+    "ask-0": "",
+    "bin/ps": `#!/bin/sh
+listing=$("${listProcesses}" "$@") || exit $?
+cd "$(dirname "$0")/.." || exit 1
+n=1
+while [ -e "ask-$n" ]; do n=$((n + 1)); done
+if [ "$n" -le 3 ]; then
+  : > "ask-$n"
+  waited=0
+  while [ ! -e "done-$n" ] && [ "$waited" -lt 50 ]; do sleep 0.02; waited=$((waited + 1)); done
+fi
+printf '%s\\n' "$listing"
+`,
+  });
+  chmodSync(path.join(dir, "bin", "ps"), 0o755);
+  const started = () => existsSync(path.join(dir, "started")) ? readFileSync(path.join(dir, "started"), "utf8").split("\n").filter(Boolean).map(Number) : [];
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const runner = childProcess.spawn(process.execPath, ["runner.mjs"], { cwd: dir, stdio: "ignore" });
+  const ended = once(runner, "exit");
+  const searched = process.env.PATH;
+  try {
+    await waitUntil(() => existsSync(path.join(dir, "done-0")), 10_000, "the runner to start a child when asked");
+    process.env.PATH = `${path.join(dir, "bin")}${path.delimiter}${searched}`;
+    killTree(runner);
+    process.env.PATH = searched;
+    assert.ok(existsSync(path.join(dir, "ask-1")), "killTree took its listing through the ps that asks the runner for a child");
+    assert.deepEqual(await ended, [null, "SIGKILL"]);
+    await waitUntil(() => !started().some(alive), 5_000, "every child the runner started to die").catch(() => {});
+    assert.deepEqual(started().map(alive), started().map(() => false), "whether each child the runner started is still alive, in start order");
+  } finally {
+    process.env.PATH = searched;
+    runner.kill("SIGKILL");
+    for (const pid of started()) if (alive(pid)) process.kill(pid, "SIGKILL");
+  }
 });
 
 test("4.1 a test that fails leaving a handle open ends its unit with that failure, not a hang", async (t) => {

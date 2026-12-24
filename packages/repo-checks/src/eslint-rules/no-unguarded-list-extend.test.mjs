@@ -164,3 +164,47 @@ const INVALID = [
 test("8.67 · storytree/no-unguarded-list-extend reports, outside a test file, at the edit call's line, one report per list field written back as an earlier read of that field plus more (through consts, a for-of's list, conditional branches, object spreads and a later assignment), naming the method, the field, escape_138a45787e59 and the fix (a function of the stored fields for editIncrement, editArc and editQuestion, else one inOneWrite), also when only the edit is in inOneWrite or the helper holding it is exported or called outside; a read and edit inside one inOneWrite, directly or through non-exported helpers, a function of the stored fields, a checkCurrent reading the field, a copy, another field's list, a removal, a joined string, new entries, a call that is no edit and a test file all pass", () => {
   lint({ valid: VALID, invalid: INVALID });
 });
+
+const DESTRUCTURED = `const { links = [] } = note.fields;`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses a list destructured from the record's fields, with a default, and written back with more outside inOneWrite", () => {
+  lint({ valid: [], invalid: [refused(act(READ, DESTRUCTURED, EXTEND), inOneWrite("editNote", "links"))] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses a list destructured under another name and written back to its own field with more", () => {
+  const code = act(READ, `const { links: had } = note.fields;`, `await library.editNote(id, { links: [...had, to] });`);
+  lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses a list destructured one level down, from the record itself, and written back with more", () => {
+  const code = act(`const { fields: { links } } = await library.get(id);`, EXTEND);
+  lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses an extended list given as a field through an && spread", () => {
+  const code = act(READ, `await library.editNote(id, { ...(to !== undefined && { links: [...(note.fields.links ?? []), to] }) });`);
+  lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes a destructured list read and written back inside one inOneWrite", () => {
+  lint({ valid: [inFile(inside(READ, DESTRUCTURED, EXTEND))], invalid: [] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes a different field destructured under the written field's name", () => {
+  lint({ valid: [inFile(act(READ, `const { cites: links } = note.fields;`, EXTEND))], invalid: [] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses an extended list that is sorted before it is written back", () => {
+  const code = act(READ, `const had = note.fields;`, `await library.editNote(id, { links: [...new Set([...had.links, to])].sort() });`);
+  lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses a record taken from a list read outside inOneWrite, though the loop over it and the edit are inside", () => {
+  const code = act(
+    `const notes = [await library.get(id)];`,
+    `await library.inOneWrite(async () => {`,
+    `  for (const note of notes) await library.editNote(note.id, { links: [...(note.fields.links ?? []), to] });`,
+    `});`,
+  );
+  lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
+});

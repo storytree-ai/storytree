@@ -223,7 +223,7 @@ test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner wait
     fs.writeFileSync(${JSON.stringify(pids)}, stubborn);`);
   const alive = (pid) => { try { const stat = readFileSync(`/proc/${pid}/stat`, "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
   const leftover = () => { try { return Number(readFileSync(pids, "utf8")); } catch { return 0; } };
-  const kill = process.kill.bind(process), later = globalThis.setTimeout, everyMs = 97;
+  const kill = process.kill.bind(process), later = globalThis.setTimeout, everyMs = 499;
   let virtual = 0, killedAt, reportedAt;
   t.mock.method(performance, "now", () => virtual);
   t.mock.method(globalThis, "setTimeout", (done, ms, ...rest) => ms !== everyMs ? later(done, ms, ...rest) : later(() => {

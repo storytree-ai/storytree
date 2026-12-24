@@ -18,8 +18,9 @@ export function incrementOf(branch, env = process.env) {
   if (named !== undefined) return named;
   try {
     const { pull_request: pullRequest } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    const body = /\bincrement_[0-9a-f]{12}(?![0-9a-f])/i.exec(pullRequest?.body ?? "");
-    return body === null ? undefined : body[0].toLowerCase();
+    const body = pullRequest?.body ?? "";
+    const id = /^ *increment: (increment_[0-9a-f]{12})(?![0-9a-f])/im.exec(body) ?? /\b(increment_[0-9a-f]{12})(?![0-9a-f])/i.exec(body);
+    return id?.[1].toLowerCase();
   } catch {
     return undefined;
   }
@@ -46,7 +47,7 @@ export function incrementOfMergeGroup(env = process.env) {
 export function unnamedVerdict(decision, env = process.env) {
   if (env.GITHUB_EVENT_NAME !== "pull_request") return { fail: false, reason: decision.reason };
   if (dependabots(env)) return { fail: false, reason: `${decision.reason}: Dependabot's pull requests are exempt` };
-  return { fail: true, reason: `${decision.reason}: every pull request must name its increment, on its branch (claude/increment-<12 hex>-…) or in its body (increment_<12 hex>)` };
+  return { fail: true, reason: `${decision.reason}: every pull request must name its increment, on its branch (claude/increment-<12 hex>-…) or in its body, on a line reading Increment: increment_<12 hex>` };
 }
 
 export function currentBranch(root, env = process.env) {

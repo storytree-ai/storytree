@@ -53,6 +53,7 @@ export interface PrepWake {
   readonly runs: readonly string[];
   readonly pending: readonly string[];
   readonly failed: readonly string[];
+  readonly notNeeded: readonly string[];
   readonly concerns: readonly PrepSummary[];
   readonly standing: readonly PrepSummary[];
   readonly said: string;
@@ -96,6 +97,7 @@ export interface PrepWakeInput {
   readonly reported?: (attempt: string) => "ok" | "failed" | undefined;
   readonly noted?: (attempt: string) => string | undefined;
   readonly stillOpen?: (question: string) => boolean | Promise<boolean>;
+  readonly notNeeded?: (questions: readonly string[]) => Promise<readonly string[]>;
   readonly laneStarted?: (lane: { readonly lane: string; readonly deadline: string }) => Promise<unknown> | void;
 }
 
@@ -325,7 +327,14 @@ async function dropClosedQuestions(input: PrepWakeInput, named: NamedAttempt, at
   return gone;
 }
 
-async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
+interface EarlierRuns {
+  readonly running: Set<string>;
+  readonly retried: Set<string>;
+  readonly attempts: readonly NamedAttempt[];
+  readonly current: ReadonlySet<string>;
+}
+
+async function settleEarlierRuns(input: PrepWakeInput): Promise<EarlierRuns> {
   const { dir, now } = input;
   const at = now.toISOString();
   const grace = input.graceMs ?? DEFAULT_GRACE_MS;
@@ -403,7 +412,20 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<Settlement> {
     await atomicWrite(path.join(dir, `${name}.handled`), "");
   }
   await resolveEarlierFailures(dir, attempts, at);
-  return { running, retried, ...visibilityOf(attempts, current) };
+  return { running, retried, attempts, current };
+}
+
+async function dropNotNeeded(input: PrepWakeInput, earlier: EarlierRuns, waiting: readonly string[]): Promise<ReadonlySet<string>> {
+  const asked = waiting.filter((question) => !earlier.running.has(question) && !input.raised.includes(question));
+  if (input.notNeeded === undefined || asked.length === 0) return new Set();
+  const dropped = new Set(await input.notNeeded(asked));
+  for (const named of earlier.attempts) {
+    const { outcome, resolvedAt } = named.attempt;
+    if (outcome?.state !== "failed" || resolvedAt !== undefined || !outcome.questions.every((one) => dropped.has(one))) continue;
+    named.attempt = { ...named.attempt, resolvedAt: input.now.toISOString() };
+    await saveAttempt(input.dir, named);
+  }
+  return dropped;
 }
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -486,9 +508,12 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
 export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> {
   const { dir } = input;
   await mkdir(dir, { recursive: true });
-  let settled = await settleEarlierRuns(input);
-  const queued = unique([...(await readPending(dir)), ...input.raised, ...settled.retried]);
-  const pending = queued.filter((question) => !input.leftOut?.includes(question));
+  const earlier = await settleEarlierRuns(input);
+  const queued = unique([...(await readPending(dir)), ...input.raised, ...earlier.retried]);
+  const waiting = queued.filter((question) => !input.leftOut?.includes(question));
+  const dropped = await dropNotNeeded(input, earlier, waiting);
+  const pending = waiting.filter((question) => !dropped.has(question));
+  let settled: Settlement = { running: earlier.running, retried: earlier.retried, ...visibilityOf(earlier.attempts, earlier.current) };
   const remaining: string[] = [];
   const started: PrepRun[] = [];
   const failed: string[] = [];
@@ -534,14 +559,16 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     : state === "running"
       ? `question prep: a session is running; ${plural(remaining.length, "question")} pending for its follow-on.`
       : `question prep: ${parts.join("; ")}.`;
+  const unneeded = dropped.size === 0 ? "" : ` Needing no prep, so not started: ${[...dropped].join(", ")}.`;
   return {
     state,
     ...(attempted[0] === undefined ? {} : { run: attempted[0] }),
     runs: started.map((run) => run.name),
     pending: remaining,
     failed,
+    notNeeded: [...dropped],
     concerns: settled.concerns,
     standing: settled.standing,
-    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${settled.said}`,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${unneeded}${settled.said}`,
   };
 }

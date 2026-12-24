@@ -47,6 +47,21 @@ test("2.1 a result counts for contract N.M of the one story whose package's test
   assert.deepEqual(unmatched.map(({ name }) => name), ["1.1 the header is shared", "1.1 nobody's test"]);
 });
 
+test("2.1 · a plugin story's tests are those under factory/plugins/<name>/, and a test under packages/<name>/ of the same name credits it nothing", () => {
+  const tree: PlanTree = { stories: [{ id: "story_voice", title: "Talk by voice", plugin: "voice", capabilities: [{ id: "cap_voice", title: "1 · Listening", contracts: [{ id: "c_voice_11", title: "1.1 · It hears a word" }, { id: "c_voice_12", title: "1.2 · It answers" }] }] }] };
+  const titled = (title: string) => `import { test } from "node:test";\ntest("${title}", () => {});\n`;
+  const files = [
+    { path: "factory/plugins/voice/src/listen.test.js", text: titled("1.1 it hears a word") },
+    { path: "packages/voice/src/answer.test.js", text: titled("1.2 it answers") },
+  ];
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, files), [pass("1.1 it hears a word"), pass("1.2 it answers")]);
+  assert.deepEqual(
+    Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])),
+    { c_voice_11: ["passing", 1], c_voice_12: ["not-checked", 0] },
+  );
+  assert.deepEqual(unmatched.map(({ name }) => name), ["1.2 it answers"]);
+});
+
 test("2.2 a contract is passing only when it has tests and every one passed, failing when any failed, and not checked when one was skipped or none ran", () => {
   const proofs = proofsAt(TREE, FILES);
   const { verdicts } = judgeRun(proofs, [

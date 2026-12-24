@@ -589,6 +589,26 @@ test("1.8 · The harvest sends a flaky test that failed inside a shared fixture'
   assert.equal(counts.flakes, 4);
 });
 
+test("1.8 · A flaky test that failed inside a factory plugin's fixture is sent to that fixture's investigation, under factory/plugins/<name> as its unit", async () => {
+  const frame = (name: string, file: string, at: string) => `      at ${name} (D:\\a\\storytree\\storytree\\factory\\plugins\\voice\\src\\${file}:${at})`;
+  const title = "2.1 · the read tools answer";
+  const log = [
+    "=== factory/plugins/voice ===",
+    `✖ ${title} (812ms)`,
+    "  Error: spawnSync git ETIMEDOUT",
+    frame("inVoice", "testing\\world.ts", "49:60"),
+    frame("async TestContext.<anonymous>", "tools.test.ts", "197:3"),
+    "FAIL    factory/plugins/voice",
+  ].map((line) => `2026-12-03T10:57:37.0998338Z ${line}`).join("\n");
+  const run = failed(47357365021, { event: "push", branch: "main" });
+  const facts: HarvestSource["facts"] = async () => ({ jobs: [{ name: "verify on Windows", conclusion: "failure", steps: 2, log }], reach: new Set(), passedSameHead: true });
+  const { library, flakes } = libraryOf();
+
+  await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, of }) => ({ test, of })), [{ test: "factory/plugins/voice/src/testing/world.ts › inVoice", of: "factory/plugins/voice" }]);
+});
+
 test("1.9 · The harvest's evidence for a flaky test that failed on a lost Postgres connection names the run's test-postgres-log artifact and says the test may be the victim, and a flake that failed another way in the same log gets no such pointer", async () => {
   const SWEEP = "4.36 a folder under .claude/worktrees that git no longer lists goes once idle if git has all its content";
   const ASSERTED = "4.37 the sweep keeps a folder holding work git does not have";
@@ -698,6 +718,18 @@ test("1.7 · The harvest tallies each test's retry rescues in the green runs of 
   await harvest({ library, source, ledger, watcher: watcherOf(), now: NOW });
   assert.equal(flakes.length, 2, "harvesting again adds no entry");
   assert.deepEqual(github.asked.slice(reads).filter((route) => route.includes("/attempts/") || route.includes("/jobs/")), [], "a harvested run's jobs are not read again");
+});
+
+test("1.7 · A retry rescue in a factory plugin's test file is entered under that plugin's folder, factory/plugins/<name>, as its unit", async () => {
+  const file = "factory/plugins/voice/src/listen.test.ts";
+  const github = gitHub(greenRoutes([green(88, "2026-11-16T08:00:00Z")], {
+    88: [{ id: 880, name: "verify on Linux", conclusion: "success", log: rescue("2026-11-16T08:01:00Z", file, "wait for port", "# ") }],
+  }));
+  const { library, flakes } = libraryOf();
+
+  await harvest({ library, source: gitHubSource(github, REPO, watcherOf(), scope), ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, of }) => ({ test, of })), [{ test: file, of: "factory/plugins/voice" }]);
 });
 
 test("1.7 · A day holding a green run whose log GitHub could not read is left whole, none of its runs harvested and no entry made, then tallied once on the next harvest", async () => {

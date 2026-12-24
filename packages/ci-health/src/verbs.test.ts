@@ -193,3 +193,24 @@ test("3.24 `health investigate` parks, or adds a flake to, the one investigation
 
   assert.match((await investigate.act({ test: "4.3 · capped", unit: "packages/agent-pool", ...flake }, context, WORDS)).text, /not to be investigated/);
 });
+
+test("3.24 · `health investigate --unit factory/plugins/<name>` finds that plugin's story and its numbered contract, and a plugin and a package never answer for each other's folder", async () => {
+  const asked: Record<string, unknown>[] = [];
+  const story = (id: string, title: string, contract: string, plugin?: string) =>
+    ({ id, title, ...(plugin === undefined ? {} : { plugin }), capabilities: [{ id: `capability_${id}`, title: "1 · Part", contracts: [{ id: contract, title: "1.1 · It answers" }] }] });
+  const tree = { stories: [story("story_aaaaaaaaaaaa", "Talk by voice", "contract_aaaaaaaaaaaa", "voice"), story("story_cccccccccccc", "Cart", "contract_cccccccccccc")] };
+  const library = {
+    projectTree: async () => tree,
+    investigateFlake: async (flake: Record<string, unknown>) => (asked.push(flake), "increment_dddddddddddd"),
+  } as unknown as Library;
+  const investigate = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "investigate")!;
+  const flake = { test: "1.1 · it answers", seen: "PR #9 at abc1234", evidence: "retried as random", found: "The watcher retried PR #9 for it" };
+  for (const unit of ["factory/plugins/voice", "packages/voice", "factory/plugins/cart"]) await investigate.act({ ...flake, unit }, { library, project: "p", session: "test", folder: tmpdir() }, WORDS);
+
+  const placed = asked.map(({ story, contract, of }) => ({ story, contract, of }));
+  assert.deepEqual(placed, [
+    { story: "story_aaaaaaaaaaaa", contract: "contract_aaaaaaaaaaaa", of: undefined },
+    { story: undefined, contract: undefined, of: "packages/voice" },
+    { story: undefined, contract: undefined, of: "factory/plugins/cart" },
+  ]);
+});

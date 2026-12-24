@@ -10,7 +10,7 @@ import pg from "pg";
 
 import type { PrepRun } from "./question-prep.js";
 import { questionsFor, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
-import { WORDS, prepWake, withRunner, realLeaseGuard, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { WORDS, prepWake, withRunner, realLeaseGuard, raiseOpen, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("02");
 
@@ -221,7 +221,8 @@ test("6.2 · a launch failure keeps its real ticket through the durable failed o
 });
 
 test("6.2 · the production prep-wake door takes each question's own capacity-1 refusal lease, keyed question-prep:<question> without process reaping, journals its exact-unit ticket, refuses another prep directory's attempt for the same question while starting a different question there, and leaves the tickets held after launch", { skip: NOT_WINDOWS }, async () => {
-  await withRunner(async (context) => {
+  await withRunner(async (context, library) => {
+    const Q = (await raiseOpen(library, "Provider", "Region")).sort();
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const first = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
       assert.equal(first.data?.state, "started");
@@ -229,7 +230,7 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
       const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit: string; leaseTicket?: string };
       assert.ok(journal.leaseTicket, "the production attempt journals its lease ticket");
       const db = await leaseCore.leasesPool(context.server);
-      const held = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%question_02%'");
+      const held = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2)", Q.map((question) => `%${question}%`));
       assert.equal(held.rows.length, 1);
       assert.equal(held.rows[0]!.key, `question-prep:${Q[0]}`);
       assert.equal(String(held.rows[0]!.ticket), journal.leaseTicket);
@@ -253,7 +254,7 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
         const journals = (await readdir(otherDir)).filter((file) => file.endsWith(".questions.json"));
         assert.equal(journals.length, 1, "only the free question starts its attempt");
         assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [Q[1]]);
-        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_02%' ORDER BY key");
+        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2) ORDER BY key", Q.map((question) => `%${question}%`));
         assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${Q[0]}`, `question-prep:${Q[1]}`]);
       } finally {
         await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [journal.leaseTicket]);

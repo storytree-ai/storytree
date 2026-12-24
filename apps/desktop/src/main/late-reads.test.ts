@@ -55,3 +55,23 @@ test("8.11 · each library read a page operation makes is counted against the re
   assert.deepEqual(await Promise.all([page.changesSince!("storytree", 0), page.contextReadings!("storytree", []), page.codeSurvey!("storytree")]), ["app changes-since", "app context-readings", "app code-survey"]);
   assert.ok(!readerName().startsWith("app "), "outside an answer, the process's reader reads");
 });
+
+test("1.7 · the app's own asks of the library are made of the open library and answer with its answer; with no library open, or once the app is quitting, they are never made and answer undefined", async () => {
+  const { askOpenLibrary } = await import("./late-reads.js");
+  const opened = library("opened");
+  const asked: unknown[] = [];
+  const ask = (given: ReturnType<typeof library>) => {
+    asked.push(given);
+    return given.listProjects();
+  };
+
+  assert.deepEqual(askOpenLibrary(opened, false, ask), ["opened's project"]);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0], opened);
+
+  asked.length = 0;
+  assert.equal(askOpenLibrary(undefined, false, ask), undefined, "no library, not quitting");
+  assert.equal(askOpenLibrary(opened, true, ask), undefined, "library open, quitting");
+  assert.equal(askOpenLibrary(undefined, true, ask), undefined, "no library, quitting");
+  assert.deepEqual(asked, []);
+});

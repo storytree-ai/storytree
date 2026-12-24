@@ -1,5 +1,5 @@
 import type { DeclaredVerb } from "../../usage/reading.js";
-import { consumersOf, type Consumer, type VerbRange } from "@storytree/library/verbs";
+import { consumersOf, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
 import type { Family, Verb } from "../door.js";
@@ -16,7 +16,7 @@ export function commandsOf(families: readonly Family[], path = "storytree"): Dec
   });
 }
 
-export function toolsOf(served: readonly { readonly name: string; readonly consumers: readonly Consumer[]; readonly baseSet?: string; readonly range?: VerbRange }[]): DeclaredVerb[] {
+export function toolsOf(served: readonly { readonly name: string; readonly consumers: readonly Consumer[]; readonly baseSet?: string; readonly range?: NonNullable<LibraryVerb["range"]> }[]): DeclaredVerb[] {
   return served.map(({ name, ...declared }) => ({ verb: name, ...declared }));
 }
 

@@ -9,7 +9,7 @@ import { findProject, idleAfterMs, importsOf, machineOf, readPartsOff, readStand
 import { mount, offSaid, recordKinds, standIn, switchedOff } from "@storytree/plugin-loader";
 import { pluginFolder, unnamedPlugins } from "@storytree/plugin-loader/factory";
 import { heldBack, type Agent, type HealthWorkItem, type Library, type Storytree, type WriteOptions } from "@storytree/library";
-import { VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type Consumer, type VerbRange } from "@storytree/library/verbs";
+import { VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 import { NOTE_TOOLS } from "@storytree/library/commands";
 import { asReader } from "@storytree/library/reads";
 import { z } from "zod";
@@ -66,7 +66,7 @@ export interface AgentTools {
   readonly harnessTools: readonly string[];
   consumers(tool: string): readonly Consumer[];
   baseSet(tool: string): string | undefined;
-  range(tool: string): VerbRange | undefined;
+  range(tool: string): LibraryVerb["range"];
   close(): Promise<void>;
 }
 
@@ -91,7 +91,7 @@ export interface Call {
 export interface DefineOptions {
   readonly consumers?: readonly Consumer[];
   readonly baseSet?: string;
-  readonly range?: VerbRange;
+  readonly range?: NonNullable<LibraryVerb["range"]>;
   readonly writes?: true;
 }
 
@@ -171,7 +171,7 @@ interface Served {
   readonly servedTools: string[];
   readonly consumers: Map<string, readonly Consumer[]>;
   readonly baseSets: Map<string, string>;
-  readonly ranges: Map<string, VerbRange>;
+  readonly ranges: Map<string, NonNullable<LibraryVerb["range"]>>;
   readonly harnessTools: string[];
   readonly home: string;
   readonly locate: LocateOptions;
@@ -218,7 +218,7 @@ export function createAgentTools(options: AgentToolOptions): AgentTools {
   const servedTools = ["check_setup", "set_up_project"];
   const consumers = new Map<string, readonly Consumer[]>([["set_up_project", ["user"]]]);
   const baseSets = new Map<string, string>();
-  const ranges = new Map<string, VerbRange>();
+  const ranges = new Map<string, NonNullable<LibraryVerb["range"]>>();
   const parts = partsOf(options);
   const { off, standIns } = parts;
   const claimChecks = mount(standIn(CLAIM_CHECK_PARTS, "claimChecks", standIns), off).mounted;
@@ -394,7 +394,7 @@ function defineForOwnerWith(served: Served): DefineForOwner {
   };
 }
 
-export async function servedTools(folder: string, options: Omit<AgentToolOptions, "folder"> = {}): Promise<{ name: string; consumers: readonly Consumer[]; baseSet?: string; range?: VerbRange }[]> {
+export async function servedTools(folder: string, options: Omit<AgentToolOptions, "folder"> = {}): Promise<{ name: string; consumers: readonly Consumer[]; baseSet?: string; range?: NonNullable<LibraryVerb["range"]> }[]> {
   const tools = createAgentTools({ ...options, folder });
   try {
     return tools.tools.map((name) => ({ name, consumers: tools.consumers(name), ...(tools.baseSet(name) === undefined ? {} : { baseSet: tools.baseSet(name)! }), ...(tools.range(name) === undefined ? {} : { range: tools.range(name)! }) }));

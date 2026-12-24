@@ -1,4 +1,4 @@
-import { judgedByLines, type Consumer, type VerbRange } from "@storytree/library/verbs";
+import { judgedByLines, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 
 export interface CommandLine {
   readonly session: string;
@@ -13,10 +13,10 @@ export interface DeclaredCommand {
   readonly verb: string;
   readonly consumers: readonly Consumer[];
   readonly baseSet?: string;
-  readonly range?: VerbRange;
+  readonly range?: NonNullable<LibraryVerb["range"]>;
 }
 
-export interface CommandSurface { readonly door: "command"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly range?: VerbRange; readonly judged: boolean; readonly calls: number; readonly sessions: number }
+export interface CommandSurface { readonly door: "command"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly range?: NonNullable<LibraryVerb["range"]>; readonly judged: boolean; readonly calls: number; readonly sessions: number }
 export interface CommandMiss { readonly door: "command"; readonly where: string; readonly word: string; readonly named?: string; readonly count: number }
 export interface CommandFailure { readonly door: "command"; readonly verb: string; readonly class: string; readonly count: number }
 export interface CommandRefusal { readonly door: "command"; readonly verb: string; readonly count: number }

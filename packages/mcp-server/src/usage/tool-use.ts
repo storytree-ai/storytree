@@ -1,4 +1,4 @@
-import { judgedByLines, type Consumer, type VerbRange } from "@storytree/library/verbs";
+import { judgedByLines, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 
 export interface ToolLine {
   readonly session: string;
@@ -13,10 +13,10 @@ export interface ServedTool {
   readonly verb: string;
   readonly consumers: readonly Consumer[];
   readonly baseSet?: string;
-  readonly range?: VerbRange;
+  readonly range?: NonNullable<LibraryVerb["range"]>;
 }
 
-export interface ToolSurface { readonly door: "tool"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly range?: VerbRange; readonly judged: boolean; readonly calls: number; readonly sessions: number }
+export interface ToolSurface { readonly door: "tool"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly range?: NonNullable<LibraryVerb["range"]>; readonly judged: boolean; readonly calls: number; readonly sessions: number }
 export interface ToolMiss { readonly door: "tool"; readonly where: string; readonly word: string; readonly named?: string; readonly count: number }
 export interface ToolFailure { readonly door: "tool"; readonly verb: string; readonly class: string; readonly count: number }
 export interface ToolRefusal { readonly door: "tool"; readonly verb: string; readonly count: number }

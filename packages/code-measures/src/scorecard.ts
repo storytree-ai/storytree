@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Library } from "@storytree/library";
 import { VerbRefusal } from "@storytree/library/verbs";
+import { packageFolder } from "@storytree/map/package-of";
 
 import { groupingOf, pairsOf, readCoChange, RUNS, topOf, type Grouping, type Pair } from "./co-change.js";
 import { commitOf } from "./read.js";
@@ -154,25 +155,24 @@ export interface ScorecardGround {
   readonly folder: string;
   readonly plan: Plan;
   readonly survey: Survey;
-  readonly packageOf: (story: PlanStory) => string;
   readonly units: readonly { files: readonly string[] }[];
 }
 
 export async function scorecardGroundAt({ folder, library }: { readonly folder: string; readonly library: Pick<Library, "projectTree"> }): Promise<ScorecardGround> {
-  const [{ branchPlan }, { codeSurveyReader, packageOf, surveyCodeName }] = await Promise.all([import("@storytree/map/read"), import("@storytree/map/code-survey")]);
+  const [{ branchPlan }, { codeSurveyReader, surveyCodeName }] = await Promise.all([import("@storytree/map/read"), import("@storytree/map/code-survey")]);
   const plan = await branchPlan(library, folder);
   const [survey, history] = await Promise.all([
     codeSurveyReader({ checkout: "current", codeName: () => surveyCodeName() }).read(folder, plan),
     commitOf(folder, "HEAD").then((commit) => readCoChange(folder, commit)),
   ]);
-  return { folder, plan, survey, packageOf, units: history.kept };
+  return { folder, plan, survey, units: history.kept };
 }
 
-function plannedTreeOf({ survey, packageOf }: ScorecardGround, found: PlanStory): { planned: Tree; pathname: (file: string) => string } {
+function plannedTreeOf({ survey }: ScorecardGround, found: PlanStory): { planned: Tree; pathname: (file: string) => string } {
   const read = survey[found.id];
   const pathname = (file: string): string => read?.mapped !== undefined
     ? `${read.mapped.folder.replaceAll("\\", "/").replace(/\/$/, "")}/${file}`
-    : path.posix.normalize(`packages/${packageOf(found)}/${file}`.replaceAll("\\", "/"));
+    : path.posix.normalize(`${packageFolder(found)}/${file}`.replaceAll("\\", "/"));
   const isSource = (file: string): boolean => kindOf({ path: file, text: "" }) === "source";
   const planned = planTreeOf(
     found.capabilities.map(({ id, title, parent }) => ({ id, title, ...(parent === undefined ? {} : { parent }) })),

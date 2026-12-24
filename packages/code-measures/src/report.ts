@@ -8,7 +8,7 @@ const orNone = (value: number | null | undefined): string => (value === null || 
 const plural = (count: number, word: string): string => `${whole(count)} ${word}${count === 1 ? "" : "s"}`;
 
 function storyLines(story: StoryMeasures): string[] {
-  const head = `${story.title} (${story.id}) · ${story.packages.map((own) => `packages/${own}`).join(", ")}`;
+  const head = `${story.title} (${story.id}) · ${story.folders.join(", ")}`;
   if (story.missing !== undefined) return [head, `  not measured: ${story.missing}`];
   const { size, complexity, duplication, erosion, coupling, surface, looseness, churn } = story as Required<StoryMeasures>;
   const longest = complexity.longestFile === null ? "none" : `${complexity.longestFile.path} (${plural(complexity.longestFile.lines, "line")})`;

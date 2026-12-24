@@ -1,7 +1,7 @@
 import type { SchemaRecord } from "@storytree/library";
 import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
-import type { CutGroup, Lesson, Pointer } from "./learn.js";
+import { BARS, type CutGroup, type Lesson, type Pointer } from "./learn.js";
 import type { LearnerWorld } from "./learner.js";
 import { readDoors } from "./read.js";
 import type { Reading } from "./reading.js";
@@ -119,15 +119,17 @@ function unused(groups: readonly CutGroup[], asked: readonly SchemaRecord<"quest
   return groups.flatMap(({ group, verbs }) => {
     const earlier = asked.filter((question) => question.fields.title === title(group));
     if (earlier.some((question) => question.fields.lifecycle === "open")) return [];
-    const labels = verbs.map(({ command, tool }) => [command, tool].filter((name) => name !== undefined).join(" / "));
-    const fresh = labels.filter((label) => !earlier.some((question) => question.fields.statement.includes(label)));
-    if (fresh.length === 0) return [];
-    return [{
-      title: `No agent called these verbs in ${group} for 28 days`,
-      description: `${fresh.length} agent-only ${fresh.length === 1 ? "verb" : "verbs"} in ${group} with no call through either door in 28 days.`,
-      statement: `No call reached ${fresh.join("; ")} in the 28 days to ${day(now)} (ADR-1090 D2). Each is a name every agent reads; the doors learner raises the cut on "Prune the front doors" once its window has the sessions to judge it.`,
-      evidence: `\`storytree doors --days 28\` to ${day(now)}: ${fresh.join("; ")} called 0 times.`,
-      impact: "An unused verb is another name in the help and the tool list every agent reads.",
-    }];
+    const fresh = verbs.map(({ command, tool, days }) => ({ label: [command, tool].filter((name) => name !== undefined).join(" / "), days: days ?? BARS.days }))
+      .filter(({ label }) => !earlier.some((question) => question.fields.statement.includes(label)));
+    return [...new Set(fresh.map(({ days }) => days))].map((days) => {
+      const labels = fresh.filter((one) => one.days === days).map(({ label }) => label);
+      return {
+        title: `No agent called these verbs in ${group} for ${days} days`,
+        description: `${labels.length} agent-only ${labels.length === 1 ? "verb" : "verbs"} in ${group} with no call through either door in ${days} days.`,
+        statement: `No call reached ${labels.join("; ")} in the ${days} days to ${day(now)} (ADR-1090 D2). Each is a name every agent reads; the doors learner raises the cut on "Prune the front doors" once its window has the sessions to judge it.`,
+        evidence: `\`storytree doors --days ${days}\` to ${day(now)}: ${labels.join("; ")} called 0 times.`,
+        impact: "An unused verb is another name in the help and the tool list every agent reads.",
+      };
+    });
   });
 }

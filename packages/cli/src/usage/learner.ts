@@ -2,7 +2,7 @@ import type { Library, Line, NewLine, SchemaRecord, WriteOptions } from "@storyt
 import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
 import { checkDoors } from "./doors-check.js";
-import { BARS, evidenceOf, learnDoors, type Candidate, type CutGroup, type Fallback, type NewPointer, type Pointer, type Surfaces, type Want } from "./learn.js";
+import { BARS, evidenceOf, judgedRanges, learnDoors, type Candidate, type CutGroup, type Fallback, type NewPointer, type Pointer, type RangeTally, type Surfaces, type Want } from "./learn.js";
 import { doorLineOf, type DoorsLog } from "./read.js";
 import type { DoorLine } from "./reading.js";
 
@@ -29,19 +29,29 @@ export interface LearnerWorld {
 
 export async function learnInDrain(world: LearnerWorld): Promise<string[]> {
   for (const arc of [world.arcs.wants, world.arcs.cuts]) if ((await world.library.get(arc))?.type !== "arc") return [];
-  const since = new Date(world.now.getTime() - BARS.days * DAY_MS).toISOString();
+  const sinceOf = (days: number) => new Date(world.now.getTime() - days * DAY_MS).toISOString();
+  const since = sinceOf(BARS.days);
   const tally = await world.log.doorTally(world.project, since);
   const lines = tally.steps.flatMap((line) => doorLineOf(line) ?? []);
   const pointers = (await world.log.lines(world.project, { kinds: ["door-pointer"], latestBy: ["where", "word"] })).flatMap((line) =>
     line.kind === "door-pointer" ? [{ where: line.where, word: line.word, ...(line.to === undefined ? {} : { to: line.to }), others: line.others, at: new Date(line.at).toISOString() } satisfies Pointer] : []);
   const mounted = await mountedAt(world);
-  const lesson = learnDoors({ sessions: tally.sessions, ...(tally.first === undefined ? {} : { first: tally.first }), calls: tally.calls, lines }, world.surfaces, since, pointers, mounted);
+  const ranged = new Map<number, RangeTally>();
+  for (const days of new Set(judgedRanges(world.surfaces).values())) {
+    if (days === BARS.days || days > BARS.longestRange) continue;
+    const from = sinceOf(days);
+    ranged.set(days, { ...await world.log.doorTally(world.project, from), since: from });
+  }
+  const lesson = learnDoors({ sessions: tally.sessions, ...(tally.first === undefined ? {} : { first: tally.first }), calls: tally.calls, lines }, world.surfaces, since, pointers, mounted, ranged);
   const said = [`The doors learner read ${[...tally.calls.values()].reduce((sum, count) => sum + count, 0)} door-answered lines from ${lesson.sessions} sessions over ${BARS.days} days (ADR-1045 D4 to D6).`];
   said.push(...await writePointers(world, lesson.pointers, lesson.fallbacks));
   said.push(...await fileWants(world, lesson.wants, lines, since));
+  const needs = `disuse needs ${BARS.days} days of lines and ${BARS.cutSessions} sessions.`;
+  if (lesson.cuts !== undefined && !lesson.monthJudged) said.push(`  No verb judged over ${BARS.days} days: ${needs}`);
   said.push(...lesson.cuts === undefined
-    ? [`  No cut candidates judged: disuse needs ${BARS.days} days of lines and ${BARS.cutSessions} sessions.`]
+    ? [`  No cut candidates judged: ${needs}`]
     : await raiseCuts(world, lesson.cuts, lesson.sessions));
+  if (lesson.uncovered.length > 0) said.push(`  Not judged for disuse, the log's lines not covering their time range (none over ${BARS.longestRange} days can be): ${lesson.uncovered.map(({ verb, days }) => `${verb} (${days} days)`).join(", ")}.`);
   for (const gap of lesson.gaps.slice(0, GAPS_SHOWN)) said.push(`  Door gap, not cut: ${gap.unused} has no call while ${gap.carriedBy} carries it (${gap.calls}).`);
   if (lesson.gaps.length > GAPS_SHOWN) said.push(`  ${lesson.gaps.length - GAPS_SHOWN} more door gaps: storytree doors --days ${BARS.days}.`);
   said.push(...await checkDoors(world, lesson, pointers, { want: (where, word) => wantTitle({ where, word }), cut: cutTitle }));
@@ -143,6 +153,10 @@ function labelOf({ command, tool }: Candidate): string {
   return [command, tool].filter((name) => name !== undefined).join(" / ");
 }
 
+function namedOf(verb: Candidate): string {
+  return verb.days === undefined ? labelOf(verb) : `${labelOf(verb)} (no call in ${verb.days} days across ${verb.sessions} sessions)`;
+}
+
 function cutTitle(group: string): string {
   return `Cut, keep or merge the unused verbs in ${group}?`;
 }
@@ -172,12 +186,19 @@ async function raiseCuts(world: LearnerWorld, cuts: readonly CutGroup[], session
 
 function raise(world: LearnerWorld, group: string, verbs: readonly Candidate[], sessions: number): Promise<SchemaRecord<"question">> {
   const day = world.now.toISOString().slice(0, 10);
+  const ranged = verbs.some(({ days }) => days !== undefined);
+  const month = `${BARS.days} days across ${sessions} sessions`;
+  const silence = ranged ? `the time each is judged over: ${month}, unless it is named with a range of its own` : month;
+  const monthRead = `\`storytree doors --days ${BARS.days}\``;
+  const unread = ranged
+    ? `the time each is judged over, to ${day}: ${BARS.days} days (${monthRead}), or, for a verb with a range of its own, that range, which it is named with`
+    : `the ${BARS.days} days to ${day} (${monthRead})`;
   return world.library.raiseQuestion({
     arc: world.arcs.cuts,
     title: cutTitle(group),
-    stakes: `No agent called these verbs in ${BARS.days} days across ${sessions} sessions. Each one kept is another name in the help and the tool list every agent reads; each one cut is gone for a person or agent who might have needed it.`,
-    statement: `Should these verbs in ${group} be cut, kept, or merged into a sibling? ${verbs.map(labelOf).join("; ")}.`,
-    context: `The doors learner (ADR-1045 D6) found them in the friction drain on ${day}: verbs whose consumers are only agents, with no call through either door in the ${BARS.days} days to ${day} (\`storytree doors --days ${BARS.days}\`). A verb a person or the Mint box's watcher may call is never proposed, since neither writes a line, and a verb one door leaves unused while the other carries its job is a door gap, never a candidate. Every MCP tool stays unless you decide otherwise here (ADR-1090 D1). A verb both doors mount is named as its command / its tool.`,
+    stakes: `No agent called these verbs in ${silence}. Each one kept is another name in the help and the tool list every agent reads; each one cut is gone for a person or agent who might have needed it.`,
+    statement: `Should these verbs in ${group} be cut, kept, or merged into a sibling? ${verbs.map(namedOf).join("; ")}.`,
+    context: `The doors learner (ADR-1045 D6) found them in the friction drain on ${day}: verbs whose consumers are only agents, with no call through either door in ${unread}. A verb a person or the Mint box's watcher may call is never proposed, since neither writes a line, and a verb one door leaves unused while the other carries its job is a door gap, never a candidate. Every MCP tool stays unless you decide otherwise here (ADR-1090 D1). A verb both doors mount is named as its command / its tool.`,
     options: "Cut: they are removed from both doors, by the increment this question holds. Keep: they stay, with your reason, and are not proposed again without new evidence. Merge: they fold into a sibling verb you name.",
   }, world.writer);
 }

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { verb, type VerbFamilies } from "@storytree/library/verbs";
+
+import * as doorsCommand from "../door/commands/doors.js";
+import { commandsOf } from "../door/commands/doors.js";
+import { family, type CommandCaller, type CommandPlace } from "../door/mount.js";
 import { countDoors, type DoorLine } from "./reading.js";
 
 const both = ["agent", "user"] as const;
@@ -109,19 +114,53 @@ test("14.5 · calls, sessions and unknowns are split by machine, harness, and br
   assert.deepEqual(split("briefed", "not briefed"), { by: "briefed", value: "not briefed", command: 1, tool: 1, sessions: 1, unknown: 0 });
 });
 
-test("14.7 · each declared verb carries its consumers and any base-set reason, and a person's, watcher's or base-set verb is not judged by these lines", () => {
+test("14.7 · each declared verb carries its consumers, any base-set reason and any time range of its own, and a person's, watcher's or base-set verb is not judged by these lines", () => {
   const baseSet = "process_49535f785dc6 · Routing feedback notes, step 2";
+  const range = { days: 90, why: "it runs once a quarter" };
   const reading = countDoors([line("a", "command", "storytree arc show")], {
-    commands: [{ verb: "storytree settings show", consumers: ["user"] }, { verb: "storytree quality brief", consumers: ["agent"] }, { verb: "storytree arc show", consumers: both }, { verb: "storytree workspace let-go", consumers: ["watcher"] }, { verb: "storytree feedback show", consumers: ["agent"], baseSet }],
+    commands: [{ verb: "storytree arc close", consumers: ["agent"], range }, { verb: "storytree settings set", consumers: ["user"], range }, { verb: "storytree feedback list", consumers: ["agent"], baseSet, range }, { verb: "storytree settings show", consumers: ["user"] }, { verb: "storytree quality brief", consumers: ["agent"] }, { verb: "storytree arc show", consumers: both }, { verb: "storytree workspace let-go", consumers: ["watcher"] }, { verb: "storytree feedback show", consumers: ["agent"], baseSet }],
     tools: [{ verb: "watch_tool", consumers: ["agent", "watcher"] }],
   }, new Map(), window);
   const of = (verb: string) => reading.surfaces.find((surface) => surface.verb === verb);
+  assert.deepEqual(of("storytree arc close"), { door: "command", verb: "storytree arc close", declared: true, consumers: ["agent"], range, judged: true, calls: 0, sessions: 0 });
+  assert.deepEqual(of("storytree settings set"), { door: "command", verb: "storytree settings set", declared: true, consumers: ["user"], range, judged: false, calls: 0, sessions: 0 });
+  assert.deepEqual(of("storytree feedback list"), { door: "command", verb: "storytree feedback list", declared: true, consumers: ["agent"], baseSet, range, judged: false, calls: 0, sessions: 0 });
   assert.deepEqual(of("storytree settings show"), { door: "command", verb: "storytree settings show", declared: true, consumers: ["user"], judged: false, calls: 0, sessions: 0 });
   assert.deepEqual(of("storytree quality brief"), { door: "command", verb: "storytree quality brief", declared: true, consumers: ["agent"], judged: true, calls: 0, sessions: 0 });
   assert.equal(of("storytree arc show")?.judged, false, "a verb for both is never judged by the agents' lines alone");
   assert.deepEqual(of("storytree workspace let-go"), { door: "command", verb: "storytree workspace let-go", declared: true, consumers: ["watcher"], judged: false, calls: 0, sessions: 0 });
   assert.equal(of("watch_tool")?.judged, false, "a tool the watcher may call is not judged either");
   assert.deepEqual(of("storytree feedback show"), { door: "command", verb: "storytree feedback show", declared: true, consumers: ["agent"], baseSet, judged: false, calls: 0, sessions: 0 });
+});
+
+test("14.7 · a command mounted from its declared verb is declared to the reading with its consumers, base-set reason and time range, and one with neither carries neither", () => {
+  const range = { days: 90, why: "it runs once a quarter" };
+  const baseSet = "the owner's word keeps it";
+  const act = async () => ({ text: "" });
+  const face = (name: string) => ({ consumers: ["agent"] as const, command: { family: "garden", name, summary: name }, tool: { absent: "the command reads it" }, inputs: {}, act });
+  const garden: VerbFamilies<CommandCaller & CommandPlace> = { name: "garden", summary: "the garden", bare: verb({ ...face("look"), range }), verbs: [verb({ ...face("water"), range }), verb({ ...face("weed"), baseSet }), verb(face("dig"))] };
+  assert.deepEqual(commandsOf([family(garden)]), [
+    { verb: "storytree garden", consumers: ["agent"], range },
+    { verb: "storytree garden water", consumers: ["agent"], range },
+    { verb: "storytree garden weed", consumers: ["agent"], baseSet },
+    { verb: "storytree garden dig", consumers: ["agent"] },
+  ]);
+});
+
+test("14.7 · a served tool is declared to the reading under its name with its consumers, base-set reason and time range, and one with neither carries neither", () => {
+  const range = { days: 90, why: "it runs once a quarter" };
+  const baseSet = "the owner's word keeps it";
+  assert.deepEqual(doorsCommand.toolsOf?.([
+    { name: "close_thing", consumers: ["agent"], range },
+    { name: "kept_thing", consumers: ["agent"], baseSet, range },
+    { name: "show_thing", consumers: ["agent", "user"], baseSet },
+    { name: "watch_thing", consumers: ["watcher"] },
+  ]), [
+    { verb: "close_thing", consumers: ["agent"], range },
+    { verb: "kept_thing", consumers: ["agent"], baseSet, range },
+    { verb: "show_thing", consumers: ["agent", "user"], baseSet },
+    { verb: "watch_thing", consumers: ["watcher"] },
+  ]);
 });
 
 test("14.8 · each word refused with hints counts its offers, the offers followed by target, and how often none was taken; a refused or failed next call is no follow", () => {

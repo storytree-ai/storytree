@@ -6,6 +6,7 @@ import gitEndOfOptions from "./git-end-of-options.mjs";
 import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noCmdStandInOnPath from "./no-cmd-stand-in-on-path.mjs";
 import noComments from "./no-comments.mjs";
+import noConstantLeaseKey from "./no-constant-lease-key.mjs";
 import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
@@ -72,5 +73,6 @@ export default {
     "no-rewritten-lease-teardown": noRewrittenLeaseTeardown,
     "linux-only-test-skips": linuxOnlyTestSkips,
     "no-cmd-stand-in-on-path": noCmdStandInOnPath,
+    "no-constant-lease-key": noConstantLeaseKey,
   },
 };

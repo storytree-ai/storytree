@@ -12,7 +12,6 @@ import {
   openSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmdirSync,
   rmSync,
   writeFileSync,
@@ -23,6 +22,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import pg from "pg";
+import { renameIntoPlace, renameIntoPlaceSync } from "@storytree/file-replacement";
 
 import {
   authDir,
@@ -324,7 +324,7 @@ async function singleUser(dataDir: string, tools: Tools, input: string): Promise
   const inputFile = writePrivate(dir, input);
   const written = writePrivate(dir, SINGLE_USER_SCRIPT);
   const script = `${written}.cmd`;
-  renameSync(written, script);
+  await renameIntoPlace(written, script);
   const exitFile = `${inputFile}.exit`;
   try {
     const code = await tool(tools, "pg_ctl", ["-D", dataDir, "-p", script, "-l", singleUserLog(dataDir), "-W", "start"], undefined, {
@@ -432,7 +432,7 @@ function lacksPassword(line: string): boolean {
 function replaceFile(file: string, text: string): void {
   const scratch = `${file}.${process.pid}.${randomUUID()}`;
   writeFileSync(scratch, text, { mode: 0o600 });
-  renameSync(scratch, file);
+  renameIntoPlaceSync(scratch, file);
 }
 
 function release(dataDir: string): void {
@@ -529,18 +529,6 @@ function tool(
     child.stdin?.end(input);
     child.on("exit", (code) => resolve(code ?? 1));
   }).finally(() => closeSync(out));
-}
-
-async function renameIntoPlace(from: string, to: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      renameSync(from, to);
-      return;
-    } catch (error) {
-      if (attempt === 20 || !(isCode(error, "EPERM") || isCode(error, "EBUSY") || isCode(error, "EACCES"))) throw error;
-      await sleep(250);
-    }
-  }
 }
 
 function freePort(): Promise<number> {

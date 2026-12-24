@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+
+import { renameIntoPlace } from "@storytree/file-replacement";
 
 import type { LagReading } from "./bridge.js";
 
@@ -100,7 +102,7 @@ async function prune(file: string, keep: typeof KEEP, now: number): Promise<void
   }
   const next = `${file}.next`;
   await writeFile(next, kept.map((line) => `${line}\n`).join(""));
-  await rename(next, file);
+  await renameIntoPlace(next, file);
 }
 
 export async function appendReadings(home: string, readings: readonly LagReading[], options: { version: string; now: number; keep?: typeof KEEP }): Promise<void> {

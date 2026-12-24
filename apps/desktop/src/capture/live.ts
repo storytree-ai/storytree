@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { renameIntoPlace } from "@storytree/file-replacement";
 import { pageReads } from "@storytree/app";
 import { PAGE_READS_CHANNELS } from "@storytree/app/surfaces";
 import { readCodeSurvey } from "@storytree/forest/code-survey";
@@ -75,7 +76,7 @@ export async function liveAnswers({ storytree, project, lines = LINES, layoutsFi
       const scratch = `${file}.${process.pid}.tmp`;
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(scratch, JSON.stringify(whole, null, 2) + "\n");
-      await rename(scratch, file);
+      await renameIntoPlace(scratch, file);
     },
     close: async () => {
       await reads.close();

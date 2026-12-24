@@ -90,6 +90,9 @@ importers:
       '@storytree/evidence-seed':
         specifier: workspace:*
         version: link:../../packages/evidence-seed
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../../packages/file-replacement
       '@storytree/forest':
         specifier: workspace:^
         version: link:../../packages/forest
@@ -227,6 +230,9 @@ importers:
 
   packages/app:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/forest':
         specifier: workspace:*
         version: link:../forest
@@ -297,6 +303,9 @@ importers:
 
   packages/app-setup:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/friction':
         specifier: workspace:*
         version: link:../friction
@@ -664,6 +673,9 @@ importers:
       '@storytree/arc-surface':
         specifier: workspace:*
         version: link:../arc-surface
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/forest-world':
         specifier: workspace:*
         version: link:../forest-world
@@ -759,6 +771,10 @@ importers:
         version: 7.0.2
 
   packages/keys:
+    dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
     devDependencies:
       '@storytree/test-waits':
         specifier: workspace:*
@@ -846,6 +862,9 @@ importers:
       '@neondatabase/serverless':
         specifier: ^1.2.0
         version: 1.2.0
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/keys':
         specifier: workspace:*
         version: link:../keys
@@ -917,6 +936,9 @@ importers:
 
   packages/local-postgres:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       pg:
         specifier: ^8.23.0
         version: 8.23.0
@@ -958,6 +980,9 @@ importers:
       '@babel/parser':
         specifier: ^7.29.9
         version: 7.29.9
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -1209,6 +1234,9 @@ importers:
 
   packages/project-and-caller:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -1319,6 +1347,9 @@ importers:
 
   packages/service-host:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/library':
         specifier: workspace:*
         version: link:../library
@@ -1353,6 +1384,9 @@ importers:
 
   packages/session-management:
     dependencies:
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../file-replacement
       '@storytree/leases':
         specifier: workspace:*
         version: link:../leases

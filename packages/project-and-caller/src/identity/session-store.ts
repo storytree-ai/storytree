@@ -1,8 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { SessionStore } from "./client.js";
 
 type Spawn = (command: string, args: readonly string[], options: SpawnOptionsWithoutStdio) => ChildProcessWithoutNullStreams;
@@ -57,7 +59,7 @@ export async function withSessionStore<T>(config: StoreConfiguration, act: (stor
         const temporary = path.join(directory, `session-${randomUUID()}`);
         try {
           await writeFile(temporary, value, { flag: "wx", mode: 0o600 });
-          await rename(temporary, file);
+          await renameIntoPlace(temporary, file);
         } finally { await rm(temporary, { force: true }); }
       }),
       clear: () => protect(() => rm(file, { force: true })),

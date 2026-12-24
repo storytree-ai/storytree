@@ -32,6 +32,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/file-replacement": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/session-management": "workspace:*",

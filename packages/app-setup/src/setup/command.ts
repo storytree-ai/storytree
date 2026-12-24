@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
+
 import { isStrictlyInside } from "../bins/path-inside.js";
 
 export interface CommandPath {
@@ -78,11 +80,12 @@ export function writeLauncher(file: string, launcher: Buffer): void {
   if (process.platform !== "win32") chmodSync(next, 0o755);
   try {
     try {
+      // eslint-disable-next-line storytree/no-single-try-rename -- on a refusal it sets the held launcher aside and renames again
       renameSync(next, file);
     } catch (error) {
       if (process.platform !== "win32" || !existsSync(file)) throw error;
       setAside(file);
-      renameSync(next, file);
+      renameIntoPlaceSync(next, file);
     }
   } catch (error) {
     rmSync(next, { force: true });

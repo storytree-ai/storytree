@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 import { storytreeHome } from "./home.js";
 import {
@@ -478,7 +480,7 @@ function write(home: string, stored: Stored): void {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, `${JSON.stringify(stored, null, 2)}\n`, { encoding: "utf8", flag: "wx", flush: true });
-    renameSync(temporary, file);
+    renameIntoPlaceSync(temporary, file);
   } finally {
     rmSync(temporary, { force: true });
   }

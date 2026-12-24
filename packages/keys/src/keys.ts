@@ -1,7 +1,9 @@
 import { execSync } from "node:child_process";
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 export interface StoreOptions {
   readonly home?: string;
@@ -126,7 +128,7 @@ function update(options: StoreOptions, change: (entries: Entries) => Entries): v
     writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
     chmodSync(temporary, 0o600);
     try {
-      retrying(() => renameSync(temporary, file));
+      renameIntoPlaceSync(temporary, file);
     } catch (error) {
       rmSync(temporary, { force: true });
       throw error;
@@ -177,18 +179,6 @@ function stale(lock: string): boolean {
     return Date.now() - statSync(lock).mtimeMs > STALE_MS;
   } catch {
     return false;
-  }
-}
-
-function retrying(act: () => void): void {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return act();
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= 50 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) throw error;
-      sleep(20);
-    }
   }
 }
 

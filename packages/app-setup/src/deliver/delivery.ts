@@ -1,6 +1,7 @@
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 import { locateApp, locateStorytree, readLibrary, storytreeHome } from "@storytree/project-and-caller";
 import { spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -125,7 +126,7 @@ function writeRecord(options: DeliveryOptions, tools: InstalledTools, pending: r
   const temp = path.join(options.home, `delivery-${process.pid}.tmp`);
   try {
     writeFileSync(temp, JSON.stringify(record, null, 2) + "\n");
-    renameSync(temp, path.join(options.home, "delivery.json"));
+    renameIntoPlaceSync(temp, path.join(options.home, "delivery.json"));
   } finally { rmSync(temp, { force: true }); }
 }
 

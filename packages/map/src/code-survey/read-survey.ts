@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -15,6 +15,7 @@ import { drawImportedStory, manifestsOf, type Drawing } from "./drawing.js";
 import { declaredPlumbing, surveyOwnStory, withDerivedEdges, type Kept, type SurveyedStory } from "./story-reading.js";
 import { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, homeOf, isCapabilityJson, sameTitle, titleNumber, type CapabilityJson } from "./capability-json.js";
 
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 
 import { ALSO_OWNED, declaredNumberOf, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, surveyStory, type SourceFile } from "./code-survey.js";
@@ -304,7 +305,7 @@ async function keepSurvey(file: string, kept: KeptSurvey): Promise<void> {
     await mkdir(path.dirname(file), { recursive: true });
     const writing = `${file}.${process.pid}.${Date.now()}.tmp`;
     await writeFile(writing, JSON.stringify(kept));
-    await rename(writing, file);
+    await renameIntoPlace(writing, file);
   } catch {}
 }
 

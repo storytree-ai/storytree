@@ -1,5 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 export interface Step {
   readonly name: string;
@@ -26,7 +28,7 @@ export function learn(home: string, step: Step, tookMs: number): void {
     const file = path.join(home, LEARNED_FILE);
     mkdirSync(home, { recursive: true });
     writeFileSync(`${file}.${process.pid}.part`, JSON.stringify(learned));
-    renameSync(`${file}.${process.pid}.part`, file);
+    renameIntoPlaceSync(`${file}.${process.pid}.part`, file);
   } catch {
   }
 }

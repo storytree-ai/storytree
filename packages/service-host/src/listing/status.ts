@@ -1,6 +1,8 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 import type { Service } from "../running/supervise.js";
 
@@ -35,7 +37,7 @@ export function writeStatus(home: string, status: Status): void {
   const file = path.join(folder(home), "status.json");
   const temporary = `${file}.${randomUUID()}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(status, null, 2)}\n`);
-  renameSync(temporary, file);
+  renameIntoPlaceSync(temporary, file);
 }
 
 export function readStatus(home: string): Status | undefined {

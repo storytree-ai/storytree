@@ -12,6 +12,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/file-replacement": "workspace:*",
     "pg": "^8.23.0"
   },
   "devDependencies": {

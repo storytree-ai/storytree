@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import path from "node:path";
 
 import type { ActivityLog, DeliveredEvent, Earlier } from "../activity/index.js";
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 import type { NewLine } from "@storytree/library";
 
 interface Queued {
@@ -27,7 +28,7 @@ export function enqueue(home: string, project: string, lines: readonly NewLine[]
     line: line.machine !== undefined || machine === undefined ? line : { ...line, machine }, ...(event === undefined ? {} : { event }) } satisfies Queued)).join("\n");
   const name = `${String(at.getTime()).padStart(15, "0")}-${process.pid}-${randomBytes(4).toString("hex")}`;
   writeFileSync(path.join(folder, `${name}.part`), `${text}\n`);
-  renameSync(path.join(folder, `${name}.part`), path.join(folder, `${name}.jsonl`));
+  renameIntoPlaceSync(path.join(folder, `${name}.part`), path.join(folder, `${name}.jsonl`));
 }
 
 export const UPLOAD_BATCH = 100;

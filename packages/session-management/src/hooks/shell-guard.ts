@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { NewLine, Storytree } from "@storytree/library";
 
 import { worktreeRoot } from "../activity/branch.js";
@@ -64,7 +65,7 @@ export async function watchImports(storytree: Storytree, project: string, machin
     const file = importsFile(home, project);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(`${file}.${process.pid}.part`, JSON.stringify(imports));
-    renameSync(`${file}.${process.pid}.part`, file);
+    await renameIntoPlace(`${file}.${process.pid}.part`, file);
     for (const { folder } of imports) shellEdits(baselines(home), folder, line, (error) => failed("observe", error), git);
   } catch (error) {
     failed("observe", error);

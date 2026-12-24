@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { renameIntoPlace } from "@storytree/file-replacement";
 import { storytreeHome } from "@storytree/project-and-caller";
 import { defaultHomes, registeredHookScripts, type Homes } from "@storytree/session-management";
 
@@ -35,7 +36,7 @@ export async function builtFromMain(options: FollowMainOptions): Promise<HookCom
     const building = `${dir}.building-${process.pid}`;
     try {
       await (options.build ?? buildBins)(building);
-      renameSync(building, dir);
+      await renameIntoPlace(building, dir);
     } catch (error) {
       if (!existsSync(script)) throw error;
     } finally {

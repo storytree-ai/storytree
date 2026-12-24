@@ -38,6 +38,7 @@
     "build": "tsx src/door/build-bins.ts"
   },
   "dependencies": {
+    "@storytree/file-replacement": "workspace:*",
     "posthog-node": "5.55.0",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/friction": "workspace:*",

@@ -208,3 +208,16 @@ test("8.67 · storytree/no-unguarded-list-extend refuses a record taken from a l
   );
   lint({ valid: [], invalid: [refused(code, inOneWrite("editNote", "links"))] });
 });
+
+test("8.67 · storytree/no-unguarded-list-extend passes a for-of inside inOneWrite, over ids declared outside it, that reads each record and writes its list back with more", () => {
+  const code = act(
+    `const ids = [id, to];`,
+    `await library.inOneWrite(async () => {`,
+    `  for (const id of ids) {`,
+    `    const note = await library.get(id);`,
+    `    await library.editNote(id, { links: [...(note.fields.links ?? []), to] });`,
+    `  }`,
+    `});`,
+  );
+  lint({ valid: [inFile(code)], invalid: [] });
+});

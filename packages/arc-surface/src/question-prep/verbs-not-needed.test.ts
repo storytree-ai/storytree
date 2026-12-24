@@ -79,7 +79,7 @@ test("6.10 · `schedule prep-wake` given again an id while its own prep runs kee
   });
 });
 
-test("6.10 · `schedule prep-wake` reads each waiting or given id in its own project's library: one settled, retired, or open with a current prep mark and a would-be answer starts nothing, leaves pending.json and is named in the reply and `notNeeded`; every other one starts, one the library never held or cannot open included", { skip: NOT_WINDOWS }, async () => {
+test("6.10 · `schedule prep-wake` reads each id an earlier wake left pending in its own project's library: one settled, retired, or open with a current prep mark and a would-be answer starts nothing, leaves pending.json and is named in the reply and `notNeeded`; every other one starts, one the library never held or cannot open included, as does a prepped one this wake is given by name, also left pending or not", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await withLibrary(async (other) => {
       const own = await statesIn(library);
@@ -89,12 +89,13 @@ test("6.10 · `schedule prep-wake` reads each waiting or given id in its own pro
       await library.parkArc(view.fields.arc);
       const unheld = `unheld-1${"a".repeat(32)}`;
       const there = (id: string) => `${other.name}:${id}`;
-      const needed = [...own.needed, parked, "question_6a1000000001", ...theirs.needed.map(there), there("question_6a1000000002"), `${unheld}:question_6a1000000003`];
+      const left = [...own.needed, parked, "question_6a1000000001", ...theirs.needed.map(there), there("question_6a1000000002"), `${unheld}:question_6a1000000003`];
       const given = [`${context.project}:${own.given}`, there(theirs.given)];
-      const dropped = [...own.notNeeded, own.given, ...[...theirs.notNeeded, theirs.given].map(there)];
+      const needed = [...left, own.given, there(theirs.given)];
+      const dropped = [...own.notNeeded, ...theirs.notNeeded.map(there)];
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
         await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }, { name: unheld, checkout: "~/code/unheld" }], async () => {
-          await leftPending(box.dir, [...needed, ...own.notNeeded, ...theirs.notNeeded.map(there)]);
+          await leftPending(box.dir, [...left, own.given, ...dropped]);
 
           const woke = await prepWake.act({ questions: given, dir: box.dir }, context, WORDS);
 
@@ -137,6 +138,24 @@ test("6.10 · `schedule prep-wake --precheck` still starts a settled question it
           assert.deepEqual(await pendingOf(box.dir), []);
         });
       });
+    });
+  });
+});
+
+test("6.10 · `schedule prep-wake --precheck` selecting nothing while it drops a question left pending is idle and names that question in the reply and `notNeeded`, not saying the precheck found nothing", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    const [question] = await raiseOpen(library, "Scored");
+    await settledAndScored(library, question);
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      await leftPending(box.dir, [question]);
+
+      const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+
+      assert.deepEqual({ state: woke.data?.state, runs: woke.data?.runs, pending: woke.data?.pending, notNeeded: woke.data?.notNeeded }, { state: "idle", runs: [], pending: [], notNeeded: [question] }, woke.text);
+      assert.ok(woke.text.includes(question), `the reply names ${question}: ${woke.text}`);
+      assert.doesNotMatch(woke.text, /precheck found nothing/i);
+      assert.deepEqual(await startedIn(box.dir), []);
+      assert.deepEqual(await pendingOf(box.dir), []);
     });
   });
 });

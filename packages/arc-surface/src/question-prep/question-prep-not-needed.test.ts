@@ -13,33 +13,61 @@ const sorted = (ids: readonly string[] | undefined): string[] | undefined => (id
 
 const journalled = async (box: Box, name: string) => box.journal({ ...box.launched[0]!, name });
 
-test("6.10 · a wake asks once, after earlier attempts settle and before anything starts, about every queued id whose own attempt is not running; those it is answered start nothing, leave pending.json and are named in notNeeded and the said line, while the rest start and a running one stays pending unasked", async () => {
+test("6.10 · a wake asks once, after earlier attempts settle and before anything starts, about the ids earlier wakes left whose own attempt is not running, never an id it is given; those it is answered start nothing, leave pending.json and are named in notNeeded and the said line, while the rest start and a running one stays pending unasked", async () => {
   await withBox(async (box) => {
-    await box.wake([Q[0], Q[1]]);
-    const [first, second] = box.launched;
+    await box.wake([Q[0], Q[1], Q[2]]);
+    const [first, second, third] = box.launched;
     await box.unitStarts(first!, 4242);
     await box.unitStarts(second!, 4343);
-    await box.wake([Q[0], Q[1]], { at: 30 });
+    await box.unitStarts(third!, 4444);
+    await box.wake([Q[0], Q[1], Q[2]], { at: 30 });
     await box.unitEnds(second!, 0);
+    await box.unitEnds(third!, 0);
 
-    const asked: { ids: readonly string[]; settled: string | undefined; launches: number }[] = [];
-    const woke = await box.wake([Q[2], Q[3]], {
+    const asked: { ids: readonly string[]; settled: (string | undefined)[]; launches: number }[] = [];
+    const woke = await box.wake([Q[3], Q[4]], {
       at: 60,
       notNeeded: async (ids) => {
-        asked.push({ ids, settled: (await box.journal(second!)).outcome?.state, launches: box.launched.length });
-        return amongThose([Q[0], Q[1], Q[2]])(ids);
+        asked.push({ ids, settled: [(await box.journal(second!)).outcome?.state, (await box.journal(third!)).outcome?.state], launches: box.launched.length });
+        return amongThose([Q[0], Q[1], Q[3]])(ids);
       },
     });
 
-    assert.deepEqual(asked.map((one) => ({ ...one, ids: sorted(one.ids) })), [{ ids: [Q[1], Q[2], Q[3]], settled: "succeeded", launches: 2 }]);
-    assert.deepEqual(box.launched.slice(2).map(({ questions }) => questions), [[Q[3]]]);
+    assert.deepEqual(asked.map((one) => ({ ...one, ids: sorted(one.ids) })), [{ ids: [Q[1], Q[2]], settled: ["succeeded", "succeeded"], launches: 3 }]);
+    assert.deepEqual(box.launched.slice(3).map(({ questions }) => questions), [[Q[2]], [Q[3]], [Q[4]]]);
     assert.deepEqual(
-      { state: woke.state, runs: woke.runs, pending: woke.pending, notNeeded: sorted(woke.notNeeded) },
-      { state: "started", runs: [box.launched[2]!.name], pending: [Q[0]], notNeeded: [Q[1], Q[2]] },
+      { state: woke.state, runs: woke.runs, pending: woke.pending, notNeeded: woke.notNeeded },
+      { state: "started", runs: box.launched.slice(3).map(({ name }) => name), pending: [Q[0]], notNeeded: [Q[1]] },
       woke.said,
     );
     assert.deepEqual(await box.pending(), [Q[0]]);
-    for (const dropped of [Q[1], Q[2]]) assert.ok(woke.said.includes(dropped), `the said line names ${dropped}: ${woke.said}`);
+    assert.ok(woke.said.includes(Q[1]), `the said line names ${Q[1]}: ${woke.said}`);
+  });
+});
+
+test("6.10 · an id a wake is given is never asked about and starts, even when also left in pending.json or put back by a failed cloud attempt, whose failure stays unresolved in Concerns", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 2 } });
+    const old = box.fired[0]!.run;
+    await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[1], Q[2]]));
+    const asked: (readonly string[])[] = [];
+
+    const woke = await box.wake([Q[0], Q[1], Q[3]], {
+      at: 2 * HOUR + 1,
+      cloud: { room: 0 },
+      reported: () => undefined,
+      notNeeded: async (ids) => {
+        asked.push(ids);
+        return ids;
+      },
+    });
+
+    assert.deepEqual(asked.map(sorted), [[Q[2]]], woke.said);
+    assert.deepEqual(box.launched.flatMap(({ questions }) => questions).sort(), [Q[0], Q[1], Q[3]], woke.said);
+    assert.deepEqual({ state: woke.state, pending: woke.pending, notNeeded: woke.notNeeded }, { state: "started", pending: [], notNeeded: [Q[2]] }, woke.said);
+    assert.deepEqual(woke.concerns?.map(({ run }) => run), [old.name], woke.said);
+    assert.equal((await box.journal(old)).resolvedAt, undefined);
+    assert.deepEqual(await box.pending(), []);
   });
 });
 
@@ -50,9 +78,8 @@ test("6.10 · an id given again while its own attempt runs stays pending; once t
     const run = box.launched[0]!;
     await box.unitStarts(run, 4242);
 
-    const during = await box.wake([Q[0], Q[1]], { at: 60, notNeeded: amongThose([Q[0], Q[1]]) });
-    assert.deepEqual({ state: during.state, pending: during.pending, notNeeded: during.notNeeded }, { state: "running", pending: [Q[0]], notNeeded: [Q[1]] }, during.said);
-    assert.ok(during.said.includes(Q[1]), during.said);
+    const during = await box.wake([Q[0]], { at: 60, notNeeded: amongThose([Q[0]]) });
+    assert.deepEqual({ state: during.state, pending: during.pending, notNeeded: during.notNeeded }, { state: "running", pending: [Q[0]], notNeeded: [] }, during.said);
     assert.deepEqual(await box.pending(), [Q[0]]);
 
     await box.unitEnds(run, 0);
@@ -117,14 +144,16 @@ test("6.10 · a wake that drops questions resolves each earlier failed attempt a
     const both = [Q[2], Q[3]];
     await writeFile(file, JSON.stringify({ ...journal, questions: both, outcome: { ...journal.outcome, questions: both }, surfacedQuestions: both }));
 
-    const woke = await box.wake([Q[0], Q[2]], { at: 60, notNeeded: amongThose([Q[0], Q[2]]) });
+    await writeFile(path.join(box.dir, "pending.json"), JSON.stringify([Q[0], Q[2]]));
+    const woke = await box.wake([], { at: 60, notNeeded: amongThose([Q[0], Q[2]]) });
 
     assert.deepEqual(woke.standing?.map(({ run }) => run), [untouched, shared], woke.said);
     assert.equal((await journalled(box, alone)).resolvedAt, new Date(T0.getTime() + 60 * SECOND).toISOString());
     assert.equal((await journalled(box, untouched)).resolvedAt, undefined);
     assert.equal((await journalled(box, shared)).resolvedAt, undefined);
 
-    const whole = await box.wake([Q[2], Q[3]], { at: 120, notNeeded: amongThose([Q[2], Q[3]]) });
+    await writeFile(path.join(box.dir, "pending.json"), JSON.stringify(both));
+    const whole = await box.wake([], { at: 120, notNeeded: amongThose(both) });
 
     assert.deepEqual(whole.standing?.map(({ run }) => run), [untouched], whole.said);
     assert.equal((await journalled(box, shared)).resolvedAt, new Date(T0.getTime() + 120 * SECOND).toISOString());

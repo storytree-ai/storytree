@@ -119,9 +119,9 @@ test("6.3 · `schedule prep-wake --precheck` adds every question the questions-t
       const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
       await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
       await library.settleQuestion(unscored, { answer: "Mailgun" });
-      const parked = await library.createArc({ title: "Later", intent: "Send later", endState: "Mail is sent later" });
-      const Q = [(await library.raiseQuestion({ ...ask, arc: parked.id, title: "Domain" })).id] as const;
-      await library.parkArc(parked.id);
+      const Q = [(await library.raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id] as const;
+      await library.predictQuestion(Q[0], { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(Q[0], { stance: "agrees" });
 
       const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
 

@@ -7,6 +7,7 @@ import hostPlatformUnderGiven from "./host-platform-under-given.mjs";
 import noCmdStandInOnPath from "./no-cmd-stand-in-on-path.mjs";
 import noComments from "./no-comments.mjs";
 import noConstantLeaseKey from "./no-constant-lease-key.mjs";
+import noEnDashOnlyRange from "./no-en-dash-only-range.mjs";
 import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
@@ -74,5 +75,6 @@ export default {
     "linux-only-test-skips": linuxOnlyTestSkips,
     "no-cmd-stand-in-on-path": noCmdStandInOnPath,
     "no-constant-lease-key": noConstantLeaseKey,
+    "no-en-dash-only-range": noEnDashOnlyRange,
   },
 };

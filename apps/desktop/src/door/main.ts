@@ -49,7 +49,8 @@ import { FEEDBACK_IDENTITY_CHANNELS, FEEDBACK_IDENTITY_OFFERED, SETUP_HELP_CHANN
 import { createJourneyRuntime, type JourneyRuntime } from "@storytree/app-setup/journey-events/runtime";
 import { JOURNEY_CHANNELS } from "@storytree/app-setup/journey-events/bridge";
 import { LIFECYCLE_CHANNELS } from "@storytree/app/lifecycle/bridge";
-import { createLagRuntime, startReading } from "@storytree/app/lag/runtime";
+import type { LagReading } from "@storytree/app/lag/bridge";
+import { createLagRuntime, recordsLag, startReading, watchFreezes } from "@storytree/app/lag/runtime";
 import { restartLimit } from "@storytree/app/updates/restart-limit";
 import { answerStartWhileInstalling, installUnderway } from "@storytree/app/updates/install-underway";
 import { appShutdown } from "@storytree/app/lifecycle/stopping";
@@ -136,11 +137,9 @@ logMainErrors(process, {
 const home = appHome();
 const log = appLog(path.join(home.dir, "app.log"));
 if (!args.smoke && !args.startCheck && !args.callbackCheck) teeConsole(console, log);
-const opening = startReading({
-  start: args,
-  recorder: process.env.STORYTREE_LAG_RECORDER,
-  record: (readings) => createLagRuntime({ home: home.dir, appVersion: runningVersion({ packaged: app.isPackaged, packagedVersion: () => app.getVersion(), appPath: app.getAppPath() }) }).recordLag(readings),
-});
+const recordLag = (readings: LagReading[]) => createLagRuntime({ home: home.dir, appVersion: runningVersion({ packaged: app.isPackaged, packagedVersion: () => app.getVersion(), appPath: app.getAppPath() }) }).recordLag(readings);
+const opening = startReading({ start: args, recorder: process.env.STORYTREE_LAG_RECORDER, record: recordLag });
+let freezes: ReturnType<typeof watchFreezes> | undefined;
 const marks = args.startCheck || args.callbackCheck ? { mark() {} } : startMarks({ launchedAt: processLaunchedAt(), log, told: opening.mark });
 const SMOKE_TIMEOUT_MS = 180_000;
 
@@ -177,7 +176,7 @@ let windowQuery: WindowQuery = {};
 let tray: Tray | undefined;
 const lifecycle = background({
   stopPages: () => void verdict.stopping("the pages", () => { for (const window of BrowserWindow.getAllWindows()) window.destroy(); }),
-  stopDatabase: () => verdict.stopping("the database", shutdown),
+  stopDatabase: async () => void await Promise.all([freezes?.stop(), verdict.stopping("the database", shutdown)]),
   exit: (code) => {
     scratch?.remove();
     app.exit(verdict.exitCode(code));
@@ -224,6 +223,7 @@ if (installing) {
 
 async function run(): Promise<void> {
   marks.mark("app ready");
+  freezes = watchFreezes({ start: args, recorder: process.env.STORYTREE_LAG_RECORDER, record: recordLag, power: powerMonitor });
   phases.phase("starting the app's handlers");
   answerStartMarks(ipcMain, START_MARK, marks);
   const page = sayOutagesOnce(readerPerChannel(ipcMain), (line) => console.error(line));
@@ -411,8 +411,8 @@ function sleep(ms: number): Promise<void> {
 function showPage(query: WindowQuery, open: boolean): void {
   windowQuery = query;
   showPageQuery(BrowserWindow.getAllWindows(), query, {
-    load: (window, shown) => window.loadURL(pageUrl(shown)).catch(() => {}),
-    open: open ? openWindow : undefined,
+    load: (window, shown) => window.loadURL(pageAddress(shown)).catch(() => {}),
+    open: open && !stopping.stopping() ? openWindow : undefined,
   });
 }
 
@@ -513,6 +513,8 @@ function open(): PageReads {
   return reads;
 }
 
+function pageAddress(query: WindowQuery): string { return pageUrl({ ...query, ...(recordsLag(args, process.env.STORYTREE_LAG_RECORDER) ? {} : { "lag-recorder": "off" }) }); }
+
 function openWindow(query: WindowQuery): BrowserWindow {
   return pageWindow(query).window;
 }
@@ -533,10 +535,10 @@ function pageWindow(query: WindowQuery): { window: BrowserWindow; loaded: Promis
   keepPageInWindow(window, { headless: args.smoke || args.pageCheck });
   logPageErrors(window.webContents, line => console.error(line));
   titleWindow(window, build);
-  const recorder = process.env.STORYTREE_LAG_RECORDER === "off" ? { "lag-recorder": "off" } : {};
+  freezes?.window(window);
   window.once("ready-to-show", () => marks.mark("window ready to show"));
   window.once("closed", () => opening.abandon());
-  const loaded = window.loadURL(pageUrl({ ...query, ...recorder }));
+  const loaded = window.loadURL(pageAddress(query));
   loaded.catch(() => {});
   return { window, loaded };
 }

@@ -10,7 +10,7 @@ const NUMBERED = /^\d+\.\d+/;
 const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|(?=\/)(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*)\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*)\(/g;
-const BODY = /\s*(?::[^={]*)?(?:=>\s*)?\{/y;
+const BODY = /^\s*(?::[^={]*)?(?:=>\s*)?\{/;
 const COOKED = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
 const escaped = (value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
@@ -48,11 +48,10 @@ function wrapped(text, code, strings) {
   for (const match of code.matchAll(WRAPPER)) {
     const open = match.index + match[0].length - 1;
     const close = closeOf(code, open + 1);
-    BODY.lastIndex = close + 1;
-    const body = BODY.exec(code);
+    const body = BODY.exec(code.slice(close + 1));
     if (body === null) continue;
     const params = split(code, open + 1, close).map(([from, to]) => /^\s*(?:\.\.\.)?([\w$]+)/.exec(code.slice(from, to))?.[1]);
-    wrappers.push({ name: match[1] ?? match[2], params, from: body.index + body[0].length, to: closeOf(code, body.index + body[0].length) });
+    wrappers.push({ name: match[1] ?? match[2], params, from: close + 1 + body[0].length, to: closeOf(code, close + 1 + body[0].length) });
   }
   const titled = new Map();
   for (const { at: start, value, template } of strings) {

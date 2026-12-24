@@ -1,12 +1,14 @@
 import { isSettled, turnFrames, type LagAction, type PageState } from "@storytree/map-renderer/actions";
 
-import type { LagReading } from "./bridge.js";
+import type { FreezeInput, LagReading } from "./bridge.js";
+import { FREEZE_MS, freezeReading } from "./freeze.js";
 import { opensTheApp } from "./start.js";
 
 export type Entry = { start: number; duration: number };
 
 const FRAMES_AFTER_SETTLED = 2;
 const KEEP_ENTRIES_MS = 30_000;
+const KEEP_INPUTS = 50;
 
 function fieldActions(catalogue: readonly LagAction[]): (LagAction & { field: string })[] {
   const byField = new Map<string, LagAction & { field: string }>();
@@ -47,6 +49,7 @@ export interface RecorderOptions {
   catalogue: readonly LagAction[];
   send(readings: LagReading[]): Promise<void>;
   size?(story: string): number | undefined;
+  surface?(): string;
 }
 
 type Pending = {
@@ -67,6 +70,8 @@ const answered = (start: PageState, page: PageState) => page.progress || page.se
 
 type Turning = { at: number; view: "forest" | "library"; moved: boolean; frames: number[]; movedAt: number; stirred: boolean; ended?: { at: number; frames: number } };
 
+type Made = { at: number; kind: FreezeInput["kind"] };
+
 type RecorderState = {
   options: RecorderOptions;
   actions: (LagAction & { field: string })[];
@@ -75,6 +80,7 @@ type RecorderState = {
   switchLimitMs: number;
   events: Entry[];
   frames: Entry[];
+  inputs: Made[];
   readings: LagReading[];
   pending?: Pending | undefined;
   turning?: Turning | undefined;
@@ -156,11 +162,21 @@ function pageFrame(s: RecorderState, at: number, page: PageState): void {
   if (at - under.at > (page.project !== under.start.project ? s.switchLimitMs : s.limitMs)) endPending(s);
 }
 
+function pageFreeze(s: RecorderState, frame: Entry): LagReading {
+  const input = s.inputs.findLast((one) => one.at <= frame.start + frame.duration);
+  return freezeReading(Math.round(frame.duration), {
+    side: "page",
+    surface: s.options.surface?.() ?? "app",
+    ...(input === undefined ? {} : { input: { kind: input.kind, ago: Math.round(Math.max(0, frame.start - input.at)) } }),
+  });
+}
+
 function observeEntries(s: RecorderState, entries: { events?: readonly Entry[]; frames?: readonly Entry[] }): void {
   const latest = Math.max(0, ...[...(entries.events ?? []), ...(entries.frames ?? [])].map((e) => e.start));
   const kept = (e: Entry) => e.start >= latest - KEEP_ENTRIES_MS;
   s.events = [...s.events, ...(entries.events ?? [])].filter(kept);
   s.frames = [...s.frames, ...(entries.frames ?? [])].filter(kept);
+  for (const frame of entries.frames ?? []) if (frame.duration >= FREEZE_MS) s.readings.push(pageFreeze(s, frame));
 }
 
 export function createRecorder(options: RecorderOptions) {
@@ -173,6 +189,7 @@ export function createRecorder(options: RecorderOptions) {
     switchLimitMs: Math.max(0, ...actions.map((action) => action.limitMs)),
     events: [],
     frames: [],
+    inputs: [],
     readings: [],
     flushWanted: false,
   };
@@ -192,6 +209,9 @@ export function createRecorder(options: RecorderOptions) {
     },
     turnEnd(at: number): void {
       if (s.turning !== undefined && s.turning.ended === undefined) s.turning.ended = { at, frames: 0 };
+    },
+    made(at: number, kind: Made["kind"]): void {
+      s.inputs = [...s.inputs, { at, kind }].slice(-KEEP_INPUTS);
     },
     input(at: number, start: PageState): void {
       const pending = s.pending;

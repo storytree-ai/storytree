@@ -223,6 +223,38 @@ test("completed failure", () => assert.equal("actual merge", "expected merge", "
   return { result, out, root };
 }
 
+test("4.1 · a unit killed at its limit under the caller's own --test-reporter says test starts were not visible, not that a file may be stuck", async (t) => {
+  const root = fixture(t, {
+    "slow.test.mjs": `import { test } from "node:test";\ntest("only slow", () => new Promise(() => { setInterval(() => {}, 1000); }));`,
+    "quick.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
+  });
+  const args = ["--test-reporter=junit", "--test-reporter-destination=caller.xml"];
+
+  const killed = await runUnit({ root, files: ["slow.test.mjs"], env: process.env, args, unitLimitMs: 2_000, stdio: "ignore" });
+  assert.equal(killed.timedOut, true);
+  assert.notEqual(killed.code, 0);
+  const reason = unitReason(killed, root);
+  assert.match(reason, /^timed out after \d+\.\d s \(limit 2 s\), killed; .*test starts were not visible/);
+  assert.doesNotMatch(reason, /may be stuck|stuck loading|no test had started|still running/);
+
+  const passed = await runUnit({ root, files: ["quick.test.mjs"], env: process.env, args, stdio: "ignore" });
+  assert.equal(passed.code, 0);
+  assert.match(unitReason(passed, root), /^\d+\.\d s$/, "a unit that was not killed says nothing of test starts");
+});
+
+test("4.1 · a unit killed at its limit before any test starts, with no reporter of the caller's, still says a file may be stuck loading, with CI evidence or without", async (t) => {
+  const { root, env, evidence } = evidenceFixture(t, {
+    "hang.cjs": `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);`,
+    "never-reached.test.mjs": `import { test } from "node:test";\ntest("never reached", () => {});`,
+  });
+  const args = [`--require=${path.join(root, "hang.cjs")}`];
+  for (const [kind, given] of [["no evidence", undefined], ["CI evidence", evidence]]) {
+    const killed = await runUnit({ root, files: ["never-reached.test.mjs"], env, evidence: given, args, unitLimitMs: 2_000, stdio: "ignore" });
+    assert.equal(killed.timedOut, true, kind);
+    assert.match(unitReason(killed, root), /^timed out after \d+\.\d s \(limit 2 s\), killed; no test had started or all had ended; a file may be stuck loading$/, kind);
+  }
+});
+
 test("4.1 a file whose tests ended but whose process does not exit fails fast, naming the file", { timeout: 240_000 }, async (t) => {
   const unitLimitMs = 180_000;
   const root = fixture(t, {

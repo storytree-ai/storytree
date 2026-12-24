@@ -29,7 +29,20 @@ export function isReading(value: unknown): value is LagReading {
   const r = value as Record<string, unknown>;
   return typeof r.name === "string" && r.name.length > 0 && r.name.length <= 100 && ms(r.response) && ms(r.longFrames) && ms(r.longestFrame) && ms(r.settled)
     && typeof r.progress === "boolean" && (r.size === undefined || ms(r.size)) && (r.frames === undefined || isTurnFrames(r.frames))
-    && (r.start === undefined || isStartStages(r.start));
+    && (r.start === undefined || isStartStages(r.start)) && (r.freeze === undefined || isFreeze(r.freeze));
+}
+
+function isFreeze(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const f = value as Record<string, unknown>;
+  if (f.side === "main") return f.kind === "stall" || f.kind === "unresponsive";
+  return f.side === "page" && typeof f.surface === "string" && (f.input === undefined || isFreezeInput(f.input));
+}
+
+function isFreezeInput(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const i = value as Record<string, unknown>;
+  return (i.kind === "pointerdown" || i.kind === "keydown") && ms(i.ago);
 }
 
 function isStartStages(value: unknown): boolean {

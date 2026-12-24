@@ -410,3 +410,150 @@ test("5.1 · a click that changes body[data-project] is a reading of switch-proj
   for (const at of [5016, 5033, 5050, 5000 + 10_001]) on.frame(at);
   assert.deepEqual(names(), [["switch-project", 100]]);
 });
+
+function observing(on: ReturnType<typeof page>) {
+  const delivering = new Map<string, PerformanceObserverCallback>();
+  class Observer {
+    static supportedEntryTypes = ["event", "long-animation-frame"];
+    deliver: PerformanceObserverCallback;
+    constructor(deliver: PerformanceObserverCallback) { this.deliver = deliver; }
+    observe({ type }: PerformanceObserverInit) { delivering.set(type!, this.deliver); }
+    disconnect() {}
+  }
+  on.win.PerformanceObserver = Observer as unknown as typeof PerformanceObserver;
+  return {
+    observed: () => [...delivering.keys()],
+    long(...frames: [start: number, duration: number][]) {
+      const entries = frames.map(([startTime, duration]) => ({ startTime, duration }));
+      delivering.get("long-animation-frame")?.({ getEntries: () => entries } as unknown as PerformanceObserverEntryList, undefined as unknown as PerformanceObserver);
+    },
+  };
+}
+
+function freezing(search = "") {
+  const sent: LagReading[][] = [];
+  const on = page(search);
+  const frames = observing(on);
+  const recorder = mountLagRecorder({ recordLag: async (readings: LagReading[]) => { sent.push(readings); } }, on.win);
+  const flush = () => on.timers.forEach((run) => run());
+  const key = (at: number) => on.listeners.get("keydown")?.({ type: "keydown", isTrusted: true, timeStamp: at, key: "a" } as unknown as Event);
+  return { on, frames, recorder, sent, flush, key };
+}
+
+const frozen = (longestFrame: number, surface: string, input?: { kind: "pointerdown" | "keydown"; ago: number }) =>
+  ({ name: "freeze", response: 0, longFrames: 1, longestFrame, settled: 0, progress: false, freeze: { side: "page", surface, ...(input === undefined ? {} : { input }) } });
+
+test("5.9 · a long frame of 200 ms or more becomes one freeze reading of its length whether or not a named action settled, a shorter one none, and an action's own reading is unchanged", () => {
+  const { on, frames, sent, flush } = freezing();
+  frames.long([100, 199]);
+  frames.long([1_000, 200], [2_000, 8_450.6]);
+  flush();
+  assert.deepEqual(sent, [[frozen(200, "forest"), frozen(8_451, "forest")]]);
+  frames.long([12_000, 50]);
+  flush();
+  assert.equal(sent.length, 1, "a freeze is reported once");
+
+  on.pointer("pointerdown", 30_000);
+  on.openIsland("story_lib");
+  frames.long([30_010, 300]);
+  for (const at of [30_040, 30_056, 30_073]) on.frame(at);
+  flush();
+  assert.deepEqual(sent[1]?.filter((reading) => reading.name !== "freeze"), [{ name: "open-island", response: 0, longFrames: 1, longestFrame: 300, settled: 40, progress: false, size: 14 }]);
+  assert.deepEqual(sent[1]?.filter((reading) => reading.name === "freeze"), [frozen(300, "story-panel", { kind: "pointerdown", ago: 10 })]);
+
+  on.pointer("pointerdown", 60_000);
+  frames.long([60_000, 1_500]);
+  on.frame(60_000 + 10_001);
+  flush();
+  assert.deepEqual(sent.slice(2), [[frozen(1_500, "story-panel", { kind: "pointerdown", ago: 0 })]]);
+});
+
+test("5.9 · a freeze carries the kind of the last trusted input made by the frame's end and how long before the frame it came, 0 during it, never which key, a turn's press included and a script's event never", () => {
+  const { on, frames, sent, flush, key } = freezing();
+  on.pointer("pointerdown", 1_000);
+  frames.long([1_500, 300]);
+  key(5_100);
+  frames.long([5_000, 400]);
+  on.pointer("pointerdown", 9_000);
+  frames.long([8_000, 300]);
+  on.listeners.get("pointerdown")?.({ type: "pointerdown", isTrusted: false, timeStamp: 20_000 } as unknown as Event);
+  frames.long([600_000, 250]);
+  on.pointer("pointerdown", 700_000, { ctrlKey: true });
+  frames.long([700_050, 220]);
+  on.pointer("pointerup", 700_400);
+  for (const at of [700_416, 700_433]) on.frame(at);
+  flush();
+  assert.deepEqual(sent.flat(), [
+    frozen(300, "forest", { kind: "pointerdown", ago: 500 }),
+    frozen(400, "forest", { kind: "keydown", ago: 0 }),
+    frozen(300, "forest", { kind: "keydown", ago: 2_900 }),
+    frozen(250, "forest", { kind: "pointerdown", ago: 591_000 }),
+    frozen(220, "forest", { kind: "pointerdown", ago: 50 }),
+  ]);
+});
+
+test("5.9 · a freeze is named by the surface on show, topmost first: the open menu section, the teaching journal, the feedback corner, the story panel, the app opening, else the map's view, else the app", () => {
+  const { on, frames, sent, flush } = freezing();
+  const menu = appMenu(on);
+  const overlay = overlays(on);
+  const doc = on.win.document;
+  const map = doc.querySelector<HTMLElement>("[data-forest-mode]")!;
+  menu.open();
+  overlay.journal(true);
+  overlay.composer(true);
+  on.openIsland("story_lib");
+  doc.body.dataset.start = "settling";
+  let at = 0;
+  const freeze = () => frames.long([at += 1_000, 250]);
+  freeze();
+  menu.press("updates");
+  freeze();
+  menu.close();
+  freeze();
+  overlay.journal(false);
+  freeze();
+  overlay.composer(false);
+  overlay.picker(true);
+  freeze();
+  overlay.picker(false);
+  freeze();
+  on.closePanel();
+  freeze();
+  doc.body.dataset.start = "settled";
+  freeze();
+  map.dataset.forestMode = "library";
+  freeze();
+  delete map.dataset.forestMode;
+  freeze();
+  flush();
+  assert.deepEqual(sent.flat(), ["menu:projects", "menu:updates", "journal", "feedback", "feedback", "story-panel", "opening", "forest", "library", "app"].map((surface) => frozen(250, surface)));
+});
+
+test("5.2 · a freeze reading goes with the actions' at a flush, never while an action or a turn is under way; with the recorder switched off no frame is observed and nothing is sent", () => {
+  const { on, frames, sent, flush } = freezing();
+  frames.long([100, 250]);
+  assert.equal(sent.length, 0, "a freeze waits for the flush");
+  flush();
+  assert.equal(sent.length, 1);
+
+  on.pointer("pointerdown", 1_000);
+  frames.long([1_010, 300]);
+  flush();
+  assert.equal(sent.length, 1, "held while the action is under way");
+  on.openIsland("story_lib");
+  for (const at of [1_320, 1_336, 1_353]) on.frame(at);
+  assert.deepEqual(sent.slice(1).map((batch) => batch.map((reading) => reading.name).sort()), [["freeze", "open-island"]]);
+
+  on.pointer("pointerdown", 5_000, { ctrlKey: true });
+  frames.long([5_010, 260]);
+  flush();
+  assert.equal(sent.length, 2, "held while the turn is under way");
+  on.pointer("pointerup", 5_300);
+  for (const at of [5_316, 5_333]) on.frame(at);
+  assert.deepEqual(sent.slice(2).map((batch) => batch.map((reading) => [reading.name, reading.longestFrame])), [[["freeze", 260]]]);
+
+  const off = freezing("?lag-recorder=off");
+  off.frames.long([100, 5_000]);
+  off.flush();
+  assert.deepEqual([off.recorder, off.frames.observed(), off.sent], [undefined, [], []]);
+});

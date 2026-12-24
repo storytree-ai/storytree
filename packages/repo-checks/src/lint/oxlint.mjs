@@ -11,7 +11,7 @@ import { MINIFIED_NAME } from "../eslint-rules/sketch-bundle-names.mjs";
 
 const PEAK_MARK = "storytree-oxlint-peak-kb=";
 const PRELOAD = `data:text/javascript,${encodeURIComponent(`process.on("exit", () => process.stderr.write("\\n${PEAK_MARK}" + process.resourceUsage().maxRSS + "\\n"));`)}`;
-const REGEXP_RULES = { "regexp/no-super-linear-backtracking": "error", "regexp/no-super-linear-move": "error" };
+const REGEXP_RULES = { "regexp/no-super-linear-backtracking": "error", "regexp/no-super-linear-move": ["error", { ignoreSticky: false }] };
 const NO_COMMENTS = "storytree/no-comments";
 const SOURCE = /\.(?:js|mjs|cjs|ts|tsx|mts|cts)$/;
 const RULE_PREFIXES = ["storytree/", "regexp/"];

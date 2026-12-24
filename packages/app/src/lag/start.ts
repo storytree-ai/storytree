@@ -11,8 +11,11 @@ export interface StartFacts {
   background: boolean;
 }
 
+export const recordsLag = (start: StartFacts, recorder?: string): boolean =>
+  !(start.smoke || start.startCheck || start.callbackCheck || recorder === "off");
+
 export function startReading({ start, recorder, record }: { start: StartFacts; recorder?: string | undefined; record(readings: LagReading[]): Promise<void> }) {
-  let over = start.smoke || start.startCheck || start.callbackCheck || start.background || recorder === "off";
+  let over = !recordsLag(start, recorder) || start.background;
   const marks = new Map<string, number>();
   let settle: { kept: boolean; ms: number } | undefined;
   return {

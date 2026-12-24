@@ -519,17 +519,20 @@ const list = verb({
 
 const history = verb({
   baseSet: "process_693209c6a91a · Library edit ceremony",
-  command: { family: "library", name: "history", summary: "every write with its writer; --fields includes stored fields after each write (last state for retirement)", usage: "library history <id> [--fields]" },
+  command: { family: "library", name: "history", summary: "every write with its writer; --fields includes stored fields after each write (last state for retirement); --project reads its factory's library or a project it builds", usage: "library history <id> [--fields] [--project <project>]" },
   tool: NOT_A_TOOL,
   inputs: {
     id: { kind: "text", word: 0, optional: true, describe: "the record's id" },
     fields: { kind: "switch", describe: "the stored fields after each write" },
+    project: PROJECT_INPUT,
   },
-  async act({ id: given, fields }, context: LibraryVerbContext) {
+  async act({ id: given, fields, project }, context: LibraryVerbContext) {
     const id = needed(given, "the record's id");
-    const entries = await context.library.history({ id });
-    if (entries.length === 0) return { text: `No history for ${id}.` };
-    return { text: [`History of ${id}:`, ...entries.flatMap((entry) => [
+    const library = await libraryNamed(context.library, project);
+    const heading = library === context.library ? [] : [`project ${library.name}:`];
+    const entries = await library.history({ id });
+    if (entries.length === 0) return { text: [...heading, `No history for ${id}.`].join("\n") };
+    return { text: [...heading, `History of ${id}:`, ...entries.flatMap((entry) => [
       `  ${entry.seq}  ${entry.at}  ${entry.action}  ${entry.actor ?? "writer not recorded"}${entry.reason === undefined ? "" : `  ${entry.reason}`}`,
       ...(entry.outsideRead === undefined ? [] : [`    read outside text first: ${entry.outsideRead.join("; ")}`]),
       ...(fields ? [`    fields: ${JSON.stringify(entry.record.fields)}`] : []),

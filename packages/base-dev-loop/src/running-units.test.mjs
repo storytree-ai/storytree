@@ -129,12 +129,20 @@ test("looks", async () => {
 });
 `;
 
-function shardedCheckout(t) {
+const waiting = (root, unit) => `import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("waits", async () => {
+  writeFileSync(${JSON.stringify(root)} + "/STARTED-" + ${JSON.stringify(path.basename(unit))}, "");
+  await new Promise((resolve) => setTimeout(resolve, 30_000));
+});
+`;
+
+function shardedCheckout(t, unitTest = looking) {
   const root = fixture(t, { "package.json": JSON.stringify({ name: "root", private: true }) });
   for (const name of ["a", "b", "c", "d"]) {
     mkdirSync(path.join(root, "packages", name, "src"), { recursive: true });
     writeFileSync(path.join(root, "packages", name, "package.json"), JSON.stringify({ name: `@w/${name}` }));
-    writeFileSync(path.join(root, "packages", name, "src", "look.test.mjs"), looking(root, `packages/${name}`));
+    writeFileSync(path.join(root, "packages", name, "src", "look.test.mjs"), unitTest(root, `packages/${name}`));
   }
   writeFileSync(path.join(root, "run.mjs"), `import childProcess from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -155,7 +163,7 @@ testCommand({ root: ${JSON.stringify(root)}, hold: async () => () => {} });
   return root;
 }
 
-function runSharded(t, root) {
+function runSharded(t, root, onStart = () => {}) {
   const env = { ...process.env, STORYTREE_TEST_PG_URL: "postgres://unused", STORYTREE_HOME: path.join(root, "home") };
   for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT", "STORYTREE_TEST_DEADLINE", "STORYTREE_TEST_EVIDENCE", "STORYTREE_TEST_JOBS", "STORYTREE_TEST_SCOPE"]) delete env[name];
   return new Promise((resolve) => {
@@ -165,6 +173,7 @@ function runSharded(t, root) {
     child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
     t.after(() => child.kill("SIGKILL"));
     child.once("close", (status) => resolve({ status, output }));
+    onStart(child, () => output);
   });
 }
 
@@ -213,6 +222,32 @@ test("4.46 · a sharded run that cannot write the running units says so and stil
   assert.equal(run.status, 0, run.output);
   assert.equal(jsonLines(path.join(root, "SEEN")).length, 2, run.output);
   assert.match(run.output, /running-units\.json/);
+});
+
+test("4.46 · an interrupted sharded run leaves the units it cut listed, each with its start time", { skip: process.platform === "win32" && "platform:win32: a child cannot be sent SIGINT on Windows", timeout: 120_000 }, async (t) => {
+  const root = shardedCheckout(t, waiting);
+  let child;
+  let output;
+  const run = runSharded(t, root, (started, said) => {
+    child = started;
+    output = said;
+  });
+  const started = () => readdirSync(root).filter((name) => name.startsWith("STARTED-")).map((name) => name.replace("STARTED-", "packages/")).sort();
+  await waitUntil(() => {
+    assert.equal(child.exitCode, null, `the run ended:\n${output()}`);
+    return started().length === 2;
+  }, 60_000, "both units to be running");
+  const listed = () => JSON.parse(readFileSync(path.join(root, ".pgtest", "running-units.json"), "utf8"));
+  const before = listed().running.sort((a, b) => a.unit.localeCompare(b.unit));
+  assert.deepEqual(before.map(({ unit }) => unit), started());
+  for (const { startedAt } of before) assert.ok(isIso(startedAt), startedAt);
+
+  child.kill("SIGINT");
+  const ended = await run;
+  assert.equal(ended.status, 130, ended.output);
+  const left = listed();
+  assert.equal(left.shard, "2/2");
+  assert.deepEqual(left.running.sort((a, b) => a.unit.localeCompare(b.unit)), before, ended.output);
 });
 
 async function watched(t, { upload = () => {} } = {}) {

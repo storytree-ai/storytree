@@ -193,6 +193,21 @@ test("8.10 proof ranges validate the whole title before expanding at most 256 en
   }
 });
 
+test("8.10 a range written with a hyphen or an en dash supplies the same proof, and none when over the title budget", () => {
+  const cases: [string, string[], { package?: string }][] = [
+    ["2.15-2.17", ["2.15", "2.16", "2.17"], {}],
+    ["session-management 3.1, 3.5-3.6/4.2 and 5.1-5.3", ["3.1", "3.5", "3.6", "4.2", "5.1", "5.2", "5.3"], { package: "session-management" }],
+    ["3.1-3.257", [], {}],
+  ];
+  for (const [hyphenated, expected, prefix] of cases) {
+    for (const list of [hyphenated.replace(/(?<=\d)-(?=\d)/g, "–"), hyphenated]) {
+      const title = `${list}: proof`;
+      const surveyed = surveyStory([{ path: "src/proof.test.ts", text: `test(${JSON.stringify(title)}, () => {});` }], []);
+      assert.deepEqual(surveyed.tests?.[0]?.titles, expected.map(number => ({ ...prefix, number, title })), list);
+    }
+  }
+});
+
 test("8.10 each file has a cumulative 4096-entry expansion budget, including inherited suites", () => {
   const title = "3.1–3.256 proof";
   const full = Array.from({ length: 16 }, () => `test(${JSON.stringify(title)}, () => {});`).join("\n");

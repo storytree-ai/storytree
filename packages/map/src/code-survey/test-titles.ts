@@ -68,11 +68,11 @@ const FILE_PROOF_BUDGET = 4096;
 export function proofTitles(titles: readonly string[]): SurveyedTest["titles"] {
   let remaining = FILE_PROOF_BUDGET;
   return titles.flatMap(title => {
-    const lead = /^(?:([a-z][a-z0-9-]*)\s+)?(\d+\.\d+(?:–\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:–\d+\.\d+)?)*):?(?=\s|$)/.exec(title!);
+    const lead = /^(?:([a-z][a-z0-9-]*)\s+)?(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*):?(?=\s|$)/.exec(title!);
     if (!lead) return [];
     const ranges: { first: string; capability: string; start: number; width: number }[] = [];
     let count = 0;
-    for (const [, first, last] of lead[2]!.matchAll(/(?<!\d)(\d+\.\d+)(?:–(\d+\.\d+))?/g)) {
+    for (const [, first, last] of lead[2]!.matchAll(/(?<!\d)(\d+\.\d+)(?:[–-](\d+\.\d+))?/g)) {
       const [capability, start] = first!.split(".");
       const [endCapability, end] = (last ?? first!).split(".");
       if (capability !== endCapability || !Number.isSafeInteger(Number(capability)) || !Number.isSafeInteger(Number(start)) || !Number.isSafeInteger(Number(end)) || Number(end) < Number(start)) return [];

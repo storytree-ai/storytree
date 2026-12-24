@@ -427,6 +427,25 @@ test("5.18 · storytree code-measures tree <story> --emit prints the plan's tree
 
 test("5.18 · the emitted tree file, graded back through --tree, leaves unplaced only the files the plan leaves unplaced", emitRoundTrip({ "u.ts": "export const u = 0;\n" }, ["u.ts"]));
 
+test("5.1 · an unmapped plugin story's planned tree places its source files under factory/plugins/<plugin>/, and reads nothing under packages/ of that name", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t, {}, {
+    "factory/plugins/megaphone/package.json": '{ "name": "@ws/megaphone" }\n',
+    "factory/plugins/megaphone/src/hail.ts": "export const hail = 1;\n",
+    "factory/plugins/megaphone/src/hail.test.ts": 'import { test } from "node:test";\nimport { hail } from "./hail.js";\ntest("1.1 · hails", () => void hail);\n',
+    "factory/plugins/megaphone/src/spare.ts": "export const spare = 2;\n",
+    "packages/megaphone/src/decoy.ts": "export const decoy = 3;\n",
+  });
+  const story = { id: "story_d4d4d4d4d4d4", title: "Loud hailer", plugin: "megaphone", capabilities: [{ id: "capability_d4d4d4d4d4d4", title: "1 · Hailing", contracts: [] }] };
+  const library = { projectTree: async () => ({ arcs: [], stories: [story] }) };
+  const context = { folder, project: "p", session: "s", library } as unknown as VerbContext;
+
+  const emitted = JSON.parse((await tree.act({ story: story.id, emit: true }, context, WORDS)).text) as Emitted;
+  assert.deepEqual(emitted.nodes.map(({ id, files }) => [id, files]), [["capability_d4d4d4d4d4d4", ["factory/plugins/megaphone/src/hail.ts"]]]);
+  const card = JSON.parse((await tree.act({ story: story.id, json: true }, context, WORDS)).text) as Scorecard & { readings: { unplaced: string[] } };
+  assert.deepEqual(card.readings.unplaced, ["factory/plugins/megaphone/src/spare.ts"]);
+});
+
 test("5.19 · storytree code-measures tree <story> --tree <file> grades a moved file at its new folder path, not in the checkout, reading its imports, names and lines from the old path", async (t) => {
   const tree = treeVerb();
   const folder = checkout(t, SPLIT_FILES);

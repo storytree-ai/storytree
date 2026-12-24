@@ -5,7 +5,7 @@ import { availableParallelism, loadavg } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { Library } from "@storytree/library";
-import { packagesOf } from "@storytree/map/package-of";
+import { packageFolders, packagesOf } from "@storytree/map/package-of";
 
 import type { MutationPart, Sampled } from "./measures.js";
 
@@ -98,7 +98,7 @@ export async function recordSampled({ folder, project, machine, stories, records
   if (!parts.some((part) => part.storyMutation !== undefined)) return "Recorded nothing sampled: no part offers storyMutation, so no story's mutation score can be read.";
 
   const committed = new Date((await run("git", ["show", "-s", "--format=%cI", commit], { cwd: folder })).stdout.trim()).toISOString();
-  const present = stories.map((story) => ({ id: story.id, title: story.title, packages: packagesOf(story) })).filter(({ packages }) => packages.some((dir) => existsSync(path.join(folder, "packages", dir))));
+  const present = stories.map((story) => ({ id: story.id, title: story.title, packages: packagesOf(story), folders: packageFolders(story) })).filter(({ folders }) => folders.some((dir) => existsSync(path.join(folder, dir))));
   const readAt = new Date().toISOString();
   const rows: MeasureReadingRow[] = [];
   for (const { id, fields } of sampled) {

@@ -14,6 +14,8 @@ import { TWIN_FAMILIES } from "./verbs.js";
 const WORDS: DoorWords = { door: "command", say: (step) => step.command ?? step.tool! };
 const posixOnly = process.platform === "win32" ? "platform:win32: the stand-in claude is an executable script, which Windows does not run" : false;
 
+const under = (at: string, files: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(files).map(([name, text]) => [name.replace("packages/shop", at), text]));
+
 const sorter = (name: string): string => `export function ${name}(items, factor) {
   const out = [];
   for (const item of items) {
@@ -271,9 +273,9 @@ const MERGE_FILES = {
   "packages/shop/src/fills.ts": Array.from({ length: 10 }, (_, index) => `export function fill${index}(p) {\n  sink${index}(p.one${index}, p.two${index}, "x${index}");\n}\n`).join("\n"),
 };
 
-async function inMerged(body: (folder: string, library: Library) => Promise<void>): Promise<void> {
+async function inMerged(body: (folder: string, library: Library) => Promise<void>, at = "packages/shop"): Promise<void> {
   await inFixture(async (folder, library) => {
-    const hashes = new Map((await readNodeFunctions(path.join(folder, "packages/shop"), "shop")).map((entry) => [entry.name, entry.hash]));
+    const hashes = new Map((await readNodeFunctions(path.join(folder, at), path.basename(at))).map((entry) => [entry.name, entry.hash]));
     await library.recordFunctionDescriptions([
       { hash: hashes.get("twinA")!, description: SORTS, model: "seed" },
       { hash: hashes.get("twinB")!, description: SORTS, model: "seed" },
@@ -281,7 +283,7 @@ async function inMerged(body: (folder: string, library: Library) => Promise<void
       { hash: hashes.get("archiver")!, description: MAIL, model: "seed" },
     ]);
     await body(folder, library);
-  }, MERGE_FILES);
+  }, under(at, MERGE_FILES));
 }
 
 const pairLines = async (folder: string, library: Library, first: string, second: string): Promise<string[]> =>
@@ -367,4 +369,51 @@ test("11.10 · --json answers each pair's places, pass, similarity and finders, 
     assert.equal(descriptionOnly.weight, undefined);
     assert.equal(descriptionOnly.stepA, undefined);
   });
+});
+
+const PLUGIN = "factory/plugins/megaphone";
+
+test("11.5 · twins <node> lists the twins of a plugin's node, read from factory/plugins/<node>/ where packages/<node> is no folder", async () => {
+  await inFixture(async (folder, library) => {
+    const lines = await run(folder, library, "megaphone", { "no-describe": true });
+    assert.equal(lines[0], "megaphone: 4 functions, 0 described, 4 without a description, 1 pairs");
+    assert.equal(lines.length, 2, lines.join("\n"));
+    assert.ok(lines[1]!.includes("src/a.ts:1 sortRowsA") && lines[1]!.includes("src/b.ts:1 sortRowsB"), lines[1]);
+  }, under(PLUGIN, FILES));
+});
+
+test("11.5 · where packages/<node> and factory/plugins/<node> are both folders, twins <node> reads packages/<node>", async () => {
+  await inFixture(async (folder, library) => {
+    assert.equal((await run(folder, library, "shop", { "no-describe": true }))[0], "shop: 4 functions, 0 described, 4 without a description, 1 pairs");
+    assert.equal((await run(folder, library, "megaphone", { "no-describe": true }))[0], "megaphone: 1 functions, 0 described, 1 without a description, 0 pairs");
+  }, { ...FILES, "factory/plugins/shop/src/other.ts": sorter("sortRowsElsewhere"), "factory/plugins/megaphone/src/a.ts": sorter("sortRowsA") });
+});
+
+test("11.5 · a node that is a folder under neither packages/ nor factory/plugins/ is refused as a misuse naming both, and the node input's description names both", async () => {
+  const described = (bare.inputs as Record<string, { describe?: string }>)[nodeKey]!.describe ?? "";
+  await inFixture(async (folder, library) => {
+    const error = await bare.act({ [nodeKey]: "foghorn", "no-describe": true, json: false }, { folder, project: "p", session: "s", library, server: undefined } as unknown as VerbContext, WORDS).then(() => undefined, (thrown: unknown) => thrown);
+    assert.ok(error instanceof VerbRefusal, String(error));
+    assert.equal(error.misuse, true);
+    assert.ok(error.message.includes("foghorn") && error.message.includes("packages/") && error.message.includes("factory/plugins/"), error.message);
+  }, under(PLUGIN, FILES));
+  assert.ok(described.includes("packages/") && described.includes("factory/plugins/"), described);
+});
+
+test("11.8 · --steps lists the step pairs of a plugin's node, read from factory/plugins/<node>/", async () => {
+  await inFixture(async (folder, library) => {
+    const answer = JSON.parse((await run(folder, library, "megaphone", { steps: true, "min-weight": "10", json: true })).join("\n")) as { node: string; pairs: { a: string; b: string }[] };
+    assert.equal(answer.node, "megaphone");
+    assert.deepEqual(answer.pairs.map(({ a, b }) => [a, b].sort()), [["src/a.ts:1 twinA", "src/b.ts:1 twinB"]]);
+  }, under(PLUGIN, STEP_FILES));
+});
+
+test("11.10 · twins prints the merged list of a plugin's node: a pair both passes find once, labelled both, with both places and the shared step", async () => {
+  await inMerged(async (folder, library) => {
+    const answer = JSON.parse((await run(folder, library, "megaphone", { "no-describe": true, json: true })).join("\n")) as { pairs: MergedJson[] };
+    const pairs = answer.pairs.filter(({ a, b }) => a.endsWith(" twinA") && b.endsWith(" twinB"));
+    assert.equal(pairs.length, 1, JSON.stringify(answer.pairs));
+    assert.deepEqual([pairs[0]!.a, pairs[0]!.b, pairs[0]!.pass], ["src/a.ts:1 twinA", "src/b.ts:1 twinB", "both"]);
+    assert.ok(pairs[0]!.stepA!.code.includes("iota") && pairs[0]!.stepB!.code.includes("kappa"), JSON.stringify(pairs[0]));
+  }, PLUGIN);
 });

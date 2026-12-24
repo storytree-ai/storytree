@@ -24,10 +24,11 @@ import * as mountedParts from "./mounted-parts.mjs";
 import * as packageRule from "./package-rule.ts";
 import * as pushCheck from "./push-check.mjs";
 import * as seedRecords from "./seed-records.mjs";
+import * as startedDirectly from "./started-directly.mjs";
 import * as testProgram from "./test.mjs";
 import * as testRun from "./test-run.mjs";
 
-const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "test.mjs": testProgram, "test-run.mjs": testRun };
+const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "started-directly.mjs": startedDirectly, "test.mjs": testProgram, "test-run.mjs": testRun };
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SRC = "packages/repo-checks/src/";
 const DOOR = `${SRC}door/`;

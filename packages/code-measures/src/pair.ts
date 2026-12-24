@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PACKAGE_ROOTS } from "@storytree/map/package-of";
 
 import type { SampleAt } from "./measures.js";
 import type { StoryMeasures } from "./read.js";
@@ -47,11 +48,14 @@ function exportTarget(exports: unknown, from: string): string | undefined {
 }
 
 export async function measureReadersOf(folder: string): Promise<MeasureReader[]> {
-  const root = path.join(folder, "packages");
-  const dirs = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map(({ name }) => name).sort();
+  const dirs: string[] = [];
+  for (const root of PACKAGE_ROOTS) {
+    const entries = await readdir(path.join(folder, root), { withFileTypes: true }).catch(() => []);
+    dirs.push(...entries.filter((entry) => entry.isDirectory()).map(({ name }) => `${root}/${name}`).sort());
+  }
   const readers: MeasureReader[] = [];
   for (const dir of dirs) {
-    const home = path.join(root, dir);
+    const home = path.join(folder, dir);
     const text = await readFile(path.join(home, "package.json"), "utf8").catch(() => undefined);
     if (text === undefined) continue;
     const manifest = JSON.parse(text) as { story?: unknown; exports?: unknown; storytree?: { measures?: unknown } };
@@ -61,18 +65,18 @@ export async function measureReadersOf(folder: string): Promise<MeasureReader[]>
     for (const entry of entries as { from?: unknown; export?: unknown }[]) {
       const target = typeof entry.from === "string" ? exportTarget(manifest.exports, entry.from) : undefined;
       if (target === undefined || typeof entry.export !== "string") {
-        throw new Error(`packages/${dir} declares measure readers from ${JSON.stringify(entry.from)}, which its exports map does not name`);
+        throw new Error(`${dir} declares measure readers from ${JSON.stringify(entry.from)}, which its exports map does not name`);
       }
       const module = (await import(pathToFileURL(path.join(home, target)).href)) as Record<string, unknown>;
       const listed = module[entry.export];
-      if (!Array.isArray(listed)) throw new Error(`packages/${dir}'s ${target} exports no array of measure readers as ${entry.export}`);
+      if (!Array.isArray(listed)) throw new Error(`${dir}'s ${target} exports no array of measure readers as ${entry.export}`);
       for (const reader of listed as ({ measure?: unknown; version?: unknown; read?: unknown; detail?: unknown; sample?: unknown; tree?: unknown } & Record<string, unknown>)[]) {
         const read = typeof reader.read === "function" ? { read: reader.read.bind(reader) as (story: StoryMeasures) => unknown } : {};
         const detail = typeof reader.detail === "function" ? { detail: reader.detail.bind(reader) as (story: StoryMeasures) => string | undefined } : {};
         const sample = typeof reader.sample === "function" ? { sample: reader.sample.bind(reader) as (at: SampleAt) => Promise<unknown> } : {};
         const tree = typeof reader.tree === "function" ? { tree: reader.tree.bind(reader) as (card: Scorecard) => unknown } : {};
         const named = Object.fromEntries(["beside", "recordedBy", "action", "quantity"].filter((key) => typeof reader[key] === "string").map((key) => [key, reader[key] as string]));
-        readers.push({ package: `packages/${dir}`, story, measure: String(reader.measure), version: Number(reader.version), ...read, ...detail, ...sample, ...tree, ...named });
+        readers.push({ package: dir, story, measure: String(reader.measure), version: Number(reader.version), ...read, ...detail, ...sample, ...tree, ...named });
       }
     }
   }

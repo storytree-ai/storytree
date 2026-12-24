@@ -1,11 +1,12 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { baseReader, checkBranch, endStalled, textReader } from "../capability-list/capability-list.mjs";
 import { stopStartedLibrary, withLibrary } from "../capability-list/library-reach.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 export * from "../capability-list/capability-list.mjs";
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("../../../..", import.meta.url));
   import("@storytree/base-dev-loop/test-scope")
     .then(({ changedFiles }) => checkBranch({ root, env: process.env, reach: withLibrary, changedFiles, options: { readText: textReader(root), readBase: baseReader(root) } }))

@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 import type { Library } from "@storytree/library";
 import { parseTestLog, scopeOfLog } from "../run-results/run-results.js";
 import { recordHealth, recordUnclaimed } from "./record.js";
@@ -58,11 +57,11 @@ function mappedFolders(tree: PlanTree): string[] {
   return tree.stories.flatMap(({ mapped, folders }) => [...(mapped?.folders ?? []), ...(folders ?? [])].map((folder) => folder.replace(/^\.\/?|\/$/g, "")));
 }
 
-const IN_PACKAGE = new RegExp(`^(?:${WORKSPACE_ROOTS.join("|")})/[^/]+/.`);
+const IN_PACKAGE = /^(?:packages|factory\/plugins)\/[^/]+\/./;
 
 async function filesAt(git: Git, commit: string, mapped: readonly string[]): Promise<{ path: string; text: string }[]> {
   const inMapped = (file: string) => mapped.some((folder) => folder === "" || file.startsWith(`${folder}/`));
-  const listed = (await git(["ls-tree", "-r", "--name-only", commit, ...(mapped.length === 0 ? ["--", ...WORKSPACE_ROOTS] : [])])).split("\n");
+  const listed = (await git(["ls-tree", "-r", "--name-only", commit, ...(mapped.length === 0 ? ["--", "packages", "factory/plugins"] : [])])).split("\n");
   const paths = listed.filter((file) => /\.(?:[cm]?[jt]sx?|py)$/.test(file) && (IN_PACKAGE.test(file) || inMapped(file)));
   return Promise.all(paths.map(async (file) => ({ path: file, text: await git(["show", `${commit}:${file}`]) })));
 }

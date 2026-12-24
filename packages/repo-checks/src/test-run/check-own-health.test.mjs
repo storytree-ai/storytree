@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,6 +68,62 @@ test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run loc
   const run = await runStoryTests([file], root);
   assert.equal(run.code, 0, "the inner run passes");
   assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under a leased outer run", "passed"]]);
+});
+
+function standInRunHold(t, holder, take) {
+  const dir = mkdtempSync(path.join(tmpdir(), "own-health-hold-"));
+  const home = path.join(dir, "home");
+  const factory = path.join(dir, "factory");
+  const plugin = path.join(factory, "plugins", "my-lock");
+  const events = path.join(dir, "events");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ factory, "parts-off": ["my-lock"], "stand-ins": { "my-lock": "my-lock" } }));
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-lock", storytree: { interface: 1, runHolds: [{ from: "./holds", export: "runHolds" }] }, exports: { "./holds": "./holds.cjs" } }));
+  writeFileSync(path.join(plugin, "holds.cjs"), `const { appendFileSync } = require("node:fs"); const log = ${JSON.stringify(events)};
+exports.runHolds = [{ name: "my lock", take: async ({ what }) => { ${take} } }];`);
+  const given = { STORYTREE_HOME: home, STORYTREE_FACTORY: undefined, STORYTREE_HEAVY_LOCK_HOLDER: holder, PGPASSWORD: "not-for-tests" };
+  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
+  const set = (values) => {
+    for (const [name, value] of Object.entries(values)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  };
+  set(given);
+  t.after(async () => {
+    set(before);
+    await removeTemp(dir);
+  });
+  return { dir, events };
+}
+
+test("7.12 · `pnpm check:own-health` started inside a run that holds the heavy-run lock runs the stories' tests under that hold, asking for no slot when every other is held elsewhere, and reads back each one's result with no sign-in in their environment", async (t) => {
+  const { dir, events } = standInRunHold(t, "4242", 'appendFileSync(log, "asked for " + what + "\\n"); throw new Error("every slot is held elsewhere");');
+  const file = path.join(dir, "under-a-hold.test.mjs");
+  writeFileSync(file, [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    'test("1.1 sees no sign-in", () => assert.deepEqual(Object.keys(process.env).filter((name) => /^(PG|HEALTH_PG_)/.test(name)), []));',
+    'test("1.2 pours", () => assert.fail("spilt"));',
+    'test("1.3 whistles", { skip: "owner: needs a kettle" }, () => {});',
+  ].join("\n"));
+  const run = await runStoryTests([file], root);
+  assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 sees no sign-in", "passed"], ["1.2 pours", "failed"], ["1.3 whistles", "skipped"]], `the story's tests did not run under the outer hold (exit ${run.code})`);
+  assert.equal(run.results.find(({ name }) => name === "1.3 whistles").message, "owner: needs a kettle");
+  assert.notEqual(run.code, 0, "a failing test fails the run");
+  assert.equal(existsSync(events), false, "no slot was asked for");
+});
+
+test("7.12 · `pnpm check:own-health` started outside any run that holds the heavy-run lock takes the run hold around the stories' tests and lets it go once they have run", async (t) => {
+  const { dir, events } = standInRunHold(t, undefined, 'appendFileSync(log, "take for " + what + "\\n"); return () => appendFileSync(log, "release\\n");');
+  const file = path.join(dir, "takes-a-hold.test.mjs");
+  writeFileSync(file, [
+    'import { appendFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    `test("1.1 runs under its own hold", () => appendFileSync(${JSON.stringify(events)}, "test\\n"));`,
+  ].join("\n"));
+  const run = await runStoryTests([file], root);
+  assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under its own hold", "passed"]], `the story's test did not run (exit ${run.code})`);
+  assert.equal(run.code, 0, "the run passes");
+  assert.equal(readFileSync(events, "utf8"), "take for pnpm test\ntest\nrelease\n");
 });
 
 const door = fileURLToPath(new URL("../door/check-own-health.mjs", import.meta.url));

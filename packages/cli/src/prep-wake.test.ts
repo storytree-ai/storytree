@@ -11,9 +11,9 @@ import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { PREP_FAMILIES } from "@storytree/arc-surface/question-prep/verbs";
 import { removeTemp } from "@storytree/test-waits";
 
-import { parseArgs } from "./args.js";
-import type { Context } from "./door.js";
-import { family } from "./mount.js";
+import { parseArgs } from "./door/args.js";
+import type { Context } from "./door/door.js";
+import { family } from "./door/mount.js";
 
 const prepWake = family(PREP_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
 

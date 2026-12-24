@@ -62,7 +62,7 @@ else process.exit(1);
   return { dir, record, settings, codex, node, mcp, bin, run: (args: string[]) => storytree(command.script, ["setup", ...args], { cwd: dir, home, env }) };
 }
 
-test("2.1 / 2.4 / 2.5 / 2.6: installed connect chooses both, retries unchanged and disconnects one without the other", async (t) => {
+test("app-setup 2.1 / 2.4 / 2.5 / 2.6: installed connect chooses both, retries unchanged and disconnects one without the other", async (t) => {
   const u = user(t);
   const first = await u.run(["connect", "--claude", "--codex"]);
   assertExitCode(first, 0);
@@ -93,7 +93,7 @@ test("2.1 / 2.4 / 2.5 / 2.6: installed connect chooses both, retries unchanged a
   assert.equal(existsSync(path.join(u.dir, ".storytree", "project.json")), false);
 });
 
-test("2.2 / 2.3: partial connection is nonzero, preserves a conflict and still connects the other agent", async (t) => {
+test("app-setup 2.2 / 2.3: partial connection is nonzero, preserves a conflict and still connects the other agent", async (t) => {
   const u = user(t);
   const previous = JSON.stringify({ mcpServers: { storytree: { command: "storytree-02" } } });
   writeFileSync(u.settings, previous);
@@ -105,7 +105,7 @@ test("2.2 / 2.3: partial connection is nonzero, preserves a conflict and still c
   assertExitCode(await u.run(["disconnect", "claude-code"]), 1, "setup disconnect claude-code");
 });
 
-test("2.1 / 2.2: explicit selection, a readable delivery record and installed tools are required", async (t) => {
+test("app-setup 2.1 / 2.2: explicit selection, a readable delivery record and installed tools are required", async (t) => {
   const u = user(t);
   for (const verb of ["install", "remove"]) {
     const hooks = await u.run([verb]);

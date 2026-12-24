@@ -10,7 +10,7 @@ const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 
 const home = mkdtempSync(path.join(tmpdir(), "storytree-arguments-home-"));
 process.env.STORYTREE_HOME = home;
-const { run } = await import("./index.js");
+const { run } = await import("./door/index.js");
 after(() => rmSync(home, { recursive: true, force: true }));
 
 function pnpmStorytree(...words: string[]) {

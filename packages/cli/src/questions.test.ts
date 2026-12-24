@@ -3,10 +3,10 @@ import { after, before, test } from "node:test";
 
 import { claim, openActivityLog, readClaims } from "@storytree/session-management";
 
-import { parseArgs } from "./args.js";
-import type { Context } from "./door.js";
+import { parseArgs } from "./door/args.js";
+import type { Context } from "./door/door.js";
 import { ARC_FAMILIES } from "@storytree/arc-surface/verbs";
-import { family } from "./mount.js";
+import { family } from "./door/mount.js";
 import { BuiltCommand, inWorld, testServerUrl, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();

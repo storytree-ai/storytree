@@ -36,8 +36,8 @@ import { POOL_FAMILIES } from "@storytree/agent-pool/verbs";
 import { USAGE_FAMILIES } from "@storytree/plan-usage/usage";
 import type { Reading } from "./usage/reading.js";
 
-import type { Family } from "./door.js";
-import { familiesIn, inOrder } from "./families/index.js";
+import type { Family } from "./door/door.js";
+import { familiesIn, inOrder } from "./door/families.js";
 import unbundled from "./parts/verbs.js";
 import { BuiltCommand, inWorld } from "./testing/cli.js";
 
@@ -48,7 +48,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 before(() => command.build());
 after(() => command.remove());
 
-test("1.18 storytree doors prints the front-door reading: every command walked from the door's own table and every tool the tool server serves, with its consumers and calls, those with none at zero, and the misses", async () => {
+test("10.17 storytree doors prints the front-door reading: every command walked from the door's own table and every tool the tool server serves, with its consumers and calls, those with none at zero, and the misses", async () => {
   await inWorld(command, async (world) => {
     const session = { CLAUDE_CODE_SESSION_ID: "doors-1" };
     assert.equal((await world.run(["library", "search", "Mailer"], session)).code, 0);

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { accessSync, chmodSync, constants, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { renameIntoPlaceSync } from "@storytree/file-replacement";
+import { renameIntoPlaceSync, type RenameSyncOptions } from "@storytree/file-replacement";
 
 import { isStrictlyInside } from "../bins/path-inside.js";
 
@@ -73,13 +73,13 @@ export function launcherRuns(file: string): LauncherRuns | undefined {
   return batch === null ? undefined : { node: batch[1]!.replaceAll("%%", "%"), target: batch[2]!.replaceAll("%%", "%") };
 }
 
-export function writeLauncher(file: string, launcher: Buffer): void {
+export function writeLauncher(file: string, launcher: Buffer, moving: RenameSyncOptions = {}): void {
   sweep(file);
   const next = `${file}.${process.pid}.new`;
   writeFileSync(next, launcher);
   if (process.platform !== "win32") chmodSync(next, 0o755);
   try {
-    renameIntoPlaceSync(next, file, { rename: renameSettingAside });
+    renameIntoPlaceSync(next, file, { ...moving, rename: settingAside(moving) });
   } catch (error) {
     rmSync(next, { force: true });
     throw error;
@@ -126,13 +126,15 @@ export function removeCommand(where: CommandPath): "removed" | "none" {
   return ours.length > 0 ? "removed" : "none";
 }
 
-function renameSettingAside(from: string, to: string): void {
-  try {
-    renameSync(from, to);
-  } catch (error) {
-    if (process.platform === "win32" && existsSync(to)) setAside(to);
-    throw error;
-  }
+function settingAside({ platform = process.platform, rename = renameSync }: RenameSyncOptions): (from: string, to: string) => void {
+  return (from, to) => {
+    try {
+      rename(from, to);
+    } catch (error) {
+      if (platform === "win32" && existsSync(to)) setAside(to);
+      throw error;
+    }
+  };
 }
 
 function setAside(file: string): void {

@@ -393,6 +393,42 @@ test("4.60 · a check cancelled because a newer run of its concurrency group too
   assert.deepEqual(read.checks, ["verify on Windows"], "only the cancel no newer run explains");
 });
 
+test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const check = (name, run, conclusion, ...messages) => ({ __typename: "CheckRun", name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion,
+    detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/9${run}${name.length}`, annotations: { nodes: messages.map((message) => ({ message })) } });
+  const newer = "Canceling since a higher priority waiting request for CI-refs/pull/2109/merge exists";
+  const exit = "Process completed with exit code 1.";
+  const old = 51507134702, next = 51509203181;
+  const cancelled = [
+    check("verify on Windows 3/3", old, "CANCELLED", newer, "The operation was canceled."),
+    check("verify on Windows 2/3", old, "CANCELLED", newer, "The operation was canceled."),
+    check("verify on Linux 1/2", old, "CANCELLED", newer, "The operation was canceled."),
+  ];
+  const followers = [check("verify", old, "FAILURE", exit), check("automerge", old, "FAILURE", exit)];
+  const rest = [check("verify on Windows 1/3", old, "SUCCESS"), check("verify on Linux 2/2", old, "SUCCESS"), check("verify on Linux 1/2", next, null)];
+  const redChecks = (checks) => {
+    const read = readPull(pull({ checks }), options);
+    return [read.state, read.checks];
+  };
+
+  for (const conclusion of ["FAILURE", "TIMED_OUT"]) {
+    assert.deepEqual(redChecks([...cancelled, check("installer on Windows", old, conclusion, exit), ...followers, ...rest]),
+      ["red", ["installer on Windows", "verify", "automerge"]], `a job of the superseded run that ended ${conclusion} keeps its followers red`);
+  }
+  const unexplained = cancelled.map((one) => ({ ...one, annotations: { nodes: [{ message: "The operation was canceled." }] } }));
+  assert.deepEqual(redChecks([...unexplained, ...followers, ...rest]),
+    ["red", ["verify on Windows 3/3", "verify on Windows 2/3", "verify on Linux 1/2", "verify", "automerge"]], "a run no newer run took the place of");
+
+  assert.deepEqual(readPull(pull({ checks: [...cancelled, ...followers, ...rest] }), options), { state: "pending", head: "h1" },
+    "only the superseded run's cancels made its followers fail, and the newer run is still going");
+
+  assert.deepEqual(redChecks([...cancelled, ...followers, check("verify", next, "FAILURE", exit)]),
+    ["red", ["verify"]], "the newer run's own failed verify stays red");
+  assert.deepEqual(redChecks([...cancelled, ...followers, check("lockfile additions", next, "FAILURE", exit)]),
+    ["red", ["lockfile additions"]], "another run's real failure does not keep the superseded run's followers red");
+});
+
 test("4.63 · a red job whose log GitHub does not have (HTTP 404 on the pull request's run, HTTP 410 on the merge queue's) reads as an empty log, so the watcher still reads the other red job's failing tests for the pull request's red and for its queue red", async () => {
   const api = `repos/${HOME}`;
   const removal = { createdAt: minutes(-30), reason: "FAILED_CHECKS", beforeCommit: { oid: "q963", parents: { nodes: [{ oid: "main963" }, { oid: "h1" }] } } };

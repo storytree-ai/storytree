@@ -38,6 +38,7 @@ export function fyiOf(change) {
     what: `${carried} changed the files the secret check passes over (${EXEMPTIONS}) on main: it ${parts.join(", and ")}. Commit ${change.sha.slice(0, 12)}.`,
     about: aboutOf(change),
     at: change.at,
+    reason: "asked",
   };
 }
 

@@ -35,6 +35,7 @@ export interface PrepFailure {
   readonly what: string;
   readonly about: string;
   readonly by: string;
+  readonly reason: "broken";
   readonly attempt?: string;
 }
 
@@ -289,7 +290,7 @@ async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: str
       ...(outcome.diagnostic === undefined ? [] : [`diagnostic ${outcome.diagnostic}`]),
       `[attempt=${named.name}]`,
     ].join("; ");
-    await input.tell({ title: FAILED_TITLE, what: evidence, about, by: LAUNCHER, attempt: named.name });
+    await input.tell({ title: FAILED_TITLE, what: evidence, about, by: LAUNCHER, reason: "broken", attempt: named.name });
     named.attempt = { ...named.attempt, surfacedQuestions: [...(named.attempt.surfacedQuestions ?? []), about], surfacedAt: at };
     await saveAttempt(input.dir, named);
   }

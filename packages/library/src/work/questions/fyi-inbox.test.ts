@@ -80,6 +80,34 @@ test("12.24 recordFyi about a research or frozen experiment record replaces its 
   });
 });
 
+test("12.44 · recordFyi about an experiment record that rewrites its unheard FYI in place keeps the reason that FYI had when given no reason, and takes it away when given the reason none", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const experiment = await lib.writeKnowledge("experiment", {
+      title: "Twin build",
+      description: "Does the Map help agents?",
+      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+      hypotheses: ["Lanes with Map reads spend fewer tokens"],
+      measures: ["Tokens per landed increment"],
+      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+      budget: "The owner's subscription",
+      stopRules: ["Stop at 14 days"],
+      frozen: "2026-11-05T03:00:00.000Z",
+    });
+    const rewrite = (title: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about: experiment.id, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+    const reasonOf = async (id: string) => ((await lib.get(id))!.fields as { reason?: string }).reason;
+
+    const { id } = await rewrite("The arms cannot start", { reason: "broken" });
+    assert.equal((await rewrite("The arms still cannot start")).id, id, "rewritten in place");
+    assert.equal(await reasonOf(id), "broken", "no reason given: the one it had stays");
+
+    assert.equal((await rewrite("The arms have started", { reason: "none" })).id, id, "rewritten in place");
+    assert.equal(await reasonOf(id), undefined, "none takes the reason away");
+    assert.deepEqual((await lib.offeredFyis()).map((fyi) => fyi.id), []);
+  });
+});
+
 test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, that arc; an increment or question, its arc; a research record, the arc of the earliest increment linking it; a contract or capability, the arc of the most recently updated increment listing that capability or linking that contract; anything else is left with no arc", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
@@ -167,12 +195,12 @@ test("12.28 · recordFyi and raiseQuestion take replaces (earlier messages: FYIs
   });
 });
 
-test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (older, about the same record or answering the same note) and no other; an FYI another replaces is left unedited", async () => {
+test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (older, reaching the owner as it does (12.43), about the same record or answering the same note) and no other; an FYI another replaces is left unedited", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
     const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, reason: "broken" });
     const heardEarlier = await fyi("PR #1", "08:00");
     await lib.markFyisHeard([heardEarlier.id]);
     const heardAtBefore = ((await lib.get(heardEarlier.id))!.fields as { heardAt?: string }).heardAt;
@@ -198,7 +226,7 @@ test("12.31 · markFyisUnheard clears the heard time of the FYIs it names and no
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
-    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, reason: "broken" });
     const [older, newer, other, third, never] = [await fyi("PR #1", "08:00"), await fyi("PR #1", "09:00"), await fyi("PR #2", "10:00"), await fyi("PR #3", "11:00"), await fyi("PR #4", "12:00")];
     assert.deepEqual((await lib.markFyisHeard([newer.id, other.id, third.id])).sort(), [older.id, newer.id, other.id, third.id].sort(), "the newer FYI's heard mark folded the older one");
     const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
@@ -290,7 +318,7 @@ test("12.34 · An unheard FYI ties to a live question whose id is its about, who
     const question = await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, links: [cited.id] }));
     const elsewhere = await lib.raiseQuestion({ arc: arc.id, ...ASKED });
     const holder = await lib.addIncrement({ arc: arc.id, title: "Held work", objective: "Test it", body: "Red then green", heldOn: [question.id] });
-    const fyi = (about: string, at: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...extra }));
+    const fyi = (about: string, at: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, reason: "broken", ...extra }));
     const heard = await fyi(question.id, "04:00");
     await lib.markFyisHeard([heard.id]);
     const [onElsewhere, untied, replaced, byLink, byId, byHeld] = [
@@ -320,7 +348,7 @@ test("12.36 · An unheard FYI tied to no open question (12.34) counts as heard, 
     const lib = await storytree.openProject(name);
     const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
     const ask = (extra: Record<string, unknown> = {}) => lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, ...extra }));
-    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "watcher", at });
+    const fyi = (about: string, at: string) => lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "watcher", at, reason: "broken" });
     const settle = async (id: string) => (await lib.settleQuestion(id, { answer: "A" }))!.fields.settledAt!;
     const ids = (fyis: readonly { id: string }[]) => fyis.map(({ id }) => id);
     const offered = async () => ids(await lib.offeredFyis());
@@ -366,5 +394,127 @@ test("12.36 · An unheard FYI tied to no open question (12.34) counts as heard, 
     await settle(open.id);
     assert.ok(!(await offered()).includes(both.id), "once the open one settles, it counts as heard");
     assert.deepEqual(await lib.fyisWith(open.id), []);
+  });
+});
+
+test("12.30 · Marking an FYI heard marks no FYI that does not reach the owner, and marking one that does not reach him marks only it", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const fyi = (about: string, at: string, answers?: string) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, ...(answers === undefined ? {} : { answers }) }));
+    const heldBelowReply = await fyi("PR #1", "08:00");
+    const reply = await fyi("PR #1", "09:00", "voice.note_aaaaaaaaaaaa");
+    const [heldOlder, heldNewer] = [await fyi("PR #2", "08:00"), await fyi("PR #2", "09:00")];
+    const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
+
+    assert.deepEqual(await lib.markFyisHeard([reply.id]), [reply.id], "the reply folds no FYI he was never told");
+    assert.equal(await heardAt(heldBelowReply.id), undefined);
+    assert.deepEqual(await lib.markFyisHeard([heldNewer.id]), [heldNewer.id], "a held-back FYI folds none");
+    assert.equal(await heardAt(heldOlder.id), undefined);
+  });
+});
+
+test("12.43 · offeredFyis gives only the unheard FYIs that reach the owner: one answering one of his notes, one titled \"What your answer found: …\", one about a research record, and one whose writer named stuck, broken, costing or asked; every other stays unheard on its arc", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+    const experiment = await lib.writeKnowledge("experiment", {
+      title: "Twin build",
+      description: "Does the Map help agents?",
+      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+      hypotheses: ["Lanes with Map reads spend fewer tokens"],
+      measures: ["Tokens per landed increment"],
+      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+      budget: "The owner's subscription",
+      stopRules: ["Stop at 14 days"],
+      frozen: "2026-11-05T03:00:00.000Z",
+    });
+    const automatic = async (about: string) => {
+      const [made, ...rest] = (await lib.unheardFyis()).filter(({ fields }) => fields.about === about);
+      assert.ok(made !== undefined && rest.length === 0, `one automatic FYI about ${about}`);
+      return made;
+    };
+    const report = await automatic(research.id);
+    const frozenPlan = await automatic(experiment.id);
+    const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+    const plain = await fyi("A build started", "PR #1", { arc: arc.id });
+    const nearly = await fyi("Noted: What your answer found: nothing", "PR #2", { arc: arc.id });
+    const reply = await fyi("The mailer is set up", "PR #3", { answers: "voice.note_aaaaaaaaaaaa" });
+    const found = await fyi("What your answer found: the mailer works", "PR #4");
+    const offered = async () => (await lib.offeredFyis()).map(({ id }) => id).sort();
+
+    assert.deepEqual(await offered(), [report.id, reply.id, found.id].sort(), "with no reason: the report, the reply and what his answer found");
+
+    const reasoned: string[] = [];
+    for (const [at, reason] of ["stuck", "broken", "costing", "asked"].entries()) reasoned.push((await fyi(`A ${reason} one`, `PR #${at + 5}`, { reason })).id);
+    assert.deepEqual(await offered(), [report.id, reply.id, found.id, ...reasoned].sort(), "each of the four reasons reaches him");
+
+    const unheard = await lib.unheardFyis();
+    const messages = (await lib.arcMessages(arc.id)).map(({ record }) => record.id);
+    for (const held of [plain.id, nearly.id, frozenPlan.id]) {
+      const kept = unheard.find(({ id }) => id === held);
+      assert.ok(kept, `${held} stays unheard`);
+      assert.equal(kept.fields.heardAt, undefined);
+    }
+    for (const held of [plain.id, nearly.id]) assert.ok(messages.includes(held), `${held} is on its arc's messages`);
+  });
+});
+
+test("12.47 · recordFyi refuses an FYI that would not reach the owner and states no reason when its replaces names an unheard one that reaches him, naming that one and writing nothing; given the reason none it is written and the older one leaves offeredFyis", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
+    const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+    const reply = await fyi("The mailer is set up", "PR #1", { answers: "voice.note_aaaaaaaaaaaa" });
+    const held = await fyi("A build started", "PR #2");
+    const offered = async () => (await lib.offeredFyis()).map(({ id }) => id);
+    const naming = (id: string) => (error: unknown) => error instanceof Error && error.message.includes(id);
+
+    let history = await lib.history();
+    await assert.rejects(fyi("It moved on", "PR #9", { replaces: [held.id, reply.id] }), naming(reply.id), "it would hide the reply");
+    assert.deepEqual(await lib.history(), history, "a refusal writes nothing");
+
+    const broken = await fyi("Cloud builds are blocked", "PR #3", { reason: "broken" });
+    history = await lib.history();
+    await assert.rejects(fyi("It moved on", "PR #3", { replaces: [broken.id] }), naming(broken.id));
+    assert.deepEqual(await lib.history(), history, "a refusal writes nothing");
+
+    const over = await fyi("Cloud builds run again", "PR #3", { reason: "none", replaces: [broken.id] });
+    assert.ok(!("reason" in (await lib.get(over.id))!.fields), "none is never stored");
+    assert.ok(!(await offered()).includes(broken.id), "the trouble is over, so the older one leaves the list");
+    assert.ok(!(await offered()).includes(over.id));
+
+    const still = await fyi("Cloud builds are blocked again", "PR #4", { reason: "broken" });
+    const costing = await fyi("And it costs a build an hour", "PR #4", { reason: "costing", replaces: [still.id] });
+    const answer = await fyi("It is mended", "PR #4", { answers: "voice.note_bbbbbbbbbbbb", replaces: [costing.id] });
+    assert.ok((await offered()).includes(answer.id), "one that reaches him needs no reason to replace");
+    await fyi("What the engines did", research.id, { replaces: [answer.id] });
+
+    await fyi("The build finished", "PR #2", { replaces: [held.id] });
+    await lib.markFyisHeard([reply.id]);
+    await fyi("The mailer moved", "PR #1", { replaces: [reply.id] });
+  });
+});
+
+test("12.47 · recordFyi does not refuse an FYI with no reason whose replaces names an older one that reaches the owner but that a question or a later FYI already replaced; one still waiting beside it is refused by name", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const fyi = (title: string, about: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
+
+    const asked = await fyi("Cloud builds are blocked", "PR #1", { reason: "broken" });
+    await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [asked.id] }));
+    const mended = await fyi("The mailer is down", "PR #2", { reason: "broken" });
+    await fyi("The mailer is back", "PR #2", { reason: "none", replaces: [mended.id] });
+
+    const later = await fyi("It moved on", "PR #1", { replaces: [asked.id, mended.id] });
+    assert.deepEqual(((await lib.get(later.id))!.fields as { replaces?: string[] }).replaces, [asked.id, mended.id]);
+
+    const waiting = await fyi("The form is down", "PR #3", { reason: "broken" });
+    await assert.rejects(fyi("It moved on again", "PR #3", { replaces: [asked.id, waiting.id] }), (error: unknown) => error instanceof Error && error.message.includes(waiting.id) && !error.message.includes(asked.id));
   });
 });

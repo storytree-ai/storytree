@@ -34,7 +34,7 @@ function securitySteps({ pr, increment, checks, closed, project, use }) {
   on the mistake behind it; queue the local check for the pattern (one that fails before a push, a rule in ESLint's local plugin)
   as an increment on the linter arc arc_7605fd815da9 (\`${use.storytree} arc increment new --arc arc_7605fd815da9 ...\`), adding
   \`--waits-on increment_131b79872a3f --wait-reason "the local plugin lands there"\` if that increment has not landed; and leave
-  him an FYI (\`${use.storytree} fyi new --increment ${increment} --about "PR #${pr}" --title ... --what ...\`): what the alert was,
+  him an FYI (\`${use.storytree} fyi new --increment ${increment} --about "PR #${pr}" --reason broken --title ... --what ...\`): what the alert was,
   what leaked (or that nothing did), the mistake behind it, and the increment you queued. Raise no question for it.
   The library is private, so these may name the alert.`;
 }

@@ -115,8 +115,8 @@ export class VerdictTelling {
       const carried = folded === undefined ? 1 : (folded.fields.carries ?? 1) + 1;
       const count = carried === 1 ? "" : ` It carries ${carried} still-red verdicts.`;
       const what = `${verdict}${after}${count} ${doing}`;
-      if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what, ...(await this.#replaced(contractId, entry.at)) }, write);
-      else await this.#records.edit(folded.id, { at: entry.at, what, carries: carried }, write);
+      if (folded === undefined) await this.#records.create("fyi", { ...fyi, title, what, reason: "broken", ...(await this.#replaced(contractId, entry.at)) }, write);
+      else await this.#records.edit(folded.id, { at: entry.at, what, carries: carried, reason: "broken" }, write);
     }
     return { contract: contractId, title, at: entry.at, released, ...(investigated.length === 0 ? {} : { investigated }) };
   }

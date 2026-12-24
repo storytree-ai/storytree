@@ -1,5 +1,5 @@
 import type { FieldsOf, RecordType, SchemaRecord, WriteOptions } from "../../records/index.js";
-import { foldFyis } from "./fyi-inbox.js";
+import { foldFyis, type FyiNote } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { idList } from "../../knowledge/decisions/adr.js";
@@ -9,8 +9,10 @@ interface FyiLibrary {
   readonly name: string;
   reach(project: string): Promise<FyiLibrary>;
   reachAll(): Promise<readonly Reach<FyiLibrary>[]>;
-  recordFyi(fyi: Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined }, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
+  recordFyi(fyi: FyiNote, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
+  heldBackFyis(since?: string): Promise<SchemaRecord<"fyi">[]>;
+  nameFyiReason(id: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -27,6 +29,8 @@ const NO_TOOL = { absent: "FYIs are recorded and marked heard from the command l
 
 const RED = ["Red: ", "Still red after a fix: "];
 
+const REASON_DESCRIBE = "why it must reach the owner: stuck, broken or costing (about to cost him); asked, only for what he asked to hear of by name (a status he asked for, the secret-check exemptions change, an away-rule call); none, as when the trouble is over. Without one the FYI stays in the library and is not read to him, unless it answers a note of his, is about a research record or says what his answer found";
+
 async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi">[]): Promise<SchemaRecord<"fyi">[]> {
   if (!fyis.some(({ fields }) => RED.some((prefix) => fields.title.startsWith(prefix)))) return [...fyis];
   const [open, holds] = await Promise.all([library.list("increment").then((all) => all.filter(({ fields }) => fields.status !== "closed")), library.holds()]);
@@ -40,7 +44,7 @@ async function liveRouting(library: FyiLibrary, fyis: readonly SchemaRecord<"fyi
 }
 
 export function fyiLine({ id, fields }: SchemaRecord<"fyi">, placement: boolean, folds: readonly SchemaRecord<"fyi">[] = []): string {
-  const placed = (!placement ? "" : fields.arc === undefined ? ", unplaced" : `, on ${fields.arc}`) + (folds.length === 0 ? "" : `, folds ${folds.map((fold) => fold.id).join(", ")}`) + (fields.answers === undefined ? "" : `, answers ${fields.answers}`);
+  const placed = (fields.reason === undefined ? "" : `, reason ${fields.reason}`) + (!placement ? "" : fields.arc === undefined ? ", unplaced" : `, on ${fields.arc}`) + (folds.length === 0 ? "" : `, folds ${folds.map((fold) => fold.id).join(", ")}`) + (fields.answers === undefined ? "" : `, answers ${fields.answers}`);
   return `  ${fields.at.slice(0, 16).replace("T", " ")}  ${id}  ${fields.title}\n      ${fields.what.split(/\r?\n/, 1)[0]} (about ${fields.about}, by ${fields.by}${placed})`;
 }
 
@@ -50,7 +54,7 @@ const create = verb({
     family: "fyi",
     name: "new",
     summary: "record something the owner should know: what happened, when, and what it is about",
-    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>] [--arc <arc>]",
+    usage: "fyi new --title <t> --what <text|@file> --about <id|path|PR> [--at <ISO time>] [--by <writer>] [--replaces a,b] [--answers <note>] [--arc <arc>] [--reason stuck|broken|costing|asked|none]",
   },
   tool: NO_TOOL,
   inputs: {
@@ -62,13 +66,14 @@ const create = verb({
     replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
     answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
     arc: { kind: "text", optional: true, describe: "the arc to place it on, also where the write lands; refused when its about places it on another arc" },
+    reason: { kind: "text", optional: true, describe: REASON_DESCRIBE },
   },
   writes: true,
-  async act({ title, what, about, at, by, replaces, answers, arc }, context: FyiContext) {
+  async act({ title, what, about, at, by, replaces, answers, arc, reason }, context: FyiContext) {
     const links = idList(replaces, "replaces") ?? [];
     let fyi: SchemaRecord<"fyi">;
     try {
-      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }), ...(arc === undefined ? {} : { arc }) }, context.writer);
+      fyi = await context.library.recordFyi({ title, what, about, by: by ?? context.writer?.actor ?? `session:${context.session}`, ...(at === undefined ? {} : { at }), ...(links.length === 0 ? {} : { replaces: links }), ...(answers === undefined ? {} : { answers }), ...(arc === undefined ? {} : { arc }), ...(reason === undefined ? {} : { reason }) }, context.writer);
     } catch (error) {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     }
@@ -89,6 +94,17 @@ async function listed(library: FyiLibrary, increment: string | undefined): Promi
   return [`FYIs waiting to be heard, oldest first (${unheard.length}):`, ...unheard.map((fyi, at) => fyiLine(fyi, false, folded[at]!.folds))].join("\n");
 }
 
+async function listedHeldBack(library: FyiLibrary, since: string | undefined): Promise<string> {
+  let fyis: SchemaRecord<"fyi">[];
+  try {
+    fyis = await library.heldBackFyis(since);
+  } catch (error) {
+    throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
+  }
+  if (fyis.length === 0) return "No FYIs are held back from the owner.";
+  return [`FYIs held back from the owner, oldest first (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false))].join("\n");
+}
+
 async function inEachNamed(library: FyiLibrary, projects: readonly string[] = [], body: (library: FyiLibrary) => Promise<string>): Promise<string> {
   const sections: string[] = [];
   for (const reached of await librariesNamed(library, projects)) {
@@ -104,14 +120,17 @@ async function inEachNamed(library: FyiLibrary, projects: readonly string[] = []
 
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
-  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches", usage: "fyi list [--increment <id>] [--project <project|all>]" },
+  command: { family: "fyi", name: "list", summary: "the FYIs the owner has not heard yet, oldest first, or with --increment the FYIs about what that increment touches, or with --held-back the ones kept from him", usage: "fyi list [--increment <id>] [--held-back [--since <ISO time>]] [--project <project|all>]" },
   tool: NO_TOOL,
   inputs: {
     increment: { kind: "text", optional: true, describe: "an increment's id: list, newest first, the FYIs about its capabilities and their contracts, wherever each is placed" },
+    "held-back": { kind: "switch", describe: "list, oldest first, the unheard FYIs not read to the owner because they name no reason" },
+    since: { kind: "text", optional: true, describe: "with --held-back, only those from this ISO 8601 time on" },
     project: PROJECTS_INPUT,
   },
-  async act({ increment, project }, context: FyiContext) {
-    return { text: await inEachNamed(context.library, project, (library) => listed(library, increment)) };
+  async act({ increment, project, since, "held-back": heldBack }, context: FyiContext) {
+    if (since !== undefined && !heldBack) throw new VerbRefusal("--since goes with --held-back, which lists what was kept from the owner", { misuse: true });
+    return { text: await inEachNamed(context.library, project, (library) => (heldBack ? listedHeldBack(library, since) : listed(library, increment))) };
   },
 });
 
@@ -141,6 +160,7 @@ const read = verb({
     const [fyis, questions] = await Promise.all([context.library.list("fyi"), context.library.list("question")]);
     const replacedBy = [...fyis, ...questions].filter(({ fields: one }) => one.replaces?.includes(found.id)).map(({ id: one }) => one);
     const links = [
+      ...(fields.reason === undefined ? [] : [`Reason: ${fields.reason}`]),
       ...(fields.replaces === undefined || fields.replaces.length === 0 ? [] : [`Replaces: ${fields.replaces.join(", ")}`]),
       ...(fields.answers === undefined ? [] : [`Answers: ${fields.answers}`]),
       ...(replacedBy.length === 0 ? [] : [`Replaced by: ${replacedBy.join(", ")}`]),
@@ -204,9 +224,28 @@ const place = verb({
   },
 });
 
+const reason = verb({
+  command: { family: "fyi", name: "reason", summary: "name or change why an FYI must reach the owner, or with none take the reason away", usage: "fyi reason <id> --reason stuck|broken|costing|asked|none" },
+  tool: NO_TOOL,
+  inputs: {
+    id: { kind: "text", word: 0, describe: "the FYI's id" },
+    reason: { kind: "text", describe: REASON_DESCRIBE },
+  },
+  writes: true,
+  async act({ id, reason }, context: FyiContext) {
+    let named: SchemaRecord<"fyi">;
+    try {
+      named = await context.library.nameFyiReason(id, reason, context.writer);
+    } catch (error) {
+      throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
+    }
+    return { text: named.fields.reason === undefined ? `${id} now names no reason.` : `${id} now names the reason ${named.fields.reason}.` };
+  },
+});
+
 export const FYI_FAMILY: VerbFamily<FyiContext> = {
   name: "fyi",
-  summary: "what the owner should know after the fact: new, list, unplaced, read, heard, unheard, place",
+  summary: "what the owner should know after the fact: new, list, unplaced, read, reason, heard, unheard, place",
   order: 3.5,
-  verbs: [create, list, unplaced, read, heard, unheard, place],
+  verbs: [create, list, unplaced, read, reason, heard, unheard, place],
 };

@@ -74,6 +74,8 @@ export interface Library
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisWith(question: string): Promise<SchemaRecord<"fyi">[]>;
   offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
+  heldBackFyis(since?: string): Promise<SchemaRecord<"fyi">[]>;
+  nameFyiReason(id: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;

@@ -37,6 +37,8 @@ const pendingChange = z.union([
 
 export const VERDICTS = ["match", "match-with-changes", "different", "rejected"] as const;
 
+export const FYI_REASONS = ["stuck", "broken", "costing", "asked"] as const;
+
 export const WORK_RECORD_SCHEMAS = {
   arc: z
     .object({
@@ -177,7 +179,7 @@ export const WORK_RECORD_SCHEMAS = {
       at: nonEmpty,
     })
     .strict(),
-  fyi: z.object({ title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), arc: nonEmpty.optional(), carries: z.number().int().min(2).optional(), replaces: ids.optional(), answers: nonEmpty.optional() }).strict(),
+  fyi: z.object({ reason: z.enum(FYI_REASONS).optional(), title: nonEmpty, what: nonEmpty, at: nonEmpty, about: nonEmpty, by: nonEmpty, heardAt: nonEmpty.optional(), arc: nonEmpty.optional(), carries: z.number().int().min(2).optional(), replaces: ids.optional(), answers: nonEmpty.optional() }).strict(),
 } as const;
 
 export const WORK_SCHEMA_VERSIONS: Readonly<Record<keyof typeof WORK_RECORD_SCHEMAS, number>> = {

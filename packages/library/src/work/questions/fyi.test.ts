@@ -36,11 +36,11 @@ test("12.20 · The library declares the fyi family: fyi new records an FYI, by t
   };
 
   assert.equal((await verbOf("list").act({}, context, WORDS)).text, "No FYIs waiting to be heard.");
-  const made = await verbOf("new").act({ title: "The exemptions list changed", what: "Two paths were added", about: "PR #31", at: "2026-10-27T09:00:00.000Z", by: undefined }, context, WORDS);
+  const made = await verbOf("new").act({ title: "The exemptions list changed", what: "Two paths were added", about: "PR #31", at: "2026-10-27T09:00:00.000Z", by: undefined, reason: "costing" }, context, WORDS);
   const id = /fyi_[0-9a-f]{12}/.exec(made.text)?.[0];
   assert.ok(id, made.text);
   assert.equal(((await library.get(id))?.fields as { by?: string } | undefined)?.by, "session:lane", "written by the caller");
-  await verbOf("new").act({ title: "A routine was paused", what: "The nightly sweep is off", about: "process_000000000001", at: "2026-10-26T09:00:00.000Z", by: "routine:sweep" }, context, WORDS);
+  await verbOf("new").act({ title: "A routine was paused", what: "The nightly sweep is off", about: "process_000000000001", at: "2026-10-26T09:00:00.000Z", by: "routine:sweep", reason: "broken" }, context, WORDS);
 
   const answer = await verbOf("list").act({}, context, WORDS);
   const listed = answer.text;
@@ -146,7 +146,14 @@ async function fyiVerbs(t: TestContext) {
     return (await verb.act(inputs, context, WORDS)).text;
   };
   const arcOf = async (id: string) => (await library.list("fyi")).find((one) => one.id === id)!.fields.arc;
-  return { library, act, arcOf };
+  const cli = async (name: string, words: readonly string[] = [], flags: Readonly<Record<string, string | true>> = {}): Promise<string> => {
+    const verb = verbOf(name);
+    assert.ok(verb, `fyi ${name} is declared`);
+    const texts = (flag: string) => (typeof flags[flag] === "string" ? [flags[flag]] : []);
+    const input = commandInput(verb, { word: (index) => words[index], flag: (flag) => texts(flag)[0], flags: texts, has: (flag) => flag in flags, names: () => Object.keys(flags) });
+    return (await verb.act(input, context, WORDS)).text;
+  };
+  return { library, project, act, cli, verbOf, arcOf };
 }
 
 test("12.25 · fyi new says the arc it placed the FYI on, naming its id, or that it is unplaced", async (t) => {
@@ -219,14 +226,14 @@ test("12.27 · fyi list --increment lists the FYIs about the capabilities that i
   assert.equal(await arcOf(early), undefined, "the unplaced FYI is not placed by the lookup");
 });
 
-test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds unheard FYIs about the same record or answering the same note into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
+test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question replaces, never editing it, and folds the unheard FYIs that reach the owner (12.43) about the same record or answering the same note into the newest, listed once at its time with the ids it folds and the note it answers; fyi read names what an FYI replaces and answers and what replaced it", async (t) => {
   const { library, act } = await fyiVerbs(t);
   const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
   const noteC = "voice.note_cccccccccccc";
   const noteD = "voice.note_dddddddddddd";
   const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
-    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...extra }));
-  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending = "") =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...("answers" in extra ? {} : { reason: "broken" }), ...extra }));
+  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending = ", reason broken") =>
     `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending})`;
 
   const alreadyHeard = await make("Old alarm", "PR #7", "08:50");
@@ -239,7 +246,7 @@ test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question r
   const queued = await make("Check queued", "PR #11", "08:00");
   const asked = await make("Review asked", "PR #8", "09:45", { answers: noteC });
   const merged = await make("Merged", "PR #10", "11:00");
-  const said = await act("new", { title: "Check passed", what: "Check passed happened", about: "PR #12", at: "2026-12-01T08:30:00.000Z", by: "session:s", replaces: `${queued.id},${noise.id}`, answers: undefined });
+  const said = await act("new", { title: "Check passed", what: "Check passed happened", about: "PR #12", at: "2026-12-01T08:30:00.000Z", by: "session:s", replaces: `${queued.id},${noise.id}`, answers: undefined, reason: "broken" });
   const passedId = /fyi_[0-9a-f]{12}/.exec(said)?.[0];
   assert.ok(passedId, said);
   const passed = (await library.get(passedId))!;
@@ -260,10 +267,10 @@ test("12.29 · fyi list leaves out an unheard FYI that a later FYI or question r
   assert.deepEqual(await library.history(), history, "the list writes nothing");
 
   const bodyOf = (fyi: { fields: { at: string; title: string; what: string; about: string } }) => `${fyi.fields.title}\nat ${fyi.fields.at}, about ${fyi.fields.about}, by session:s\n\n${fyi.fields.what}`;
-  assert.equal(await act("read", { id: merged.id }), bodyOf(merged), "an FYI with no links reads as before");
-  assert.equal(await act("read", { id: started.id }), `${bodyOf(started)}\n\nReplaced by: ${question.id}`, "replaced by a question");
-  assert.equal(await act("read", { id: queued.id }), `${bodyOf(queued)}\n\nReplaced by: ${passed.id}`, "replaced by an FYI");
-  assert.equal(await act("read", { id: passed.id }), `${bodyOf(passed as never)}\n\nReplaces: ${queued.id}, ${noise.id}`);
+  assert.equal(await act("read", { id: merged.id }), `${bodyOf(merged)}\n\nReason: broken`, "an FYI with no links reads its reason alone");
+  assert.equal(await act("read", { id: started.id }), `${bodyOf(started)}\n\nReason: broken\nReplaced by: ${question.id}`, "replaced by a question");
+  assert.equal(await act("read", { id: queued.id }), `${bodyOf(queued)}\n\nReason: broken\nReplaced by: ${passed.id}`, "replaced by an FYI");
+  assert.equal(await act("read", { id: passed.id }), `${bodyOf(passed as never)}\n\nReason: broken\nReplaces: ${queued.id}, ${noise.id}`);
   assert.equal(await act("read", { id: newest.id }), `${bodyOf(newest)}\n\nAnswers: ${noteD}`);
 
   const before = (await library.list("fyi")).length;
@@ -280,9 +287,10 @@ test("12.29 · fyi list folds unheard FYIs about different records that answer t
   const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending: string) =>
     `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending})`;
   const oldest = await make("PR #1", "08:00", note);
-  const unrelated = await make("PR #3", "08:30");
+  const unrelated = await library.recordFyi({ title: "What your answer found: PR #3", what: "PR #3 happened", about: "PR #3", by: "session:s", at: "2026-12-01T08:30:00.000Z" });
   const other = await make("PR #4", "08:45", "voice.note_bbbbbbbbbbbb");
   const newest = await make("PR #2", "09:00", note);
+  await make("PR #2", "10:00");
 
   assert.equal(
     await act("list", {}),
@@ -320,7 +328,7 @@ test("12.29 · an FYI that replaced the automatic FYI about a research record in
 
 test("12.31 · fyi unheard clears the named FYIs' heard time so fyi list offers them again, leaves an FYI not heard unedited, and refuses an id naming no FYI, clearing none; the FYIs a heard mark folded stay heard", async (t) => {
   const { library, act } = await fyiVerbs(t);
-  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "watcher", at: `2026-12-01T${at}:00.000Z` });
+  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, reason: "broken" });
   const folded = await make("Alarm raised", "PR #7", "09:00");
   const newest = await make("Alarm cleared", "PR #7", "10:00");
   const single = await make("Merged", "PR #8", "11:00");
@@ -466,7 +474,7 @@ test("12.35 · fyi list offers only the FYIs offeredFyis gives, so one read with
   const { library, act } = await fyiVerbs(t);
   const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
   const ask = () => library.raiseQuestion({ arc: arc.id, ...ASKED_QUESTION });
-  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "session:s", at });
+  const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "session:s", at, reason: "broken" });
   const open = await ask();
   const settledAfter = await ask();
   const settledBefore = await ask();
@@ -505,11 +513,11 @@ test("12.38 · fyi list --project <project|all> lists the unheard FYIs of each n
   const product = await storytree.openProject(productName);
   await product.recordFactory(factoryName);
   const outside = await storytree.openProject(outsideName);
-  await factory.recordFyi({ title: "The runner was upgraded", what: "Node 24 now", about: "PR #40", at: "2026-12-01T09:00:00.000Z", by: "session:lane" });
-  await product.recordFyi({ title: "The domain was bought", what: "ricky.example is live", about: "PR #41", at: "2026-12-02T09:00:00.000Z", by: "session:lane" });
-  const told = await product.recordFyi({ title: "The logo changed", what: "A new mark", about: "PR #42", at: "2026-12-03T09:00:00.000Z", by: "session:lane" });
+  await factory.recordFyi({ reason: "broken", title: "The runner was upgraded", what: "Node 24 now", about: "PR #40", at: "2026-12-01T09:00:00.000Z", by: "session:lane" });
+  await product.recordFyi({ reason: "broken", title: "The domain was bought", what: "ricky.example is live", about: "PR #41", at: "2026-12-02T09:00:00.000Z", by: "session:lane" });
+  const told = await product.recordFyi({ reason: "broken", title: "The logo changed", what: "A new mark", about: "PR #42", at: "2026-12-03T09:00:00.000Z", by: "session:lane" });
   await product.markFyisHeard([told.id]);
-  await outside.recordFyi({ title: "Somebody else's news", what: "Not ours", about: "PR #43", at: "2026-12-04T09:00:00.000Z", by: "session:lane" });
+  await outside.recordFyi({ reason: "broken", title: "Somebody else's news", what: "Not ours", about: "PR #43", at: "2026-12-04T09:00:00.000Z", by: "session:lane" });
   const family = LIBRARY_FAMILIES.find((one) => one.name === "fyi")!;
   const list = family.verbs.find((one) => mounted(one.command) && one.command.name === "list")!;
   const contextOf = (library: typeof factory): LibraryVerbContext => ({
@@ -601,4 +609,191 @@ test("12.26 · fyi unplaced --project <project|all> lists the unplaced FYIs of e
     },
   });
   assert.equal(await run(unreadable, "all"), `${factorySection}\n\nproject elsewhere: not read: it could not be opened from this computer: permission denied for table record`);
+});
+
+const NOTE_A = "voice.note_aaaaaaaaaaaa";
+const NOTE_B = "voice.note_bbbbbbbbbbbb";
+const idsIn = (text: string): string[] => text.match(/fyi_[0-9a-f]{12}/g) ?? [];
+
+async function newFyi(cli: (name: string, words: readonly string[], flags: Readonly<Record<string, string>>) => Promise<string>, flags: Readonly<Record<string, string>>): Promise<string> {
+  const said = await cli("new", [], { what: "What happened", by: "session:s", at: "2026-12-01T09:00:00.000Z", ...flags });
+  const [id] = idsIn(said);
+  assert.ok(id, said);
+  return id;
+}
+
+test("12.43 · fyi list counts and reads a reply, a research report and a plain FYI with a reason, and not a plain one with none, which stays unheard on its arc and is listed by fyi list --held-back", async (t) => {
+  const { library, cli } = await fyiVerbs(t);
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const [report] = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.ok(report, "the research report's FYI is waiting");
+  const reply = await newFyi(cli, { title: "The mailer is set up", about: "PR #1", arc: arc.id, answers: NOTE_A });
+  const plain = await newFyi(cli, { title: "A build started", about: "PR #2", arc: arc.id });
+
+  const before = await cli("list");
+  assert.ok(before.startsWith("FYIs waiting to be heard, oldest first (2):"), before);
+  assert.deepEqual(idsIn(before).sort(), [report.id, reply].sort(), before);
+
+  const broken = await newFyi(cli, { title: "Cloud builds are blocked", about: "PR #3", arc: arc.id, reason: "broken" });
+  const listed = await cli("list");
+  assert.ok(listed.startsWith("FYIs waiting to be heard, oldest first (3):"), listed);
+  assert.deepEqual(idsIn(listed).sort(), [report.id, reply, broken].sort(), listed);
+  for (const read of [report.fields.title, "The mailer is set up", "Cloud builds are blocked"]) assert.ok(listed.includes(read), `${read} in ${listed}`);
+  assert.doesNotMatch(listed, /A build started/);
+
+  assert.deepEqual(idsIn(await cli("list", [], { "held-back": true })), [plain]);
+  assert.ok((await library.arcMessages(arc.id)).some(({ record }) => record.id === plain), "the held-back one is on its arc's messages");
+  assert.equal(((await library.get(plain))!.fields as { heardAt?: string }).heardAt, undefined, "and is not marked heard");
+});
+
+test("12.44 · fyi new --reason stuck|broken|costing|asked keeps the reason on the FYI, and fyi reason <id> --reason names or changes it; fyi list and fyi read print it, any other word is refused with nothing written, and none or no --reason leaves the FYI with no reason", async (t) => {
+  const { library, cli, verbOf } = await fyiVerbs(t);
+  const fieldsOf = async (id: string) => (await library.get(id))!.fields as unknown as Record<string, unknown>;
+  const made = await newFyi(cli, { title: "Cloud builds are blocked", about: "PR #1", reason: "broken" });
+  assert.equal((await fieldsOf(made)).reason, "broken");
+  const listedAs = (reason: string) => `FYIs waiting to be heard, oldest first (1):\n  2026-12-01 09:00  ${made}  Cloud builds are blocked\n      What happened (about PR #1, by session:s, reason ${reason})`;
+  const body = "Cloud builds are blocked\nat 2026-12-01T09:00:00.000Z, about PR #1, by session:s\n\nWhat happened";
+  assert.equal(await cli("list"), listedAs("broken"));
+  assert.equal(await cli("read", [made]), `${body}\n\nReason: broken`);
+
+  assert.equal(verbOf("reason")?.writes, true, "a door runs it as a write, handing it the session as writer");
+  for (const reason of ["stuck", "costing", "asked"]) {
+    await cli("reason", [made], { reason });
+    assert.equal((await fieldsOf(made)).reason, reason);
+    assert.equal(await cli("list"), listedAs(reason));
+    assert.equal(await cli("read", [made]), `${body}\n\nReason: ${reason}`);
+  }
+  assert.equal((await library.history({ id: made })).at(-1)!.actor, "session:lane");
+
+  await cli("reason", [made], { reason: "none" });
+  assert.ok(!("reason" in (await fieldsOf(made))), "none takes the reason away");
+  assert.equal(await cli("read", [made]), body);
+  assert.equal(await cli("list"), "No FYIs waiting to be heard.");
+  await cli("reason", [made], { reason: "stuck" });
+  assert.equal((await fieldsOf(made)).reason, "stuck", "one with no reason can be given one");
+
+  for (const flags of [{ reason: "none" }, {}] as Record<string, string>[]) {
+    const bare = await newFyi(cli, { title: "A build started", about: "PR #2", ...flags });
+    assert.ok(!("reason" in (await fieldsOf(bare))), JSON.stringify(flags));
+  }
+
+  const history = await library.history();
+  const refused = (word: string) => (error: unknown) => error instanceof VerbRefusal && error.message.includes(word);
+  await assert.rejects(newFyi(cli, { title: "Refused", about: "PR #3", reason: "urgent" }), refused("urgent"));
+  await assert.rejects(cli("reason", [made], { reason: "urgent" }), refused("urgent"));
+  await assert.rejects(cli("reason", ["fyi_000000000000"], { reason: "broken" }), refused("fyi_000000000000"));
+  assert.deepEqual(await library.history(), history, "a refusal writes nothing");
+});
+
+test("12.44 · fyi list's line says the reason after who noticed it and before where it is placed, what it folds and the note it answers", async (t) => {
+  const { library, cli } = await fyiVerbs(t);
+  const story = await library.addStory({ title: "Visitor can sign up" });
+  const capability = await library.addCapability({ title: "Email form", story: story.id });
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Work", objective: "Test it", body: "Red then green", capabilities: [capability.id] });
+
+  const older = await newFyi(cli, { title: "The form is down", about: capability.id, reason: "broken", at: "2026-12-01T08:00:00.000Z" });
+  const newer = await newFyi(cli, { title: "The form is still down", about: capability.id, reason: "costing", answers: NOTE_A });
+  const folded = await cli("list");
+  assert.ok(folded.includes(`What happened (about ${capability.id}, by session:s, reason costing, folds ${older}, answers ${NOTE_A})`), folded);
+
+  const touching = await cli("list", [], { increment: increment.id });
+  assert.ok(touching.includes(`${newer}  The form is still down\n      What happened (about ${capability.id}, by session:s, reason costing, on ${arc.id}, answers ${NOTE_A})`), touching);
+});
+
+test("12.45 · an FYI that does not reach the owner folds no FYI that does: fyi list still lists the older one, and marking either heard leaves the other unheard", async (t) => {
+  const { library, cli } = await fyiVerbs(t);
+  const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, ...extra }));
+  const reply = await make("The mailer is set up", "PR #7", "09:00", { answers: NOTE_A });
+  const heldAbove = await make("A build started", "PR #7", "10:00");
+  const heldBelow = await make("A check was queued", "PR #8", "09:30");
+  const replyAbove = await make("The domain was bought", "PR #8", "10:30", { answers: NOTE_B });
+  const heardAt = async (id: string) => ((await library.get(id))!.fields as { heardAt?: string }).heardAt;
+
+  const listed = await cli("list");
+  assert.deepEqual(idsIn(listed), [reply.id, replyAbove.id], listed);
+  assert.doesNotMatch(listed, /folds/);
+  await cli("heard", [heldAbove.id]);
+  assert.equal(await heardAt(reply.id), undefined, "marking the held-back one leaves the older reply unheard");
+  await cli("heard", [replyAbove.id]);
+  assert.equal(await heardAt(heldBelow.id), undefined, "marking the reply leaves the older held-back one unheard");
+
+  const broken = await make("Cloud builds are blocked", "PR #9", "11:00", { reason: "broken" });
+  const after = await make("A retry was queued", "PR #9", "12:00");
+  const again = await cli("list");
+  assert.deepEqual(idsIn(again), [reply.id, broken.id], again);
+  await cli("heard", [after.id]);
+  assert.equal(await heardAt(broken.id), undefined);
+});
+
+test("12.46 · fyi list --held-back lists every unheard FYI the rule keeps from the owner, oldest first, one a later message replaced included and none folded; with --since, only those from that time on; a time it cannot read is refused", async (t) => {
+  const { library, project, cli } = await fyiVerbs(t);
+  const arc = await library.createArc({ title: "Launch", intent: "An intent", endState: "An end state" });
+  const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at, ...extra }));
+  const heldBack = (flags: Record<string, string> = {}) => cli("list", [], { "held-back": true, ...flags });
+  assert.deepEqual(idsIn(await heldBack()), [], "nothing is held back yet");
+
+  const late = await make("Plain late", "PR #1", "2026-12-02T09:00:00.000Z");
+  const early = await make("Plain early", "PR #1", "2026-12-01T09:00:00.000Z");
+  const replaced = await make("Plain replaced", "PR #1", "2026-12-01T10:00:00.000Z");
+  await library.raiseQuestion(untyped({ arc: arc.id, ...ASKED_QUESTION, replaces: [replaced.id] }));
+  await make("Cloud builds are blocked", "PR #1", "2026-12-01T09:30:00.000Z", { reason: "broken" });
+  await make("The mailer is set up", "PR #1", "2026-12-01T11:00:00.000Z", { answers: NOTE_A });
+  await make("What your answer found: it works", "PR #2", "2026-12-01T12:00:00.000Z");
+  await library.writeKnowledge("research", RESEARCH);
+  const heard = await make("Already heard", "PR #3", "2026-12-01T13:00:00.000Z");
+  await library.markFyisHeard([heard.id]);
+  const history = await library.history();
+
+  const all = await heldBack();
+  assert.deepEqual(idsIn(all), [early.id, replaced.id, late.id], all);
+  assert.ok(all.includes(`${early.id}  Plain early\n      Plain early happened (about PR #1, by session:s)`), all);
+  assert.doesNotMatch(all, /folds/);
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T10:00:00.000Z" })), [replaced.id, late.id], "from that time on, that moment included");
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-01T11:00:00+01:00" })), [replaced.id, late.id], "the same moment written in another zone");
+  assert.deepEqual(idsIn(await heldBack({ since: "2026-12-02T09:00:00.001Z" })), []);
+  await assert.rejects(heldBack({ since: "yesterday" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("yesterday"));
+  assert.equal(await heldBack({ project }), `project ${project}:\n${all}`, "a named library's too");
+  assert.deepEqual(await library.history(), history, "the list writes nothing");
+});
+
+test("12.46 · fyi list --since without --held-back is refused, saying --since goes with --held-back", async (t) => {
+  const { cli } = await fyiVerbs(t);
+  await assert.rejects(cli("list", [], { since: "2026-12-01T09:00:00.000Z" }), (error: unknown) => error instanceof VerbRefusal && error.message.includes("--since") && error.message.includes("--held-back"));
+});
+
+test("12.47 · fyi new refuses, naming the older FYI and writing nothing, an FYI with no reason whose --replaces names an unheard one that reaches the owner, and records it given --reason none", async (t) => {
+  const { library, cli } = await fyiVerbs(t);
+  const broken = await newFyi(cli, { title: "Cloud builds are blocked", about: "PR #1", reason: "broken" });
+  const history = await library.history();
+  await assert.rejects(newFyi(cli, { title: "It moved on", about: "PR #1", replaces: broken }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(broken));
+  assert.deepEqual(await library.history(), history, "a refusal writes nothing");
+
+  await newFyi(cli, { title: "Cloud builds run again", about: "PR #1", replaces: broken, reason: "none" });
+  assert.equal(await cli("list"), "No FYIs waiting to be heard.");
+});
+
+test("12.31 · fyi unheard names the reason asked on an FYI that would not reach the owner, so fyi list offers it, leaves the reason of one that reaches him as it was, and leaves one not heard unedited", async (t) => {
+  const { library, cli } = await fyiVerbs(t);
+  const make = (title: string, about: string, extra: Record<string, unknown> = {}) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: "2026-12-01T09:00:00.000Z", ...extra }));
+  const plain = await make("A build started", "PR #1");
+  const never = await make("A check was queued", "PR #2");
+  await cli("heard", [plain.id]);
+  const neverHistory = await library.history({ id: never.id });
+  await cli("unheard", [plain.id, never.id]);
+  const listed = await cli("list");
+  assert.ok(listed.includes(`${plain.id}  A build started\n      A build started happened (about PR #1, by session:s, reason asked)`), listed);
+  assert.deepEqual(idsIn(listed), [plain.id], listed);
+  assert.deepEqual(await library.history({ id: never.id }), neverHistory, "one not heard is left unedited");
+
+  const broken = await make("Cloud builds are blocked", "PR #3", { reason: "broken" });
+  const reply = await make("The mailer is set up", "PR #4", { answers: NOTE_A });
+  await cli("heard", [broken.id, reply.id]);
+  await cli("unheard", [broken.id, reply.id]);
+  assert.equal(((await library.get(broken.id))!.fields as { reason?: string }).reason, "broken");
+  assert.ok(!("reason" in (await library.get(reply.id))!.fields), "a reply reaches him already");
 });

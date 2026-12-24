@@ -166,6 +166,8 @@ const LIBRARY_API = [
   "unheardFyis",
   "fyisWith",
   "offeredFyis",
+  "heldBackFyis",
+  "nameFyiReason",
   "unplacedFyis",
   "fyisTouching",
   "markFyisHeard",

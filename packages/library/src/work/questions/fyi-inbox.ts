@@ -1,7 +1,8 @@
 import { checkMessageLinks } from "./message-links.js";
+import { FYI_REASONS } from "../schema.js";
 import { couldBeId, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
-export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc"> & { readonly at?: string | undefined; readonly arc?: string | undefined };
+export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc" | "reason"> & { readonly at?: string | undefined; readonly arc?: string | undefined; readonly reason?: string | undefined };
 
 export interface FyiStore {
   get(id: string): Promise<SchemaRecord | null>;
@@ -15,6 +16,8 @@ export interface FyiInbox {
   unheardFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisWith(question: string): Promise<SchemaRecord<"fyi">[]>;
   offeredFyis(): Promise<SchemaRecord<"fyi">[]>;
+  heldBackFyis(since?: string): Promise<SchemaRecord<"fyi">[]>;
+  nameFyiReason(id: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"fyi">>;
   unplacedFyis(): Promise<SchemaRecord<"fyi">[]>;
   fyisTouching(increment: string): Promise<SchemaRecord<"fyi">[]>;
   markFyisHeard(ids: readonly string[], options?: WriteOptions): Promise<string[]>;
@@ -23,6 +26,17 @@ export interface FyiInbox {
 }
 
 const newestFirst = (one: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): number => other.fields.at.localeCompare(one.fields.at);
+
+export function reachesOwner({ title, about, reason, answers }: FieldsOf<"fyi">): boolean {
+  return reason !== undefined || answers !== undefined || title.startsWith("What your answer found: ") || /^research_[0-9a-f]{12}$/.test(about);
+}
+
+function statedReason(word: string | undefined): FieldsOf<"fyi">["reason"] {
+  if (word === undefined || word === "none") return undefined;
+  const reason = FYI_REASONS.find((one) => one === word);
+  if (reason === undefined) throw new RangeError(`${JSON.stringify(word)} is no reason (${FYI_REASONS.join(", ")} or none); nothing was recorded`);
+  return reason;
+}
 
 function incrementArc(increment: SchemaRecord | undefined): string | undefined {
   return increment === undefined ? undefined : (increment.fields as FieldsOf<"increment">).arc;
@@ -92,9 +106,10 @@ function withoutOwnId<T extends { readonly replaces?: readonly string[] | undefi
   return fields.replaces === undefined ? fields : { ...fields, replaces: fields.replaces.filter((one) => one !== id) };
 }
 
-export function fyiMethods(records: FyiStore): FyiInbox {
+function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiReason"> {
   return {
-    async recordFyi({ at, arc: given, ...fyi }, options = {}) {
+    async recordFyi({ at, arc: given, reason: word, ...fyi }, options = {}) {
+      const reason = statedReason(word);
       await checkMessageLinks(records, fyi);
       const about = couldBeId(fyi.about) ? await records.get(fyi.about) : null;
       const named = given === undefined ? undefined : couldBeId(given) ? await records.get(given) : null;
@@ -102,14 +117,29 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const aboutArc = await arcOf(records, about);
       if (given !== undefined && aboutArc !== undefined && aboutArc !== given) throw new RangeError(`${fyi.about} is on ${aboutArc}, not ${given}; nothing was recorded`);
       const arc = aboutArc ?? given;
-      const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }) };
+      const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }), ...(reason === undefined ? {} : { reason }) };
+      if (word === undefined && !reachesOwner(fields)) {
+        const waiting = (await liveMessages(records)).unheard.find((older) => fields.replaces?.includes(older.id) && reachesOwner(older.fields));
+        if (waiting !== undefined) throw new RangeError(`${waiting.id} is waiting for the owner, and this FYI would replace it without reaching him: give a reason (${FYI_REASONS.join(", ")}), or none if the trouble is over; nothing was recorded`);
+      }
       if (about?.type === "research" || about?.type === "experiment") {
         const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
-        const replaced = unheard === undefined ? null : await records.edit(unheard.id, withoutOwnId(fields, unheard.id), options);
+        const replaced = unheard === undefined ? null : await records.edit(unheard.id, { ...withoutOwnId(fields, unheard.id), ...(word === undefined ? {} : { reason }) }, options);
         if (replaced !== null) return replaced as SchemaRecord<"fyi">;
       }
       return records.create("fyi", fields, options);
     },
+    async nameFyiReason(id, word, options = {}) {
+      const reason = statedReason(word);
+      const named = couldBeId(id) && (await records.get(id))?.type === "fyi" ? await records.edit(id, { reason }, options) : null;
+      if (named === null) throw new RangeError(`no FYI ${id}; nothing was recorded`);
+      return named as SchemaRecord<"fyi">;
+    },
+  };
+}
+
+function fyiReading(records: FyiStore): Pick<FyiInbox, "unheardFyis" | "fyisWith" | "offeredFyis" | "heldBackFyis" | "unplacedFyis" | "fyisTouching"> {
+  return {
     async unheardFyis() {
       return (await liveMessages(records)).unheard;
     },
@@ -125,10 +155,18 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const { unheard, questions } = await liveMessages(records);
       const increments = await records.list("increment");
       return unheard.filter(({ fields }) => {
+        if (!reachesOwner(fields)) return false;
         const tied = tiedQuestions(fields.about, questions, increments);
         if (tied.some(({ fields: one }) => one.lifecycle === "open")) return false;
         return !tied.some(({ fields: one }) => one.settledAt !== undefined && Date.parse(one.settledAt) >= Date.parse(fields.at));
       });
+    },
+    async heldBackFyis(since) {
+      const from = since === undefined ? -Infinity : Date.parse(since);
+      if (Number.isNaN(from)) throw new RangeError(`${JSON.stringify(since)} is not a time it can read: give an ISO 8601 time`);
+      return (await records.list("fyi"))
+        .filter(({ fields }) => fields.heardAt === undefined && !reachesOwner(fields) && Date.parse(fields.at) >= from)
+        .sort((one, other) => one.fields.at.localeCompare(other.fields.at));
     },
     async unplacedFyis() {
       return (await records.list("fyi")).filter(({ fields }) => fields.arc === undefined).sort(newestFirst);
@@ -141,6 +179,11 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const about = new Set([...capabilities, ...contracts]);
       return (await records.list("fyi")).filter(({ fields }) => about.has(fields.about)).sort(newestFirst);
     },
+  };
+}
+
+function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFyisUnheard" | "placeFyis"> {
+  return {
     async markFyisHeard(ids, options = {}) {
       const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
       const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
@@ -148,11 +191,11 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const heardAt = new Date().toISOString();
       const { unheard: live } = await liveMessages(records);
       const asked = found as SchemaRecord<"fyi">[];
-      const groups = groupFyis([...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))]);
+      const groups = groupFyis([...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))].filter(({ fields }) => reachesOwner(fields)));
       const marked: string[] = [];
       for (const record of asked) {
         if (record.fields.heardAt !== undefined || marked.includes(record.id)) continue;
-        const folded = live.filter((one) => groups.get(record.id)!.includes(one) && olderThan(one, record));
+        const folded = live.filter((one) => groups.get(record.id)?.includes(one) && olderThan(one, record));
         for (const { id } of [{ id: record.id }, ...folded]) {
           if (marked.includes(id)) continue;
           await records.edit(id, { heardAt }, options);
@@ -168,7 +211,7 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       const cleared: string[] = [];
       for (const record of found as SchemaRecord<"fyi">[]) {
         if (record.fields.heardAt === undefined || cleared.includes(record.id)) continue;
-        await records.edit(record.id, { heardAt: undefined }, options);
+        await records.edit(record.id, { heardAt: undefined, ...(reachesOwner(record.fields) ? {} : { reason: "asked" }) }, options);
         cleared.push(record.id);
       }
       return cleared;
@@ -191,4 +234,8 @@ export function fyiMethods(records: FyiStore): FyiInbox {
       return placed;
     },
   };
+}
+
+export function fyiMethods(records: FyiStore): FyiInbox {
+  return { ...fyiWriting(records), ...fyiReading(records), ...fyiMarking(records) };
 }

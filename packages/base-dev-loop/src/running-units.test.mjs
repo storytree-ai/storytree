@@ -57,15 +57,21 @@ test("4.46 · a write of the running units that fails logs one line and does not
 
 const refused = (code) => Object.assign(new Error(`${code}: the rename was refused`), { code });
 
+function quickWaits(t, waited) {
+  const { wait } = Atomics;
+  t.mock.method(Atomics, "wait", (array, index, value, ms) => {
+    const result = wait(array, index, value, ms > 0 ? 1 : 0);
+    waited(ms > 0 && result === "timed-out" ? "pause" : `no pause: ${ms} ms, ${result}`);
+    return result;
+  });
+}
+
 test("4.46 · a write whose rename is briefly refused is tried again after a pause each time, writes the file and logs nothing", async (t) => {
   const { writeRunningUnits } = await runningUnits();
   const root = fixture(t, {});
   const file = path.join(root, "running-units.json");
   const done = [];
-  t.mock.method(Atomics, "wait", (_array, _index, _value, ms) => {
-    done.push(ms > 0 ? "pause" : "no pause");
-    return "timed-out";
-  });
+  quickWaits(t, (waited) => done.push(waited));
   const refusals = ["EPERM", "EACCES", "EPERM"];
   const rename = (from, to) => {
     done.push("rename");
@@ -82,10 +88,12 @@ test("4.46 · a write whose rename is briefly refused is tried again after a pau
 
 test("4.46 · a rename that fails for another reason is not tried again, a refusal that never ends is given up, and each logs one line", async (t) => {
   const { writeRunningUnits } = await runningUnits();
-  t.mock.method(Atomics, "wait", () => "timed-out");
+  const pauses = [];
+  quickWaits(t, (waited) => pauses.push(waited));
   for (const [code, retried] of [["ENOSPC", false], ["EPERM", true]]) {
     const file = path.join(fixture(t, {}), "running-units.json");
     let tries = 0;
+    pauses.length = 0;
     const rename = () => {
       tries += 1;
       if (tries <= 100) throw refused(code);
@@ -93,6 +101,7 @@ test("4.46 · a rename that fails for another reason is not tried again, a refus
     const logged = [];
     await writeRunningUnits(file, { shard: "1/3", running: [], now: () => 0, log: (line) => logged.push(line), rename });
     assert.equal(retried ? tries > 1 && tries <= 100 : tries === 1, true, `${code}: ${tries} tries`);
+    assert.deepEqual(pauses, Array(tries - 1).fill("pause"), `${code}: a pause before each new try`);
     assert.equal(logged.length, 1, `${code}: ${JSON.stringify(logged)}`);
     assert.match(logged[0], /running-units\.json.*the rename was refused/);
   }

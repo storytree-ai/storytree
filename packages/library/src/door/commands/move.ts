@@ -3,7 +3,7 @@ import { verb, VerbRefusal } from "../../verbs/verb.js";
 import { needed, NOT_A_TOOL, type LibraryVerbContext } from "./inputs.js";
 
 export const move = verb({
-  command: { family: "library", name: "move", summary: "move contracts to one capability or edge in one write, pending on the increment you hold, each taking the next free number in the order given", usage: "library move <contract> [<contract> …] --capability <id> | --edge <id>" },
+  command: { family: "library", name: "move", summary: "move contracts to one capability or edge in one write, pending on the increment you hold", usage: "library move <contract> [<contract> …] --capability <id> | --edge <id>" },
   tool: NOT_A_TOOL,
   writes: true,
   inputs: {

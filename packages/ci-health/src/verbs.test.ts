@@ -10,6 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { connect } from "@storytree/library";
 import type { Library } from "@storytree/library";
+import { commandInput } from "@storytree/library/command-input";
 import type { DoorWords } from "@storytree/library/verbs";
 
 import { ciTimesPool } from "./ci-times/store.js";
@@ -192,4 +193,40 @@ test("3.24 `health investigate` parks, or adds a flake to, the one investigation
   assert.deepEqual(asked[3], { test: "form › 1.2 adds up", ...flake, by: "storytree health investigate", of: "unplaced" }, "with no unit, the title alone finds it");
 
   assert.match((await investigate.act({ test: "4.3 · capped", unit: "packages/agent-pool", ...flake }, context, WORDS)).text, /not to be investigated/);
+});
+
+test("3.24 · `health investigate --unit factory/plugins/<name>` finds that plugin's story and its numbered contract, and a plugin and a package never answer for each other's folder", async () => {
+  const asked: Record<string, unknown>[] = [];
+  const story = (id: string, title: string, contract: string, plugin?: string) =>
+    ({ id, title, ...(plugin === undefined ? {} : { plugin }), capabilities: [{ id: `capability_${id}`, title: "1 · Part", contracts: [{ id: contract, title: "1.1 · It answers" }] }] });
+  const tree = { stories: [story("story_aaaaaaaaaaaa", "Talk by voice", "contract_aaaaaaaaaaaa", "voice"), story("story_cccccccccccc", "Cart", "contract_cccccccccccc")] };
+  const library = {
+    projectTree: async () => tree,
+    investigateFlake: async (flake: Record<string, unknown>) => (asked.push(flake), "increment_dddddddddddd"),
+  } as unknown as Library;
+  const investigate = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "investigate")!;
+  const flake = { test: "1.1 · it answers", seen: "PR #9 at abc1234", evidence: "retried as random", found: "The watcher retried PR #9 for it" };
+  for (const unit of ["factory/plugins/voice", "packages/voice", "factory/plugins/cart"]) await investigate.act({ ...flake, unit }, { library, project: "p", session: "test", folder: tmpdir() }, WORDS);
+
+  const placed = asked.map(({ story, contract, of }) => ({ story, contract, of }));
+  assert.deepEqual(placed, [
+    { story: "story_aaaaaaaaaaaa", contract: "contract_aaaaaaaaaaaa", of: undefined },
+    { story: undefined, contract: undefined, of: "packages/voice" },
+    { story: undefined, contract: undefined, of: "factory/plugins/cart" },
+  ]);
+});
+
+test("3.24 · `health investigate` given no --unit on the command line takes the flake and leaves it unplaced", async () => {
+  const asked: Record<string, unknown>[] = [];
+  const library = {
+    projectTree: async () => ({ stories: [] }),
+    investigateFlake: async (flake: Record<string, unknown>) => (asked.push(flake), "increment_dddddddddddd"),
+  } as unknown as Library;
+  const investigate = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "investigate")!;
+  const flags = new Map(Object.entries({ test: "a flaky one", seen: "PR #9 at abc1234", evidence: "retried as random", found: "The watcher retried PR #9 for it" }));
+  const input = commandInput(investigate, { word: () => undefined, flag: (name) => flags.get(name), flags: () => [], has: (name) => flags.has(name), names: () => [...flags.keys()] });
+
+  await investigate.act(input, { library, project: "p", session: "test", folder: tmpdir() }, WORDS);
+
+  assert.deepEqual(asked.map(({ test, of }) => ({ test, of })), [{ test: "a flaky one", of: "unplaced" }]);
 });

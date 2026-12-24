@@ -22,7 +22,7 @@ export interface WaitGraph {
   openIncrementsOf(arc: string): readonly { readonly id: string }[];
 }
 
-export async function addWait(
+export function addWait(
   records: SchemaRecords,
   read: () => Promise<WaitGraph>,
   waiter: string,
@@ -30,15 +30,17 @@ export async function addWait(
   reason: string,
   options?: WriteOptions,
 ): Promise<SchemaRecord<"arc" | "increment"> | null> {
-  const record = await liveRecord(records, waiter, ["arc", "increment"]);
-  if (record === null) return null;
-  await checkReference(records, "on", blocker, record.type === "arc" ? ARC_BLOCKER : INCREMENT_BLOCKER);
-  const stored: readonly Wait[] = record.fields.waits ?? [];
-  const waits = stored.some((wait) => wait.on === blocker)
-    ? stored.map((wait) => (wait.on === blocker ? { on: blocker, reason } : wait))
-    : [...stored, { on: blocker, reason }];
-  refuseLoop(await read(), waiter, waits);
-  return (await records.edit(waiter, { waits }, options)) as SchemaRecord<"arc" | "increment"> | null;
+  return records.inOneWrite(async () => {
+    const record = await liveRecord(records, waiter, ["arc", "increment"]);
+    if (record === null) return null;
+    await checkReference(records, "on", blocker, record.type === "arc" ? ARC_BLOCKER : INCREMENT_BLOCKER);
+    const stored: readonly Wait[] = record.fields.waits ?? [];
+    const waits = stored.some((wait) => wait.on === blocker)
+      ? stored.map((wait) => (wait.on === blocker ? { on: blocker, reason } : wait))
+      : [...stored, { on: blocker, reason }];
+    refuseLoop(await read(), waiter, waits);
+    return (await records.edit(waiter, { waits }, options)) as SchemaRecord<"arc" | "increment"> | null;
+  }, options?.signal);
 }
 
 export type ClearOptions = WriteOptions & { readonly reason?: string };
@@ -68,19 +70,21 @@ export async function clearWaitsOn(records: SchemaRecords, kind: "arc" | "increm
 
 export type WaitWrite = Omit<WaitFor, "note" | "reviewed" | "merged"> & { readonly note?: string };
 
-export async function addWaitFor(records: SchemaRecords, id: string, wait: WaitWrite, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
-  const increment = await liveRecord(records, id, ["increment"]);
-  if (increment === null) return null;
-  if (increment.fields.status === "closed") throw new RangeError(`increment ${JSON.stringify(id)} is closed, and waits for nothing`);
-  const stored = increment.fields.waitsFor ?? [];
-  const had = wait.releaser === "owner" ? stored.find((one) => one.releaser === "owner") : undefined;
-  const { note, why, rank } = { ...had, ...Object.fromEntries(Object.entries(wait).filter(([, value]) => value !== undefined)) } as WaitWrite;
-  if (note === undefined) throw new RangeError(`a wait for ${wait.releaser === "owner" ? "the owner" : "an event"} needs a note saying what`);
-  const written = checkedWaitFor({ releaser: wait.releaser, note, ...(wait.checkBack === undefined ? {} : { checkBack: wait.checkBack }), ...(why === undefined ? {} : { why }), ...(rank === undefined ? {} : { rank }) });
-  const waitsFor = stored.some((one) => one.releaser === written.releaser)
-    ? stored.map((one) => (one.releaser === written.releaser ? written : one))
-    : [...stored, written];
-  return (await records.edit(id, { waitsFor }, options)) as SchemaRecord<"increment"> | null;
+export function addWaitFor(records: SchemaRecords, id: string, wait: WaitWrite, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  return records.inOneWrite(async () => {
+    const increment = await liveRecord(records, id, ["increment"]);
+    if (increment === null) return null;
+    if (increment.fields.status === "closed") throw new RangeError(`increment ${JSON.stringify(id)} is closed, and waits for nothing`);
+    const stored = increment.fields.waitsFor ?? [];
+    const had = wait.releaser === "owner" ? stored.find((one) => one.releaser === "owner") : undefined;
+    const { note, why, rank } = { ...had, ...Object.fromEntries(Object.entries(wait).filter(([, value]) => value !== undefined)) } as WaitWrite;
+    if (note === undefined) throw new RangeError(`a wait for ${wait.releaser === "owner" ? "the owner" : "an event"} needs a note saying what`);
+    const written = checkedWaitFor({ releaser: wait.releaser, note, ...(wait.checkBack === undefined ? {} : { checkBack: wait.checkBack }), ...(why === undefined ? {} : { why }), ...(rank === undefined ? {} : { rank }) });
+    const waitsFor = stored.some((one) => one.releaser === written.releaser)
+      ? stored.map((one) => (one.releaser === written.releaser ? written : one))
+      : [...stored, written];
+    return (await records.edit(id, { waitsFor }, options)) as SchemaRecord<"increment"> | null;
+  }, options?.signal);
 }
 
 export function checkedWaitFor({ releaser, note, checkBack, why, rank }: WaitWrite & { readonly note: string }): WaitFor {

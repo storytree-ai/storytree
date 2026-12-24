@@ -47,6 +47,29 @@ test("2.1 a result counts for contract N.M of the one story whose package's test
   assert.deepEqual(unmatched.map(({ name }) => name), ["1.1 the header is shared", "1.1 nobody's test"]);
 });
 
+test("2.1 · a plugin story's tests are those under factory/plugins/<name>/, and a test under packages/<name>/ of the same name credits it nothing", () => {
+  const tree: PlanTree = { stories: [{ id: "story_voice", title: "Talk by voice", plugin: "voice", capabilities: [{ id: "cap_voice", title: "1 · Listening", contracts: [{ id: "c_voice_11", title: "1.1 · It hears a word" }, { id: "c_voice_12", title: "1.2 · It answers" }] }] }] };
+  const titled = (title: string) => `import { test } from "node:test";\ntest("${title}", () => {});\n`;
+  const files = [
+    { path: "factory/plugins/voice/src/listen.test.js", text: titled("1.1 it hears a word") },
+    { path: "packages/voice/src/answer.test.js", text: titled("1.2 it answers") },
+  ];
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, files), [pass("1.1 it hears a word"), pass("1.2 it answers")]);
+  assert.deepEqual(
+    Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])),
+    { c_voice_11: ["passing", 1], c_voice_12: ["not-checked", 0] },
+  );
+  assert.deepEqual(unmatched.map(({ name }) => name), ["1.2 it answers"]);
+});
+
+test("2.1 · a plugin story handed no file under factory/plugins/<name>/ is credited by its tests handed as packages/<name>/", () => {
+  const tree: PlanTree = { stories: [{ id: "story_voice", title: "Talk by voice", plugin: "voice", capabilities: [{ id: "cap_voice", title: "1 · Listening", contracts: [{ id: "c_voice_11", title: "1.1 · It hears a word" }] }] }] };
+  const files = [{ path: "packages/voice/src/listen.test.js", text: `import { test } from "node:test";\ntest("1.1 it hears a word", () => {});\n` }];
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, files), [pass("1.1 it hears a word")]);
+  assert.deepEqual(Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])), { c_voice_11: ["passing", 1] });
+  assert.deepEqual(unmatched, []);
+});
+
 test("2.2 a contract is passing only when it has tests and every one passed, failing when any failed, and not checked when one was skipped or none ran", () => {
   const proofs = proofsAt(TREE, FILES);
   const { verdicts } = judgeRun(proofs, [
@@ -290,6 +313,19 @@ test("2.14 · a planned story's folders credit it the pytest files under them: .
     { c_top_11: ["passing", 1], c_sdk_11: ["failing", 1], c_one_11: ["not-checked", 0], c_two_11: ["not-checked", 0], c_web_11: ["failing", 2] },
   );
   assert.deepEqual(unmatched, [ran("shared/tests/test_shared.py", "test_1_1_answers")]);
+});
+
+test("2.14 · a planned story whose folder is the project's top takes no pytest file from under a plugin story's factory/plugins/<name>/, which credits the plugin's story alone", () => {
+  const story = (id: string, contract: string, extra: { plugin?: string; folders?: string[] }): PlanTree["stories"][number] =>
+    ({ id, title: id, ...extra, capabilities: [{ id: `cap_${id}`, title: "1 · Api", contracts: [{ id: contract, title: "1.1 · it answers" }] }] });
+  const tree: PlanTree = { stories: [story("story_top", "c_top_11", { folders: ["./"] }), story("story_voice", "c_voice_11", { plugin: "voice" })] };
+  const file = "factory/plugins/voice/tests/test_listen.py";
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, [{ path: file, text: "def test_1_1_answers():\n    pass\n" }]), [ran(file, "test_1_1_answers")]);
+  assert.deepEqual(
+    Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])),
+    { c_top_11: ["not-checked", 0], c_voice_11: ["passing", 1] },
+  );
+  assert.deepEqual(unmatched, []);
 });
 
 test("2.9 · a result counts for each contract whose provedBy names its test: a pytest result by its node id's file, then any classes and test, its parameters included, a file or class naming all it holds; any other result by its own title or a suite's", () => {

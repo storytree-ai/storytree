@@ -14,6 +14,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/base-dev-loop": "workspace:*",
     "@storytree/ci-health": "workspace:*",
     "@storytree/library": "workspace:*",
     "zod": "^4.6.5"

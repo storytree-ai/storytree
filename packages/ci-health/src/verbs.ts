@@ -64,7 +64,7 @@ const times = verb({
 });
 
 const plugin = verb({
-  command: { family: "health", name: "plugin", summary: "run a plugin in this computer's factory by its own test command and record its tests as its story's verified health" },
+  command: { family: "health", name: "plugin", summary: "run a plugin, the checkout's own copy or this computer's factory's, by its own test command and record its tests as its story's verified health" },
   tool: { absent: "it runs the plugin's own test command, so it goes through the agent's shell, where its permission prompt applies (ADR-0630)" },
   inputs: { plugin: { kind: "text", word: 0, describe: "the plugin's name: its folder in the factory's plugins folder" } },
   async act({ plugin: name }, { library }) {
@@ -115,7 +115,7 @@ const investigate = verb({
   tool: { absent: "a step for the Mint box's watcher, which retried the test's red as random" },
   inputs: {
     test: { kind: "text", describe: "the flaky test's title, as its run named it" },
-    unit: { kind: "text", optional: true, describe: "the unit its run named it in (packages/<folder>), which says its story" },
+    unit: { kind: "text", optional: true, describe: "the unit its run named it in (packages/<folder> or factory/plugins/<name>), which says its story" },
     seen: { kind: "text", describe: "what names this flake (a pull request at a head): evidence already holding it is not added again" },
     evidence: { kind: "text", describe: "the evidence line added for it" },
     found: { kind: "text", describe: "how it was found, as a clause" },

@@ -6,7 +6,7 @@ import { checkArcRules, checkMovedListing, checkReadOnlyListing } from "./read-o
 import * as pending from "./pending-changes.js";
 import type { AppliedPending, Pended, PlanChange, SettledPending, StalePending } from "./pending-changes.js";
 import * as questions from "../questions/owner-questions.js";
-import { heldOnOpen, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
+import { heldOnOpen, type Change, type NewQuestion, type Prep, type QuestionDeviation, type QuestionEdit, type QuestionLease, type Score, type Settlement, type WouldBeAnswer } from "../questions/owner-questions.js";
 import * as ruleRetirements from "../questions/rule-retirements.js";
 import type { QuestionRetiredByRule, RuleRetirement } from "../questions/rule-retirements.js";
 import * as waits from "./waits.js";
@@ -28,6 +28,13 @@ const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
 
 const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "estimateHours", "escape"]);
+
+function refuseUneditable(fields: IncrementEdit): void {
+  const other = Object.keys(fields).find((key) => !EDITABLE.has(key));
+  if (other !== undefined) {
+    throw new RangeError(`editIncrement changes ${[...EDITABLE].join(", ")}, not ${JSON.stringify(other)}: an increment's arc, status and outcome move through their own verbs`);
+  }
+}
 
 export class WorkInFlight {
   readonly #records: SchemaRecords;
@@ -204,15 +211,14 @@ export class WorkInFlight {
     });
   }
 
-  editIncrement(id: string, fields: IncrementEdit, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
-    return this.#serially(async () => {
-      const other = Object.keys(fields).find((key) => !EDITABLE.has(key));
-      if (other !== undefined) {
-        throw new RangeError(`editIncrement changes ${[...EDITABLE].join(", ")}, not ${JSON.stringify(other)}: an increment's arc, status and outcome move through their own verbs`);
-      }
-      const { appendBody, ...rest } = fields;
+  editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+    return this.#serially(() => questions.changing(this.#records, change, async (fieldsFrom) => {
+      if (typeof change !== "function") refuseUneditable(change);
       const increment = await liveRecord(this.#records, id, ["increment"]);
       if (increment === null) return null;
+      const fields = fieldsFrom(increment.fields);
+      refuseUneditable(fields);
+      const { appendBody, ...rest } = fields;
       if (appendBody !== undefined && appendBody.trim() === "") throw new RangeError("appendBody must not be blank: give the text to add after the increment's body");
       if (appendBody !== undefined && rest.body !== undefined) throw new RangeError("editIncrement takes body to replace it or appendBody to add to it, not both");
       const edit = appendBody === undefined ? rest : { ...rest, body: `${increment.fields.body}\n\n${appendBody}` };
@@ -221,7 +227,7 @@ export class WorkInFlight {
       await this.#checkLeftOut(edit.leavesOut, increment.fields.arc);
       await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
       return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;
-    });
+    }, options?.signal));
   }
 
   pendChange(id: string, change: PlanChange, options?: pending.PendOptions): Promise<Pended | null> {
@@ -301,8 +307,8 @@ export class WorkInFlight {
     return this.#serially(() => questions.renewQuestion(this.#records, id, options));
   }
 
-  editQuestion(id: string, fields: QuestionEdit, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
-    return this.#serially(() => questions.editQuestion(this.#records, id, fields, options));
+  editQuestion(id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+    return this.#serially(() => questions.editQuestion(this.#records, id, change, options));
   }
 
   linkNamedEvidence(id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
@@ -424,15 +430,16 @@ export class WorkInFlight {
     });
   }
 
-  editArc(id: string, fields: ArcEdit, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
-    return this.#serially(async () => {
+  editArc(id: string, change: Change<FieldsOf<"arc">, ArcEdit>, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null> {
+    return this.#serially(() => questions.changing(this.#records, change, async (fieldsFrom) => {
       const arc = await liveRecord(this.#records, id, ["arc"]);
       if (arc === null) return null;
+      const fields = fieldsFrom(arc.fields);
       await checkReferences(this.#records, "stories", fields.stories, "story");
       await checkReferences(this.#records, "links", fields.links, "record");
       if (fields.rules !== undefined && fields.rules !== arc.fields.rules) await checkArcRules(this.#records, id, fields.rules);
       return (await this.#records.edit(id, fields, options)) as SchemaRecord<"arc"> | null;
-    });
+    }, options?.signal));
   }
 
   async arcsFor(storyId: string): Promise<SchemaRecord<"arc">[]> {

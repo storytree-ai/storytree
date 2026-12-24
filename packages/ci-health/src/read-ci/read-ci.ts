@@ -57,10 +57,12 @@ function mappedFolders(tree: PlanTree): string[] {
   return tree.stories.flatMap(({ mapped, folders }) => [...(mapped?.folders ?? []), ...(folders ?? [])].map((folder) => folder.replace(/^\.\/?|\/$/g, "")));
 }
 
+const IN_PACKAGE = /^(?:packages|factory\/plugins)\/[^/]+\/./;
+
 async function filesAt(git: Git, commit: string, mapped: readonly string[]): Promise<{ path: string; text: string }[]> {
   const inMapped = (file: string) => mapped.some((folder) => folder === "" || file.startsWith(`${folder}/`));
-  const listed = (await git(["ls-tree", "-r", "--name-only", commit, ...(mapped.length === 0 ? ["--", "packages"] : [])])).split("\n");
-  const paths = listed.filter((file) => /\.(?:[cm]?[jt]sx?|py)$/.test(file) && (/^packages\/[^/]+\/./.test(file) || inMapped(file)));
+  const listed = (await git(["ls-tree", "-r", "--name-only", commit, ...(mapped.length === 0 ? ["--", "packages", "factory/plugins"] : [])])).split("\n");
+  const paths = listed.filter((file) => /\.(?:[cm]?[jt]sx?|py)$/.test(file) && (IN_PACKAGE.test(file) || inMapped(file)));
   return Promise.all(paths.map(async (file) => ({ path: file, text: await git(["show", `${commit}:${file}`]) })));
 }
 
@@ -126,12 +128,12 @@ export async function readProjectCi({ library, git, github }: { library: Library
     const platformsSeen = new Set(jobs.flatMap(({ conclusion, platform }) => (conclusion === "cancelled" || platform === undefined ? [] : [platform])));
     const fromRun = byRun.get(run.id) ?? { commit: run.head_sha.slice(0, 12), run: run.html_url, platformsSeen, verdicts: new Map<string, Verdict>() };
     byRun.set(run.id, fromRun);
-    for (const story of proofs.filter(({ package: own, packages }) => !done.has(own) && (scoped === undefined || packages.every((name) => scoped.has(`packages/${name}`))))) {
-      done.add(story.package);
+    for (const story of proofs.filter(({ folders }) => !done.has(folders[0]!) && (scoped === undefined || folders.every((folder) => scoped.has(folder))))) {
+      done.add(story.folders[0]!);
       for (const id of story.contracts.values()) if (verdicts.has(id)) fromRun.verdicts.set(id, verdicts.get(id)!);
     }
-    const held = new Set(files.map(({ path }) => path.split("/")[1]));
-    if (scoped === undefined || proofs.every(({ package: own, packages }) => done.has(own) || !packages.some((name) => held.has(name)))) break;
+    const held = (folder: string) => files.some(({ path }) => path.startsWith(`${folder}/`));
+    if (scoped === undefined || proofs.every(({ folders }) => done.has(folders[0]!) || !folders.some(held))) break;
   }
   if (newest === undefined) return { written: false, why: `${repository}'s last ${finished.length} finished push runs on ${branch}, and the merge queue's runs of their commits, were all cancelled before they ran to their end, so there are no whole CI results to read; its health stands as it was.` };
   const { run } = newest;

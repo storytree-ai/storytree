@@ -155,10 +155,10 @@ export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 
 const redJob = (job) => job.steps > 0 && (job.conclusion === "failure" || job.conclusion === "timed_out") && !FOLLOWERS.has(job.name);
 
 export function reachOf(files) {
-  return new Set(files.map((file) => /^((?:packages|apps)\/[^/]+)\//.exec(file)?.[1]).filter(Boolean));
+  return new Set(files.map((file) => PACKAGE.exec(file.slice(0, file.lastIndexOf("/")))?.[1]).filter(Boolean));
 }
 
-const PACKAGE = /^((?:packages|apps)\/[^/]+)/;
+const PACKAGE = /^((?:packages|apps|factory\/plugins)\/[^/]+)/;
 
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
@@ -178,7 +178,7 @@ export function readFailures(runs, reach) {
       if (unit) {
         failed.add(unit);
         units.add(unit);
-        if (!/^(?:packages|apps)\/[^/]+$/.test(unit) || reach.has(unit)) outside = false;
+        if (PACKAGE.exec(unit)?.[1] !== unit || reach.has(unit)) outside = false;
         const files = line.split("; ").filter((part) => part.includes(": its last reported test ended"))
           .map((part) => part.slice(0, part.indexOf(": its last reported test ended")).split(" ").pop());
         if (files.length) killed.set(unit, files);

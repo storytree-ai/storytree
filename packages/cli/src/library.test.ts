@@ -16,7 +16,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("3.12 · phrase returns complete JSON records, selections and a continuation without trimming the phrase", async () => {
+test("library 17.61 · phrase returns complete JSON records, selections and a continuation without trimming the phrase", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const phrase = "  Exact phrase  ";
@@ -45,7 +45,7 @@ test("3.12 · phrase returns complete JSON records, selections and a continuatio
   });
 });
 
-test("3.1 `read` returns the whole body", async () => {
+test("library 17.50 `read` returns the whole body", async () => {
   await inWorld(command, async (world) => {
     const run = async (args: string[]): Promise<Awaited<ReturnType<World["run"]>>> => {
       let ran = await world.run(args);
@@ -65,7 +65,7 @@ test("3.1 `read` returns the whole body", async () => {
   });
 });
 
-test("3.18 `library read <id> <id>…` prints every record named, whole, in one start; `--linked` adds each record their id lists name once; an id with no record refuses the read, naming each, and prints none", async () => {
+test("library 17.66 `library read <id> <id>…` prints every record named, whole, in one start; `--linked` adds each record their id lists name once; an id with no record refuses the read, naming each, and prints none", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const rule = await library.writeKnowledge("principle", { title: "Rule", description: "A rule", statement: "Rule statement", why: "Why", howToApply: "How" });
@@ -92,7 +92,7 @@ test("3.18 `library read <id> <id>…` prints every record named, whole, in one 
   });
 });
 
-test("3.127 · `library read <id> <id>… --bare` prints each record named exactly as without --bare, less its decision links, its Superseded by line and its Linked from block", async () => {
+test("library 17.72 · `library read <id> <id>… --bare` prints each record named exactly as without --bare, less its decision links, its Superseded by line and its Linked from block", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const old = await library.recordDecision({ title: "Mailgun", text: "Simple API", status: "accepted" });
@@ -118,7 +118,7 @@ test("3.127 · `library read <id> <id>… --bare` prints each record named exact
   });
 });
 
-test("3.10 `read --field` prints one field exactly as stored, and refuses a field the record does not have", async () => {
+test("library 17.59 `read --field` prints one field exactly as stored, and refuses a field the record does not have", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const meaning = "  Indented first line.\n\nA trailing blank line and spaces follow.  \n\n";
@@ -137,7 +137,7 @@ test("3.10 `read --field` prints one field exactly as stored, and refuses a fiel
   });
 });
 
-test("3.22 `read --field --out` writes the one field to the file exactly as stored, whatever stdout carries, and --out alone is refused", async () => {
+test("library 17.70 `read --field --out` writes the one field to the file exactly as stored, whatever stdout carries, and --out alone is refused", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const meaning = "  Indented first line.\n\nA trailing blank line and spaces follow.  \n\n";
@@ -153,7 +153,7 @@ test("3.22 `read --field --out` writes the one field to the file exactly as stor
   });
 });
 
-test("3.128 · `library read <id>`, with or without --bare, names the record's newest history entry seq as `--read <seq>`, and an edit by another writer naming that seq succeeds", async () => {
+test("library 17.73 · `library read <id>`, with or without --bare, names the record's newest history entry seq as `--read <seq>`, and an edit by another writer naming that seq succeeds", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const note = await library.defineTerm({ term: "Seq", meaning: "First" });
@@ -172,7 +172,7 @@ test("3.128 · `library read <id>`, with or without --bare, names the record's n
   });
 });
 
-test("3.128 · `library read <id> --field <f> --out <file>` prints `--read <seq>` for the record's newest history entry seq and still writes the field to the file byte for byte", async () => {
+test("library 17.73 · `library read <id> --field <f> --out <file>` prints `--read <seq>` for the record's newest history entry seq and still writes the field to the file byte for byte", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const meaning = "  Indented first line.\n\nA trailing blank line and spaces follow.  \n\n";
@@ -187,7 +187,7 @@ test("3.128 · `library read <id> --field <f> --out <file>` prints `--read <seq>
   });
 });
 
-test("6.37 · `library read --field` captured from the real command line and written back with `library edit --<field> @file` leaves a field ending in one newline, and one ending in two, byte for byte as stored", async () => {
+test("library 6.37 · `library read --field` captured from the real command line and written back with `library edit --<field> @file` leaves a field ending in one newline, and one ending in two, byte for byte as stored", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const values = ["The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n", "The owner’s call: it isn’t ‘settled’ yet.\n\n  Indented line.\n\n"];
@@ -207,7 +207,7 @@ test("6.37 · `library read --field` captured from the real command line and wri
   });
 });
 
-test("3.2 `edit` changes only the named fields", async () => {
+test("library 17.51 `edit` changes only the named fields", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign up", description: "Visitors join" });
@@ -235,7 +235,7 @@ test("3.2 `edit` changes only the named fields", async () => {
   });
 });
 
-test("3.3 `new` without a required field is refused, naming it", async () => {
+test("library 17.52 `new` without a required field is refused, naming it", async () => {
   await inWorld(command, async (world) => {
     const ran = await world.run(["library", "new", "story", "--description", "Visitors can sign up", "--project", world.project]);
 
@@ -245,7 +245,7 @@ test("3.3 `new` without a required field is refused, naming it", async () => {
   });
 });
 
-test("3.4 `history` lists every write with its writer, including retirement", async () => {
+test("library 17.53 `history` lists every write with its writer, including retirement", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const note = await library.defineTerm({ term: "History", meaning: "First\nparagraph", links: [] });
@@ -283,7 +283,7 @@ test("3.4 `history` lists every write with its writer, including retirement", as
   });
 });
 
-test("3.4 `history --fields` shows a contract's reported red then green after both writes", async () => {
+test("library 17.53 `history --fields` shows a contract's reported red then green after both writes", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "First build" });
@@ -304,7 +304,7 @@ test("3.4 `history --fields` shows a contract's reported red then green after bo
   });
 });
 
-test("3.5 `list` shows only live records of the kind and filters by a field", async () => {
+test("library 17.54 `list` shows only live records of the kind and filters by a field", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const accepted = await library.recordDecision({ title: "Mailer", text: "Mailgun", status: "accepted", loadBearing: true });
@@ -326,7 +326,7 @@ test("3.5 `list` shows only live records of the kind and filters by a field", as
   });
 });
 
-test("3.20 `list friction` leaves out resolved and dismissed reports unless --all, saying how many, and `search` says each report's state", async () => {
+test("library 17.68 `list friction` leaves out resolved and dismissed reports unless --all, saying how many, and `search` says each report's state", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const file = (title: string) => library.writeKnowledge("friction", { title, description: `${title}.`, statement: `${title}.`, evidence: "`pnpm seed` exit code 1", impact: "Work stops." });
@@ -359,7 +359,7 @@ test("3.20 `list friction` leaves out resolved and dismissed reports unless --al
   });
 });
 
-test("3.19 `list` refuses a flag it does not read, naming --where <field>=<value>, and lists nothing", async () => {
+test("library 17.67 `list` refuses a flag it does not read, naming --where <field>=<value>, and lists nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const decision = await library.recordDecision({ title: "Mailer", text: "Mailgun", status: "accepted" });
@@ -371,7 +371,7 @@ test("3.19 `list` refuses a flag it does not read, naming --where <field>=<value
   });
 });
 
-test("3.6 saving a memory is refused with its reason and writes nothing", async () => {
+test("library 17.55 saving a memory is refused with its reason and writes nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const { cursor } = await library.changesSince(0);
@@ -382,7 +382,7 @@ test("3.6 saving a memory is refused with its reason and writes nothing", async 
   });
 });
 
-test("3.7 `related <artifact> --unlinked` lists the artifacts most like it that no link reaches", async () => {
+test("library 17.56 `related <artifact> --unlinked` lists the artifacts most like it that no link reaches", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const source = await library.defineTerm({ term: "Bounced confirmation", meaning: "Mailgun bounces the sign-up confirmation email from an unverified domain" });
@@ -408,7 +408,7 @@ test("3.7 `related <artifact> --unlinked` lists the artifacts most like it that 
   });
 });
 
-test("3.8 `library retire` retires records with a reason and their writer", async () => {
+test("library 17.57 `library retire` retires records with a reason and their writer", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign up" });
@@ -453,7 +453,7 @@ async function courierLibrary(library: Awaited<ReturnType<World["library"]>>) {
   return { dovecote, story, email, confirmation, unreliable, relay, reset, resetRelay };
 }
 
-test("3.9 `search` draws the tree for a person: stories and the unplaced branch ordered by their best record, branches within a story likewise, each record with its hit count and each branch with its shown, hits and other records holding two of the words", async (t) => {
+test("library 17.58 `search` draws the tree for a person: stories and the unplaced branch ordered by their best record, branches within a story likewise, each record with its hit count and each branch with its shown, hits and other records holding two of the words", async (t) => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const billing = await library.addStory({ title: "Billing" });
@@ -495,7 +495,7 @@ test("3.9 `search` draws the tree for a person: stories and the unplaced branch 
   });
 });
 
-test("3.9 `search` run from an agent's shell gives the line-free form: one heading per branch naming its story and capability in full with their ids and counts, then its records flush left with their hit counts, no indentation and no explanation line", async () => {
+test("library 17.58 `search` run from an agent's shell gives the line-free form: one heading per branch naming its story and capability in full with their ids and counts, then its records flush left with their hit counts, no indentation and no explanation line", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const { dovecote, story, email, confirmation } = await courierLibrary(library);
@@ -517,7 +517,7 @@ test("3.9 `search` run from an agent's shell gives the line-free form: one headi
   });
 });
 
-test("3.9 `search --under <id>` keeps only that capability's records, or all of a story's branches, applying the limit and the counts within the scope, and refuses an id that is neither a story nor a capability", async () => {
+test("library 17.58 `search --under <id>` keeps only that capability's records, or all of a story's branches, applying the limit and the counts within the scope, and refuses an id that is neither a story nor a capability", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const { dovecote, story, email, confirmation, unreliable, relay, reset, resetRelay } = await courierLibrary(library);
@@ -559,7 +559,7 @@ test("3.9 `search --under <id>` keeps only that capability's records, or all of 
   });
 });
 
-test("3.9 `search` prints a story's and a capability's whole title, over a hundred characters, in the drawn tree and in the line-free form", async () => {
+test("library 17.58 `search` prints a story's and a capability's whole title, over a hundred characters, in the drawn tree and in the line-free form", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const storyTitle = `${"Visitor signs up from a shared link ".repeat(4)}and lands`;
@@ -586,7 +586,7 @@ test("3.9 `search` prints a story's and a capability's whole title, over a hundr
   });
 });
 
-test("3.9 `search` with no model gives at most --limit word matches, grouped, and says why", async () => {
+test("library 17.58 `search` with no model gives at most --limit word matches, grouped, and says why", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const mailers = new Map<string, string>();

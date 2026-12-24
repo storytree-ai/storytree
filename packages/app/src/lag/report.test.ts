@@ -30,6 +30,10 @@ test("5.5 · the report prints each action's count, median, 75th percentile and 
     "close-panel has fewer than 10 readings: too few to judge.",
   ].join("\n"));
 
+  const frozen = { ...read("freeze", 1, 0, 4000, 0), freeze: { side: "main", kind: "stall" } } as KeptReading;
+  const options = { now, catalogue: CATALOGUE, file: "/home/u/.storytree/0.3/lag-readings.jsonl" };
+  assert.deepEqual(lagReport([...readings, frozen], options).split("\n").slice(0, 6), lagReport(readings, options).split("\n"), "a freeze is no action's row");
+
   const turn = (days: number, p50: number, p95: number, max: number, over: number): KeptReading =>
     ({ ...read("turn-forest", days, 0, max > 50 ? max : 0, 0), frames: { p50, p95, max, over } });
   const turned = lagReport([turn(1, 16, 33, 40, 0), turn(2, 17, 84, 84, 2), turn(3, 18, 60, 120, 3)], { now, catalogue: CATALOGUE, file: "/tmp/lag.jsonl" }).split("\n");
@@ -77,4 +81,34 @@ test("5.7 · opening the app is over budget only past 60 s, and a kind of start 
   const past = reported([opened(false, 800, 2000, 2500, 60_001), opened(false, 800, 2000, 2500, 60_001)]);
   assert.deepEqual(rowsOf(past), [["open-app", "2", "-", "-", "60001 / 60001 / 60001", "- / - / 60000", "settled"]]);
   assert.deepEqual(stagesOf(past), ["open-app fresh: app ready 800 / 800 / 800, library open 2000 / 2000 / 2000, window ready 2500 / 2500 / 2500, settled 60001 / 60001 / 60001 (p50 / p75 / worst ms from launch, 2 starts)"]);
+});
+
+const froze = (days: number, longestFrame: number, freeze: unknown): KeptReading =>
+  ({ ...read("freeze", days, 0, longestFrame, 0), freeze }) as KeptReading;
+
+test("5.12 · freezes of the last seven days print in their own section, a row per page surface, one for main process stalls and one for unresponsive windows with no lengths, leading, then worst first against 50 ms", () => {
+  const forest = { side: "page", surface: "forest" };
+  const stalled = { side: "main", kind: "stall" };
+  const hung = { side: "main", kind: "unresponsive" };
+  const freezes = [
+    froze(1, 900, forest), froze(2, 200, { ...forest, input: { kind: "keydown", ago: 40 } }), froze(3, 800, forest), froze(6, 260, { ...forest, input: { kind: "pointerdown", ago: 0 } }),
+    ...[700, 400, 450, 420, 430].map((ms) => froze(1, ms, stalled)),
+    froze(2, 250, { side: "page", surface: "menu:updates" }),
+    froze(1, 0, hung), froze(4, 0, hung),
+    froze(8, 5_000, stalled), froze(8, 0, hung), froze(8, 6_000, { side: "page", surface: "library" }),
+  ];
+  const section = [
+    "Freezes of 200 ms or more, the last 7 days, against the 50 ms frame budget (in ms).",
+    "where                freezes  median  worst",
+    "unresponsive window  2        -       -",
+    "page forest          4        260     900",
+    "main process stall   5        430     700",
+    "page menu:updates    1        250     250",
+  ].join("\n");
+  const report = (readings: KeptReading[]) => lagReport(readings, { now, catalogue: CATALOGUE, file: "/tmp/lag.jsonl" });
+
+  assert.equal(report(freezes), section);
+  const actions = [read("open-island", 1, 40, 0, 200)];
+  assert.equal(report([...freezes, ...actions]), `${report(actions)}\n${section}`);
+  assert.equal(report([froze(8, 5_000, stalled)]), "No lag readings in the last 7 days in /tmp/lag.jsonl. The desktop app records them as you use it.");
 });

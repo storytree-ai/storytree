@@ -263,8 +263,11 @@ test("7.1 · own health reads a story's contracts from the library, each number 
   await withLibrary(async (lib) => {
     const story = await kettle(lib);
     const { numbers, contractIds } = contractsOf(story);
-    assert.deepEqual(numbers, ["1.1", "1.2", "1.3", "1.4"]);
+    assert.deepEqual([...numbers].sort(), ["1.1", "1.2", "1.3", "1.4"]);
+    assert.deepEqual(numbers, story.capabilities[0].contracts.map(({ title }) => title.split(" ")[0]));
     assert.deepEqual([...contractIds.values()], story.capabilities[0].contracts.map(({ id }) => id));
+    const idTitled = (title) => story.capabilities[0].contracts.find((contract) => contract.title === title).id;
+    assert.deepEqual(contractIds, new Map([["1.1", idTitled("1.1 · It does a")], ["1.2", idTitled("1.2 · It does b")], ["1.3", idTitled("1.3 · It does c")], ["1.4", idTitled("1.4 · It does d")]]));
   });
   assert.equal(packageOf({ id: "story-a", title: "Session management" }), "session-management");
   assert.equal(packageOf({ id: "story-b", title: "The arc surface" }), "arc-surface");
@@ -355,7 +358,8 @@ test("7.4 before its tests run, own health marks pending each contract a numbere
     const writer = { by: "storytree test run on CI", commit: "abc123" };
 
     const marked = await markPending(lib, (await lib.projectTree()).stories[0], writer, { root });
-    assert.deepEqual(marked, ["1.2", "1.4"], "a passing or skipped contract is left as it is");
+    const inTreeOrder = planned.capabilities[0].contracts.map(({ title }) => title.split(" ")[0]);
+    assert.deepEqual(marked, inTreeOrder.filter((number) => ["1.2", "1.4"].includes(number)), "a passing or skipped contract is left as it is");
     assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing", "a pending mark is no verdict");
     const [held] = await lib.healthWorklist();
     assert.deepEqual(held.why.contracts, [contractIds.get("1.2")]);

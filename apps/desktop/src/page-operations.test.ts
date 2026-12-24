@@ -132,3 +132,26 @@ test("1.7 · while the app is quitting, a page operation that fails because the 
   assert.equal(await saving.asked("idle-after", "30m"), "saved");
   assert.deepEqual(saved, [["idle-after", "30m"]]);
 });
+
+test("1.7 · while the app is quitting, a line carrying an error the app's own closing causes is not said; every other line, and every line while it is not quitting, is said unchanged", async () => {
+  const { unlessClosedByQuitting } = await import("./page-operations.js");
+  const closing = [
+    "asking to report the app's errors: Cannot use a pool after calling end on the pool",
+    "backups: This library server connection is closed.",
+    "asking to report the app's errors: the library is not open",
+    "backups: The library is not open",
+    "releases: whether an agent is at work could not be read: Cannot use a pool after calling end on the pool Said once until it answers again.",
+  ];
+  const others = ["backups: 2 project snapshots in /home/me/.storytree/backups", "backups: Connection terminated unexpectedly", "releases: the library answers again"];
+  const said: string[] = [];
+  let stopping = false;
+  const say = unlessClosedByQuitting((line) => said.push(line), () => stopping);
+
+  for (const line of [...closing, ...others]) say(line);
+  assert.deepEqual(said, [...closing, ...others], "not quitting");
+
+  said.length = 0;
+  stopping = true;
+  for (const line of [...closing, ...others]) say(line);
+  assert.deepEqual(said, others, "quitting");
+});

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { connect as connectTcp, createServer, type AddressInfo, type Server } from "node:net";
+import { connect as connectTcp, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import path from "node:path";
 import { before, test } from "node:test";
 import { type NewLine } from "@storytree/library";
@@ -38,6 +38,41 @@ async function slowStore(delayMs: number): Promise<Server> {
   });
   await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
   return slow;
+}
+
+async function heldAt(pattern: RegExp): Promise<{ port: number; held: () => boolean; close: () => Promise<void> }> {
+  const owner = JSON.parse(readFileSync(`${testServerDataDir()}.owner.json`, "utf8")) as { port: number };
+  const sockets = new Set<Socket>();
+  let held = false;
+  const server = createServer((client) => {
+    const upstream = connectTcp(owner.port, "127.0.0.1");
+    sockets.add(client).add(upstream);
+    let asked = "";
+    let holding = false;
+    client.on("data", (chunk: Buffer) => {
+      if (holding) return;
+      asked += chunk.toString("latin1");
+      holding = pattern.test(asked);
+      if (holding) held = true;
+      else upstream.write(chunk);
+    });
+    upstream.pipe(client);
+    const done = () => {
+      client.destroy();
+      upstream.destroy();
+    };
+    client.on("close", done).on("error", done);
+    upstream.on("close", done).on("error", done);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    held: () => held,
+    close: () => {
+      for (const socket of sockets) socket.destroy();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
 }
 
 test("3.19 a Claude Code session's end is recorded though Claude Code stops its end hook after 1.5 s and the store takes longer than that to answer: the hook, run as setup registers it, hands its line to one that outlives it", { timeout: 150_000 }, async () => {
@@ -309,16 +344,13 @@ test("3.14 a hook cut off at its deadline while it still asks the library whethe
     const home = storytreeHome(dir, true);
     const folder = await projectFolder(dir, project);
     rmSync(path.join(home, "approved-trunks.json"));
-    const url = new URL(testServerUrl());
-    url.pathname = "/storytree-trunks";
-    const holder = new pg.Client({ connectionString: url.href });
-    await holder.connect();
+    const unanswering = await heldAt(/FROM trunks WHERE machine = \$1/);
     try {
-      await holder.query("BEGIN");
-      await holder.query("LOCK TABLE trunks IN ACCESS EXCLUSIVE MODE");
+      placeTestServer(path.join(home, "pgdata"), { port: unanswering.port });
       const cut = await runHook("claude-code", recorded("claude-code", "session-start-startup", folder), home);
       assert.equal(cut.code, 0);
-      await holder.query("ROLLBACK");
+      assert.ok(unanswering.held(), "the hook's question whether its checkout is approved went unanswered");
+      placeTestServer(path.join(home, "pgdata"));
       assert.deepEqual((await linesOf(project)).map((line) => line.kind), [], "nothing was written before the deadline");
 
       const uploading = await runHook("claude-code", recorded("claude-code", "stop", folder), home, [], { STORYTREE_TEST_GUARD_MS: "30000" });
@@ -326,8 +358,7 @@ test("3.14 a hook cut off at its deadline while it still asks the library whethe
       const failures = existsSync(hookFailuresFile(home)) ? readFileSync(hookFailuresFile(home), "utf8").trim() : "none";
       assert.deepEqual((await linesOf(project)).map((line) => line.kind), ["session-started", "turn-ended"], `the cut-off hook's line first, once; hook failures: ${failures}`);
     } finally {
-      await holder.query("ROLLBACK").catch(() => undefined);
-      await holder.end();
+      await unanswering.close();
       await dropTestProjects([project]);
     }
   });

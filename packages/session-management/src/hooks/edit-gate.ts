@@ -95,21 +95,31 @@ export async function editGate(harness: string, input: unknown, declared: Declar
   if (edit === undefined || declared === undefined) return undefined;
   const limit = gateMs ?? limitOf(home, EDIT_GATE_STEP);
   try {
-    const result = await withinLimit(EDIT_GATE_STEP, limit, gateMs === undefined ? home : undefined, (limitMs) => refusalFor(harness, edit, declared, locate, home, limitMs, readsCode, isCode));
+    const result = await withinLimit(EDIT_GATE_STEP, limit, gateMs === undefined ? home : undefined, (limitMs) => refusalFor(harness, edit, declared, locate, home, failed, limitMs, readsCode, isCode));
     const refusal = result.late ? undefined : result.answer;
     if (refusal === undefined) return undefined;
     return refusalAnswer(harness, refusal.reason, refusal.ask);
   } catch (error) {
     failed("hook", error);
-    return undefined;
+    return harness === "claude-code" || harness === "codex" ? notChecked(edit.folder, locate) : undefined;
   }
 }
 
-async function refusalFor(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, declared: DeclaredCapabilities, locate: LocateOptions | undefined, home: string, limitMs: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<{ reason: string; ask: boolean } | undefined> {
+async function notChecked(folder: string, locate: LocateOptions | undefined): Promise<string | undefined> {
+  const { route } = await import("@storytree/project-and-caller");
+  try {
+    route(folder, locate);
+    return undefined;
+  } catch (error) {
+    return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: `[storytree] Your claims were not checked for this edit. ${(error as Error).message}` } });
+  }
+}
+
+async function refusalFor(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, declared: DeclaredCapabilities, locate: LocateOptions | undefined, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, limitMs: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<{ reason: string; ask: boolean } | undefined> {
   const [{ editRefusal, refusalMessage }, { factoryAt, sessionFolder }] = await Promise.all([import("../claims/edit-gate.js"), import("../claims/factory-checkout.js")]);
   const factory = factoryAt(home);
   const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path) }));
-  return gated(harness, { ...edit, folder: sessionFolder(edit.folder, factory), files }, locate, home, async (context, checkout, imports) => {
+  return gated(harness, { ...edit, folder: sessionFolder(edit.folder, factory), files }, locate, home, failed, async (context, checkout, imports) => {
     const refusal = await editRefusal(context, checkout, files, declared, imports, readsCode, isCode, factory);
     return refusal === undefined ? undefined : { reason: refusalMessage(refusal), ask: refusal.refused === "ask" };
   }, limitMs);
@@ -124,7 +134,7 @@ export async function recordYesAfterEdit(harness: string, input: unknown, locate
   const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), limit)));
   try {
     const { recordPromptYes } = await import("../claims/edit-gate.js");
-    await Promise.race([gated(harness, edit, locate, home, (context, checkout, imports) => recordPromptYes(context, checkout, edit.files, imports, isCode), limit), late]);
+    await Promise.race([gated(harness, edit, locate, home, failed, (context, checkout, imports) => recordPromptYes(context, checkout, edit.files, imports, isCode), limit), late]);
   } catch (error) {
     failed("hook", error);
   } finally {
@@ -146,7 +156,7 @@ export async function yesSaid(harness: string, prompted: { session: string; fold
   const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), limit)));
   try {
     const { allowSaid } = await import("../claims/edit-gate.js");
-    const told = await Promise.race([gated(harness, { session: prompted.session, folder: prompted.folder, files: [] }, locate, home, async (context) => {
+    const told = await Promise.race([gated(harness, { session: prompted.session, folder: prompted.folder, files: [] }, locate, home, failed, async (context) => {
       const answers: string[] = [];
       for (const increment of increments) {
         const allowed = await allowSaid(context, increment);
@@ -165,12 +175,12 @@ export async function yesSaid(harness: string, prompted: { session: string; fold
   }
 }
 
-export async function gated<T>(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, locate: LocateOptions | undefined, home: string, work: (context: GateContext, checkout: string, imports: readonly ImportedFolderPlace[]) => Promise<T>, limitMs = EDIT_GATE_STEP.floorMs): Promise<T | undefined> {
-  const { route, requireApproval, openNamedProject, ProjectFolderError, importsOf, machineOf } = await import("@storytree/project-and-caller");
+export async function gated<T>(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, locate: LocateOptions | undefined, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, work: (context: GateContext, checkout: string, imports: readonly ImportedFolderPlace[]) => Promise<T>, limitMs = EDIT_GATE_STEP.floorMs): Promise<T | undefined> {
+  const { route, requireApproval, openNamedProject, ProjectFolderError, importsOf, machineOf, idleAfterMs } = await import("@storytree/project-and-caller");
   const where = route(edit.folder, locate);
   if (where.status !== "routed") return undefined;
-  const [{ openActivityLog, thisMachine }, { worktreeRoot }, { connect }] = await Promise.all([
-    import("../activity/index.js"), import("../activity/branch.js"), import("@storytree/library"),
+  const [{ openActivityLog, thisMachine }, { worktreeRoot }, { connect }, { QUIET_MS }] = await Promise.all([
+    import("../activity/index.js"), import("../activity/branch.js"), import("@storytree/library"), import("../fold/readings.js"),
   ]);
   const checkout = worktreeRoot(edit.folder) ?? path.resolve(edit.folder);
   const storytree = await connect(withDeadline(where.library, limitMs, limitMs));
@@ -181,12 +191,18 @@ export async function gated<T>(harness: string, edit: NonNullable<ReturnType<typ
       if (error instanceof ProjectFolderError) return undefined;
       throw error;
     }
+    let quietMs = QUIET_MS;
+    try {
+      quietMs = idleAfterMs();
+    } catch (error) {
+      failed("hook", error);
+    }
     const machine = thisMachine();
-    const log = await openActivityLog(storytree, { connectTimeoutMs: limitMs, ...(machine === undefined ? {} : { machine }) });
+    const log = await openActivityLog(storytree, { connectTimeoutMs: limitMs, unread: () => undefined, ...(machine === undefined ? {} : { machine }) });
     try {
       const library = await openNamedProject(storytree, where.project, where.identity);
       const imports = await importsOf(storytree, where.project, machineOf(home).id);
-      return await work({ log, library, project: where.project, session: edit.session, harness, folder: checkout }, checkout, imports);
+      return await work({ log, library, project: where.project, session: edit.session, harness, folder: checkout, quietMs }, checkout, imports);
     } finally {
       await log.close();
     }

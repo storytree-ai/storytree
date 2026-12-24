@@ -117,6 +117,7 @@ export interface OpenOptions {
   readonly machine?: string;
   readonly branchOf?: (folder: string) => string | undefined;
   readonly home?: string;
+  readonly unread?: (error: unknown) => void;
 }
 
 export function thisMachine(): string | undefined {
@@ -175,7 +176,13 @@ interface ActivityRow {
 }
 
 export async function openActivityLog(server: string | Storytree, options: OpenOptions = {}): Promise<ActivityLog> {
-  const experiment = readExperiment(options.home);
+  let experiment: ReturnType<typeof readExperiment>;
+  try {
+    experiment = readExperiment(options.home);
+  } catch (error) {
+    if (options.unread === undefined) throw error;
+    options.unread(error);
+  }
   const stamp: Stamp = { machine: options.machine, branchOf: options.branchOf, ...(experiment === undefined ? {} : { labels: { experiment: experiment.name, arm: experiment.arm } }) };
   if (typeof server !== "string") return new PgActivityLog(await activityPool(server), stamp, server);
   const own = await connect({ url: server, connectTimeoutMs: options.connectTimeoutMs ?? 5_000 });

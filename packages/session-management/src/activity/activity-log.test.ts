@@ -154,6 +154,37 @@ test("2.12 a log opened in a storytree home whose settings name an experiment an
   });
 });
 
+test("2.26 · with an experiment entry in the settings file that cannot be read, opening the activity log is refused naming the file, unless the caller takes that error itself: it is given it once, the log opens and its lines carry no experiment label, while a sound entry still labels them", async () => {
+  const project = uniqueProjectName();
+  await withTempDir(async (home) => {
+    const settings = path.join(home, "settings.json");
+    const taken: string[] = [];
+    const unread = (error: unknown) => void taken.push((error as Error).message);
+    const written = async (session: string) => {
+      const log = await openActivityLog(testServerUrl(), { home, unread }).catch((error: unknown) => assert.fail(`${session}: the log did not open: ${String(error)}`));
+      try {
+        await log.append(project, { session, source: "hook", kind: "file-edited", files: ["a.ts"] });
+        await log.locked(project, async (writer) => {
+          await writer.append({ session, source: "tool", kind: "door-answered", door: "tool", verb: "focus", outcome: "answered", next: [] });
+        });
+        return (await log.since(project, 0)).lines.filter((line) => line.session === session).map((line) => [line.kind, line.experiment, line.arm]);
+      } finally {
+        await log.close();
+      }
+    };
+
+    writeFileSync(settings, JSON.stringify({ experiment: 7 }));
+    let refusal = "";
+    await assert.rejects(openActivityLog(testServerUrl(), { home }), (error: Error) => (refusal = error.message).includes(settings));
+    assert.deepEqual(await written("damaged"), [["file-edited", undefined, undefined], ["door-answered", undefined, undefined]]);
+    assert.deepEqual(taken, [refusal]);
+
+    writeFileSync(settings, JSON.stringify({ experiment: { name: "twin-build", arm: "map-reads-off" } }));
+    assert.deepEqual(await written("sound"), [["file-edited", "twin-build", "map-reads-off"], ["door-answered", "twin-build", "map-reads-off"]]);
+    assert.deepEqual(taken, [refusal], "a sound entry is no error to take");
+  });
+});
+
 test('2.3 lines written for project "site" never appear when reading project "app"', async () => {
   const site = uniqueProjectName();
   const app = uniqueProjectName();

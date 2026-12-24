@@ -416,7 +416,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<EarlierRuns> {
 }
 
 async function dropNotNeeded(input: PrepWakeInput, earlier: EarlierRuns, waiting: readonly string[]): Promise<ReadonlySet<string>> {
-  const asked = waiting.filter((question) => !earlier.running.has(question));
+  const asked = waiting.filter((question) => !earlier.running.has(question) && !input.raised.includes(question));
   if (input.notNeeded === undefined || asked.length === 0) return new Set();
   const dropped = new Set(await input.notNeeded(asked));
   for (const named of earlier.attempts) {

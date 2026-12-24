@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -291,4 +292,95 @@ test("4.45 · a system's shards read one timing history, made of the histories m
     return [filled(from.with.name, context), keeps.name];
   });
   assert.deepEqual(carried.sort(), matrix.map((entry) => [keptAs(entry, "merge_group"), keptAs(entry, "push")]).sort());
+});
+
+async function launchedBy(t, step, entry, attempt) {
+  const work = mkdtempSync(path.join(tmpdir(), "ci-runner-"));
+  t.after(() => removeTemp(work));
+  const workspace = path.join(work, "storytree", "storytree");
+  const context = contextOf(entry, { attempt });
+  Object.assign(context.runner, { temp: path.join(work, "_temp") });
+  Object.assign(context.github, { workspace });
+  const written = { GITHUB_ENV: path.join(work, "github-env"), GITHUB_OUTPUT: path.join(work, "github-output") };
+  for (const file of Object.values(written)) writeFileSync(file, "");
+  const env = {
+    ...written,
+    GITHUB_WORKSPACE: workspace,
+    GITHUB_RUN_ATTEMPT: String(attempt),
+    RUNNER_WORKSPACE: path.dirname(workspace),
+    RUNNER_TEMP: path.join(work, "_temp"),
+    RUNNER_OS: entry.system,
+    ACTIONS_RUNTIME_TOKEN: "runtime-token",
+    ACTIONS_RESULTS_URL: "https://results.invalid/",
+    ...Object.fromEntries(Object.entries(step.env ?? {}).map(([name, value]) => [name, filled(value, context)])),
+  };
+  const spawned = [];
+  const published = [];
+  const childProcess = {
+    spawn: (command, ...rest) => {
+      const args = Array.isArray(rest[0]) ? rest.shift() : [];
+      const call = { command, args, options: rest[0] ?? {}, unref: false };
+      spawned.push(call);
+      return { pid: 1, unref: () => { call.unref = true; }, on: () => {}, once: () => {} };
+    },
+  };
+  const load = createRequire(import.meta.url);
+  const required = (name) => (/^(node:)?child_process$/.test(name) ? childProcess : load(name));
+  const runner = {
+    env,
+    argv: [process.execPath, path.join(work, "_actions", "actions", "github-script", "0123abc", "dist", "index.js")],
+    execPath: process.execPath,
+    platform: process.platform,
+    cwd: () => workspace,
+  };
+  const core = new Proxy({}, { get: (_, name) => (...values) => { if (name === "exportVariable" || name === "setOutput") published.push(...values); } });
+  const script = filled(step.with.script, context).replace(/await import\(\s*(['"`])((?:node:)?child_process)\1\s*\)/g, 'require("$2")');
+  const AsyncFunction = (async () => {}).constructor;
+  await new AsyncFunction("core", "github", "context", "require", "process", script)(core, {}, { repo: {}, runAttempt: attempt }, required, runner);
+
+  assert.equal(spawned.length, 1, "the step starts one process");
+  const [{ command, args, options, unref }] = spawned;
+  const from = options.cwd ?? workspace;
+  const given = options.env ?? env;
+  const leaked = JSON.stringify(published) + Object.values(written).map((file) => readFileSync(file, "utf8")).join("");
+  return { work, workspace, command, args: args.map((arg) => path.resolve(from, arg)), options, unref, given, from, leaked };
+}
+
+test("base-dev-loop 4.48 · ci.yml's Windows shards start the running-units watcher detached before their test step, each shard and attempt under its own artifact name, with no added permission and no upload token published", async (t) => {
+  const { fields, matrix, steps } = job("platforms");
+  const textOf = (step) => [step.run, step.with?.script, ...Object.values(step.env ?? {})].join("\n");
+  const starting = steps.filter((step) => textOf(step).includes("running-units.mjs"));
+  assert.equal(starting.length, 1, "one step in platforms starts running-units.mjs");
+  const [step] = starting;
+
+  assert.match(step.uses ?? "", /^actions\/github-script@[0-9a-f]{40}/, "only an action is given the runner's upload token");
+  assert.equal(step["continue-on-error"], "true");
+  const testStep = steps.findIndex(({ run }) => run?.startsWith("pnpm run test --shard"));
+  assert.ok(testStep !== -1 && steps.indexOf(step) < testStep, "it starts before the test step");
+  for (const event of EVENTS) {
+    assert.deepEqual(matrix.filter((entry) => runs(step, contextOf(entry, { event }))).map(({ system, shard }) => `${system} ${shard}`).sort(), ["Windows 1", "Windows 2", "Windows 3"], event);
+  }
+  assert.deepEqual(fields.permissions, { contents: "read", actions: "read" });
+  for (const other of steps) assert.doesNotMatch(textOf(other), /ACTIONS_RUNTIME_TOKEN/);
+
+  const names = [];
+  for (const entry of matrix.filter(({ system }) => system === "Windows")) {
+    for (const attempt of [1, 2]) {
+      const { work, workspace, command, args, options, unref, given, from, leaked } = await launchedBy(t, step, entry, attempt);
+      assert.ok(command === process.execPath || command === "node", command);
+      assert.ok(args.includes(path.join(workspace, "packages/base-dev-loop/src/running-units.mjs")), args.join(" "));
+      assert.equal(options.detached, true);
+      assert.deepEqual([options.stdio].flat().filter((way) => way !== "ignore"), []);
+      assert.notEqual(options.stdio, undefined);
+      assert.equal(unref, true);
+      assert.equal(given.ACTIONS_RUNTIME_TOKEN, "runtime-token");
+      assert.equal(given.ACTIONS_RESULTS_URL, "https://results.invalid/");
+      assert.equal(path.resolve(from, given.RUNNING_UNITS_FILE ?? ""), path.join(workspace, ".pgtest", "running-units.json"));
+      assert.equal(path.resolve(from, given.RUNNING_UNITS_ACTIONS ?? ""), path.join(work, "_actions"));
+      assert.match(given.RUNNING_UNITS_NAME ?? "", /^running-units-[\w.-]+$/);
+      assert.equal(leaked.includes("runtime-token"), false, "the token is written to no output or environment file");
+      names.push(given.RUNNING_UNITS_NAME);
+    }
+  }
+  assert.equal(new Set(names).size, 6, names.join(", "));
 });

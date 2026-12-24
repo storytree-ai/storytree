@@ -1,0 +1,354 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { waitUntil } from "@storytree/test-waits";
+
+import { fixture } from "./testing/unit-run-fixtures.mjs";
+
+const runningUnits = () => import("./running-units.mjs");
+const script = fileURLToPath(new URL("./running-units.mjs", import.meta.url));
+const runner = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+
+const isIso = (time) => typeof time === "string" && !Number.isNaN(Date.parse(time)) && new Date(time).toISOString() === time;
+const jsonLines = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+
+function replace(file, text) {
+  writeFileSync(`${file}.next`, text);
+  renameSync(`${file}.next`, file);
+}
+
+test("base-dev-loop 4.46 · the running units are written whole as ISO times, replacing the file rather than rewriting it in place", async (t) => {
+  const { writeRunningUnits } = await runningUnits();
+  const root = fixture(t, {});
+  const file = path.join(root, "running-units.json");
+  const logged = [];
+  const log = (line) => logged.push(line);
+  const first = Date.parse("2026-12-23T10:00:00.000Z");
+
+  await writeRunningUnits(file, { shard: "2/3", running: new Set([{ unit: "packages/a", startedAt: first }, { unit: "packages/b", startedAt: first + 1_500 }]), now: () => first + 2_000, log });
+  const written = readFileSync(file, "utf8");
+  assert.deepEqual(JSON.parse(written), {
+    shard: "2/3",
+    at: "2026-12-23T10:00:02.000Z",
+    running: [{ unit: "packages/a", startedAt: "2026-12-23T10:00:00.000Z" }, { unit: "packages/b", startedAt: "2026-12-23T10:00:01.500Z" }],
+  });
+
+  linkSync(file, path.join(root, "held"));
+  await writeRunningUnits(file, { shard: "2/3", running: [], now: () => first + 9_000, log });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { shard: "2/3", at: "2026-12-23T10:00:09.000Z", running: [] });
+  assert.equal(readFileSync(path.join(root, "held"), "utf8"), written, "a reader holding the old file still has it whole");
+  assert.deepEqual(readdirSync(root).sort(), ["held", "running-units.json"]);
+  assert.deepEqual(logged, []);
+});
+
+test("base-dev-loop 4.46 · a write of the running units that fails logs one line and does not throw", async (t) => {
+  const { writeRunningUnits } = await runningUnits();
+  const root = fixture(t, { "a-file": "" });
+  const logged = [];
+  await writeRunningUnits(path.join(root, "a-file", "running-units.json"), { shard: "1/3", running: [], now: () => 0, log: (line) => logged.push(line) });
+  assert.equal(logged.length, 1, JSON.stringify(logged));
+  assert.match(logged[0], /running-units\.json/);
+  assert.doesNotMatch(logged[0], /\n/);
+});
+
+const looking = (root, unit) => `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
+const read = () => { try { return JSON.parse(readFileSync(${JSON.stringify(path.join(root, ".pgtest", "running-units.json"))}, "utf8")); } catch { return null; } };
+const until = async (done) => { for (let tries = 0; tries < 400 && !done(); tries += 1) await pause(25); };
+test("looks", async () => {
+  const unit = ${JSON.stringify(unit)};
+  const atStart = read();
+  const names = atStart?.running.map((entry) => entry.unit).sort() ?? [];
+  const bothRead = ${JSON.stringify(path.join(root, "BOTH-READ"))};
+  let later = null;
+  if (names.length === 2 && names[0] === unit) await until(() => existsSync(bothRead));
+  if (names.length === 2 && names[1] === unit) {
+    writeFileSync(bothRead, "");
+    await until(() => {
+      later = read();
+      return later !== null && later.running.length !== 2;
+    });
+  }
+  appendFileSync(${JSON.stringify(path.join(root, "SEEN"))}, JSON.stringify({ unit, atStart, later }) + "\\n");
+});
+`;
+
+function shardedCheckout(t) {
+  const root = fixture(t, { "package.json": JSON.stringify({ name: "root", private: true }) });
+  for (const name of ["a", "b", "c", "d"]) {
+    mkdirSync(path.join(root, "packages", name, "src"), { recursive: true });
+    writeFileSync(path.join(root, "packages", name, "package.json"), JSON.stringify({ name: `@w/${name}` }));
+    writeFileSync(path.join(root, "packages", name, "src", "look.test.mjs"), looking(root, `packages/${name}`));
+  }
+  writeFileSync(path.join(root, "run.mjs"), `import childProcess from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const spawn = childProcess.spawn;
+childProcess.spawn = (command, args, options) => {
+  if (args?.includes("--test")) {
+    let held = null;
+    try { held = JSON.parse(readFileSync(${JSON.stringify(path.join(root, ".pgtest", "running-units.json"))}, "utf8")); } catch {}
+    appendFileSync(${JSON.stringify(path.join(root, "SPAWNS"))}, JSON.stringify({ args, held }) + "\\n");
+  }
+  return spawn(command, args, options);
+};
+syncBuiltinESMExports();
+const { testCommand } = await import(${JSON.stringify(runner)});
+testCommand({ root: ${JSON.stringify(root)}, hold: async () => () => {} });
+`);
+  return root;
+}
+
+function runSharded(t, root) {
+  const env = { ...process.env, STORYTREE_TEST_PG_URL: "postgres://unused", STORYTREE_HOME: path.join(root, "home") };
+  for (const name of ["STORYTREE_TEST_PG_ADMIN_URL", "STORYTREE_HEAVY_LOCK_HOLDER", "NODE_TEST_CONTEXT", "STORYTREE_TEST_DEADLINE", "STORYTREE_TEST_EVIDENCE", "STORYTREE_TEST_JOBS", "STORYTREE_TEST_SCOPE"]) delete env[name];
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "run.mjs", "--full", "--shard=2/2", "--jobs=2"], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+    t.after(() => child.kill("SIGKILL"));
+    child.once("close", (status) => resolve({ status, output }));
+  });
+}
+
+test("base-dev-loop 4.46 · a sharded run lists each unit with its start time before its process starts, drops it as it ends, and lists none afterwards", { timeout: 120_000 }, async (t) => {
+  const root = shardedCheckout(t);
+  const before = Date.now();
+  const run = await runSharded(t, root);
+  const after = Date.now();
+  assert.equal(run.status, 0, run.output);
+  const units = /^this run is shard 2\/2: (.+)$/m.exec(run.output)?.[1].split(", ").sort();
+  assert.equal(units?.length, 2, run.output);
+  const listed = (held) => held?.running.map((entry) => entry.unit).sort();
+
+  const spawns = jsonLines(path.join(root, "SPAWNS"));
+  assert.equal(spawns.length, 2, run.output);
+  const spawned = [];
+  for (const { args, held } of spawns) {
+    spawned.push(args.find((arg) => arg.startsWith("packages/")).split("/src/")[0]);
+    assert.deepEqual(listed(held), [...spawned].sort(), `the file as ${spawned.at(-1)}'s process was started\n${run.output}`);
+  }
+
+  const seen = jsonLines(path.join(root, "SEEN")).sort((a, b) => a.unit.localeCompare(b.unit));
+  assert.deepEqual(seen.map(({ unit }) => unit), units, run.output);
+  const startTimes = new Map();
+  for (const { unit, atStart } of seen) {
+    assert.equal(atStart.shard, "2/2");
+    assert.ok(isIso(atStart.at), atStart.at);
+    assert.deepEqual(listed(atStart), units, `what ${unit}'s own test read`);
+    for (const entry of atStart.running) {
+      assert.ok(isIso(entry.startedAt), entry.startedAt);
+      assert.ok(Date.parse(entry.startedAt) >= before && Date.parse(entry.startedAt) <= after, `${entry.unit} started during the run: ${entry.startedAt}`);
+      startTimes.set(entry.unit, entry.startedAt);
+    }
+  }
+  assert.deepEqual(seen[1].later?.running, [{ unit: units[1], startedAt: startTimes.get(units[1]) }], `what ${units[1]} read once ${units[0]} had ended`);
+
+  const left = JSON.parse(readFileSync(path.join(root, ".pgtest", "running-units.json"), "utf8"));
+  assert.equal(left.shard, "2/2");
+  assert.deepEqual(left.running, []);
+});
+
+test("base-dev-loop 4.46 · a sharded run that cannot write the running units says so and still passes", { timeout: 120_000 }, async (t) => {
+  const root = shardedCheckout(t);
+  mkdirSync(path.join(root, ".pgtest", "running-units.json", "in-the-way"), { recursive: true });
+  const run = await runSharded(t, root);
+  assert.equal(run.status, 0, run.output);
+  assert.equal(jsonLines(path.join(root, "SEEN")).length, 2, run.output);
+  assert.match(run.output, /running-units\.json/);
+});
+
+async function watched(t, { upload = () => {} } = {}) {
+  const { watchRunningUnits } = await runningUnits();
+  const file = path.join(fixture(t, {}), "running-units.json");
+  const calls = [];
+  let asked = 0;
+  let stop = false;
+  const done = watchRunningUnits({
+    file,
+    pollMs: 5,
+    stopped: () => {
+      asked += 1;
+      return stop;
+    },
+    upload: async (slot) => {
+      calls.push([slot, existsSync(file) ? readFileSync(file, "utf8") : null]);
+      await upload(calls.length, file);
+    },
+  });
+  t.after(() => {
+    stop = true;
+  });
+  return {
+    file,
+    calls,
+    uploads: (count) => waitUntil(() => calls.length >= count, 5_000, `upload ${count}`),
+    polls: async (count) => {
+      const from = asked;
+      await waitUntil(() => asked >= from + count, 5_000, `${count} more polls`);
+    },
+    end: () => {
+      stop = true;
+      return done;
+    },
+  };
+}
+
+test("base-dev-loop 4.47 · the watcher waits for the file, then uploads each new content once, to two slots in turn", { timeout: 30_000 }, async (t) => {
+  const watch = await watched(t);
+  await watch.polls(3);
+  assert.deepEqual(watch.calls, []);
+
+  replace(watch.file, "one");
+  await watch.uploads(1);
+  replace(watch.file, "one");
+  await watch.polls(3);
+  assert.deepEqual(watch.calls, [["a", "one"]]);
+
+  replace(watch.file, "two");
+  await watch.uploads(2);
+  replace(watch.file, "three");
+  await watch.uploads(3);
+  await watch.polls(3);
+  await watch.end();
+  assert.deepEqual(watch.calls, [["a", "one"], ["b", "two"], ["a", "three"]]);
+});
+
+test("base-dev-loop 4.47 · a failed upload is tried again into the same slot with the latest content, and the watch goes on", { timeout: 30_000 }, async (t) => {
+  const watch = await watched(t, {
+    upload: (call, file) => {
+      if (call === 2) replace(file, "two, newer");
+      if (call === 2 || call === 3) throw new Error("the upload failed");
+    },
+  });
+  replace(watch.file, "one");
+  await watch.uploads(1);
+  replace(watch.file, "two");
+  await watch.uploads(4);
+  await watch.polls(3);
+  replace(watch.file, "three");
+  await watch.uploads(5);
+  await watch.polls(3);
+  await watch.end();
+  assert.deepEqual(watch.calls, [["a", "one"], ["b", "two"], ["b", "two, newer"], ["b", "two, newer"], ["a", "three"]]);
+});
+
+test("base-dev-loop 4.47 · one upload runs at a time, and content changed during it is uploaded after it, the latest only", { timeout: 30_000 }, async (t) => {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  t.after(() => release());
+  const watch = await watched(t, { upload: (call) => (call === 1 ? held : undefined) });
+  replace(watch.file, "one");
+  await watch.uploads(1);
+  replace(watch.file, "two");
+  await pause(50);
+  replace(watch.file, "three");
+  await pause(50);
+  assert.deepEqual(watch.calls, [["a", "one"]]);
+  release();
+  await watch.uploads(2);
+  await watch.polls(3);
+  await watch.end();
+  assert.deepEqual(watch.calls, [["a", "one"], ["b", "three"]]);
+});
+
+const UPLOADER = `const fs = require("node:fs");
+const inputs = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("INPUT_")));
+const content = process.env.INPUT_PATH && fs.existsSync(process.env.INPUT_PATH) ? fs.readFileSync(process.env.INPUT_PATH, "utf8") : null;
+fs.appendFileSync(process.env.RECORD, JSON.stringify({ node: process.execPath, script: __filename, marker: process.env.MARKER, token: process.env.ACTIONS_RUNTIME_TOKEN, inputs, content }) + "\\n");
+if (process.env.UPLOADER === "fails") process.exit(1);
+if (process.env.UPLOADER === "hangs") setInterval(() => {}, 1000);
+`;
+
+function runnerActions(t) {
+  const dist = "actions/upload-artifact/0123456789abcdef0123456789abcdef01234567/dist/upload/index.js";
+  const root = fixture(t, { [`_actions/${dist}`]: UPLOADER });
+  const actions = path.join(root, "_actions");
+  const env = { ...process.env, RECORD: path.join(root, "RECORD"), MARKER: "passed on", ACTIONS_RUNTIME_TOKEN: "runtime-token" };
+  for (const name of Object.keys(env)) if (name.startsWith("INPUT_")) delete env[name];
+  return { root, actions, env, script: path.join(actions, dist), recorded: () => jsonLines(env.RECORD) };
+}
+
+test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script with this node, the environment and every input", { timeout: 30_000 }, async (t) => {
+  const { uploadRunningUnits } = await runningUnits();
+  const { root, actions, env, script: uploader, recorded } = runnerActions(t);
+  const file = path.join(root, "running-units.json");
+  writeFileSync(file, "the units");
+
+  await uploadRunningUnits({ file, name: "running-units-Windows-1-shard-2-a", actions, env, limitMs: 20_000 });
+
+  const [ran, ...more] = recorded();
+  assert.deepEqual(more, []);
+  assert.equal(realpathSync(ran.script), realpathSync(uploader));
+  assert.equal(realpathSync(ran.node), realpathSync(process.execPath));
+  assert.equal(ran.marker, "passed on");
+  assert.equal(ran.token, "runtime-token");
+  assert.equal(ran.content, "the units");
+  assert.deepEqual(ran.inputs, {
+    INPUT_NAME: "running-units-Windows-1-shard-2-a",
+    INPUT_PATH: file,
+    "INPUT_IF-NO-FILES-FOUND": "warn",
+    "INPUT_RETENTION-DAYS": "1",
+    "INPUT_COMPRESSION-LEVEL": "6",
+    INPUT_OVERWRITE: "true",
+    "INPUT_INCLUDE-HIDDEN-FILES": "true",
+    INPUT_ARCHIVE: "true",
+  });
+});
+
+test("base-dev-loop 4.47 · an upload whose script exits with a failure is refused", { timeout: 30_000 }, async (t) => {
+  const { uploadRunningUnits } = await runningUnits();
+  const { root, actions, env, recorded } = runnerActions(t);
+  await assert.rejects(Promise.resolve(uploadRunningUnits({ file: path.join(root, "f"), name: "n", actions, env: { ...env, UPLOADER: "fails" }, limitMs: 20_000 })));
+  assert.equal(recorded().length, 1, "the script ran");
+});
+
+test("base-dev-loop 4.47 · an upload that overruns its bound is refused and its process killed", { timeout: 30_000 }, async (t) => {
+  const { uploadRunningUnits } = await runningUnits();
+  const { root, actions, env } = runnerActions(t);
+  let child;
+  t.after(() => child?.kill("SIGKILL"));
+  const spawned = (...args) => (child = spawn(...args));
+  await assert.rejects(Promise.resolve(uploadRunningUnits({ file: path.join(root, "f"), name: "n", actions, env: { ...env, UPLOADER: "hangs" }, spawn: spawned, limitMs: 300 })));
+  assert.ok(child, "the script was started through the spawn given");
+  await waitUntil(() => child.exitCode !== null || child.signalCode !== null, 5_000, "the overrunning upload to be killed");
+});
+
+test("base-dev-loop 4.47 · run as a script, the watcher uploads the file its environment names as the artifacts <name>-a and then <name>-b", { timeout: 60_000 }, async (t) => {
+  const { root, actions, env, recorded } = runnerActions(t);
+  const file = path.join(root, "running-units.json");
+  const child = spawn(process.execPath, [script], {
+    env: { ...env, RUNNING_UNITS_FILE: file, RUNNING_UNITS_NAME: "running-units-Windows-2-shard-3", RUNNING_UNITS_ACTIONS: actions },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => (output += chunk));
+  child.stderr.on("data", (chunk) => (output += chunk));
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  t.after(() => {
+    child.kill("SIGKILL");
+    return closed;
+  });
+  const uploaded = (count) => waitUntil(() => {
+    assert.equal(child.exitCode, null, `the watcher ended:\n${output}`);
+    return recorded().length >= count;
+  }, 20_000, `upload ${count}`);
+
+  replace(file, "one");
+  await uploaded(1);
+  replace(file, "two");
+  await uploaded(2);
+  assert.deepEqual(recorded().map(({ inputs, content }) => [inputs.INPUT_NAME, inputs.INPUT_PATH, content]), [
+    ["running-units-Windows-2-shard-3-a", file, "one"],
+    ["running-units-Windows-2-shard-3-b", file, "two"],
+  ]);
+});

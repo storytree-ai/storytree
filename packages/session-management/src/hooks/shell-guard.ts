@@ -93,7 +93,7 @@ export async function shellGuard(harness: string, input: unknown, made: HookLine
     if (edits.length === 0 && own.length === 0 && nested.length === 0) return undefined;
     if (edits.length > 0) enqueue(home, where.project, edits);
     const changed = edits.flatMap((edit) => (edit.kind === "file-edited" ? edit.files.map((file) => ({ folder: edit.folder!, file })) : []));
-    const result = await withinLimit(SHELL_GUARD_STEP, limit, guardMs === undefined ? home : undefined, (limitMs) => gated(harness, { session: line.session, folder, files: [] }, locate, machineHome, async (context, checkout, known) => {
+    const result = await withinLimit(SHELL_GUARD_STEP, limit, guardMs === undefined ? home : undefined, (limitMs) => gated(harness, { session: line.session, folder, files: [] }, locate, machineHome, failed, async (context, checkout, known) => {
       const { shellEditRefusals, unallowedImportEdits } = await import("../claims/edit-gate.js");
       const unallowed = new Set(changed.length === 0 ? [] : (await unallowedImportEdits(context, checkout, changed.map(({ folder, file }) => ({ path: path.join(folder, file) })), known, isCode)).map(({ path: file }) => file));
       const refusedOf = async (files: readonly string[]) => (files.length === 0 ? [] : shellEditRefusals(context, checkout, files.map((file) => ({ path: file })), declared!, factory));

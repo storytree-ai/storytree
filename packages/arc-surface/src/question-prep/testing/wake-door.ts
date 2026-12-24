@@ -82,6 +82,18 @@ export async function withPoolRecord(projects: readonly { name: string; checkout
 
 export const ASK = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
 
+export async function raiseOpen<const T extends readonly string[]>(library: Library, ...titles: T): Promise<{ -readonly [K in keyof T]: string }> {
+  const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+  const ids: string[] = [];
+  for (const title of titles) ids.push((await library.raiseQuestion({ ...ASK, arc: arc.id, title })).id);
+  return ids as { -readonly [K in keyof T]: string };
+}
+
+export async function leaseKeysOf(db: pg.Pool, ...questions: string[]): Promise<string[]> {
+  const held = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' AND key LIKE ANY($1)", [questions.map((question) => `%${question}%`)]);
+  return held.rows.map(({ key }) => key).sort();
+}
+
 export const journalsOf = async (dir: string): Promise<{ name: string; questions: string[]; unit: string; leaseTicket?: string }[]> => Promise.all((await readdir(dir)).filter((file) => file.endsWith(".questions.json")).sort().map(async (file) => ({ name: file.replace(/\.questions\.json$/, ""), ...(JSON.parse(await readFile(path.join(dir, file), "utf8")) as { questions: string[]; unit: string; leaseTicket?: string }) })));
 
 export const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;

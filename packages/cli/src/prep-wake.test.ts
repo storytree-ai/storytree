@@ -17,10 +17,12 @@ import { family } from "./door/mount.js";
 
 const prepWake = family(PREP_FAMILIES[0] as Parameters<typeof family>[0]).verbs.find((one) => one.name === "prep-wake")!;
 
+const OPEN_QUESTIONS = ["question_000000000001", "question_000000000002"].map((id) => ({ id, fields: { lifecycle: "open" } }));
+
 async function withListener(work: (listener: Context) => Promise<void>): Promise<void> {
   const server = await connect({ url: testServerUrl() });
   try {
-    const caller = { library: { name: "p", list: async () => [] }, project: "p", session: "listener", folder: "/work", log: { lines: async () => [] }, server } as unknown as Awaited<ReturnType<Context["activityContext"]>>;
+    const caller = { library: { name: "p", list: async (kind: string) => (kind === "question" ? OPEN_QUESTIONS : []) }, project: "p", session: "listener", folder: "/work", log: { lines: async () => [] }, server } as unknown as Awaited<ReturnType<Context["activityContext"]>>;
     const listener = { cwd: "/work", out: () => {}, activityContext: async () => caller } as unknown as Context;
     await work(listener);
   } finally {

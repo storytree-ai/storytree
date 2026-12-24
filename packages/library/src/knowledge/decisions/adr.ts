@@ -1,6 +1,7 @@
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { DecisionView } from "./decision-log.js";
+import { libraryNamed, PROJECT_INPUT, type Reachable } from "../notes/elsewhere.js";
 import { editDecision, namesAPlace, recordDecision, type DecisionLibrary } from "./supersede.js";
 
 export interface HeldPart {
@@ -9,7 +10,9 @@ export interface HeldPart {
   readonly since: string;
 }
 
-interface DecisionContext extends VerbContext<DecisionLibrary> {
+interface ReachableDecisions extends DecisionLibrary, Reachable<ReachableDecisions> {}
+
+interface DecisionContext extends VerbContext<ReachableDecisions> {
   claims(): Promise<readonly HeldPart[]>;
 }
 
@@ -281,16 +284,19 @@ const compose = verb({
 
 const list = verb({
   baseSet: "process_19b0741af17c · Open questions",
-  command: { family: "adr", name: "list", summary: "the decisions: current (accepted), by status, load-bearing", usage: "adr list [--current] [--status <s>] [--load-bearing]" },
+  command: { family: "adr", name: "list", summary: "the decisions: current (accepted), by status, load-bearing; --project reads its factory's library or a project it builds", usage: "adr list [--current] [--status <s>] [--load-bearing] [--project <project>]" },
   tool: { absent: NO_TOOL },
   inputs: {
     current: { kind: "switch", describe: "only the accepted ones" },
     status: { kind: "text", optional: true, describe: "only those that read as this status" },
     "load-bearing": { kind: "switch", describe: "only the load-bearing ones" },
+    project: PROJECT_INPUT,
   },
   async act(input, context: DecisionContext) {
+    const library = await libraryNamed(context.library, input.project);
+    const heading = library === context.library ? [] : [`project ${library.name}:`];
     const lines: string[] = [];
-    for (const view of await context.library.decisions()) {
+    for (const view of await library.decisions()) {
       if (input.current && view.status !== "accepted") continue;
       if (input.status !== undefined && view.status !== input.status) continue;
       if (input["load-bearing"] && !view.record.fields.loadBearing) continue;
@@ -298,7 +304,7 @@ const list = verb({
       lines.push(`  ${adr(fields.number)}  ${view.record.id}  [${view.status}]${fields.loadBearing ? "  load-bearing" : ""}  ${fields.title}`);
     }
     return {
-      text: lines.length === 0 ? "No decisions match." : [`${lines.length} decisions:`, ...lines].join("\n"),
+      text: [...heading, ...(lines.length === 0 ? ["No decisions match."] : [`${lines.length} decisions:`, ...lines])].join("\n"),
       next: [{ command: "adr pull <id|number>", why: "read one whole" }],
     };
   },

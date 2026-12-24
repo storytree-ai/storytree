@@ -96,7 +96,7 @@ function snapshot(...folders: string[]): Record<string, string> {
   return files;
 }
 
-for (const interrupted of [false, true]) test(`8.1 with storytree closed, it opens it; its test stand-in ends after ${interrupted ? "interruption" : "completion"}`, async () => {
+for (const interrupted of [false, true]) test(`app-setup 8.50 with storytree closed, it opens it; its test stand-in ends after ${interrupted ? "interruption" : "completion"}`, async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     const closedHome = world.stoppedHome;
@@ -154,7 +154,7 @@ async function appEnded(app: ProcessIdentity): Promise<void> {
   await waitUntil(async () => (await probeProcess(app)).state === "gone", 5_000, "the Doctor app stand-in to end with its test owner");
 }
 
-test("8.2 with `gh` signed out, it notes what gh is for and names no fix for it", async () => {
+test("app-setup 8.51 with `gh` signed out, it notes what gh is for and names no fix for it", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
 
@@ -166,7 +166,7 @@ test("8.2 with `gh` signed out, it notes what gh is for and names no fix for it"
   });
 });
 
-test("8.3 in a folder that is not a project, it creates nothing unless told to", async () => {
+test("app-setup 8.52 in a folder that is not a project, it creates nothing unless told to", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     const before = snapshot(world.elsewhere);
@@ -277,7 +277,7 @@ test("app-setup 8.45 the doctor names each plugin in this computer's factory tha
   });
 });
 
-test("8.6 with Codex's hooks registered and none of them run yet, it names the one step that lets Codex run them (Session management 8.16)", async () => {
+test("app-setup 8.54 with Codex's hooks registered and none of them run yet, it names the one step that lets Codex run them (Session management 8.16)", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     const other = path.join(user.home, "older", "storytree-hook.mjs");
@@ -290,7 +290,7 @@ test("8.6 with Codex's hooks registered and none of them run yet, it names the o
   });
 });
 
-test("8.4 a second run changes nothing", async () => {
+test("app-setup 8.53 a second run changes nothing", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     const env = { ...user.env, CLAUDECODE: "1" };
@@ -306,7 +306,7 @@ test("8.4 a second run changes nothing", async () => {
   });
 });
 
-test("8.7 run plain, the doctor leaves another build's hooks in an agent's settings as they are and names --repair; --repair registers storytree's", async () => {
+test("app-setup 8.55 run plain, the doctor leaves another build's hooks in an agent's settings as they are and names --repair; --repair registers storytree's", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     const other = path.join(user.home, "older", "storytree-hook.mjs");
@@ -331,7 +331,7 @@ test("8.7 run plain, the doctor leaves another build's hooks in an agent's setti
   });
 });
 
-test("8.9 run from a Claude Code session's shell, the doctor counts Claude Code signed in, though `claude auth status` there answers signed out (a CLAUDE_CODE_OAUTH_TOKEN sign-in Claude Code strips from its tools' shells)", async () => {
+test("app-setup 8.57 run from a Claude Code session's shell, the doctor counts Claude Code signed in, though `claude auth status` there answers signed out (a CLAUDE_CODE_OAUTH_TOKEN sign-in Claude Code strips from its tools' shells)", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
     agentCli(path.join(user.home, "bin"), "claude", ["--version"]);
@@ -347,7 +347,7 @@ test("8.9 run from a Claude Code session's shell, the doctor counts Claude Code 
   });
 });
 
-test("8.8 the doctor's exit code matches what it prints: 0 with its answer and nothing on standard error, 2 with the misuse it names", async () => {
+test("app-setup 8.56 the doctor's exit code matches what it prints: 0 with its answer and nothing on standard error, 2 with the misuse it names", async () => {
   await inWorld(command, async (world) => {
     const user = aUser(world);
 

@@ -154,7 +154,7 @@ test("10.13 each story's next line gives the numbers its capabilities take, asce
   });
 });
 
-test("10.5 `storytree health worklist` prints the oldest three capabilities on the health worklist, each with its word, reason, who moves it, the contracts carrying it and since when, and a failing one its verified note, and how many more wait; with none it says nothing waits; one a test run in progress will record is held back and counted", async () => {
+test("ci-health 3.31 `storytree health worklist` prints the oldest three capabilities on the health worklist, each with its word, reason, who moves it, the contracts carrying it and since when, and a failing one its verified note, and how many more wait; with none it says nothing waits; one a test run in progress will record is held back and counted", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const none = await world.run(["health", "worklist"]);
@@ -194,7 +194,7 @@ test("10.5 `storytree health worklist` prints the oldest three capabilities on t
   });
 });
 
-test("10.7 `storytree health worklist` says on a proposed capability's line when its tests already pass and only its proposed flag is left, and then offers `storytree capability built <capability>` as the next step", async () => {
+test("ci-health 3.32 `storytree health worklist` says on a proposed capability's line when its tests already pass and only its proposed flag is left, and then offers `storytree capability built <capability>` as the next step", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Visitor can sign up" });

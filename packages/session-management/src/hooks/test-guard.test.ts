@@ -4,7 +4,9 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { fc, propertyCheck } from "@storytree/property-checks";
 import { runHook, TEST_GUARD } from "./index.js";
+import { shellWrites, type ShellWrites } from "./shell-writes.js";
 import { isTestCode } from "./test-guard.js";
 
 const folder = path.resolve("/work/tests-of-mine/shop");
@@ -462,6 +464,12 @@ function keywordRefused(main: string): [string, RegExp][] {
     inSrc("if time cd src; then echo x > cart.ts; fi"),
     refusedAt("if true; then cp src/cart.test.ts do; fi", "do"),
     refusedAt("echo do cd tests && echo x > helper.ts", "helper.ts"),
+    inSrc("env A=1 touch src/cart.ts"),
+    inSrc("timeout -k 2 5 touch src/cart.ts"),
+    inSrc("sudo -u me nice -n 5 touch src/cart.ts"),
+    inSrc("command cd src && echo x > cart.ts"),
+    inSrc("builtin cd src; echo x > cart.ts"),
+    refusedAt("env cd tests; echo x > helper.ts", "helper.ts"),
   ];
 }
 
@@ -491,10 +499,20 @@ function keywordThrough(away: string): string[] {
     `time -p cp src/cart.ts "${away}/cart.ts"`,
     `function f { cd "${away}" && echo x > cart.ts; }; f`,
     "echo time touch src/cart.ts",
+    "env A=1 touch src/cart.test.ts",
+    `timeout -k 2 5 cp src/cart.ts "${away}/cart.ts"`,
+    "sudo -u me nice -n 5 tee src/fixtures/cart.json",
+    "command cd tests && echo x > helper.ts",
+    "builtin cd tests; echo x > helper.ts",
+    "A=1 cd tests && echo x > helper.ts",
+    `command cd "${away}" && echo x > cart.ts`,
+    "echo env touch src/cart.ts",
+    "command -v touch src/cart.ts",
+    "command -V tee src/cart.ts",
   ];
 }
 
-test("3.88 · The test guard reads a command straight after a shell keyword, time, a function's name or an opening brace in a test writer's shell writes: its write, sh -c, interpreter one-liner, cd and pushd are judged as if it stood alone, the same shapes writing test code or outside every checkout go through, and a keyword that is only an argument starts no command", async () => {
+test("3.88 · The test guard reads a command behind any shell keyword, function's name, opening brace or wrapper command in a test writer's shell writes: its write, sh -c, interpreter one-liner, cd and pushd are judged as if it stood alone, the same shapes writing test code or outside every checkout go through, a cd behind env moves no folder and behind command or builtin does, and a keyword or wrapper that is only an argument, or a command that command -v only looks up, starts no command", async () => {
   await withTempDir(async (dir) => {
     const main = path.join(dir, "main");
     const outside = path.join(dir, "storytree-lanes");
@@ -517,4 +535,76 @@ test("3.88 · The test guard reads a command straight after a shell keyword, tim
     }
     assert.deepEqual(wrong, []);
   });
+});
+
+type Leading = { rank: number; before: (command: string) => string };
+
+const SHELL_KEYWORDS: Leading["before"][] = [
+  (command) => `if true; then ${command}; fi`,
+  (command) => `for p in a; do ${command}; done`,
+  (command) => `if false; then :; else ${command}; fi`,
+  (command) => `if false; then :; elif ${command}; then :; fi`,
+  (command) => `if ${command}; then :; fi`,
+  (command) => `while ${command}; do break; done`,
+  (command) => `until ${command}; do break; done`,
+  (command) => `! ${command}`,
+  (command) => `time ${command}`,
+  (command) => `time -p ${command}`,
+  (command) => `function f { ${command}; }`,
+  (command) => `{ ${command}; }`,
+];
+
+const ASSIGNMENTS = ["A=1", "LC_ALL=C", "EDITOR=tee", "GREETING='hello world'"];
+
+const coproc: Leading["before"] = (command) => (command.startsWith("coproc ") ? command : `coproc ${command}`);
+
+const WRAPPERS: { name: string; options: string[]; least?: number; operands?: string[] }[] = [
+  { name: "env", options: ["-i", "--ignore-environment", "-u HOME", "-u touch", "--unset=HOME", "--unset HOME"], operands: ["", "B=2"] },
+  { name: "command", options: ["-p"] },
+  { name: "builtin", options: [] },
+  { name: "exec", options: ["-c", "-l", "-cl", "-a name", "-a touch"] },
+  { name: "nohup", options: [] },
+  { name: "timeout", options: ["-k 2", "-k2", "--kill-after=2", "--kill-after 2", "-s KILL", "--signal=TERM", "--signal INT", "--preserve-status", "--foreground", "-v"], operands: ["5", "2.5s", "1m", "0.5h"] },
+  { name: "sudo", options: ["-u me", "--user=me", "--user me", "-g staff", "-n", "-E", "-H", "-p tee", "--preserve-env"], operands: ["", "B=2"] },
+  { name: "nice", options: ["-n 5", "-n5", "--adjustment=5", "--adjustment 5", "-5"] },
+  { name: "xargs", options: ["-0", "-r", "-t", "-n 1", "-n1", "-P 4", "-I {}", "-L 1", "-d ,", "-a list.txt", "-E cp", "--max-args=1", "--max-procs 4", "--no-run-if-empty"] },
+  { name: "stdbuf", options: ["-oL", "-o L", "-e0", "-i 0", "--output=L", "--error 0"], least: 1 },
+  { name: "setsid", options: ["-f", "-w", "-c", "--fork", "--wait"] },
+  { name: "ionice", options: ["-c 2", "-c2", "-n 7", "-n7", "--class idle", "--class=best-effort", "--classdata 7", "-t"] },
+];
+
+const wrapperWords = fc.constantFrom(...WRAPPERS).chain(({ name, options, least = 0, operands }) => fc.record({
+  folderOf: fc.constantFrom("", "", "/usr/bin/", "./bin/"),
+  given: options.length === 0 ? fc.constant<string[]>([]) : fc.array(fc.constantFrom(...options), { minLength: least, maxLength: 2 }),
+  ended: fc.boolean(),
+  operand: operands === undefined ? fc.constant("") : fc.constantFrom(...operands),
+}).map(({ folderOf, given, ended, operand }) => [`${folderOf}${name}`, ...given, ended && !(name === "sudo" && operand !== "") ? "--" : "", operand].filter((word) => word !== "").join(" ")));
+
+const leading: fc.Arbitrary<Leading> = fc.oneof(
+  { weight: 12, arbitrary: fc.constantFrom(...SHELL_KEYWORDS).map((before) => ({ rank: 0, before })) },
+  { weight: 1, arbitrary: fc.constant({ rank: 0.5, before: coproc }) },
+  { weight: 3, arbitrary: fc.constantFrom(...ASSIGNMENTS).map((word) => ({ rank: 1, before: (command: string) => `${word} ${command}` })) },
+  { weight: 16, arbitrary: wrapperWords.map((words) => ({ rank: 2, before: (command: string) => `${words} ${command}` })) },
+);
+
+const cartWritten: ShellWrites = { files: [path.resolve(folder, "src/cart.ts")], interpreters: [] };
+
+const KNOWN_WRITES: [string, ShellWrites][] = [
+  ["touch src/cart.ts", cartWritten],
+  ["tee src/cart.ts", cartWritten],
+  ["cp a src/cart.ts", cartWritten],
+  ["sed -i s/a/b/ src/cart.ts", cartWritten],
+  ["sh -c 'touch src/cart.ts'", cartWritten],
+  [`node -e 'require("fs").writeFileSync("src/cart.ts","")'`, { files: [], interpreters: ["node"] }],
+  [`python3 -c "open('src/cart.ts','w')"`, { files: [], interpreters: ["python3"] }],
+];
+
+test("3.88 · A known write behind a random stack of shell keywords, NAME=value words and wrapper commands with their options gives the shell reader the same answer as the bare command (escape_5654dd9d8d82, escape_a1b8e8b7b77a)", async (t) => {
+  for (const [bare, expected] of KNOWN_WRITES) assert.deepEqual(shellWrites(bare, folder), expected, bare);
+
+  const led = fc.tuple(fc.constantFrom(...KNOWN_WRITES), fc.array(leading, { minLength: 1, maxLength: 4 }))
+    .map(([[bare, expected], stack]) => ({ line: [...stack].sort((a, b) => a.rank - b.rank).reduceRight((command, { before }) => before(command), bare), expected }));
+  await propertyCheck(t, { why: { pattern: "escape_5654dd9d8d82, escape_a1b8e8b7b77a" }, runs: 300 }, fc.property(led, ({ line, expected }) => {
+    assert.deepEqual(shellWrites(line, folder), expected, line);
+  }));
 });

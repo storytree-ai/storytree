@@ -2,6 +2,8 @@ import { statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { commandAt } from "./leading-words.js";
+
 type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
 type Token = Word | { op: string };
 type Known = Map<string, string | null>;
@@ -12,7 +14,6 @@ const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
-const KEYWORDS = /^(then|do|else|elif|if|while|until|!|\{|time|function)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
 export function tokens(command: string): Token[] {
@@ -203,10 +204,9 @@ export function script(args: readonly string[]): string | undefined {
 
 function written(argv: readonly string[], landed: readonly string[], folder: string): ShellWrites {
   const none = { files: [], interpreters: [] };
-  const start = argv.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
-  if (start < 0) return none;
-  const name = path.basename(argv[start]!);
-  const args = argv.slice(start + 1);
+  const [first, ...args] = argv;
+  if (first === undefined) return none;
+  const name = path.basename(first);
   const lands = new Map(argv.map((word, i) => [word, landed[i]!]));
   const files = (found: string[]) => ({ files: found.map((file) => path.resolve(folder, lands.get(file) ?? file)), interpreters: [] });
   if (oneLiner(name, args)) return { files: [], interpreters: [name] };
@@ -249,14 +249,14 @@ export function shellWrites(command: string, folder: string): ShellWrites {
       if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
-      const from = words.findIndex((word, i) => !KEYWORDS.test(word) && words[i - 1] !== "function" && !(word === "-p" && words[i - 1] === "time"));
-      const run = words.slice(from);
-      const { files, interpreters } = written(run, landed.slice(from), here);
+      const { at, external } = commandAt(words);
+      const run = words.slice(at);
+      const { files, interpreters } = written(run, landed.slice(at), here);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
       assign(argv, known, here);
       if (SOURCES.test(run[0] ?? "")) for (const name of known.keys()) known.set(name, null);
-      const into = run[0] === "cd" || run[0] === "pushd" ? operands(run.slice(1), [])[0] : undefined;
+      const into = !external && (run[0] === "cd" || run[0] === "pushd") ? operands(run.slice(1), [])[0] : undefined;
       if (into !== undefined && into !== "-") here = path.resolve(here, into);
       if (token.op === "(") outer.push({ here, known: new Map(known) });
       if (token.op === ")") {

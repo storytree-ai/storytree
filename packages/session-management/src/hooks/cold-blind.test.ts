@@ -81,7 +81,7 @@ function write(root: string, file: string, text: string): void {
   writeFileSync(path.join(root, file), text);
 }
 
-test("3.68 the library's old non-test source is refused by Read, Grep, shell and git reads at a revision not descending from the polish base, and the rebuild's own code, test files and other paths pass", async () => {
+test("3.68 the library's old non-test source is refused by Read, Grep, shell and git reads at a revision not descending from the polish base, a git read, sh -c or cd behind leading words being read as the bare one is, and the rebuild's own code, test files and other paths pass", async () => {
   await withTempDir((dir) => {
     const rebuild = path.join(dir, "rebuild");
     const old = path.join(dir, "old");
@@ -129,6 +129,29 @@ test("3.68 the library's old non-test source is refused by Read, Grep, shell and
     }
     assert.ok(refusedWith(coldBlindRefusal("codex", call(rebuild, "Bash", { command: "git diff main" }, "builder"), fence), "codex: git diff main").includes("git diff main"));
     assert.equal(coldBlindRefusal("codex", call(rebuild, "Bash", { command: `git diff ${base}` }, "builder"), fence), undefined, "codex: git diff of the base passes");
+
+    const oldShow = `git show ${oldSha}:packages/library/src/store.ts`;
+    const historyRead = /reads the library's old source from git history/;
+    const namesOld = new RegExp(`names ${path.join(old, "packages/library/src/store.ts").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+    const wrong: string[] = [];
+    for (const [command, expected] of [
+      [`time ${oldShow}`, historyRead],
+      [`env A=1 ${oldShow}`, historyRead],
+      ["sudo -u me nice -n 5 git diff main", historyRead],
+      ["if true; then git diff main; fi", historyRead],
+      [`timeout 5 sh -c "${oldShow}"`, historyRead],
+      [`command cd "${old}" && cat packages/library/src/store.ts`, namesOld],
+      [`time cd "${old}" && cat packages/library/src/store.ts`, namesOld],
+    ] as const) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      const reason = answer === undefined ? "it went through" : refusedWith(answer, command);
+      if (!expected.test(reason)) wrong.push(`${command} should be refused matching ${expected.source}, but: ${reason}`);
+    }
+    for (const command of [`env A=1 git diff ${base}`, `env cd "${old}" && cat packages/library/src/store.ts`]) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      if (answer !== undefined) wrong.push(`${command} should go through, but: ${refusedWith(answer, command)}`);
+    }
+    assert.deepEqual(wrong, []);
   });
 });
 

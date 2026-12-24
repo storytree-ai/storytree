@@ -70,3 +70,32 @@ test("8.48 · storytree/no-unbounded-sync-kill refuses a timeout-less kill whose
     ],
   });
 });
+
+test("8.48 · storytree/no-unbounded-sync-kill refuses a timeout-less kill or stop behind leading keywords and wrappers, in a shell string or a wrapper's literal argument array, and passes one behind timeout or with a timeout option, one only looked up or named as an argument, and a wrapper running another command", () => {
+  lint({
+    valid: [
+      `execSync("timeout 5 kill 42");`,
+      `execSync("sudo timeout 5 pkill node");`,
+      `execFileSync("timeout", ["5", "pkill", "node"]);`,
+      `execFileSync("sudo", ["timeout", "5", "kill", "42"]);`,
+      `execFileSync("sudo", ["kill", "42"], { timeout: 3_000 });`,
+      `execFileSync("sudo", ["git", "status"]);`,
+      `execFileSync("env", ["A=1", "echo", "kill"]);`,
+      `execSync("echo sudo kill 42");`,
+      `execSync("command -v pkill");`,
+      `execSync("sudo systemctl is-active app");`,
+    ].map((line) => IMPORT + line),
+    invalid: [
+      refused(`execSync("sudo kill 42");`),
+      refused(`execSync("if ! kill -0 42; then :; fi");`),
+      refused(`childProcess.execSync("LANG=C nohup pkill node");`),
+      refused(`execSync("sudo /bin/kill 42");`),
+      refused('execSync(`sudo -u me kill ${pid}`);'),
+      refused(`execSync("sudo systemctl stop app");`),
+      refused(`execFileSync("sudo", ["pkill", "node"]);`),
+      refused(`spawnSync("env", ["A=1", "taskkill", "/pid", "42"]);`),
+      refused(`execFileSync("/usr/bin/sudo", ["-u", "me", "nice", "-n", "5", "kill", "42"]);`),
+      refused(`execFileSync("sudo", ["systemctl", "stop", unit]);`),
+    ],
+  });
+});

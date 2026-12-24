@@ -13,6 +13,7 @@
     "./tools": "./src/door/tools.ts",
     "./hook-command": "./src/door/hook-command/storytree-hook.ts",
     "./hook-start": "./src/hooks/at-once.ts",
+    "./leading-words": "./src/hooks/leading-words.ts",
     "./processes": "./src/processes/index.ts",
     "./processes/process": "./src/processes/process/index.ts",
     "./processes/listing": "./src/processes/listing/index.ts",

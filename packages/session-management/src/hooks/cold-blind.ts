@@ -9,6 +9,7 @@ import { worktreeRoot } from "../activity/branch.js";
 import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
 import { refusalAnswer } from "./edit-gate.js";
+import { commandAt } from "./leading-words.js";
 import { script, tokens } from "./shell-writes.js";
 import { isTestCode } from "./test-paths.js";
 
@@ -190,11 +191,11 @@ function simpleCommands(command: string, cwd: string): { argv: string[]; folder:
     }
     if (argv.length > 0) {
       found.push({ argv, folder: here });
-      const start = argv.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
-      const name = start < 0 ? "" : path.basename(argv[start]!);
-      const nested = name === "sh" || name === "bash" ? script(argv.slice(start + 1)) : undefined;
+      const { at, external } = commandAt(argv);
+      const name = path.basename(argv[at] ?? "");
+      const nested = name === "sh" || name === "bash" ? script(argv.slice(at + 1)) : undefined;
       if (nested !== undefined) found.push(...simpleCommands(nested, here));
-      const into = name === "cd" || name === "pushd" ? argv.slice(start + 1).find((word) => !word.startsWith("-")) : undefined;
+      const into = !external && (name === "cd" || name === "pushd") ? argv.slice(at + 1).find((word) => !word.startsWith("-")) : undefined;
       if (into !== undefined) here = path.resolve(here, expandHome(into));
     }
     if (token.op === "(") outer.push(here);
@@ -237,8 +238,8 @@ function reaches(spec: string, folder: string, fromRoot: boolean, history: Histo
 }
 
 function gitReads(argv: readonly string[], folder: string, history: History): boolean {
-  let i = argv.findIndex((word) => !/^[A-Za-z_]\w*=/.test(word));
-  if (i < 0 || path.basename(argv[i]!) !== "git") return false;
+  let i = commandAt(argv).at;
+  if (path.basename(argv[i] ?? "") !== "git") return false;
   let here = folder;
   for (i += 1; i < argv.length && argv[i]!.startsWith("-"); i += 1) {
     if (argv[i] === "-C") here = path.resolve(here, expandHome(argv[i + 1] ?? "."));

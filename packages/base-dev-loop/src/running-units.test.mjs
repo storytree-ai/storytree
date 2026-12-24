@@ -264,7 +264,8 @@ test("base-dev-loop 4.47 · one upload runs at a time, and content changed durin
 const UPLOADER = `const fs = require("node:fs");
 const inputs = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith("INPUT_")));
 const content = process.env.INPUT_PATH && fs.existsSync(process.env.INPUT_PATH) ? fs.readFileSync(process.env.INPUT_PATH, "utf8") : null;
-fs.appendFileSync(process.env.RECORD, JSON.stringify({ node: process.execPath, script: __filename, marker: process.env.MARKER, token: process.env.ACTIONS_RUNTIME_TOKEN, inputs, content }) + "\\n");
+const commandFiles = ["GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_PATH", "GITHUB_STATE", "GITHUB_STEP_SUMMARY"].filter((name) => name in process.env);
+fs.appendFileSync(process.env.RECORD, JSON.stringify({ node: process.execPath, script: __filename, marker: process.env.MARKER, token: process.env.ACTIONS_RUNTIME_TOKEN, inputs, commandFiles, content }) + "\\n");
 if (process.env.UPLOADER === "fails") process.exit(1);
 if (process.env.UPLOADER === "hangs") setInterval(() => {}, 1000);
 `;
@@ -278,13 +279,24 @@ function runnerActions(t) {
   return { root, actions, env, script: path.join(actions, dist), recorded: () => jsonLines(env.RECORD) };
 }
 
-test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script with this node, the environment and every input", { timeout: 30_000 }, async (t) => {
+test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script with this node, the environment and every input, and none of the starting step's inputs or command files", { timeout: 30_000 }, async (t) => {
   const { uploadRunningUnits } = await runningUnits();
   const { root, actions, env, script: uploader, recorded } = runnerActions(t);
   const file = path.join(root, "running-units.json");
   writeFileSync(file, "the units");
 
-  await uploadRunningUnits({ file, name: "running-units-Windows-1-shard-2-a", actions, env, limitMs: 20_000 });
+  const gone = path.join(root, "gone", "command-file");
+  const startingStep = {
+    INPUT_SCRIPT: "the step's script",
+    "INPUT_GITHUB-TOKEN": "step-token",
+    GITHUB_OUTPUT: gone,
+    GITHUB_ENV: gone,
+    GITHUB_PATH: gone,
+    GITHUB_STATE: gone,
+    GITHUB_STEP_SUMMARY: gone,
+  };
+
+  await uploadRunningUnits({ file, name: "running-units-Windows-1-shard-2-a", actions, env: { ...env, ...startingStep }, limitMs: 20_000 });
 
   const [ran, ...more] = recorded();
   assert.deepEqual(more, []);
@@ -293,6 +305,7 @@ test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script w
   assert.equal(ran.marker, "passed on");
   assert.equal(ran.token, "runtime-token");
   assert.equal(ran.content, "the units");
+  assert.deepEqual(ran.commandFiles, []);
   assert.deepEqual(ran.inputs, {
     INPUT_NAME: "running-units-Windows-1-shard-2-a",
     INPUT_PATH: file,

@@ -280,6 +280,66 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
   }
 });
 
+test("5.80 · an edit tool aimed at a file under factory/plugins/<plugin>/ in the session's checkout or another git worktree of its repository, declaring a capability of that plugin's story, is refused unlisted or held, its path relative to its own checkout; a session's own listed capability, and the same path in another repository, are never refused", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    await withTempDir(async (root) => {
+      const main = path.join(root, "main");
+      const lane = path.join(root, "lane");
+      const elsewhere = path.join(root, "elsewhere");
+      const src = (folder: string, file: string) => path.join(folder, "factory", "plugins", "voice", "src", file);
+      for (const folder of [main, elsewhere]) {
+        mkdirSync(path.dirname(src(folder, "listen.ts")), { recursive: true });
+        writeFileSync(src(folder, "listen.ts"), "/**\n * Capability 1 · Listening: the microphone.\n */\nexport const listen = 1;\n");
+        writeFileSync(src(folder, "tools.ts"), "/**\n * Capability 2 · The read tools: what it reads.\n */\nexport const tools = 1;\n");
+        git(folder, "init", "-q");
+        git(folder, "add", ".");
+        git(folder, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "plugin");
+      }
+      git(main, "worktree", "add", "-q", "--detach", lane, "HEAD");
+
+      const library = await storytree.openProject(project);
+      const imported = await library.importPluginPlan("voice", {
+        story: { title: "Talk to storytree by voice" },
+        capabilities: [{ title: "1 · Listening", proposed: false, contracts: [] }, { title: "2 · The read tools", proposed: false, contracts: [] }],
+      });
+      const voice = (await library.projectTree()).stories.find((story) => story.id === imported.story)!;
+      const listen = voice.capabilities.find(({ title }) => title === "1 · Listening")!.id;
+      const tools = voice.capabilities.find(({ title }) => title === "2 · The read tools")!.id;
+      const arc = await library.createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
+      const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+      const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: main });
+      const gate = (session: string, folder: string, file: string) => editRefusal(as(session), main, [{ path: src(folder, file) }], declaredInTests);
+      const unlisted = { refused: "unlisted", capability: tools, title: "2 · The read tools", file: "factory/plugins/voice/src/tools.ts", listed: [listen] };
+
+      const mine = await park("listening", [listen]);
+      assert.equal((await claim(as("A"), mine, "driving listening")).ok, true);
+      assert.deepEqual(shown(await gate("A", main, "tools.ts")), { ...unlisted, increment: mine }, "in the session's checkout");
+      assert.deepEqual(shown(await gate("A", lane, "tools.ts")), { ...unlisted, increment: mine }, "in another worktree of the repository");
+      assert.equal(await gate("A", main, "listen.ts"), undefined, "a capability on the session's own list, in the checkout");
+      assert.equal(await gate("A", lane, "listen.ts"), undefined, "a capability on the session's own list, in the other worktree");
+      assert.equal(await gate("A", elsewhere, "tools.ts"), undefined, "a git repository that is no checkout of the session's");
+
+      const theirs = await park("read tools", [tools]);
+      assert.equal((await claim(as("B"), theirs, "driving the read tools")).ok, true);
+      await library.editIncrement(mine, { capabilities: [listen, tools] });
+      for (const folder of [main, lane]) {
+        const held = await gate("A", folder, "tools.ts");
+        assert.deepEqual(held?.refused === "held" ? [held.holder.session, held.on, held.file] : held, ["B", theirs, "factory/plugins/voice/src/tools.ts"], `held on the list of B's increment, in ${path.basename(folder)}`);
+      }
+    });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
 test("5.52 a file is placed by its session's increment's pending moves before the live plan: a capability the increment moves or renumbers answers to its new number in its new story and in its old one, whose packages may still hold its code, so a fold is asked for no capability it never touches (ADR-0966)", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });

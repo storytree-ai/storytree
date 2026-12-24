@@ -41,7 +41,7 @@ test("project remove takes a project off this computer's list and keeps its reco
   });
 });
 
-test("3.6: project delete says who loses the records and needs the name typed; refused in the project's own folder; from elsewhere it snapshots, then deletes", { timeout: 300_000 }, async () => {
+test("app-setup 3.6: project delete says who loses the records and needs the name typed; refused in the project's own folder; from elsewhere it snapshots, then deletes", { timeout: 300_000 }, async () => {
   await inWorld(command, async ({ project, elsewhere, home, run }) => {
     const server = await connect({ url: testServerUrl() });
     try {
@@ -101,7 +101,7 @@ test("a folder whose project was deleted (from another computer) is refused by a
   });
 });
 
-test("3.17 storytree import <folder> --project <project> imports it into the folder's project, saying the imported stories it added and, imported again, what moved; a refused folder is said with why", async () => {
+test("app-setup 6.30 storytree import <folder> --project <project> imports it into the folder's project, saying the imported stories it added and, imported again, what moved; a refused folder is said with why", async () => {
   await inWorld(command, async ({ elsewhere, run, library, project }) => {
     const shop = path.join(elsewhere, "shop");
     mkdirSync(shop);

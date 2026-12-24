@@ -1,7 +1,8 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { lint } from "../lint/index.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedDirectly(import.meta.url)) {
   process.exitCode = await lint({ root: fileURLToPath(new URL("../../../..", import.meta.url)), argv: process.argv.slice(2) });
 }

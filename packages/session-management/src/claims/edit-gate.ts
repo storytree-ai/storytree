@@ -52,6 +52,8 @@ async function refusalOf(context: GateContext, checkout: string, files: readonly
   return (await refusalsOf(context, checkout, files, declared, imports, noting, false, readsCode, isCode, factory))[0];
 }
 
+const PLACED = /^(?:packages|apps\/desktop|factory\/plugins)\//;
+
 async function refusalsOf(context: GateContext, checkout: string, files: readonly EditedFile[], declared: DeclaredCapabilities, imports: readonly ImportedFolderPlace[], noting: boolean, every: boolean, readsCode?: ReadsCode, isCode?: ReadsCode, factory?: string, afterShell = false): Promise<EditRefusal[]> {
   const located = files.flatMap((file) => {
     const absolute = path.resolve(checkout, file.path);
@@ -62,10 +64,10 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
   const placed = files.flatMap((file) => {
     const absolute = path.resolve(checkout, file.path);
     const relative = path.relative(checkout, absolute).split(path.sep).join("/");
-    if (relative.startsWith("packages/") || relative.startsWith("apps/desktop/")) return [{ ...file, root: checkout, relative }];
+    if (PLACED.test(relative)) return [{ ...file, root: checkout, relative }];
     const sibling = siblingCheckoutOf(absolute, checkout);
     const inSibling = sibling === undefined ? undefined : path.relative(sibling, absolute).split(path.sep).join("/");
-    if (sibling !== undefined && (inSibling!.startsWith("packages/") || inSibling!.startsWith("apps/desktop/"))) return [{ ...file, root: sibling, relative: inSibling! }];
+    if (sibling !== undefined && PLACED.test(inSibling!)) return [{ ...file, root: sibling, relative: inSibling! }];
     const root = factory === undefined ? undefined : factoryCheckoutOf(absolute, factory);
     const within = root === undefined ? undefined : path.relative(root, absolute).split(path.sep).join("/");
     return root !== undefined && within!.startsWith("plugins/") ? [{ ...file, root, relative: within! }] : [];

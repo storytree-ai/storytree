@@ -82,6 +82,7 @@ test("4.37 · a review session's one verdict decides the red: retried, retried a
     for (let round = 0; round < 3; round++) { await watchOnce(b.options); b.live.clear(); }
     assert.equal(b.reviews.length, 1);
     assert.match(b.reviews[0].brief, /`pnpm storytree health investigate --test "<title>" --unit <packages\/x> --seen "PR #41 at <head>" --evidence "[^`]*" --found "[^`]*" --increment increment_one`/);
+    assert.match(b.reviews[0].brief, /factory\/plugins\//);
     assert.doesNotMatch(b.reviews[0].brief, /arc increment new|arc_1a42179de853/);
     await recordVerdict({ dir: b.dir, pr: 41, kind, summary: "random timing on a loaded runner" });
     await watchOnce(b.options);

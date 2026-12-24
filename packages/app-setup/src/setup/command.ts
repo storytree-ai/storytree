@@ -79,14 +79,7 @@ export function writeLauncher(file: string, launcher: Buffer): void {
   writeFileSync(next, launcher);
   if (process.platform !== "win32") chmodSync(next, 0o755);
   try {
-    try {
-      // eslint-disable-next-line storytree/no-single-try-rename -- on a refusal it sets the held launcher aside and renames again
-      renameSync(next, file);
-    } catch (error) {
-      if (process.platform !== "win32" || !existsSync(file)) throw error;
-      setAside(file);
-      renameIntoPlaceSync(next, file);
-    }
+    renameIntoPlaceSync(next, file, { rename: renameSettingAside });
   } catch (error) {
     rmSync(next, { force: true });
     throw error;
@@ -131,6 +124,15 @@ export function removeCommand(where: CommandPath): "removed" | "none" {
     .filter((file) => existsSync(file) && isOurs(file) && isStrictlyInside(path.dirname(file), where.home));
   for (const file of ours) removeLauncher(file);
   return ours.length > 0 ? "removed" : "none";
+}
+
+function renameSettingAside(from: string, to: string): void {
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if (process.platform === "win32" && existsSync(to)) setAside(to);
+    throw error;
+  }
 }
 
 function setAside(file: string): void {

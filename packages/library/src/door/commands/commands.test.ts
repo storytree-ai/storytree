@@ -657,6 +657,7 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
   const library = await storytree.openProject(project);
   const move = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "move") as Verb<VerbInputs, LibraryVerbContext> | undefined;
   assert.ok(move, "the library family declares move");
+  assert.equal(move.writes, true, "a door runs it as a write, handing it the session as writer");
 
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const story = await library.addStory({ title: "Sign up" });
@@ -710,6 +711,7 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
     await assert.rejects(act(), why, said);
     assert.deepEqual(await library.history(), unchanged, `${said}: nothing is written`);
   };
+  await refused(() => run([], { capability: form.id }), (error) => error instanceof VerbRefusal && error.message === "this needs the contract's id", "no contract named");
   await refused(() => run([emails], {}), (error) => error instanceof VerbRefusal, "neither --capability nor --edge");
   await refused(() => run([emails], { capability: form.id, edge: sends.id }), (error) => error instanceof VerbRefusal, "both --capability and --edge");
   await refused(() => run([emails], { capability: form.id }, "library-lane"), (error) => error instanceof VerbRefusal && error.message.includes("library edit"), "no increment held on a branch");
@@ -717,4 +719,11 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
   await refused(() => run([emails, plannedHere], { capability: form.id }), (error) => (error instanceof VerbRefusal || error instanceof Error) && error.message.includes(plannedHere), "a list holding a contract planned on the held increment");
   claims.push({ session: "form-lane", capability: form.id, since, holder: "live" });
   await refused(() => run([emails], { capability: form.id }), (error) => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(form.id), "a move onto a capability another live session claims");
+  await refused(() => run([valid], { capability: link.id }), (error) => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(valid), "a move of a contract off a capability another live session claims");
+  claims.push({ session: "gone-lane", increment: "increment_000000000000", since, branch: "claude/gone" });
+  await refused(() => run([logs], { capability: notes.id }, "gone-lane"), (error) => error instanceof VerbRefusal && error.message.includes("library edit"), "a claim on an increment the library does not hold");
+
+  const numbered = await writtenBy(() => run([emails], { edge: sends.id }));
+  assert.equal(saidOf(numbered.text, emails), `  ${emails}  keeps its number`);
+  assert.deepEqual((await pendingOf()).at(-1), [emails, { edge: sends.id }], "no title is pended");
 });

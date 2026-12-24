@@ -753,6 +753,29 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.settleClosedPending(), []);
   });
 
+  contract("10.87", "a pending move of a contract since retired holds no number: another increment's move onto that capability takes it", async ({ work, flight, records }) => {
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ title: "1 · Email form", story: story.id });
+    const link = await work.addCapability({ title: "2 · Confirmation link", story: story.id });
+    const valid = await work.addContract({ title: "1.1 · Accepts a valid address", capability: form.id });
+    const bad = await work.addContract({ title: "1.2 · Rejects a bad address", capability: form.id });
+    const active = async () => {
+      const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+      await flight.advanceIncrement(increment.id, "active");
+      return increment.id;
+    };
+    const first = await active();
+    const second = await active();
+    const titleOn = async (increment: string, record: string) => {
+      const result = await flight.pendChange(increment, { record, fields: { capability: link.id } });
+      return result !== null && "pending" in result && "after" in result.pending ? result.pending.after["title"] : assert.fail(JSON.stringify(result));
+    };
+    assert.equal(await titleOn(first, bad.id), "2.1 · Rejects a bad address");
+    await records.retire(bad.id, "overtaken");
+    assert.equal(await titleOn(second, valid.id), "2.1 · Accepts a valid address");
+  });
+
   contract("10.91", "pendChanges given an active increment and a list of plan changes pends each as if pended alone in that order, numbers included, in one history entry, and returns each result in order; when any one is refused it throws that refusal and nothing is written", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const plan = async () => {

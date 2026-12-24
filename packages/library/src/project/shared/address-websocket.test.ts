@@ -65,7 +65,7 @@ async function gate(backend: { host: string; port: number }, refusal?: number): 
   };
 }
 
-async function proxy(allow = ["library.test"]): Promise<{ url: string; connects: string[]; close: () => Promise<void> }> {
+async function proxy(allow = ["library.test"], refusal = 403): Promise<{ url: string; connects: string[]; close: () => Promise<void> }> {
   const connects: string[] = [];
   const sockets = new Set<Socket>();
   const server = createHttpServer((_request, response) => response.writeHead(405).end());
@@ -74,7 +74,7 @@ async function proxy(allow = ["library.test"]): Promise<{ url: string; connects:
     connects.push(request.url ?? "");
     const [host, port] = (request.url ?? "").split(":");
     if (!allow.includes(host!)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+      socket.end(`HTTP/1.1 ${refusal} Refused\r\ncontent-length: 0\r\n\r\n`);
       return;
     }
     const upstream = dial(Number(port), "127.0.0.1", () => {
@@ -219,6 +219,65 @@ test("28.24 an upgrade the agent proxy refuses and one the gate refuses each say
   } finally {
     await Promise.allSettled(opened.map((server) => server.admin.end()));
     await Promise.all([front.close(), ...agents.map((agent) => agent.close())]);
+    await removeTemp(keys);
+  }
+});
+
+test("28.24 a proxy that answers CONNECT with 502 or 503 is reported as the proxy's refusal naming HTTPS_PROXY, not the library's host being down", async () => {
+  const keys = home();
+  const front = await gate(testServer());
+  try {
+    saveKey("postgres", "synthetic-password", { home: keys });
+    saveToken(keys);
+    for (const status of [502, 503]) {
+      const agent = await proxy([], status);
+      process.env.HTTPS_PROXY = agent.url;
+      const server = addressServer(`wss://someone@library.test:${front.port}/postgres`, 5_000, {}, undefined, CA);
+      try {
+        await assert.rejects(server.admin.query("SELECT 1"), (error: unknown) => {
+          const explained = server.explain(error);
+          assert.ok(explained instanceof ConnectionError, String(error));
+          assert.equal(explained.problem, "unreachable", explained.message);
+          assert.ok(explained.message.startsWith(`The proxy this computer's HTTPS_PROXY names refused to connect to library.test:${front.port} (HTTP ${status}):`), explained.message);
+          assert.doesNotMatch(explained.message, /\bdown\b|tunnel|synthetic-/, explained.message);
+          return true;
+        });
+        assert.deepEqual(agent.connects, [`library.test:${front.port}`]);
+      } finally {
+        await server.admin.end().catch(() => {});
+        await agent.close();
+      }
+    }
+    assert.equal(front.upgrades.length, 0);
+  } finally {
+    await front.close();
+    await removeTemp(keys);
+  }
+});
+
+test("28.24 an upgrade the gate answers 401 is an access refusal giving the status and naming the token's variables, never showing a secret", async () => {
+  const keys = home();
+  const [front, agent] = [await gate(testServer(), 401), await proxy()];
+  let server: ReturnType<typeof addressServer> | undefined;
+  try {
+    saveKey("postgres", "synthetic-password", { home: keys });
+    saveToken(keys);
+    process.env.HTTPS_PROXY = agent.url;
+    server = addressServer(`wss://someone@library.test:${front.port}/postgres`, 5_000, {}, undefined, CA);
+    await assert.rejects(server.admin.query("SELECT 1"), (error: unknown) => {
+      const explained = server!.explain(error);
+      assert.ok(explained instanceof ConnectionError, String(error));
+      assert.equal(explained.problem, "access", explained.message);
+      assert.ok(explained.message.startsWith(`library.test:${front.port} refused the connection (HTTP 401): Cloudflare Access did not let it through.`), explained.message);
+      assert.match(explained.message, /CF_ACCESS_CLIENT_ID/, explained.message);
+      assert.match(explained.message, /CF_ACCESS_CLIENT_SECRET/, explained.message);
+      assert.doesNotMatch(explained.message, /synthetic-/, explained.message);
+      return true;
+    });
+    assert.ok(front.upgrades.length > 0, "the gate was never asked");
+  } finally {
+    await server?.admin.end().catch(() => {});
+    await Promise.all([front.close(), agent.close()]);
     await removeTemp(keys);
   }
 });

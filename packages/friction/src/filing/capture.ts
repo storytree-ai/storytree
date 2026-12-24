@@ -146,7 +146,7 @@ export async function reinforceFriction(library: Library, id: string, recurrence
     ] }, options);
     if (saved?.type !== "friction") throw new CaptureError(`Friction item ${id} is no longer there to reinforce.`);
     return saved;
-  }, options?.signal === undefined ? undefined : { signal: options.signal });
+  }, options);
 }
 
 function requireConcreteEvidence(evidence: string): void {

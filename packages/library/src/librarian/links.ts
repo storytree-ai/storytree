@@ -28,7 +28,7 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
     const linked = await library.editNote(from, { links: [...(stored?.fields.links ?? []), to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
     if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}`);
     return linked;
-  }, writer?.signal === undefined ? undefined : { signal: writer.signal });
+  }, writer);
 }
 
 async function linkResearch(library: LibrarianLibrary, work: SchemaRecord<"arc"> | SchemaRecord<"increment">, to: string, writer?: WriteOptions): Promise<SchemaRecord<"arc"> | SchemaRecord<"increment">> {

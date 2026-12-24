@@ -110,7 +110,7 @@ export async function route(library: Library, id: string, to: Route, reason: str
           if (current.type !== "friction" || current.fields.state !== "dismissed") refuseAnotherRoute(current, to);
         },
       });
-    }, writer.signal === undefined ? undefined : { signal: writer.signal });
+    }, writer);
   }
   return (await library.editNote(id, judgement, { ...writer, checkCurrent: (current) => refuseAnotherRoute(current, to) })) as SchemaRecord<"friction">;
 }

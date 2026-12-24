@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 function main() {
   const [home, run, minutesText, command, ...args] = process.argv.slice(2);
@@ -20,7 +22,7 @@ function main() {
     const startedAt = Date.now();
     const expiresAt = startedAt + minutes * 60_000;
     writeFileSync(pending, JSON.stringify({ run, startedAt, expiresAt }), { flag: "wx" });
-    renameSync(pending, file);
+    renameIntoPlaceSync(pending, file);
     console.error(`Automatic updates held for ${run} until ${new Date(expiresAt).toISOString()} or this command ends.`);
     const result = spawnSync(command, args, { stdio: "inherit", windowsHide: true });
     if (result.error) console.error(result.error.message);

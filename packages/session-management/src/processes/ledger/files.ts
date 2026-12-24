@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import path from 'node:path';
 import type { z } from 'zod';
+import { renameIntoPlace } from '@storytree/file-replacement';
 import { gapSchema, outcomeSchema, runSchema } from './records.js';
 import type { ObservationGap, RequestEvidence, RunRecord } from './records.js';
 
@@ -21,7 +22,7 @@ export async function writeRecord(file: string, value: unknown): Promise<void> {
     const handle = await open(temporary, 'wx', 0o600);
     try { await handle.writeFile(`${JSON.stringify(value)}\n`); await handle.sync(); }
     finally { await handle.close(); }
-    await rename(temporary, file);
+    await renameIntoPlace(temporary, file);
     if (process.platform !== 'win32') {
       const directory = await open(dir, 'r');
       try { await directory.sync(); } finally { await directory.close(); }

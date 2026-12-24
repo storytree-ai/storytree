@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
-import { chmodSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 export interface Installation {
   readonly installationId: string;
@@ -73,7 +75,7 @@ export function publishConnection(dataDir: string, installation: Installation, s
   const handoff = { version: 1, installationId: installation.installationId, ownerToken, port, user: signIn.user, password: signIn.password };
   const scratch = writePrivate(dir, JSON.stringify(handoff));
   try {
-    renameSync(scratch, path.join(dir, "connection.json"));
+    renameIntoPlaceSync(scratch, path.join(dir, "connection.json"));
   } finally {
     rmSync(scratch, { force: true });
   }

@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline as pipe } from "node:stream/promises";
+
+import { renameIntoPlace } from "@storytree/file-replacement";
 
 import type { Embedder, EmbedderSource } from "./embedding.js";
 
@@ -100,7 +102,7 @@ async function downloadMissing(folder: string): Promise<void> {
     if (!response.ok || response.body === null) throw new Error(`${url} answered ${response.status}`);
     await mkdir(path.dirname(at), { recursive: true });
     await pipe(Readable.fromWeb(response.body as import("node:stream/web").ReadableStream), createWriteStream(`${at}.part`));
-    await rename(`${at}.part`, at);
+    await renameIntoPlace(`${at}.part`, at);
   }
 }
 

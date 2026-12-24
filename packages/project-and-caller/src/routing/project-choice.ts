@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 export function readProjectChoice(file: string): string | undefined {
   let text: string;
@@ -27,7 +29,7 @@ export function recordProjectChoice(file: string, project: string): void {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, `${JSON.stringify({ current: project })}\n`, { encoding: "utf8", flag: "wx", flush: true });
-    renameSync(temporary, file);
+    renameIntoPlaceSync(temporary, file);
   } finally {
     rmSync(temporary, { force: true });
   }

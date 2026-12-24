@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
-import { appendFile, chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { ActivityLog } from "../activity/index.js";
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { Line } from "@storytree/library";
 import { ContextFold, contextReading, transcriptLines, type ContextReading, type StoredAt, type TranscriptReader } from "../session-measurement/context/context.js";
 import { sessionWindow, type SessionWindow } from "../session-measurement/context/window.js";
@@ -130,7 +131,7 @@ export class TranscriptCache {
       } else {
         const temporary = `${file}.${process.pid}.${randomBytes(4).toString("hex")}`;
         await writeFile(temporary, batch.records.length === 0 ? "" : `${JSON.stringify({ from: 0, finish: batch.finish, records: batch.records })}\n`, { mode: 0o600 });
-        await rename(temporary, file);
+        await renameIntoPlace(temporary, file);
       }
     } catch {
     }

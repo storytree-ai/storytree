@@ -53,6 +53,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/file-replacement": "workspace:*",
     "@storytree/library": "workspace:*",
     "jose": "6.2.12",
     "koffi": "^3.3.2",

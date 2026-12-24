@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { renameIntoPlace, type RenameOptions } from "@storytree/file-replacement";
 import { storytreeHome } from "@storytree/project-and-caller";
 import { defaultHomes, registeredHookScripts, type Homes } from "@storytree/session-management";
 
@@ -17,6 +18,7 @@ export interface FollowMainOptions {
   readonly storytreeHome?: string;
   readonly homes?: Homes;
   readonly build?: (outdir: string) => Promise<unknown>;
+  readonly moving?: RenameOptions;
 }
 
 const KEPT = 3;
@@ -35,7 +37,8 @@ export async function builtFromMain(options: FollowMainOptions): Promise<HookCom
     const building = `${dir}.building-${process.pid}`;
     try {
       await (options.build ?? buildBins)(building);
-      renameSync(building, dir);
+      const move = options.moving?.rename ?? renameSync;
+      await renameIntoPlace(building, dir, { ...options.moving, rename: (from, to) => (existsSync(script) ? undefined : move(from, to)) });
     } catch (error) {
       if (!existsSync(script)) throw error;
     } finally {

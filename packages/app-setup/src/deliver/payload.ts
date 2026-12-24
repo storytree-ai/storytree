@@ -4,6 +4,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, r
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
+
 export type Architecture = "x64" | "arm64";
 export interface InstalledTools {
   readonly dir: string;
@@ -153,7 +155,7 @@ export function refreshTools(installDir: string, bundled: string): boolean {
   rmSync(next, { recursive: true, force: true });
   cpSync(bundled, next, { recursive: true });
   if (existsSync(dir)) renameSync(dir, old);
-  renameSync(next, dir);
+  renameIntoPlaceSync(next, dir);
   rmSync(old, { recursive: true, force: true });
   return true;
 }

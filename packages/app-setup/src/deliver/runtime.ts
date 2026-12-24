@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
+
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { Architecture } from "./payload.js";
 
 export interface Runtime {
@@ -59,7 +61,7 @@ export async function stageRuntime(file: string, runtime: Runtime, download: typ
   try {
     writeFileSync(temp, bytes);
     chmodSync(temp, 0o755);
-    renameSync(temp, file);
+    await renameIntoPlace(temp, file);
   } finally { rmSync(temp, { force: true }); }
 }
 

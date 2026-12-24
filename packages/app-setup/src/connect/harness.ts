@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 export type { Harness } from "@storytree/project-and-caller/caller";
 export interface InstalledToolServerCommand {
@@ -52,7 +54,7 @@ export function save(file: string, before: string | undefined, after: string): v
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     writeFileSync(temporary, after, { flag: "wx", mode: existsSync(file) ? statSync(file).mode & 0o777 : 0o600 });
-    renameSync(temporary, file);
+    renameIntoPlaceSync(temporary, file);
   } finally { rmSync(temporary, { force: true }); }
 }
 

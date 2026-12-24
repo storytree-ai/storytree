@@ -33,6 +33,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/file-replacement": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/leases": "workspace:*",
     "pg": "^8.23.0",

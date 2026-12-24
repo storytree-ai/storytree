@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+
+import { renameIntoPlace } from "@storytree/file-replacement";
 
 export interface ForestSnapshot {
   version: 1;
@@ -14,7 +16,7 @@ export async function saveForestSnapshot(file: string, read: () => Promise<Fores
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, JSON.stringify(snapshot) + "\n", { flag: "wx" });
-    await rename(temporary, file);
+    await renameIntoPlace(temporary, file);
   } finally {
     await rm(temporary, { force: true });
   }

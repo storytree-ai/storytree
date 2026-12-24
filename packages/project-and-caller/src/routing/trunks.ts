@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 import type { Storytree } from "@storytree/library";
 import type { Pool } from "pg";
 
@@ -52,7 +53,7 @@ export function machineOf(home: string): Machine {
   mkdirSync(home, { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(machine, null, 2)}\n`);
-  renameSync(temp, file);
+  renameIntoPlaceSync(temp, file);
   return machine;
 }
 
@@ -197,7 +198,7 @@ function keep(home: string, machine: string, trunks: readonly { project: string;
     const file = path.join(home, APPROVALS_FILE);
     const temp = `${file}.${process.pid}.tmp`;
     writeFileSync(temp, `${JSON.stringify({ machine, trunks }, null, 2)}\n`);
-    renameSync(temp, file);
+    renameIntoPlaceSync(temp, file);
   } catch {
   }
 }

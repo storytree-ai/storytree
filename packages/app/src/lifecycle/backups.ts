@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, closeSync, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, createReadStream, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, writeSync } from "node:fs";
 import path from "node:path";
 
+import { renameIntoPlace } from "@storytree/file-replacement";
 import type { ProjectSnapshot, SnapshotPage, Storytree } from "@storytree/library";
 
 export const BACKUP_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -34,7 +35,7 @@ export async function backUp({ storytree, projects, dir, now = new Date(), keep 
       const file = path.join(folder, name);
       if (process.platform === "win32") windowsPermissions([{ file: `${file}.partial`, kind: "create" }]);
       await writeSnapshot(`${file}.partial`, first, pages, stringify);
-      renameSync(`${file}.partial`, file);
+      await renameIntoPlace(`${file}.partial`, file);
       written.push(file);
       const snapshots = readdirSync(folder).filter((entry) => SNAPSHOT_FILE.test(entry)).sort();
       for (const old of snapshots.slice(0, Math.max(0, snapshots.length - keep))) rmSync(path.join(folder, old));

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 import type { NewLine } from "@storytree/library";
 
 import { filtersOff, runGit, type Git as RunGit } from "../activity/git.js";
@@ -42,7 +43,7 @@ export function shellEdits(home: string, root: string, line: NewLine, failed: (e
     }
     temporary = `${file}.${randomUUID()}.part`;
     writeFileSync(temporary, JSON.stringify({ head: current.head, files: [...current.files], untracked: [...current.untracked], reflog: current.reflog }));
-    renameSync(temporary, file);
+    renameIntoPlaceSync(temporary, file);
     if (learning) learn(home, OBSERVE_STEP, Date.now() - from);
     if (files.length === 0 || line.kind !== "command-run") return [];
     const { command: _command, call: _call, kind: _kind, ...common } = line;

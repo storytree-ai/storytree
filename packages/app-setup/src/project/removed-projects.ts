@@ -1,5 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { renameIntoPlaceSync } from "@storytree/file-replacement";
 
 const REMOVED_FILE = "removed-projects.json";
 
@@ -35,7 +37,7 @@ export function recordRemovedProjects(home: string, removed: readonly HiddenProj
   const identities = Object.fromEntries(removed.flatMap((each) => (each.identity === undefined ? [] : [[each.name, each.identity]])));
   const folders = Object.fromEntries(removed.flatMap((each) => (each.folder === undefined ? [] : [[each.name, each.folder]])));
   writeFileSync(temp, `${JSON.stringify({ removed: [...new Set(removed.map((each) => each.name))].sort(), identities, folders }, null, 2)}\n`);
-  renameSync(temp, file);
+  renameIntoPlaceSync(temp, file);
 }
 
 export function keepOnThisComputer(project: string, home: string): void {

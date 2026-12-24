@@ -1,13 +1,14 @@
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { scrubEvidence, seedFilesFor, seedRecordProblems } from "../seed-records/seed-records.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === "--scrub") {
+if (startedDirectly(import.meta.url) && process.argv[2] === "--scrub") {
   const folder = path.resolve(process.argv[3] ?? ".");
   const changed = scrubEvidence(folder);
   console.log(`${changed.length} capture${changed.length === 1 ? "" : "s"} scrubbed under ${folder}`);
-} else if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+} else if (startedDirectly(import.meta.url)) {
   const root = fileURLToPath(new URL("../../../..", import.meta.url));
   const files = seedFilesFor(root);
   const problems = seedRecordProblems(root, files);

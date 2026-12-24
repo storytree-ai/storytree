@@ -6,7 +6,7 @@ import { gunzipSync, inflateRawSync } from "node:zlib";
 
 import { redactionsIn } from "@storytree/evidence-seed";
 
-import { changedFiles } from "@storytree/base-dev-loop/test-scope";
+import { changedFiles, WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 
 export const OWNER_WORDS = [{ what: "the owner's username", hash: "eae1206e68ff609dc03e5b25c4b2c2c4868d80901fa7319560f3a6469fcab8ff", length: 5, exact: false }];
 
@@ -154,10 +154,12 @@ export function fileCounts(bytes, words = OWNER_WORDS, count = leakCounts) {
   return counts;
 }
 
+const WORKSPACE_FOLDER = new RegExp(`^(?:${WORKSPACE_ROOTS.join("|")})/[^/]+(?=/)`);
+
 export function folderOf(file) {
   const parts = file.split("/");
   if (parts.length === 1) return "(root)";
-  return ["packages", "apps"].includes(parts[0]) && parts.length > 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+  return WORKSPACE_FOLDER.exec(file)?.[0] ?? parts[0];
 }
 
 export function scanTree(root, files, words = OWNER_WORDS) {

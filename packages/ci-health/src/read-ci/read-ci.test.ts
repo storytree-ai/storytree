@@ -504,6 +504,59 @@ test("3.13 each run is scoped by the 'scope:' line its log opens with: a contrac
   assert.equal(whole.asked.some((route) => route.includes("runs/6/")), false);
 });
 
+async function voicePlugin(library: Library, folder: string): Promise<{ contract: string; commit: string }> {
+  const imported = await library.importPluginPlan("voice", {
+    story: { title: "Talk by voice" },
+    capabilities: [{ title: "1 · Listening", proposed: false, contracts: [{ title: "1.1 · Listening hears a word" }] }],
+  });
+  const story = (await library.projectTree()).stories.find(({ id }) => id === imported.story)!;
+  mkdirSync(path.join(folder, "factory/plugins/voice/src"), { recursive: true });
+  writeFileSync(path.join(folder, "factory/plugins/voice/src/listen.test.js"), `import { test } from "node:test";\ntest("1.1 listening hears a word", () => {});\n`);
+  const git = (...args: string[]) => execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" }).trim();
+  git("add", ".");
+  git("commit", "-q", "-m", "voice");
+  return { contract: story.capabilities[0]!.contracts[0]!.id, commit: git("rev-parse", "HEAD") };
+}
+
+const heard = (result: "ok" | "not ok") => ["2026-10-10T08:35:06.0000000Z TAP version 13", `2026-10-10T08:35:06.1000000Z ${result} 1 - 1.1 listening hears a word`].join("\n");
+
+test("3.1 · a plugin story's tests under factory/plugins/<name>/ in the run's commit are read and credit its contract", async (t) => {
+  const { library } = await shopLibrary(t);
+  const { folder } = projectFolder(t);
+  const { contract, commit } = await voicePlugin(library, folder);
+
+  const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), heard("ok")) });
+  assert.equal(read.written, true, read.written ? "" : read.why);
+  assert.equal((await library.health(contract)).verified.state, "passing");
+});
+
+test("3.13 · a run whose 'scope:' line names factory/plugins/<name> judges that plugin's contracts, and a plugin the newest run left out is verified from the newest run that scoped it in", async (t) => {
+  const { library, contracts } = await shopLibrary(t);
+  const { folder } = projectFolder(t);
+  const { contract, commit } = await voicePlugin(library, folder);
+  const affected = (dir: string) => `2026-10-10T08:35:05.2765737Z scope: affected — ${dir} — changed: ${dir}`;
+  const logs: Record<number, string> = {
+    70: [affected("packages/check-out"), tap("ok")].join("\n"),
+    60: [affected("factory/plugins/voice"), heard("not ok")].join("\n"),
+    50: ["2026-10-10T08:35:05.2765737Z scope: full — everything — a root file changed", tap("not ok"), heard("ok")].join("\n"),
+  };
+  const run = (id: number) => ({ id, conclusion: "success", head_sha: commit, html_url: `https://github.com/acme/shop/actions/runs/${id}` });
+  const asked = github((query) => (pushRunsOnTrunk(commit)(query).length === 0 ? [] : [run(7), run(6), run(5)]), "");
+  const json = asked.json;
+  asked.json = async (route) => {
+    const id = /actions\/runs\/(\d+)\/jobs$/.exec(route)?.[1];
+    return id === undefined ? json(route) : { jobs: [{ id: Number(id) * 10, conclusion: "success", name: "verify on Linux" }] };
+  };
+  asked.text = async (route) => logs[Number(/jobs\/(\d+)\/logs$/.exec(route)?.[1])] ?? "";
+
+  const read = await readProjectCi({ library, git: gitIn(folder), github: asked });
+  assert.equal(read.written, true, read.written ? "" : read.why);
+  const { verified } = await library.health(contract);
+  assert.equal(verified.state, "failing", "the run that scoped the plugin in failed its test");
+  assert.match(verified.note ?? "", /run https:\/\/github\.com\/acme\/shop\/actions\/runs\/6$/);
+  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing", "check-out is read from the newest run");
+});
+
 test("4.2 a CI reading writes a skip as a test run does: a verdict the newest run skipped is marked not re-run at its commit and run, carrying that verdict, and the same mark is not written again", async (t) => {
   const { library, contracts } = await shopLibrary(t);
   const { folder, commit } = projectFolder(t);

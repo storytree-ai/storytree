@@ -342,7 +342,7 @@ test("5.6 `question check` says whether a question's review is fresh or lapsed; 
   });
 });
 
-test("5.7 `library edit <question>` corrects an open question's wording in place; a settled question refuses a wording edit, pointing at its standing answer, but takes `--links` adding to the links it has", async () => {
+test("library 17.77 `library edit <question>` corrects an open question's wording in place; a settled question refuses a wording edit, pointing at its standing answer, but takes `--links` adding to the links it has", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();

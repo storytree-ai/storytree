@@ -14,7 +14,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("3.11 a list field given to `new` or `edit` as comma-separated ids is written as a list, from any shell", async () => {
+test("library 17.60 a list field given to `new` or `edit` as comma-separated ids is written as a list, from any shell", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const decisions = await Promise.all(["Mailer", "Hosting"].map((title) => library.recordDecision({ title, text: "Use the service", status: "proposed" })));
@@ -41,7 +41,7 @@ test("3.11 a list field given to `new` or `edit` as comma-separated ids is writt
   });
 });
 
-test("3.13 `new check` writes a quality control check enforcing a principle, and `read` returns it whole", async () => {
+test("library 17.62 `new check` writes a quality control check enforcing a principle, and `read` returns it whole", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const rule = await library.writeKnowledge("principle", { title: "Test creation", description: "How tests are written", statement: "A test can disagree with the code", why: "Else it proves nothing", howToApply: "Work the expected value by hand" });
@@ -58,7 +58,7 @@ test("3.13 `new check` writes a quality control check enforcing a principle, and
   });
 });
 
-test("3.15 `new contract` numbers past the capability's contracts and the numbers its story package's tests carry, as plan_contract does", async () => {
+test("library 17.64 `new contract` numbers past the capability's contracts and the numbers its story package's tests carry, as plan_contract does", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "The shop" });
@@ -76,7 +76,7 @@ test("3.15 `new contract` numbers past the capability's contracts and the number
   });
 });
 
-test("3.21 `new contract`'s answer counts the capability's other contracts that no numbered test carries yet and says to list them with `storytree map`, as plan_contract does", async () => {
+test("library 17.69 `new contract`'s answer counts the capability's other contracts that no numbered test carries yet and says to list them with `storytree map`, as plan_contract does", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "The shop" });
@@ -100,7 +100,7 @@ test("3.21 `new contract`'s answer counts the capability's other contracts that 
   });
 });
 
-test("3.16 `new contract` with a title past 300 characters is written, and its answer adds an advisory quoting the library's definition of a contract; a shorter title gets none", async () => {
+test("library 17.65 `new contract` with a title past 300 characters is written, and its answer adds an advisory quoting the library's definition of a contract; a shorter title gets none", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "The shop" });
@@ -118,7 +118,7 @@ test("3.16 `new contract` with a title past 300 characters is written, and its a
   });
 });
 
-test("3.14 `library edit` and `retire`, run by a session holding an increment, hold a change to a record planned before it as a pending change on the increment, the live record left alone; `library read` of the increment, which the edit's next step names, lists each under its pending field as before and after, or its retirement (ADR-0966)", async () => {
+test("library 17.63 `library edit` and `retire`, run by a session holding an increment, hold a change to a record planned before it as a pending change on the increment, the live record left alone; `library read` of the increment, which the edit's next step names, lists each under its pending field as before and after, or its retirement (ADR-0966)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -158,7 +158,7 @@ test("3.14 `library edit` and `retire`, run by a session holding an increment, h
   });
 });
 
-test("3.14 `library edit --project <another>`, run by a session holding an increment in that project's library on a branch, holds a change to a record planned before it as a pending change on that increment, the live record left alone, run from a folder whose project is not that one (ADR-0966, ADR-1348 D3)", async () => {
+test("library 17.63 `library edit --project <another>`, run by a session holding an increment in that project's library on a branch, holds a change to a record planned before it as a pending change on that increment, the live record left alone, run from a folder whose project is not that one (ADR-0966, ADR-1348 D3)", async () => {
   await inWorld(command, async (world) => {
     const name = uniqueProjectName();
     const server = await connect({ url: testServerUrl() });
@@ -192,7 +192,7 @@ test("3.14 `library edit --project <another>`, run by a session holding an incre
   });
 });
 
-test("3.14 `library edit … --increment <increment>`, run by a session holding that increment on a branch, takes the increment as where the write goes, not as a record field, and holds a change to a contract planned before it as a pending change on that increment, the live contract left alone (ADR-0966, ADR-1348 D3)", async () => {
+test("library 17.63 `library edit … --increment <increment>`, run by a session holding that increment on a branch, takes the increment as where the write goes, not as a record field, and holds a change to a contract planned before it as a pending change on that increment, the live contract left alone (ADR-0966, ADR-1348 D3)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -236,7 +236,7 @@ async function shopWithCart(world: World) {
   return { library, story, claims, pricing, receipts, parentOf };
 }
 
-test("3.23 `library edit <capability> --parent <id>` nests it under a parent whose code, read from the project's code survey, has a folder with its own entry file, and refuses one whose code has none, naming the parent and the rule, with nothing written", async () => {
+test("library 17.71 `library edit <capability> --parent <id>` nests it under a parent whose code, read from the project's code survey, has a folder with its own entry file, and refuses one whose code has none, naming the parent and the rule, with nothing written", async () => {
   await inWorld(command, async (world) => {
     const { library, claims, pricing, receipts, parentOf } = await shopWithCart(world);
 
@@ -256,7 +256,7 @@ test("3.23 `library edit <capability> --parent <id>` nests it under a parent who
   });
 });
 
-test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async () => {
+test("library 17.71 · `library edit <capability> --parent <id>` and `--parent none`, run by a session holding an increment on a branch, each wait pending on that increment with the live plan unchanged, alone or beside --title, and the answer says so; with --live the nest and the clear go to the live plan", async () => {
   await inWorld(command, async (world) => {
     const { library, story, claims, pricing, receipts, parentOf } = await shopWithCart(world);
     const labels = await library.addCapability({ story: story.id, title: "Labels" });
@@ -297,7 +297,7 @@ test("3.23 · `library edit <capability> --parent <id>` and `--parent none`, run
   });
 });
 
-test("3.23 · `library edit <capability> --parent <id>` run in a git worktree reads that worktree's branch: a parent whose folder with its own entry file is committed on the branch, not on main, takes the nest there, though main refuses it", async () => {
+test("library 17.71 · `library edit <capability> --parent <id>` run in a git worktree reads that worktree's branch: a parent whose folder with its own entry file is committed on the branch, not on main, takes the nest there, though main refuses it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Shop" });
@@ -344,7 +344,7 @@ async function reCutShop(world: World) {
   return { ...shop, promise, arc, increment, pendingOn };
 }
 
-test("3.131 · library edit <capability> --parent <id>, under a claimed increment whose pending retitle gives the parent the number its tests carry, waits on that increment with the live plan unchanged; with --live, or from a session holding no increment, it is refused for want of a level and nothing is written", async () => {
+test("library 17.76 · library edit <capability> --parent <id>, under a claimed increment whose pending retitle gives the parent the number its tests carry, waits on that increment with the live plan unchanged; with --live, or from a session holding no increment, it is refused for want of a level and nothing is written", async () => {
   await inWorld(command, async (world) => {
     const { library, claims, receipts, promise, increment, pendingOn } = await reCutShop(world);
     const log = await openActivityLog(testServerUrl());
@@ -384,7 +384,7 @@ test("3.131 · library edit <capability> --parent <id>, under a claimed incremen
   });
 });
 
-test("3.131 · library edit <capability> --parent <id>, under a claimed increment on which the capability's move to the parent's story is pending, waits on that increment with the live plan unchanged", async () => {
+test("library 17.76 · library edit <capability> --parent <id>, under a claimed increment on which the capability's move to the parent's story is pending, waits on that increment with the live plan unchanged", async () => {
   await inWorld(command, async (world) => {
     const { library, receipts, increment, pendingOn } = await reCutShop(world);
     const billing = await library.addStory({ title: "Billing" });
@@ -418,7 +418,7 @@ test("3.131 · library edit <capability> --parent <id>, under a claimed incremen
   });
 });
 
-test("3.131 · library edit <capability> --parent <id> --increment <increment>, from a session holding two increments, reads the parent's code levels with the named increment's pending changes laid over and waits on it, though the same edit naming none is refused", async () => {
+test("library 17.76 · library edit <capability> --parent <id> --increment <increment>, from a session holding two increments, reads the parent's code levels with the named increment's pending changes laid over and waits on it, though the same edit naming none is refused", async () => {
   await inWorld(command, async (world) => {
     const { library, claims, receipts, arc, increment, pendingOn } = await reCutShop(world);
     const other = await library.addIncrement({ arc: arc.id, title: "Price list", objective: "Price the shop", body: "Red then green" });
@@ -452,7 +452,7 @@ test("3.131 · library edit <capability> --parent <id> --increment <increment>, 
   });
 });
 
-test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too", async () => {
+test("library 17.74 · `library edit --help` names `--frontCoverOf <story|capability>` as how an existing decision becomes that story's or capability's founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too", async () => {
   await inWorld(command, async (world) => {
     const help = await world.run(["library", "edit", "--help"]);
 
@@ -466,7 +466,7 @@ test("3.129 · `library edit --help` names `--frontCoverOf <story|capability>` a
   });
 });
 
-test("3.130 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too, and the decision is unchanged", async () => {
+test("library 17.75 · `library edit <decision> --links <capability>` is refused naming `library edit <decision> --frontCoverOf <story|capability>` as how an existing decision becomes its founding decision, and says that frontCoverOf is a list the edit replaces whole, so the shelves to keep are named too, and the decision is unchanged", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign up" });

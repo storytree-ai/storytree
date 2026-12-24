@@ -223,3 +223,38 @@ test("2.5 · measureReadersOf carries a reader's recordedBy, action and quantity
   assert.deepEqual(carried(readers.find(({ measure }) => measure === recorded)), { recordedBy: "lag box", action: "turn-forest", quantity: "longest-frame" });
   assert.deepEqual(carried(readers.find(({ measure }) => measure === plain)), {}, "a reader naming none has none of the three keys");
 });
+
+function pluginOf(folder: string, name: string, manifest: Record<string, unknown>, module?: string): void {
+  const home = path.join(folder, "factory/plugins", name);
+  mkdirSync(path.join(home, "src"), { recursive: true });
+  writeFileSync(path.join(home, "package.json"), JSON.stringify({ name: `@ws/plugin-${name}`, story: BETA, exports: { "./measures": "./src/measures.mjs" }, storytree: { measures: [{ from: "./measures", export: "READERS" }] }, ...manifest }));
+  if (module !== undefined) writeFileSync(path.join(home, "src/measures.mjs"), module);
+}
+
+test("2.1 · a plugin's declared readers under factory/plugins/<plugin>/ are read and paired as a package's are, each named by that whole folder, apart from a package of the same folder name", async (t) => {
+  const inPlugin = "measure_400000000001";
+  const inPackage = "measure_400000000002";
+  const folder = checkout(t, [{ folder: "megaphone", story: ALPHA, readers: [{ measure: inPackage, version: 1 }] }]);
+  pluginOf(folder, "megaphone", {}, `export const READERS = [{ measure: ${JSON.stringify(inPlugin)}, version: 3 }];\n`);
+
+  const readers = await seam.measureReadersOf(folder);
+  assert.deepEqual(
+    readers.map(({ package: pkg, story, measure, version }) => ({ package: pkg, story, measure, version })).sort((a, b) => a.measure.localeCompare(b.measure)),
+    [
+      { package: "factory/plugins/megaphone", story: BETA, measure: inPlugin, version: 3 },
+      { package: "packages/megaphone", story: ALPHA, measure: inPackage, version: 1 },
+    ],
+  );
+  const pairings = seam.pairMeasures([{ id: inPlugin, fields: measureFields("Shout time", BETA, 3) }, { id: inPackage, fields: measureFields("Echo time", ALPHA, 1) }], readers);
+  assert.deepEqual([pairingOf(pairings, ALPHA), pairingOf(pairings, BETA)], [{ paired: [inPackage], unpaired: [] }, { paired: [inPlugin], unpaired: [] }]);
+});
+
+test("2.1 · a plugin declaring readers its exports map does not name, or a module exporting no array of them, is an error naming factory/plugins/<plugin>", async (t) => {
+  const unnamed = checkout(t, []);
+  pluginOf(unnamed, "foghorn", { exports: {} });
+  await assert.rejects(seam.measureReadersOf(unnamed), { message: 'factory/plugins/foghorn declares measure readers from "./measures", which its exports map does not name' });
+
+  const empty = checkout(t, []);
+  pluginOf(empty, "lantern", {}, "export const OTHER = [];\n");
+  await assert.rejects(seam.measureReadersOf(empty), { message: "factory/plugins/lantern's ./src/measures.mjs exports no array of measure readers as READERS" });
+});

@@ -147,8 +147,7 @@ function addRemediesTool(define: Define): void {
     "Add friction to what an already-queued increment remedies, keeping those it had: the increment is then the fix the friction can be routed to (route: tool). Each friction must be live.",
     z.object({ increment: id("increment"), frictions: z.array(z.string().min(1)).min(1).describe("The ids of the friction it remedies") }),
     async ({ increment, frictions }, { library, writer }) => {
-      const had = (await library.get(increment))?.fields as { remedies?: string[] } | undefined;
-      const edited = await library.editIncrement(increment, { remedies: [...new Set([...(had?.remedies ?? []), ...frictions])] }, writer);
+      const edited = await library.editIncrement(increment, (stored) => ({ remedies: [...new Set([...(stored.remedies ?? []), ...frictions])] }), writer);
       if (edited === null) return noIncrement(increment);
       return { text: `${quoted(edited.fields.title)} (${increment}) now remedies ${edited.fields.remedies?.join(", ")}.`, data: { id: increment } };
     },
@@ -262,17 +261,17 @@ function raiseQuestionTool(define: Define): void {
     }),
     async ({ holds, ...asked }, call) => {
       const { library, writer } = call;
-      const holding = new Map<string, { heldOn: string[]; arc: string }>();
+      const holding = new Map<string, string>();
       for (const increment of holds ?? []) {
-        const held = await heldOn(library, increment);
-        if (held === undefined) return { text: `There is no increment ${increment} to hold on the question. Nothing was written.`, refused: true };
-        holding.set(increment, held);
+        const arc = await arcOfIncrement(library, increment);
+        if (arc === undefined) return { text: `There is no increment ${increment} to hold on the question. Nothing was written.`, refused: true };
+        holding.set(increment, arc);
       }
       const question = await library.raiseQuestion(defined(asked), writer);
       const released: string[] = [];
-      for (const [increment, held] of holding) {
-        await library.editIncrement(increment, { heldOn: [...held.heldOn, question.id] }, writer);
-        if (held.arc === asked.arc) released.push(...(await releaseAsked(claimContext(call), increment)));
+      for (const [increment, arc] of holding) {
+        await library.editIncrement(increment, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), writer);
+        if (arc === asked.arc) released.push(...(await releaseAsked(claimContext(call), increment)));
       }
       const waiting = holding.size === 0 ? "" : ` ${[...holding.keys()].join(", ")} ${holding.size === 1 ? "waits" : "wait"} on the answer.`;
       return { text: `Raised ${quoted(asked.title)} (${question.id}) on the arc for the owner.${waiting}${releasedSaid(released)}`, data: { id: question.id, released } };
@@ -362,9 +361,8 @@ function retireQuestionTool(define: Define): void {
 }
 
 
-async function heldOn(library: Library, id: string): Promise<{ heldOn: string[]; arc: string } | undefined> {
-  const increment = (await increments(library)).find((one) => one.id === id);
-  return increment === undefined ? undefined : { heldOn: increment.fields.heldOn ?? [], arc: increment.fields.arc };
+async function arcOfIncrement(library: Library, id: string): Promise<string | undefined> {
+  return (await increments(library)).find((one) => one.id === id)?.fields.arc;
 }
 
 function releasedSaid(released: readonly string[]): string {

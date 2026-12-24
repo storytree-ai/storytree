@@ -3,10 +3,13 @@ import path from "node:path";
 
 import type { Verb, VerbContext, VerbFamily, VerbInputs } from "@storytree/library/verbs";
 
+import { PACKAGE_ROOTS } from "../code-survey/package-of.js";
 import type { MergedTwin } from "./merge.js";
 
+const UNDER = PACKAGE_ROOTS.map((root) => `${root}/`).join(" or ");
+
 const inputs = {
-  node: { kind: "text", word: 0, describe: "the node to list twins in: a folder under packages/" },
+  node: { kind: "text", word: 0, describe: `the node to list twins in: a folder under ${UNDER}` },
   "no-describe": { kind: "switch", describe: "list from the descriptions the library holds, asking the describer for none" },
   steps: { kind: "switch", describe: "list from the steps pass: pairs of functions sharing a step of rare names and literals, with no describer and no library description" },
   "min-weight": { kind: "text", describe: "with --steps, the least shared weight a pair lists at (default 20)", optional: true },
@@ -51,10 +54,12 @@ const twins: Verb<typeof inputs, VerbContext> = {
   tool: { absent: "the twin list is read from the command line" },
   inputs,
   async act(input, context) {
-    const nodeFolder = path.join(context.folder, "packages", input.node);
-    if (!(await stat(nodeFolder).then((found) => found.isDirectory(), () => false))) {
+    const folders = PACKAGE_ROOTS.map((root) => path.join(context.folder, root, input.node));
+    const found = await Promise.all(folders.map((folder) => stat(folder).then((entry) => entry.isDirectory(), () => false)));
+    const nodeFolder = folders[found.indexOf(true)];
+    if (nodeFolder === undefined) {
       const { VerbRefusal } = await import("@storytree/library/verbs");
-      throw new VerbRefusal(`${input.node} is not a folder under packages/ here.`, { misuse: true });
+      throw new VerbRefusal(`${input.node} is not a folder under ${UNDER} here.`, { misuse: true });
     }
     if (input.steps) return stepsAnswer(input.node, nodeFolder, input["min-weight"], input["min-overlap"], input.json);
     const [{ readNodeFunctions }, { describeFunctions }, { claudeDescriber }, { listTwins }] = await Promise.all([import("./functions.js"), import("./describe.js"), import("./claude-describer.js"), import("./list.js")]);

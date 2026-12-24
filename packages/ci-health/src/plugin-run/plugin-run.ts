@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { Library } from "@storytree/library";
+import { packageFolder, packageOf } from "@storytree/map/package-of";
 
 import { parseTestLog } from "../run-results/run-results.js";
 import { recordHealth, type RecordedVerdict } from "../read-ci/record.js";
@@ -50,12 +51,14 @@ export async function recordPluginTests({ library, factory, plugin, run = runTes
   if (!/^[a-z0-9][a-z0-9-]*$/.test(plugin)) return { written: false, why: `${JSON.stringify(plugin)} is not a plugin's name: use lower-case letters, digits and dashes.` };
   const folder = path.join(factory, "plugins", plugin);
   const manifest = path.join(folder, "package.json");
-  if (!existsSync(manifest)) return { written: false, why: `This computer's factory (${factory}) has no plugin called ${plugin}.` };
+  if (!existsSync(manifest)) return { written: false, why: `The factory folder ${factory} has no plugin called ${plugin}.` };
   const command: unknown = JSON.parse(readFileSync(manifest, "utf8")).scripts?.test;
   if (typeof command !== "string" || command.trim() === "") return { written: false, why: `${plugin} has no test command (a "test" script in its package.json), so storytree has no tests of it to run; nothing was written.` };
 
-  const files = filesIn(folder, `packages/${plugin}/`);
-  const proofs = proofsAt(await library.projectTree(), files).filter(({ packages }) => packages.includes(plugin));
+  const tree = await library.projectTree();
+  const under = new Set(tree.stories.filter((story) => packageOf(story) === plugin).map(packageFolder));
+  const files = [...under].flatMap((at) => filesIn(folder, `${at}/`));
+  const proofs = proofsAt(tree, files).filter(({ packages }) => packages.includes(plugin));
   if (proofs.length === 0) return { written: false, why: `No story in this project has ${plugin} as its package (a story of that plugin, or titled ${JSON.stringify(plugin)}), so its tests prove no contract here; nothing was written.` };
 
   const results = parseTestLog((await run(command, folder)).output);

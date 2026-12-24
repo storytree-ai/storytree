@@ -15,7 +15,7 @@ const questions = family(ARC_FAMILIES.find((declared) => declared.name === "ques
 before(() => command.build());
 after(() => command.remove());
 
-test("5.5 `question list` lists open questions across arcs, or on one arc", async () => {
+test("arc-surface 3.105 `question list` lists open questions across arcs, or on one arc", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const first = await arcWithWork(world);
@@ -38,7 +38,7 @@ test("5.5 `question list` lists open questions across arcs, or on one arc", asyn
   });
 });
 
-test("5.8 `question list` leaves out a parked arc's open questions, says how many wait there and on which arc, and that arc's own listing names them as parked with it", async () => {
+test("arc-surface 3.107 `question list` leaves out a parked arc's open questions, says how many wait there and on which arc, and that arc's own listing names them as parked with it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const active = await arcWithWork(world);
@@ -64,7 +64,7 @@ test("5.8 `question list` leaves out a parked arc's open questions, says how man
   });
 });
 
-test("5.9 `arc show` on a parked arc lists its open questions as parked with the arc, not as waiting on you", async () => {
+test("arc-surface 3.108 `arc show` on a parked arc lists its open questions as parked with the arc, not as waiting on you", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const { arc } = await arcWithWork(world);
@@ -81,7 +81,7 @@ test("5.9 `arc show` on a parked arc lists its open questions as parked with the
   });
 });
 
-test("5.8 `question list` across arcs reads every arc in one ask to find the parked ones, however many arcs hold questions (ADR-0836 D3)", async () => {
+test("arc-surface 3.107 `question list` across arcs reads every arc in one ask to find the parked ones, however many arcs hold questions (ADR-0836 D3)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const fields = { title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES" };
@@ -127,7 +127,7 @@ async function arcWithWork(world: World): Promise<{ arc: string; increment: stri
   return { arc: arc.id, increment: increment.id };
 }
 
-test("5.1 a question with no stakes is refused", async () => {
+test("arc-surface 3.101 a question with no stakes is refused", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
@@ -141,7 +141,7 @@ test("5.1 a question with no stakes is refused", async () => {
   });
 });
 
-test("5.2 settling needs an answer", async () => {
+test("arc-surface 3.102 settling needs an answer", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
@@ -158,7 +158,7 @@ test("5.2 settling needs an answer", async () => {
   });
 });
 
-test("5.3 a held increment reads as waiting on you until its question is settled, and the settle names it as released", async () => {
+test("arc-surface 3.103 a held increment reads as waiting on you until its question is settled, and the settle names it as released", async () => {
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
 
@@ -180,7 +180,7 @@ test("5.3 a held increment reads as waiting on you until its question is settled
   });
 });
 
-test("5.12 `question new --hold` releases the asking session's claims on the held increment and the capability claims taken under it; an unrelated claim stands", async () => {
+test("arc-surface 3.111 `question new --hold` releases the asking session's claims on the held increment and the capability claims taken under it; an unrelated claim stands", async () => {
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
@@ -204,7 +204,7 @@ test("5.12 `question new --hold` releases the asking session's claims on the hel
   });
 });
 
-test("5.13 `question present` marks a question as being put to the owner by the calling session; another live session is refused, naming it, `question list` flags it, and `--done` frees it", async () => {
+test("arc-surface 3.112 `question present` marks a question as being put to the owner by the calling session; another live session is refused, naming it, `question list` flags it, and `--done` frees it", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
@@ -235,7 +235,7 @@ test("5.13 `question present` marks a question as being put to the owner by the 
   });
 });
 
-test("5.10 unsupported question new flags are refused before any write, naming --hold", async () => {
+test("arc-surface 3.109 unsupported question new flags are refused before any write, naming --hold", async () => {
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
@@ -252,7 +252,7 @@ test("5.10 unsupported question new flags are refused before any write, naming -
   });
 });
 
-test("5.4 question retire only retires questions, releasing every increment held on it in the same step; library retire still refuses a held one", async () => {
+test("arc-surface 3.104 question retire only retires questions, releasing every increment held on it in the same step; library retire still refuses a held one", async () => {
   await inWorld(command, async (world) => {
     const run = async (args: string[]): Promise<Awaited<ReturnType<World["run"]>>> => {
       const ran = await world.run(args);
@@ -284,7 +284,7 @@ test("5.4 question retire only retires questions, releasing every increment held
   });
 });
 
-test("5.11 `question show` reads one question whole: what it asks, its answer once settled, and the open work held on it", async () => {
+test("arc-surface 3.110 `question show` reads one question whole: what it asks, its answer once settled, and the open work held on it", async () => {
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
@@ -313,7 +313,7 @@ test("5.11 `question show` reads one question whole: what it asks, its answer on
   });
 });
 
-test("5.6 `question check` says whether a question's review is fresh or lapsed; `question renew` re-stamps it, and renewing a settled question is refused", async () => {
+test("arc-surface 3.106 `question check` says whether a question's review is fresh or lapsed; `question renew` re-stamps it, and renewing a settled question is refused", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
@@ -366,7 +366,7 @@ test("library 17.77 `library edit <question>` corrects an open question's wordin
   });
 });
 
-test("5.14 `question move` re-homes an open question on another arc, keeping its id and holders; a missing question or a refused move writes nothing", async () => {
+test("arc-surface 3.113 `question move` re-homes an open question on another arc, keeping its id and holders; a missing question or a refused move writes nothing", async () => {
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();

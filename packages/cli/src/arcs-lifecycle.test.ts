@@ -17,7 +17,7 @@ const command = new BuiltCommand();
 before(() => command.build());
 after(() => command.remove());
 
-test("4.17 `arc edit --priority` sets and clears an arc's priority, refusing anything but a whole number of 1 or more or `none`, and `arc list` orders live arcs by it (ADR-0963)", async () => {
+test("arc-surface 3.85 `arc edit --priority` sets and clears an arc's priority, refusing anything but a whole number of 1 or more or `none`, and `arc list` orders live arcs by it (ADR-0963)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const unranked = await anArc(world);
@@ -48,7 +48,7 @@ test("4.17 `arc edit --priority` sets and clears an arc's priority, refusing any
   });
 });
 
-test("4.1 an arc with no intent is refused", async () => {
+test("arc-surface 3.69 an arc with no intent is refused", async () => {
   await inWorld(command, async (world) => {
     const ran = await world.run(["arc", "new", "--title", "Launch v1", "--end-state", "Visitors sign up", "--project", world.project]);
 
@@ -58,7 +58,7 @@ test("4.1 an arc with no intent is refused", async () => {
   });
 });
 
-test("4.2 a close with no pull request needs a note", async () => {
+test("arc-surface 3.70 a close with no pull request needs a note", async () => {
   await inWorld(command, async (world) => {
     const arc = await anArc(world);
     const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "2027", "--objective", "Build it", "--body", "The form, then its checks"]);
@@ -77,7 +77,7 @@ test("4.2 a close with no pull request needs a note", async () => {
   });
 });
 
-test("4.2 correct-closure requires a reason and corrects a closed outcome visibly in its history", async () => {
+test("arc-surface 3.70 correct-closure requires a reason and corrects a closed outcome visibly in its history", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -117,7 +117,7 @@ test("4.2 correct-closure requires a reason and corrects a closed outcome visibl
   });
 });
 
-test("4.3 a wait that would close a loop is refused, naming the loop, and nothing is written", async () => {
+test("arc-surface 3.71 a wait that would close a loop is refused, naming the loop, and nothing is written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -136,7 +136,7 @@ test("4.3 a wait that would close a loop is refused, naming the loop, and nothin
   });
 });
 
-test("4.4 `arc show` names what each waiting increment waits for", async () => {
+test("arc-surface 3.72 `arc show` names what each waiting increment waits for", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -157,7 +157,7 @@ test("4.4 `arc show` names what each waiting increment waits for", async () => {
   });
 });
 
-test("4.4 `arc show` reads a wait on work held on your question as waiting on you, naming the question however many hops away", async () => {
+test("arc-surface 3.72 `arc show` reads a wait on work held on your question as waiting on you, naming the question however many hops away", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -181,7 +181,7 @@ test("4.4 `arc show` reads a wait on work held on your question as waiting on yo
   });
 });
 
-test("4.11 `arc show` says nothing of a wait whose blocker has landed: closing the blocker cleared it", async () => {
+test("arc-surface 3.79 `arc show` says nothing of a wait whose blocker has landed: closing the blocker cleared it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -199,7 +199,7 @@ test("4.11 `arc show` says nothing of a wait whose blocker has landed: closing t
   });
 });
 
-test("4.12 `arc increment unstart` returns an active increment nobody holds to proposal; a held, proposed or closed one is refused, naming why, with nothing written", async () => {
+test("arc-surface 3.80 `arc increment unstart` returns an active increment nobody holds to proposal; a held, proposed or closed one is refused, naming why, with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -229,7 +229,7 @@ test("4.12 `arc increment unstart` returns an active increment nobody holds to p
   });
 });
 
-test("4.12 `arc increment unstart --project <another>` refuses an active increment a session holds in that project's library, naming its holder, with nothing written, run from a folder whose project is not that one", async () => {
+test("arc-surface 3.80 `arc increment unstart --project <another>` refuses an active increment a session holds in that project's library, naming its holder, with nothing written, run from a folder whose project is not that one", async () => {
   await inWorld(command, async (world) => {
     await withABuiltProject(world, async (built) => {
       const arc = (await built.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
@@ -252,7 +252,7 @@ test("4.12 `arc increment unstart --project <another>` refuses an active increme
   });
 });
 
-test("4.6 closing an increment ends its claim for any outcome, closed by its holder or the owner; a refused close, or one by another live session, leaves it held", async () => {
+test("arc-surface 3.74 closing an increment ends its claim for any outcome, closed by its holder or the owner; a refused close, or one by another live session, leaves it held", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -302,7 +302,7 @@ test("4.6 closing an increment ends its claim for any outcome, closed by its hol
   });
 });
 
-test("4.7 `arc increment move` re-homes open work with its claim and closed history with its outcome", async () => {
+test("arc-surface 3.75 `arc increment move` re-homes open work with its claim and closed history with its outcome", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const [from, to] = [await anArc(world), await anArc(world)];
@@ -335,7 +335,7 @@ test("4.7 `arc increment move` re-homes open work with its claim and closed hist
   });
 });
 
-test("4.19 `arc show` says under each open increment how many pending plan changes it holds and the command that lists them, never the changes themselves (ADR-0966 D3)", async () => {
+test("arc-surface 3.86 `arc show` says under each open increment how many pending plan changes it holds and the command that lists them, never the changes themselves (ADR-0966 D3)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -355,7 +355,7 @@ test("4.19 `arc show` says under each open increment how many pending plan chang
   });
 });
 
-test("4.20 `arc increment settle-pending` applies the leftover pending plan changes of every closed increment that landed and drops those of every one that did not, naming each, and says so when none is left", async () => {
+test("arc-surface 3.87 `arc increment settle-pending` applies the leftover pending plan changes of every closed increment that landed and drops those of every one that did not, naming each, and says so when none is left", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -393,7 +393,7 @@ test("4.20 `arc increment settle-pending` applies the leftover pending plan chan
   });
 });
 
-test("4.26 `arc increment drop-pending <increment> <record> --reason …` drops that one pending plan change from the open increment, saying which, and refuses a record the increment holds no change for", async () => {
+test("arc-surface 3.93 `arc increment drop-pending <increment> <record> --reason …` drops that one pending plan change from the open increment, saying which, and refuses a record the increment holds no change for", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -417,7 +417,7 @@ test("4.26 `arc increment drop-pending <increment> <record> --reason …` drops 
   });
 });
 
-test("4.28 `arc increment apply-pending <increment> --pr <n>` applies an open increment's pending plan changes under a merged pull request's mark, naming what it applied and what was stale, and refuses a pull request that has not merged, or a fork's, applying nothing", async () => {
+test("arc-surface 3.95 `arc increment apply-pending <increment> --pr <n>` applies an open increment's pending plan changes under a merged pull request's mark, naming what it applied and what was stale, and refuses a pull request that has not merged, or a fork's, applying nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);

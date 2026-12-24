@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import type { Storytree } from "@storytree/library";
+import type { Library, Storytree } from "@storytree/library";
 import { leasesPool, releaseLease, takeLease } from "@storytree/leases";
 import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 import { questionsToPrep } from "@storytree/session-management/schedules/prechecks";
@@ -11,13 +11,30 @@ import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-ma
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 
 import { cloudRoute } from "./question-prep-cloud.js";
-import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
+import { prepUnitCommand, wakeQuestionPrep, type PrepWakeInput } from "./question-prep.js";
 
 type PrepContext = Parameters<typeof ran.act>[1];
 
 const PREP_PROCESS_ID = "process_04f988e3237f";
 const COMMAND_WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 const ATTEMPT_MARK = /\[attempt=([^\]]+)\]/;
+const QUESTION_WORD = /^(?:[a-z0-9-]{1,40}:)?question_[0-9a-f]{12}$/;
+
+function refuseMisshapen(given: readonly string[]): void {
+  const bad = given.findIndex((word) => !QUESTION_WORD.test(word));
+  if (bad >= 0) throw new VerbRefusal(`word ${bad + 1} of ${given.length} is not a question id: give question_ and 12 lower-case hex digits, with <project>: before it for a question in another project.`, { misuse: true });
+}
+
+async function openAmong(context: PrepContext, server: Storytree, words: readonly string[]) {
+  const openIn = async (library: Library) => (await library.list("question")).filter(({ fields }) => fields.lifecycle === "open").map(({ id }) => id);
+  const open = new Set(await openIn(context.library));
+  if (words.some((word) => word.includes(":"))) {
+    await withNamedLibraries(server, context.project, async (others) => {
+      for (const { project, library } of others) for (const id of await openIn(library)) open.add(`${project}:${id}`);
+    });
+  }
+  return words.filter((word) => open.has(word));
+}
 
 function mainCheckout(folder: string | undefined): string {
   const fallback = folder ?? process.cwd();
@@ -72,18 +89,49 @@ async function questionStillOpen(context: PrepContext, question: string): Promis
   return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
 }
 
+async function librarySinks(context: PrepContext): Promise<Pick<PrepWakeInput, "record" | "tell" | "reported" | "noted" | "stillOpen" | "laneStarted">> {
+  const { recorded, told, notes } = await priorAttempts(context);
+  return {
+    async record(outcome) {
+      const key = `${outcome.attempt}:${outcome.outcome}`;
+      if (recorded.has(key)) return;
+      await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
+      recorded.add(key);
+    },
+    async tell(fyi) {
+      const { attempt, ...fields } = fyi;
+      const earlier = await unreplacedFailures(context, fyi.about);
+      const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
+      if (attempt === undefined) {
+        await context.library.recordFyi(withReplaces);
+        return;
+      }
+      const key = `${attempt}:${fyi.about}`;
+      if (told.has(key)) return;
+      await context.library.recordFyi(withReplaces);
+      told.add(key);
+    },
+    reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
+    noted: (attempt) => notes.get(attempt),
+    stillOpen: (question) => questionStillOpen(context, question),
+    async laneStarted({ lane, deadline }) {
+      await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
+    },
+  };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease",
+    summary: "hand the open questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease; an id that names no open question is left out and named, and a word that is not a question id refuses the call",
     usage: "schedule prep-wake [<question>|<project>:<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
   tool: {
     name: "prep_questions",
-    description: "The one front door to question prep, by hand or automatic: hands the named question ids (a question in another project the box names is `<project>:<question>`), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids that are open (a question in another project the box names is `<project>:<question>`; an id that names no open question is left out and named, and a word that is not a question id refuses the call), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
   },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
@@ -92,6 +140,7 @@ const prepWake = verb({
     dir: { kind: "text", optional: true, describe: "the prep folder; ~/storytree-lanes/question-prep unless given" },
   },
   async act({ questions: given = [], precheck, held, dir }, context: PrepContext) {
+    refuseMisshapen(given);
     const home = homeDir();
     const lanes = path.join(home, "storytree-lanes");
     if (!existsSync(path.join(lanes, "run-lane.sh"))) {
@@ -104,12 +153,14 @@ const prepWake = verb({
     const own = context.project;
     const { words, places } = prepWords(given, record, own, context.folder);
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
-    const questions = [...new Set([...words, ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
-    const { recorded, told, notes } = await priorAttempts(context);
+    const questions = [...new Set([...(await openAmong(context, server, words)), ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
+    const notOpen = given.filter((_, at) => !questions.includes(words[at]!));
+    const sinks = await librarySinks(context);
     const cloud = await cloudRoute(home);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
+      leftOut: words.filter((word) => !questions.includes(word)),
       process: PREP_PROCESS_ID,
       now: new Date(),
       alive: (pid) => {
@@ -143,37 +194,14 @@ const prepWake = verb({
         holder: { reason: run.unit ?? run.name, machine: os.hostname(), pid: process.pid, session: context.session },
       }),
       releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
-      async record(outcome) {
-        const key = `${outcome.attempt}:${outcome.outcome}`;
-        if (recorded.has(key)) return;
-        await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
-        recorded.add(key);
-      },
-      async tell(fyi) {
-        const { attempt, ...fields } = fyi;
-        const earlier = await unreplacedFailures(context, fyi.about);
-        const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
-        if (attempt === undefined) {
-          await context.library.recordFyi(withReplaces);
-          return;
-        }
-        const key = `${attempt}:${fyi.about}`;
-        if (told.has(key)) return;
-        await context.library.recordFyi(withReplaces);
-        told.add(key);
-      },
-      reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
-      noted: (attempt) => notes.get(attempt),
-      stillOpen: (question) => questionStillOpen(context, question),
-      async laneStarted({ lane, deadline }) {
-        await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
-      },
+      ...sinks,
       ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),
     });
-    const text = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
-    return { text, data: { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing } };
+    const said = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
+    const text = notOpen.length === 0 ? said : `${said}\nLeft out, naming no open question: ${notOpen.join(", ")}.`;
+    return { text, data: { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing, notOpen } };
   },
 });
 

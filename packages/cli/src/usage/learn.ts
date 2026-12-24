@@ -78,6 +78,7 @@ export interface Lesson {
   readonly pointers: readonly NewPointer[];
   readonly fallbacks: readonly Fallback[];
   readonly cuts?: readonly CutGroup[];
+  readonly monthJudged: boolean;
   readonly unused?: readonly CutGroup[];
   readonly gaps: readonly Gap[];
   readonly uncovered: readonly Uncovered[];
@@ -126,6 +127,7 @@ export function learnDoors({ sessions, first, calls, lines }: DoorTally, surface
       return { where: guess.where, word: guess.word, to: lead!.target, others: others.map(({ target }) => target), follows: lead!.count, sessions: lead!.sessions, evidence: evidenceOf({ ...guess, followed: guess.targets }) };
     }),
     fallbacks: fallbacks(lines, pointers),
+    monthJudged: covers(BARS.days) && sessions >= BARS.cutSessions,
     ...(covered.some((window) => window.sessions >= BARS.cutSessions) ? { cuts: grouped(found.filter((one) => one.sessions >= BARS.cutSessions)) } : {}),
     ...(covered.length > 0 ? { unused: grouped(found) } : {}),
     gaps,

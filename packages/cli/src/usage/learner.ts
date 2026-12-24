@@ -46,8 +46,10 @@ export async function learnInDrain(world: LearnerWorld): Promise<string[]> {
   const said = [`The doors learner read ${[...tally.calls.values()].reduce((sum, count) => sum + count, 0)} door-answered lines from ${lesson.sessions} sessions over ${BARS.days} days (ADR-1045 D4 to D6).`];
   said.push(...await writePointers(world, lesson.pointers, lesson.fallbacks));
   said.push(...await fileWants(world, lesson.wants, lines, since));
+  const needs = `disuse needs ${BARS.days} days of lines and ${BARS.cutSessions} sessions.`;
+  if (lesson.cuts !== undefined && !lesson.monthJudged) said.push(`  No verb judged over ${BARS.days} days: ${needs}`);
   said.push(...lesson.cuts === undefined
-    ? [`  No cut candidates judged: disuse needs ${BARS.days} days of lines and ${BARS.cutSessions} sessions.`]
+    ? [`  No cut candidates judged: ${needs}`]
     : await raiseCuts(world, lesson.cuts, lesson.sessions));
   if (lesson.uncovered.length > 0) said.push(`  Not judged for disuse, the log's lines not covering their time range (none over ${BARS.longestRange} days can be): ${lesson.uncovered.map(({ verb, days }) => `${verb} (${days} days)`).join(", ")}.`);
   for (const gap of lesson.gaps.slice(0, GAPS_SHOWN)) said.push(`  Door gap, not cut: ${gap.unused} has no call while ${gap.carriedBy} carries it (${gap.calls}).`);

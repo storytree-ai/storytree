@@ -52,6 +52,8 @@ async function inProject(words: readonly string[], body: (world: LearnerWorld, l
   }
 }
 
+const NONE_OVER_28_DAYS = "  No verb judged over 28 days: disuse needs 28 days of lines and 100 sessions.";
+
 const CUT_TITLES = ["Cut, keep or merge the unused verbs in storytree quality?", "Cut, keep or merge the unused verbs in the tools with no command?"];
 
 test("14.12 · the drain files a want as friction and raises a cut group as a question with an increment held on it, a second drain duplicates neither, and a project without the arcs learns nothing", async () => {
@@ -288,7 +290,33 @@ test("14.11 · a cut question gives a verb with a range of its own that range an
     const month = of("Cut, keep or merge the unused verbs in the tools with no command?");
     assert.match(month, /quality_brief/);
     assert.doesNotMatch(month, /no call in/, "a verb judged over 28 days is named alone");
+    assert.ok(!said.includes(NONE_OVER_28_DAYS), said.join("\n"));
   });
+});
+
+test("14.11 · a drain whose log is too young for 28 days judges a verb over its own covered range and says no verb was judged over 28 days", async () => {
+  for (const [sessions, raised] of [[100, ["Cut, keep or merge the unused verbs in storytree quality?"]], [99, []]] as const) {
+    await inProject([], async (world, library) => {
+      const ranged: Surfaces = {
+        ...surfaces,
+        commands: [{ verb: "storytree adr pull", consumers: agent }, { verb: "storytree quality graduate", consumers: agent, range: { days: 7, why: "every landing runs it" } }],
+      };
+      const common = { harness: "claude-code", source: "tool" as const, kind: "door-answered" as const, door: "command" as const, verb: "storytree adr pull", outcome: "answered" as const, next: [] as string[] };
+      const ago = (days: number) => new Date(world.now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+      await world.log.append(world.project, { ...common, session: "recent-0" }, { at: ago(10) });
+      for (let index = 0; index < sessions; index += 1) {
+        await world.log.append(world.project, { ...common, session: `recent-${index}` }, { at: ago(6.9 - index * 0.06) });
+      }
+      const said = await learnInDrain({ ...world, surfaces: ranged });
+      assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title), raised, said.join("\n"));
+      const nothingJudged = "  No cut candidates judged: disuse needs 28 days of lines and 100 sessions.";
+      assert.deepEqual(
+        said.filter((line) => line === NONE_OVER_28_DAYS || line === nothingJudged),
+        [sessions === 100 ? NONE_OVER_28_DAYS : nothingJudged],
+        said.join("\n"),
+      );
+    }, 0);
+  }
 });
 
 test("14.21 · a want's friction quotes up to three distinct shell lines its refused word was run in, from the refusing sessions, beside its counts and hints followed", async () => {

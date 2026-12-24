@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { verb, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
+import { mounted as onDoor, verb, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
+import { ACTIVITY_FAMILIES } from "@storytree/session-management/activity/verbs";
 
 import { twinsOf } from "../door/commands/drain.js";
-import { FAMILIES } from "../door/families.js";
 import type { DoorLine } from "./reading.js";
 import { learnDoors as learnFrom, TOOLS_ALONE, type DoorTally, type Surfaces } from "./learn.js";
 
@@ -241,9 +241,10 @@ test("14.11 · two doors of one job are judged over the longer of their ranges, 
 });
 
 test("14.11 · the longest range judged is the age `storytree activity prune` keeps lines to unless told otherwise", () => {
-  const prune = FAMILIES.find(({ name }) => name === "activity")?.verbs.find(({ name }) => name === "prune");
-  const kept = Number(/--keep-days (\d+)/.exec(prune?.usage ?? "")?.[1]);
-  assert.ok(kept > 28, `prune's usage names its default age: ${prune?.usage}`);
+  const usage = ACTIVITY_FAMILIES.flatMap(({ verbs }) => verbs)
+    .flatMap(({ command }) => onDoor(command) && command.family === "activity" && command.name === "prune" ? [command.usage ?? ""] : []).join();
+  const kept = Number(/--keep-days (\d+)/.exec(usage)?.[1]);
+  assert.ok(kept > 28, `prune's usage names its default age: ${usage}`);
   const edge: Surfaces = { commands: [agentOnly("storytree adr list", kept), agentOnly("storytree adr show", kept + 1)], tools: [], twins: [] };
   const lesson = learnDoors(busy(), edge, SINCE, [], longBefore(edge), new Map([over(kept, 300), over(kept + 1, 300)]));
   assert.deepEqual(lesson.cuts, [{ group: "storytree adr", verbs: [{ command: "storytree adr list", days: kept, sessions: 300 }] }]);

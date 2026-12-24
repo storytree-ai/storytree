@@ -144,3 +144,34 @@ test("8.16 · through pnpm lint's config, an unbranched lsof in a package's sour
 
   assert.deepEqual(hatched, []);
 });
+
+test("8.16 · storytree/posix-commands reads a segment's command after its leading keywords, NAME=value words and wrappers, named bare or by path with their options, in exec and sh -c strings and in a wrapper call's literal argument array, a wrapped sh -c included, and passes a ps that is another command's argument or only looked up, and a wrapper running another command", () => {
+  lint({
+    valid: [
+      passes(source(`export const said = () => execSync("echo sudo ps");`)),
+      passes(source(`export const found = () => execSync("command -v lsof");`)),
+      passes(source(`export const query = () => execSync("sudo psql -c 1");`)),
+      passes(source(`export const head = () => run("sudo", ["git", "status"]);`)),
+      passes(source(`export const query = () => run("timeout", ["5", "psql", "-c", "select 1"]);`)),
+      passes(source(`export const said = () => run("env", ["A=1", "echo", "ps"]);`)),
+      passes(source(`export const found = () => run("command", ["-v", "ps"]);`)),
+      passes(source(`export const said = () => run("echo", ["ps"]);`)),
+      passes(source(`export const any = (args) => run("sudo", args);`)),
+      passes(source(`export const later = () => execFileSync("timeout", ["5", "sh", "-c", "echo ps"]);`)),
+    ],
+    invalid: [
+      refused("lsof", 4, source(`export const held = () => execSync("sudo lsof -i :5432");`)),
+      refused("ps", 4, source(`export const all = () => execSync("if ps -A; then echo; fi");`)),
+      refused("ps", 4, source(`export const all = () => execSync("{ ps -A; }");`)),
+      refused("pgrep", 4, source(`export const look = () => exec("timeout 5 pgrep node");`)),
+      refused("ps", 4, source(`export const all = () => execSync("git status && LANG=C ps -A");`)),
+      refused("ps", 4, source(`export const all = () => execSync("/usr/bin/env ps -A");`)),
+      refused("ps", 4, source(`export const all = () => execFileSync("sh", ["-c", "true; nohup ps -A"]);`)),
+      refused("pkill", 4, source(`export const stop = () => run("sudo", ["pkill", "-f", "watch.mjs"]);`)),
+      refused("ps", 4, source(`export const all = () => run("timeout", ["5", "ps", "-A"]);`)),
+      refused("lsof", 4, source(`export const held = () => execFileSync("/usr/bin/sudo", ["-u", "me", "nice", "-n", "5", "lsof", "-i"]);`)),
+      refused("pgrep", 4, source(`export const look = () => execFileSync("timeout", ["5", "sh", "-c", "sudo pgrep node"]);`)),
+      refused("ps", 4, source(`export const all = () => spawnSync("env", ["A=1", "bash", "-c", "ps -A"]);`)),
+    ],
+  });
+});

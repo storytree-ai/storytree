@@ -57,6 +57,11 @@ const BREACHES = {
     line: 1,
     text: "export const alive = (tree, file) => tree.some((row) => row.commandLine?.includes(file) === true);",
   },
+  "no-en-dash-only-range": {
+    extension: "mjs",
+    line: 1,
+    text: String.raw`export const range = /(\d+\.\d+)–(\d+\.\d+)/;`,
+  },
 };
 
 for (const [name, { extension, line, text }] of Object.entries(BREACHES)) {

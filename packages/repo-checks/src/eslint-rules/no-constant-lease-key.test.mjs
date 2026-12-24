@@ -19,8 +19,9 @@ const lint = ({ valid, invalid }) => {
   });
 };
 
-const inFile = (code, file = "packages/x/src/case.test.ts") => ({ code: `import { after, afterEach, beforeEach, test } from "node:test";\n${code}\n`, file });
+const inFile = (code, file = "packages/x/src/case.test.ts") => ({ code: `import { after, afterEach, beforeEach, describe, test } from "node:test";\n${code}\n`, file });
 const inTest = (...body) => `test("takes", async (t) => {\n  ${body.join("\n  ")}\n});`;
+const inSuite = (name, ...body) => `describe("${name}", () => {\n  ${body.join("\n  ")}\n});`;
 const cleaned = (body, ...cleanup) => `try {\n    ${body}\n  } finally {\n    ${cleanup.join("\n    ")}\n  }`;
 const taking = (key, call = "takeLease") => `${call}({ db, ${key}, capacity: 1, holder, alive: () => true })`;
 const holding = (key, call = "holdLease") => `${call}({ db, ${key}, holder, live: () => true })`;
@@ -29,6 +30,8 @@ const leased = (key) => `const lease = await ${taking(key)};`;
 const LITERAL = `key: "another-key"`;
 const CONSTANT = `const KEY = "another-key";`;
 const DELETE_KEY = (key) => `db.query("DELETE FROM lease_tickets WHERE key = $1", [${key}])`;
+const DELETE_QUOTED = `db.query("DELETE FROM lease_tickets WHERE key = 'another-key'")`;
+const RELEASE_KEY = `releaseLease({ db, key: "another-key", session })`;
 
 const PLANT = `const shared = leases as unknown as { takeLease: (options: object) => Promise<{ release: () => Promise<void> }> };
 test("reaps only its own", async () => {
@@ -67,6 +70,10 @@ const VALID = [
   inFile(inTest(`const key = "another-key";`, cleaned(`await ${holding("key")};`, "await releaseLease({ db, key, session });"))),
   inFile(inTest(cleaned(`await ${holding(LITERAL)};`, `await releaseLease({ db, key: "another-key", session });`))),
   inFile(`${CONSTANT}\n${inTest(cleaned(`await ${holding("key: KEY")};`, `await expireLease({ db, key: KEY, session, ending: "released" });`))}`),
+  inFile(inTest(cleaned(`await ${taking(LITERAL)};`, `await ${DELETE_QUOTED};`))),
+  inFile(`afterEach(() => ${DELETE_QUOTED});\n${inTest(`await ${taking(LITERAL)};`)}`),
+  inFile(inSuite("guarded", `after(() => ${RELEASE_KEY});`, inTest(`await ${taking(LITERAL)};`))),
+  inFile(inSuite("outer", `afterEach(() => ${RELEASE_KEY});`, inSuite("inner", inTest(`await ${taking(LITERAL)};`)))),
   inFile(inTest(`await queue.take({ db, ${LITERAL} });`)),
   inFile(inTest(leased(LITERAL)), "packages/x/src/case.ts"),
   inFile(`export const guard = () => ${taking(LITERAL)};`, "packages/x/src/testing/wake-door.ts"),
@@ -91,10 +98,12 @@ const INVALID = [
   inFile(inTest(leased(LITERAL), cleaned("assert.ok(lease);", "t.diagnostic(lease.ticket);"))),
   inFile(`let lease;\n${inTest(`lease = await ${taking(LITERAL)};`)}\n${inTest(cleaned("assert.ok(lease);", "await lease.release();"))}`),
   inFile(`let lease;\n${inTest(`lease = await ${taking(LITERAL)};`)}\n${inTest("t.after(() => lease.release());")}`),
+  inFile(inSuite("across tests", "let lease;", inTest(`lease = await ${taking(LITERAL)};`), inTest(cleaned("assert.ok(lease);", "await lease.release();")))),
+  inFile(inSuite("across tests", "let lease;", inTest(`lease = await ${taking(LITERAL)};`), inTest("t.after(() => lease.release());"))),
   inFile(`beforeEach(() => ${DELETE_KEY(`"another-key"`)});\n${inTest(`await ${taking(LITERAL)};`)}`),
   inFile(`afterEach(() => ${DELETE_KEY(`"other-key"`)});\n${inTest(`await ${taking(LITERAL)};`)}`),
 ];
 
-test("8.65 · storytree/no-constant-lease-key refuses, in a test file, a call of takeLease or holdLease (by name, or as a method of any object) whose options object's key is a constant string (a string literal, a template whose every part is constant, or a same-file const holding either, shorthand key included), at the call's line, its message naming escape_01ff787a356f and the fix (a per-run key from randomBytes or uniqueProjectName, or a release in a finally or t.after), unless a finally block of the same test, or an after or afterEach callback in it or at file level, releases that lease: a release, releaseLease or expireLease call, or a query deleting from lease_tickets, naming the lease's variable or its key; a key built from anything else, and the same code outside a test file, pass", () => {
+test("8.65 · storytree/no-constant-lease-key refuses, in a test file, a call of takeLease or holdLease (by name, or as a method of any object) whose options object's key is a constant string (a string literal, a template whose every part is constant, or a same-file const holding either, shorthand key included), at the call's line, its message naming escape_01ff787a356f and the fix (a per-run key from randomBytes or uniqueProjectName, or a release in a finally or t.after), unless a finally block of the same test, or an after or afterEach callback in it, in a describe enclosing it or at file level, releases that lease: a release, releaseLease or expireLease call, or a query deleting from lease_tickets, naming the lease's variable or its key; a key built from anything else, and the same code outside a test file, pass", () => {
   lint({ valid: VALID, invalid: INVALID });
 });

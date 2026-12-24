@@ -140,6 +140,22 @@ test("1.2 · the leak scan reports a tree's leaks by folder and its worst files 
   assert.deepEqual(problems, ["packages/a/src/more.ts adds 1 more × a Linux home folder, 1 more × a private name", "docs/new.md adds 1 more × a tailnet address"]);
 });
 
+test("1.2 · the leak report groups a plugin's files by factory/plugins/<plugin>, each plugin apart, and the rest of factory/ stays one folder", () => {
+  const found = [
+    { file: "factory/plugins/megaphone/src/hail.ts", total: 4, counts: { "a private name": 4 } },
+    { file: "factory/plugins/megaphone/README.md", total: 3, counts: { "a private name": 3 } },
+    { file: "factory/plugins/foghorn/src/blare.ts", total: 2, counts: { "a private name": 2 } },
+    { file: "factory/notes/plan.md", total: 1, counts: { "a private name": 1 } },
+  ];
+  const lines = leakReport(found).split("\n");
+  const folders = lines.slice(lines.indexOf("by folder:") + 1, lines.indexOf("worst 4 files:") - 1);
+  assert.deepEqual(folders, [
+    "       7  factory/plugins/megaphone (2 files)",
+    "       2  factory/plugins/foghorn (1 file)",
+    "       1  factory (1 file)",
+  ]);
+});
+
 test("1.3 · check:leaks refuses a branch that adds a leak or a private name to a file, against origin/main, says when the private names could not be read, and passes a clean branch", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "leak-check-"));
   t.after(() => removeTemp(root));

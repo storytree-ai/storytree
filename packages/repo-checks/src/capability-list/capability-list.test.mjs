@@ -168,6 +168,25 @@ test("4.1 a file whose only change rewrites an import of a package the branch re
     "a rewritten import of an unrenamed module, a rewrite with another change, and a new file each still change their capability");
 });
 
+test("4.1 a file whose only change rewrites an import of a plugin package the branch renames under factory/plugins/ changes no capability, in a package or in a plugin", (t) => {
+  const git = (root, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "pipe" });
+  const root = repoWithManifests(t, {
+    base: {
+      "factory/plugins/megaphone/package.json": JSON.stringify({ name: "@x/megaphone" }),
+      "packages/till/src/drawer.ts": "import { hail } from \"@x/megaphone/blare\";\nexport const drawer = hail;\n",
+      "packages/till/src/stamp.ts": "import { hail } from \"@x/megaphone\";\nexport const stamp = hail;\n",
+      "factory/plugins/lantern/src/signal.ts": "import { hail } from '@x/megaphone';\nexport const signal = hail;\n",
+    },
+  });
+  git(root, "mv", "factory/plugins/megaphone", "factory/plugins/foghorn");
+  writeFileSync(path.join(root, "factory/plugins/foghorn/package.json"), JSON.stringify({ name: "@x/foghorn" }));
+  writeFileSync(path.join(root, "packages/till/src/drawer.ts"), "import { hail } from \"@x/foghorn/blare\";\nexport const drawer = hail;\n");
+  writeFileSync(path.join(root, "packages/till/src/stamp.ts"), "import { hail } from \"@x/foghorn\";\nexport const stamp = hail + 1;\n");
+  writeFileSync(path.join(root, "factory/plugins/lantern/src/signal.ts"), "import { hail } from '@x/foghorn';\nexport const signal = hail;\n");
+  const changed = ["packages/till/src/drawer.ts", "packages/till/src/stamp.ts", "factory/plugins/lantern/src/signal.ts"];
+  assert.deepEqual([...importRewritesOnly(root, changed)].sort(), ["factory/plugins/lantern/src/signal.ts", "packages/till/src/drawer.ts"]);
+});
+
 test("4.1 a file whose only change rewrites a relative import to follow a file the branch moves changes no capability", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "capability-list-move-"));
   t.after(() => removeTemp(root));
@@ -721,6 +740,22 @@ test("4.50 a changed capability.json's default line and exceptions naming a capa
   writeDeclaration(root, { capability: "2 · Receipts", exceptions: { "drawer.ts": "1 · The drawer" } });
   assert.deepEqual(await capabilityList.staleTitles(root, [TILL_JSON], tree), [], "titles the library holds are not stale");
   assert.deepEqual(await capabilityList.staleTitles(root, [TILL_JSON], tree, { readText: () => JSON.stringify({ capability: "1 · Old name" }) }), [{ file: TILL_JSON, title: "1 · Old name", library: "1 · The drawer" }], "the text is read through readText when given");
+});
+
+test("4.50 a plugin story's capability.json under factory/plugins/<plugin>/ is held against that story's capability titles, apart from a package's story of the same folder name", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "capability-list-plugin-"));
+  t.after(() => removeTemp(root));
+  const plugin = "factory/plugins/megaphone/src/capability.json";
+  const packaged = "packages/megaphone/src/capability.json";
+  for (const [file, title] of [[plugin, "1 · Shouting"], [packaged, "1 · Echoing"]]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), JSON.stringify({ capability: title }));
+  }
+  const stories = { stories: [
+    { id: "story-megaphone", title: "Megaphone", capabilities: [{ id: "cap-echo", title: "1 · Echoing" }] },
+    { id: "story-hailer", title: "Loud hailer", plugin: "megaphone", capabilities: [{ id: "cap-hail", title: "1 · Hailing" }] },
+  ] };
+  assert.deepEqual(await capabilityList.staleTitles(root, [plugin, packaged], stories), [{ file: plugin, title: "1 · Shouting", library: "1 · Hailing" }]);
 });
 
 test("4.50 a branch changing a capability.json whose entry is stale fails with code 1 naming the file, the entry's title and the library's, and one whose entries are current passes without naming it", async (t) => {

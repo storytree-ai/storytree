@@ -48,7 +48,7 @@ test("arc-surface 3.52 · `arc show` labels listed capabilities as the queue-tim
   });
 });
 
-test("4.5 `arc list` names each live arc with the library's state, and the arcs closed yesterday or today; older closed arcs by a closing-day window (--closed today|yesterday|week, or --from and --to), refusing a wrong one", async () => {
+test("arc-surface 3.73 `arc list` names each live arc with the library's state, and the arcs closed yesterday or today; older closed arcs by a closing-day window (--closed today|yesterday|week, or --from and --to), refusing a wrong one", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const first = await anArc(world);
@@ -86,7 +86,7 @@ test("4.5 `arc list` names each live arc with the library's state, and the arcs 
   });
 });
 
-test("4.5 `arc list` reads the board's arcs in one ask, or the closed arcs in one, however many arcs the project has (ADR-0836 D3)", async () => {
+test("arc-surface 3.73 `arc list` reads the board's arcs in one ask, or the closed arcs in one, however many arcs the project has (ADR-0836 D3)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     for (let n = 0; n < 3; n++) await anArc(world);
@@ -107,7 +107,7 @@ test("4.5 `arc list` reads the board's arcs in one ask, or the closed arcs in on
   });
 });
 
-test("4.8 `arc show` reads the arc's view once and every hold in one ask, however many open increments the arc has: never a hold read per increment", async () => {
+test("arc-surface 3.76 `arc show` reads the arc's view once and every hold in one ask, however many open increments the arc has: never a hold read per increment", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -131,7 +131,7 @@ test("4.8 `arc show` reads the arc's view once and every hold in one ask, howeve
   });
 });
 
-test("4.9 `arc increment wait --for` makes an increment wait for you, or for an outside event until a check-back day, with a note, and `unwait --for` clears it; a wrong wait is refused readably, with nothing written", async () => {
+test("arc-surface 3.77 `arc increment wait --for` makes an increment wait for you, or for an outside event until a check-back day, with a note, and `unwait --for` clears it; a wrong wait is refused readably, with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const increment = (await library.addIncrement({ arc: await anArc(world), title: "Ship to TestFlight", objective: "A build testers install", body: "…" })).id;
@@ -169,7 +169,7 @@ test("4.9 `arc increment wait --for` makes an increment wait for you, or for an 
   });
 });
 
-test("4.30 `arc increment unwait` and `arc unwait` record the clear's `--reason` in the record's history, and refuse a clear that gives none, an event clear's included, with nothing written; `--claim` records its claim's reason", async () => {
+test("arc-surface 3.97 `arc increment unwait` and `arc unwait` record the clear's `--reason` in the record's history, and refuse a clear that gives none, an event clear's included, with nothing written; `--claim` records its claim's reason", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -212,7 +212,7 @@ test("4.30 `arc increment unwait` and `arc unwait` record the clear's `--reason`
   });
 });
 
-test("4.14 `arc increment wait --for owner` releases the waiting session's claims on the increment and the capability claims taken under it; `--for event` releases nothing; `unwait --for owner --claim` claims it for the session before the wait clears", async () => {
+test("arc-surface 3.82 `arc increment wait --for owner` releases the waiting session's claims on the increment and the capability claims taken under it; `--for event` releases nothing; `unwait --for owner --claim` claims it for the session before the wait clears", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -248,7 +248,7 @@ test("4.14 `arc increment wait --for owner` releases the waiting session's claim
   });
 });
 
-test("4.4 `arc show` names each wait for you or an outside event under its increment, and an event whose check-back day has come", async () => {
+test("arc-surface 3.72 `arc show` names each wait for you or an outside event under its increment, and an event whose check-back day has come", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -268,7 +268,7 @@ test("4.4 `arc show` names each wait for you or an outside event under its incre
   });
 });
 
-test("4.10 `arc waits` lists every open increment's waits for you or an outside event across arcs, yours first by rank with each one's why, the unranked after (leaving out a wait for you on an increment that still waits on open work, and counting those on a parked arc in one closing line), then events by check-back day with the overdue flagged, from one read of the holds and one of the arcs; it offers no `arc waits --audit` as a next step (friction_b695e38eab8d)", async () => {
+test("arc-surface 3.78 `arc waits` lists every open increment's waits for you or an outside event across arcs, yours first by rank with each one's why, the unranked after (leaving out a wait for you on an increment that still waits on open work, and counting those on a parked arc in one closing line), then events by check-back day with the overdue flagged, from one read of the holds and one of the arcs; it offers no `arc waits --audit` as a next step (friction_b695e38eab8d)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const verb = arcs.verbs.find((one) => one.name === "waits")!;
@@ -329,7 +329,7 @@ test("4.10 `arc waits` lists every open increment's waits for you or an outside 
   });
 });
 
-test("4.27 `arc waits --audit` lists the owner actions that need attention, oldest read first, each with every reason: a note saying not yet while nothing holds it, a note naming an increment closed since it was last read again, no why, no rank, a parked arc, or not read again in seven days; its text says how to rewrite one, and it offers no `arc increment wait` as a next step (friction_5cc9608469a8)", async () => {
+test("arc-surface 3.94 `arc waits --audit` lists the owner actions that need attention, oldest read first, each with every reason: a note saying not yet while nothing holds it, a note naming an increment closed since it was last read again, no why, no rank, a parked arc, or not read again in seven days; its text says how to rewrite one, and it offers no `arc increment wait` as a next step (friction_5cc9608469a8)", async () => {
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
   const increment = (id: string, title: string, status = "proposal") => ({ id, fields: { title, status } });
   const owner = (note: string, more: Record<string, unknown> = { why: "it closes a live exposure", rank: 1, reviewed: day(0) }) => [{ releaser: "owner", note, holds: true, ...more }];
@@ -383,7 +383,7 @@ test("4.27 `arc waits --audit` lists the owner actions that need attention, olde
   });
 });
 
-test("4.32 `arc waits --audit` lists an owner wait whose note names, or whose increment waits on, an increment closed at or after the wait was last read again, comparing the full closing date with the full stamp, a day-only closing taking its time from the record's last write on that same day (on or after its day for a stamp holding only a day; any closing when never read again), or which an increment landed since then, with or without a pull request, names in its body or outcome note; a closing before that stamp, a day-only closing on a timed stamp's day with no same-day write after it, or a withdrawn increment naming it, lists nothing", async () => {
+test("arc-surface 3.99 `arc waits --audit` lists an owner wait whose note names, or whose increment waits on, an increment closed at or after the wait was last read again, comparing the full closing date with the full stamp, a day-only closing taking its time from the record's last write on that same day (on or after its day for a stamp holding only a day; any closing when never read again), or which an increment landed since then, with or without a pull request, names in its body or outcome note; a closing before that stamp, a day-only closing on a timed stamp's day with no same-day write after it, or a withdrawn increment naming it, lists nothing", async () => {
   const views = auditViews();
   const holds = auditHolds();
   const library = { arcViews: async () => views, holds: async () => holds };
@@ -413,7 +413,7 @@ test("4.32 `arc waits --audit` lists an owner wait whose note names, or whose in
   });
 });
 
-test("4.29 `arc increment unwait --for event --merged <pr>` clears the event wait and marks the owner wait with that merged pull request, which `arc waits --audit` then lists as merged since it was last read, until the owner wait is written again", async () => {
+test("arc-surface 3.96 `arc increment unwait --for event --merged <pr>` clears the event wait and marks the owner wait with that merged pull request, which `arc waits --audit` then lists as merged since it was last read, until the owner wait is written again", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const increment = (await library.addIncrement({ arc: await anArc(world), title: "Ship in two pull requests", objective: "Both halves land", body: "…" })).id;

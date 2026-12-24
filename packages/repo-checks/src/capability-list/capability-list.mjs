@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
+import { readClaims } from "@storytree/session-management";
 
-import { withLibrary } from "./library-reach.mjs";
+import { activityLogOf, withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
 import { parseManifest } from "../lint/workspace-manifest.mjs";
 
@@ -55,8 +56,20 @@ export function currentBranch(root, env = process.env) {
   return execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-export function branchTree(library, branch, env = process.env) {
-  return library.projectTree({ pendingOf: incrementOf(branch, env) });
+export async function claimedIncrement(library, branch, env = process.env) {
+  if (env.GITHUB_ACTIONS === "true" || [undefined, "HEAD", "main", "master"].includes(branch)) return undefined;
+  const log = await activityLogOf(library);
+  if (log === undefined) return undefined;
+  const claims = await readClaims(log, library.name);
+  return claims.find((claim) => claim.branch === branch && claim.increment !== undefined)?.increment;
+}
+
+export async function branchIncrement(library, branch, env = process.env) {
+  return incrementOf(branch, env) ?? claimedIncrement(library, branch, env);
+}
+
+export async function branchTree(library, branch, env = process.env) {
+  return library.projectTree({ pendingOf: await branchIncrement(library, branch, env) });
 }
 
 export function staleProblems(increment, stale) {
@@ -127,7 +140,7 @@ export function unlistedCapabilities(owners, listed, tree) {
 }
 
 export async function branchVerdict(library, root, branch, changed, options = {}, env = process.env) {
-  const increment = incrementOf(branch, env);
+  const increment = await branchIncrement(library, branch, env);
   const record = await library.get(increment);
   if (record === null || record.type !== "increment") return { missing: true };
   const tree = await branchTree(library, branch, env);
@@ -251,11 +264,34 @@ function stalledAnswer(out) {
   return { code: 1, stalled: true, out, err: ["The library stopped answering and could not be reached, so this branch was not judged."] };
 }
 
+const deadlineOf = (env) => Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS;
+
+export async function branchDecision({ root, env, reach }) {
+  const decision = capabilityListFor(root, env);
+  if (decision.run || env.GITHUB_ACTIONS === "true") return decision;
+  const unasked = { run: false, reason: `${decision.reason}, and the library could not be asked which increment's claim is on it` };
+  let branch, asked;
+  try {
+    branch = currentBranch(root, env);
+  } catch {
+    return decision;
+  }
+  try {
+    asked = await beforeDeadline(deadlineOf(env), () => reach(async (library) => ({ increment: await claimedIncrement(library, branch, env) }), COMMAND));
+  } catch {
+    return unasked;
+  }
+  if (asked === STALLED) return { ...unasked, stalled: true };
+  if (asked === undefined) return unasked;
+  const { increment } = asked;
+  if (increment === undefined) return { run: false, reason: `${decision.reason}, and no claim is held on it` };
+  return { run: true, reason: `${increment}'s claim is on ${branch}`, increment };
+}
+
 export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const inCi = env.GITHUB_ACTIONS === "true";
   const queued = inCi ? incrementOfMergeGroup(env) : undefined;
-  const decision = capabilityListFor(root, env);
-  const deadline = Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS;
+  const deadline = deadlineOf(env);
   if (queued !== undefined) {
     const problems = await beforeDeadline(deadline, () => reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND));
     const notChecked = "not checked: the capability list is checked on the pull request, not in the merge queue";
@@ -264,13 +300,14 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
     const review = reviewLines(queued, problems);
     return { ...review, out: [notChecked, ...review.out] };
   }
+  const decision = await branchDecision({ root, env, reach });
   if (!decision.run) {
     const unnamed = inCi ? unnamedVerdict(decision, env) : { fail: false, reason: decision.reason };
     if (unnamed.fail) return { code: 1, out: [], err: [unnamed.reason] };
-    return { code: 0, out: [`not checked: ${unnamed.reason}`], err: [] };
+    return { code: 0, out: [`not checked: ${unnamed.reason}`], err: [], ...(decision.stalled && { stalled: true }) };
   }
   const branch = currentBranch(root, env);
-  const increment = incrementOf(branch, env);
+  const increment = decision.increment ?? incrementOf(branch, env);
   const touched = changedFiles(root);
   const rewrites = importRewritesOnly(root, touched);
   const changed = touched.filter((file) => !rewrites.has(file));

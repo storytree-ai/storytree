@@ -14,6 +14,12 @@ const PROJECT = "storytree";
 
 let server;
 
+const activityLogs = new WeakMap();
+
+export function activityLogOf(library) {
+  return activityLogs.get(library)?.();
+}
+
 export async function stopStartedLibrary() {
   await server?.stop();
 }
@@ -45,6 +51,7 @@ export async function withLibrary(read, command, project) {
     const library = await storytree.openProject(project);
     let opened;
     const activityLog = () => (opened ??= openActivityLog(storytree));
+    activityLogs.set(library, activityLog);
     try {
       return await read(library, { activityLog, ownDatabase: (name) => storytree.ownDatabase(name) });
     } finally {

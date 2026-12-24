@@ -13,9 +13,9 @@ import { printable } from "@storytree/library/printable";
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
 import { parseArgs, type Args } from "./args.js";
 import { batch } from "./batch.js";
-import { FAMILIES, familiesOff, GUESSES, NO_SUCH_JOB, pluginsBehind, POINTERS, UNLOADABLE, verbsOff } from "./families/index.js";
+import { FAMILIES, familiesOff, GUESSES, NO_SUCH_JOB, pluginsBehind, POINTERS, UNLOADABLE, verbsOff } from "./families.js";
 import { recordKindsMounted } from "./mount.js";
-import { commandSession, commandWriter, person } from "./writer.js";
+import { commandSession, commandWriter, person } from "../writer.js";
 
 export const LIBRARY_POOL = { idleMs: 0, maxConnections: 4 };
 const DOOR_ANSWERED_LOCK_WAIT_MS = 2000;
@@ -353,7 +353,7 @@ function unknown(where: string, word: string, handPicked: string | undefined, li
 }
 
 async function repointed(unheard: Unheard, opened: Opened, folder: string): Promise<UnknownCommand> {
-  const { repointHints } = await import("./usage/repoint.js");
+  const { repointHints } = await import("../usage/repoint.js");
   const learned = await opened.learned(unheard.where, unheard.word);
   const shown = new Map<string, string>();
   const hint = (command: string, why: string) => {
@@ -516,7 +516,7 @@ class Opened {
   async learned(where: string, word: string): Promise<{ verb: string; count: number }[]> {
     if (route(this.#cwd).status !== "routed") return [];
     try {
-      const { readLearned } = await import("./usage/read.js");
+      const { readLearned } = await import("../usage/read.js");
       return await readLearned(await this.#activityLog(), this.#routed().project, where, word, new Date());
     } catch {
       return [];
@@ -526,7 +526,7 @@ class Opened {
   async pointer(where: string, word: string): Promise<string | undefined> {
     if (route(this.#cwd).status !== "routed") return undefined;
     try {
-      const { readPointer } = await import("./usage/read.js");
+      const { readPointer } = await import("../usage/read.js");
       return await readPointer(await this.#activityLog(), this.#routed().project, where, word);
     } catch {
       return undefined;

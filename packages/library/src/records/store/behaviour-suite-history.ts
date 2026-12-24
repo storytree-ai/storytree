@@ -245,6 +245,7 @@ async function historyNarrowsToIds(store: Transactions): Promise<void> {
   assert.deepEqual(await store.history({ ids: ["c", "a", "missing"] }), [all[0], all[2], all[3], all[5]], "those records' entries, oldest first, and no other record's");
   assert.deepEqual(await store.history({ ids: ["b"] }), [all[1], all[4]]);
   assert.deepEqual(await store.history({ ids: [] }), [], "none for no ids");
+  assert.deepEqual(await store.history({ ids: ["a\u0000", "b"] }), [all[1], all[4]], "an id holding a NUL names no record, and the ids beside it still answer");
 }
 
 export const HISTORY: readonly ContractEntry[] = [

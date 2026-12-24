@@ -191,17 +191,17 @@ export async function gated<T>(harness: string, edit: NonNullable<ReturnType<typ
       if (error instanceof ProjectFolderError) return undefined;
       throw error;
     }
+    let quietMs = QUIET_MS;
+    try {
+      quietMs = idleAfterMs();
+    } catch (error) {
+      failed("hook", error);
+    }
     const machine = thisMachine();
-    const log = await openActivityLog(storytree, { connectTimeoutMs: limitMs, ...(machine === undefined ? {} : { machine }) });
+    const log = await openActivityLog(storytree, { connectTimeoutMs: limitMs, unread: () => undefined, ...(machine === undefined ? {} : { machine }) });
     try {
       const library = await openNamedProject(storytree, where.project, where.identity);
       const imports = await importsOf(storytree, where.project, machineOf(home).id);
-      let quietMs = QUIET_MS;
-      try {
-        quietMs = idleAfterMs();
-      } catch (error) {
-        failed("hook", error);
-      }
       return await work({ log, library, project: where.project, session: edit.session, harness, folder: checkout, quietMs }, checkout, imports);
     } finally {
       await log.close();

@@ -297,6 +297,30 @@ jobs:
         run: |
           minutes=$(( (STORYTREE_TEST_DEADLINE + 2 * 60 - $(date +%s)) / 60 ))
           echo "minutes=$(( minutes < 1 ? 1 : minutes ))" >> "$GITHUB_OUTPUT"
+      # A shard that freezes can lose its log and never reach the uploads below, so on Windows the
+      # units it is running leave the runner as each starts (contract 4.48). Only an action is given
+      # the upload token, so this one starts the watcher detached and it inherits the token.
+      - name: Keep the names of the running test units
+        if: matrix.system == 'Windows'
+        continue-on-error: true
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          RUNNING_UNITS_NAME: running-units-Windows-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { spawn } = require('node:child_process');
+            const { GITHUB_WORKSPACE, RUNNER_WORKSPACE } = process.env;
+            spawn(process.execPath, [path.join(GITHUB_WORKSPACE, 'packages/base-dev-loop/src/running-units.mjs')], {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+              env: {
+                ...process.env,
+                RUNNING_UNITS_FILE: path.join(GITHUB_WORKSPACE, '.pgtest/running-units.json'),
+                RUNNING_UNITS_ACTIONS: path.resolve(RUNNER_WORKSPACE, '..', '_actions'),
+              },
+            }).unref();
       - run: pnpm run test --shard=${{ matrix.shard }}/${{ matrix.shards }} ${{ github.event_name == 'push' && '--full' || '' }}
         timeout-minutes: ${{ fromJSON(steps.test-limit.outputs.minutes) }}
         env:

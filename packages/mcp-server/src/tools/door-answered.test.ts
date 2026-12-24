@@ -29,9 +29,21 @@ const offers: Verb = {
   },
 };
 
+const range = { days: 90, why: "it runs once a quarter" };
+
+const seldom: Verb = {
+  range,
+  command: { family: "thing", name: "close", summary: "close a thing" },
+  tool: { name: "close_thing", description: "Close a thing." },
+  inputs: {},
+  async act() {
+    return { text: "Closed." };
+  },
+};
+
 const fixtures: ToolExtension = {
   registerTools(define) {
-    mountTools(define, [offers]);
+    mountTools(define, [offers, seldom]);
     define("break_thing", "Fail.", z.object({}), async () => { throw new TypeError("the thing broke"); });
     define("read_thing", "Read the project's plan.", z.object({}), async (_args, call) => {
       await call.library.projectTree();
@@ -133,7 +145,7 @@ test("6.61 a tool whose door-answered line cannot be written still gives its ans
   });
 });
 
-test("6.63 the tool server names every tool it would serve in a folder, the same names its client lists, with who calls each and any base-set reason, without a call", async () => {
+test("6.63 the tool server names every tool it would serve in a folder, the same names its client lists, with who calls each and any base-set reason or time range, without a call", async () => {
   await withProject(async ({ folder }) => {
     const served = await servedTools(folder, { dataDir: testServerDataDir(), extensions: [fixtures] });
     const named = served.map(({ name }) => name);
@@ -145,6 +157,8 @@ test("6.63 the tool server names every tool it would serve in a folder, the same
     assert.deepEqual(consumers("set_up_project"), ["user"], "each with who calls it");
     assert.deepEqual(consumers("show_thing"), ["agent", "user"], "both, unless defined otherwise");
     assert.equal(served.find(({ name }) => name === "show_thing")?.baseSet, baseSet, "mountTools and servedTools propagate the declared reason to the tool door");
+    assert.deepEqual(served.find(({ name }) => name === "close_thing"), { name: "close_thing", consumers: ["agent", "user"], range }, "a declared time range is served with its days and its reason");
+    assert.deepEqual(served.find(({ name }) => name === "show_thing"), { name: "show_thing", consumers: ["agent", "user"], baseSet }, "a verb that declares no range is served with none");
   });
 });
 

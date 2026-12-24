@@ -169,6 +169,34 @@ test("14.16 · a drain a week or more after the last doors check reads the trail
   }, 50);
 });
 
+test("14.16 · the weekly check files a group's unused verbs with another range as an item of their own naming its days, apart from the 28-day ones", async () => {
+  await inProject([], async (world, library) => {
+    const ranged: Surfaces = {
+      ...surfaces,
+      commands: [...surfaces.commands, { verb: "storytree quality ledger", consumers: agent, range: { days: 7, why: "every landing runs it" } }],
+    };
+    await world.log.append(world.project, { session: "drain-0", source: "tool", kind: "door-mounted", verbs: ["storytree quality ledger"] }, { at: new Date(world.now.getTime() - 40 * 24 * 60 * 60 * 1000).toISOString() });
+    await world.log.append(world.project, { session: "recent", harness: "claude-code", source: "tool", kind: "door-answered", door: "command", verb: "storytree adr pull", outcome: "answered", next: [] }, { at: new Date(world.now.getTime() - 6.9 * 24 * 60 * 60 * 1000).toISOString() });
+    const said = await learnInDrain({ ...world, surfaces: ranged });
+    const filed = (await library.list("friction")).filter((friction) => friction.fields.provenance?.branch === "(doors check)");
+    const of = (title: string) => filed.find((friction) => friction.fields.title === title);
+    assert.deepEqual(filed.map((friction) => friction.fields.title).sort(), [
+      "No agent called these verbs in storytree quality for 28 days",
+      "No agent called these verbs in storytree quality for 7 days",
+      "No agent called these verbs in the tools with no command for 28 days",
+    ], said.join("\n"));
+    const own = of("No agent called these verbs in storytree quality for 7 days")!.fields;
+    const ownText = [own.description, own.statement, own.evidence].join("\n");
+    assert.match(own.statement, /storytree quality ledger/);
+    assert.match(own.evidence, /storytree quality ledger/);
+    assert.match(own.statement, /\b7 days\b/);
+    assert.doesNotMatch(ownText, /28|graduate/);
+    const month = of("No agent called these verbs in storytree quality for 28 days")!.fields;
+    assert.match(month.statement, /storytree quality graduate/);
+    assert.doesNotMatch(month.statement, /ledger/);
+  }, 50);
+});
+
 test("14.19 · the drain writes the verbs it sees mounted for the first time as a door-mounted line, once, and a verb first seen inside the window is not raised for a cut", async () => {
   await inProject([], async (world, library) => {
     const born = { verb: "storytree session archive", consumers: agent };
@@ -181,7 +209,7 @@ test("14.19 · the drain writes the verbs it sees mounted for the first time as 
   });
 });
 
-test("14.20 · the drain's learner reads its 28 days as the log's door tally, never every door-answered line, and learns the same lesson from it", async () => {
+test("14.20 · the drain's learner reads each distinct time range its verbs are judged over, 28 days always among them, as one door tally of the log, never every door-answered line, and learns the same lesson from it", async () => {
   await inProject(["plan"], async (world, library) => {
     await world.log.append(world.project, { session: "drain-0", source: "tool", kind: "door-checked", since: world.now.toISOString(), until: world.now.toISOString(), filed: [] }, { at: world.now.toISOString() });
     const log: LearnerWorld["log"] = {
@@ -197,6 +225,69 @@ test("14.20 · the drain's learner reads its 28 days as the log's door tally, ne
     assert.match(said[0] ?? "", /from 100 sessions over 28 days/, said.join("\n"));
     assert.equal((await library.list("friction")).filter((friction) => friction.fields.title === 'Agents type "storytree plan", which no command answers').length, 1, said.join("\n"));
     assert.deepEqual((await library.questions(world.arcs.cuts)).map((question) => question.fields.title).sort(), CUT_TITLES, "the cut groups are judged from the tally's calls");
+  });
+});
+
+test("14.20 · the drain reads one door tally for each distinct range up to 180 days that a judged verb declares, and says which verbs' ranges the lines do not cover", async () => {
+  await inProject([], async (world) => {
+    const range = (days: number) => ({ days, why: "it runs on its own rhythm" });
+    const ranged: Surfaces = {
+      commands: [
+        { verb: "storytree adr pull", consumers: agent },
+        { verb: "storytree adr list", consumers: agent, range: range(7) },
+        { verb: "storytree adr show", consumers: agent, range: range(28) },
+        { verb: "storytree quality graduate", consumers: agent, range: range(60) },
+        { verb: "storytree quality ledger", consumers: agent, range: range(60) },
+        { verb: "storytree quality risk", consumers: agent, range: range(180) },
+        { verb: "storytree feedback show", consumers: agent, baseSet: "the owner's word keeps it", range: range(90) },
+      ],
+      tools: [{ verb: "quality_brief", consumers: agent, range: range(365) }],
+      twins: [],
+    };
+    await world.log.append(world.project, { session: "drain-0", source: "tool", kind: "door-checked", since: world.now.toISOString(), until: world.now.toISOString(), filed: [] }, { at: world.now.toISOString() });
+    const read: string[] = [];
+    const log: LearnerWorld["log"] = {
+      ...world.log,
+      append: (project, line, options) => world.log.append(project, line, options),
+      doorTally: (project, since) => {
+        read.push(since);
+        return world.log.doorTally(project, since);
+      },
+      lines: (project, filter) => {
+        if (filter.kinds.includes("door-answered")) throw new Error("the learner read every door-answered line");
+        return world.log.lines(project, filter);
+      },
+    };
+    const said = await learnInDrain({ ...world, log, surfaces: ranged });
+    const back = (days: number) => new Date(world.now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+    assert.deepEqual([...read].sort(), [back(180), back(60), back(28), back(7)]);
+    const uncovered = said.filter((line) => line.includes("storytree quality graduate"));
+    assert.equal(uncovered.length, 1, said.join("\n"));
+    for (const named of [/storytree quality ledger/, /storytree quality risk/, /quality_brief/, /\b60\b/, /\b180\b/, /\b365\b/]) assert.match(uncovered[0]!, named);
+    assert.doesNotMatch(uncovered[0]!, /storytree adr|storytree feedback/, "covered ranges and verbs that are not judged are not named");
+  });
+});
+
+test("14.11 · a cut question gives a verb with a range of its own that range and its sessions beside its name", async () => {
+  await inProject([], async (world, library) => {
+    const ranged: Surfaces = {
+      ...surfaces,
+      commands: [{ verb: "storytree adr pull", consumers: agent }, { verb: "storytree quality graduate", consumers: agent, range: { days: 7, why: "every landing runs it" } }],
+    };
+    const common = { harness: "claude-code", source: "tool" as const, kind: "door-answered" as const, door: "command" as const, outcome: "answered" as const, next: [] as string[] };
+    const ago = (days: number) => new Date(world.now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+    await world.log.append(world.project, { ...common, session: "s0", verb: "storytree quality graduate" }, { at: ago(10) });
+    for (let index = 0; index < 100; index += 1) {
+      await world.log.append(world.project, { ...common, session: `recent-${index}`, verb: "storytree adr pull" }, { at: ago(6.9 - index * 0.06) });
+    }
+    const said = await learnInDrain({ ...world, surfaces: ranged });
+    const asked = await library.questions(world.arcs.cuts);
+    const of = (title: string) => asked.find((question) => question.fields.title === title)?.fields.statement ?? "";
+    const own = of("Cut, keep or merge the unused verbs in storytree quality?");
+    assert.ok(own.includes("storytree quality graduate (no call in 7 days across 124 sessions)"), `${own}\n${said.join("\n")}`);
+    const month = of("Cut, keep or merge the unused verbs in the tools with no command?");
+    assert.match(month, /quality_brief/);
+    assert.doesNotMatch(month, /no call in/, "a verb judged over 28 days is named alone");
   });
 });
 

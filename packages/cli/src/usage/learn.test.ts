@@ -4,8 +4,9 @@ import { test } from "node:test";
 import { verb, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
 
 import { twinsOf } from "../door/commands/drain.js";
+import { FAMILIES } from "../door/families.js";
 import type { DoorLine } from "./reading.js";
-import { learnDoors as learnFrom, TOOLS_ALONE, type Surfaces } from "./learn.js";
+import { learnDoors as learnFrom, TOOLS_ALONE, type DoorTally, type Surfaces } from "./learn.js";
 
 const SINCE = "2026-10-01T00:00:00.000Z";
 
@@ -20,6 +21,16 @@ function line(session: string, verb: string, more: Partial<DoorLine> = {}): Door
   return { session, at: new Date(Date.parse(SINCE) + at * 1000).toISOString(), door: "command", verb, outcome: "answered", next: [], ...more };
 }
 const agent = ["agent"] as const;
+const DAY = 24 * 60 * 60 * 1000;
+const range = (days: number) => ({ days, why: "it runs on its own rhythm" });
+const sinceOf = (days: number) => new Date(Date.parse(SINCE) + (28 - days) * DAY).toISOString();
+function over(days: number, sessions: number, calls: Readonly<Record<string, number>> = {}, more: { readonly late?: number; readonly lines?: readonly DoorLine[] } = {}): [number, DoorTally & { since: string }] {
+  const since = sinceOf(days);
+  return [days, { since, sessions, first: new Date(Date.parse(since) + (more.late ?? 1000)).toISOString(), calls: new Map(Object.entries(calls)), lines: more.lines ?? [] }];
+}
+const agentOnly = (verb: string, days?: number) => ({ verb, consumers: agent, ...(days === undefined ? {} : { range: range(days) }) });
+const longBefore = (names: Surfaces) => new Map([...names.commands, ...names.tools].map(({ verb: name }) => [name, "2025-01-01T00:00:00.000Z"] as const));
+const byVerb = (uncovered: readonly { readonly verb: string; readonly days: number }[]) => [...uncovered].sort((a, b) => a.verb.localeCompare(b.verb));
 const surfaces: Surfaces = {
   commands: [
     { verb: "storytree adr pull", consumers: agent },
@@ -69,7 +80,7 @@ test("14.10 · a word refused at least 10 times in one place whose follows stay 
   assert.deepEqual(lesson.wants.find(({ word }) => word === "board")?.followed, []);
 });
 
-test("14.11 · an agent-only verb, never one the watcher runs, with no call across 100 sessions in a covered window is a cut candidate by family; a twin unused in one door only is a gap, and a short or thin window cuts nothing", () => {
+test("14.11 · an agent-only verb, never one the watcher runs, with no call across 100 sessions in its own covered time range, 28 days when it declares none, is a cut candidate by family; a twin unused in one door only is a gap, and a short or thin range cuts nothing", () => {
   const busy = Array.from({ length: 100 }, (_, index) => line(`s${index}`, index % 2 === 0 ? "storytree adr pull" : "storytree adr list"));
   const lines = [...busy, line("t", "storytree processes stop"), line("t", "storytree processes stop"), line("u", "focus", { door: "tool" })];
   const lesson = learnDoors(lines, surfaces, SINCE, [], OLD);
@@ -91,6 +102,9 @@ test("14.7 · base-set commands, tools and twinned pairs are never cut candidate
       { verb: "storytree feedback show", consumers: agent, baseSet },
       { verb: "storytree quality risk", consumers: agent, baseSet: "the accepted quality-risk decision keeps it" },
       { verb: "storytree adr list", consumers: agent },
+      { verb: "storytree feedback list", consumers: agent, baseSet: "the owner's word keeps it", range: range(7) },
+      { verb: "storytree setup uninstall", consumers: ["agent", "user"], range: range(365) },
+      { verb: "storytree workspace let-go", consumers: ["watcher"], range: range(60) },
     ],
     tools: [
       { verb: "story_risks", consumers: agent, baseSet: "the accepted quality-risk decision keeps it" },
@@ -100,12 +114,14 @@ test("14.7 · base-set commands, tools and twinned pairs are never cut candidate
     twins: [{ command: "storytree quality risk", tool: "story_risks" }],
   };
   const mounted = new Map([...kept.commands, ...kept.tools].map(({ verb: name }) => [name, "2026-09-30T00:00:00.000Z"] as const));
-  const lesson = learnDoors(Array.from({ length: 100 }, (_, index) => line(`s${index}`, "storytree adr pull")), kept, SINCE, [], mounted);
+  const lesson = learnDoors(Array.from({ length: 100 }, (_, index) => line(`s${index}`, "storytree adr pull")), kept, SINCE, [], mounted, new Map([over(7, 200), over(60, 200)]));
   assert.deepEqual(lesson.cuts, [
     { group: "storytree adr", verbs: [{ command: "storytree adr list" }] },
     { group: TOOLS_ALONE, verbs: [{ tool: "check_setup" }] },
   ]);
   assert.deepEqual(lesson.gaps, []);
+  assert.deepEqual(lesson.unused, lesson.cuts, "nor is a kept verb filed unused over a range of its own");
+  assert.deepEqual(lesson.uncovered, [], "nor named as not covered");
 });
 
 test("14.14 · a guessed word whose follows clear the bar is pointed to its leading target, once; a pointer its pointed calls mostly leave falls back, and only follows after a fallback count again", () => {
@@ -142,7 +158,99 @@ test("14.14 · a guessed word whose follows clear the bar is pointed to its lead
 
 const busy = () => Array.from({ length: 100 }, (_, index) => line(`s${index}`, "storytree adr pull"));
 
-test("14.17 · a verb is judged for disuse only once it has been mounted for the whole window: one first seen inside it, or never seen, is no candidate, and a pair is as old as its older door", () => {
+test("14.11 · a verb with a longer range of its own is judged by that range's calls and sessions, while words and pointers are learned from the 28 days alone", () => {
+  const longer: Surfaces = { commands: [agentOnly("storytree adr pull"), agentOnly("storytree adr list"), agentOnly("storytree quality ledger", 60), agentOnly("storytree quality graduate", 60)], tools: [], twins: [] };
+  const olderWords = [...refusals("storytree", "plan", 12), ...refusals("storytree adr", "show", 12, () => line("", "storytree adr pull"))];
+  const lesson = learnDoors(busy(), longer, SINCE, [], longBefore(longer), new Map([over(60, 240, { "storytree adr pull": 500, "storytree quality ledger": 1 }, { lines: olderWords })]));
+  const expected = [
+    { group: "storytree adr", verbs: [{ command: "storytree adr list" }] },
+    { group: "storytree quality", verbs: [{ command: "storytree quality graduate", days: 60, sessions: 240 }] },
+  ];
+  assert.deepEqual(lesson.cuts, expected, "the ledger was called 40 days ago, inside its range");
+  assert.deepEqual(lesson.unused, expected);
+  assert.deepEqual(lesson.uncovered, []);
+  assert.deepEqual([lesson.sessions, lesson.wants, lesson.pointers], [100, [], []]);
+});
+
+test("14.11 · a verb with a shorter range is judged by it alone, each range covered or thin for its own verbs and no others", () => {
+  const shorter: Surfaces = { commands: [agentOnly("storytree adr pull"), agentOnly("storytree adr list"), agentOnly("storytree quality brief", 7)], tools: [], twins: [] };
+  const mounted = longBefore(shorter);
+  const long = { group: "storytree adr", verbs: [{ command: "storytree adr list" }] };
+  const own = (sessions: number) => ({ group: "storytree quality", verbs: [{ command: "storytree quality brief", days: 7, sessions }] });
+  const week = over(7, 130, { "storytree adr pull": 10 });
+  const earlier = [...busy(), line("q", "storytree quality brief")];
+  assert.deepEqual(learnDoors(earlier, shorter, SINCE, [], mounted, new Map([week])).cuts, [long, own(130)], "called within 28 days but not within its 7");
+
+  const late = earlier.map((one) => ({ ...one, at: new Date(Date.parse(one.at) + 2 * DAY).toISOString() }));
+  const onlyWeek = learnDoors(late, shorter, SINCE, [], mounted, new Map([week]));
+  assert.deepEqual(onlyWeek.cuts, [own(130)], "lines too young for 28 days still cover 7");
+  assert.deepEqual(onlyWeek.unused, [own(130)]);
+
+  const onlyMonth = learnDoors(busy(), shorter, SINCE, [], mounted, new Map([over(7, 130, {}, { late: 2 * DAY })]));
+  assert.deepEqual(onlyMonth.cuts, [long]);
+  assert.deepEqual(onlyMonth.unused, [long]);
+  assert.deepEqual(onlyMonth.uncovered, [{ verb: "storytree quality brief", days: 7 }]);
+
+  const thin = learnDoors(busy(), shorter, SINCE, [], mounted, new Map([over(7, 99)]));
+  assert.deepEqual(thin.cuts, [long], "99 sessions in its own range are too few to cut it");
+  assert.deepEqual(thin.unused, [long, own(99)]);
+  assert.deepEqual(learnDoors(busy(), shorter, SINCE, [], mounted, new Map([over(7, 100)])).cuts, [long, own(100)]);
+});
+
+test("14.11 · a range the lines do not cover, or one over 180 days, gives no candidate and no gap for the verb that declares it, and names it as not covered", () => {
+  const ranged: Surfaces = {
+    commands: [agentOnly("storytree adr list", 180), agentOnly("storytree quality ledger", 60), agentOnly("storytree quality graduate", 90), agentOnly("storytree quality brief", 181), agentOnly("storytree processes stop", 45)],
+    tools: [agentOnly("stop_own_run", 45)],
+    twins: [{ command: "storytree processes stop", tool: "stop_own_run" }],
+  };
+  const calls = [...busy(), line("q", "storytree processes stop")];
+  const lesson = learnDoors(calls, ranged, SINCE, [], longBefore(ranged), new Map([
+    over(180, 300, {}, { late: 23 * 60 * 60 * 1000 }), over(90, 300, {}, { late: 2 * DAY }), over(181, 300),
+  ]));
+  const expected = [{ group: "storytree adr", verbs: [{ command: "storytree adr list", days: 180, sessions: 300 }] }];
+  assert.deepEqual(lesson.cuts, expected, "180 days is what the log keeps, and lines beginning within a range's first day cover it");
+  assert.deepEqual(lesson.unused, expected);
+  assert.deepEqual(lesson.gaps, []);
+  assert.deepEqual(byVerb(lesson.uncovered), [
+    { verb: "stop_own_run", days: 45 },
+    { verb: "storytree processes stop", days: 45 },
+    { verb: "storytree quality brief", days: 181 },
+    { verb: "storytree quality graduate", days: 90 },
+    { verb: "storytree quality ledger", days: 60 },
+  ]);
+});
+
+test("14.11 · two doors of one job are judged over the longer of their ranges, for a candidate and for a gap", () => {
+  const paired: Surfaces = {
+    commands: [agentOnly("storytree adr pull"), agentOnly("storytree processes stop", 60), agentOnly("storytree quality brief", 7)],
+    tools: [agentOnly("stop_own_run"), agentOnly("quality_brief")],
+    twins: [{ command: "storytree processes stop", tool: "stop_own_run" }, { command: "storytree quality brief", tool: "quality_brief" }],
+  };
+  const mounted = longBefore(paired);
+  const month = [...busy(), line("q", "quality_brief", { door: "tool" })];
+  const carried = learnDoors(month, paired, SINCE, [], mounted, new Map([over(60, 240, { stop_own_run: 3 }), over(7, 130)]));
+  assert.deepEqual(carried.gaps, [
+    { unused: "storytree processes stop", carriedBy: "stop_own_run", calls: 3 },
+    { unused: "storytree quality brief", carriedBy: "quality_brief", calls: 1 },
+  ]);
+  assert.deepEqual(carried.cuts, []);
+  assert.deepEqual(learnDoors(busy(), paired, SINCE, [], mounted, new Map([over(60, 240), over(7, 130)])).cuts, [
+    { group: "storytree processes", verbs: [{ command: "storytree processes stop", tool: "stop_own_run", days: 60, sessions: 240 }] },
+    { group: "storytree quality", verbs: [{ command: "storytree quality brief", tool: "quality_brief" }] },
+  ]);
+});
+
+test("14.11 · the longest range judged is the age `storytree activity prune` keeps lines to unless told otherwise", () => {
+  const prune = FAMILIES.find(({ name }) => name === "activity")?.verbs.find(({ name }) => name === "prune");
+  const kept = Number(/--keep-days (\d+)/.exec(prune?.usage ?? "")?.[1]);
+  assert.ok(kept > 28, `prune's usage names its default age: ${prune?.usage}`);
+  const edge: Surfaces = { commands: [agentOnly("storytree adr list", kept), agentOnly("storytree adr show", kept + 1)], tools: [], twins: [] };
+  const lesson = learnDoors(busy(), edge, SINCE, [], longBefore(edge), new Map([over(kept, 300), over(kept + 1, 300)]));
+  assert.deepEqual(lesson.cuts, [{ group: "storytree adr", verbs: [{ command: "storytree adr list", days: kept, sessions: 300 }] }]);
+  assert.deepEqual(lesson.uncovered, [{ verb: "storytree adr show", days: kept + 1 }]);
+});
+
+test("14.17 · a verb is judged for disuse only once it has been mounted for its whole time range, 28 days when it declares none: one first seen inside it, or never seen, is no candidate, and a pair is as old as its older door", () => {
   const young = "2026-10-27T16:33:00.000Z";
   const mounted = new Map([...OLD, ["storytree quality graduate", young], ["storytree quality brief", young], ["check_setup", young]]);
   for (const unseen of ["storytree quality ledger", "storytree adr list", "storytree processes stop", "stop_own_run", "focus"]) mounted.delete(unseen);
@@ -151,6 +259,30 @@ test("14.17 · a verb is judged for disuse only once it has been mounted for the
   ], "graduate and check_setup are a day old, the ledger was never seen, and the brief's tool is as old as the window");
   assert.deepEqual(learnDoors(busy(), surfaces, SINCE, [], mounted).unused, learnDoors(busy(), surfaces, SINCE, [], mounted).cuts, "the weekly check's unused verbs are judged the same way");
   assert.deepEqual(learnDoors(busy(), surfaces, SINCE).cuts, [], "with no verb seen mounted, nothing is a candidate");
+});
+
+test("14.17 · a verb with a range of its own must have been mounted since that range began, longer or shorter than 28 days, and a pair since the longer one began", () => {
+  const ranged: Surfaces = {
+    commands: [agentOnly("storytree adr list", 60), agentOnly("storytree adr show", 60), agentOnly("storytree quality graduate", 7), agentOnly("storytree quality ledger", 7), agentOnly("storytree processes stop", 60)],
+    tools: [agentOnly("stop_own_run")],
+    twins: [{ command: "storytree processes stop", tool: "stop_own_run" }],
+  };
+  const after = (at: string) => new Date(Date.parse(at) + 1000).toISOString();
+  const mounted = new Map([
+    ["storytree adr list", sinceOf(60)],
+    ["storytree adr show", after(sinceOf(60))],
+    ["storytree quality graduate", sinceOf(7)],
+    ["storytree quality ledger", after(sinceOf(7))],
+    ["storytree processes stop", SINCE],
+    ["stop_own_run", after(sinceOf(60))],
+  ]);
+  const lesson = learnDoors(busy(), ranged, SINCE, [], mounted, new Map([over(60, 240), over(7, 130)]));
+  assert.deepEqual(lesson.cuts, [
+    { group: "storytree adr", verbs: [{ command: "storytree adr list", days: 60, sessions: 240 }] },
+    { group: "storytree quality", verbs: [{ command: "storytree quality graduate", days: 7, sessions: 130 }] },
+  ]);
+  assert.deepEqual(lesson.unused, lesson.cuts);
+  assert.deepEqual(lesson.uncovered, [], "too young is not the same as not covered");
 });
 
 test("14.18 · a command whose absent tool names the tool a plugin serves its job under is paired with it: unused while that tool carries it is a door gap, never a candidate, and both unused is one candidate", () => {

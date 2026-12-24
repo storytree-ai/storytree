@@ -90,7 +90,7 @@ the fix sessions' logs and the pull request's diff (\`gh pr diff ${pr}\`), and d
 - flake: the failure is random, and another try may pass. \`${verdict} flake --summary "<why>"\`
 - elsewhere: a slow or flaky test the pull request does not own fails it. Queue that test's one investigation, or add this
   flake to the open one (ADR-1352), never loosening the test inside this pull request:
-  \`${use.storytree} health investigate --test "<title>" --unit <packages/x> --seen "PR #${pr} at <head>" --evidence "<what failed, with the run>" --found "<how this review found it>" --increment ${increment}\`,
+  \`${use.storytree} health investigate --test "<title>" --unit <packages/x or factory/plugins/x> --seen "PR #${pr} at <head>" --evidence "<what failed, with the run>" --found "<how this review found it>" --increment ${increment}\`,
   then \`${verdict} elsewhere --summary "<why>" --queued <the investigation it names>\`
 - fix: a bug in the pull request that a session can fix. \`${verdict} fix --summary "<what is broken and where>"\`; your
   summary is the next fix session's brief.

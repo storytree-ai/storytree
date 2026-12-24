@@ -1,3 +1,4 @@
+import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import type { GitHub } from "@storytree/ci-health";
@@ -24,7 +25,7 @@ const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
 const FAILED = /^\s*✖ (.*) \(\d+(?:\.\d+)?ms\)$/;
 const FRAME = /^\s+at (?:async )?(.+?) \((.+):(\d+):\d+\)$/;
 const BODY = "TestContext.<anonymous>";
-const REPO_FILE = /(?:^|\/)((?:packages|apps)\/[^/]+)\/.+$/;
+const REPO_FILE = new RegExp(`(?:^|/)((?:${WORKSPACE_ROOTS.join("|")})/[^/]+)/.+$`);
 const LOST_CONNECTION = /\b57P03\b|\b08006\b|terminating connection|server closed the connection unexpectedly|Connection terminated unexpectedly/;
 
 type Frame = { readonly name: string; readonly file: string; readonly line: number };
@@ -298,7 +299,7 @@ async function routeGreenRuns(routing: Routing, runs: readonly FailedRun[], done
     }
     if (!readAll) continue;
     for (const [file, { count, runs: ids }] of [...rescues].sort(([a], [b]) => a.localeCompare(b))) {
-      const unit = /^(packages\/[^/]+)\//.exec(file)?.[1];
+      const unit = REPO_FILE.exec(file)?.[1];
       const text = `${day}: ${count} retry ${count === 1 ? "rescue" : "rescues"} in green runs (runs ${[...ids].sort((a, b) => a - b).join(", ")})`;
       const id = await investigateFlakyTest(library as Library, {
         test: file, ...(unit === undefined ? {} : { unit }), seen: text, evidence: text, by: BY,

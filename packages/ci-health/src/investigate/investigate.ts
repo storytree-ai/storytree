@@ -1,5 +1,5 @@
 import type { FlakeSeen, Library, WriteOptions } from "@storytree/library";
-import { packagesOf } from "@storytree/map/package-of";
+import { packageFolders } from "@storytree/map/package-of";
 
 import type { PlanTree } from "../verdicts/verdicts.js";
 
@@ -7,7 +7,7 @@ export type FlakyTest = Omit<FlakeSeen, "story" | "of" | "contract"> & { readonl
 
 export function placeOf(tree: PlanTree, { unit }: Pick<FlakyTest, "unit">, test: string): Pick<FlakeSeen, "story" | "of" | "contract"> {
   const folder = unit === undefined ? undefined : unit.replace(/^\.\/|\/$/g, "");
-  const story = folder === undefined ? undefined : tree.stories.find((one) => (folder.startsWith("packages/") && packagesOf(one).includes(folder.slice("packages/".length)))
+  const story = folder === undefined ? undefined : tree.stories.find((one) => packageFolders(one).includes(folder)
     || (one.mapped?.folders ?? []).some((mapped) => mapped.replace(/^\.\/?|\/$/g, "") === folder));
   if (story === undefined) return { of: folder ?? "unplaced" };
   const number = /(?:^|\s)(\d+\.\d+)(?:\s|$)/.exec(test)?.[1];

@@ -1,6 +1,7 @@
 import type { SkipKind } from "@storytree/library";
 import { dependenciesOf, isTestFile, packagesOf, readersReady, surveyStory, type SourceFile } from "@storytree/map";
 import "@storytree/map/code-survey";
+import { packageFolders } from "@storytree/map/package-of";
 import type { TestResult } from "../run-results/run-results.js";
 
 type PlannedContract = { readonly id: string; readonly title: string; readonly provedBy?: readonly string[] };
@@ -13,6 +14,7 @@ export type StoryProofs = {
   readonly story: string;
   readonly package: string;
   readonly packages: readonly string[];
+  readonly folders: readonly string[];
   readonly contracts: ReadonlyMap<string, string>;
   readonly titles: ReadonlyMap<string, { readonly numbers: readonly string[]; readonly package?: string }>;
   readonly helped: readonly { readonly number: string; readonly title: string }[];
@@ -47,7 +49,8 @@ export function proofsAt(tree: PlanTree, files: readonly SourceFile[]): StoryPro
   return tree.stories.map((story) => {
     const packages = packagesOf(story);
     const own = packages[0]!;
-    const owned = files.filter((file) => packages.some((name) => file.path.startsWith(`packages/${name}/`)));
+    const folders = packageFolders(story);
+    const owned = files.filter((file) => folders.some((folder) => file.path.startsWith(`${folder}/`)));
     const held = new Set(owned);
     for (const file of files) if (ownedByFolder.get(file.path) === story.id) held.add(file);
     const sources = [...held].filter((file) => !file.path.endsWith(".py"));
@@ -75,16 +78,16 @@ export function proofsAt(tree: PlanTree, files: readonly SourceFile[]): StoryPro
       if (number !== undefined) contracts.set(number, contract.id);
       for (const test of contract.provedBy ?? []) proved.push({ contract: contract.id, test });
     }
-    return { story: story.id, package: own, packages, contracts, titles, helped, pytest, proved };
+    return { story: story.id, package: own, packages, folders, contracts, titles, helped, pytest, proved };
   });
 }
 
 function folderOwned(tree: PlanTree, files: readonly SourceFile[]): Map<string, string> {
-  const built = tree.stories.filter(({ mapped }) => mapped === undefined).flatMap((story) => packagesOf(story));
+  const built = tree.stories.filter(({ mapped }) => mapped === undefined).flatMap((story) => packageFolders(story));
   const folders = tree.stories.flatMap(({ id, mapped, folders }) => [...(mapped?.folders ?? []), ...(folders ?? [])].map((folder) => ({ id, folder: folder.replace(/^\.\/?|\/$/g, "") })));
   const owners = new Map<string, string>();
   for (const { path } of files) {
-    if (built.some((name) => path.startsWith(`packages/${name}/`))) continue;
+    if (built.some((folder) => path.startsWith(`${folder}/`))) continue;
     const holding = folders.filter(({ folder }) => folder === "" || path.startsWith(`${folder}/`));
     const deepest = Math.max(...holding.map(({ folder }) => folder.length));
     const at = holding.filter(({ folder }) => folder.length === deepest);

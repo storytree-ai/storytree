@@ -127,6 +127,30 @@ test("1.1 · given no pause of its own, each form still tries again, and the pro
   assertMoved(blocking, "renameIntoPlaceSync");
 });
 
+test("1.1 · given no pause of its own, each form waits real time between tries: a rename refused four times is not moved in less than 150 ms", async (t) => {
+  const refusedFourTimes = (): ((from: string, to: string) => void) => {
+    let refusals = 4;
+    return (from, to) => {
+      if (refusals-- > 0) throw refusal("EBUSY");
+      renameSync(from, to);
+    };
+  };
+
+  const promised = written(t);
+  const promisedAt = performance.now();
+  await renameIntoPlace(promised.from, promised.to, { platform: "win32", rename: refusedFourTimes() });
+  const promisedTook = performance.now() - promisedAt;
+  assert.ok(promisedTook >= 150, `renameIntoPlace took ${promisedTook} ms`);
+  assertMoved(promised, "renameIntoPlace");
+
+  const blocking = written(t);
+  const blockingAt = performance.now();
+  renameIntoPlaceSync(blocking.from, blocking.to, { platform: "win32", rename: refusedFourTimes() });
+  const blockingTook = performance.now() - blockingAt;
+  assert.ok(blockingTook >= 150, `renameIntoPlaceSync took ${blockingTook} ms`);
+  assertMoved(blocking, "renameIntoPlaceSync");
+});
+
 test("1.2 · renameIntoPlace throws the last refusal of a file still held once its pauses add up to 10 seconds", async () => {
   const { pauses, pause } = counted();
   const refusals: Error[] = [];

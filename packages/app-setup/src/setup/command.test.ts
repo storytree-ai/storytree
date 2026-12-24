@@ -209,6 +209,32 @@ test("18.2 a checkout at origin's main registers that build even when its own or
   });
 });
 
+test("18.2 another session's build of main placed while this one is still building is the one registered: it is left as it was, this one's building folder is removed, and no time goes on retrying the rename", async () => {
+  await withTempDir(async (dir) => {
+    const home = throwawayHome(dir);
+    const { folder, commit } = checkoutOfMain(dir);
+    const builds = path.join(home.storytreeHome, "agent-tools");
+    const placed = path.join(builds, commit);
+    let placedAt = Number.NaN;
+    const build = async (outdir: string) => {
+      mkdirSync(outdir, { recursive: true });
+      writeFileSync(path.join(outdir, "storytree-hook.mjs"), "this session's build");
+      mkdirSync(placed, { recursive: true });
+      writeFileSync(path.join(placed, "storytree-hook.mjs"), "the other session's build");
+      placedAt = performance.now();
+    };
+
+    const hook = await builtFromMain({ checkout: folder, storytreeHome: home.storytreeHome, homes: home.homes, build });
+    const took = performance.now() - placedAt;
+
+    assert.deepEqual(hook, { node: process.execPath, script: path.join(placed, "storytree-hook.mjs") });
+    assert.equal(readFileSync(path.join(placed, "storytree-hook.mjs"), "utf8"), "the other session's build");
+    assert.deepEqual(readdirSync(placed), ["storytree-hook.mjs"]);
+    assert.deepEqual(readdirSync(builds), [commit]);
+    assert.ok(took < 5_000, `returned ${took} ms after the other build was placed`);
+  });
+});
+
 test("18.2 a build of main, run from outside the checkout, loads the embedding runtime its library search ranks by meaning with (regression: the Mint box's installed tools ranked by words, 2026-10-02)", { timeout: 120_000 }, async () => {
   await withTempDir(async (dir) => {
     const { folder } = checkoutOfMain(dir);

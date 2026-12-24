@@ -16,10 +16,34 @@ import { contractsOf } from "./test-run.mjs";
 
 const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
+function standInRunHold(t, holder, take, signIn = { PGPASSWORD: "not-for-tests" }) {
+  const dir = mkdtempSync(path.join(tmpdir(), "own-health-hold-"));
+  const home = path.join(dir, "home");
+  const factory = path.join(dir, "factory");
+  const plugin = path.join(factory, "plugins", "my-lock");
+  const events = path.join(dir, "events");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ factory, "parts-off": ["my-lock"], "stand-ins": { "my-lock": "my-lock" } }));
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-lock", storytree: { interface: 1, runHolds: [{ from: "./holds", export: "runHolds" }] }, exports: { "./holds": "./holds.cjs" } }));
+  writeFileSync(path.join(plugin, "holds.cjs"), `const { appendFileSync } = require("node:fs"); const log = ${JSON.stringify(events)};
+exports.runHolds = [{ name: "my lock", take: async ({ what }) => { ${take} } }];`);
+  const given = { STORYTREE_HOME: home, STORYTREE_FACTORY: undefined, STORYTREE_HEAVY_LOCK_HOLDER: holder, ...signIn };
+  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
+  const set = (values) => {
+    for (const [name, value] of Object.entries(values)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  };
+  set(given);
+  t.after(async () => {
+    set(before);
+    await removeTemp(dir);
+  });
+  return { dir, events };
+}
+
 test("7.12 · `pnpm check:own-health` runs a story's tests through this repo's harness and reads back each one's result from their junit report", async (t) => {
-  const folder = mkdtempSync(path.join(tmpdir(), "own-health-run-"));
-  t.after(() => removeTemp(folder));
-  const file = path.join(folder, "kettle.test.mjs");
+  const { dir } = standInRunHold(t, undefined, "return () => {};");
+  const file = path.join(dir, "kettle.test.mjs");
   writeFileSync(file, [
     'import assert from "node:assert/strict";',
     'import { test } from "node:test";',
@@ -34,22 +58,20 @@ test("7.12 · `pnpm check:own-health` runs a story's tests through this repo's h
 });
 
 test("7.12 · `pnpm check:own-health` runs the stories' tests without the library's sign-in: no PG* or HEALTH_PG_* variable reaches them", async (t) => {
-  const folder = mkdtempSync(path.join(tmpdir(), "own-health-env-"));
-  const given = { PGPASSWORD: "not-for-tests", PGUSER: "storytree-ci-health", HEALTH_PG_ADDRESS: "postgres://library.example:5432/postgres" };
-  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
-  Object.assign(process.env, given);
-  t.after(async () => {
-    for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
-    await removeTemp(folder);
-  });
-  const file = path.join(folder, "sealed.test.mjs");
+  const signIn = { PGPASSWORD: "not-for-tests", PGUSER: "storytree-ci-health", HEALTH_PG_ADDRESS: "postgres://library.example:5432/postgres" };
+  const { dir } = standInRunHold(t, undefined, "return () => {};", signIn);
+  const file = path.join(dir, "sealed.test.mjs");
   writeFileSync(file, [
     'import assert from "node:assert/strict";',
     'import { test } from "node:test";',
     'test("1.1 sees no sign-in", () => assert.deepEqual(Object.keys(process.env).filter((name) => /^(PG|HEALTH_PG_)/.test(name)), []));',
   ].join("\n"));
-  const run = await runStoryTests([file], root);
-  assert.deepEqual(run.results?.map(({ name, status, message }) => [name, status, message]), [["1.1 sees no sign-in", "passed", undefined]]);
+  const sealed = [["1.1 sees no sign-in", "passed", undefined]];
+  const outside = await runStoryTests([file], root);
+  assert.deepEqual(outside.results?.map(({ name, status, message }) => [name, status, message]), sealed, "started outside any run that holds the lock");
+  process.env.STORYTREE_HEAVY_LOCK_HOLDER = "4242";
+  const inside = await runStoryTests([file], root);
+  assert.deepEqual(inside.results?.map(({ name, status, message }) => [name, status, message]), sealed, "started inside a run that holds the lock");
 });
 
 test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run lock as a library lease still runs the stories' tests and reads back each one's result", async (t) => {
@@ -69,31 +91,6 @@ test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run loc
   assert.equal(run.code, 0, "the inner run passes");
   assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under a leased outer run", "passed"]]);
 });
-
-function standInRunHold(t, holder, take) {
-  const dir = mkdtempSync(path.join(tmpdir(), "own-health-hold-"));
-  const home = path.join(dir, "home");
-  const factory = path.join(dir, "factory");
-  const plugin = path.join(factory, "plugins", "my-lock");
-  const events = path.join(dir, "events");
-  mkdirSync(home, { recursive: true });
-  mkdirSync(plugin, { recursive: true });
-  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ factory, "parts-off": ["my-lock"], "stand-ins": { "my-lock": "my-lock" } }));
-  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-lock", storytree: { interface: 1, runHolds: [{ from: "./holds", export: "runHolds" }] }, exports: { "./holds": "./holds.cjs" } }));
-  writeFileSync(path.join(plugin, "holds.cjs"), `const { appendFileSync } = require("node:fs"); const log = ${JSON.stringify(events)};
-exports.runHolds = [{ name: "my lock", take: async ({ what }) => { ${take} } }];`);
-  const given = { STORYTREE_HOME: home, STORYTREE_FACTORY: undefined, STORYTREE_HEAVY_LOCK_HOLDER: holder, PGPASSWORD: "not-for-tests" };
-  const before = Object.fromEntries(Object.keys(given).map((name) => [name, process.env[name]]));
-  const set = (values) => {
-    for (const [name, value] of Object.entries(values)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
-  };
-  set(given);
-  t.after(async () => {
-    set(before);
-    await removeTemp(dir);
-  });
-  return { dir, events };
-}
 
 test("7.12 · `pnpm check:own-health` started inside a run that holds the heavy-run lock runs the stories' tests under that hold, asking for no slot when every other is held elsewhere, and reads back each one's result with no sign-in in their environment", async (t) => {
   const { dir, events } = standInRunHold(t, "4242", 'appendFileSync(log, "asked for " + what + "\\n"); throw new Error("every slot is held elsewhere");');
@@ -124,6 +121,42 @@ test("7.12 · `pnpm check:own-health` started outside any run that holds the hea
   assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 runs under its own hold", "passed"]], `the story's test did not run (exit ${run.code})`);
   assert.equal(run.code, 0, "the run passes");
   assert.equal(readFileSync(events, "utf8"), "take for pnpm test\ntest\nrelease\n");
+});
+
+const refusedSlot = 'appendFileSync(log, "asked for " + what + "\\n"); throw new Error("every slot is held elsewhere");';
+
+test("7.12 · `pnpm check:own-health` started inside a run that holds the heavy-run lock tells each story's test which run holds it", async (t) => {
+  const { dir } = standInRunHold(t, "4242", refusedSlot);
+  const file = path.join(dir, "told.test.mjs");
+  writeFileSync(file, [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    'test("1.1 is told who holds the lock", () => assert.equal(process.env.STORYTREE_HEAVY_LOCK_HOLDER, "4242"));',
+  ].join("\n"));
+  const run = await runStoryTests([file], root);
+  assert.deepEqual(run.results?.map(({ name, status, message }) => [name, status, message]), [["1.1 is told who holds the lock", "passed", undefined]]);
+});
+
+test("7.12 · `pnpm check:own-health` started inside a run that holds the heavy-run lock lets a run a story's test starts itself go under that hold, asking for no slot", async (t) => {
+  const { dir, events } = standInRunHold(t, "4242", refusedSlot);
+  const nested = path.join(dir, "nested.test.mjs");
+  writeFileSync(nested, [
+    'import { test } from "node:test";',
+    'test("2.1 runs nested", () => {});',
+  ].join("\n"));
+  const file = path.join(dir, "starts-a-run.test.mjs");
+  writeFileSync(file, [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    `import { runStoryTests } from ${JSON.stringify(new URL("./check-own-health.mjs", import.meta.url).href)};`,
+    'test("1.1 starts a run of its own", async () => {',
+    `  const run = await runStoryTests([${JSON.stringify(nested)}], ${JSON.stringify(root)});`,
+    '  assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["2.1 runs nested", "passed"]]);',
+    '});',
+  ].join("\n"));
+  const run = await runStoryTests([file], root);
+  assert.equal(existsSync(events), false, "the run the story's test started asked for a slot");
+  assert.deepEqual(run.results?.map(({ name, status }) => [name, status]), [["1.1 starts a run of its own", "passed"]], `the nested run did not go under the outer hold (exit ${run.code})`);
 });
 
 const door = fileURLToPath(new URL("../door/check-own-health.mjs", import.meta.url));

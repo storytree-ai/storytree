@@ -100,6 +100,8 @@ const INVALID = [
   inFile(`let lease;\n${inTest(`lease = await ${taking(LITERAL)};`)}\n${inTest("t.after(() => lease.release());")}`),
   inFile(inSuite("across tests", "let lease;", inTest(`lease = await ${taking(LITERAL)};`), inTest(cleaned("assert.ok(lease);", "await lease.release();")))),
   inFile(inSuite("across tests", "let lease;", inTest(`lease = await ${taking(LITERAL)};`), inTest("t.after(() => lease.release());"))),
+  inFile(`${inSuite("cleans", `after(() => ${RELEASE_KEY});`)}\n${inSuite("takes", inTest(`await ${taking(LITERAL)};`))}`),
+  inFile(inSuite("outer", inSuite("cleans", `afterEach(() => ${RELEASE_KEY});`), inSuite("takes", inTest(`await ${taking(LITERAL)};`)))),
   inFile(`beforeEach(() => ${DELETE_KEY(`"another-key"`)});\n${inTest(`await ${taking(LITERAL)};`)}`),
   inFile(`afterEach(() => ${DELETE_KEY(`"other-key"`)});\n${inTest(`await ${taking(LITERAL)};`)}`),
 ];

@@ -69,7 +69,7 @@ async function withFakeSystemdRun(work: (argv: () => Promise<string[]>) => Promi
   }
 }
 
-test("6.1 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts one prep attempt for each id, each brief naming only its own, and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
+test("arc-surface 6.1 · the voice listener, which has no agent session in its environment, runs `schedule prep-wake <ids> --held <why>` and is not refused: it starts one prep attempt for each id, each brief naming only its own, and its line names the reason", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
     await withListener(async (listener) => {
@@ -107,7 +107,7 @@ test("6.1 · the voice listener, which has no agent session in its environment, 
   }
 });
 
-test("6.1 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
+test("arc-surface 6.1 · the voice listener's end-mark wake, `schedule prep-wake` with no ids and no agent session in its environment, is not refused: with nothing raised, pending or running it says there is nothing to start and starts nothing", { skip: process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-listener-"));
   try {
     await withListener(async (listener) => {

@@ -18,6 +18,7 @@ import noPartialRegexpEscape from "./no-partial-regexp-escape.mjs";
 import noPolynomialPrefixRegex from "./no-polynomial-prefix-regex.mjs";
 import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
+import noSingleTryRename from "./no-single-try-rename.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
 import noUnboundedStdinRead from "./no-unbounded-stdin-read.mjs";
@@ -78,5 +79,6 @@ export default {
     "no-constant-lease-key": noConstantLeaseKey,
     "no-en-dash-only-range": noEnDashOnlyRange,
     "no-unguarded-list-extend": noUnguardedListExtend,
+    "no-single-try-rename": noSingleTryRename,
   },
 };

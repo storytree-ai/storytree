@@ -278,7 +278,7 @@ function pullRequestEvent(t, body) {
 
 const cloudBranch = "claude/compassionate-babbage-r9i7pv";
 
-test("4.1 in CI a pull request whose head branch names no increment is the first increment its body names; the branch's own increment wins, and a body naming none leaves it undefined", (t) => {
+test("4.1 in CI a pull request whose head branch names no increment is, with no Increment line in its body, the first increment the body names; the branch's own increment wins, and a body naming none leaves it undefined", (t) => {
   const body = "Fixes the handover.\n\nIncrement increment_d1c0285bed2d (and not increment_0123456789ab).";
   const env = { GITHUB_EVENT_PATH: pullRequestEvent(t, body) };
   assert.equal(capabilityList.incrementOf(cloudBranch, env), "increment_d1c0285bed2d");
@@ -287,6 +287,34 @@ test("4.1 in CI a pull request whose head branch names no increment is the first
   assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: pullRequestEvent(t, null) }), undefined, "a pull request with no body");
   assert.equal(capabilityList.incrementOf(cloudBranch, {}), undefined, "no event payload");
   assert.equal(capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: path.join(tmpdir(), "capability-list-no-such-event.json") }), undefined, "an unreadable event payload");
+});
+
+const FOLLOW_UP = "Follows increment_4e8a6fe2b805.";
+const incrementOfBody = (t, ...lines) => capabilityList.incrementOf(cloudBranch, { GITHUB_EVENT_PATH: pullRequestEvent(t, lines.join("\r\n")) });
+
+test("4.1 in CI a pull request whose head branch names no increment is the one on its body's Increment line, not another named first, with CRLF line ends, leading spaces, any letter case and text after the id; the branch's own increment still wins", (t) => {
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "", "Increment: increment_d1c0285bed2d", "", "Fixes the handover."), "increment_d1c0285bed2d");
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "   Increment: increment_d1c0285bed2d"), "increment_d1c0285bed2d", "leading spaces");
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "increment: INCREMENT_D1C0285BED2D"), "increment_d1c0285bed2d", "letter case");
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "Increment: increment_d1c0285bed2d (the handover)."), "increment_d1c0285bed2d", "text after the id");
+  const env = { GITHUB_EVENT_PATH: pullRequestEvent(t, `${FOLLOW_UP}\r\nIncrement: increment_d1c0285bed2d`) };
+  assert.equal(capabilityList.incrementOf("claude/increment-ca8ba53211b7-f8f424", env), "increment_ca8ba53211b7", "the branch's increment wins over the line's");
+});
+
+test("4.1 of two Increment lines in a pull request body the first is its increment", (t) => {
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "Increment: increment_d1c0285bed2d", "Increment: increment_0123456789ab"), "increment_d1c0285bed2d");
+});
+
+test("4.1 Increment: in the middle of a sentence, or on a line whose id is too long or too short, is not a pull request body's Increment line", (t) => {
+  assert.equal(incrementOfBody(t, "Not this Increment: increment_0123456789ab.", "Increment: increment_d1c0285bed2d"), "increment_d1c0285bed2d", "mid-sentence");
+  assert.equal(incrementOfBody(t, FOLLOW_UP, "Increment: increment_0123456789abc", "Increment: increment_0123456789a", "Increment: increment_d1c0285bed2d"), "increment_d1c0285bed2d", "13 and 11 hex digits");
+});
+
+test("4.1 the refusal of a pull request naming no increment tells its author to write the line Increment: increment_<12 hex> in the body", (t) => {
+  const decision = { run: false, reason: `branch ${cloudBranch} names no increment` };
+  const { reason } = capabilityList.unnamedVerdict(decision, { GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventFile(t, { pull_request: { body: "Fixes it.", user: { login: "a-person" } } }) });
+  assert.match(reason, /\bline\b.*Increment: increment_<12 hex>|Increment: increment_<12 hex>.*\bline\b/);
+  assert.match(reason, /\bbody\b/);
 });
 
 function eventFile(t, payload) {

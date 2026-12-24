@@ -8,7 +8,7 @@ import type { DoorWords, VerbContext } from "@storytree/library/verbs";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
-import { readStoryMeasures } from "./index.js";
+import { measuresText, readStoryMeasures } from "./index.js";
 import { CODE_MEASURES_FAMILIES } from "./verbs.js";
 
 const ALPHA = { id: "story_a1a1a1a1a1a1", title: "Alpha tools" };
@@ -276,4 +276,107 @@ test("1.7 · the code-measures family's bare verb prints the readings, as data w
 
     assert.deepEqual({ changes: await library.latestChanges(), stories: await library.list("story") }, before, "nothing written to the library");
   });
+});
+
+const HAILER = { id: "story_d4d4d4d4d4d4", title: "Loud hailer", plugin: "megaphone" };
+const MEGAPHONE = { id: "story_e5e5e5e5e5e5", title: "Megaphone" };
+
+function withPlugin(t: TestContext): { folder: string; measured: string } {
+  const folder = mkdtempSync(path.join(tmpdir(), "code-measures-plugin-"));
+  t.after(() => removeTemp(folder));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8" }).trim();
+  const write = (files: Readonly<Record<string, string>>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+      writeFileSync(path.join(folder, file), text);
+    }
+  };
+  const commit = (when: string) => {
+    git("add", "-A");
+    execFileSync("git", ["-c", "user.name=Measures test", "-c", "user.email=measures@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "-m", `at ${when}`], {
+      cwd: folder,
+      env: { ...process.env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when },
+    });
+    return git("rev-parse", "HEAD");
+  };
+  const index = (...rest: string[]) => ['import { shout } from "@ws/megaphone";', "export function hail(x: number): number {", "  if (x > 0) return shout(x);", ...rest, ""].join("\n");
+  git("init", "-q", "-b", "main");
+  write({
+    "package.json": '{ "name": "fixture", "private": true }\n',
+    "packages/megaphone/package.json": '{ "name": "@ws/megaphone", "exports": { ".": "./src/index.ts" } }\n',
+    "packages/megaphone/src/index.ts": "export function shout(x: number): number {\n  return x;\n}\n",
+    "packages/megaphone/src/relay.ts": "export const relay = 1;\nexport const repeat = 2;\n",
+    "packages/beta-kit/package.json": '{ "name": "@ws/beta-kit" }\n',
+    "packages/beta-kit/src/b.ts": 'import { hail } from "@ws/loud-hailer";\nexport const b = hail(1);\n',
+    "factory/plugins/megaphone/package.json": '{ "name": "@ws/loud-hailer", "exports": { ".": "./src/index.ts" } }\n',
+    "factory/plugins/megaphone/src/index.ts": index("  return 0;", "}", "export const volume = 1;"),
+    "factory/plugins/megaphone/src/index.test.ts": 'import { test } from "node:test";\ntest("1.1 · hails", () => {});\n',
+  });
+  commit("2026-01-01T12:00:00Z");
+  write({ "factory/plugins/megaphone/src/index.ts": index("  return -1;", "}", "export const volume = 1;", "export const pitch = 2;") });
+  commit("2026-05-10T12:00:00Z");
+  git("mv", "packages/megaphone/src/relay.ts", "factory/plugins/megaphone/src/relay.ts");
+  const measured = commit("2026-05-12T12:00:00Z");
+  return { folder, measured };
+}
+
+async function pluginReading(t: TestContext) {
+  const { folder, measured } = withPlugin(t);
+  const read = await readStoryMeasures({ folder, commit: measured, stories: [HAILER, MEGAPHONE] });
+  const [hailer, megaphone] = read.stories;
+  return { read, measured, hailer: hailer!, megaphone: megaphone! };
+}
+
+const foldersOf = (story: object): unknown => (story as { folders?: unknown }).folders;
+
+test("1.1 · a plugin's story is measured over factory/plugins/<plugin>/ and a package's story of the same folder name over packages/<name>/, neither counting the other's files", async (t) => {
+  const { hailer, megaphone } = await pluginReading(t);
+  assert.equal(hailer.missing, undefined, hailer.missing);
+  assert.deepEqual(hailer.size, { files: 2, sourceLines: 9, testLines: 2, commentLines: 0, commentShare: 0 });
+  assert.deepEqual(hailer.tests, { count: 1 });
+  assert.deepEqual([hailer.packages, foldersOf(hailer)], [["megaphone"], ["factory/plugins/megaphone"]]);
+  assert.equal(megaphone.missing, undefined, megaphone.missing);
+  assert.deepEqual(megaphone.size, { files: 1, sourceLines: 3, testLines: 0, commentLines: 0, commentShare: 0 });
+  assert.deepEqual(megaphone.tests, { count: 0 });
+  assert.deepEqual([megaphone.packages, foldersOf(megaphone)], [["megaphone"], ["packages/megaphone"]]);
+});
+
+test("1.1 · a plugin's story whose folder is not in the checkout is listed as factory/plugins/<plugin> not there, though a package of that folder name is, never as zeros", async (t) => {
+  const { folder, measured } = withPlugin(t);
+  const read = await readStoryMeasures({ folder, commit: measured, stories: [{ id: "story_f6f6f6f6f6f6", title: "Quiet time", plugin: "beta-kit" }] });
+  const [quiet] = read.stories;
+  assert.equal(quiet!.missing, `factory/plugins/beta-kit is not in the checkout at ${measured.slice(0, 12)}`);
+  assert.deepEqual(foldersOf(quiet!), ["factory/plugins/beta-kit"]);
+  assert.equal(quiet!.size, undefined);
+});
+
+test("1.4 · a plugin's coupling and public surface are read from its own folder: it uses the package of the same folder name, is used by the packages importing it, and counts the names its own exports map reaches", async (t) => {
+  const { hailer, megaphone } = await pluginReading(t);
+  assert.equal(hailer.missing, undefined, hailer.missing);
+  assert.deepEqual(hailer.coupling, { dependencies: ["megaphone"], dependents: ["beta-kit"], instability: 0.5 });
+  assert.equal(hailer.surface, 3, "hail, volume and pitch");
+  assert.equal(megaphone.missing, undefined, megaphone.missing);
+  assert.deepEqual(megaphone.coupling, { dependencies: [], dependents: ["megaphone"], instability: 0 });
+  assert.equal(megaphone.surface, 1, "shout");
+});
+
+test("1.6 · a plugin's churn is read from the window's commits that touch only factory/plugins/, a file moved there from packages/ adds none, and the package of the same folder name takes none of it", async (t) => {
+  const { hailer, megaphone } = await pluginReading(t);
+  assert.equal(hailer.missing, undefined, hailer.missing);
+  assert.deepEqual(hailer.churn, {
+    added: 2,
+    deleted: 1,
+    relative: 3 / 9,
+    top: [{ path: "factory/plugins/megaphone/src/index.ts", churn: 3, complexity: 1, score: 3 }],
+  });
+  assert.equal(megaphone.missing, undefined, megaphone.missing);
+  assert.deepEqual(megaphone.churn, { added: 0, deleted: 0, relative: 0, top: [] });
+});
+
+test("1.7 · the printed report heads a plugin's story with factory/plugins/<plugin> and a package's story with packages/<name>", async (t) => {
+  const { read, hailer } = await pluginReading(t);
+  assert.equal(hailer.missing, undefined, hailer.missing);
+  const lines = measuresText(read).split("\n");
+  assert.ok(lines.includes(`Loud hailer (${HAILER.id}) · factory/plugins/megaphone`), lines.join("\n"));
+  assert.ok(lines.includes(`Megaphone (${MEGAPHONE.id}) · packages/megaphone`), lines.join("\n"));
 });

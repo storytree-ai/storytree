@@ -11,6 +11,7 @@ import type { AnnotatedTree } from "@storytree/library";
 
 import { codeSurveyReader, readCodeSurvey } from "./read-survey.js";
 import { focusProject } from "../read.js";
+import * as packageFoldersOf from "./package-of.js";
 
 const tree = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-claims", title: "3 · Claims" }] }] } as unknown as AnnotatedTree;
 
@@ -368,4 +369,10 @@ test("8.9 the app survey includes desktop source and resolves its imports as the
   } finally {
     await removeTemp(folder);
   }
+});
+
+test("8.75 package-of exports the two package roots as PACKAGE_ROOTS, packages then factory/plugins: a plugin's story's folder is under factory/plugins and any other story's under packages", () => {
+  assert.deepEqual((packageFoldersOf as { PACKAGE_ROOTS?: unknown }).PACKAGE_ROOTS, ["packages", "factory/plugins"]);
+  assert.deepEqual(packageFoldersOf.packageFolders({ id: "story-horn", title: "Loud hailer", plugin: "megaphone" }), ["factory/plugins/megaphone"]);
+  assert.deepEqual(packageFoldersOf.packageFolders({ id: "story-shop", title: "Shop" }), ["packages/shop"]);
 });

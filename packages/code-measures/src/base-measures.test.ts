@@ -236,6 +236,7 @@ test("1.2, 1.9 · the printed report reads a story's erosion share on the line a
     id: "story_a1a1a1a1a1a1",
     title: "Alpha tools",
     packages: ["alpha-tools"],
+    folders: ["packages/alpha-tools"],
     size: { files: 9, sourceLines: 1200, testLines: 800, commentLines: 150, commentShare: 0.125 },
     complexity: { functions: 40, p90: 7, max: 23, maxFunction: { name: "hardest", path: "packages/alpha-tools/src/big.ts" }, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
     duplication: { tokens: 16000, cloned: 600, share: 0.0375 },
@@ -283,6 +284,7 @@ test("1.3 · duplication is the share of source tokens in identical runs of 50 o
 
 const pkg = (folder: string, manifest: Record<string, unknown>, files: Record<string, readonly string[]>) => ({
   folder,
+  root: `packages/${folder}`,
   name: `@ws/${folder}`,
   manifest,
   files: Object.entries(files).map(([path, lines]) => file(`packages/${folder}/${path}`, lines)),
@@ -315,13 +317,13 @@ const WORKSPACE = [
 ];
 
 test("1.4 · coupling counts the workspace packages a story's source imports (type-only and re-exports included) and those whose source imports it, not declared dependencies, own packages or tests, with instability Ce/(Ca+Ce), none when both are zero", () => {
-  const story = couplingOf(["alpha", "alpha-extra"], WORKSPACE);
+  const story = couplingOf(["packages/alpha", "packages/alpha-extra"], WORKSPACE);
   assert.deepEqual([...story.dependencies].sort(), ["beta", "delta", "gamma", "theta"]);
   assert.deepEqual([...story.dependents].sort(), ["beta", "eta"]);
   assert.equal(story.instability, 4 / 6);
 
-  assert.deepEqual(couplingOf(["delta"], WORKSPACE), { dependencies: [], dependents: ["alpha"], instability: 0 }, "a re-export imports the package it names");
-  assert.deepEqual(couplingOf(["zeta"], WORKSPACE), { dependencies: [], dependents: [], instability: null }, "declared by alpha and never imported, so nobody depends on it");
+  assert.deepEqual(couplingOf(["packages/delta"], WORKSPACE), { dependencies: [], dependents: ["alpha"], instability: 0 }, "a re-export imports the package it names");
+  assert.deepEqual(couplingOf(["packages/zeta"], WORKSPACE), { dependencies: [], dependents: [], instability: null }, "declared by alpha and never imported, so nobody depends on it");
 });
 
 test("1.4 · public surface is the distinct names exported from every entry of the exports map, following export * and export { } from to their sources", () => {

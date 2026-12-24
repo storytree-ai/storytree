@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
+
 import { withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
 import { parseManifest } from "../lint/workspace-manifest.mjs";
@@ -86,13 +88,14 @@ const titleNumber = (title) => {
 const bareTitle = (title) => title.replace(/^\s*\d+\s*·\s*/, "").toLowerCase();
 
 export async function staleTitles(root, files, tree, options = {}) {
-  const { capabilityJsonFrom, isCapabilityJson, packagesOf } = await import("@storytree/map/code-survey");
+  const { capabilityJsonFrom, isCapabilityJson } = await import("@storytree/map/code-survey");
+  const { packageFolders } = await import("@storytree/map/package-of");
   const { readText = (file) => readFileSync(path.join(root, file), "utf8"), alsoOwned } = options;
   const stale = [];
   for (const raw of files) {
     const file = raw.replaceAll("\\", "/");
     if (!isCapabilityJson(file)) continue;
-    const story = tree.stories.find((each) => each.mapped === undefined && packagesOf(each, alsoOwned).some((name) => file.startsWith(`packages/${name}/`)));
+    const story = tree.stories.find((each) => each.mapped === undefined && packageFolders(each, alsoOwned).some((folder) => file.startsWith(`${folder}/`)));
     if (story === undefined) continue;
     let declared;
     try {
@@ -132,13 +135,15 @@ export async function branchVerdict(library, root, branch, changed, options = {}
   return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale, staleTitles: await staleTitles(root, changed, tree, options) };
 }
 
+const MANIFEST = new RegExp(`^(?:${WORKSPACE_ROOTS.join("|")})/[^/]+/package\\.json$`);
+
 function workspacePackages(root, rev) {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const listed = rev === undefined
-    ? git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "packages", "apps")
-    : git("ls-tree", "-r", "--name-only", "-z", rev, "--", "packages", "apps");
+    ? git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...WORKSPACE_ROOTS)
+    : git("ls-tree", "-r", "--name-only", "-z", rev, "--", ...WORKSPACE_ROOTS);
   const names = new Set();
-  for (const file of listed.split("\0").filter((each) => /^(packages|apps)\/[^/]+\/package\.json$/.test(each))) {
+  for (const file of listed.split("\0").filter((each) => MANIFEST.test(each))) {
     const { name } = parseManifest(file, rev === undefined ? readFileSync(path.join(root, file), "utf8") : git("show", `${rev}:${file}`));
     if (typeof name === "string") names.add(name);
   }

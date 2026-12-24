@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import { verb, type VerbFamilies } from "@storytree/library/verbs";
 
+import * as doorsCommand from "../door/commands/doors.js";
 import { commandsOf } from "../door/commands/doors.js";
 import { family, type CommandCaller, type CommandPlace } from "../door/mount.js";
 import { countDoors, type DoorLine } from "./reading.js";
@@ -143,6 +144,22 @@ test("14.7 · a command mounted from its declared verb is declared to the readin
     { verb: "storytree garden water", consumers: ["agent"], range },
     { verb: "storytree garden weed", consumers: ["agent"], baseSet },
     { verb: "storytree garden dig", consumers: ["agent"] },
+  ]);
+});
+
+test("14.7 · a served tool is declared to the reading under its name with its consumers, base-set reason and time range, and one with neither carries neither", () => {
+  const range = { days: 90, why: "it runs once a quarter" };
+  const baseSet = "the owner's word keeps it";
+  assert.deepEqual(doorsCommand.toolsOf?.([
+    { name: "close_thing", consumers: ["agent"], range },
+    { name: "kept_thing", consumers: ["agent"], baseSet, range },
+    { name: "show_thing", consumers: ["agent", "user"], baseSet },
+    { name: "watch_thing", consumers: ["watcher"] },
+  ]), [
+    { verb: "close_thing", consumers: ["agent"], range },
+    { verb: "kept_thing", consumers: ["agent"], baseSet, range },
+    { verb: "show_thing", consumers: ["agent", "user"], baseSet },
+    { verb: "watch_thing", consumers: ["watcher"] },
   ]);
 });
 

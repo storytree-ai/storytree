@@ -15,7 +15,7 @@ import { SHELL_GUARD } from "./shell-guard.js";
 
 useHookBuild();
 
-test("3.89 · with a settings file holding a damaged value of any entry but library, the hook before a file-edit tool refuses an edit to a capability held by a session quiet for 29 minutes, with the refusal a sound file gives, and records one hook failure naming the file; with idle-after reading 1s there it lets through one held by a session quiet for 31 minutes", { timeout: 150_000 }, async () => {
+test("3.89 · with a settings file holding a damaged value of any entry but library, the hook before a file-edit tool refuses an edit to a capability another session holds, with the refusal a sound file gives, and records one hook failure naming the file; with idle-after reading 1s there it still refuses one held by a session quiet for 20 minutes and lets through one held by a session quiet for 31 minutes", { timeout: 150_000 }, async () => {
   await withTempDir(async (dir) => {
     const project = uniqueProjectName();
     const home = storytreeHome(dir, true);
@@ -27,19 +27,23 @@ test("3.89 · with a settings file holding a damaged value of any entry but libr
       const story = await library.addStory({ title: "Visitor can sign up" });
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
       const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
+      const signIn = (await library.addCapability({ title: "3 · Sign-in", story: story.id })).id;
       const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
       const activity = await storytree.ownDatabase(ACTIVITY_DATABASE);
-      const heldAndQuiet = async (session: string, capability: string, minutes: number) => {
+      const held = async (session: string, capability: string) => {
         const increment = (await library.addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
         assert.equal((await claim({ log, library, project, session, harness: "codex" }, increment, "driving")).ok, true);
+      };
+      const heldAndQuiet = async (session: string, capability: string, minutes: number) => {
+        await held(session, capability);
         await activity.query("UPDATE activity SET at = at - $3 * interval '1 minute' WHERE project = $1 AND session = $2", [project, session, minutes]);
       };
       const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
       writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form\n */\n");
       writeFileSync(path.join(src, "reset.ts"), "/**\n * Capability 2 · Password reset\n */\n");
-      await heldAndQuiet("holder", form, 29);
-      await heldAndQuiet("quiet", reset, 31);
+      writeFileSync(path.join(src, "sign-in.ts"), "/**\n * Capability 3 · Sign-in\n */\n");
+      await held("holder", form);
       const settings = path.join(home, "settings.json");
       const edit = async (session: string, file: string) => {
         const input = JSON.stringify({ session_id: session, cwd: folder, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: path.join(src, file), old_string: "Capability", new_string: "Capability" } });
@@ -66,7 +70,11 @@ test("3.89 · with a settings file holding a damaged value of any entry but libr
       }
       assert.deepEqual(wrong, []);
       writeFileSync(settings, JSON.stringify({ "idle-after": "1s", factory: "lots" }));
-      assert.equal(await edit("later", "reset.ts"), undefined, "a holder quiet past the default 30 minutes holds nothing");
+      await heldAndQuiet("twenty", reset, 20);
+      const within = await edit("within", "reset.ts");
+      assert.match(within?.hookSpecificOutput?.permissionDecisionReason ?? "", /refused before it happened.*"2 · Password reset".*Codex session twenty holds it/, "a holder quiet within the default 30 minutes still holds");
+      await heldAndQuiet("thirty-one", signIn, 31);
+      assert.equal(await edit("past", "sign-in.ts"), undefined, "a holder quiet past the default 30 minutes holds nothing");
     } finally {
       await log.close();
       await storytree.close();

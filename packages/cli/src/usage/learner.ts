@@ -1,7 +1,8 @@
-import type { Library, Line, NewLine, SchemaRecord, WriteOptions } from "@storytree/library";
+import type { Library, Line, NewLine, WriteOptions } from "@storytree/library";
 import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
 import { checkDoors } from "./doors-check.js";
+import { handedOver, namesOf, reviewTitle } from "./handed-over.js";
 import { BARS, evidenceOf, judgedRanges, learnDoors, type Candidate, type CutGroup, type Fallback, type NewPointer, type Pointer, type RangeTally, type Surfaces, type Want } from "./learn.js";
 import { doorLineOf, type DoorsLog } from "./read.js";
 import type { DoorLine } from "./reading.js";
@@ -50,11 +51,11 @@ export async function learnInDrain(world: LearnerWorld): Promise<string[]> {
   if (lesson.cuts !== undefined && !lesson.monthJudged) said.push(`  No verb judged over ${BARS.days} days: ${needs}`);
   said.push(...lesson.cuts === undefined
     ? [`  No cut candidates judged: ${needs}`]
-    : await raiseCuts(world, lesson.cuts, lesson.sessions));
+    : await queueReviews(world, lesson.cuts, lesson.sessions));
   if (lesson.uncovered.length > 0) said.push(`  Not judged for disuse, the log's lines not covering their time range (none over ${BARS.longestRange} days can be): ${lesson.uncovered.map(({ verb, days }) => `${verb} (${days} days)`).join(", ")}.`);
   for (const gap of lesson.gaps.slice(0, GAPS_SHOWN)) said.push(`  Door gap, not cut: ${gap.unused} has no call while ${gap.carriedBy} carries it (${gap.calls}).`);
   if (lesson.gaps.length > GAPS_SHOWN) said.push(`  ${lesson.gaps.length - GAPS_SHOWN} more door gaps: storytree doors --days ${BARS.days}.`);
-  said.push(...await checkDoors(world, lesson, pointers, { want: (where, word) => wantTitle({ where, word }), cut: cutTitle }));
+  said.push(...await checkDoors(world, lesson, pointers, (where, word) => wantTitle({ where, word })));
   return said;
 }
 
@@ -149,56 +150,53 @@ async function writePointers(world: LearnerWorld, pointers: readonly NewPointer[
   return said;
 }
 
-function labelOf({ command, tool }: Candidate): string {
-  return [command, tool].filter((name) => name !== undefined).join(" / ");
-}
-
 function namedOf(verb: Candidate): string {
-  return verb.days === undefined ? labelOf(verb) : `${labelOf(verb)} (no call in ${verb.days} days across ${verb.sessions} sessions)`;
+  const names = namesOf(verb).map((name) => `\`${name}\``).join(" / ");
+  return verb.days === undefined ? names : `${names} (no call in ${verb.days} days across ${verb.sessions} sessions)`;
 }
 
-function cutTitle(group: string): string {
-  return `Cut, keep or merge the unused verbs in ${group}?`;
-}
-
-async function raiseCuts(world: LearnerWorld, cuts: readonly CutGroup[], sessions: number): Promise<string[]> {
+async function queueReviews(world: LearnerWorld, cuts: readonly CutGroup[], sessions: number): Promise<string[]> {
   if (cuts.length === 0) return [];
-  const asked = await world.library.questions(world.arcs.cuts);
+  const notHandedOver = await handedOver(world);
   const said: string[] = [];
   for (const { group, verbs } of cuts) {
-    const earlier = asked.filter((question) => question.fields.title === cutTitle(group));
-    if (earlier.some((question) => question.fields.lifecycle === "open")) continue;
-    const fresh = verbs.filter((verb) => !earlier.some((question) => question.fields.statement.includes(labelOf(verb))));
+    const fresh = notHandedOver(group, verbs);
     if (fresh.length === 0) continue;
-    const question = await raise(world, group, fresh, sessions);
     const increment = await world.library.addIncrement({
-        arc: world.arcs.cuts,
-      title: `Build the owner's answer on the unused verbs in ${group}`,
-      objective: `The answer to ${question.id} is built: each verb it names is cut, kept with its reason, or merged into the sibling he names.`,
-      body: `Queued by the doors learner (ADR-1045 D6), held on ${question.id} until the owner answers it in grill me. Its verbs: ${fresh.map(labelOf).join("; ")}. Build what he answers; a verb he keeps carries his reason, so it is not proposed again without new evidence.`,
-      heldOn: [question.id],
-      noneNeeded: "The owner's answer on the question decides which verbs are cut, kept or merged, so no capability can be predicted until he answers.",
+      arc: world.arcs.cuts,
+      ...reviewText(world, group, fresh, sessions),
+      noneNeeded: "The review decides which of these verbs are cut, kept or merged, so no capability can be predicted before it has.",
     }, world.writer);
-    said.push(`  Cut candidates in ${group} (${fresh.length}): question ${question.id} raised, ${increment.id} queued held on it.`);
+    said.push(`  Cut candidates in ${group} (${fresh.length}): ${increment.id} queued for a session to review.`);
   }
   return said;
 }
 
-function raise(world: LearnerWorld, group: string, verbs: readonly Candidate[], sessions: number): Promise<SchemaRecord<"question">> {
+function reviewText(world: LearnerWorld, group: string, verbs: readonly Candidate[], sessions: number): { title: string; objective: string; body: string } {
   const day = world.now.toISOString().slice(0, 10);
-  const ranged = verbs.some(({ days }) => days !== undefined);
-  const month = `${BARS.days} days across ${sessions} sessions`;
-  const silence = ranged ? `the time each is judged over: ${month}, unless it is named with a range of its own` : month;
-  const monthRead = `\`storytree doors --days ${BARS.days}\``;
-  const unread = ranged
-    ? `the time each is judged over, to ${day}: ${BARS.days} days (${monthRead}), or, for a verb with a range of its own, that range, which it is named with`
-    : `the ${BARS.days} days to ${day} (${monthRead})`;
-  return world.library.raiseQuestion({
-    arc: world.arcs.cuts,
-    title: cutTitle(group),
-    stakes: `No agent called these verbs in ${silence}. Each one kept is another name in the help and the tool list every agent reads; each one cut is gone for a person or agent who might have needed it.`,
-    statement: `Should these verbs in ${group} be cut, kept, or merged into a sibling? ${verbs.map(namedOf).join("; ")}.`,
-    context: `The doors learner (ADR-1045 D6) found them in the friction drain on ${day}: verbs whose consumers are only agents, with no call through either door in ${unread}. A verb a person or the Mint box's watcher may call is never proposed, since neither writes a line, and a verb one door leaves unused while the other carries its job is a door gap, never a candidate. Every MCP tool stays unless you decide otherwise here (ADR-1090 D1). A verb both doors mount is named as its command / its tool.`,
-    options: "Cut: they are removed from both doors, by the increment this question holds. Keep: they stay, with your reason, and are not proposed again without new evidence. Merge: they fold into a sibling verb you name.",
-  }, world.writer);
+  const ranges = [...new Set(verbs.map(({ days }) => days ?? BARS.days))];
+  const readings = ranges.map((days) => `\`storytree doors --days ${days}\``).join(" and ");
+  const names = verbs.flatMap(namesOf).map((name) => `\`${name}\``).join(", ");
+  const alone = verbs.some((verb) => verb.days === undefined) ? `A verb named alone was judged over ${BARS.days} days across ${sessions} sessions. ` : "";
+  return {
+    title: reviewTitle(group),
+    objective: `Each of these is decided as cut, kept or merged, and the decision is built: ${names}.`,
+    body: [
+      `Queued by the doors learner in the friction drain on ${day} (ADR-1045 D6, ADR-1627 D2). This is a review for the session that takes it: no question has been raised, and you decide and build it.`,
+      "",
+      `Evidence, to ${day}. No call through either door reached these verbs in ${group}:`,
+      ...verbs.map((verb) => `- ${namedOf(verb)}`),
+      "",
+      `${alone}A verb with a range of its own is named with that range and its sessions. Read the calls with ${readings}. Only verbs whose consumers are all agents are judged: neither a person nor the Mint box's watcher writes a line, so a verb either may call is never flagged. A verb one door leaves unused while the other carries its job is a door gap, never flagged. A verb both doors mount is listed as its command / its tool.`,
+      "",
+      "What to do:",
+      "1. Check the evidence, including every accepted decision and standing process that names one of these verbs.",
+      "2. Decide cut, keep or merge for each verb.",
+      "3. Give a kept verb its own time range, or a base-set reason. A kept verb with neither comes back once its range has passed again after this review closes.",
+      "4. Build what you decided.",
+      "5. Retire or rehome the contracts of anything you cut, in the same plan change.",
+      "",
+      `When to ask Mick: only for an actual issue or discrepancy, for example evidence that conflicts, an accepted decision of his that says otherwise, or a person or user who relies on the verb ("Standing delegation" item 9, definition_d42095d5c9e8). Cutting a tool while its command stays is still his call (ADR-1090 D1). Otherwise this does not go to him (ADR-1627 D2, D3).`,
+    ].join("\n"),
+  };
 }

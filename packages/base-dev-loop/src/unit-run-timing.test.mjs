@@ -483,10 +483,9 @@ function harnessRun(t, files, { deadline, home, hold, timeout = 40_000 }) {
 test("4.1 a run given a deadline cuts the unit it is running to the time left, naming the test still running", { timeout: 180_000 }, (t) => {
   const marks = mkdtempSync(path.join(tmpdir(), "unit-run-mark-"));
   t.after(() => removeTemp(marks));
-  const marker = path.join(marks, "started");
   let run;
   for (const budget of [4, 8, 16, 32]) {
-    rmSync(marker, { force: true });
+    const marker = path.join(marks, `started-${budget}`);
     const deadline = Math.ceil(Date.now() / 1000) + budget;
     run = harnessRun(t, {
       "hangs.test.mjs": `import { writeFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("never ends", () => { writeFileSync(${JSON.stringify(marker)}, String(Date.now())); return new Promise(() => { setInterval(() => {}, 1000); }); });`,

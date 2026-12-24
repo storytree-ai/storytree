@@ -235,7 +235,7 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
   });
 }
 
-export function killTree(child, signal = "SIGKILL") {
+export function killTree(child) {
   if (!child.pid || child.exitCode !== null) return;
   try {
     // eslint-disable-next-line storytree/host-platform-under-given -- killTree kills a real child process, which only the host's own way can kill, whatever platform the run acts for.
@@ -243,17 +243,28 @@ export function killTree(child, signal = "SIGKILL") {
       execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
       return;
     }
-    for (const pid of [...descendants(child.pid), child.pid]) {
-      try {
-        process.kill(pid, signal);
-      } catch {}
+    const tree = new Set([child.pid]);
+    try {
+      signalled(child.pid, "SIGSTOP");
+      while (descendants(tree).filter((pid) => signalled(pid, "SIGSTOP")).length > 0);
+    } finally {
+      for (const pid of [...tree].reverse()) signalled(pid, "SIGKILL");
     }
   } catch {
-    child.kill(signal);
+    child.kill("SIGKILL");
   }
 }
 
-function descendants(pid) {
+function signalled(pid, signal) {
+  try {
+    process.kill(pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function descendants(tree) {
   const children = new Map();
   // eslint-disable-next-line storytree/posix-commands -- descendants is called only by killTree, which has already gone to taskkill on win32 and returned.
   for (const line of execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).split("\n")) {
@@ -262,15 +273,9 @@ function descendants(pid) {
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent).push(child);
   }
-  const found = [];
-  const walk = (parent) => {
-    for (const child of children.get(parent) ?? []) {
-      found.push(child);
-      walk(child);
-    }
-  };
-  walk(pid);
-  return found;
+  const known = tree.size;
+  for (const parent of tree) for (const child of children.get(parent) ?? []) tree.add(child);
+  return [...tree].slice(known);
 }
 
 function openEntries(runningFile) {

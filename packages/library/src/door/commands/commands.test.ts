@@ -704,6 +704,7 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
     [logs, { edge: sends.id, title: "2.5 · Logs each send" }],
   ]);
 
+  const plannedHere = await planned(notes.id, "Counts each send");
   const unchanged = await library.history();
   const refused = async (act: () => Promise<unknown>, why: (error: unknown) => boolean, said: string) => {
     await assert.rejects(act(), why, said);
@@ -713,6 +714,7 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
   await refused(() => run([emails], { capability: form.id, edge: sends.id }), (error) => error instanceof VerbRefusal, "both --capability and --edge");
   await refused(() => run([emails], { capability: form.id }, "library-lane"), (error) => error instanceof VerbRefusal && error.message.includes("library edit"), "no increment held on a branch");
   await refused(() => run([emails, "contract_000000000000"], { capability: form.id }), (error) => error instanceof Error && error.message.includes("contract_000000000000"), "one move of a list refused");
+  await refused(() => run([emails, plannedHere], { capability: form.id }), (error) => (error instanceof VerbRefusal || error instanceof Error) && error.message.includes(plannedHere), "a list holding a contract planned on the held increment");
   claims.push({ session: "form-lane", capability: form.id, since, holder: "live" });
   await refused(() => run([emails], { capability: form.id }), (error) => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(form.id), "a move onto a capability another live session claims");
 });

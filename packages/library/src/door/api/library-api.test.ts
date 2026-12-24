@@ -69,6 +69,7 @@ const LIBRARY_API = [
   "moveIncrement",
   "editIncrement",
   "pendChange",
+  "pendChanges",
   "stalePending",
   "applyPending",
   "dropPending",

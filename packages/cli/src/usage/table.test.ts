@@ -26,7 +26,7 @@ function row(table: string, name: string): string[] | undefined {
   return table.split("\n").map((text) => text.trim().split(/\s{2,}/)).find((cells) => cells[0] === name);
 }
 
-test("15.1 · every command and tool is printed with its calls and sessions in the short window and the long one beside it, then the misses with the command named", () => {
+test("14.22 · every command and tool is printed with its calls and sessions in the short window and the long one beside it, then the misses with the command named", () => {
   const table = doorsTable(week, month);
   assert.deepEqual(row(table, "storytree arc show"), ["storytree arc show", "agent", "1", "1", "2", "1"]);
   assert.deepEqual(row(table, "retire")?.slice(0, 6), ["retire", "agent", "0", "0", "0", "0"], "a tool with no call is printed at zero");
@@ -36,7 +36,7 @@ test("15.1 · every command and tool is printed with its calls and sessions in t
   assert.deepEqual(row(table, "show_plan TypeError"), ["show_plan TypeError", "1", "1"], "failures by class, the short window and the long");
 });
 
-test("15.3 · each command and tool is printed with its consumers, an unused one marked unused, or not judged with any base-set reason", () => {
+test("14.24 · each command and tool is printed with its consumers, an unused one marked unused, or not judged with any base-set reason", () => {
   const table = doorsTable(week, month);
   assert.deepEqual(row(table, "retire"), ["retire", "agent", "0", "0", "0", "0", "unused"]);
   assert.deepEqual(row(table, "storytree settings show"), ["storytree settings show", "agent, user", "0", "0", "0", "0", "not judged"]);
@@ -45,7 +45,7 @@ test("15.3 · each command and tool is printed with its consumers, an unused one
   assert.match(table, /Not judged:.*base set.*reason it stays\./);
 });
 
-test("15.2 · the JSON carries both readings as the reading returns them", () => {
+test("14.23 · the JSON carries both readings as the reading returns them", () => {
   const { short, long } = JSON.parse(doorsJson(week, month));
   assert.deepEqual([short.since, short.until, long.since], ["2026-10-01T00:00:00.000Z", "2026-10-08T00:00:00.000Z", "2026-09-10T00:00:00.000Z"]);
   assert.equal(short.surfaces.find((surface: { verb: string }) => surface.verb === "storytree arc show").calls, 1);
@@ -53,7 +53,7 @@ test("15.2 · the JSON carries both readings as the reading returns them", () =>
   assert.deepEqual(short.misses.map(({ word, named }: { word: string; named: string }) => [word, named]), [["show", "storytree library read"]]);
 });
 
-test("15.4 · each word refused with hints is printed with its offers, the hints followed by target, and how often none was taken", () => {
+test("14.25 · each word refused with hints is printed with its offers, the hints followed by target, and how often none was taken", () => {
   const hinted = [
     line("c", "command", "storytree adr", "2026-10-06T00:00:00.000Z", { outcome: "unknown", word: "show", next: ["storytree library search", "storytree adr list"] }),
     line("c", "command", "storytree library search", "2026-10-06T00:00:01.000Z"),

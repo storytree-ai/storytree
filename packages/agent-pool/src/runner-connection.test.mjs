@@ -255,9 +255,9 @@ test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner wait
     }
   };
   try {
-    const longGrace = await waitedAfterTheKill(6_000, 1_000);
-    assert.ok(longGrace >= 700, `waited ${longGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 1000 ms`);
-    assert.ok(longGrace < 3_500, `waited ${longGrace} ms after the kill: the wait after SIGKILL is not on graceMs, 6000 ms`);
+    const waited = await waitedAfterTheKill(6_000, 1_000);
+    assert.ok(waited >= 700, `waited ${waited} ms after the kill: the wait after SIGKILL is on killWaitMs, 1000 ms`);
+    assert.ok(waited < 3_500, `waited ${waited} ms after the kill: the wait after SIGKILL is not on graceMs, 6000 ms`);
     const shortGrace = await waitedAfterTheKill(1_000, 6_000);
     assert.ok(shortGrace >= 5_700, `waited ${shortGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 6000 ms, not on graceMs, 1000 ms`);
     assert.ok(shortGrace < 8_500, `waited ${shortGrace} ms after the kill: the wait after SIGKILL is on killWaitMs, 6000 ms`);

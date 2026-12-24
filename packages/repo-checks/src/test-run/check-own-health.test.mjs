@@ -66,12 +66,11 @@ test("7.12 · `pnpm check:own-health` runs the stories' tests without the librar
     'import { test } from "node:test";',
     'test("1.1 sees no sign-in", () => assert.deepEqual(Object.keys(process.env).filter((name) => /^(PG|HEALTH_PG_)/.test(name)), []));',
   ].join("\n"));
-  const sealed = [["1.1 sees no sign-in", "passed", undefined]];
-  const outside = await runStoryTests([file], root);
-  assert.deepEqual(outside.results?.map(({ name, status, message }) => [name, status, message]), sealed, "started outside any run that holds the lock");
-  process.env.STORYTREE_HEAVY_LOCK_HOLDER = "4242";
-  const inside = await runStoryTests([file], root);
-  assert.deepEqual(inside.results?.map(({ name, status, message }) => [name, status, message]), sealed, "started inside a run that holds the lock");
+  for (const holder of [undefined, "4242"]) {
+    if (holder !== undefined) process.env.STORYTREE_HEAVY_LOCK_HOLDER = holder;
+    const run = await runStoryTests([file], root);
+    assert.deepEqual(run.results?.map(({ name, status, message }) => [name, status, message]), [["1.1 sees no sign-in", "passed", undefined]]);
+  }
 });
 
 test("7.12 · `pnpm check:own-health` run inside a run holding the heavy-run lock as a library lease still runs the stories' tests and reads back each one's result", async (t) => {

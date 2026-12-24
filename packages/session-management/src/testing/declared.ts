@@ -16,7 +16,7 @@ const entriesOf = (declaration: Declaration | undefined): Map<string, string> =>
 export const declaredInTests: DeclaredCapabilities = async (_checkout, files, tree, readText, readBase?: (file: string) => string | undefined) => {
   const placed = new Map<string, string | readonly string[]>();
   for (const file of files) {
-    const story = tree.stories.find(({ title, plugin }) => file.startsWith(`packages/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/`) || (plugin !== undefined && file.startsWith(`plugins/${plugin}/`)));
+    const story = tree.stories.find(({ title, plugin }) => file.startsWith(`packages/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/`) || (plugin !== undefined && (file.startsWith(`plugins/${plugin}/`) || file.startsWith(`factory/plugins/${plugin}/`))));
     if (story === undefined) continue;
     let text: string;
     try {

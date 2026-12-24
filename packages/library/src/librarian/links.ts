@@ -8,7 +8,7 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
   if (question?.type === "question") {
     const links = (question as SchemaRecord<"question">).fields.links ?? [];
     if (links.includes(to)) return question as SchemaRecord<"question">;
-    const linked = await library.editQuestion(from, { links: [...links, to] }, writer);
+    const linked = await library.editQuestion(from, (stored) => ({ links: [...new Set([...(stored.links ?? []), to])] }), writer);
     if (linked === null) throw new LibrarianRefusal(`there is no live question ${from}`);
     return linked;
   }
@@ -21,11 +21,14 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
   if (note.type === "definition" && target.type !== "decision") {
     throw new LibrarianRefusal(`a definition rests only on a decision, the one that created its term; ${to} is a ${target.type}`);
   }
-  const links = note.fields.links ?? [];
-  if (links.includes(to)) return note;
-  const linked = await library.editNote(from, { links: [...links, to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
-  if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}`);
-  return linked;
+  if ((note.fields.links ?? []).includes(to)) return note;
+  return library.inOneWrite(async () => {
+    const stored = (await library.get(from)) as Note | null;
+    if (stored?.fields.links?.includes(to) === true) return stored;
+    const linked = await library.editNote(from, { links: [...(stored?.fields.links ?? []), to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
+    if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}`);
+    return linked;
+  }, writer);
 }
 
 async function linkResearch(library: LibrarianLibrary, work: SchemaRecord<"arc"> | SchemaRecord<"increment">, to: string, writer?: WriteOptions): Promise<SchemaRecord<"arc"> | SchemaRecord<"increment">> {
@@ -34,7 +37,8 @@ async function linkResearch(library: LibrarianLibrary, work: SchemaRecord<"arc">
   if (target.type !== "research") throw new LibrarianRefusal(`an arc or increment links only research; ${to} is a ${target.type}`);
   const links = work.fields.links ?? [];
   if (links.includes(to)) return work;
-  const edited = work.type === "arc" ? await library.editArc(work.id, { links: [...links, to] }, writer) : await library.editIncrement(work.id, { links: [...links, to] }, writer);
+  const linking = (stored: { readonly links?: string[] | undefined }): { links: string[] } => ({ links: [...new Set([...(stored.links ?? []), to])] });
+  const edited = work.type === "arc" ? await library.editArc(work.id, linking, writer) : await library.editIncrement(work.id, linking, writer);
   if (edited === null) throw new LibrarianRefusal(`there is no live ${work.type} ${work.id}`);
   return edited;
 }

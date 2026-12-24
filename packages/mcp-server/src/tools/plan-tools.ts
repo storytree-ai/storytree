@@ -179,13 +179,12 @@ function planContractTool(define: Define): void {
       const held = await refuseHeldPlanWrite(call.library, await claimsOf(call), call.caller.session, (capability ?? edge)!);
       if (held !== undefined) return { text: held, refused: true };
       const work = increment === undefined ? undefined : await call.library.get(increment);
-      const cited = (work?.fields as { links?: string[] } | undefined)?.links ?? [];
       if (increment !== undefined && (work?.type !== "increment" || (work.fields as { status?: string }).status === "closed")) {
         return { text: `${increment} is not an open increment, so no contract was planned: give the open increment that makes it true, or none.`, refused: true };
       }
       const linked = async (contract: string): Promise<string> => {
         if (increment === undefined) return "";
-        await call.library.editIncrement(increment, { links: [...cited, contract] }, call.writer);
+        await call.library.editIncrement(increment, (stored) => ({ links: [...new Set([...(stored.links ?? []), contract])] }), call.writer);
         return ` It joins ${increment}'s links, so selecting that increment's arc rings its gate.`;
       };
       const tree = await call.library.projectTree();

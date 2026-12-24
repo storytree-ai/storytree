@@ -13,7 +13,7 @@ import { JOURNEY_CHANNELS } from "@storytree/app-setup/journey-events/bridge";
 import { createBridge } from "./bridge.js";
 import { ConnectionError, LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
 
-import { answerPage, sayOutagesOnce } from "./page-operations.js";
+import { answerPage, sayOutagesOnce, UNREACHABLE_ANSWER } from "./page-operations.js";
 
 test("8.1 a page operation a story declares reaches that story's answer in the main process, with the page's arguments", async () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
@@ -58,7 +58,7 @@ test("8.1 the app's own operations and the setup help's travel on the channels t
 test("8.8 · an unreachable library is said once per outage: its reads resolve, so no handler stack is logged, app.log gets one line as it starts and one as it ends, and the page is told it in plain words; any other failure still rejects", async () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
   const logged: string[] = [];
-  const page = sayOutagesOnce({ handle: (channel, listener) => { handlers.set(channel, listener); } }, (line) => logged.push(line));
+  const page = sayOutagesOnce({ handle: (channel, listener) => { handlers.set(channel, listener); } }, (line) => logged.push(line), () => false);
   let reachable = false;
   const refusal = () => new ConnectionError("unreachable", "Storytree could not reach the library at postgres://box:5432/.");
   const read = async () => { if (!reachable) throw refusal(); return "news"; };
@@ -83,4 +83,52 @@ test("8.8 · an unreachable library is said once per outage: its reads resolve, 
   assert.equal(await asked(PAGE_READS_CHANNELS.linesSince), "news");
   assert.equal(logged.length, 2, "one line as it ends");
   assert.match(logged[1]!, /answers again/i);
+});
+
+function registered(stopping: () => boolean, operation: (event: unknown, ...args: unknown[]) => unknown) {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+  const logged: string[] = [];
+  sayOutagesOnce({ handle: (channel, listener) => { handlers.set(channel, listener); } }, (line) => logged.push(line), stopping).handle(PAGE_READS_CHANNELS.changesSince, operation);
+  return { asked: async (...args: unknown[]) => handlers.get(PAGE_READS_CHANNELS.changesSince)!({}, ...args), logged };
+}
+
+test("1.7 · while the app is quitting, a page operation that fails because the app closed the library resolves with nothing and logs no line, one asked before the quit began included; not quitting, those failures are still logged, as is any other failure during a quit, and an operation that succeeds during one still answers", async () => {
+  const notOpen = ["the library is not open", "The library is not open", "This library server connection is closed."];
+  const poolEnded = "Cannot use a pool after calling end on the pool";
+  const failingWith = (error: Error) => () => { throw error; };
+
+  for (const cause of [...notOpen, poolEnded]) {
+    const quitting = registered(() => true, failingWith(new Error(cause)));
+    assert.deepEqual([await Promise.allSettled([quitting.asked()]), quitting.logged], [[{ status: "fulfilled", value: undefined }], []], `quitting: ${cause}`);
+  }
+
+  let stopping = false;
+  let fail: (error: Error) => void = () => {};
+  const late = registered(() => stopping, () => new Promise((_resolve, reject) => { fail = reject; }));
+  const answer = late.asked();
+  stopping = true;
+  fail(new Error("This library server connection is closed."));
+  assert.equal(await answer, undefined, "asked before the quit began, failed after it");
+  assert.deepEqual(late.logged, []);
+
+  for (const cause of notOpen) {
+    const running = registered(() => false, failingWith(new Error(cause)));
+    await assert.rejects(running.asked(), { message: cause }, `not quitting: ${cause}`);
+  }
+  const ended = registered(() => false, failingWith(new Error(poolEnded)));
+  assert.deepEqual(await ended.asked(), { [UNREACHABLE_ANSWER]: poolEnded });
+  assert.deepEqual(ended.logged, [`${LIBRARY_UNREACHABLE} (first failed on ${PAGE_READS_CHANNELS.changesSince}): ${poolEnded} Reads are said unreachable until it answers.`]);
+
+  const broken = registered(() => true, failingWith(new Error("tree broken")));
+  await assert.rejects(broken.asked(), { message: "tree broken" }, "a failure the quit does not cause rejects in full");
+  for (const outage of [new ConnectionError("unreachable", "Storytree could not reach the library."), new Error("Connection terminated unexpectedly")]) {
+    const cut = registered(() => true, failingWith(outage));
+    assert.deepEqual(await cut.asked(), { [UNREACHABLE_ANSWER]: outage.message });
+    assert.deepEqual(cut.logged, [`${LIBRARY_UNREACHABLE} (first failed on ${PAGE_READS_CHANNELS.changesSince}): ${outage.message} Reads are said unreachable until it answers.`]);
+  }
+
+  const saved: unknown[][] = [];
+  const saving = registered(() => true, (_event, ...args) => { saved.push(args); return "saved"; });
+  assert.equal(await saving.asked("idle-after", "30m"), "saved");
+  assert.deepEqual(saved, [["idle-after", "30m"]]);
 });

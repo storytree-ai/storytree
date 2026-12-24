@@ -746,7 +746,7 @@ test("31.36 · adr list --project <project> lists that project's decisions, its 
     const proposed = await product.recordDecision({ status: "proposed", title: "Ferries fly", text: "D1. Fly.", loadBearing: true });
 
     const list = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "list")!;
-    const run = async (library: Library, flags: Record<string, string | true>): Promise<string> => {
+    const answered = async (library: Library, flags: Record<string, string | true>) => {
       const input = commandInput(list, {
         word: () => undefined,
         flag: (flag) => (typeof flags[flag] === "string" ? flags[flag] : undefined),
@@ -755,8 +755,10 @@ test("31.36 · adr list --project <project> lists that project's decisions, its 
         names: () => Object.keys(flags),
       });
       const context = { library, project: library.name, session: "prep", folder: tmpdir(), writer: { actor: "session:prep" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
-      return (await list.act(input as never, context, WORDS)).text;
+      return list.act(input as never, context, WORDS);
     };
+    const run = async (library: Library, flags: Record<string, string | true>): Promise<string> => (await answered(library, flags)).text;
+    const nextOf = async (library: Library, flags: Record<string, string | true>) => (await answered(library, flags)).next?.map((step) => step.command);
     const bearingLine = `  ${adrOf(bearing)}  ${bearing.id}  [accepted]  load-bearing  Ferries run`;
     const plainLine = `  ${adrOf(plain)}  ${plain.id}  [accepted]  Ferries are blue`;
     const proposedLine = `  ${adrOf(proposed)}  ${proposed.id}  [proposed]  load-bearing  Ferries fly`;
@@ -774,6 +776,11 @@ test("31.36 · adr list --project <project> lists that project's decisions, its 
     const factoryOwn = ["1 decisions:", factoryLine].join("\n");
     assert.equal(await run(factory, {}), factoryOwn, "without --project, the folder's decisions");
     assert.equal(await run(factory, { project: factoryName }), factoryOwn, "naming the folder's own project lists them, with no heading");
+
+    assert.deepEqual(await nextOf(factory, { project: productName }), [`library read <id> --project ${productName}`], "the built project's decisions are read there");
+    assert.deepEqual(await nextOf(product, { project: factoryName }), [`library read <id> --project ${factoryName}`], "the factory's decisions are read there");
+    assert.deepEqual(await nextOf(factory, {}), ["adr pull <id|number>"], "without --project");
+    assert.deepEqual(await nextOf(factory, { project: factoryName }), ["adr pull <id|number>"], "naming the folder's own project");
 
     const refusalOf = async (act: () => Promise<unknown>): Promise<VerbRefusal> => {
       let refusal: unknown;

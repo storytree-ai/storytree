@@ -14,7 +14,7 @@ const launcherWaitMs = 120_000;
 before(() => command.build(async (dir) => (await buildBins(dir)).storytree!));
 after(() => command.remove());
 
-test("8.5 setup installs the full command beside its hooks; the launcher reads the library and runs doctor", async () => {
+test("app-setup 18.8 setup installs the full command beside its hooks; the launcher reads the library and runs doctor", async () => {
   await inWorld(command, async (world) => {
     const profile = path.join(path.dirname(world.folder), "user with spaces");
     const bin = path.join(profile, "bin");

@@ -21,6 +21,10 @@ const PACKAGE_NAMED_OTHERWISE: Readonly<Record<string, string>> = {
   story_182aab94fc80: "ci-harvest",
 };
 
+export const PACKAGE_ROOTS = ["packages", "factory/plugins"] as const;
+
+const [PACKAGES, PLUGINS] = PACKAGE_ROOTS;
+
 export const ALSO_OWNED: Readonly<Record<string, readonly string[]>> = {};
 
 export function packageOf(story: StoryNamed): string {
@@ -36,9 +40,9 @@ export function packagesOf(story: StoryNamed, alsoOwned: Readonly<Record<string,
 
 export function packageFolder(story: StoryNamed): string {
   const name = packageOf(story);
-  return name === story.plugin ? `factory/plugins/${name}` : `packages/${name}`;
+  return `${name === story.plugin ? PLUGINS : PACKAGES}/${name}`;
 }
 
 export function packageFolders(story: StoryNamed, alsoOwned: Readonly<Record<string, readonly string[]>> = ALSO_OWNED): string[] {
-  return [packageFolder(story), ...packagesOf(story, alsoOwned).slice(1).map((name) => `packages/${name}`)];
+  return [packageFolder(story), ...packagesOf(story, alsoOwned).slice(1).map((name) => `${PACKAGES}/${name}`)];
 }

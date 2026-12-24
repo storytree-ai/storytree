@@ -158,8 +158,8 @@ test("3.5 · recordSampled records, through the readings writer, each story's va
   assert.deepEqual(
     sampled().map(({ measure: id, folder, commit, story, parts }) => ({ id, folder, commit, story, parts })),
     [
-      { id: score.id, folder: repo.folder, commit: first, story: { id: alpha.id, title: "Alpha tools", packages: ["alpha-tools"] }, parts: ["stand-in"] },
-      { id: score.id, folder: repo.folder, commit: first, story: { id: beta.id, title: "Beta kit", packages: ["beta-kit"] }, parts: ["stand-in"] },
+      { id: score.id, folder: repo.folder, commit: first, story: { id: alpha.id, title: "Alpha tools", packages: ["alpha-tools"], folders: ["packages/alpha-tools"] }, parts: ["stand-in"] },
+      { id: score.id, folder: repo.folder, commit: first, story: { id: beta.id, title: "Beta kit", packages: ["beta-kit"], folders: ["packages/beta-kit"] }, parts: ["stand-in"] },
     ],
     "the sample is asked once for each story whose packages are in the checkout, with the parts given, in the stories' order",
   );
@@ -193,6 +193,33 @@ test("3.5 · recordSampled records, through the readings writer, each story's va
   const again = await mutation.act({ machine: "mint" }, context, WORDS);
   assert.match(again.text, /already/i, `the verb answers with recordSampled's text, here the head already read: ${again.text}`);
   assert.deepEqual(await all(), before, "the verb's refusals and its answer at a head already read record nothing");
+});
+
+test("3.5 · recordSampled counts a plugin's story present when factory/plugins/<plugin>/ is in the checkout, whatever packages/ holds, and hands its sample that folder", async (t) => {
+  const { storytree, library } = await project(t);
+  const alpha = await library.addStory({ title: "Alpha tools" });
+  const score = await library.writeKnowledge("measure", { ...measure("Mutation score", alpha.id, "mint", true), unit: "share", better: "higher" } as never);
+
+  const repo = repository(t);
+  const asked = `__pluginAsked_${randomBytes(4).toString("hex")}`;
+  declareSamplers(repo, alpha.id, `plugin-${randomBytes(4).toString("hex")}.mjs`, asked, [
+    { measure: score.id, member: "async sample({ story }) { asked.push(story); return { value: 0.5, runs: 4, spread: null }; }" },
+  ]);
+  repo.write("factory/plugins/megaphone/src/a.ts", "export const loud = 1;\n");
+  repo.commitAsOrigin("2026-11-10T12:00:00Z");
+
+  const hailer = { id: "story_d4d4d4d4d4d4", title: "Loud hailer", plugin: "megaphone" };
+  const absent = { id: "story_f6f6f6f6f6f6", title: "Quiet time", plugin: "beta-kit" };
+  const db = await codeMeasures.measureReadingsPool(storytree);
+  const answer = await codeMeasures.recordSampled({
+    folder: repo.folder, project: library.name, machine: "mint", stories: [hailer, absent], db, parts: [STAND_IN],
+    records: (await measuresOf(library)).map(({ id, fields }) => ({ id, fields })), readers: await codeMeasures.measureReadersOf(repo.folder),
+    load: () => ({ load: 0.5, cpus: 4 }),
+  });
+
+  assert.deepEqual((globalThis as Record<string, unknown>)[asked] ?? [], [{ id: hailer.id, title: hailer.title, packages: ["megaphone"], folders: ["factory/plugins/megaphone"] }], answer);
+  assert.deepEqual((await seam.measureSeries(db, { project: library.name, story: hailer.id, measure: score.id, version: 1 })).map(({ value }) => value), [0.5], answer);
+  assert.deepEqual(await seam.measureSeries(db, { project: library.name, story: absent.id, measure: score.id, version: 1 }), [], answer);
 });
 
 test("3.6 · recordMeasures leaves a paired dedicated measure whose reader names recordedBy to that routine: never asks its sample, leaves it out of the no-sample list, names it as recorded by the routine its reader names, and its rows at the head or within the day never stop the machine's other dedicated measures being read; with only such measures it samples nothing and still names each", async (t) => {

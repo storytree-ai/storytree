@@ -8,6 +8,7 @@ import { readLibrary } from "@storytree/project-and-caller";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
 import { recordFactory } from "./factory-run.mjs";
+import { HELD_STORY_TESTS } from "./held-story-tests.mjs";
 import { jobProofsFrom } from "./job-proofs.mjs";
 import { checkStory } from "./record-run.mjs";
 import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test-run.mjs";
@@ -81,12 +82,13 @@ export async function main({ factory, loadedFrom } = {}) {
 export async function runStoryTests(globs, root) {
   const work = mkdtempSync(path.join(tmpdir(), "storytree-health-"));
   const report = path.join(work, "tests.xml");
+  const entry = process.env.STORYTREE_HEAVY_LOCK_HOLDER ? HELD_STORY_TESTS : ["door", "test.mjs"];
   try {
     const code = await new Promise((resolve, reject) => {
       const child = spawn(
         process.execPath,
-        ["--import", "tsx", path.join(root, "packages", "repo-checks", "src", "door", "test.mjs"), "--test-reporter=junit", `--test-reporter-destination=${report}`, ...globs],
-        { cwd: root, stdio: "inherit", env: withoutHeavyLockHolder(withoutLibrarySignIn(process.env)) },
+        ["--import", "tsx", path.join(root, "packages", "repo-checks", "src", ...entry), "--test-reporter=junit", `--test-reporter-destination=${report}`, ...globs],
+        { cwd: root, stdio: "inherit", env: withoutLibrarySignIn(process.env) },
       );
       child.on("error", reject);
       child.on("exit", (exitCode) => resolve(exitCode ?? 1));
@@ -96,10 +98,6 @@ export async function runStoryTests(globs, root) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-}
-
-function withoutHeavyLockHolder(env) {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => name !== "STORYTREE_HEAVY_LOCK_HOLDER"));
 }
 
 function withoutLibrarySignIn(env) {

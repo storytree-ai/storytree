@@ -76,6 +76,7 @@ const MEASURED: StoryMeasures = {
   id: "story_a1a1a1a1a1a1",
   title: "Alpha tools",
   packages: ["alpha-tools"],
+  folders: ["packages/alpha-tools"],
   size: { files: 9, sourceLines: 1200, testLines: 800, commentLines: 150, commentShare: 0.125 },
   complexity: { functions: 40, p90: 7, max: 23, maxFunction: { name: "hardest", path: "packages/alpha-tools/src/big.ts" }, per1000: 31.5, lengthP90: 18, lengthMax: 64, longestFile: { path: "packages/alpha-tools/src/big.ts", lines: 412 } },
   duplication: { tokens: 16000, cloned: 600, share: 0.0375 },
@@ -124,7 +125,7 @@ test("1.5, 2.3 · each base reader reads its one value or none when absent; cogn
     [BASE.erosionShare]: 0.0625,
   });
 
-  const missing: StoryMeasures = { id: "story_b2b2b2b2b2b2", title: "Beta kit", packages: ["beta-kit"], missing: "packages/beta-kit is not in the checkout at 0123456789ab" };
+  const missing: StoryMeasures = { id: "story_b2b2b2b2b2b2", title: "Beta kit", packages: ["beta-kit"], folders: ["packages/beta-kit"], missing: "packages/beta-kit is not in the checkout at 0123456789ab" };
   assert.deepEqual(read(missing), Object.fromEntries(Object.values(BASE).map((measure) => [measure, null])), "a story not measured reads none from every reader, never zeros");
 
   const noFunctions: StoryMeasures = { ...MEASURED, complexity: { functions: 0, p90: null, max: null, maxFunction: null, per1000: 0, lengthP90: null, lengthMax: null, longestFile: null } };
@@ -170,7 +171,7 @@ test("2.4 · the Test count reader reads a story's test count: 0 for a story wit
   const withTests = (count: number) => ({ ...MEASURED, tests: { count } }) as StoryMeasures;
   assert.equal(reader.read!(withTests(112)), 112);
   assert.equal(reader.read!(withTests(0)), 0, "no test is 0, not none");
-  assert.equal(reader.read!({ id: "story_b2b2b2b2b2b2", title: "Beta kit", packages: ["beta-kit"], missing: "packages/beta-kit is not in the checkout at 0123456789ab" }), null);
+  assert.equal(reader.read!({ id: "story_b2b2b2b2b2b2", title: "Beta kit", packages: ["beta-kit"], folders: ["packages/beta-kit"], missing: "packages/beta-kit is not in the checkout at 0123456789ab" }), null);
 });
 
 const AT = {
@@ -179,7 +180,7 @@ const AT = {
   tree: { arcs: [] },
   project: "storytree",
   server: undefined,
-  story: { id: "story_a1a1a1a1a1a1", title: "Alpha tools", packages: ["alpha-tools", "alpha-extra"] },
+  story: { id: "story_a1a1a1a1a1a1", title: "Alpha tools", packages: ["alpha-tools", "alpha-extra"], folders: ["packages/alpha-tools", "packages/alpha-extra"] },
 } as const;
 
 function standIn(name: string, answer: StoryMutation): MutationPart & { readonly asked: { root: string; packages: readonly string[]; options: { cap: number; budgetMs: number } }[] } {
@@ -213,6 +214,15 @@ test("2.4 · the Mutation score reader has no read, is printed beside Test count
 
   const declared = (await measureReadersOf(REPOSITORY)).find(({ package: pkg, measure }) => pkg === "packages/code-measures" && measure === MUTATION_SCORE) as { read?: unknown; sample?: unknown; beside?: unknown } | undefined;
   assert.deepEqual({ read: typeof declared?.read, sample: typeof declared?.sample, beside: declared?.beside }, { read: "undefined", sample: "function", beside: TEST_COUNT }, "measureReadersOf carries the declared reader's beside");
+});
+
+test("2.4 · the Mutation score sample hands storyMutation each of the story's folders whole, a plugin's as factory/plugins/<plugin>", async () => {
+  const reader = await readerOf(MUTATION_SCORE);
+  assert.equal(typeof reader.sample, "function", "it samples");
+  const part = standIn("first", { planted: 10, caught: 3, judged: 4, ms: 10 });
+  const story = { id: "story_d4d4d4d4d4d4", title: "Loud hailer", packages: ["megaphone", "alpha-extra"], folders: ["factory/plugins/megaphone", "packages/alpha-extra"] };
+  assert.deepEqual(await reader.sample!({ ...AT, story, parts: [part] }), { value: 0.75, runs: 4, spread: null });
+  assert.deepEqual(part.asked.map(({ packages }) => packages), [["factory/plugins/megaphone", "packages/alpha-extra"]]);
 });
 
 test("2.4 · the Mutation score sample answers nothing when no break was judged or no part offers storyMutation", async () => {

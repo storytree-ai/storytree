@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -9,6 +9,7 @@ import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { buildBins } from "../bins/build.js";
+import { writeLauncher } from "./command.js";
 import { runSetupCheck } from "./index.js";
 import { builtFromMain, launcherFile, putCommandOnPath, registerHooks, removeCommand, type HookCommand } from "./index.js";
 import { ANSWERED, CLAUDE_SETTINGS, CODEX_CONFIG, readJson, storytreeHooks, throwawayHome } from "../testing/homes.js";
@@ -22,6 +23,13 @@ before(async () => {
 });
 
 after(() => removeTemp(bins));
+
+function heldWhileThere(from: string, to: string): void {
+  if (existsSync(to)) throw Object.assign(new Error("EPERM: rename refused"), { code: "EPERM" });
+  renameSync(from, to);
+}
+
+const launchersIn = (folder: string): string[] => readdirSync(folder).filter((name) => !name.endsWith(".old"));
 
 test("18.1 in a throwaway home, the first start puts a storytree command on the path, a second changes nothing, and removing storytree takes it out", async () => {
   await withTempDir(async (dir) => {
@@ -143,6 +151,72 @@ test("18.1 setup remove exits cleanly through the Windows launcher it removes: t
   });
 });
 
+test("18.1 on Windows a launcher already there whose replacement is refused is set aside, and the new one is in place after the next try", async () => {
+  await withTempDir(async (dir) => {
+    const file = path.join(dir, "storytree.exe");
+    writeFileSync(file, "the old launcher");
+    const tries: string[] = [];
+    const pauses: number[] = [];
+    writeLauncher(file, Buffer.from("the new launcher"), {
+      platform: "win32",
+      rename: (from, to) => {
+        if (to === file) tries.push(existsSync(to) ? "old one there" : "old one set aside");
+        heldWhileThere(from, to);
+      },
+      pause: (ms) => void pauses.push(ms),
+    });
+    assert.deepEqual(tries, ["old one there", "old one set aside"]);
+    assert.equal(pauses.length, 1);
+    assert.equal(readFileSync(file, "utf8"), "the new launcher");
+    assert.deepEqual(launchersIn(dir), ["storytree.exe"]);
+  });
+});
+
+test("18.1 on Windows, with no launcher there yet, a refused rename of the new one is tried again until it is in place", async () => {
+  await withTempDir(async (dir) => {
+    const file = path.join(dir, "storytree.exe");
+    let tries = 0;
+    const pauses: number[] = [];
+    writeLauncher(file, Buffer.from("the new launcher"), {
+      platform: "win32",
+      rename: (from, to) => {
+        if (++tries <= 2) throw Object.assign(new Error("EPERM: rename refused"), { code: "EPERM" });
+        renameSync(from, to);
+      },
+      pause: (ms) => void pauses.push(ms),
+    });
+    assert.equal(tries, 3);
+    assert.equal(pauses.length, 2);
+    assert.equal(readFileSync(file, "utf8"), "the new launcher");
+    assert.deepEqual(readdirSync(dir), ["storytree.exe"]);
+  });
+});
+
+test("18.1 off Windows a refused rename of the new launcher is thrown at once, the old one is kept and no new file is left beside it", async () => {
+  await withTempDir(async (dir) => {
+    const file = path.join(dir, "storytree");
+    writeFileSync(file, "the old launcher");
+    let tries = 0;
+    const pauses: number[] = [];
+    assert.throws(
+      () =>
+        writeLauncher(file, Buffer.from("the new launcher"), {
+          platform: "linux",
+          rename: (from, to) => {
+            tries++;
+            heldWhileThere(from, to);
+          },
+          pause: (ms) => void pauses.push(ms),
+        }),
+      { code: "EPERM", message: "EPERM: rename refused" },
+    );
+    assert.equal(tries, 1);
+    assert.deepEqual(pauses, []);
+    assert.equal(readFileSync(file, "utf8"), "the old launcher");
+    assert.deepEqual(readdirSync(dir), ["storytree"]);
+  });
+});
+
 function checkoutOfMain(dir: string): { folder: string; commit: string } {
   const folder = path.join(dir, "checkout");
   mkdirSync(folder);
@@ -209,29 +283,29 @@ test("18.2 a checkout at origin's main registers that build even when its own or
   });
 });
 
-test("18.2 another session's build of main placed while this one is still building is the one registered: it is left as it was, this one's building folder is removed, and no time goes on retrying the rename", async () => {
+test("18.2 another session's build of main placed while this one is still building is the one registered: it is left as it was, this one's building folder is removed, and no pause is taken to try the rename again", async () => {
   await withTempDir(async (dir) => {
     const home = throwawayHome(dir);
     const { folder, commit } = checkoutOfMain(dir);
     const builds = path.join(home.storytreeHome, "agent-tools");
     const placed = path.join(builds, commit);
-    let placedAt = Number.NaN;
     const build = async (outdir: string) => {
       mkdirSync(outdir, { recursive: true });
       writeFileSync(path.join(outdir, "storytree-hook.mjs"), "this session's build");
       mkdirSync(placed, { recursive: true });
       writeFileSync(path.join(placed, "storytree-hook.mjs"), "the other session's build");
-      placedAt = performance.now();
     };
 
-    const hook = await builtFromMain({ checkout: folder, storytreeHome: home.storytreeHome, homes: home.homes, build });
-    const took = performance.now() - placedAt;
+    const pauses: number[] = [];
+    const moving = { platform: "win32" as const, rename: heldWhileThere, pause: (ms: number) => void pauses.push(ms) };
+
+    const hook = await builtFromMain({ checkout: folder, storytreeHome: home.storytreeHome, homes: home.homes, build, moving });
 
     assert.deepEqual(hook, { node: process.execPath, script: path.join(placed, "storytree-hook.mjs") });
     assert.equal(readFileSync(path.join(placed, "storytree-hook.mjs"), "utf8"), "the other session's build");
     assert.deepEqual(readdirSync(placed), ["storytree-hook.mjs"]);
     assert.deepEqual(readdirSync(builds), [commit]);
-    assert.ok(took < 5_000, `returned ${took} ms after the other build was placed`);
+    assert.deepEqual(pauses, []);
   });
 });
 

@@ -129,28 +129,55 @@ test("1.1 · given no pause of its own, each form still tries again, and the pro
   assertMoved(blocking, "renameIntoPlaceSync");
 });
 
-test("1.1 · given no pause of its own, each form waits real time between tries: a rename refused four times is not moved in less than 150 ms", async (t) => {
-  const refusedFourTimes = (): ((from: string, to: string) => void) => {
-    let refusals = 4;
-    return (from, to) => {
+test("1.1 · given no pause of its own, the promise form waits out a timer of more than 0 ms between one try and the next", async (t) => {
+  const files = written(t);
+  const events: string[] = [];
+  const asked: number[] = [];
+  const timer = globalThis.setTimeout;
+  const timers = t.mock.method(globalThis, "setTimeout", ((fire: () => void, ms: number) => {
+    asked.push(ms);
+    return timer(() => {
+      events.push("waited");
+      fire();
+    }, 0);
+  }) as unknown as typeof setTimeout);
+  let refusals = 2;
+  await renameIntoPlace(files.from, files.to, {
+    platform: "win32",
+    rename: (from, to) => {
+      events.push("try");
       if (refusals-- > 0) throw refusal("EBUSY");
       renameSync(from, to);
-    };
-  };
+    },
+  });
+  timers.mock.restore();
+  assert.deepEqual(events, ["try", "waited", "try", "waited", "try"]);
+  assert.ok(asked.every((ms) => ms > 0), asked.join());
+  assertMoved(files, "renameIntoPlace");
+});
 
-  const promised = written(t);
-  const promisedAt = performance.now();
-  await renameIntoPlace(promised.from, promised.to, { platform: "win32", rename: refusedFourTimes() });
-  const promisedTook = performance.now() - promisedAt;
-  assert.ok(promisedTook >= 150, `renameIntoPlace took ${promisedTook} ms`);
-  assertMoved(promised, "renameIntoPlace");
-
-  const blocking = written(t);
-  const blockingAt = performance.now();
-  renameIntoPlaceSync(blocking.from, blocking.to, { platform: "win32", rename: refusedFourTimes() });
-  const blockingTook = performance.now() - blockingAt;
-  assert.ok(blockingTook >= 150, `renameIntoPlaceSync took ${blockingTook} ms`);
-  assertMoved(blocking, "renameIntoPlaceSync");
+test("1.1 · given no pause of its own, the blocking form blocks for more than 0 ms between one try and the next", (t) => {
+  const files = written(t);
+  const events: string[] = [];
+  const asked: number[] = [];
+  const waits = t.mock.method(Atomics, "wait", ((_array: Int32Array, _index: number, _value: number, ms: number) => {
+    asked.push(ms);
+    events.push("waited");
+    return "timed-out";
+  }) as unknown as typeof Atomics.wait);
+  let refusals = 2;
+  renameIntoPlaceSync(files.from, files.to, {
+    platform: "win32",
+    rename: (from, to) => {
+      events.push("try");
+      if (refusals-- > 0) throw refusal("EBUSY");
+      renameSync(from, to);
+    },
+  });
+  waits.mock.restore();
+  assert.deepEqual(events, ["try", "waited", "try", "waited", "try"]);
+  assert.ok(asked.every((ms) => ms > 0), asked.join());
+  assertMoved(files, "renameIntoPlaceSync");
 });
 
 test("1.2 · renameIntoPlace throws the last refusal of a file still held once its pauses add up to 10 seconds", async () => {

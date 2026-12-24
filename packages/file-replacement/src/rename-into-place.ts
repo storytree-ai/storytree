@@ -1,5 +1,4 @@
 import { renameSync } from "node:fs";
-import { rename } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 
 export interface RenameOptions {
@@ -23,7 +22,7 @@ const worthRetrying = (error: unknown, platform: NodeJS.Platform): boolean =>
   platform === "win32" && HELD.has((error as NodeJS.ErrnoException | undefined)?.code);
 
 export async function renameIntoPlace(from: string, to: string, options: RenameOptions = {}): Promise<void> {
-  const { platform = process.platform, rename: move = rename, pause = setTimeout } = options;
+  const { platform = process.platform, rename: move = renameSync, pause = setTimeout } = options;
   for (let paused = 0; ; paused += PAUSE_MS) {
     try {
       await move(from, to);

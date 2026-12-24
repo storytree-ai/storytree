@@ -305,7 +305,7 @@ const list = verb({
     }
     return {
       text: [...heading, ...(lines.length === 0 ? ["No decisions match."] : [`${lines.length} decisions:`, ...lines])].join("\n"),
-      next: [{ command: "adr pull <id|number>", why: "read one whole" }],
+      next: [{ command: library === context.library ? "adr pull <id|number>" : `library read <id> --project ${library.name}`, why: "read one whole" }],
     };
   },
 });

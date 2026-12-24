@@ -6,23 +6,23 @@ import { fileURLToPath } from "node:url";
 
 const logged = (line) => console.log(`test harness: ${line}`);
 
-export function writeRunningUnits(file, { shard, running, now = Date.now, log = logged }) {
+export function writeRunningUnits(file, { shard, running, now = Date.now, log = logged, rename = renameSync }) {
   const units = [...running].map(({ unit, startedAt }) => ({ unit, startedAt: new Date(startedAt).toISOString() }));
   try {
     writeFileSync(`${file}.next`, `${JSON.stringify({ shard, at: new Date(now()).toISOString(), running: units })}\n`);
-    renameOver(`${file}.next`, file);
+    renameOver(rename, `${file}.next`, file);
   } catch (error) {
     log(`could not write the running units to ${file}: ${error.message}`);
   }
 }
 
-function renameOver(from, to, retries = 5) {
+function renameOver(rename, from, to, retries = 5) {
   try {
-    renameSync(from, to);
+    rename(from, to);
   } catch (error) {
     if (retries === 0 || !["EPERM", "EACCES"].includes(error.code)) throw error;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-    renameOver(from, to, retries - 1);
+    renameOver(rename, from, to, retries - 1);
   }
 }
 

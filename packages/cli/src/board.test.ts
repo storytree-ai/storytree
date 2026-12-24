@@ -23,7 +23,7 @@ async function withClaimable(world: World, body: (increment: string, log: Activi
   }
 }
 
-test("7.1 a claim made through the agent tool appears with its harness and reason", async () => {
+test("session-management 5.117 a claim made through the agent tool appears with its harness and reason", async () => {
   await inWorld(command, async (world) => {
     await withClaimable(world, async (increment, log) => {
       const claimed = await claim({ log, library: await world.library(), project: world.project, session: "claude-1", harness: "claude-code" }, increment, "building the email form");
@@ -41,7 +41,7 @@ test("7.1 a claim made through the agent tool appears with its harness and reaso
   });
 });
 
-test("7.2 an idle claim reads idle", async () => {
+test("session-management 5.118 an idle claim reads idle", async () => {
   await inWorld(command, async (world) => {
     await withClaimable(world, async (increment, log) => {
       await claim({ log, library: await world.library(), project: world.project, session: "codex-1", harness: "codex" }, increment, "wiring the form");
@@ -65,7 +65,7 @@ test("7.2 an idle claim reads idle", async () => {
   });
 });
 
-test("7.4 `noticeboard log` keeps line identity and cause, with complete commands under --full and bounded selection by session, holder and time window", async () => {
+test("session-management 5.120 `noticeboard log` keeps line identity and cause, with complete commands under --full and bounded selection by session, holder and time window", async () => {
   await inWorld(command, async (world) => {
     await withClaimable(world, async (_increment, log) => {
       const hook = { session: "claude-1", harness: "claude-code", source: "hook" } as const;
@@ -130,7 +130,7 @@ test("7.4 `noticeboard log` keeps line identity and cause, with complete command
   });
 });
 
-test("7.3 `noticeboard <id>` names the holder, or \"nobody\"", async () => {
+test("session-management 5.119 `noticeboard <id>` names the holder, or \"nobody\"", async () => {
   await inWorld(command, async (world) => {
     await withClaimable(world, async (increment, log) => {
       const library = await world.library();

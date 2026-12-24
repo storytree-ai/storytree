@@ -269,7 +269,7 @@ async function runTests(env, units) {
   const unitRuns = [];
   const running = new Map();
   const keepRunning = () => {
-    if (shard === undefined) return;
+    if (shard === undefined || interrupted) return;
     writeRunningUnits(path.join(work, "running-units.json"), { shard: `${shard.index}/${shard.count}`, running: [...running].map(([unit, startedAt]) => ({ unit, startedAt })) });
   };
   const passTimes = jobs > 1 ? recentPassTimes() : new Map();

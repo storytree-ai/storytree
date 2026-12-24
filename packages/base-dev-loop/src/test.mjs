@@ -8,6 +8,7 @@ import { putProductionBack } from "./against-main.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
+import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
 import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
@@ -266,7 +267,11 @@ async function runTests(env, units) {
   const timings = {};
   const tests = [];
   const unitRuns = [];
-  const running = new Set();
+  const running = new Map();
+  const keepRunning = () => {
+    if (shard === undefined || interrupted) return;
+    writeRunningUnits(path.join(work, "running-units.json"), { shard: `${shard.index}/${shard.count}`, running: [...running].map(([unit, startedAt]) => ({ unit, startedAt })) });
+  };
   const passTimes = jobs > 1 ? recentPassTimes() : new Map();
   const order = jobs > 1 ? slowestFirst(units, { root, history: (unit) => passTimes.get(unit) }) : units;
   await runPool(order, jobs, async (unit) => {
@@ -274,12 +279,14 @@ async function runTests(env, units) {
       reasons[unit] = "not started: the run's deadline had passed";
       return;
     }
-    running.add(unit);
-    phase = `running ${[...running].join(", ")}`;
+    running.set(unit, Date.now());
+    keepRunning();
+    phase = `running ${[...running.keys()].join(", ")}`;
     console.log(jobs > 1 ? `started ${unit}` : `\n=== ${unit} ===`);
     const files = unitGlobs(unit, { root, alone, select: selection });
     const run = await withMacRetry(() => runNodeTest(env, files, unit), { timeLeft: () => !interrupted && (deadline === undefined || Date.now() < deadline) });
     running.delete(unit);
+    keepRunning();
     if (jobs > 1) process.stdout.write(`\n=== ${unit} ===\n${run.output}`);
     if (interrupted) return;
     results[unit] = run.code === 0 ? "pass" : "fail";

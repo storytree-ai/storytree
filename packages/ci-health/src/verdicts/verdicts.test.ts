@@ -315,6 +315,19 @@ test("2.14 · a planned story's folders credit it the pytest files under them: .
   assert.deepEqual(unmatched, [ran("shared/tests/test_shared.py", "test_1_1_answers")]);
 });
 
+test("2.14 · a planned story whose folder is the project's top takes no pytest file from under a plugin story's factory/plugins/<name>/, which credits the plugin's story alone", () => {
+  const story = (id: string, contract: string, extra: { plugin?: string; folders?: string[] }): PlanTree["stories"][number] =>
+    ({ id, title: id, ...extra, capabilities: [{ id: `cap_${id}`, title: "1 · Api", contracts: [{ id: contract, title: "1.1 · it answers" }] }] });
+  const tree: PlanTree = { stories: [story("story_top", "c_top_11", { folders: ["./"] }), story("story_voice", "c_voice_11", { plugin: "voice" })] };
+  const file = "factory/plugins/voice/tests/test_listen.py";
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, [{ path: file, text: "def test_1_1_answers():\n    pass\n" }]), [ran(file, "test_1_1_answers")]);
+  assert.deepEqual(
+    Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])),
+    { c_top_11: ["not-checked", 0], c_voice_11: ["passing", 1] },
+  );
+  assert.deepEqual(unmatched, []);
+});
+
 test("2.9 · a result counts for each contract whose provedBy names its test: a pytest result by its node id's file, then any classes and test, its parameters included, a file or class naming all it holds; any other result by its own title or a suite's", () => {
   const contract = (id: string, number: string, provedBy: string[]) => ({ id, title: `1.${number} · it holds`, provedBy });
   const tree: PlanTree = {

@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
+
 import { withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
 import { parseManifest } from "../lint/workspace-manifest.mjs";
@@ -16,8 +18,9 @@ export function incrementOf(branch, env = process.env) {
   if (named !== undefined) return named;
   try {
     const { pull_request: pullRequest } = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    const body = /\bincrement_[0-9a-f]{12}(?![0-9a-f])/i.exec(pullRequest?.body ?? "");
-    return body === null ? undefined : body[0].toLowerCase();
+    const body = pullRequest?.body ?? "";
+    const id = /^ *increment: (increment_[0-9a-f]{12})(?![0-9a-f])/im.exec(body) ?? /\b(increment_[0-9a-f]{12})(?![0-9a-f])/i.exec(body);
+    return id?.[1].toLowerCase();
   } catch {
     return undefined;
   }
@@ -44,7 +47,7 @@ export function incrementOfMergeGroup(env = process.env) {
 export function unnamedVerdict(decision, env = process.env) {
   if (env.GITHUB_EVENT_NAME !== "pull_request") return { fail: false, reason: decision.reason };
   if (dependabots(env)) return { fail: false, reason: `${decision.reason}: Dependabot's pull requests are exempt` };
-  return { fail: true, reason: `${decision.reason}: every pull request must name its increment, on its branch (claude/increment-<12 hex>-…) or in its body (increment_<12 hex>)` };
+  return { fail: true, reason: `${decision.reason}: every pull request must name its increment, on its branch (claude/increment-<12 hex>-…) or in its body, on a line reading Increment: increment_<12 hex>` };
 }
 
 export function currentBranch(root, env = process.env) {
@@ -86,13 +89,14 @@ const titleNumber = (title) => {
 const bareTitle = (title) => title.replace(/^\s*\d+\s*·\s*/, "").toLowerCase();
 
 export async function staleTitles(root, files, tree, options = {}) {
-  const { capabilityJsonFrom, isCapabilityJson, packagesOf } = await import("@storytree/map/code-survey");
+  const { capabilityJsonFrom, isCapabilityJson } = await import("@storytree/map/code-survey");
+  const { packageFolders } = await import("@storytree/map/package-of");
   const { readText = (file) => readFileSync(path.join(root, file), "utf8"), alsoOwned } = options;
   const stale = [];
   for (const raw of files) {
     const file = raw.replaceAll("\\", "/");
     if (!isCapabilityJson(file)) continue;
-    const story = tree.stories.find((each) => each.mapped === undefined && packagesOf(each, alsoOwned).some((name) => file.startsWith(`packages/${name}/`)));
+    const story = tree.stories.find((each) => each.mapped === undefined && packageFolders(each, alsoOwned).some((folder) => file.startsWith(`${folder}/`)));
     if (story === undefined) continue;
     let declared;
     try {
@@ -132,13 +136,15 @@ export async function branchVerdict(library, root, branch, changed, options = {}
   return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale, staleTitles: await staleTitles(root, changed, tree, options) };
 }
 
+const MANIFEST = new RegExp(`^(?:${WORKSPACE_ROOTS.join("|")})/[^/]+/package\\.json$`);
+
 function workspacePackages(root, rev) {
   const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const listed = rev === undefined
-    ? git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "packages", "apps")
-    : git("ls-tree", "-r", "--name-only", "-z", rev, "--", "packages", "apps");
+    ? git("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ...WORKSPACE_ROOTS)
+    : git("ls-tree", "-r", "--name-only", "-z", rev, "--", ...WORKSPACE_ROOTS);
   const names = new Set();
-  for (const file of listed.split("\0").filter((each) => /^(packages|apps)\/[^/]+\/package\.json$/.test(each))) {
+  for (const file of listed.split("\0").filter((each) => MANIFEST.test(each))) {
     const { name } = parseManifest(file, rev === undefined ? readFileSync(path.join(root, file), "utf8") : git("show", `${rev}:${file}`));
     if (typeof name === "string") names.add(name);
   }

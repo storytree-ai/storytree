@@ -79,6 +79,7 @@ export interface PrepCloud {
 export interface PrepWakeInput {
   readonly dir: string;
   readonly raised: readonly string[];
+  readonly leftOut?: readonly string[];
   readonly process: string;
   readonly now: Date;
   readonly alive: (pid: number) => boolean;
@@ -486,7 +487,8 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const { dir } = input;
   await mkdir(dir, { recursive: true });
   let settled = await settleEarlierRuns(input);
-  const pending = unique([...(await readPending(dir)), ...input.raised, ...settled.retried]);
+  const queued = unique([...(await readPending(dir)), ...input.raised, ...settled.retried]);
+  const pending = queued.filter((question) => !input.leftOut?.includes(question));
   const remaining: string[] = [];
   const started: PrepRun[] = [];
   const failed: string[] = [];
@@ -518,7 +520,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     failed.push(question);
     failures.push(`${start.run.name} failed to start (${start.reason})`);
   }
-  if (pending.length > 0) await writePending(dir, remaining);
+  if (queued.length > 0) await writePending(dir, remaining);
   const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 ? "running" : "idle";
   const parts = [
     ...(started.length === 0 ? [] : [`started ${started.map((run) => `${run.name} for ${run.questions.join(", ")}`).join("; ")}`]),

@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { packagesOf, type StoryNamed } from "@storytree/map/package-of";
+import { PACKAGE_ROOTS, packageFolders, packagesOf, type StoryNamed } from "@storytree/map/package-of";
 import { VerbRefusal } from "@storytree/library/verbs";
 
 import { churnOf, type ChurnCommit, type ChurnReading, type ChurnRevision } from "./churn.js";
@@ -18,6 +18,7 @@ export interface StoryMeasures {
   readonly id: string;
   readonly title: string;
   readonly packages: readonly string[];
+  readonly folders: readonly string[];
   readonly missing?: string;
   readonly size?: Size;
   readonly complexity?: ComplexityReading;
@@ -87,32 +88,38 @@ function blobs(folder: string, oids: readonly string[]): Promise<Map<string, str
   });
 }
 
+function homeOf(path: string): string {
+  const root = PACKAGE_ROOTS.find((one) => path.startsWith(`${one}/`))!;
+  return path.split("/").slice(0, root.split("/").length + 1).join("/");
+}
+
 async function workspaceAt(folder: string, commit: string): Promise<WorkspacePackage[]> {
-  const entries = (await git(folder, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", "packages"])).split("\0").flatMap((entry) => {
+  const entries = (await git(folder, ["ls-tree", "-r", "-z", "--full-tree", commit, "--", ...PACKAGE_ROOTS])).split("\0").flatMap((entry) => {
     const tab = entry.indexOf("\t");
     if (tab < 0) return [];
     const [, type, oid] = entry.slice(0, tab).split(" ");
     const path = entry.slice(tab + 1);
     return type === "blob" && !path.includes("/node_modules/") ? [{ oid: oid!, path }] : [];
   });
-  const manifests = entries.filter(({ path }) => /^packages\/[^/]+\/package\.json$/.test(path));
+  const manifests = entries.filter(({ path }) => path === `${homeOf(path)}/package.json`);
   const code = entries.filter(({ path }) => CODE_FILE.test(path));
   const texts = await blobs(folder, [...new Set([...manifests, ...code].map(({ oid }) => oid))]);
   const files = new Map<string, SourceText[]>();
   for (const { oid, path } of code) {
-    const own = path.split("/")[1]!;
-    const list = files.get(own) ?? [];
+    const root = homeOf(path);
+    const list = files.get(root) ?? [];
     list.push({ path, text: texts.get(oid) ?? "" });
-    files.set(own, list);
+    files.set(root, list);
   }
   return manifests.map(({ oid, path }) => {
-    const own = path.split("/")[1]!;
+    const root = homeOf(path);
+    const own = root.slice(root.lastIndexOf("/") + 1);
     let manifest: Record<string, unknown> = {};
     try {
       manifest = JSON.parse(texts.get(oid) ?? "{}") as Record<string, unknown>;
     } catch {
     }
-    return { folder: own, name: typeof manifest.name === "string" ? manifest.name : own, manifest, files: files.get(own) ?? [] };
+    return { folder: own, root, name: typeof manifest.name === "string" ? manifest.name : own, manifest, files: files.get(root) ?? [] };
   });
 }
 
@@ -154,7 +161,7 @@ function rawHistory(text: string): RawRevision[][] {
 }
 
 async function historyAt(folder: string, sha: string, from: Date): Promise<ChurnCommit[]> {
-  const raw = await git(folder, ["log", "--raw", "--no-abbrev", "--format=%H", "-M", "-C", `--since=${from.toISOString().replace(/\.\d{3}Z$/, "Z")}`, sha, "--", "packages"]);
+  const raw = await git(folder, ["log", "--raw", "--no-abbrev", "--format=%H", "-M", "-C", `--since=${from.toISOString().replace(/\.\d{3}Z$/, "Z")}`, sha, "--", ...PACKAGE_ROOTS]);
   const commits = rawHistory(raw);
   const oids = [...new Set(commits.flatMap((changes) => changes.flatMap((change) => [change.before?.oid, change.after?.oid].filter((oid): oid is string => oid !== undefined))))];
   const texts = oids.length === 0 ? new Map<string, string>() : await blobs(folder, oids);
@@ -185,12 +192,12 @@ export async function readStoryMeasures({ folder, commit, since, stories, story 
     workspaceAt(folder, sha),
     historyAt(folder, sha, from),
   ]);
-  const byFolder = new Map(workspace.map((pkg) => [pkg.folder, pkg]));
+  const byRoot = new Map(workspace.map((pkg) => [pkg.root, pkg]));
   const measured = chosen.map((one): StoryMeasures => {
-    const folders = packagesOf(one);
-    const present = folders.flatMap((own) => byFolder.get(own) ?? []);
-    const named = { id: one.id, title: one.title, packages: folders };
-    if (present.length === 0) return { ...named, missing: `${folders.map((own) => `packages/${own}`).join(" and ")} is not in the checkout at ${sha.slice(0, 12)}` };
+    const folders = packageFolders(one);
+    const present = folders.flatMap((root) => byRoot.get(root) ?? []);
+    const named = { id: one.id, title: one.title, packages: packagesOf(one), folders };
+    if (present.length === 0) return { ...named, missing: `${folders.join(" and ")} is not in the checkout at ${sha.slice(0, 12)}` };
     const files = present.flatMap((pkg) => pkg.files);
     return {
       ...named,
@@ -198,7 +205,7 @@ export async function readStoryMeasures({ folder, commit, since, stories, story 
       complexity: complexityOf(files),
       duplication: duplicationOf(files),
       erosion: erosionOf(files),
-      coupling: couplingOf(present.map((pkg) => pkg.folder), workspace),
+      coupling: couplingOf(present.map((pkg) => pkg.root), workspace),
       surface: present.reduce((total, pkg) => total + publicSurfaceOf(pkg), 0),
       looseness: loosenessOf(files),
       churn: churnOf(history, files),

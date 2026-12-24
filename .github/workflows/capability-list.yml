@@ -4,8 +4,9 @@ name: Capability list
 # a branch that changes a capability its increment does not list fails it, naming each one
 # (`node --import tsx packages/repo-checks/src/door/capability-list.mjs`). The check reads the pull request's
 # branch from GITHUB_HEAD_REF, and for one that names no increment reads the pull request's body
-# (the event payload at GITHUB_EVENT_PATH) for the first increment_<12 hex> it names; it says "not
-# checked" only when neither names one, which a merge queue's branch never does. A pull request that
+# (the event payload at GITHUB_EVENT_PATH) for the increment on its first "Increment: increment_<12 hex>"
+# line, or, with no such line, the first the body names; it says "not checked" only when neither names one,
+# which a merge queue's branch never does. A pull request that
 # names no increment fails (Dependabot's is exempt). The job also checks the named increment's review
 # standing in the database storytree-quality (packages/library-host/src/review-read-grants.sql): a
 # finding standing, or a touched slice with no review taken, fails it; and in the merge queue it

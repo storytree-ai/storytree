@@ -24,7 +24,7 @@ export interface SampleAt {
   readonly tree: unknown;
   readonly project: string;
   readonly server: unknown;
-  readonly story?: { readonly id: string; readonly title: string; readonly packages: readonly string[] };
+  readonly story?: { readonly id: string; readonly title: string; readonly packages: readonly string[]; readonly folders: readonly string[] };
   readonly parts?: readonly MutationPart[];
 }
 
@@ -94,7 +94,7 @@ export const BASE_MEASURE_READERS: readonly BaseMeasureReader[] = [
     async sample({ folder, story, parts = [] }) {
       const part = parts.find((one) => one.storyMutation !== undefined);
       if (part === undefined || story === undefined) return undefined;
-      const { caught, judged } = await part.storyMutation!(folder, story.packages.map((dir) => `packages/${dir}`), { cap: MUTATION_CAP, budgetMs: MUTATION_BUDGET_MS });
+      const { caught, judged } = await part.storyMutation!(folder, story.folders, { cap: MUTATION_CAP, budgetMs: MUTATION_BUDGET_MS });
       return judged === 0 ? undefined : { value: caught / judged, runs: judged, spread: null };
     },
   },

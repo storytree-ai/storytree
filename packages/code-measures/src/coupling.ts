@@ -2,6 +2,7 @@ import { kindOf, parsed, walk, type Node, type SourceText } from "./source.js";
 
 export interface WorkspacePackage {
   readonly folder: string;
+  readonly root: string;
   readonly name: string;
   readonly manifest: Readonly<Record<string, unknown>>;
   readonly files: readonly SourceText[];
@@ -29,29 +30,29 @@ export function specifiersOf(file: SourceText): string[] {
   return found;
 }
 
-function packageNamed(specifier: string, workspace: readonly WorkspacePackage[]): string | undefined {
-  return workspace.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`))?.folder;
+function packageNamed(specifier: string, workspace: readonly WorkspacePackage[]): WorkspacePackage | undefined {
+  return workspace.find((pkg) => specifier === pkg.name || specifier.startsWith(`${pkg.name}/`));
 }
 
-function importedBy(files: readonly SourceText[], workspace: readonly WorkspacePackage[]): Set<string> {
-  const used = new Set<string>();
+function importedBy(files: readonly SourceText[], workspace: readonly WorkspacePackage[]): Set<WorkspacePackage> {
+  const used = new Set<WorkspacePackage>();
   for (const file of files) {
     if (kindOf(file) !== "source") continue;
     for (const specifier of specifiersOf(file)) {
-      const folder = packageNamed(specifier, workspace);
-      if (folder !== undefined) used.add(folder);
+      const pkg = packageNamed(specifier, workspace);
+      if (pkg !== undefined) used.add(pkg);
     }
   }
   return used;
 }
 
-export function couplingOf(folders: readonly string[], workspace: readonly WorkspacePackage[]): CouplingReading {
-  const own = new Set(folders);
-  const ours = workspace.filter((pkg) => own.has(pkg.folder));
-  const dependencies = [...importedBy(ours.flatMap((pkg) => pkg.files), workspace)].filter((folder) => !own.has(folder)).sort();
+export function couplingOf(roots: readonly string[], workspace: readonly WorkspacePackage[]): CouplingReading {
+  const own = new Set(roots);
+  const ours = workspace.filter((pkg) => own.has(pkg.root));
+  const dependencies = [...importedBy(ours.flatMap((pkg) => pkg.files), workspace)].filter((pkg) => !own.has(pkg.root)).map((pkg) => pkg.folder).sort();
   const names = ours.map((pkg) => pkg.name);
   const dependents = workspace
-    .filter((pkg) => !own.has(pkg.folder))
+    .filter((pkg) => !own.has(pkg.root))
     .filter((pkg) => [...importedBy(pkg.files.filter((file) => names.some((name) => file.text.includes(name))), ours)].length > 0)
     .map((pkg) => pkg.folder)
     .sort();
@@ -143,7 +144,7 @@ export function publicSurfaceOf(pkg: WorkspacePackage): number {
   const byPath = new Map(pkg.files.map((file) => [file.path, file]));
   const names = new Set<string>();
   for (const entry of new Set(entriesOf(pkg.manifest.exports))) {
-    const file = byPath.get(joinPath(`packages/${pkg.folder}/`, entry));
+    const file = byPath.get(joinPath(`${pkg.root}/`, entry));
     if (file === undefined) continue;
     for (const name of exportedNames(file, byPath, new Set(), true)) names.add(name);
   }

@@ -106,7 +106,7 @@ test("arc-surface 3.51 · `arc increment edit --none-needed none --capabilities 
   });
 });
 
-test("4.13 `arc increment edit --remedies` adds live friction to an increment's remedies, keeping those it had, so `friction route --to tool` accepts it; friction that is not live is refused with nothing written", async () => {
+test("arc-surface 3.81 `arc increment edit --remedies` adds live friction to an increment's remedies, keeping those it had, so `friction route --to tool` accepts it; friction that is not live is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -128,7 +128,7 @@ test("4.13 `arc increment edit --remedies` adds live friction to an increment's 
   });
 });
 
-test("4.15 `arc increment new` and `edit` take --capabilities and --links, edit replacing each list; a story as a capability, or the retired --touches, is refused with nothing written (ADR-0949 D2)", async () => {
+test("arc-surface 3.83 `arc increment new` and `edit` take --capabilities and --links, edit replacing each list; a story as a capability, or the retired --touches, is refused with nothing written (ADR-0949 D2)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -155,7 +155,7 @@ test("4.15 `arc increment new` and `edit` take --capabilities and --links, edit 
   });
 });
 
-test("4.22 `arc increment edit --held-on \"\"` clears a hold put on by mistake: the increment reads held on nothing", async () => {
+test("arc-surface 3.89 `arc increment edit --held-on \"\"` clears a hold put on by mistake: the increment reads held on nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -170,7 +170,7 @@ test("4.22 `arc increment edit --held-on \"\"` clears a hold put on by mistake: 
   });
 });
 
-test("4.22 `arc increment edit --held-on none` clears a hold, for a shell that drops an empty argument (Windows PowerShell 5.1): the increment reads held on nothing", async () => {
+test("arc-surface 3.89 `arc increment edit --held-on none` clears a hold, for a shell that drops an empty argument (Windows PowerShell 5.1): the increment reads held on nothing", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -185,7 +185,7 @@ test("4.22 `arc increment edit --held-on none` clears a hold, for a shell that d
   });
 });
 
-test("4.22 `arc increment edit --capabilities \"\"`, or `--capabilities none` for a shell that drops an empty argument, empties an increment's capabilities list", async () => {
+test("arc-surface 3.89 `arc increment edit --capabilities \"\"`, or `--capabilities none` for a shell that drops an empty argument, empties an increment's capabilities list", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -200,7 +200,7 @@ test("4.22 `arc increment edit --capabilities \"\"`, or `--capabilities none` fo
   });
 });
 
-test("4.23 `arc increment edit --machine <name>` names the one machine that can take an increment, `--machine none` clears it, and a name Machines does not know is refused with nothing written; `--machine cloud` names a cloud container, and clearing its owner wait says the pool never starts it", async () => {
+test("arc-surface 3.90 `arc increment edit --machine <name>` names the one machine that can take an increment, `--machine none` clears it, and a name Machines does not know is refused with nothing written; `--machine cloud` names a cloud container, and clearing its owner wait says the pool never starts it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -239,7 +239,7 @@ test("4.23 `arc increment edit --machine <name>` names the one machine that can 
   });
 });
 
-test("4.33 `arc increment new --estimate-hours <n>` parks an increment carrying estimateHours n, `arc increment edit --estimate-hours <n>` sets it, `--estimate-hours none` clears it, `library read` prints it back, and zero, a negative or a non-number is refused with nothing written", async () => {
+test("arc-surface 3.100 `arc increment new --estimate-hours <n>` parks an increment carrying estimateHours n, `arc increment edit --estimate-hours <n>` sets it, `--estimate-hours none` clears it, `library read` prints it back, and zero, a negative or a non-number is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -272,7 +272,7 @@ test("4.33 `arc increment new --estimate-hours <n>` parks an increment carrying 
   });
 });
 
-test("4.21 `arc increment new --waits-on --wait-reason` parks an increment born waiting on each named increment or capability's claim; one flag without the other, or a blocker that is neither, is refused with nothing written", async () => {
+test("arc-surface 3.88 `arc increment new --waits-on --wait-reason` parks an increment born waiting on each named increment or capability's claim; one flag without the other, or a blocker that is neither, is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -303,7 +303,7 @@ test("4.21 `arc increment new --waits-on --wait-reason` parks an increment born 
   });
 });
 
-test("4.25 `arc increment new --wait-for owner --wait-note <text|@file> --wait-why <text|@file> [--wait-rank <n>]` parks an increment born waiting for the owner with that note, why and rank; one flag without the others it needs, a rank that is not a whole number from 1, or a releaser other than the owner, is refused with nothing written", async () => {
+test("arc-surface 3.92 `arc increment new --wait-for owner --wait-note <text|@file> --wait-why <text|@file> [--wait-rank <n>]` parks an increment born waiting for the owner with that note, why and rank; one flag without the others it needs, a rank that is not a whole number from 1, or a releaser other than the owner, is refused with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -325,7 +325,7 @@ test("4.25 `arc increment new --wait-for owner --wait-note <text|@file> --wait-w
   });
 });
 
-test("4.16 `arc increment edit --capabilities` refuses a capability already on the list of another live session's claimed increment, naming that increment and its holder, with nothing written; the caller's own lists, and a released increment's, are not refused (ADR-0949 D2)", async () => {
+test("arc-surface 3.84 `arc increment edit --capabilities` refuses a capability already on the list of another live session's claimed increment, naming that increment and its holder, with nothing written; the caller's own lists, and a released increment's, are not refused (ADR-0949 D2)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -359,7 +359,7 @@ test("4.16 `arc increment edit --capabilities` refuses a capability already on t
   });
 });
 
-test("4.16 `arc increment edit --capabilities --project <another>` refuses a capability already on the list of an increment another live session holds in that project's library, naming it and its holder, with nothing written, run from a folder whose project is not that one", async () => {
+test("arc-surface 3.84 `arc increment edit --capabilities --project <another>` refuses a capability already on the list of an increment another live session holds in that project's library, naming it and its holder, with nothing written, run from a folder whose project is not that one", async () => {
   await inWorld(command, async (world) => {
     await withABuiltProject(world, async (built) => {
       const arc = (await built.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
@@ -384,7 +384,7 @@ test("4.16 `arc increment edit --capabilities --project <another>` refuses a cap
   });
 });
 
-test("4.31 `arc increment edit --capabilities` takes a capability off a list though one it keeps is on the list of another live session's claimed increment: only the capabilities an edit adds are checked (ADR-0949 D2)", async () => {
+test("arc-surface 3.98 `arc increment edit --capabilities` takes a capability off a list though one it keeps is on the list of another live session's claimed increment: only the capabilities an edit adds are checked (ADR-0949 D2)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
@@ -408,7 +408,7 @@ test("4.31 `arc increment edit --capabilities` takes a capability off a list tho
   });
 });
 
-test("4.24 `arc increment edit --capabilities` lets the session holding a capability's claim list it, though a lane that backed off from that claim left it on its own claimed increment's list", async () => {
+test("arc-surface 3.91 `arc increment edit --capabilities` lets the session holding a capability's claim list it, though a lane that backed off from that claim left it on its own claimed increment's list", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);

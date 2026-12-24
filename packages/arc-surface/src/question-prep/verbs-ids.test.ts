@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -44,6 +44,8 @@ async function refusalOf(act: Promise<unknown>, given: string): Promise<string> 
   assert.doesNotMatch(refused.message, /zebra|0123456789/i, `the refusal of ${JSON.stringify(given)} does not repeat it`);
   return refused.message;
 }
+
+const namedLast = (text: string): string[] => [...(text.split("\n").at(-1)!.match(/(?:[a-z0-9-]{1,40}:)?question_[0-9a-f]{12}/g) ?? [])];
 
 const folderOf = (dir: string): Promise<string[] | "no folder"> => readdir(dir).then((files) => files, () => "no folder" as const);
 
@@ -99,6 +101,7 @@ test("6.9 · `schedule prep-wake` starts nothing for a settled, retired or never
 
       assert.deepEqual({ state: nothing.data?.state, pending: nothing.data?.pending, notOpen: nothing.data?.notOpen }, { state: "idle", pending: [], notOpen: none }, nothing.text);
       for (const id of none) assert.ok(nothing.text.includes(id), `the reply names ${id}: ${nothing.text}`);
+      assert.deepEqual(namedLast(nothing.text), none, `the reply names the ids left out in the order given: ${nothing.text}`);
       assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
       assert.deepEqual(await journalsOf(box.dir).catch(() => []), []);
       assert.deepEqual(await pendingOf(box.dir), []);
@@ -108,6 +111,7 @@ test("6.9 · `schedule prep-wake` starts nothing for a settled, retired or never
 
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed, notOpen: woke.data?.notOpen }, { state: "started", pending: [], failed: [], notOpen: left }, woke.text);
       for (const id of left) assert.ok(woke.text.includes(id), `the reply names ${id}: ${woke.text}`);
+      assert.deepEqual(namedLast(woke.text), left, `the reply names the ids left out in the order given: ${woke.text}`);
       const journals = await journalsOf(box.dir);
       assert.deepEqual(journals.map(({ questions }) => questions), [[open]]);
       assert.deepEqual(await pendingOf(box.dir), []);
@@ -134,8 +138,67 @@ test("6.9 · `schedule prep-wake <project>:<id>` starts an id only when that pro
 
           assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed, notOpen: woke.data?.notOpen }, { state: "started", pending: [], failed: [], notOpen: left }, woke.text);
           for (const id of left) assert.ok(woke.text.includes(id), `the reply names ${id}: ${woke.text}`);
+          assert.deepEqual(namedLast(woke.text), left, `the reply names the ids left out in the order given: ${woke.text}`);
           assert.deepEqual((await journalsOf(box.dir)).map(({ questions }) => questions), [[there], [ownOpen]]);
           assert.deepEqual(await pendingOf(box.dir), []);
+        });
+      });
+    });
+  });
+});
+
+async function leftPending(dir: string, ids: readonly string[]): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, "pending.json"), JSON.stringify(ids));
+}
+
+test("6.9 · `schedule prep-wake` given again an id left in pending.json that has since been settled or retired, its own project's bare or as `<own>:<id>` or another project's, starts nothing, leaves it out of pending.json though nothing else is left there, and names it in `notOpen`", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withLibrary(async (other) => {
+      const [settled, retired] = await raiseOpen(library, "Provider", "Region");
+      const [theirs] = await raiseOpen(other, "Sender");
+      await library.settleQuestion(settled, { answer: "Mailgun" });
+      await library.retireQuestion(retired, "wrong to ask");
+      await other.settleQuestion(theirs, { answer: "Mailgun" });
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }], async () => {
+          await leftPending(box.dir, [settled, retired, `${other.name}:${theirs}`]);
+          const given = [settled, `${context.project}:${retired}`, `${other.name}:${theirs}`];
+
+          const woke = await prepWake.act({ questions: given, dir: box.dir }, context, WORDS);
+
+          assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed, notOpen: woke.data?.notOpen }, { state: "idle", pending: [], failed: [], notOpen: given }, woke.text);
+          assert.deepEqual(namedLast(woke.text), given, woke.text);
+          assert.deepEqual(await box.argv(), [], "systemd-run is never invoked");
+          assert.deepEqual(await journalsOf(box.dir), []);
+          assert.deepEqual(await pendingOf(box.dir), []);
+        });
+      });
+    });
+  });
+});
+
+test("6.9 · `schedule prep-wake` given again settled and retired ids left in pending.json drops only those: an open question pending beside them starts, and one whose lease another machine holds stays pending", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withLibrary(async (other) => {
+      const [settled, free, held] = await raiseOpen(library, "Provider", "Region", "Sender");
+      const [theirs] = await raiseOpen(other, "Domain");
+      await library.settleQuestion(settled, { answer: "Mailgun" });
+      await other.retireQuestion(theirs, "wrong to ask");
+      const db = await leaseCore.leasesPool(context.server);
+      const elsewhere = await leaseCore.takeLease({ db, key: `question-prep:${held}`, capacity: 1, policy: "refuse", reap: false, holder: { reason: "held elsewhere", machine: "laptop", pid: process.pid, session: "laptop" } });
+      assert.ok(elsewhere, "the other machine holds the lease");
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }], async () => {
+          await leftPending(box.dir, [settled, held, `${other.name}:${theirs}`, free]);
+          const given = [`${context.project}:${settled}`, `${other.name}:${theirs}`];
+
+          const woke = await prepWake.act({ questions: given, dir: box.dir }, context, WORDS);
+
+          assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending, failed: woke.data?.failed, notOpen: woke.data?.notOpen }, { state: "started", pending: [held], failed: [], notOpen: given }, woke.text);
+          assert.deepEqual(namedLast(woke.text), given, woke.text);
+          assert.deepEqual((await journalsOf(box.dir)).map(({ questions }) => questions), [[free]]);
+          assert.deepEqual(await pendingOf(box.dir), [held]);
         });
       });
     });

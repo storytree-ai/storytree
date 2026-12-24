@@ -10,7 +10,7 @@ import pg from "pg";
 
 import type { PrepRun } from "./question-prep.js";
 import { questionsFor, SECOND, T0, pidOf, unitOf, withBox, type Box, type PrepLeaseGuard } from "./testing/question-prep.js";
-import { WORDS, prepWake, withRunner, realLeaseGuard, raiseOpen, leaseKeysOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { WORDS, prepWake, withRunner, realLeaseGuard, raiseOpen, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("02");
 
@@ -222,39 +222,40 @@ test("6.2 · a launch failure keeps its real ticket through the durable failed o
 
 test("6.2 · the production prep-wake door takes each question's own capacity-1 refusal lease, keyed question-prep:<question> without process reaping, journals its exact-unit ticket, refuses another prep directory's attempt for the same question while starting a different question there, and leaves the tickets held after launch", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
-    const [kept, free] = await raiseOpen(library, "Provider", "Region");
+    const Q = (await raiseOpen(library, "Provider", "Region")).sort();
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const first = await prepWake.act({ questions: [kept], dir: box.dir }, context, WORDS);
+      const first = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
       assert.equal(first.data?.state, "started");
       const run = first.data?.run as string;
       const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { unit: string; leaseTicket?: string };
       assert.ok(journal.leaseTicket, "the production attempt journals its lease ticket");
       const db = await leaseCore.leasesPool(context.server);
-      const taken = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2)", [`%${kept}%`, `%${free}%`]);
-      assert.equal(taken.rows.length, 1);
-      assert.equal(taken.rows[0]!.key, `question-prep:${kept}`);
-      assert.equal(String(taken.rows[0]!.ticket), journal.leaseTicket);
-      assert.ok(taken.rows[0]!.reason.includes(journal.unit), "the lease holder is keyed by the attempt's exact systemd unit");
-      assert.ok(taken.rows[0]!.held_at instanceof Date);
+      const held = await db.query<{ ticket: number; key: string; reason: string; held_at: Date | null }>("SELECT ticket, key, reason, held_at FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2)", Q.map((question) => `%${question}%`));
+      assert.equal(held.rows.length, 1);
+      assert.equal(held.rows[0]!.key, `question-prep:${Q[0]}`);
+      assert.equal(String(held.rows[0]!.ticket), journal.leaseTicket);
+      assert.ok(held.rows[0]!.reason.includes(journal.unit), "the lease holder is keyed by the attempt's exact systemd unit");
+      assert.ok(held.rows[0]!.held_at instanceof Date);
 
       const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
       await db.query("UPDATE lease_tickets SET pid = $1 WHERE ticket = $2", [exited, journal.leaseTicket]);
       try {
         const otherDir = path.join(box.home, "other-prep");
-        const second = await prepWake.act({ questions: [kept], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
+        const second = await prepWake.act({ questions: [Q[0]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
 
-        assert.deepEqual({ state: second.data?.state, run: second.data?.run, pending: second.data?.pending, failed: second.data?.failed }, { state: "running", run: undefined, pending: [kept], failed: [] });
-        assert.deepEqual(JSON.parse(await readFile(path.join(otherDir, "pending.json"), "utf8")), [kept]);
+        assert.deepEqual({ state: second.data?.state, run: second.data?.run, pending: second.data?.pending, failed: second.data?.failed }, { state: "running", run: undefined, pending: [Q[0]], failed: [] });
+        assert.deepEqual(JSON.parse(await readFile(path.join(otherDir, "pending.json"), "utf8")), [Q[0]]);
         assert.deepEqual((await readdir(otherDir)).filter((file) => file.endsWith(".questions.json")), [], "the refused directory journals and launches no attempt for the held question");
-        const remaining = await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1", [`question-prep:${kept}`]);
+        const remaining = await db.query<{ pid: number }>("SELECT pid FROM lease_tickets WHERE key = $1", [`question-prep:${Q[0]}`]);
         assert.deepEqual(remaining.rows.map(({ pid }) => pid), [exited], "production's reap:false keeps the ticket though its process reads dead");
 
-        const beside = await prepWake.act({ questions: [kept, free], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
-        assert.deepEqual({ state: beside.data?.state, pending: beside.data?.pending }, { state: "started", pending: [kept] });
+        const beside = await prepWake.act({ questions: [Q[0], Q[1]], dir: otherDir }, { ...context, session: "laptop" }, WORDS);
+        assert.deepEqual({ state: beside.data?.state, pending: beside.data?.pending }, { state: "started", pending: [Q[0]] });
         const journals = (await readdir(otherDir)).filter((file) => file.endsWith(".questions.json"));
         assert.equal(journals.length, 1, "only the free question starts its attempt");
-        assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [free]);
-        assert.deepEqual(await leaseKeysOf(db, kept, free), [`question-prep:${kept}`, `question-prep:${free}`].sort());
+        assert.deepEqual((JSON.parse(await readFile(path.join(otherDir, journals[0]!), "utf8")) as { questions: string[] }).questions, [Q[1]]);
+        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2) ORDER BY key", Q.map((question) => `%${question}%`));
+        assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${Q[0]}`, `question-prep:${Q[1]}`]);
       } finally {
         await db.query("DELETE FROM lease_tickets WHERE ticket = $1", [journal.leaseTicket]);
       }

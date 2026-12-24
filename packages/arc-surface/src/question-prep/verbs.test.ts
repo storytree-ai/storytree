@@ -11,7 +11,7 @@ import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
 import { questionsFor } from "./testing/question-prep.js";
-import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, leaseKeysOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("01");
 
@@ -119,16 +119,16 @@ test("6.3 · `schedule prep-wake --precheck` adds every question the questions-t
       const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
       await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
       await library.settleQuestion(unscored, { answer: "Mailgun" });
-      const given = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id;
-      await library.predictQuestion(given, { pick: 1, confidence: "high", why: "Simplest" });
-      await library.prepQuestion(given, { stance: "agrees" });
+      const Q = [(await library.raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id] as const;
+      await library.predictQuestion(Q[0], { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(Q[0], { stance: "agrees" });
 
-      const woke = await prepWake.act({ questions: [given], precheck: true, dir: box.dir }, context, WORDS);
+      const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
 
       assert.equal(woke.data?.state, "started", woke.text);
       const journals = await journalsOf(box.dir);
       assert.deepEqual(journals.map(({ questions }) => questions.length), [1, 1, 1], "one attempt for each question");
-      assert.deepEqual(journals.flatMap(({ questions }) => questions).sort(), [given, unprepped, unscored].sort(), "the given id and each id the precheck selects, and no prepped question");
+      assert.deepEqual(journals.flatMap(({ questions }) => questions).sort(), [Q[0], unprepped, unscored].sort(), "the given id and each id the precheck selects, and no prepped question");
       for (const journal of journals) {
         assert.ok(journal.leaseTicket, "each attempt takes its own lease as an on-raise prep does");
         const brief = await readFile(path.join(box.dir, `${journal.name}.brief.md`), "utf8");
@@ -409,27 +409,27 @@ test("6.5 · `schedule prep-wake` settling cloud attempts the library reports fa
 test("6.3 · `schedule prep-wake <project>:<id>` with a pool record naming that project starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under that project and its checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     await withLibrary(async (other) => {
-      const [theirs] = await raiseOpen(other, "Provider");
-      const [mine] = await raiseOpen(library, "Region");
+      const Q = [...(await raiseOpen(other, "Provider")), ...(await raiseOpen(library, "Region"))] as const;
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
         await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/docflow" }], async () => {
-          const woke = await prepWake.act({ questions: [`${other.name}:${theirs}`, mine], dir: box.dir }, context, WORDS);
+          const woke = await prepWake.act({ questions: [`${other.name}:${Q[0]}`, Q[1]], dir: box.dir }, context, WORDS);
 
           assert.equal(woke.data?.state, "started", woke.text);
           const journals = await journalsOf(box.dir);
-          assert.deepEqual(journals.map(({ questions }) => questions), [[`${other.name}:${theirs}`], [mine]]);
+          assert.deepEqual(journals.map(({ questions }) => questions), [[`${other.name}:${Q[0]}`], [Q[1]]]);
           const db = await leaseCore.leasesPool(context.server);
-          assert.deepEqual(await leaseKeysOf(db, theirs, mine), [`question-prep:${other.name}:${theirs}`, `question-prep:${mine}`].sort());
+          const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2) ORDER BY key DESC", Q.map((question) => `%${question}%`));
+          assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${other.name}:${Q[0]}`, `question-prep:${Q[1]}`]);
           const checkout = path.join(box.home, "code", "docflow");
           const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");
           const group = groupOf(docflow, { project: other.name, checkout }, [{ project: context.project, checkout: "/" }]);
-          assert.ok(group.includes(theirs), group);
-          assert.equal(docflow.includes(mine), false, "the bare id is not the other project's");
-          assert.ok(docflow.includes(`--project ${other.name}`), docflow);
+          assert.ok(group.includes(Q[0]), group);
+          assert.equal(docflow.includes(Q[1]), false, "the bare id is not docflow's");
+          assert.match(docflow, new RegExp(`--project ${other.name}`));
           const own = await readFile(path.join(box.dir, `${journals[1]!.name}.brief.md`), "utf8");
-          assert.equal(own.includes(`--project ${other.name}`), false, "the own project's question is not the other project's");
-          assert.ok(own.includes(mine));
-          assert.equal(own.includes(theirs), false, "the other project's question is not the own project's");
+          assert.equal(own.includes(`--project ${other.name}`), false, "the own project's question is not docflow's");
+          assert.ok(own.includes(Q[1]));
+          assert.equal(own.includes(Q[0]), false, "docflow's question is not the own project's");
         });
       });
     });

@@ -26,33 +26,35 @@ function write(file, text) {
   writeFileSync(file, text);
 }
 
+const home = path.join(temp, "home");
+const noGitConfig = path.join(temp, "no-git-config");
+write(noGitConfig, "");
+const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:GIT_|STORYTREE_|NODE_TEST_CONTEXT$|GITHUB_STEP_SUMMARY$)/i.test(name)));
+const env = { ...ownEnv, HOME: home, USERPROFILE: home, STORYTREE_HOME: path.join(home, ".storytree"), GIT_CONFIG_GLOBAL: noGitConfig, GIT_CONFIG_NOSYSTEM: "1" };
+
 function repository(name, files) {
   const root = path.join(temp, name);
   mkdirSync(root);
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   git("init", "-q");
   for (const [file, text] of Object.entries(files)) write(path.join(root, file), text);
   git("add", ".");
   return { root, git };
 }
 
-const home = path.join(temp, "home");
 const token = ["planted", "pixel", "token", "0123456789"].join("-");
 write(path.join(home, ".storytree", "pixellab-token"), `${token}\n`);
 
 const leaking = repository("leaking", { "notes.md": `kept in ${["", "home", "jbloggs", "notes"].join("/")}\n` });
 
 const pushed = repository("pushed", { "notes.txt": `${token}\n` });
-pushed.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "push");
+pushed.git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "push");
 const pushedCommit = pushed.git("rev-parse", "HEAD").trim();
 
 const staging = repository("staging", { "docs/design/rail/stills/shot.png": "bytes" });
 
 const captures = path.join(temp, "captures");
 const dirtyCapture = () => write(path.join(captures, "run.log"), `opened ${["", "home", "jbloggs", "forest"].join("/")}\n`);
-
-const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$|GITHUB_STEP_SUMMARY$|GIT_DIR$|GIT_WORK_TREE$|GIT_INDEX_FILE$)/.test(name)));
-const env = { ...ownEnv, HOME: home, USERPROFILE: home, STORYTREE_HOME: path.join(home, ".storytree") };
 
 function standingIn(jobs) {
   const code = `import { registerHooks } from "node:module";

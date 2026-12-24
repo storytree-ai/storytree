@@ -14,6 +14,8 @@ import { SchemaError } from "../../records/index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { LIBRARY_FAMILIES, type LibraryVerbContext } from "../../door/commands/index.js";
+import { commandInput } from "../../verbs/command-input.js";
+import { withStorytree } from "../../testing/library-api.js";
 import { ADR_FAMILY } from "./index.js";
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -729,3 +731,65 @@ for (const door of ["adr", "library"] as const) {
     assert.deepEqual((await library.changesSince(cursor)).changes, [], "no change recorded");
   });
 }
+
+test("31.36 · adr list --project <project> lists that project's decisions, its filters applied to them, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async () => {
+  const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factoryName, productName, outsideName], async (storytree) => {
+    const factory = await storytree.openProject(factoryName);
+    await factory.markFactory();
+    const product = await storytree.openProject(productName);
+    await product.recordFactory(factoryName);
+    await storytree.openProject(outsideName);
+    const factoryRule = await factory.recordDecision({ status: "accepted", title: "Factory ferry", text: "D1. The factory's.", loadBearing: true });
+    const bearing = await product.recordDecision({ status: "accepted", title: "Ferries run", text: "D1. Run.", loadBearing: true });
+    const plain = await product.recordDecision({ status: "accepted", title: "Ferries are blue", text: "D1. Blue." });
+    const proposed = await product.recordDecision({ status: "proposed", title: "Ferries fly", text: "D1. Fly.", loadBearing: true });
+
+    const list = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "list")!;
+    const run = async (library: Library, flags: Record<string, string | true>): Promise<string> => {
+      const input = commandInput(list, {
+        word: () => undefined,
+        flag: (flag) => (typeof flags[flag] === "string" ? flags[flag] : undefined),
+        flags: (flag) => (typeof flags[flag] === "string" ? [flags[flag]] : []),
+        has: (flag) => Object.hasOwn(flags, flag),
+        names: () => Object.keys(flags),
+      });
+      const context = { library, project: library.name, session: "prep", folder: tmpdir(), writer: { actor: "session:prep" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
+      return (await list.act(input as never, context, WORDS)).text;
+    };
+    const bearingLine = `  ${adrOf(bearing)}  ${bearing.id}  [accepted]  load-bearing  Ferries run`;
+    const plainLine = `  ${adrOf(plain)}  ${plain.id}  [accepted]  Ferries are blue`;
+    const proposedLine = `  ${adrOf(proposed)}  ${proposed.id}  [proposed]  load-bearing  Ferries fly`;
+    const factoryLine = `  ${adrOf(factoryRule)}  ${factoryRule.id}  [accepted]  load-bearing  Factory ferry`;
+    const ofProduct = (...lines: string[]): string => [`project ${productName}:`, `${lines.length} decisions:`, ...lines].join("\n");
+
+    assert.equal(await run(factory, { project: productName }), ofProduct(bearingLine, plainLine, proposedLine), "the built project's decisions, under its name");
+    assert.equal(await run(factory, { project: productName, current: true }), ofProduct(bearingLine, plainLine), "--current");
+    assert.equal(await run(factory, { project: productName, status: "proposed" }), ofProduct(proposedLine), "--status");
+    assert.equal(await run(factory, { project: productName, "load-bearing": true }), ofProduct(bearingLine, proposedLine), "--load-bearing");
+    assert.equal(await run(factory, { project: productName, current: true, "load-bearing": true }), ofProduct(bearingLine), "the filters together");
+    assert.equal(await run(factory, { project: productName, status: "superseded" }), `project ${productName}:\nNo decisions match.`, "none of the named project's match");
+    assert.equal(await run(product, { project: factoryName }), [`project ${factoryName}:`, "1 decisions:", factoryLine].join("\n"), "the factory's decisions, under its name");
+
+    const factoryOwn = ["1 decisions:", factoryLine].join("\n");
+    assert.equal(await run(factory, {}), factoryOwn, "without --project, the folder's decisions");
+    assert.equal(await run(factory, { project: factoryName }), factoryOwn, "naming the folder's own project lists them, with no heading");
+
+    const refusalOf = async (act: () => Promise<unknown>): Promise<VerbRefusal> => {
+      let refusal: unknown;
+      await assert.rejects(act(), (error: unknown) => {
+        refusal = error;
+        return true;
+      });
+      assert.ok(refusal instanceof VerbRefusal, `refused: ${String(refusal)}`);
+      return refusal;
+    };
+    const read = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => "name" in one.command && one.command.name === "read")!;
+    const context = { library: product, project: productName, session: "prep", folder: tmpdir(), writer: { actor: "session:prep" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) } as LibraryVerbContext;
+    const readRefusal = await refusalOf(() => read.act({ ids: [bearing.id], linked: false, project: outsideName } as never, context as never, WORDS));
+    assert.ok(readRefusal.message.includes(outsideName), readRefusal.message);
+    const listRefusal = await refusalOf(() => run(product, { project: outsideName }));
+    assert.equal(listRefusal.message, readRefusal.message, "refused as library read refuses it");
+    assert.deepEqual(listRefusal.next, readRefusal.next);
+  });
+});

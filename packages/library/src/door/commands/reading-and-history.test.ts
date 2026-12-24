@@ -4,7 +4,9 @@ import { test, type TestContext } from "node:test";
 
 import { z } from "zod";
 
-import { connect, useStoryKinds, type FieldsOf, type RecordType, type StoryRecordKind } from "../../index.js";
+import { connect, useStoryKinds, type FieldsOf, type Library, type RecordType, type StoryRecordKind } from "../../index.js";
+import { commandInput } from "../../verbs/command-input.js";
+import { withStorytree } from "../../testing/library-api.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
@@ -537,4 +539,67 @@ test("17.43 · whole `library read` labels an increment's queue-time capability 
 
   assert.equal(await readOf(explicit.id, "noneNeeded"), "Library research only");
   assert.deepEqual(JSON.parse(await readOf(listed.id, "capabilities")), [capability.id]);
+});
+
+test("17.49 · library history <id> --project <project> prints the record's history from that project's library, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async () => {
+  const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factoryName, productName, outsideName], async (storytree) => {
+    const factory = await storytree.openProject(factoryName);
+    await factory.markFactory();
+    const product = await storytree.openProject(productName);
+    await product.recordFactory(factoryName);
+    const outside = await storytree.openProject(outsideName);
+    const factoryRule = await factory.recordDecision({ status: "accepted", title: "Ferry rule", text: "D1. The factory's." }, { actor: "session:factory-writer" });
+    const productRule = await product.recordDecision({ status: "accepted", title: "Ferry rule", text: "D1. The product's." }, { actor: "session:product-writer" });
+    await product.composeStatement(productRule.id, "Ferries run.", { actor: "session:product-composer" });
+    const outsideRule = await outside.recordDecision({ status: "accepted", title: "Ferry rule", text: "D1. The outsider's." }, { actor: "session:outsider" });
+    const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+    const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family.verbs.find((one) => mounted(one.command) && one.command.name === name)! as Verb<VerbInputs, LibraryVerbContext>;
+    const run = async (name: string, library: Library, id: string, flags: Record<string, string | true>): Promise<string> => {
+      const declared = verbOf(name);
+      const input = commandInput(declared, {
+        word: (index) => [id][index],
+        flag: (flag) => (typeof flags[flag] === "string" ? flags[flag] : undefined),
+        flags: (flag) => (typeof flags[flag] === "string" ? [flags[flag]] : []),
+        has: (flag) => Object.hasOwn(flags, flag),
+        names: () => Object.keys(flags),
+      });
+      const context: LibraryVerbContext = { library, project: library.name, session: "prep", folder: tmpdir(), writer: { actor: "session:prep" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+      return (await declared.act(input as never, context, WORDS)).text;
+    };
+
+    const productOwn = await run("history", product, productRule.id, {});
+    const productLines = productOwn.split("\n");
+    assert.equal(productLines.length, 3, productOwn);
+    assert.equal(productLines[0], `History of ${productRule.id}:`);
+    assert.match(productLines[1]!, / {2}created {2}session:product-writer$/);
+    assert.match(productLines[2]!, / {2}session:product-composer$/);
+    const factoryOwn = await run("history", factory, factoryRule.id, {});
+    assert.match(factoryOwn, / {2}created {2}session:factory-writer$/);
+
+    assert.equal(await run("history", factory, productRule.id, { project: productName }), `project ${productName}:\n${productOwn}`, "the built project's history, under its name");
+    assert.equal(await run("history", product, factoryRule.id, { project: factoryName }), `project ${factoryName}:\n${factoryOwn}`, "the factory's history, under its name");
+    const productFields = await run("history", product, productRule.id, { fields: true });
+    assert.match(productFields, /\n {4}fields: .*D1\. The product's\./);
+    assert.equal(await run("history", factory, productRule.id, { project: productName, fields: true }), `project ${productName}:\n${productFields}`, "--fields reads the named project's too");
+
+    assert.equal(await run("history", factory, factoryRule.id, { project: productName }), `project ${productName}:\nNo history for ${factoryRule.id}.`, "the folder's own record is not in the named project's library");
+    assert.equal(await run("history", factory, productRule.id, {}), `No history for ${productRule.id}.`, "without --project, the folder's library");
+    assert.equal(await run("history", product, productRule.id, { project: productName }), productOwn, "naming the folder's own project reads it, with no heading");
+
+    const refusalOf = async (name: string): Promise<VerbRefusal> => {
+      let refusal: unknown;
+      await assert.rejects(run(name, product, outsideRule.id, { project: outsideName }), (error: unknown) => {
+        refusal = error;
+        return true;
+      });
+      assert.ok(refusal instanceof VerbRefusal, `${name} is refused: ${String(refusal)}`);
+      return refusal;
+    };
+    const readRefusal = await refusalOf("read");
+    assert.ok(readRefusal.message.includes(outsideName), readRefusal.message);
+    const historyRefusal = await refusalOf("history");
+    assert.equal(historyRefusal.message, readRefusal.message, "refused as library read refuses it");
+    assert.deepEqual(historyRefusal.next, readRefusal.next);
+  });
 });

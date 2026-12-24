@@ -4,6 +4,7 @@ import type { DeclaredVerb, DoorLine } from "./reading.js";
 
 export const BARS = {
   days: 28,
+  longestRange: 180,
   wantRefusals: 10,
   pointerFollows: 5,
   pointerSessions: 3,
@@ -51,6 +52,8 @@ export interface Fallback {
 export interface Candidate {
   readonly command?: string;
   readonly tool?: string;
+  readonly days?: number;
+  readonly sessions?: number;
 }
 
 export interface CutGroup {
@@ -64,6 +67,11 @@ export interface Gap {
   readonly calls: number;
 }
 
+export interface Uncovered {
+  readonly verb: string;
+  readonly days: number;
+}
+
 export interface Lesson {
   readonly sessions: number;
   readonly wants: readonly Want[];
@@ -72,6 +80,7 @@ export interface Lesson {
   readonly cuts?: readonly CutGroup[];
   readonly unused?: readonly CutGroup[];
   readonly gaps: readonly Gap[];
+  readonly uncovered: readonly Uncovered[];
 }
 
 export interface Surfaces {
@@ -91,9 +100,20 @@ export interface DoorTally {
   readonly lines: readonly DoorLine[];
 }
 
-export function learnDoors({ sessions, first, calls, lines }: DoorTally, surfaces: Surfaces, since: string, pointers: readonly Pointer[] = [], mounted: ReadonlyMap<string, string> = new Map()): Lesson {
-  const covered = first !== undefined && Date.parse(first) <= Date.parse(since) + DAY_MS;
-  const { cuts, gaps } = disuse(calls, surfaces, (...verbs) => verbs.some((verb) => mounted.has(verb) && Date.parse(mounted.get(verb)!) <= Date.parse(since)));
+export type RangeTally = Omit<DoorTally, "lines"> & { readonly since: string };
+
+export function judgedRanges({ commands, tools }: Surfaces): ReadonlyMap<string, number> {
+  return new Map([...commands, ...tools].filter(({ consumers, baseSet }) => judgedByLines(consumers, baseSet)).map(({ verb, range }) => [verb, range?.days ?? BARS.days]));
+}
+
+export function learnDoors({ sessions, first, calls, lines }: DoorTally, surfaces: Surfaces, since: string, pointers: readonly Pointer[] = [], mounted: ReadonlyMap<string, string> = new Map(), ranged: ReadonlyMap<number, RangeTally> = new Map()): Lesson {
+  const windows = new Map(ranged).set(BARS.days, { since, sessions, ...(first === undefined ? {} : { first }), calls });
+  const covers = (days: number) => {
+    const window = windows.get(days);
+    return days <= BARS.longestRange && window?.first !== undefined && Date.parse(window.first) <= Date.parse(window.since) + DAY_MS;
+  };
+  const covered = [...windows].filter(([days]) => covers(days)).map(([, window]) => window);
+  const { found, gaps, uncovered } = disuse(surfaces, windows, covers, mounted);
   const tools = new Set(surfaces.tools.map(({ verb }) => verb));
   const latest = new Map(pointers.map((pointer) => [JSON.stringify([pointer.where, pointer.word]), pointer] as const));
   const words = guesses(lines, tools, latest);
@@ -106,9 +126,10 @@ export function learnDoors({ sessions, first, calls, lines }: DoorTally, surface
       return { where: guess.where, word: guess.word, to: lead!.target, others: others.map(({ target }) => target), follows: lead!.count, sessions: lead!.sessions, evidence: evidenceOf({ ...guess, followed: guess.targets }) };
     }),
     fallbacks: fallbacks(lines, pointers),
-    ...(covered && sessions >= BARS.cutSessions ? { cuts } : {}),
-    ...(covered ? { unused: cuts } : {}),
+    ...(covered.some((window) => window.sessions >= BARS.cutSessions) ? { cuts: grouped(found.filter((one) => one.sessions >= BARS.cutSessions)) } : {}),
+    ...(covered.length > 0 ? { unused: grouped(found) } : {}),
     gaps,
+    uncovered,
   };
 }
 
@@ -180,26 +201,58 @@ function fallbacks(lines: readonly DoorLine[], pointers: readonly Pointer[]): Fa
   });
 }
 
-function disuse(calls: ReadonlyMap<string, number>, { commands, tools, twins }: Surfaces, old: (...verbs: string[]) => boolean): { cuts: CutGroup[]; gaps: Gap[] } {
-  const agentOnly = new Set([...commands, ...tools].filter(({ consumers, baseSet }) => judgedByLines(consumers, baseSet)).map(({ verb }) => verb));
-  const unused = (verb: string) => agentOnly.has(verb) && (calls.get(verb) ?? 0) === 0;
-  const groups = new Map<string, Candidate[]>();
-  const add = (group: string, candidate: Candidate) => groups.set(group, [...(groups.get(group) ?? []), candidate]);
-  const gaps: Gap[] = [];
-  const twinned = new Set<string>();
+interface Found {
+  readonly group: string;
+  readonly candidate: Candidate;
+  readonly sessions: number;
+}
+
+interface Job {
+  readonly group: string;
+  readonly candidate: Candidate;
+  readonly doors: readonly string[];
+}
+
+function disuse(surfaces: Surfaces, windows: ReadonlyMap<number, RangeTally>, covers: (days: number) => boolean, mounted: ReadonlyMap<string, string>): { found: Found[]; gaps: Gap[]; uncovered: Uncovered[] } {
+  const { commands, tools, twins } = surfaces;
+  const judged = judgedRanges(surfaces);
   const declared = new Set([...commands, ...tools].map(({ verb }) => verb));
-  for (const { command, tool } of twins.filter(({ command, tool }) => declared.has(command) && declared.has(tool))) {
-    twinned.add(command);
-    twinned.add(tool);
-    if (unused(command) && unused(tool)) {
-      if (old(command, tool)) add(familyOf(command), { command, tool });
-    } else if (unused(command)) gaps.push({ unused: command, carriedBy: tool, calls: calls.get(tool) ?? 0 });
-    else if (unused(tool)) gaps.push({ unused: tool, carriedBy: command, calls: calls.get(command) ?? 0 });
+  const pairs = twins.filter(({ command, tool }) => declared.has(command) && declared.has(tool));
+  const twinned = new Set(pairs.flatMap(({ command, tool }) => [command, tool]));
+  const jobs: Job[] = [
+    ...pairs.map(({ command, tool }) => ({ group: familyOf(command), candidate: { command, tool }, doors: [command, tool] })),
+    ...commands.filter(({ verb }) => !twinned.has(verb)).map(({ verb }) => ({ group: familyOf(verb), candidate: { command: verb }, doors: [verb] })),
+    ...tools.filter(({ verb }) => !twinned.has(verb)).map(({ verb }) => ({ group: TOOLS_ALONE, candidate: { tool: verb }, doors: [verb] })),
+  ];
+  const found: Found[] = [];
+  const gaps: Gap[] = [];
+  const uncovered: Uncovered[] = [];
+  for (const { group, candidate, doors } of jobs) {
+    const judging = doors.filter((verb) => judged.has(verb));
+    if (judging.length === 0) continue;
+    const days = Math.max(...judging.map((verb) => judged.get(verb)!));
+    const own = days !== BARS.days;
+    if (own && !covers(days)) {
+      uncovered.push(...judging.map((verb) => ({ verb, days })));
+      continue;
+    }
+    const { since, calls, sessions } = windows.get(days)!;
+    const silent = judging.filter((verb) => (calls.get(verb) ?? 0) === 0);
+    if (silent.length === doors.length) {
+      const old = doors.some((verb) => mounted.has(verb) && Date.parse(mounted.get(verb)!) <= Date.parse(since));
+      if (covers(days) && old) found.push({ group, sessions, candidate: own ? { ...candidate, days, sessions } : candidate });
+    } else if (silent.length > 0) {
+      const carriedBy = doors.find((verb) => verb !== silent[0])!;
+      gaps.push({ unused: silent[0]!, carriedBy, calls: calls.get(carriedBy) ?? 0 });
+    }
   }
-  for (const { verb } of commands) if (!twinned.has(verb) && unused(verb) && old(verb)) add(familyOf(verb), { command: verb });
-  for (const { verb } of tools) if (!twinned.has(verb) && unused(verb) && old(verb)) add(TOOLS_ALONE, { tool: verb });
-  const cuts = [...groups].map(([group, verbs]) => ({ group, verbs })).sort((a, b) => a.group.localeCompare(b.group));
-  return { cuts, gaps: gaps.sort((a, b) => b.calls - a.calls || a.unused.localeCompare(b.unused)) };
+  return { found, gaps: gaps.sort((a, b) => b.calls - a.calls || a.unused.localeCompare(b.unused)), uncovered };
+}
+
+function grouped(found: readonly Found[]): CutGroup[] {
+  const groups = new Map<string, Candidate[]>();
+  for (const { group, candidate } of found) groups.set(group, [...(groups.get(group) ?? []), candidate]);
+  return [...groups].map(([group, verbs]) => ({ group, verbs })).sort((a, b) => a.group.localeCompare(b.group));
 }
 
 function familyOf(command: string): string {

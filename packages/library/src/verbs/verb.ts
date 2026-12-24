@@ -88,6 +88,11 @@ export interface Absent {
 
 export type Consumer = "agent" | "user" | "watcher";
 
+export interface VerbRange {
+  readonly days: number;
+  readonly why: string;
+}
+
 export interface Verb<I extends VerbInputs = VerbInputs, C extends VerbPlace = VerbContext> {
   readonly command: { readonly family: string; readonly name: string; readonly summary: string; readonly usage?: string } | Absent;
   readonly tool: { readonly name: string; readonly description: string } | Absent;
@@ -95,6 +100,7 @@ export interface Verb<I extends VerbInputs = VerbInputs, C extends VerbPlace = V
   readonly agentOnly?: string;
   readonly consumers?: readonly Consumer[];
   readonly baseSet?: string;
+  readonly range?: VerbRange;
   readonly callerless?: true;
   readonly writes?: true | { readonly when: string };
   act(input: InputOf<I>, context: C, words: DoorWords): Promise<VerbAnswer>;

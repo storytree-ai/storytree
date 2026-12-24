@@ -1,4 +1,5 @@
-import type { Door, Reading } from "./reading.js";
+import { BARS } from "./learn.js";
+import type { Door, Reading, Surface } from "./reading.js";
 
 export function doorsJson(short: Reading, long: Reading): string {
   return `${JSON.stringify({ short, long }, null, 2)}\n`;
@@ -15,12 +16,14 @@ export function doorsTable(short: Reading, long: Reading): string {
     const near = short.surfaces.find((other) => other.door === door && other.verb === one.verb);
     const use = [String(near?.calls ?? 0), String(near?.sessions ?? 0), String(one.calls), String(one.sessions)];
     if (!declared) return [one.verb, ...use];
-    return [one.verb, (one.consumers ?? []).join(", "), ...use, !one.judged ? `not judged${one.baseSet === undefined ? "" : `: ${one.baseSet}`}` : one.calls === 0 ? "unused" : ""];
+    return [one.verb, (one.consumers ?? []).join(", "), ...use, markOf(one, ld)];
   });
   const heads = [`calls ${sd}d`, `sessions ${sd}d`, `calls ${ld}d`, `sessions ${ld}d`];
   section(out, "Commands", ["consumers", ...heads, ""], surface("command", true));
   section(out, "Tools", ["consumers", ...heads, ""], surface("tool", true));
-  out.push(`Unused: no call in ${ld} days. Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session; or it is in the base set, with the reason it stays.`);
+  const ranged = long.surfaces.some((one) => one.judged && ownRange(one) !== undefined);
+  const legend = ranged ? ` Range: the verb has a time range of its own, with its reason, and reads as unused only when the ${ld} days cover that range and it is no longer than ${BARS.longestRange} days.` : "";
+  out.push(`Unused: no call in ${ld} days. Not judged: a person may call it, and a person's own terminal writes no line; or the watcher may, and it runs with no agent session; or it is in the base set, with the reason it stays.${legend}`);
   section(out, "Answered by neither door's list (help, a family a word was refused in)", heads, [...surface("command", false), ...surface("tool", false)]);
 
   section(out, "Words refused as unknown", [`${sd}d`, `${ld}d`, "the refusal named"], long.misses.map((miss) => {
@@ -58,6 +61,18 @@ export function doorsTable(short: Reading, long: Reading): string {
   ]));
   out.push("Briefed is read as a session given at most one prompt, as a lane is given its brief; the lines carry no other sign of one.");
   return `${out.join("\n")}\n`;
+}
+
+function ownRange({ range }: Surface): Surface["range"] {
+  return range?.days === BARS.days ? undefined : range;
+}
+
+function markOf(one: Surface, covered: number): string {
+  if (!one.judged) return `not judged${one.baseSet === undefined ? "" : `: ${one.baseSet}`}`;
+  const own = ownRange(one);
+  if (own === undefined) return one.calls === 0 ? "unused" : "";
+  const unused = one.calls === 0 && own.days <= BARS.longestRange && own.days <= covered;
+  return `${unused ? "unused, " : ""}range ${own.days} days: ${own.why}`;
 }
 
 function section(out: string[], title: string, heads: readonly string[], rows: readonly (readonly string[])[]): void {

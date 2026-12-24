@@ -2,7 +2,7 @@ import type { Library, Storytree } from "../../index.js";
 import { verb as protocolVerb, type VerbContext as ProtocolContext, type Verb as ProtocolVerb, type VerbFamilies as ProtocolFamilies, type VerbFamily as ProtocolFamily, type VerbInputs, type VerbPlace } from "../../verbs/verb.js";
 
 export { consumersOf, fieldValue, judgedByLines, mounted, VerbRefusal } from "../../verbs/verb.js";
-export type { Absent, Consumer, DoorWords, InputOf, Step, VerbAnswer, VerbInput, VerbInputs, VerbPlace, VerbValue } from "../../verbs/verb.js";
+export type { Absent, Consumer, DoorWords, InputOf, Step, VerbAnswer, VerbInput, VerbInputs, VerbPlace, VerbRange, VerbValue } from "../../verbs/verb.js";
 export { WHERE_INPUTS, whereOf, writtenLibrary } from "../../project/shared/where.js";
 export type { WhereNamed } from "../../project/shared/where.js";
 

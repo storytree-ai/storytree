@@ -1,4 +1,4 @@
-import { judgedByLines, type Consumer } from "@storytree/library/verbs";
+import { judgedByLines, type Consumer, type VerbRange } from "@storytree/library/verbs";
 
 export interface CommandLine {
   readonly session: string;
@@ -13,9 +13,10 @@ export interface DeclaredCommand {
   readonly verb: string;
   readonly consumers: readonly Consumer[];
   readonly baseSet?: string;
+  readonly range?: VerbRange;
 }
 
-export interface CommandSurface { readonly door: "command"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly judged: boolean; readonly calls: number; readonly sessions: number }
+export interface CommandSurface { readonly door: "command"; readonly verb: string; readonly declared: boolean; readonly consumers?: readonly Consumer[]; readonly baseSet?: string; readonly range?: VerbRange; readonly judged: boolean; readonly calls: number; readonly sessions: number }
 export interface CommandMiss { readonly door: "command"; readonly where: string; readonly word: string; readonly named?: string; readonly count: number }
 export interface CommandFailure { readonly door: "command"; readonly verb: string; readonly class: string; readonly count: number }
 export interface CommandRefusal { readonly door: "command"; readonly verb: string; readonly count: number }
@@ -53,8 +54,8 @@ function surfaces(lines: readonly CommandLine[], declared: readonly DeclaredComm
     seen.set(line.verb, use);
   }
   const byUse = (a: CommandSurface, b: CommandSurface) => b.calls - a.calls || a.verb.localeCompare(b.verb);
-  const known = [...new Map(declared.map(({ verb, consumers, baseSet }) => [verb, {
-    door: "command", verb, declared: true, consumers, ...(baseSet === undefined ? {} : { baseSet }), judged: judgedByLines(consumers, baseSet), calls: seen.get(verb)?.calls ?? 0, sessions: seen.get(verb)?.sessions.size ?? 0,
+  const known = [...new Map(declared.map(({ verb, consumers, baseSet, range }) => [verb, {
+    door: "command", verb, declared: true, consumers, ...(baseSet === undefined ? {} : { baseSet }), ...(range === undefined ? {} : { range }), judged: judgedByLines(consumers, baseSet), calls: seen.get(verb)?.calls ?? 0, sessions: seen.get(verb)?.sessions.size ?? 0,
   } as const])).values()];
   const names = new Set(declared.map(({ verb }) => verb));
   const others = [...seen].filter(([verb]) => !names.has(verb))

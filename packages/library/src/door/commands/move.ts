@@ -19,12 +19,7 @@ export const move = verb({
     const moved = await movePlanContracts(context.library, await context.claims(), context.session, contracts, to, { ...context.writer!, ...numbers });
     if (moved === undefined) throw new VerbRefusal("library move only pends on an increment this session holds on a branch, and it holds none: move each contract with library edit");
     if ("refused" in moved) throw new VerbRefusal(moved.refused);
-    const lines = moved.results.map((result, at) => {
-      const said = "plannedHere" in result
-        ? "not moved: it was planned on this increment, so move it with library edit"
-        : ((result.pending as { after: { title?: string } }).after.title ?? "keeps its number");
-      return `  ${contracts[at]}  ${said}`;
-    });
+    const lines = moved.results.map(({ pending }, at) => `  ${contracts[at]}  ${(pending as { after: { title?: string } }).after.title ?? "keeps its number"}`);
     return {
       text: [`Your move is ${heldSaid(moved.held)}`, ...lines, "Rename the tests of each renumbered contract to its new number: a test's number is what credits its contract."].join("\n"),
       next: [{ command: `library read ${moved.held}`, why: "see its pending changes" }],

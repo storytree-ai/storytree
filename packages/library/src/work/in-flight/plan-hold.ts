@@ -139,14 +139,14 @@ export async function movePlanContracts(
   contracts: readonly string[],
   to: { readonly capability: string } | { readonly edge: string },
   writer: PendOptions,
-): Promise<{ readonly held: string; readonly results: readonly Pended[] } | { readonly refused: string } | undefined> {
+): Promise<{ readonly held: string; readonly results: readonly Extract<Pended, { readonly pending: PendingChange }>[] } | { readonly refused: string } | undefined> {
   const touched = [...contracts, ...Object.values(to)];
   const refused = (await Promise.all(touched.map((id) => refuseHeldPlanWrite(library, claims, session, id)))).find((one) => one !== undefined);
   if (refused !== undefined) return { refused };
   const held = heldIncrement(claims, session);
   if (held === undefined) return undefined;
-  const results = await library.pendChanges(held, contracts.map((record) => ({ record, fields: to })), writer);
-  return results === null ? undefined : { held, results };
+  const results = await library.pendChanges(held, contracts.map((record) => ({ record, fields: to })), { ...writer, refusePlannedHere: true });
+  return results === null ? undefined : { held, results: results as Extract<Pended, { readonly pending: PendingChange }>[] };
 }
 
 export function renumberedSaid(before: string, after: string | undefined, pending: boolean): string {

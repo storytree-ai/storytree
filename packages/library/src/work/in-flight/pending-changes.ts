@@ -10,7 +10,7 @@ export type PlanChange =
   | { readonly record: string; readonly fields: Readonly<Record<string, unknown>> }
   | { readonly record: string; readonly retire: string };
 
-export type PendOptions = CapabilityWriteOptions & ContractWriteOptions;
+export type PendOptions = CapabilityWriteOptions & ContractWriteOptions & { readonly refusePlannedHere?: boolean };
 
 export type Pended = { readonly pending: PendingChange } | { readonly plannedHere: true };
 
@@ -66,6 +66,7 @@ async function pendOnList(records: SchemaRecords, id: string, changes: readonly 
     const record = (await liveRecord(reads, change.record, PLAN_RECORD.types))!;
     const own = history.filter((entry) => entry.recordId === record.id);
     if (started !== undefined && own[0]!.seq > started.seq) {
+      if (options?.refusePlannedHere) throw new RangeError(`${record.type} ${JSON.stringify(record.id)} was planned on this increment, so no change to it can pend and nothing was written: move it with library edit, then give the others again`);
       results.push({ plannedHere: true });
       continue;
     }

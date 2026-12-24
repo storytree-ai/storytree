@@ -226,7 +226,7 @@ function cloudPayloadOf(run: PrepRun, process: string, question: string, brief: 
     brief,
     "",
     "You are running in the cloud, so there is no report file on the box: in place of writing one, you end by recording this attempt's outcome in the library.",
-    `Once the would-be answer and the prep mark are written, run \`pnpm -s storytree schedule ran ${process} --outcome ok --note "<the line step 10 asks for> [attempt=${run.name}]"\`, then end.`,
+    `Once the would-be answer and the prep mark are written, or once the question is retired under a standing rule (process step 7a), run \`pnpm -s storytree schedule ran ${process} --outcome ok --note "<the line step 10 asks for, or step 7a's for a retirement> [attempt=${run.name}]"\`, then end.`,
     `Otherwise run \`pnpm -s storytree schedule ran ${process} --outcome failed --note "<why> [attempt=${run.name}]"\`, then end.`,
     "A session that cannot act on this payload records failed with why and ends, and never stops to ask the owner.",
     "",

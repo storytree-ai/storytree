@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+
+import { removeTemp } from "@storytree/test-waits";
 
 import { renameIntoPlace, renameIntoPlaceSync } from "./index.js";
 
@@ -15,7 +17,7 @@ const total = (pauses: readonly number[]): number => pauses.reduce((sum, ms) => 
 
 function written(t: TestContext): { from: string; to: string } {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-rename-"));
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  t.after(() => removeTemp(folder));
   const from = path.join(folder, "settings.json.tmp");
   const to = path.join(folder, "settings.json");
   writeFileSync(from, "new");

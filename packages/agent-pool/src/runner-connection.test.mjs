@@ -214,35 +214,44 @@ test("1.23 · when its engine exits, the runner stops what the engine left runni
   assert.equal(options.lines.at(-1), "2026-10-06T00:00:00Z engine claude exit 0");
 });
 
-const FEEDER = `const fs = require("node:fs"), { spawn } = require("node:child_process");
-const [stubborn, mark, out] = process.argv.slice(1);
-const alive = (pid) => { try { const stat = fs.readFileSync("/proc/" + pid + "/stat", "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
-let died = 0;
-setInterval(() => {
-  if (!died && !alive(stubborn)) { died = Date.now(); fs.writeFileSync(out, String(died)); }
-  if (died && Date.now() - died > 4000) process.exit();
-  spawn("sleep", ["2"], { env: { ...process.env, STORYTREE_LANE_RUN: mark }, detached: true, stdio: "ignore" }).unref();
-}, 20);
-setTimeout(() => process.exit(), 20000);`;
-
-test("1.33 · after it kills what ignored SIGTERM, the runner waits on its own bound (killWaitMs), not the graceful-shutdown wait (graceMs): with graceMs 6 s and killWaitMs 1 s and the engine's mark still appearing on new processes, it stops waiting about 1 s after the kill", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
+test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner waits on the forced kill's own bound (killWaitMs), not the graceful-shutdown bound (graceMs): a leftover slow to die is waited for until it is dead, and one that outlasts killWaitMs is given up on while it still runs", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {
   const options = await lane(t);
   await force(options, "claude");
-  const pids = join(options.home, "pids"), died = join(options.home, "died");
-  options.commands.claude = command(`const { spawn, execFileSync } = require("node:child_process"); const fs = require("node:fs");
-    const stubborn = Number(execFileSync("sh", ["-c", "trap '' TERM; exec sleep 303 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).trim());
-    const env = { ...process.env }; const mark = env.STORYTREE_LANE_RUN; delete env.STORYTREE_LANE_RUN;
-    const feeder = spawn(process.execPath, ["-e", ${JSON.stringify(FEEDER)}, String(stubborn), mark, ${JSON.stringify(died)}], { env, detached: true, stdio: "ignore" }); feeder.unref();
-    fs.writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ stubborn, feeder: feeder.pid }));`);
-  options.reap = { settleMs: 300, graceMs: 6_000, killWaitMs: 1_000, everyMs: 100 };
-  assert.equal(await runLane(options), 0, await readFile(options.err, "utf8"));
-  const returned = Date.now();
-  const { stubborn, feeder } = JSON.parse(await readFile(pids, "utf8"));
-  t.after(() => { for (const pid of [stubborn, feeder]) try { process.kill(pid, "SIGKILL"); } catch {} });
-  assert.match(options.lines.join("\n"), new RegExp(`left running by the engine, stopped by SIGKILL: pid ${stubborn} `));
-  const waited = returned - Number(await readFile(died, "utf8"));
-  assert.ok(waited >= 700, `waited ${waited} ms after the kill: the wait after SIGKILL is on killWaitMs, 1000 ms`);
-  assert.ok(waited < 3_500, `waited ${waited} ms after the kill: the wait after SIGKILL is not on graceMs, 6000 ms`);
+  const pids = join(options.home, "pids");
+  options.commands.claude = command(`const { execFileSync } = require("node:child_process"); const fs = require("node:fs");
+    const stubborn = execFileSync("sh", ["-c", "trap '' TERM; exec sleep 303 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).trim();
+    fs.writeFileSync(${JSON.stringify(pids)}, stubborn);`);
+  const alive = (pid) => { try { const stat = readFileSync(`/proc/${pid}/stat`, "utf8"); return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z"; } catch { return false; } };
+  const leftover = () => { try { return Number(readFileSync(pids, "utf8")); } catch { return 0; } };
+  const kill = process.kill.bind(process);
+  let diesAfterMs, dying, held, aliveWhenReported;
+  t.mock.method(process, "kill", (pid, signal) => {
+    if (signal !== "SIGKILL" || pid !== leftover()) return kill(pid, signal);
+    held = pid;
+    dying = setTimeout(() => kill(pid, "SIGKILL"), diesAfterMs);
+    return true;
+  });
+  options.say = (line) => {
+    if (line.includes("left running by the engine")) aliveWhenReported = alive(leftover());
+    options.lines.push(line);
+  };
+  const aliveAfterTheWait = async (killWaitMs, dies) => {
+    await rm(pids, { force: true });
+    options.lines.length = 0;
+    options.reap = { settleMs: 300, graceMs: 200, killWaitMs, everyMs: 100 };
+    [diesAfterMs, held, aliveWhenReported] = [dies, undefined, undefined];
+    try {
+      assert.equal(await runLane(options), 0, await readFile(options.err, "utf8"));
+      assert.equal(held, leftover(), "the runner's SIGKILL of the leftover was held back");
+      assert.match(options.lines.join("\n"), new RegExp(`left running by the engine, stopped by SIGKILL: pid ${held} \\(sleep 303\\)`));
+      return aliveWhenReported;
+    } finally {
+      clearTimeout(dying);
+      if (alive(leftover())) kill(leftover(), "SIGKILL");
+    }
+  };
+  assert.equal(await aliveAfterTheWait(60_000, 1_500), false, "a leftover slow to die, with killWaitMs far longer: the runner must wait until it is dead, past graceMs");
+  assert.equal(await aliveAfterTheWait(500, 20_000), true, "a leftover that outlasts killWaitMs: the runner must stop waiting while it still runs");
 });
 
 test("4.43 · a watcher a lane starts by its hand-over outlives the lane: the runner does not stop it", { skip: process.platform !== "linux" && "platform:linux: the runner reads what is left running from /proc" }, async (t) => {

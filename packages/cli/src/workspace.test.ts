@@ -50,7 +50,7 @@ async function withRepository(world: World): Promise<string> {
   return (await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" })).id;
 }
 
-test("11.1 from an agent's shell, `workspace <increment> --reason` makes a worktree on a fresh branch from origin's main and claims the increment for that session on that branch, naming the folder to work in", async () => {
+test("session-management 5.121 from an agent's shell, `workspace <increment> --reason` makes a worktree on a fresh branch from origin's main and claims the increment for that session on that branch, naming the folder to work in", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
 
@@ -72,7 +72,7 @@ test("11.1 from an agent's shell, `workspace <increment> --reason` makes a workt
   });
 });
 
-test("11.2 work another live session holds is refused naming its holder and why it binds, and no worktree is made", async () => {
+test("session-management 5.122 work another live session holds is refused naming its holder and why it binds, and no worktree is made", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const log = await openActivityLog(testServerUrl());
@@ -92,7 +92,7 @@ test("11.2 work another live session holds is refused naming its holder and why 
   });
 });
 
-test("11.3 from a shell no agent session runs, it is refused saying to run it from the agent, and nothing is claimed", async () => {
+test("session-management 5.123 from a shell no agent session runs, it is refused saying to run it from the agent, and nothing is claimed", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
 
@@ -109,7 +109,7 @@ test("11.3 from a shell no agent session runs, it is refused saying to run it fr
   });
 });
 
-test("11.8 work with an open pull request is refused naming it and --despite-open-pulls, with nothing made or claimed; with the flag, the workspace is made beside it", async () => {
+test("session-management 5.127 work with an open pull request is refused naming it and --despite-open-pulls, with nothing made or claimed; with the flag, the workspace is made beside it", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const pulls = [{ number: 41, headRefName: `claude/${increment.replace(/_/g, "-")}-a1b2c3`, isDraft: false, isInMergeQueue: false, isCrossRepository: false, headRepository: { nameWithOwner: "acme/app" } }];
@@ -135,7 +135,7 @@ test("11.8 work with an open pull request is refused naming it and --despite-ope
   });
 });
 
-test("11.8 an open pull request from a fork, on a branch named for the work, refuses nothing: the workspace is made and claimed without --despite-open-pulls", async () => {
+test("session-management 5.127 an open pull request from a fork, on a branch named for the work, refuses nothing: the workspace is made and claimed without --despite-open-pulls", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const pulls = [{ number: 42, headRefName: `claude/${increment.replace(/_/g, "-")}-a1b2c3`, isDraft: false, isInMergeQueue: false, isCrossRepository: true, headRepository: { nameWithOwner: "mallory/app" } }];
@@ -158,7 +158,7 @@ function openPulls(pulls: unknown[]): string {
   return `process.stdout.write(${JSON.stringify(JSON.stringify(answer))});\n`;
 }
 
-test("11.4 Codex prepares app creation then attaches its returned folder; an invalid directory and a person-only shell are refused", async () => {
+test("session-management 5.124 Codex prepares app creation then attaches its returned folder; an invalid directory and a person-only shell are refused", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const env = { CODEX_THREAD_ID: "codex-app" };
@@ -197,7 +197,7 @@ test("11.4 Codex prepares app creation then attaches its returned folder; an inv
   });
 });
 
-test("11.5 `workspace release` ends the calling session's increment or capability claim without closing or landing the work", async () => {
+test("session-management 5.125 `workspace release` ends the calling session's increment or capability claim without closing or landing the work", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -221,14 +221,14 @@ test("11.5 `workspace release` ends the calling session's increment or capabilit
         assert.equal(line?.kind, "released");
         if (line?.kind === "released") assert.deepEqual([line.increment ?? line.capability, line.session], [id, session]);
       }
-      assert.equal((await library.arcView(arc.id))?.increments[0]?.fields.status, "proposal", "released, not closed (11.11)");
+      assert.equal((await library.arcView(arc.id))?.increments[0]?.fields.status, "proposal", "released, not closed (5.130)");
     } finally {
       await log.close();
     }
   });
 });
 
-test("11.11 `workspace release` of an increment's last claim returns the unclosed increment to proposal, keeping its parked date", async () => {
+test("session-management 5.130 `workspace release` of an increment's last claim returns the unclosed increment to proposal, keeping its parked date", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -248,7 +248,7 @@ test("11.11 `workspace release` of an increment's last claim returns the unclose
   });
 });
 
-test("11.6 `workspace release` refuses another session's claim, an unheld target, and a shell without an agent session", async () => {
+test("session-management 5.126 `workspace release` refuses another session's claim, an unheld target, and a shell without an agent session", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const story = await library.addStory({ title: "Sign-up" });
@@ -274,7 +274,7 @@ test("11.6 `workspace release` refuses another session's claim, an unheld target
   });
 });
 
-test("11.12 `workspace release --holder <session> --reason` is the session manager's release of a quiet session's claim; a live holder's claim is refused", async () => {
+test("session-management 5.131 `workspace release --holder <session> --reason` is the session manager's release of a quiet session's claim; a live holder's claim is refused", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -303,7 +303,7 @@ test("11.12 `workspace release --holder <session> --reason` is the session manag
   });
 });
 
-test("11.15 `workspace stale` lists each claimed increment whose holder is quiet, with its holder, last seen and route, and says when none is stale", async () => {
+test("session-management 5.133 `workspace stale` lists each claimed increment whose holder is quiet, with its holder, last seen and route, and says when none is stale", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -331,7 +331,7 @@ test("11.15 `workspace stale` lists each claimed increment whose holder is quiet
   });
 });
 
-test("11.4 a Claude Code session attaches the linked worktree the app started it in, with no --ref or --name, and holds its work on that worktree's branch", async () => {
+test("session-management 5.124 a Claude Code session attaches the linked worktree the app started it in, with no --ref or --name, and holds its work on that worktree's branch", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const folder = path.join(path.dirname(world.folder), "claude app worktree");
@@ -351,7 +351,7 @@ test("11.4 a Claude Code session attaches the linked worktree the app started it
   });
 });
 
-test("11.10 work that waits for the owner or an outside event is refused naming what it waits for, its note and its check-back day", async () => {
+test("session-management 5.129 work that waits for the owner or an outside event is refused naming what it waits for, its note and its check-back day", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
@@ -367,7 +367,7 @@ test("11.10 work that waits for the owner or an outside event is refused naming 
   });
 });
 
-test("11.9 `workspace claim` claims the work for the calling agent session without making a worktree or branch, and is refused as the claim tool refuses it", async () => {
+test("session-management 5.128 `workspace claim` claims the work for the calling agent session without making a worktree or branch, and is refused as the claim tool refuses it", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const library = await world.library();
@@ -404,7 +404,7 @@ test("11.9 `workspace claim` claims the work for the calling agent session witho
   });
 });
 
-test("11.13 from a linked worktree or a folder inside one, `workspace <increment>` is refused with the hint to claim it there, making no worktree or branch and claiming or starting nothing, from Claude Code's and Codex's shells; `workspace claim` then takes it in place", async () => {
+test("session-management 5.132 from a linked worktree or a folder inside one, `workspace <increment>` is refused with the hint to claim it there, making no worktree or branch and claiming or starting nothing, from Claude Code's and Codex's shells; `workspace claim` then takes it in place", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const named = path.join(path.dirname(world.folder), "named worktree");
@@ -440,7 +440,7 @@ test("11.13 from a linked worktree or a folder inside one, `workspace <increment
   });
 });
 
-test("11.14 `workspace claim` from the main checkout, then `workspace <increment>` by the same Claude Code session, makes the worktree and keeps the claim, moved onto the new branch with no release between", async () => {
+test("session-management 5.13 `workspace claim` from the main checkout, then `workspace <increment>` by the same Claude Code session, makes the worktree and keeps the claim, moved onto the new branch with no release between", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const claimed = await world.run(["workspace", "claim", increment, "--reason", "keeping it off the refill"], { CLAUDE_CODE_SESSION_ID: "claude-9" });
@@ -466,7 +466,7 @@ test("11.14 `workspace claim` from the main checkout, then `workspace <increment
   });
 });
 
-test("11.14 `workspace claim` from the main checkout, then `workspace <increment>` and `workspace attach` by the same Codex session, prepares the app's worktree and keeps the claim, moved onto its codex branch with no release between", async () => {
+test("session-management 5.13 `workspace claim` from the main checkout, then `workspace <increment>` and `workspace attach` by the same Codex session, prepares the app's worktree and keeps the claim, moved onto its codex branch with no release between", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const env = { CODEX_THREAD_ID: "codex-app" };
@@ -498,7 +498,7 @@ test("11.14 `workspace claim` from the main checkout, then `workspace <increment
   });
 });
 
-test("11.17 `workspace claim` and `workspace attach` from (or `attach --folder` naming) a worktree on a handed-over pull request's branch take over the claim held for it; from the main checkout or another branch they are refused (ADR-1037 D2)", async () => {
+test("session-management 5.135 `workspace claim` and `workspace attach` from (or `attach --folder` naming) a worktree on a handed-over pull request's branch take over the claim held for it; from the main checkout or another branch they are refused (ADR-1037 D2)", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const branch = "claude/email-form-a1b2c3";
@@ -543,7 +543,7 @@ test("11.17 `workspace claim` and `workspace attach` from (or `attach --folder` 
   });
 });
 
-test("11.17 `workspace attach --folder` naming an absolute worktree on the handing session's branch takes over a hold recorded on another branch (a cloud lane's harness branch), and a session on another branch is still refused by it (ADR-1037 D2)", async () => {
+test("session-management 5.135 `workspace attach --folder` naming an absolute worktree on the handing session's branch takes over a hold recorded on another branch (a cloud lane's harness branch), and a session on another branch is still refused by it (ADR-1037 D2)", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
     const branch = "claude/email-form-a1b2c3";
@@ -572,7 +572,7 @@ test("11.17 `workspace attach --folder` naming an absolute worktree on the handi
   });
 });
 
-test("11.18 `workspace claim` takes several capabilities, as words or a comma list, all or nothing: a refusal names the holder and leaves the calling session holding none of them (ADR-1079 D2)", async () => {
+test("session-management 5.136 `workspace claim` takes several capabilities, as words or a comma list, all or nothing: a refusal names the holder and leaves the calling session holding none of them (ADR-1079 D2)", async () => {
   await inWorld(command, async (world) => {
     await withRepository(world);
     const library = await world.library();
@@ -600,7 +600,7 @@ async function logged(log: ActivityLog, project: string): Promise<{ lines: Line[
   return { lines: (await log.since(project, 0)).lines.filter((line) => line.kind !== "door-answered") };
 }
 
-test("11.16 `workspace allow <increment>` is refused from an agent's shell and from no terminal, writing no yes: only the user at their own terminal gives it (ADR-1015 D2)", async () => {
+test("session-management 5.134 `workspace allow <increment>` is refused from an agent's shell and from no terminal, writing no yes: only the user at their own terminal gives it (ADR-1015 D2)", async () => {
   await inWorld(command, async (world) => {
     const increment = await withRepository(world);
 

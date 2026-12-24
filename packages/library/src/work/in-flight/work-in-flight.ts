@@ -231,7 +231,11 @@ export class WorkInFlight {
   }
 
   pendChange(id: string, change: PlanChange, options?: pending.PendOptions): Promise<Pended | null> {
-    return this.#serially(() => pending.pendChange(this.#records, this.#work, id, change, options));
+    return this.#serially(() => pending.pendChange(this.#records, id, change, options));
+  }
+
+  pendChanges(id: string, changes: readonly PlanChange[], options?: pending.PendOptions): Promise<Pended[] | null> {
+    return this.#serially(() => pending.pendChanges(this.#records, id, changes, options));
   }
 
   withPending(id: string, tree: ProjectTree): Promise<ProjectTree | null> {

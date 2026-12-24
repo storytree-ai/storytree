@@ -1,5 +1,5 @@
 import type { SchemaRecord, SchemaRecords } from "../../records/index.js";
-import type { PendingChange, PendOptions, PlanChange } from "./pending-changes.js";
+import type { Pended, PendingChange, PendOptions, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
 import { contractNumber, type ContractWriteOptions, type WorkModel } from "../../map/index.js";
 
@@ -130,6 +130,23 @@ async function pendHeld(library: PlanEditors, claims: readonly PlanClaim[], sess
   if (increment === undefined) return undefined;
   const pended = await library.pendChange(increment, change, writer);
   return pended !== null && "pending" in pended ? { held: increment, pending: pended.pending } : undefined;
+}
+
+export async function movePlanContracts(
+  library: Pick<SchemaRecords, "get"> & Pick<WorkInFlight, "pendChanges">,
+  claims: readonly PlanClaim[],
+  session: string,
+  contracts: readonly string[],
+  to: { readonly capability: string } | { readonly edge: string },
+  writer: PendOptions,
+): Promise<{ readonly held: string; readonly results: readonly Extract<Pended, { readonly pending: PendingChange }>[] } | { readonly refused: string } | undefined> {
+  const touched = [...contracts, ...Object.values(to)];
+  const refused = (await Promise.all(touched.map((id) => refuseHeldPlanWrite(library, claims, session, id)))).find((one) => one !== undefined);
+  if (refused !== undefined) return { refused };
+  const held = heldIncrement(claims, session);
+  if (held === undefined) return undefined;
+  const results = await library.pendChanges(held, contracts.map((record) => ({ record, fields: to })), { ...writer, refusePlannedHere: true });
+  return results === null ? undefined : { held, results: results as Extract<Pended, { readonly pending: PendingChange }>[] };
 }
 
 export function renumberedSaid(before: string, after: string | undefined, pending: boolean): string {

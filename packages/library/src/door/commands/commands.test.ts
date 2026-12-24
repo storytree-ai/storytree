@@ -14,7 +14,7 @@ import { LIBRARY_FAMILIES, type HeldClaim, type LibraryVerbContext } from "./ind
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-test("17.1 · The library declares the library family first among storytree's families, its fourteen verbs as commands, then capability 27's three, and none as a tool; a verb reads a phrase from @file in the caller's folder and refile rewrites an artifact as another kind under its id (holding a planned record's edit on the caller's increment is 10.29's)", async (t) => {
+test("17.1 · The library declares the library family first among storytree's families, its fifteen verbs as commands, then capability 27's three, and none as a tool; a verb reads a phrase from @file in the caller's folder and refile rewrites an artifact as another kind under its id (holding a planned record's edit on the caller's increment is 10.29's)", async (t) => {
   t.after(useStoryKinds([slip]));
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
@@ -32,7 +32,7 @@ test("17.1 · The library declares the library family first among storytree's fa
   const family = LIBRARY_FAMILIES.find((one) => one.name === "library");
   assert.equal(family!.order, 1);
   const names = family!.verbs.map((one) => mounted(one.command) ? one.command.name : undefined);
-  assert.deepEqual(names.slice(0, 14), ["search", "phrase", "exact", "links", "related", "new", "read", "edit", "refile", "retire", "list", "history", "revert", "undo"], "its own fourteen first, capability 27's after them");
+  assert.deepEqual(names.slice(0, 15), ["search", "phrase", "exact", "links", "related", "new", "read", "edit", "move", "refile", "retire", "list", "history", "revert", "undo"], "its own fifteen first, capability 27's after them");
   assert.ok(family!.verbs.every((one) => !mounted(one.tool)), "no verb is a tool");
   const verbOf = (name: string): Verb<VerbInputs, LibraryVerbContext> => family!.verbs[names.indexOf(name)]!;
 
@@ -642,4 +642,88 @@ test("17.48 · library edit moving a contract to another capability says the num
   assert.match(heldUnnumbered, /takes (number )?1\.7\b.*tests' titles/, heldUnnumbered);
   assert.doesNotMatch(heldUnnumbered, /Its number|Renumbered/);
   assert.deepEqual([await titleOf(cites), await titleOf(counts)], ["2.2 · Cites its sources", "Counts each read"], "the live contracts are left alone until the change applies");
+});
+
+test("17.84 · `library move <contract> [<contract> ...]` with one of --capability or --edge pends every move on the increment the session holds on a branch, in one write, and answers each contract's new number; with neither or both, with no such increment, or with any move refused, it is refused and nothing is written", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const move = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "move") as Verb<VerbInputs, LibraryVerbContext> | undefined;
+  assert.ok(move, "the library family declares move");
+  assert.equal(move.writes, true, "a door runs it as a write, handing it the session as writer");
+
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "1 · Form" });
+  const link = await library.addCapability({ story: story.id, title: "2 · Link" });
+  const notes = await library.addCapability({ story: story.id, title: "Notes" });
+  await library.editCapability(notes.id, { title: "Notes" });
+  const sends = await library.addEdge({ from: link.id, to: form.id });
+  const planned = async (capability: string, title: string) => (await library.addContract({ title, capability })).id;
+  const valid = await planned(form.id, "1.1 · Accepts a valid address");
+  const bad = await planned(form.id, "1.2 · Rejects a bad address");
+  const emails = await planned(link.id, "2.1 · Emails a link");
+  const logs = await planned(notes.id, "Logs each send");
+  const increment = await library.addIncrement({ arc: arc.id, title: "Reshape", objective: "Move them", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+
+  const since = "2026-12-24T00:00:00.000Z";
+  const claims: HeldClaim[] = [{ session: "lane", increment: increment.id, since, branch: "claude/reshape" }, { session: "library-lane", increment: increment.id, since }];
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    claims: async () => claims,
+    testedNumbers: async (capability) => ({ tested: capability === link.id ? ["2.2"] : [], untested: [] }),
+  });
+  const run = (contracts: readonly string[], to: { capability?: string; edge?: string }, session = "lane") =>
+    move.act({ "<contract>": contracts, capability: to.capability, edge: to.edge }, contextOf(session), WORDS);
+  const pendingOf = async () => ((await library.get(increment.id))?.fields as { pending?: { record: string; after: Record<string, unknown> }[] }).pending?.map(({ record, after }) => [record, after]) ?? [];
+  const writtenBy = async (act: () => Promise<{ text: string }>) => {
+    const before = await library.history();
+    const { text } = await act();
+    return { text, written: (await library.history()).slice(before.length).map(({ recordId, actor }) => [recordId, actor]) };
+  };
+  const saidOf = (text: string, id: string) => text.split("\n").find((line) => line.includes(id)) ?? assert.fail(`the answer names ${id}: ${text}`);
+
+  const toCapability = await writtenBy(() => run([bad, valid], { capability: link.id }));
+  assert.deepEqual(toCapability.written, [[increment.id, "session:lane"]], "one write, on the increment");
+  assert.match(saidOf(toCapability.text, bad), /\b2\.3\b/, toCapability.text);
+  assert.match(saidOf(toCapability.text, valid), /\b2\.4\b/, toCapability.text);
+
+  const toEdge = await writtenBy(() => run([logs], { edge: sends.id }));
+  assert.deepEqual(toEdge.written, [[increment.id, "session:lane"]]);
+  assert.match(saidOf(toEdge.text, logs), /\b2\.5\b/, toEdge.text);
+  assert.deepEqual(await pendingOf(), [
+    [bad, { capability: link.id, title: "2.3 · Rejects a bad address" }],
+    [valid, { capability: link.id, title: "2.4 · Accepts a valid address" }],
+    [logs, { edge: sends.id, title: "2.5 · Logs each send" }],
+  ]);
+
+  const plannedHere = await planned(notes.id, "Counts each send");
+  const unchanged = await library.history();
+  const refused = async (act: () => Promise<unknown>, why: (error: unknown) => boolean, said: string) => {
+    await assert.rejects(act(), why, said);
+    assert.deepEqual(await library.history(), unchanged, `${said}: nothing is written`);
+  };
+  await refused(() => run([], { capability: form.id }), (error) => error instanceof VerbRefusal && error.message === "this needs the contract's id", "no contract named");
+  await refused(() => run([emails], {}), (error) => error instanceof VerbRefusal, "neither --capability nor --edge");
+  await refused(() => run([emails], { capability: form.id, edge: sends.id }), (error) => error instanceof VerbRefusal, "both --capability and --edge");
+  await refused(() => run([emails], { capability: form.id }, "library-lane"), (error) => error instanceof VerbRefusal && error.message.includes("library edit"), "no increment held on a branch");
+  await refused(() => run([emails, "contract_000000000000"], { capability: form.id }), (error) => error instanceof Error && error.message.includes("contract_000000000000"), "one move of a list refused");
+  await refused(() => run([emails, plannedHere], { capability: form.id }), (error) => (error instanceof VerbRefusal || error instanceof Error) && error.message.includes(plannedHere), "a list holding a contract planned on the held increment");
+  claims.push({ session: "form-lane", capability: form.id, since, holder: "live" });
+  await refused(() => run([emails], { capability: form.id }), (error) => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(form.id), "a move onto a capability another live session claims");
+  await refused(() => run([valid], { capability: link.id }), (error) => error instanceof VerbRefusal && error.message.includes("form-lane") && error.message.includes(valid), "a move of a contract off a capability another live session claims");
+  claims.push({ session: "gone-lane", increment: "increment_000000000000", since, branch: "claude/gone" });
+  await refused(() => run([logs], { capability: notes.id }, "gone-lane"), (error) => error instanceof VerbRefusal && error.message.includes("library edit"), "a claim on an increment the library does not hold");
+
+  const numbered = await writtenBy(() => run([emails], { edge: sends.id }));
+  assert.equal(saidOf(numbered.text, emails), `  ${emails}  keeps its number`);
+  assert.deepEqual((await pendingOf()).at(-1), [emails, { edge: sends.id }], "no title is pended");
 });

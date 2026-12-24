@@ -24,7 +24,7 @@ const FROM_WORK = [
   "addStory", "editStory", "mapStories", "importPluginPlan", "addCapability", "editCapability", "setProposed", "addContract", "editContract", "addEdge", "editEdge", "dependsOn", "moveDependsOnToEdges", "anchor", "setAnchor", "prCutover", "setPrCutover",
 ] as const satisfies readonly (keyof Project["work"])[];
 const FROM_FLIGHT = [
-  "addIncrement", "advanceIncrement", "returnIncrement", "closeIncrement", "correctIncrementClosure", "moveIncrement", "editIncrement", "pendChange", "stalePending", "applyPending", "dropPending", "trimPending", "settleClosedPending", "openListing",
+  "addIncrement", "advanceIncrement", "returnIncrement", "closeIncrement", "correctIncrementClosure", "moveIncrement", "editIncrement", "pendChange", "pendChanges", "stalePending", "applyPending", "dropPending", "trimPending", "settleClosedPending", "openListing",
   "createArc", "editArc", "arcsFor", "parkArc", "unparkArc", "arcView", "arcViews", "boardArcs", "closedArcs",
   "addWait", "removeWait", "waitHolds", "addWaitFor", "removeWaitFor", "waitsFor", "holds", "tellUntold", "investigateFlake",
   "raiseQuestion", "settleQuestion", "questions", "heldOnQuestion", "checkQuestion", "renewQuestion", "editQuestion", "linkNamedEvidence", "moveQuestion", "lapsedQuestions",

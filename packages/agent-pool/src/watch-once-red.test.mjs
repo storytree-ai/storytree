@@ -365,7 +365,7 @@ test("4.38 · a fix session on a branch behind main is told how many commits it 
   assert.doesNotMatch(b.fixes[2].brief, /commits behind main/);
 });
 
-test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check queued on the linter arc and an FYI, with no question", async (t) => {
+test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, an Oxlint rule of storytree's local lint plugin queued on storytree's linter arc with its capability prediction and no landed wait, and an FYI naming the pull request with its repository, with no question", async (t) => {
   const b = await box(t);
   await handOff(b);
   b.calls.length = 0;
@@ -379,6 +379,11 @@ test("4.41 · a code-scanning red starts a fix session that reads its alerts sig
   assert.match(brief, /friction new/);
   assert.match(brief, /fyi new/, "the retro is an FYI to the owner");
   assert.match(brief, /\bqueue\w*\b[^]{0,200}arc_7605fd815da9/, "the local check for the pattern is queued on the linter arc");
+  assert.match(brief, /\brule\s+in\s+storytree's\s+local\s+lint\s+plugin\b/, "the queued check is a rule in storytree's local lint plugin");
+  assert.match(brief, /\brun\s+by\s+Oxlint\b/, "the queued check's rule is run by Oxlint");
+  const queueOf = (text) => text.match(/`[^`]*\barc increment new\b[^`]*`/)?.[0] ?? "";
+  assert.match(queueOf(brief), /\s--capabilities\s/, "the queue command carries the check's capability prediction");
+  assert.doesNotMatch(brief, /increment_131b79872a3f/, "no wait on an increment that has landed");
   assert.doesNotMatch(brief, /open question|holding nothing/, "the retro raises no question");
   assert.doesNotMatch(brief, /--log-failed|check:secrets/);
   assert.doesNotMatch([brief, ...b.lines].join("\n"), /https?:\/\/ci/);
@@ -393,6 +398,9 @@ test("4.41 · a code-scanning red starts a fix session that reads its alerts sig
   theirs.looks[41] = b.looks[41];
   await watchOnce(theirs.options);
   assert.match(theirs.fixes[0].brief, /repos\/storytree-ai\/storytree-website\/code-scanning\/alerts/);
+  assert.match(queueOf(theirs.fixes[0].brief), /\s--project storytree\s/, "another project's fix session queues the check in storytree's own library");
+  const fyiAbout = (text) => text.match(/fyi new[^`]*?--about "([^"]*)"/)?.[1];
+  assert.deepEqual([fyiAbout(brief), fyiAbout(theirs.fixes[0].brief)], ["storytree-ai/storytree#41", "storytree-ai/storytree-website#41"], "each FYI command names its pull request with its repository: storytree's own, then the other project's");
 });
 
 test("4.71 · the security fix brief has the session's alert FYI name the reason broken", async (t) => {

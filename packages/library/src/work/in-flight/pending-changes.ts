@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { contractNumber, numberedAs, type CapabilityNode, type CapabilityWriteOptions, type ContractWriteOptions, type EdgeNode, type ProjectTree, type StoryNode, type WorkModel } from "../../map/index.js";
+import { contractNumber, numberedAs, WorkModel, type CapabilityNode, type CapabilityWriteOptions, type ContractWriteOptions, type EdgeNode, type ProjectTree, type StoryNode } from "../../map/index.js";
+import { readsOfOneWrite } from "./one-write-reads.js";
 
 export type PendingChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
 
@@ -9,7 +10,7 @@ export type PlanChange =
   | { readonly record: string; readonly fields: Readonly<Record<string, unknown>> }
   | { readonly record: string; readonly retire: string };
 
-export type PendOptions = CapabilityWriteOptions & ContractWriteOptions;
+export type PendOptions = CapabilityWriteOptions & ContractWriteOptions & { readonly refusePlannedHere?: boolean };
 
 export type Pended = { readonly pending: PendingChange } | { readonly plannedHere: true };
 
@@ -38,66 +39,81 @@ const PLAN_RECORD = { name: "story, capability, contract or edge", types: ["stor
 
 export type Retire = (id: string, reason: string, options?: WriteOptions) => Promise<void>;
 
-export function pendChange(records: SchemaRecords, work: WorkModel, id: string, change: PlanChange, options?: PendOptions): Promise<Pended | null> {
-  return records.inOneWrite(() => pendOnList(records, work, id, change, options), options?.signal);
+export async function pendChange(records: SchemaRecords, id: string, change: PlanChange, options?: PendOptions): Promise<Pended | null> {
+  return (await pendChanges(records, id, [change], options))?.[0] ?? null;
 }
 
-async function pendOnList(records: SchemaRecords, work: WorkModel, id: string, change: PlanChange, options?: PendOptions): Promise<Pended | null> {
+export function pendChanges(records: SchemaRecords, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
+  return records.inOneWrite(() => pendOnList(records, id, changes, options), options?.signal);
+}
+
+async function pendOnList(records: SchemaRecords, id: string, changes: readonly PlanChange[], options?: PendOptions): Promise<Pended[] | null> {
   const { testedNumbers: tested = [], ...write } = options ?? {};
   const increment = await liveRecord(records, id, ["increment"]);
   if (increment === null) return null;
   if (increment.fields.status !== "active") {
     throw new RangeError(`increment ${JSON.stringify(id)} is ${increment.fields.status}: only an active increment, one a session holds, takes pending changes`);
   }
-  await checkReference(records, "record", change.record, PLAN_RECORD);
-  const record = (await liveRecord(records, change.record, PLAN_RECORD.types))!;
-  const [created] = await records.history({ id: record.id, oldest: 1 });
-  const started = (await records.history({ id })).find((entry) => entry.record.fields["status"] === "active");
-  if (started !== undefined && created!.seq > started.seq) return { plannedHere: true };
-  const holder = (await records.select("increment", ["pending"], { not: { status: "closed" } }))
-    .find((other) => other.id !== id && (other.fields.pending ?? []).some((pending) => pending.record === record.id));
-  if (holder !== undefined) {
-    throw new RangeError(
-      `${record.type} ${JSON.stringify(record.id)} already has a pending change on open increment ${JSON.stringify(holder.id)}: ` +
-        "two increments never hold changes to one record (ADR-0966 D5); take other work, or wait for that one to land or close",
-    );
+  let pending = increment.fields.pending ?? [];
+  const changed = changes.map((change) => change.record);
+  const reads = await readsOfOneWrite(records, id, changed, () => pending);
+  const work = new WorkModel(reads);
+  const history = await records.history({ ids: [...changed, id], fields: ["status"] });
+  const started = history.find((entry) => entry.recordId === id && entry.record.fields["status"] === "active");
+  const results: Pended[] = [];
+  for (const change of changes) {
+    await checkReference(reads, "record", change.record, PLAN_RECORD);
+    const record = (await liveRecord(reads, change.record, PLAN_RECORD.types))!;
+    const own = history.filter((entry) => entry.recordId === record.id);
+    if (started !== undefined && own[0]!.seq > started.seq) {
+      if (options?.refusePlannedHere) throw new RangeError(`${record.type} ${JSON.stringify(record.id)} was planned on this increment, so no change to it can pend and nothing was written: move it with library edit, then give the others again`);
+      results.push({ plannedHere: true });
+      continue;
+    }
+    const holder = (await reads.select("increment", ["pending"], { not: { status: "closed" } }))
+      .find((other) => other.id !== id && (other.fields.pending ?? []).some((held) => held.record === record.id));
+    if (holder !== undefined) {
+      throw new RangeError(
+        `${record.type} ${JSON.stringify(record.id)} already has a pending change on open increment ${JSON.stringify(holder.id)}: ` +
+          "two increments never hold changes to one record (ADR-0966 D5); take other work, or wait for that one to land or close",
+      );
+    }
+    const earlier = pending.find((entry) => entry.record === record.id);
+    const head = { record: record.id, type: record.type, base: earlier?.base ?? own.at(-1)!.seq };
+    let entry: PendingChange;
+    if ("retire" in change) {
+      entry = { ...head, retire: change.retire };
+    } else {
+      if (earlier !== undefined && "retire" in earlier) {
+        throw new RangeError(`${record.type} ${JSON.stringify(record.id)} is pending retirement on this increment: it takes no edit after that`);
+      }
+      if (record.type === "edge") work.refuseEdgeEnds(change.fields);
+      await work.refusePluginEdit(record as SchemaRecord<"story"> | SchemaRecord<"capability"> | SchemaRecord<"contract"> | SchemaRecord<"edge">, change.fields);
+      const live = record.fields as Record<string, unknown>;
+      const given = Object.keys(change.fields);
+      const after = { ...(earlier?.after ?? {}), ...Object.fromEntries(given.map((field) => [field, change.fields[field] ?? null])) };
+      const before = { ...Object.fromEntries(given.map((field) => [field, live[field] ?? null])), ...(earlier?.before ?? {}) };
+      const merged = overlaid(record.type, live, after);
+      records.check(record.type, merged);
+      await checkReference(reads, "story", record.type === "capability" ? change.fields["story"] : undefined, "story");
+      await checkReferences(reads, "dependsOn", change.fields["dependsOn"], "capability");
+      await checkReference(reads, "capability", record.type === "contract" ? change.fields["capability"] : undefined, "capability");
+      await checkReference(reads, "edge", record.type === "contract" ? change.fields["edge"] : undefined, "edge");
+      entry = { ...head, before, after };
+      if (record.type === "contract") {
+        const title = change.fields["title"] === undefined ? await pendedTitle(work, record as SchemaRecord<"contract">, earlier?.after ?? {}, change.fields, merged, tested) : undefined;
+        if (title !== undefined) entry = { ...head, before: { title: live["title"], ...before }, after: { ...after, title } };
+        if (["title", "capability", "edge"].some((field) => Object.hasOwn(change.fields, field))) await work.refusePendedNumber(title ?? merged["title"], merged, record.id);
+      }
+      if (record.type === "capability" && change.fields["parent"] !== undefined) {
+        await work.refuseParent(change.fields["parent"], merged["story"], record.id, { levels: options?.levels, pending: [...pending.filter((other) => other !== earlier), entry] });
+      }
+    }
+    pending = earlier === undefined ? [...pending, entry] : pending.map((other) => (other === earlier ? entry : other));
+    results.push({ pending: entry });
   }
-  const pending = increment.fields.pending ?? [];
-  const earlier = pending.find((entry) => entry.record === record.id);
-  const base = earlier?.base ?? (await records.history({ id: record.id, newest: 1 }))[0]!.seq;
-  const head = { record: record.id, type: record.type, base };
-  let entry: PendingChange;
-  if ("retire" in change) {
-    entry = { ...head, retire: change.retire };
-  } else {
-    if (earlier !== undefined && "retire" in earlier) {
-      throw new RangeError(`${record.type} ${JSON.stringify(record.id)} is pending retirement on this increment: it takes no edit after that`);
-    }
-    if (record.type === "edge") work.refuseEdgeEnds(change.fields);
-    await work.refusePluginEdit(record as SchemaRecord<"story"> | SchemaRecord<"capability"> | SchemaRecord<"contract"> | SchemaRecord<"edge">, change.fields);
-    const live = record.fields as Record<string, unknown>;
-    const given = Object.keys(change.fields);
-    const after = { ...(earlier?.after ?? {}), ...Object.fromEntries(given.map((field) => [field, change.fields[field] ?? null])) };
-    const before = { ...Object.fromEntries(given.map((field) => [field, live[field] ?? null])), ...(earlier?.before ?? {}) };
-    const merged = overlaid(record.type, live, after);
-    records.check(record.type, merged);
-    await checkReference(records, "story", record.type === "capability" ? change.fields["story"] : undefined, "story");
-    await checkReferences(records, "dependsOn", change.fields["dependsOn"], "capability");
-    await checkReference(records, "capability", record.type === "contract" ? change.fields["capability"] : undefined, "capability");
-    await checkReference(records, "edge", record.type === "contract" ? change.fields["edge"] : undefined, "edge");
-    entry = { ...head, before, after };
-    if (record.type === "contract") {
-      const title = change.fields["title"] === undefined ? await pendedTitle(work, record as SchemaRecord<"contract">, earlier?.after ?? {}, change.fields, merged, tested) : undefined;
-      if (title !== undefined) entry = { ...head, before: { title: live["title"], ...before }, after: { ...after, title } };
-      if (["title", "capability", "edge"].some((field) => Object.hasOwn(change.fields, field))) await work.refusePendedNumber(title ?? merged["title"], merged, record.id);
-    }
-    if (record.type === "capability" && change.fields["parent"] !== undefined) {
-      await work.refuseParent(change.fields["parent"], merged["story"], record.id, { levels: options?.levels, pending: [...pending.filter((other) => other !== earlier), entry] });
-    }
-  }
-  const next = earlier === undefined ? [...pending, entry] : pending.map((other) => (other === earlier ? entry : other));
-  await records.edit(id, { pending: next }, write);
-  return { pending: entry };
+  if (results.some((result) => "pending" in result)) await records.edit(id, { pending }, write);
+  return results;
 }
 
 function overlaid(type: PendingChange["type"], live: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): Record<string, unknown> {

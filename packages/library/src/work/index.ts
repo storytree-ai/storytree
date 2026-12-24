@@ -3,7 +3,7 @@ export type { ArcMessage } from "./in-flight/arc-messages.js";
 export { BOARD_INCREMENT_FIELDS } from "./in-flight/work-in-flight.js";
 export { listedNotice, listedSaid } from "./in-flight/work-in-flight.js";
 export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, IncrementEdit, IncrementStatus, NewArc, NewIncrement, ParkedOn, ParkOptions, OpenListing, Pended, PendingChange, PlanChange, SurveyOptions, WorkSurvey } from "./in-flight/work-in-flight.js";
-export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "./in-flight/plan-hold.js";
+export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, movePlanContracts, PLAN_TYPES, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "./in-flight/plan-hold.js";
 export type { PlanEdit } from "./in-flight/plan-hold.js";
 export { RetireRefusedError } from "./questions/owner-questions.js";
 export type { DeviationBand, NewQuestion, Prep, QuestionDeviation, QuestionEdit, QuestionLease, Score, Settlement, Verdict, WouldBeAnswer } from "./questions/owner-questions.js";

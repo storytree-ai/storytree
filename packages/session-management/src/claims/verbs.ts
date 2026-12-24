@@ -117,7 +117,7 @@ const claimOnly = verb({
   command: {
     family: "workspace",
     name: "claim",
-    summary: "claim work for this agent session in the folder it is in, making no worktree (11.9); several capabilities at once, all or nothing, in ascending id order (11.18, ADR-1079 D2)",
+    summary: "claim work for this agent session in the folder it is in, making no worktree (5.128); several capabilities at once, all or nothing, in ascending id order (5.136, ADR-1079 D2)",
     usage: "workspace claim <increment|capability> [<capability> ...] --reason <text>",
   },
   tool: ownTool("claim"),

@@ -186,7 +186,7 @@ jobs:
     # The merge queue runs on loaded runners, where a full Windows test step that takes 13 minutes
     # unloaded ran past the old 21-minute deadline and ejected a green pull request
     # (friction_214807bf5d9d, increment_3bd2b051ab67). A run that passes takes no longer for it.
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.system == 'Windows' && 8 || 35 }}
     steps:
       # `pnpm test` ends itself by 31 minutes into the job (its deadline) and prints its table, or
       # past that names where it stalled: a job the 35-minute limit cancels can lose its whole log,
@@ -433,6 +433,19 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 1
+
+  hang-proof:
+    name: temporary, what the cancelled Windows shards left
+    needs: platforms
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: running-units-*
+          path: left
+      - run: for file in left/*/running-units.json; do echo "::notice title=$file::$(cat "$file")"; done
 
   # On a push that stands on the merge queue's verdict, each system keeps the timing history that
   # queue run left (above) as main's, so the next run's unit deadlines still grow from main's tested

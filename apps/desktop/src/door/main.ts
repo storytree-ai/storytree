@@ -76,7 +76,7 @@ import { createCeremony, createPublicWorkOS, createSessionManager, registerProto
 import { AuthKitCore, AuthOperations, sessionEncryption } from "@workos/authkit-session";
 
 import { APP_OWNER, appHome } from "../home.js";
-import { answerPage, answerPageParts, declaredSurfaces, type PageHandlers, sayOutagesOnce, STAND_INS_OFFERED } from "../page-operations.js";
+import { answerPage, answerPageParts, declaredSurfaces, type PageHandlers, sayOutagesOnce, STAND_INS_OFFERED, unlessClosedByQuitting } from "../page-operations.js";
 import { parseArgs } from "../main/args.js";
 import { registersSignInScheme, routeCallback } from "../main/callback-check.js";
 import { answerAppEvents, answerCallbackCheckEvents } from "../main/app-events.js";
@@ -363,8 +363,8 @@ async function openLibrary(): Promise<string | undefined> {
 function libraryWork(): void {
   void errorsOpened?.then(() => errorRecords.settled())
     .then(() => askToReportErrors(errorRecords, { ask: reportBox(options => dialog.showMessageBox(options)) }))
-    .catch((error: unknown) => console.error(`asking to report the app's errors: ${messageOf(error)}`));
-  if (storytree !== undefined) backups = asReader("app backups", () => keepBackups({ storytree: storytree!, dir: home.backups, log: line => console.log(line) }));
+    .catch((error: unknown) => unlessClosedByQuitting(line => console.error(line), stopping.stopping)(`asking to report the app's errors: ${messageOf(error)}`));
+  if (storytree !== undefined) backups = asReader("app backups", () => keepBackups({ storytree: storytree!, dir: home.backups, log: unlessClosedByQuitting(line => console.log(line), stopping.stopping) }));
 }
 
 function answerSettings(page: PageHandlers) {
@@ -381,8 +381,8 @@ function answerSettings(page: PageHandlers) {
     choice: () => installing.read().choice,
     windowActiveAt: () => BrowserWindow.getAllWindows().some(window => window.isVisible() && !window.isMinimized())
       ? Date.now() - powerMonitor.getSystemIdleTime() * 1000 : undefined,
-    agentActiveAt: async () => storytree === undefined ? undefined : await asReader("app quietMoment", () => agentActiveAt(storytree!)),
-    log: (line) => console.error(line),
+    agentActiveAt: async () => storytree === undefined || stopping.stopping() ? undefined : await asReader("app quietMoment", () => agentActiveAt(storytree!)),
+    log: unlessClosedByQuitting((line) => console.error(line), stopping.stopping),
   });
   const signingIn = signIn({ installed: !args.smoke && installedApp(), file: path.join(home.dir, "sign-in.json"), loginItems: loginItemsFor(process.platform, {
     electron: { set: (item) => app.setLoginItemSettings(item) },

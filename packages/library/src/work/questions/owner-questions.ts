@@ -19,6 +19,12 @@ export interface QuestionEdit {
   readonly presenting?: { readonly session: string; readonly since: string } | undefined;
 }
 
+export type Change<S, F> = F | ((stored: S) => F);
+
+export function changing<S, F, T>(records: SchemaRecords, change: Change<S, F>, write: (fieldsFrom: (stored: S) => F) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return typeof change === "function" ? records.inOneWrite(() => write(change as (stored: S) => F), signal) : write(() => change);
+}
+
 export interface Settlement {
   readonly answer: string;
   readonly decision?: string;
@@ -122,13 +128,15 @@ export async function raiseQuestion(
   );
 }
 
-export async function linkNamedEvidence(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
-  const question = await liveRecord(records, id, ["question"]);
-  if (question === null) return null;
-  const links = question.fields.links ?? [];
-  const added = (await namedEvidence(records, question.fields)).filter((named) => named !== id && !links.includes(named));
-  if (added.length === 0) return question;
-  return (await records.edit(id, { links: [...links, ...added] }, options)) as SchemaRecord<"question"> | null;
+export function linkNamedEvidence(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+  return records.inOneWrite(async () => {
+    const question = await liveRecord(records, id, ["question"]);
+    if (question === null) return null;
+    const links = question.fields.links ?? [];
+    const added = (await namedEvidence(records, question.fields)).filter((named) => named !== id && !links.includes(named));
+    if (added.length === 0) return question;
+    return (await records.edit(id, { links: [...links, ...added] }, options)) as SchemaRecord<"question"> | null;
+  }, options?.signal);
 }
 
 async function namedEvidence(records: SchemaRecords, words: Partial<Record<(typeof NAMING_FIELDS)[number], string | undefined>>): Promise<string[]> {
@@ -152,26 +160,34 @@ export async function renewQuestion(records: SchemaRecords, id: string, options?
   return (await records.edit(id, { verifiedAt: new Date().toISOString() }, options)) as SchemaRecord<"question"> | null;
 }
 
-export async function editQuestion(records: SchemaRecords, id: string, fields: QuestionEdit, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+function refuseUneditable(fields: QuestionEdit): void {
   const other = Object.keys(fields).find((key) => !QUESTION_WORDING.has(key));
   if (other !== undefined) {
     throw new RangeError(`editQuestion changes ${[...QUESTION_WORDING].join(", ")}, not ${JSON.stringify(other)}: a question's arc moves with moveQuestion (question move), and its answer and lease through their own verbs`);
   }
-  const question = await liveRecord(records, id, ["question"]);
-  if (question === null) return null;
-  if (question.fields.lifecycle === "settled") {
-    const kept = fields.links === undefined || (question.fields.links ?? []).every((link) => fields.links!.includes(link));
-    if (Object.keys(fields).some((key) => !AFTER_ANSWER.has(key)) || !kept) {
-      throw new RangeError(`question ${JSON.stringify(id)} is settled, so its wording cannot change: its answer stands (it may only gain links, keeping those it has, and record the capabilities it leaves unbuilt)`);
+}
+
+export function editQuestion(records: SchemaRecords, id: string, change: Change<FieldsOf<"question">, QuestionEdit>, options?: WriteOptions): Promise<SchemaRecord<"question"> | null> {
+  return changing(records, change, async (fieldsFrom) => {
+    if (typeof change !== "function") refuseUneditable(change);
+    const question = await liveRecord(records, id, ["question"]);
+    if (question === null) return null;
+    const fields = fieldsFrom(question.fields);
+    refuseUneditable(fields);
+    if (question.fields.lifecycle === "settled") {
+      const kept = fields.links === undefined || (question.fields.links ?? []).every((link) => fields.links!.includes(link));
+      if (Object.keys(fields).some((key) => !AFTER_ANSWER.has(key)) || !kept) {
+        throw new RangeError(`question ${JSON.stringify(id)} is settled, so its wording cannot change: its answer stands (it may only gain links, keeping those it has, and record the capabilities it leaves unbuilt)`);
+      }
+    } else if (Object.hasOwn(fields, "unbuilt")) {
+      throw new RangeError(`question ${JSON.stringify(id)} is open: only the owner's answer can leave a capability unbuilt, so it records none until settled`);
     }
-  } else if (Object.hasOwn(fields, "unbuilt")) {
-    throw new RangeError(`question ${JSON.stringify(id)} is open: only the owner's answer can leave a capability unbuilt, so it records none until settled`);
-  }
-  await checkReferences(records, "links", fields.links, EVIDENCE);
-  await checkReferences(records, "unbuilt", fields.unbuilt, "capability");
-  const { prep } = question.fields;
-  const reworded = prep !== undefined && Object.keys(fields).some((key) => key !== "presenting" && key !== "links");
-  return (await records.edit(id, reworded ? { ...fields, prep: { ...prep, editedAt: new Date().toISOString() } } : fields, options)) as SchemaRecord<"question"> | null;
+    await checkReferences(records, "links", fields.links, EVIDENCE);
+    await checkReferences(records, "unbuilt", fields.unbuilt, "capability");
+    const { prep } = question.fields;
+    const reworded = prep !== undefined && Object.keys(fields).some((key) => key !== "presenting" && key !== "links");
+    return (await records.edit(id, reworded ? { ...fields, prep: { ...prep, editedAt: new Date().toISOString() } } : fields, options)) as SchemaRecord<"question"> | null;
+  }, options?.signal);
 }
 
 export async function questionPrediction(records: SchemaRecords, id: string): Promise<SchemaRecord<"prediction"> | null> {

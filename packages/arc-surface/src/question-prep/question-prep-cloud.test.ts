@@ -78,6 +78,27 @@ test("6.5 · a question raised with cloud room takes its lease and journals its 
   });
 });
 
+test("6.5 · a cloud attempt's payload tells the session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, and to record failed otherwise", async () => {
+  await withBox(async (box) => {
+    await box.wake([Q[0]], { cloud: { room: 1 } });
+    assert.equal(box.fired.length, 1, "the question is fired to the cloud");
+    const { run, payload } = box.fired[0]!;
+    const brief = await readFile(run.files.brief, "utf8");
+    assert.ok(payload.includes(brief), payload);
+    const rule = payload.slice(payload.indexOf(brief) + brief.length);
+    const ok = rule.slice(0, rule.indexOf("--outcome failed"));
+
+    assert.match(ok, /would-be answer/i, rule);
+    assert.match(ok, /prep mark/i, rule);
+    assert.match(ok, /\bor\b[^\n]*\bretired\b[^\n]*\bstanding rule\b/i, `a retirement under a standing rule is an ok outcome too: ${rule}`);
+    const note = new RegExp(`schedule ran ${PROCESS} --outcome ok --note "([^"]*) \\[attempt=${run.name}\\]"`).exec(ok)?.[1];
+    assert.ok(note !== undefined, `the ok command carries a note and the attempt's name: ${rule}`);
+    assert.match(note, /\bstep 10\b/, `the note is step 10's line: ${note}`);
+    assert.match(note, /\b7a\b/, `or step 7a's, for a retirement: ${note}`);
+    assert.match(rule, new RegExp(`^Otherwise\\b[^\\n]*schedule ran ${PROCESS} --outcome failed --note "[^"]*\\[attempt=${run.name}\\]"`, "m"));
+  });
+});
+
 test("6.5 · only as many questions go to the cloud as its room, the rest starting on the box; a question of another project, or one raised with no room, starts on the box and is never fired", async () => {
   await withBox(async (box) => {
     const woke = await box.wake([Q[0], Q[1], Q[2]], { cloud: { room: 1 } });

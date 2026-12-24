@@ -83,10 +83,35 @@ async function unreplacedFailures(context: PrepContext, about: string) {
   return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
 }
 
-async function questionStillOpen(context: PrepContext, question: string): Promise<boolean> {
-  const found = (await context.library.list("question")).find(({ id }) => id === question);
+async function questionStillOpen(library: Library, questions: Awaited<ReturnType<typeof library.list<"question">>>, question: string): Promise<boolean> {
+  const found = questions.find(({ id }) => id === question);
   if (found !== undefined) return found.fields.lifecycle === "open";
-  return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
+  return (await library.history({ id: question, actions: ["retired"] })).length === 0;
+}
+
+async function noLongerNeededIn(library: Library, ids: readonly string[]): Promise<string[]> {
+  const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
+  const predicted = new Set(predictions.map(({ fields }) => fields.question));
+  const done: string[] = [];
+  for (const id of ids) {
+    const mark = questions.find((one) => one.id === id)?.fields.prep;
+    const prepped = mark !== undefined && mark.editedAt === undefined && predicted.has(id);
+    if (prepped || !await questionStillOpen(library, questions, id)) done.push(id);
+  }
+  return done;
+}
+
+async function noLongerNeeded(context: PrepContext, server: Storytree, ids: readonly string[]): Promise<string[]> {
+  const done = await noLongerNeededIn(context.library, ids.filter((id) => !id.includes(":")));
+  if (ids.some((id) => id.includes(":"))) {
+    await withNamedLibraries(server, context.project, async (others) => {
+      for (const { project, library } of others) {
+        const theirs = ids.flatMap((id) => (id.startsWith(`${project}:`) ? [id.slice(project.length + 1)] : []));
+        if (theirs.length > 0) done.push(...(await noLongerNeededIn(library, theirs)).map((id) => `${project}:${id}`));
+      }
+    });
+  }
+  return done;
 }
 
 async function librarySinks(context: PrepContext): Promise<Pick<PrepWakeInput, "record" | "tell" | "reported" | "noted" | "stillOpen" | "laneStarted">> {
@@ -113,7 +138,7 @@ async function librarySinks(context: PrepContext): Promise<Pick<PrepWakeInput, "
     },
     reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
     noted: (attempt) => notes.get(attempt),
-    stillOpen: (question) => questionStillOpen(context, question),
+    stillOpen: async (question) => questionStillOpen(context.library, await context.library.list("question"), question),
     async laneStarted({ lane, deadline }) {
       await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
     },
@@ -126,12 +151,12 @@ const prepWake = verb({
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the open questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease; an id that names no open question is left out and named, and a word that is not a question id refuses the call",
+    summary: "hand the open questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease; a question an earlier wake left pending that no longer needs prep (settled, retired or already prepped) starts none, and is dropped and named; an id that names no open question is left out and named, and a word that is not a question id refuses the call",
     usage: "schedule prep-wake [<question>|<project>:<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
   tool: {
     name: "prep_questions",
-    description: "The one front door to question prep, by hand or automatic: hands the named question ids that are open (a question in another project the box names is `<project>:<question>`; an id that names no open question is left out and named, and a word that is not a question id refuses the call), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids that are open (a question in another project the box names is `<project>:<question>`; an id that names no open question is left out and named, and a word that is not a question id refuses the call), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending; a question an earlier wake left pending that no longer needs prep, being settled, retired or already prepped, and that this call does not hand over itself, starts none and is dropped and named) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
   },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
@@ -195,13 +220,14 @@ const prepWake = verb({
       }),
       releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
       ...sinks,
+      notNeeded: (ids) => noLongerNeeded(context, server, ids),
       ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),
     });
-    const said = precheck === true && woke.state === "idle" ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
+    const said = precheck === true && woke.state === "idle" && woke.notNeeded.length === 0 ? "question prep: the precheck found nothing to prep or score; nothing to start." : woke.said;
     const text = notOpen.length === 0 ? said : `${said}\nLeft out, naming no open question: ${notOpen.join(", ")}.`;
-    return { text, data: { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed, concerns: woke.concerns, standing: woke.standing, notOpen } };
+    return { text, data: { state: woke.state, run: woke.run, runs: woke.runs, pending: woke.pending, failed: woke.failed, notNeeded: woke.notNeeded, concerns: woke.concerns, standing: woke.standing, notOpen } };
   },
 });
 

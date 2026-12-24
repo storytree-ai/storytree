@@ -5,7 +5,7 @@ import { pluginAt, standInPlaces } from "@storytree/plugin-loader/switch";
 
 import type { Family } from "./door.js";
 import { family as mounted } from "./mount.js";
-import { auth, capabilities, commandsOf, contracts, doors, learning, plan, tree, twinsOf } from "./commands/index.js";
+import { auth, capabilities, commandsOf, contracts, doors, learning, plan, toolsOf, tree, twinsOf } from "./commands/index.js";
 
 export const GUESSES: Readonly<Record<string, string>> = {
   claim: "workspace <increment|capability> --reason <text>",
@@ -169,6 +169,6 @@ export function inOrder(placed: readonly Placed[]): Family[] {
 
 export async function surfaces(cwd: string) {
   const { servedTools } = await import("@storytree/mcp-server");
-  const tools = (await servedTools(cwd)).map(({ name, consumers, baseSet }) => ({ verb: name, consumers, ...(baseSet === undefined ? {} : { baseSet }) }));
+  const tools = toolsOf(await servedTools(cwd));
   return { commands: commandsOf(FAMILIES), tools, twins: twinsOf(declared.parts) };
 }

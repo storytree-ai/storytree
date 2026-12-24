@@ -1,5 +1,5 @@
 import type { DeclaredVerb } from "../../usage/reading.js";
-import { consumersOf } from "@storytree/library/verbs";
+import { consumersOf, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
 import type { Family, Verb } from "../door.js";
@@ -11,9 +11,13 @@ const usage = "doors [--days <n>] [--trend <n>] [--json]";
 export function commandsOf(families: readonly Family[], path = "storytree"): DeclaredVerb[] {
   return families.filter((family) => family.waitsOn === undefined).flatMap((family) => {
     const at = `${path} ${family.name}`;
-    const named = (verb: string, declared: Verb) => ({ verb, consumers: consumersOf(declared), ...(declared.baseSet === undefined ? {} : { baseSet: declared.baseSet }) });
+    const named = (verb: string, declared: Verb) => ({ verb, consumers: consumersOf(declared), ...(declared.baseSet === undefined ? {} : { baseSet: declared.baseSet }), ...(declared.range === undefined ? {} : { range: declared.range }) });
     return [...(family.bare === undefined ? [] : [named(at, family.bare)]), ...family.verbs.map((verb) => named(`${at} ${verb.name}`, verb)), ...commandsOf(family.families ?? [], at)];
   });
+}
+
+export function toolsOf(served: readonly { readonly name: string; readonly consumers: readonly Consumer[]; readonly baseSet?: string; readonly range?: NonNullable<LibraryVerb["range"]> }[]): DeclaredVerb[] {
+  return served.map(({ name, ...declared }) => ({ verb: name, ...declared }));
 }
 
 function daysOf(value: string | undefined, flag: string, fallback: number): number {
@@ -35,8 +39,7 @@ const read: Verb = {
     const [{ FAMILIES }, { servedTools }, { readDoors }, { doorsJson, doorsTable }] = await Promise.all([
       import("../families.js"), import("@storytree/mcp-server"), import("../../usage/read.js"), import("../../usage/table.js"),
     ]);
-    const tools = (await servedTools(context.cwd)).map(({ name, consumers, baseSet }) => ({ verb: name, consumers, ...(baseSet === undefined ? {} : { baseSet }) }));
-    const declared = { commands: commandsOf(FAMILIES), tools };
+    const declared = { commands: commandsOf(FAMILIES), tools: toolsOf(await servedTools(context.cwd)) };
     const [short, long] = await readDoors(log, project, declared, new Date(), [days, trend]);
     return args.has("json") ? { text: doorsJson(short!, long!), raw: true } : { text: doorsTable(short!, long!) };
   },

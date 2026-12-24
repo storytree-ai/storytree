@@ -7,7 +7,7 @@ import { openNamedProject, ProjectFolderError, requireApproval, route } from "@s
 import { sourceVersion } from "@storytree/app/version";
 import type { SwitchedOff } from "@storytree/plugin-loader";
 import type { ConnectOptions, Library, Storytree, WriteOptions } from "@storytree/library";
-import type { Consumer } from "@storytree/library/verbs";
+import type { Consumer, Verb as LibraryVerb } from "@storytree/library/verbs";
 import { printable } from "@storytree/library/printable";
 
 import { Refusal, render, UnknownCommand, type Answer, type Next } from "./answer.js";
@@ -72,6 +72,7 @@ export interface Verb {
   readonly switches?: readonly string[];
   readonly consumers?: readonly Consumer[];
   readonly baseSet?: string;
+  readonly range?: NonNullable<LibraryVerb["range"]>;
   act(args: Args, context: Context): Promise<Answer>;
 }
 

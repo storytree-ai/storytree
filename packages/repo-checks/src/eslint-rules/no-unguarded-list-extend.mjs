@@ -25,7 +25,12 @@ function sourceOf(variable) {
   return definition?.type === "Variable" ? definition.node.init ?? definition.node.parent.parent.right : undefined;
 }
 
-function tracer(sourceCode) {
+function keyOf(binding) {
+  const property = binding.parent.type === "AssignmentPattern" ? binding.parent.parent : binding.parent;
+  return property.type === "Property" ? property.key.name : undefined;
+}
+
+function follower(sourceCode) {
   function variableOf(id) {
     for (let scope = sourceCode.getScope(id); scope; scope = scope.upper) {
       const variable = scope.set.get(id.name);
@@ -41,14 +46,34 @@ function tracer(sourceCode) {
     return variable;
   }
 
-  function* reach(node, seen) {
-    yield node;
-    const source = node.type === "Identifier" && isReference(node) ? sourceOf(unseen(node, seen)) : undefined;
-    if (source) yield* reach(source, seen);
-    for (const child of children(node)) yield* reach(child, seen);
+  function* reach(node, field, seen) {
+    if (node.type === "MemberExpression" && node.property.name === field) yield node;
+    const variable = node.type === "Identifier" && isReference(node) ? unseen(node, seen) : undefined;
+    const source = sourceOf(variable);
+    if (source) {
+      if (keyOf(variable.defs[0].name) === field) yield source;
+      yield* reach(source, field, seen);
+    }
+    for (const child of children(node)) yield* reach(child, field, seen);
   }
 
-  const reads = (node, field) => [...reach(node, new Set())].filter((read) => read.type === "MemberExpression" && read.property.name === field);
+  const reads = (node, field) => [...reach(node, field, new Set())];
+
+  function* record(read) {
+    const seen = new Set();
+    for (let node = read; node;) {
+      yield node;
+      const from = bare(node);
+      if (from.type === "Identifier") node = sourceOf(unseen(from, seen));
+      else node = from.type === "MemberExpression" ? from.object : undefined;
+    }
+  }
+
+  return { variableOf, unseen, reads, record };
+}
+
+function tracer(sourceCode) {
+  const { variableOf, unseen, reads, record } = follower(sourceCode);
 
   function extended(node, field, seen) {
     const list = bare(node);
@@ -65,6 +90,7 @@ function tracer(sourceCode) {
   function* entries(node, seen) {
     const object = bare(node);
     if (object?.type === "ConditionalExpression") for (const branch of [object.consequent, object.alternate]) yield* entries(branch, seen);
+    if (object?.type === "LogicalExpression") yield* entries(object.right, seen);
     if (object?.type === "ObjectExpression") {
       for (const property of object.properties) {
         if (property.type === "SpreadElement") yield* entries(property.argument, seen);
@@ -97,7 +123,7 @@ function tracer(sourceCode) {
     const checked = (field) => [...entries(options, new Set())].some(([key, value]) => key === "checkCurrent" && reads(value, field).length > 0);
     const found = new Set();
     for (const [field, value] of entries(fields, new Set())) {
-      if (extended(value, field, new Set()) && !inOneWrite(call, reads(value, field), new Set()) && !checked(field)) found.add(field);
+      if (extended(value, field, new Set()) && !inOneWrite(call, reads(value, field).flatMap((read) => [...record(read)]), new Set()) && !checked(field)) found.add(field);
     }
     return found;
   }

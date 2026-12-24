@@ -11,7 +11,7 @@ import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 
 import { questionsFor } from "./testing/question-prep.js";
-import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
+import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
 const Q = questionsFor("01");
 
@@ -34,9 +34,10 @@ async function workingDirectoryFor(folderOf: (checkouts: { main: string; linked:
     await mkdir(path.join(linked, "deep", "er"), { recursive: true });
     await mkdir(path.join(main, "pkg"));
     let asked = "";
-    await withRunner(async (context) => {
+    await withRunner(async (context, library) => {
+      const [question] = await raiseOpen(library, "Provider");
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-        await prepWake.act({ questions: [Q[0]], dir: box.dir }, { ...context, folder: folderOf({ main, linked }) }, WORDS);
+        await prepWake.act({ questions: [question], dir: box.dir }, { ...context, folder: folderOf({ main, linked }) }, WORDS);
         asked = (await box.argv()).find((arg) => arg.startsWith("--working-directory="))!.slice("--working-directory=".length);
       });
     });
@@ -59,7 +60,7 @@ test("6.1 · `schedule prep-wake` given a held reason still starts an attempt fo
   await withRunner(async (context, library) => {
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" });
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = [Q[0], Q[1]];
+      const ids = await raiseOpen(library, "Provider", "Region");
       const woke = await prepWake.act({ questions: ids, held: "voice run 7 holds the box", dir: box.dir }, context, WORDS);
 
       assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [] });
@@ -84,9 +85,9 @@ test("6.1 · `schedule prep-wake` given a held reason still starts an attempt fo
 });
 
 test("6.1 · `schedule prep-wake` with nothing running runs systemd-run for the run's own user unit, with the brief naming the prep process and the questions, and says it started", { skip: NOT_WINDOWS }, async () => {
-  await withRunner(async (context) => {
+  await withRunner(async (context, library) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = [Q[0]];
+      const ids = await raiseOpen(library, "Provider");
       const folder = await mkdtemp(path.join(box.home, "not-a-repository-"));
       const woke = await prepWake.act({ questions: ids, dir: box.dir }, { ...context, folder }, WORDS);
 
@@ -118,6 +119,9 @@ test("6.3 · `schedule prep-wake --precheck` adds every question the questions-t
       const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
       await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
       await library.settleQuestion(unscored, { answer: "Mailgun" });
+      const Q = [(await library.raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id] as const;
+      await library.predictQuestion(Q[0], { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(Q[0], { stance: "agrees" });
 
       const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
 
@@ -288,9 +292,9 @@ test("6.6 · a \"Question prep failed\" FYI names the reason broken, and a later
 });
 
 test("6.1 · `schedule prep-wake` with a live pid in the old prep.pid still starts an attempt for each raised question: that file blocks nothing", { skip: NOT_WINDOWS }, async () => {
-  await withRunner(async (context) => {
+  await withRunner(async (context, library) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const ids = [Q[0], Q[1]];
+      const ids = await raiseOpen(library, "Provider", "Region");
       await mkdir(box.dir);
       await writeFile(path.join(box.dir, "prep.pid"), `${process.pid}\n`);
       const started = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
@@ -402,28 +406,31 @@ test("6.5 · `schedule prep-wake` settling cloud attempts the library reports fa
   });
 });
 
-test("6.3 · `schedule prep-wake docflow:<id>` with a pool record naming docflow starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under docflow and docflow's checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
-  await withRunner(async (context) => {
-    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      await withPoolRecord([{ name: context.project }, { name: "docflow", checkout: "~/code/docflow" }], async () => {
-        const woke = await prepWake.act({ questions: [`docflow:${Q[0]}`, Q[1]], dir: box.dir }, context, WORDS);
+test("6.3 · `schedule prep-wake <project>:<id>` with a pool record naming that project starts one attempt per question, the id qualified in its journal and its lease key, its brief grouping it under that project and its checkout, the bare id staying the own project's", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library) => {
+    await withLibrary(async (other) => {
+      const Q = [...(await raiseOpen(other, "Provider")), ...(await raiseOpen(library, "Region"))] as const;
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/docflow" }], async () => {
+          const woke = await prepWake.act({ questions: [`${other.name}:${Q[0]}`, Q[1]], dir: box.dir }, context, WORDS);
 
-        assert.equal(woke.data?.state, "started", woke.text);
-        const journals = await journalsOf(box.dir);
-        assert.deepEqual(journals.map(({ questions }) => questions), [[`docflow:${Q[0]}`], [Q[1]]]);
-        const db = await leaseCore.leasesPool(context.server);
-        const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%question_01%' ORDER BY key");
-        assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:docflow:${Q[0]}`, `question-prep:${Q[1]}`]);
-        const checkout = path.join(box.home, "code", "docflow");
-        const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");
-        const group = groupOf(docflow, { project: "docflow", checkout }, [{ project: context.project, checkout: "/" }]);
-        assert.ok(group.includes(Q[0]), group);
-        assert.equal(docflow.includes(Q[1]), false, "the bare id is not docflow's");
-        assert.match(docflow, /--project docflow/);
-        const own = await readFile(path.join(box.dir, `${journals[1]!.name}.brief.md`), "utf8");
-        assert.equal(own.includes("--project docflow"), false, "the own project's question is not docflow's");
-        assert.ok(own.includes(Q[1]));
-        assert.equal(own.includes(Q[0]), false, "docflow's question is not the own project's");
+          assert.equal(woke.data?.state, "started", woke.text);
+          const journals = await journalsOf(box.dir);
+          assert.deepEqual(journals.map(({ questions }) => questions), [[`${other.name}:${Q[0]}`], [Q[1]]]);
+          const db = await leaseCore.leasesPool(context.server);
+          const keys = await db.query<{ key: string }>("SELECT key FROM lease_tickets WHERE key LIKE 'question-prep%' AND (key LIKE $1 OR key LIKE $2) ORDER BY key DESC", Q.map((question) => `%${question}%`));
+          assert.deepEqual(keys.rows.map(({ key }) => key), [`question-prep:${other.name}:${Q[0]}`, `question-prep:${Q[1]}`]);
+          const checkout = path.join(box.home, "code", "docflow");
+          const docflow = await readFile(path.join(box.dir, `${journals[0]!.name}.brief.md`), "utf8");
+          const group = groupOf(docflow, { project: other.name, checkout }, [{ project: context.project, checkout: "/" }]);
+          assert.ok(group.includes(Q[0]), group);
+          assert.equal(docflow.includes(Q[1]), false, "the bare id is not docflow's");
+          assert.match(docflow, new RegExp(`--project ${other.name}`));
+          const own = await readFile(path.join(box.dir, `${journals[1]!.name}.brief.md`), "utf8");
+          assert.equal(own.includes(`--project ${other.name}`), false, "the own project's question is not docflow's");
+          assert.ok(own.includes(Q[1]));
+          assert.equal(own.includes(Q[0]), false, "docflow's question is not the own project's");
+        });
       });
     });
   });
@@ -489,7 +496,8 @@ test("6.7 · `schedule prep-wake` that fires an attempt to a cloud lane writes o
     const answered = (async () => new Response(JSON.stringify({ claude_code_session_id: "session_01abc", claude_code_session_url: "https://cloud.example/session_01abc" }), { status: 200 })) as unknown as typeof fetch;
     await withFakeSystemdRun("exit 0", async (box) => {
       await withCloudHome(box, answered, async () => {
-        const woke = await prepWake.act({ questions: [Q[0]], dir: box.dir }, context, WORDS);
+        const [question] = await raiseOpen(library, "Provider");
+        const woke = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
 
         const run = woke.data?.run as string;
         const journal = JSON.parse(await readFile(path.join(box.dir, `${run}.questions.json`), "utf8")) as { route?: string; startedAt: string };
@@ -509,7 +517,8 @@ test("6.7 · `schedule prep-wake` that fires an attempt to a cloud lane writes o
     const refused = (async () => new Response("unavailable", { status: 503 })) as unknown as typeof fetch;
     await withFakeSystemdRun("exit 0", async (box) => {
       await withCloudHome(box, refused, async () => {
-        const woke = await prepWake.act({ questions: [Q[1]], dir: box.dir }, context, WORDS);
+        const [question] = await raiseOpen(library, "Provider");
+        const woke = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
 
         assert.equal(woke.data?.state, "started", woke.text);
         assert.deepEqual(await log.lines(context.project, { kinds: ["cloud-lane-started"] }), [], "the failed fire's attempt started on the box and wrote no cloud line");

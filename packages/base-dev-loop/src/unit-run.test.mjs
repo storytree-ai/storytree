@@ -144,11 +144,11 @@ test("4.1 killTree's Windows path gives taskkill a three-second timeout", (t) =>
 
 const listsItself = { timeout: 30_000, skip: process.platform === "win32" && "platform:posix: on Windows killTree hands the whole tree to taskkill /t and lists no processes itself" };
 
-test("4.1 a child the runner starts while killTree lists processes is dead afterwards", listsItself, (t) => startedMidListingDies(t));
+test("4.1 the runner starts no child while killTree lists processes, and none it started before is alive afterwards", listsItself, (t) => startedMidListingDies(t, "itself", 0));
 
-test("4.1 a grandchild a descendant of the runner starts while killTree lists processes is dead afterwards", listsItself, (t) => startedMidListingDies(t, "below"));
+test("4.1 a grandchild a descendant of the runner starts while killTree lists processes is dead afterwards, and that descendant starts none during later listings", listsItself, (t) => startedMidListingDies(t, "below", 1));
 
-async function startedMidListingDies(t, starter = "itself") {
+async function startedMidListingDies(t, starter, listingsBeforeStopped) {
   const listProcesses = execFileSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).trim();
   const dir = fixture(t, {
     "runner.mjs": `import { spawn } from "node:child_process"; import { appendFileSync, existsSync, writeFileSync } from "node:fs";
@@ -191,6 +191,8 @@ printf '%s\\n' "$listing"
     assert.deepEqual(await ended, [null, "SIGKILL"]);
     await waitUntil(() => !started().some(alive), 5_000, "every process started under the runner to die").catch(() => {});
     assert.deepEqual(started().map(alive), started().map(() => false), "whether each process started under the runner is still alive, in start order");
+    assert.ok(existsSync(path.join(dir, `ask-${listingsBeforeStopped + 1}`)), "a child was asked for during a listing its starter should be stopped for");
+    assert.deepEqual([1, 2, 3].filter((n) => n > listingsBeforeStopped && existsSync(path.join(dir, `done-${n}`))), [], "the listings during which a starter that should be stopped still started a child");
   } finally {
     process.env.PATH = searched;
     runner.kill("SIGKILL");

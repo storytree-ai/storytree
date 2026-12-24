@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { waitUntil } from "@storytree/test-waits";
+
 import { createReader, databaseOf, withStorytree } from "../../testing/project-libraries.js";
-import { dropTestRoles, testRoleUrl as as, uniqueProjectName, withTestClient } from "../../testing/pg.js";
+import { dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
 import { FactoryCircle, type InheritedRecords } from "./factory.js";
 import type { FieldsOf, RecordType } from "../../records/index.js";
@@ -390,6 +392,67 @@ test("1.41 from a factory or any product naming it, a project reaches each libra
     });
   } finally {
     await opened?.close();
+    await dropTestRoles([reader]);
+  }
+});
+
+test("1.56 a project deleted while a factory's circle is being listed is left out of the list, and one deleted while being reached by name is refused as gone, while one still on the server whose factory cannot be read is named with why (1.41)", async () => {
+  const [factory, listedGone, reachedGone, denied, lost] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  const ours = [factory, listedGone, reachedGone, denied, lost];
+  const reader = `${factory}-reader`;
+  let reading: Storytree | undefined;
+  let deleting: Storytree | undefined;
+  let losing: Promise<void> | undefined;
+  try {
+    await withStorytree(ours.map(databaseOf), async (storytree) => {
+      const made = await storytree.openProject(factory);
+      await made.lineage.markFactory();
+      for (const name of [listedGone, reachedGone, denied, lost]) await (await storytree.openProject(name)).lineage.recordFactory(factory);
+      await createReader(reader, databaseOf(factory));
+      await withTestClient((client) => client.query(`GRANT CONNECT ON DATABASE "${databaseOf(denied)}" TO "${reader}"`));
+      await withTestClient((client) => client.query(`GRANT USAGE ON SCHEMA public TO "${reader}"; GRANT SELECT ON library_meta, record, record_event TO "${reader}"`), databaseOf(denied));
+      reading = await connect({ url: as(reader) });
+      deleting = await connect({ url: testServerUrl() });
+
+      const loseTheNextRead = async (name: string): Promise<void> => {
+        let locked = (): void => undefined;
+        const held = new Promise<void>((resolve) => { locked = resolve; });
+        losing = withTestClient(async (blocker) => {
+          await blocker.query("BEGIN");
+          await blocker.query("LOCK TABLE library_meta IN ACCESS EXCLUSIVE MODE");
+          const { pid } = (await blocker.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!;
+          locked();
+          await waitUntil(async () => {
+            await blocker.query("SELECT pg_stat_clear_snapshot()");
+            const ended = await blocker.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))", [pid]);
+            return ended.rows.length > 0;
+          }, 5_000, "the factory read to be held, so its connection can be ended");
+          await blocker.query("ROLLBACK");
+        }, databaseOf(name));
+        await Promise.race([held, losing]);
+      };
+      const circle = new FactoryCircle<Project>(made, async (name) => {
+        const project = await (name === denied ? reading! : storytree).openProject(name, { create: false });
+        if (name === listedGone || name === reachedGone) await deleting!.dropProject(name);
+        if (name === denied) await withTestClient((client) => client.query(`REVOKE SELECT ON library_meta FROM "${reader}"`), databaseOf(denied));
+        if (name === lost) await loseTheNextRead(name);
+        return project;
+      }, async () => (await storytree.listProjects()).filter((name) => ours.includes(name) && name !== reachedGone));
+
+      const listed = await circle.reachAll();
+      await losing;
+      assert.deepEqual(
+        listed.map(({ project, opened, unopened }) => [project, opened?.name, unopened]),
+        [
+          [denied, undefined, "permission denied for table library_meta"],
+          [lost, undefined, "terminating connection due to administrator command"],
+        ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
+      );
+      await assert.rejects(circle.reach(reachedGone), new ProjectGoneError(reachedGone));
+    });
+  } finally {
+    await reading?.close();
+    await deleting?.close();
     await dropTestRoles([reader]);
   }
 });

@@ -1,6 +1,6 @@
-import type { SchemaRecord } from "@storytree/library";
 import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
 
+import { handedOver, namesOf } from "./handed-over.js";
 import { BARS, type CutGroup, type Lesson, type Pointer } from "./learn.js";
 import type { LearnerWorld } from "./learner.js";
 import { readDoors } from "./read.js";
@@ -26,7 +26,7 @@ interface Item {
   readonly impact: string;
 }
 
-export async function checkDoors(world: LearnerWorld, lesson: Lesson, pointers: readonly Pointer[], titles: { want(where: string, word: string): string; cut(group: string): string }): Promise<string[]> {
+export async function checkDoors(world: LearnerWorld, lesson: Lesson, pointers: readonly Pointer[], wantTitle: (where: string, word: string) => string): Promise<string[]> {
   const [last] = await world.log.lines(world.project, { kinds: ["door-checked"], newest: 1 });
   if (last !== undefined) {
     const due = new Date(Date.parse(last.at) + CHECK.days * DAY_MS);
@@ -35,11 +35,11 @@ export async function checkDoors(world: LearnerWorld, lesson: Lesson, pointers: 
   const since = new Date(world.now.getTime() - CHECK.days * DAY_MS);
   const [reading] = await readDoors(world.log, world.project, world.surfaces, world.now, [CHECK.days]);
   const filed = new Map((await frictionRecords(world.library)).map((friction) => [friction.fields.title, friction] as const));
-  const asked = await world.library.questions(world.arcs.cuts);
+  const notHandedOver = await handedOver(world);
   const items = [
-    ...words(reading!, pointers, titles.want, world.now),
+    ...words(reading!, pointers, wantTitle, world.now),
     ...hints(reading!, world.now),
-    ...unused(lesson.unused ?? [], asked, titles.cut, world.now),
+    ...unused(lesson.unused ?? [], notHandedOver, world.now),
   ];
   const said = [`The weekly doors check read ${reading!.sessions} sessions over ${CHECK.days} days (ADR-1090 D2).`];
   const ids: string[] = [];
@@ -115,18 +115,15 @@ function hints(reading: Reading, now: Date): Item[] {
     }));
 }
 
-function unused(groups: readonly CutGroup[], asked: readonly SchemaRecord<"question">[], title: (group: string) => string, now: Date): Item[] {
+function unused(groups: readonly CutGroup[], notHandedOver: Awaited<ReturnType<typeof handedOver>>, now: Date): Item[] {
   return groups.flatMap(({ group, verbs }) => {
-    const earlier = asked.filter((question) => question.fields.title === title(group));
-    if (earlier.some((question) => question.fields.lifecycle === "open")) return [];
-    const fresh = verbs.map(({ command, tool, days }) => ({ label: [command, tool].filter((name) => name !== undefined).join(" / "), days: days ?? BARS.days }))
-      .filter(({ label }) => !earlier.some((question) => question.fields.statement.includes(label)));
+    const fresh = notHandedOver(group, verbs).map((verb) => ({ label: namesOf(verb).join(" / "), days: verb.days ?? BARS.days }));
     return [...new Set(fresh.map(({ days }) => days))].map((days) => {
       const labels = fresh.filter((one) => one.days === days).map(({ label }) => label);
       return {
         title: `No agent called these verbs in ${group} for ${days} days`,
         description: `${labels.length} agent-only ${labels.length === 1 ? "verb" : "verbs"} in ${group} with no call through either door in ${days} days.`,
-        statement: `No call reached ${labels.join("; ")} in the ${days} days to ${day(now)} (ADR-1090 D2). Each is a name every agent reads; the doors learner raises the cut on "Prune the front doors" once its window has the sessions to judge it.`,
+        statement: `No call reached ${labels.join("; ")} in the ${days} days to ${day(now)} (ADR-1090 D2). Each is a name every agent reads; the doors learner queues a review of them on "Prune the front doors" once its window has the sessions to judge them.`,
         evidence: `\`storytree doors --days ${days}\` to ${day(now)}: ${labels.join("; ")} called 0 times.`,
         impact: "An unused verb is another name in the help and the tool list every agent reads.",
       };

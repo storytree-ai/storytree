@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,7 @@ export async function builtFromMain(options: FollowMainOptions): Promise<HookCom
     const building = `${dir}.building-${process.pid}`;
     try {
       await (options.build ?? buildBins)(building);
-      await renameIntoPlace(building, dir);
+      await renameIntoPlace(building, dir, { rename: (from, to) => { if (!existsSync(script)) renameSync(from, to); } });
     } catch (error) {
       if (!existsSync(script)) throw error;
     } finally {

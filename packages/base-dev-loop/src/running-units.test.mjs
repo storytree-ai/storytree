@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { waitUntil } from "@storytree/test-waits";
@@ -22,7 +21,7 @@ function replace(file, text) {
   renameSync(`${file}.next`, file);
 }
 
-test("base-dev-loop 4.46 · the running units are written whole as ISO times, replacing the file rather than rewriting it in place", async (t) => {
+test("4.46 · the running units are written whole as ISO times, replacing the file rather than rewriting it in place", async (t) => {
   const { writeRunningUnits } = await runningUnits();
   const root = fixture(t, {});
   const file = path.join(root, "running-units.json");
@@ -46,7 +45,7 @@ test("base-dev-loop 4.46 · the running units are written whole as ISO times, re
   assert.deepEqual(logged, []);
 });
 
-test("base-dev-loop 4.46 · a write of the running units that fails logs one line and does not throw", async (t) => {
+test("4.46 · a write of the running units that fails logs one line and does not throw", async (t) => {
   const { writeRunningUnits } = await runningUnits();
   const root = fixture(t, { "a-file": "" });
   const logged = [];
@@ -56,24 +55,66 @@ test("base-dev-loop 4.46 · a write of the running units that fails logs one lin
   assert.doesNotMatch(logged[0], /\n/);
 });
 
+const refused = (code) => Object.assign(new Error(`${code}: the rename was refused`), { code });
+
+test("4.46 · a write whose rename is briefly refused is tried again after a pause each time, writes the file and logs nothing", async (t) => {
+  const { writeRunningUnits } = await runningUnits();
+  const root = fixture(t, {});
+  const file = path.join(root, "running-units.json");
+  const done = [];
+  t.mock.method(Atomics, "wait", (_array, _index, _value, ms) => {
+    done.push(ms > 0 ? "pause" : "no pause");
+    return "timed-out";
+  });
+  const refusals = ["EPERM", "EACCES", "EPERM"];
+  const rename = (from, to) => {
+    done.push("rename");
+    const code = refusals.shift();
+    if (code !== undefined) throw refused(code);
+    renameSync(from, to);
+  };
+  const logged = [];
+  await writeRunningUnits(file, { shard: "1/3", running: [], now: () => 0, log: (line) => logged.push(line), rename });
+  assert.deepEqual(done, ["rename", "pause", "rename", "pause", "rename", "pause", "rename"]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { shard: "1/3", at: "1970-01-01T00:00:00.000Z", running: [] });
+  assert.deepEqual(logged, []);
+});
+
+test("4.46 · a rename that fails for another reason is not tried again, a refusal that never ends is given up, and each logs one line", async (t) => {
+  const { writeRunningUnits } = await runningUnits();
+  t.mock.method(Atomics, "wait", () => "timed-out");
+  for (const [code, retried] of [["ENOSPC", false], ["EPERM", true]]) {
+    const file = path.join(fixture(t, {}), "running-units.json");
+    let tries = 0;
+    const rename = () => {
+      tries += 1;
+      if (tries <= 100) throw refused(code);
+    };
+    const logged = [];
+    await writeRunningUnits(file, { shard: "1/3", running: [], now: () => 0, log: (line) => logged.push(line), rename });
+    assert.equal(retried ? tries > 1 && tries <= 100 : tries === 1, true, `${code}: ${tries} tries`);
+    assert.equal(logged.length, 1, `${code}: ${JSON.stringify(logged)}`);
+    assert.match(logged[0], /running-units\.json.*the rename was refused/);
+  }
+});
+
 const looking = (root, unit) => `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
+import { waitUntil } from ${JSON.stringify(import.meta.resolve("@storytree/test-waits"))};
 const read = () => { try { return JSON.parse(readFileSync(${JSON.stringify(path.join(root, ".pgtest", "running-units.json"))}, "utf8")); } catch { return null; } };
-const until = async (done) => { for (let tries = 0; tries < 400 && !done(); tries += 1) await pause(25); };
 test("looks", async () => {
   const unit = ${JSON.stringify(unit)};
   const atStart = read();
   const names = atStart?.running.map((entry) => entry.unit).sort() ?? [];
   const bothRead = ${JSON.stringify(path.join(root, "BOTH-READ"))};
   let later = null;
-  if (names.length === 2 && names[0] === unit) await until(() => existsSync(bothRead));
+  if (names.length === 2 && names[0] === unit) await waitUntil(() => existsSync(bothRead), 10_000, "the other unit to read the running units");
   if (names.length === 2 && names[1] === unit) {
     writeFileSync(bothRead, "");
-    await until(() => {
-      later = read();
-      return later !== null && later.running.length !== 2;
-    });
+    later = await waitUntil(() => {
+      const held = read();
+      return held !== null && held.running.length !== 2 && held;
+    }, 10_000, "the other unit to leave the running units");
   }
   appendFileSync(${JSON.stringify(path.join(root, "SEEN"))}, JSON.stringify({ unit, atStart, later }) + "\\n");
 });
@@ -118,7 +159,7 @@ function runSharded(t, root) {
   });
 }
 
-test("base-dev-loop 4.46 · a sharded run lists each unit with its start time before its process starts, drops it as it ends, and lists none afterwards", { timeout: 120_000 }, async (t) => {
+test("4.46 · a sharded run lists each unit with its start time before its process starts, drops it as it ends, and lists none afterwards", { timeout: 120_000 }, async (t) => {
   const root = shardedCheckout(t);
   const before = Date.now();
   const run = await runSharded(t, root);
@@ -156,7 +197,7 @@ test("base-dev-loop 4.46 · a sharded run lists each unit with its start time be
   assert.deepEqual(left.running, []);
 });
 
-test("base-dev-loop 4.46 · a sharded run that cannot write the running units says so and still passes", { timeout: 120_000 }, async (t) => {
+test("4.46 · a sharded run that cannot write the running units says so and still passes", { timeout: 120_000 }, async (t) => {
   const root = shardedCheckout(t);
   mkdirSync(path.join(root, ".pgtest", "running-units.json", "in-the-way"), { recursive: true });
   const run = await runSharded(t, root);
@@ -201,7 +242,7 @@ async function watched(t, { upload = () => {} } = {}) {
   };
 }
 
-test("base-dev-loop 4.47 · the watcher waits for the file, then uploads each new content once, to two slots in turn", { timeout: 30_000 }, async (t) => {
+test("4.47 · the watcher waits for the file, then uploads each new content once, to two slots in turn", { timeout: 30_000 }, async (t) => {
   const watch = await watched(t);
   await watch.polls(3);
   assert.deepEqual(watch.calls, []);
@@ -221,7 +262,7 @@ test("base-dev-loop 4.47 · the watcher waits for the file, then uploads each ne
   assert.deepEqual(watch.calls, [["a", "one"], ["b", "two"], ["a", "three"]]);
 });
 
-test("base-dev-loop 4.47 · a failed upload is tried again into the same slot with the latest content, and the watch goes on", { timeout: 30_000 }, async (t) => {
+test("4.47 · a failed upload is tried again into the same slot with the latest content, and the watch goes on", { timeout: 30_000 }, async (t) => {
   const watch = await watched(t, {
     upload: (call, file) => {
       if (call === 2) replace(file, "two, newer");
@@ -240,7 +281,7 @@ test("base-dev-loop 4.47 · a failed upload is tried again into the same slot wi
   assert.deepEqual(watch.calls, [["a", "one"], ["b", "two"], ["b", "two, newer"], ["b", "two, newer"], ["a", "three"]]);
 });
 
-test("base-dev-loop 4.47 · one upload runs at a time, and content changed during it is uploaded after it, the latest only", { timeout: 30_000 }, async (t) => {
+test("4.47 · one upload runs at a time, and content changed during it is uploaded after it, the latest only", { timeout: 30_000 }, async (t) => {
   let release;
   const held = new Promise((resolve) => {
     release = resolve;
@@ -249,10 +290,12 @@ test("base-dev-loop 4.47 · one upload runs at a time, and content changed durin
   const watch = await watched(t, { upload: (call) => (call === 1 ? held : undefined) });
   replace(watch.file, "one");
   await watch.uploads(1);
+  const alongside = await watched(t);
   replace(watch.file, "two");
-  await pause(50);
+  await alongside.polls(3);
   replace(watch.file, "three");
-  await pause(50);
+  await alongside.polls(3);
+  await alongside.end();
   assert.deepEqual(watch.calls, [["a", "one"]]);
   release();
   await watch.uploads(2);
@@ -279,7 +322,7 @@ function runnerActions(t) {
   return { root, actions, env, script: path.join(actions, dist), recorded: () => jsonLines(env.RECORD) };
 }
 
-test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script with this node, the environment and every input, and none of the starting step's inputs or command files", { timeout: 30_000 }, async (t) => {
+test("4.47 · an upload runs the runner's upload-artifact script with this node, the environment and every input, and none of the starting step's inputs or command files", { timeout: 30_000 }, async (t) => {
   const { uploadRunningUnits } = await runningUnits();
   const { root, actions, env, script: uploader, recorded } = runnerActions(t);
   const file = path.join(root, "running-units.json");
@@ -318,14 +361,14 @@ test("base-dev-loop 4.47 · an upload runs the runner's upload-artifact script w
   });
 });
 
-test("base-dev-loop 4.47 · an upload whose script exits with a failure is refused", { timeout: 30_000 }, async (t) => {
+test("4.47 · an upload whose script exits with a failure is refused", { timeout: 30_000 }, async (t) => {
   const { uploadRunningUnits } = await runningUnits();
   const { root, actions, env, recorded } = runnerActions(t);
   await assert.rejects(Promise.resolve(uploadRunningUnits({ file: path.join(root, "f"), name: "n", actions, env: { ...env, UPLOADER: "fails" }, limitMs: 20_000 })));
   assert.equal(recorded().length, 1, "the script ran");
 });
 
-test("base-dev-loop 4.47 · an upload that overruns its bound is refused and its process killed", { timeout: 30_000 }, async (t) => {
+test("4.47 · an upload that overruns its bound is refused and its process killed", { timeout: 30_000 }, async (t) => {
   const { uploadRunningUnits } = await runningUnits();
   const { root, actions, env } = runnerActions(t);
   let child;
@@ -336,7 +379,20 @@ test("base-dev-loop 4.47 · an upload that overruns its bound is refused and its
   await waitUntil(() => child.exitCode !== null || child.signalCode !== null, 5_000, "the overrunning upload to be killed");
 });
 
-test("base-dev-loop 4.47 · run as a script, the watcher uploads the file its environment names as the artifacts <name>-a and then <name>-b", { timeout: 60_000 }, async (t) => {
+test("4.47 · an upload given no limit is still bounded", { timeout: 30_000 }, async (t) => {
+  const { uploadRunningUnits } = await runningUnits();
+  const { root, actions, env, recorded } = runnerActions(t);
+  let limit;
+  const spawned = (command, args, options) => {
+    limit = options.timeout;
+    return spawn(command, args, options);
+  };
+  await uploadRunningUnits({ file: path.join(root, "f"), name: "n", actions, env, spawn: spawned });
+  assert.equal(recorded().length, 1, "the script ran");
+  assert.ok(limit > 0 && limit <= 5 * 60_000, `the upload was spawned with a timeout of ${limit} ms`);
+});
+
+test("4.47 · run as a script, the watcher uploads the file its environment names as the artifacts <name>-a and then <name>-b", { timeout: 60_000 }, async (t) => {
   const { root, actions, env, recorded } = runnerActions(t);
   const file = path.join(root, "running-units.json");
   const child = spawn(process.execPath, [script], {

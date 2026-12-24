@@ -346,7 +346,7 @@ async function launchedBy(t, step, entry, attempt) {
   return { work, workspace, command, args: args.map((arg) => path.resolve(from, arg)), options, unref, given, from, leaked };
 }
 
-test("base-dev-loop 4.48 · ci.yml's Windows shards start the running-units watcher detached before their test step, each shard and attempt under its own artifact name, with no added permission and no upload token published", async (t) => {
+test("4.48 · ci.yml's Windows shards start the running-units watcher detached before their test step, each shard and attempt under its own artifact name, with no added permission and no upload token published", async (t) => {
   const { fields, matrix, steps } = job("platforms");
   const textOf = (step) => [step.run, step.with?.script, ...Object.values(step.env ?? {})].join("\n");
   const starting = steps.filter((step) => textOf(step).includes("running-units.mjs"));

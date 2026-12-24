@@ -62,6 +62,14 @@ test("2.1 · a plugin story's tests are those under factory/plugins/<name>/, and
   assert.deepEqual(unmatched.map(({ name }) => name), ["1.2 it answers"]);
 });
 
+test("2.1 · a plugin story handed no file under factory/plugins/<name>/ is credited by its tests handed as packages/<name>/", () => {
+  const tree: PlanTree = { stories: [{ id: "story_voice", title: "Talk by voice", plugin: "voice", capabilities: [{ id: "cap_voice", title: "1 · Listening", contracts: [{ id: "c_voice_11", title: "1.1 · It hears a word" }] }] }] };
+  const files = [{ path: "packages/voice/src/listen.test.js", text: `import { test } from "node:test";\ntest("1.1 it hears a word", () => {});\n` }];
+  const { verdicts, unmatched } = judgeRun(proofsAt(tree, files), [pass("1.1 it hears a word")]);
+  assert.deepEqual(Object.fromEntries([...verdicts].map(([id, verdict]) => [id, [verdict.state, verdict.total]])), { c_voice_11: ["passing", 1] });
+  assert.deepEqual(unmatched, []);
+});
+
 test("2.2 a contract is passing only when it has tests and every one passed, failing when any failed, and not checked when one was skipped or none ran", () => {
   const proofs = proofsAt(TREE, FILES);
   const { verdicts } = judgeRun(proofs, [

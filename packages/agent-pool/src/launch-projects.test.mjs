@@ -127,6 +127,23 @@ test("3.48 · a pool lane's brief names its lanes folder in its header, and the 
   assert.ok(header.includes(`Your lanes folder: ${b.lanesDir}.`), header);
 });
 
+test("arc-surface 6.5 · the shipped pool brief (pool-brief.md) tells a question prep session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, and failed otherwise", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const bullets = shipped.split("\n").filter((line) => line.includes("Question prep <attempt> for <question>"));
+  assert.equal(bullets.length, 1, shipped);
+  const [bullet] = bullets;
+  const ok = bullet.slice(0, bullet.indexOf("--outcome failed"));
+
+  assert.match(ok, /would-be answer/i, bullet);
+  assert.match(ok, /prep mark/i, bullet);
+  assert.match(ok, /\bor\b[^`]*\bretired\b[^`]*\bstanding rule\b[^`]*\bstep 7a\b/i, `a retirement under a standing rule is an ok outcome too: ${bullet}`);
+  const note = /--outcome ok --note "([^"]*) \[attempt=<attempt>\]"/.exec(ok)?.[1];
+  assert.ok(note !== undefined, `the ok command carries a note and the attempt's name: ${bullet}`);
+  assert.match(note, /\bstep 10\b/, `the note is step 10's line: ${note}`);
+  assert.match(note, /\b7a\b/, `or step 7a's, for a retirement: ${note}`);
+  assert.match(bullet, /--outcome failed --note "[^"]*\[attempt=<attempt>\]"` otherwise\b/, bullet);
+});
+
 test("3.35 · a dispatcher whose machine names a second project offers that project's ready work beside storytree's, in `ready` and its picks, and starts its lane in that project's checkout, briefed with it, its failures counted there", async (t) => {
   const website = await folder(t);
   const b = await box(t, {

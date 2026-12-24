@@ -3,7 +3,7 @@ import { mounted, type VerbFamilies, type VerbPlace } from "@storytree/library/v
 
 import type { Context, Family, Verb } from "../door.js";
 import { writtenFor } from "../mount.js";
-import type { Surfaces } from "../usage/learn.js";
+import type { Surfaces } from "../../usage/learn.js";
 
 export function twinsOf(declared: readonly VerbFamilies<VerbPlace>[] , path = "storytree"): { command: string; tool: string }[] {
   return declared.flatMap((family) => {
@@ -34,7 +34,7 @@ export function learning(family: Family, surfaces: (cwd: string) => Promise<Surf
 }
 
 export async function learn(context: Context, surfaces: (cwd: string) => Promise<Surfaces>, as: { readonly caller?: { readonly session: string; readonly harness?: string }; readonly writer?: WriteOptions; readonly library: Library }): Promise<string[]> {
-  const [{ log, project, session, harness }, { ARCS, learnInDrain }] = await Promise.all([context.activityContext(), import("../usage/learner.js")]);
+  const [{ log, project, session, harness }, { ARCS, learnInDrain }] = await Promise.all([context.activityContext(), import("../../usage/learner.js")]);
   const caller = as.caller ?? { session, ...(harness === undefined ? {} : { harness }) };
   return learnInDrain({ log, project, library: as.library, writer: as.writer ?? context.writer(), caller, surfaces: await surfaces(context.cwd), arcs: ARCS, now: new Date() });
 }

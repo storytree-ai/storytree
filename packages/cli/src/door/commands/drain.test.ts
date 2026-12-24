@@ -6,11 +6,11 @@ import { FRICTION_FAMILIES } from "@storytree/friction/verbs";
 
 import { parseArgs } from "../args.js";
 import type { Context, Family } from "../door.js";
-import "../usage/learner.js";
+import "../../usage/learner.js";
 import { learner } from "./doors.js";
 import { learning, twinsOf } from "./drain.js";
 
-test("1.34 · the friction family's drain answers, then says what the doors learner did or why it did not run; every other family is mounted as it is", async () => {
+test("10.18 · the friction family's drain answers, then says what the doors learner did or why it did not run; every other family is mounted as it is", async () => {
   const drained: Family = { name: "friction", summary: "friction", verbs: [{ name: "drain", usage: "friction drain", summary: "drain", act: async () => ({ text: "No friction is due." }) }] };
   const none = async (): Promise<never> => { throw new Error("no library here"); };
   const context: Context = {
@@ -30,7 +30,7 @@ test("1.34 · the friction family's drain answers, then says what the doors lear
   assert.ok(twinsOf(FRICTION_FAMILIES).some(({ command, tool }) => command === "storytree friction drain" && tool === "friction_drain"), "a verb both doors mount is one twin");
 });
 
-test("1.38 · `storytree doors learn --session <id>` runs the doors learner on the session it names, writing as that session, and refuses without one", async () => {
+test("10.19 · `storytree doors learn --session <id>` runs the doors learner on the session it names, writing as that session, and refuses without one", async () => {
   const none = async (): Promise<never> => { throw new Error("no library here"); };
   const library = { name: "p" } as Library;
   const context: Context = {

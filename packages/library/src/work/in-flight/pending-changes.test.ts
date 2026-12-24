@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { connect } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import type { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
@@ -750,4 +752,127 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(link.id)) as SchemaRecord<"capability">).fields.title, link.fields.title, "dropped, not applied");
     assert.deepEqual(await flight.settleClosedPending(), []);
   });
+
+  contract("10.91", "pendChanges given an active increment and a list of plan changes pends each as if pended alone in that order, numbers included, in one history entry, and returns each result in order; when any one is refused it throws that refusal and nothing is written", async ({ work, flight, records, transactions }) => {
+    const arc = await flight.createArc(ARC);
+    const plan = async () => {
+      const story = await work.addStory({ title: "Visitor can sign up" });
+      const form = await work.addCapability({ title: "1 · Email form", story: story.id });
+      const link = await work.addCapability({ title: "2 · Confirmation link", story: story.id });
+      const valid = await work.addContract({ title: "1.1 · Accepts a valid address", capability: form.id });
+      const bad = await work.addContract({ title: "1.2 · Rejects a bad address", capability: form.id });
+      const sent = await work.addContract({ title: "2.1 · Emails a link", capability: link.id });
+      const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+      await flight.advanceIncrement(increment.id, "active");
+      const blank = await work.addContract({ title: "1.3 · Rejects a blank address", capability: form.id });
+      return { increment: increment.id, form: form.id, link: link.id, valid: valid.id, bad: bad.id, sent: sent.id, blank: blank.id };
+    };
+    type Plan = Awaited<ReturnType<typeof plan>>;
+    const changes = (p: Plan) => [
+      { record: p.bad, fields: { capability: p.link } },
+      { record: p.blank, fields: { capability: p.link } },
+      { record: p.valid, fields: { capability: p.link } },
+      { record: p.sent, retire: "overtaken" },
+      { record: p.bad, fields: { description: "Says why" } },
+    ];
+    const options = { actor: "session:lane", testedNumbers: ["2.2"] };
+    const named = (p: Plan, value: unknown): unknown =>
+      JSON.parse(Object.entries(p).reduce((text, [name, id]) => text.replaceAll(id, name), JSON.stringify(value, (key, one: unknown) => (key === "base" ? undefined : one))));
+    const pendingOf = async (p: Plan) => ((await records.get(p.increment)) as SchemaRecord<"increment">).fields.pending;
+
+    const alone = await plan();
+    const listed = await plan();
+    const onebyone = [];
+    for (const change of changes(alone)) onebyone.push(await flight.pendChange(alone.increment, change, options));
+    const before = await transactions.history();
+    const results = await flight.pendChanges(listed.increment, changes(listed), options);
+    const written = (await transactions.history()).slice(before.length);
+
+    assert.deepEqual(named(listed, results), named(alone, onebyone), "each result as if pended alone, in order");
+    assert.deepEqual(
+      results!.map((result) => ("plannedHere" in result ? "planned here" : "after" in result.pending ? result.pending.after["title"] : "retired")),
+      ["2.3 · Rejects a bad address", "planned here", "2.4 · Accepts a valid address", "retired", "2.3 · Rejects a bad address"],
+      "each number over the ones before it, past the one a test carries",
+    );
+    assert.deepEqual(named(listed, await pendingOf(listed)), named(alone, await pendingOf(alone)), "the same list is stored");
+    for (const entry of (await pendingOf(listed))!) {
+      assert.equal(entry.base, (await transactions.history({ id: entry.record, newest: 1 }))[0]!.seq, `${entry.record} read at its newest entry`);
+    }
+    assert.deepEqual(written.map(({ recordId, action, actor }) => [recordId, action, actor]), [[listed.increment, "updated", "session:lane"]], "one history entry, on the increment");
+
+    const refused = await plan();
+    const unchanged = await transactions.history();
+    await assert.rejects(
+      flight.pendChanges(refused.increment, [
+        { record: refused.valid, fields: { capability: refused.link } },
+        { record: refused.sent, retire: "overtaken" },
+        { record: refused.sent, fields: { title: "2.1 · Emails a new link" } },
+        { record: refused.bad, fields: { capability: refused.link } },
+      ]),
+      (error: unknown) => error instanceof RangeError && error.message.includes(refused.sent) && error.message.includes("pending retirement"),
+    );
+    assert.deepEqual(await transactions.history(), unchanged, "nothing was written");
+    assert.equal(await pendingOf(refused), undefined);
+    assert.equal(await flight.pendChanges("increment_000000000000", [{ record: refused.valid, fields: { capability: refused.link } }]), null);
+  });
 }
+
+test("10.92 [postgres] pending contract moves makes the same number of round trips to the server for thirty as for two, and however many contract changes open increments already hold", async () => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const { work, flight, pool } = await storytree.openProject(name);
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ title: "1 · Email form", story: story.id });
+    const link = await work.addCapability({ title: "2 · Confirmation link", story: story.id });
+    const contracts: string[] = [];
+    for (let n = 1; n <= 65; n++) contracts.push((await work.addContract({ title: `1.${n} · Contract ${n}`, capability: form.id })).id);
+    const increments: string[] = [];
+    for (let n = 0; n < 4; n++) {
+      const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+      await flight.advanceIncrement(increment.id, "active");
+      increments.push(increment.id);
+    }
+    const [single, held, pair, many] = increments as [string, string, string, string];
+    const move = (id: string) => ({ record: id, fields: { capability: link.id } });
+    let count = 0;
+    const counted = new WeakSet<object>();
+    const counting = <T extends { query: (...args: never[]) => unknown }>(client: T): T => {
+      if (counted.has(client)) return client;
+      counted.add(client);
+      const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+      client.query = ((...args: unknown[]) => (count++, query(...args))) as T["query"];
+      return client;
+    };
+    type Taken = { query: (...args: never[]) => unknown };
+    const taken = pool.connect.bind(pool) as unknown as (done?: (error: unknown, client: Taken | undefined, release: unknown) => void) => Promise<Taken> | undefined;
+    pool.connect = ((done?: (error: unknown, client: Taken | undefined, release: unknown) => void) =>
+      done === undefined ? taken()!.then(counting) : taken((error, client, release) => done(error, client === undefined ? client : counting(client), release))) as unknown as typeof pool.connect;
+    const queries = async (write: () => Promise<unknown>): Promise<number> => {
+      count = 0;
+      await write();
+      return count;
+    };
+
+    await flight.pendChange(single, move(contracts[0]!));
+    await flight.dropPending(single, contracts[0]!, "warm-up");
+    const onNone = await queries(() => flight.pendChange(single, move(contracts[1]!)));
+    for (const id of contracts.slice(2, 32)) await flight.pendChange(held, move(id));
+    const onThirty = await queries(() => flight.pendChange(single, move(contracts[32]!)));
+    assert.ok(onNone > 0, "control: the queries are counted");
+    assert.equal(onThirty, onNone, `one move takes ${onThirty} queries with thirty already pending, ${onNone} with none`);
+
+    const two = await queries(() => flight.pendChanges(pair, contracts.slice(33, 35).map(move)));
+    const thirty = await queries(() => flight.pendChanges(many, contracts.slice(35).map(move)));
+    assert.ok(two > 0, "control: the list's queries are counted");
+    assert.equal(thirty, two, `thirty moves take ${thirty} queries, two ${two}`);
+    assert.ok(onNone <= 15 && two <= 15, `a few round trips: ${onNone} for one move, ${two} for a list`);
+  } finally {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});

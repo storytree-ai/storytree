@@ -423,6 +423,9 @@ importers:
 
   packages/ci-harvest:
     dependencies:
+      '@storytree/base-dev-loop':
+        specifier: workspace:*
+        version: link:../base-dev-loop
       '@storytree/ci-health':
         specifier: workspace:*
         version: link:../ci-health

@@ -190,6 +190,20 @@ test("4.34 · a failed test is placed in its own unit's package: under a single-
     .tests.includes("9.9 · a test the repeat line never listed"), "an unplaced repeat-pass failure is still a failing test");
 });
 
+test("4.34 · a plugin under factory/plugins/ is a unit of its own: in the pull request's reach when it changes it and outside it when it does not, with its failed tests placed under its package or single-file heading and in the repeat pass", () => {
+  const changed = reachOf(["factory/plugins/voice/src/listen.ts", "factory/plugins/README.md", "packages/library/src/a.ts"]);
+  assert.deepEqual([...changed].sort(), ["factory/plugins/voice", "packages/library"]);
+  const red = job("verify on Linux", logged("  FAIL    factory/plugins/voice — 3 s"));
+  assert.equal(readFailures([ci([red])], changed).outside, false, "a plugin the pull request changes is in reach");
+  assert.equal(readFailures([ci([red])], reachOf(["packages/library/src/a.ts"])).outside, true, "a plugin it does not change is outside its reach");
+  const where = (...lines) => readFailures([ci([job("verify on Windows 1/2", logged(...lines))])], reachOf([])).where;
+  assert.deepEqual(where("=== factory/plugins/voice ===", "✖ 1.1 · it listens (5ms)", "=== factory/plugins/mail/src/send.test.ts ===", "✖ 2.1 · it sends (7ms)",
+    "  FAIL    factory/plugins/voice — 3 s", "  FAIL    factory/plugins/mail — 4 s"),
+  { "1.1 · it listens": "factory/plugins/voice", "2.1 · it sends": "factory/plugins/mail" }, "each test is placed in the plugin of its own heading");
+  assert.deepEqual(where("=== packages/keys ===", "repeat: 1 new test, 5 times each: factory/plugins/voice/src/listen.test.ts › 3.4 · it hears", "✖ 3.4 · it hears (3ms)"),
+    { "3.4 · it hears": "factory/plugins/voice" }, "a repeat-pass failure is placed by the plugin of the file its repeat line lists it under");
+});
+
 const PACKAGES = ["packages/keys", "packages/library", "packages/forest", "apps/desktop", "apps/web"];
 const heading = fc.constantFrom(...PACKAGES).chain((pkg) => fc.oneof(
   fc.constant({ pkg, line: `=== ${pkg} ===` }),

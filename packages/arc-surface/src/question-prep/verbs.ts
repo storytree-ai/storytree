@@ -11,7 +11,7 @@ import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-ma
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 
 import { cloudRoute } from "./question-prep-cloud.js";
-import { prepUnitCommand, wakeQuestionPrep } from "./question-prep.js";
+import { prepUnitCommand, wakeQuestionPrep, type PrepWakeInput } from "./question-prep.js";
 
 type PrepContext = Parameters<typeof ran.act>[1];
 
@@ -89,6 +89,37 @@ async function questionStillOpen(context: PrepContext, question: string): Promis
   return (await context.library.history({ id: question, actions: ["retired"] })).length === 0;
 }
 
+async function librarySinks(context: PrepContext): Promise<Pick<PrepWakeInput, "record" | "tell" | "reported" | "noted" | "stillOpen" | "laneStarted">> {
+  const { recorded, told, notes } = await priorAttempts(context);
+  return {
+    async record(outcome) {
+      const key = `${outcome.attempt}:${outcome.outcome}`;
+      if (recorded.has(key)) return;
+      await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
+      recorded.add(key);
+    },
+    async tell(fyi) {
+      const { attempt, ...fields } = fyi;
+      const earlier = await unreplacedFailures(context, fyi.about);
+      const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
+      if (attempt === undefined) {
+        await context.library.recordFyi(withReplaces);
+        return;
+      }
+      const key = `${attempt}:${fyi.about}`;
+      if (told.has(key)) return;
+      await context.library.recordFyi(withReplaces);
+      told.add(key);
+    },
+    reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
+    noted: (attempt) => notes.get(attempt),
+    stillOpen: (question) => questionStillOpen(context, question),
+    async laneStarted({ lane, deadline }) {
+      await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
+    },
+  };
+}
+
 const prepWake = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
   consumers: ["agent"],
@@ -124,11 +155,12 @@ const prepWake = verb({
     const selected = precheck === true ? await withNamedLibraries(server, own, (others) => questionsToPrep(context.library, others)) : undefined;
     const questions = [...new Set([...(await openAmong(context, server, words)), ...(selected?.toPrep ?? []), ...(selected?.toScore ?? [])])];
     const notOpen = given.filter((_, at) => !questions.includes(words[at]!));
-    const { recorded, told, notes } = await priorAttempts(context);
+    const sinks = await librarySinks(context);
     const cloud = await cloudRoute(home);
     const woke = await wakeQuestionPrep({
       dir: dir ?? path.join(lanes, "question-prep"),
       raised: questions,
+      leftOut: words.filter((word) => !questions.includes(word)),
       process: PREP_PROCESS_ID,
       now: new Date(),
       alive: (pid) => {
@@ -162,31 +194,7 @@ const prepWake = verb({
         holder: { reason: run.unit ?? run.name, machine: os.hostname(), pid: process.pid, session: context.session },
       }),
       releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
-      async record(outcome) {
-        const key = `${outcome.attempt}:${outcome.outcome}`;
-        if (recorded.has(key)) return;
-        await ran.act({ process: outcome.process, outcome: outcome.outcome, note: outcome.note }, context, COMMAND_WORDS);
-        recorded.add(key);
-      },
-      async tell(fyi) {
-        const { attempt, ...fields } = fyi;
-        const earlier = await unreplacedFailures(context, fyi.about);
-        const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
-        if (attempt === undefined) {
-          await context.library.recordFyi(withReplaces);
-          return;
-        }
-        const key = `${attempt}:${fyi.about}`;
-        if (told.has(key)) return;
-        await context.library.recordFyi(withReplaces);
-        told.add(key);
-      },
-      reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
-      noted: (attempt) => notes.get(attempt),
-      stillOpen: (question) => questionStillOpen(context, question),
-      async laneStarted({ lane, deadline }) {
-        await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
-      },
+      ...sinks,
       ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),

@@ -1,7 +1,8 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { reportLockfileAdditions } from "../lockfile/lockfile-additions.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedDirectly(import.meta.url)) {
   await reportLockfileAdditions({ root: fileURLToPath(new URL("../../../..", import.meta.url)) });
 }

@@ -250,7 +250,7 @@ test("1.33 · after it SIGKILLs a leftover that ignored SIGTERM, the runner wait
       if (alive(leftover())) kill(leftover(), "SIGKILL");
     }
   };
-  assert.equal(await aliveAfterTheWait(60_000, 1_500), false, "a leftover slow to die, with killWaitMs far longer: the runner must wait until it is dead, past graceMs");
+  assert.equal(await aliveAfterTheWait(60_000, 6_000), false, "a leftover slow to die, with killWaitMs far longer: the runner must wait until it is dead, past graceMs");
   assert.equal(await aliveAfterTheWait(500, 20_000), true, "a leftover that outlasts killWaitMs: the runner must stop waiting while it still runs");
 });
 

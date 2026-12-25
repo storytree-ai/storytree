@@ -14,6 +14,7 @@ import {
   readFileSync,
   rmdirSync,
   rmSync,
+  statSync,
   writeFileSync,
   writeSync,
 } from "node:fs";
@@ -50,6 +51,7 @@ export interface ClusterOptions {
 export interface StartOptions extends ClusterOptions {
   readonly dataDir: string;
   readonly port?: number;
+  readonly pickPort?: () => Promise<number>;
   readonly serverLog?: string;
   readonly owner?: string;
   readonly settings?: Readonly<Record<string, string>>;
@@ -195,7 +197,8 @@ export async function start(options: StartOptions): Promise<LocalPostgres> {
   const tools = toolsFor(dataDir, options);
   const serverLog = options.serverLog ?? `${dataDir}.log`;
   const log = options.log ?? (() => {});
-  const port = options.port ?? (await freePort());
+  const pickPort = options.pickPort ?? freePort;
+  let port = options.port ?? (await pickPort());
   const settings = Object.entries(options.settings ?? {}).map(([name, value]) => {
     if (!/^[a-z_][a-z0-9_.]*$/.test(name) || !/^[\w.:-]+$/.test(value)) {
       throw new Error(`the server setting ${name}=${JSON.stringify(value)} is not a plain name and one plain word`);
@@ -226,13 +229,7 @@ export async function start(options: StartOptions): Promise<LocalPostgres> {
       handOver(tools, serverLog);
     }
     const started = Date.now();
-    const code = await tool(tools, "pg_ctl", [
-      "-D", dataDir,
-      "-o", `-p ${port} -c listen_addresses=127.0.0.1${settings.join("")}`,
-      "-l", serverLog,
-      "-w", "start",
-    ]);
-    if (code !== 0) throw new Error(`pg_ctl start failed with exit code ${code}; see ${serverLog} and ${tools.toolLog}`);
+    port = await startServer(dataDir, record, port, options.port !== undefined, pickPort, serverLog, settings, tools);
     log(`listening on 127.0.0.1:${port} (started in ${since(started)})`);
     try {
       await provisionClient(installation, client, port, log);
@@ -263,6 +260,40 @@ export async function start(options: StartOptions): Promise<LocalPostgres> {
       return stopping;
     },
   };
+}
+
+async function startServer(
+  dataDir: string,
+  record: OwnerRecord,
+  firstPort: number,
+  portWasGiven: boolean,
+  pickPort: () => Promise<number>,
+  serverLog: string,
+  settings: readonly string[],
+  tools: Tools,
+): Promise<number> {
+  let port = firstPort;
+  for (let attempt = 1; ; attempt++) {
+    const serverFrom = logSize(serverLog);
+    const toolFrom = logSize(tools.toolLog);
+    const code = await tool(tools, "pg_ctl", [
+      "-D", dataDir,
+      "-o", `-p ${port} -c listen_addresses=127.0.0.1 -c lc_messages=C${settings.join("")}`,
+      "-l", serverLog,
+      "-w", "start",
+    ]);
+    if (code === 0) return port;
+    if (portWasGiven || attempt === 5 || !saysPortInUse(readFrom(serverLog, serverFrom), port)) {
+      throw new Error(`pg_ctl start failed with exit code ${code}; see ${serverLog} and ${tools.toolLog}`, {
+        cause: new Error(
+          `the end of what this start added to ${serverLog}:\n${lastLines(serverLog, serverFrom)}` +
+            `\n\nthe end of what this start added to ${tools.toolLog}:\n${lastLines(tools.toolLog, toolFrom)}`,
+        ),
+      });
+    }
+    port = await pickPort();
+    replaceFile(ownerFile(dataDir), JSON.stringify({ ...record, port }));
+  }
 }
 
 async function claim(dataDir: string, record: OwnerRecord, tools: Tools, log: (message: string) => void): Promise<void> {
@@ -551,6 +582,26 @@ function readText(file: string): string {
   } catch {
     return "";
   }
+}
+
+function logSize(file: string): number {
+  return statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+}
+
+function readFrom(file: string, offset: number): string {
+  try {
+    return readFileSync(file).subarray(offset).toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function lastLines(file: string, offset: number): string {
+  return readFrom(file, offset).trimEnd().split("\n").slice(-40).join("\n");
+}
+
+function saysPortInUse(log: string, port: number): boolean {
+  return log.includes(`Is another postmaster already running on port ${port}?`);
 }
 
 function isCode(error: unknown, code: string): boolean {

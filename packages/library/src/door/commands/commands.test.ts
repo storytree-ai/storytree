@@ -316,6 +316,64 @@ test("17.20 · library edit's answer for an edit held on the caller's increment 
   assert.ok(!next.some((command) => command.startsWith("library edit") && command.includes("--live")), JSON.stringify(next));
 });
 
+test("17.86 · library edit giving an existing decision its frontCoverOf, run by a session holding an increment claimed on a branch, answers that the edit is live now and does not wait on that increment, and names the shelves the decision had before; an edit of other fields, or a session holding no increment, gets neither", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Mail" });
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Redo it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const decision = await library.recordDecision({ title: "Mail by queue", text: "Mail is queued.", status: "accepted", frontCoverOf: [form.id, story.id] });
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project: "the-folder-project", session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    claims: async () => [{ session: "lane", increment: increment.id, since: "2026-11-03T00:00:00.000Z", branch: "claude/address-form" }],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+
+  const moved = await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: mail.id } }, contextOf("lane"), WORDS);
+  assert.match(moved.text, /live now/, moved.text);
+  assert.match(moved.text, /does not wait/, moved.text);
+  assert.ok(moved.text.includes(increment.id), moved.text);
+  assert.ok(moved.text.includes(form.id), moved.text);
+  assert.ok(moved.text.includes(story.id), moved.text);
+
+  const retitled = await edit.act({ "<id>": decision.id, "<fields>": { title: "Mail later" } }, contextOf("lane"), WORDS);
+  assert.doesNotMatch(retitled.text, /live now|does not wait/, retitled.text);
+  assert.ok(!retitled.text.includes(increment.id), retitled.text);
+  assert.ok(!retitled.text.includes(mail.id), retitled.text);
+
+  const second = await library.recordDecision({ title: "Mail by hand", text: "Mail is sent by hand.", status: "accepted", frontCoverOf: [mail.id] });
+  const unheld = await edit.act({ "<id>": second.id, "<fields>": { frontCoverOf: form.id } }, contextOf("other"), WORDS);
+  assert.doesNotMatch(unheld.text, /live now|does not wait/, unheld.text);
+  assert.ok(!unheld.text.includes(increment.id), unheld.text);
+  assert.ok(!unheld.text.includes(mail.id), unheld.text);
+
+  const undo = new RegExp(`library edit ${decision.id}[^\`\n]*`).exec(moved.text)?.[0] ?? "";
+  assert.deepEqual(/--frontCoverOf ([a-z0-9_,]+)/.exec(undo)?.[1]?.split(",").sort(), [form.id, story.id].sort(), moved.text);
+  assert.ok(undo.includes(`--project ${project}`), moved.text);
+
+  const shelfless = await library.recordDecision({ title: "Mail in batches", text: "Mail is sent in batches.", status: "accepted" });
+  const shelvesOf = async () => ((await library.get(shelfless.id))?.fields as { frontCoverOf?: string[] }).frontCoverOf ?? [];
+  const filed = await edit.act({ "<id>": shelfless.id, "<fields>": { frontCoverOf: mail.id } }, contextOf("lane"), WORDS);
+  const removal = new RegExp(`library edit ${shelfless.id}[^\`\n]*`).exec(filed.text)?.[0] ?? "";
+  assert.ok(removal.includes("--remove frontCoverOf"), filed.text);
+  assert.ok(removal.includes(`--project ${project}`), filed.text);
+  assert.deepEqual(await shelvesOf(), [mail.id]);
+  await edit.act({ "<id>": shelfless.id, "<fields>": {}, remove: ["frontCoverOf"] }, contextOf("lane"), WORDS);
+  assert.deepEqual(await shelvesOf(), [], "the undo leaves it with no shelf, as before");
+});
+
 test("17.19 · library new decision refuses an accepted decision with no authority, with nothing written, naming adr new; with an authority it writes it (friction_b2b343a7a75e)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

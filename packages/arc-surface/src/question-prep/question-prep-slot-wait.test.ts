@@ -257,6 +257,33 @@ test("6.11, 6.2 · a waiting attempt whose unit cannot be stopped keeps running 
   }, watchedGuard(() => undefined, events));
 });
 
+for (const { why, refuse } of [
+  { why: "another machine holds its lease", refuse: async () => undefined },
+  { why: "the lease store is out", refuse: async () => { throw new Error("the lease store is unavailable"); } },
+]) {
+  test(`6.11, 6.2 · a withdrawn attempt's question whose next attempt cannot start because ${why} stays in pending.json and pending, with no failure, and a later wake starts it`, async () => {
+    const guard = inMemoryLeaseGuard();
+    let refusing = false;
+    await withBox(async (box) => {
+      const queue = slotQueue(box);
+      const old = await waitingAttempt(box, queue, Q[0]);
+      refusing = true;
+
+      const woke = await box.wake([], { at: 60, slotWaits: queue, cloud: { room: 1 } });
+
+      assert.notEqual((await box.journal(old)).withdrawn, undefined, woke.said);
+      assert.deepEqual({ pending: woke.pending, saved: await box.pending(), fired: box.fired.length, launched: box.launched.length }, { pending: [Q[0]], saved: [Q[0]], fired: 0, launched: 1 }, woke.said);
+
+      refusing = false;
+      const later = await box.wake([], { at: 120, slotWaits: queue, cloud: { room: 1 } });
+
+      assert.deepEqual(firedFor(box), [[Q[0]]], later.said);
+      assert.deepEqual({ pending: later.pending, saved: await box.pending(), concerns: later.concerns, standing: later.standing }, { pending: [], saved: [], concerns: [], standing: [] }, later.said);
+      assert.deepEqual({ recorded: box.recorded, told: box.told }, { recorded: [], told: [] });
+    }, { takeLease: async (run) => (refusing ? refuse() : guard.takeLease(run)), releaseLease: guard.releaseLease });
+  });
+}
+
 for (const cloud of [undefined, { room: 2 }]) {
   test(`6.12 · with ${cloud === undefined ? "no cloud" : "cloud room"}, a later wake withdraws a waiting attempt whose question needs no prep, starts nothing for it, takes the question out of pending.json and names it in notNeeded and the reply, leaving an attempt that is not waiting alone`, async () => {
     const events: string[] = [];

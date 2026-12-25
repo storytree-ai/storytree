@@ -160,13 +160,14 @@ export async function queueForSlot(db: pg.Pool, attempt: string, ticket: { reado
   return String(rows[0]!.ticket);
 }
 
-export async function withCloudPrep(home: string, projects: readonly { name: string; checkout?: string }[], body: (fired: string[]) => Promise<void>): Promise<void> {
+export async function withCloudPrep(home: string, projects: readonly { name: string; checkout?: string }[], body: (fired: string[]) => Promise<void>, onFire: () => Promise<void> = async () => undefined): Promise<void> {
   await mkdir(path.join(home, ".storytree"), { recursive: true });
   await writeFile(path.join(home, ".storytree", "secrets.json"), JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-test" }));
   const fired: string[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = (async (_url: unknown, init?: { readonly body?: unknown }) => {
     fired.push((JSON.parse(String(init?.body)) as { text: string }).text);
+    await onFire();
     return new Response(JSON.stringify({ claude_code_session_id: `session_${fired.length}` }), { status: 200 });
   }) as typeof fetch;
   try {
@@ -174,4 +175,26 @@ export async function withCloudPrep(home: string, projects: readonly { name: str
   } finally {
     globalThis.fetch = real;
   }
+}
+
+export function cuttingOffOnce(server: NonNullable<SessionVerbContext["server"]>, after: () => boolean): NonNullable<SessionVerbContext["server"]> {
+  let cut = false;
+  const over = <T extends object>(target: T, name: PropertyKey, replacement: unknown): T => new Proxy(target, {
+    get(of, key) {
+      if (key === name) return replacement;
+      const value: unknown = Reflect.get(of, key);
+      return typeof value === "function" ? value.bind(of) : value;
+    },
+  });
+  const real = server as unknown as { ownDatabase(...args: unknown[]): Promise<pg.Pool> };
+  return over(server, "ownDatabase", async (...args: unknown[]) => {
+    const pool = await real.ownDatabase(...args);
+    return over(pool, "query", (...query: unknown[]) => {
+      if (!cut && after()) {
+        cut = true;
+        return Promise.reject(new Error("terminating connection due to administrator command"));
+      }
+      return (pool.query as (...all: unknown[]) => unknown).apply(pool, query);
+    });
+  });
 }

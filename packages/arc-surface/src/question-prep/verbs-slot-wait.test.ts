@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,7 +9,7 @@ import type { Library } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
 import type pg from "pg";
 
-import { ENGINE_SLOTS, NOT_WINDOWS, PREP_PROCESS, PROCESS, RECORD_ARGV, WORDS, journalsOf, prepWake, queueForSlot, raiseOpen, withCloudPrep, withFakeSystemctl, withFakeSystemdRun, withPoolRecord, withRunner, type DoorJournal } from "./testing/wake-door.js";
+import { ENGINE_SLOTS, NOT_WINDOWS, PREP_PROCESS, PROCESS, RECORD_ARGV, WORDS, cuttingOffOnce, journalsOf, prepWake, queueForSlot, raiseOpen, withCloudPrep, withFakeSystemctl, withFakeSystemdRun, withPoolRecord, withRunner, type DoorJournal } from "./testing/wake-door.js";
 
 const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
 
@@ -107,6 +108,83 @@ test("6.11, 6.2 · `schedule prep-wake` whose unit stop fails keeps the attempt,
         assert.equal(fired.length, 1, moved.text);
         assert.deepEqual(await slotTickets(db), []);
         assert.equal((await journalsOf(box.dir)).length, 2);
+      });
+    });
+  });
+});
+
+for (const { then, change, left } of [
+  { then: "takes a slot", change: "UPDATE lease_tickets SET held_at = now() WHERE ticket = $1", left: 1 },
+  { then: "leaves the queue", change: "DELETE FROM lease_tickets WHERE ticket = $1", left: 0 },
+]) {
+  test(`6.11, 6.2 · \`schedule prep-wake\` leaves alone an attempt that was waiting when the wake looked and ${then} before its turn to move: its unit is not stopped, and it keeps its ticket, question lease and session`, { skip: NOT_WINDOWS }, async () => {
+    await withRunner(async (context, library, log) => {
+      await writeProcess(library);
+      const [first, second] = await raiseOpen(library, "First", "Second");
+      const db = await leaseCore.leasesPool(context.server);
+      const projects = [{ name: context.project }];
+      await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+        const systemctl = await withFakeSystemctl(box.home);
+        await withPoolRecord(projects, async () => {
+          const started = await prepWake.act({ questions: [first, second], dir: box.dir }, context, WORDS);
+          assert.equal(started.data?.state, "started", started.text);
+        });
+        const moving = await attemptFor(box.dir, first);
+        const slipping = await attemptFor(box.dir, second);
+        await queueForSlot(db, moving.name);
+        const slot = await queueForSlot(db, slipping.name);
+
+        await withCloudPrep(box.home, projects, async (fired) => {
+          const woke = await prepWake.act({ dir: box.dir }, context, WORDS);
+
+          assert.deepEqual(await systemctl.stops(), [`--user stop ${moving.unit}`], woke.text);
+          assert.equal(fired.length, 1, woke.text);
+          assert.ok(fired[0]!.includes(` for ${first}\n`), fired[0]);
+          assert.equal((await attemptFor(box.dir, second)).withdrawn, undefined);
+          assert.deepEqual(await prepTickets(db, second), [slipping.leaseTicket]);
+          assert.deepEqual(await slotTickets(db), left === 1 ? [slot] : []);
+          assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
+          assert.deepEqual(await library.list("fyi"), []);
+        }, async () => {
+          await db.query(change, [slot]);
+        });
+      });
+    });
+  });
+}
+
+test("6.11, 6.2 · `schedule prep-wake` that stops a waiting unit and then cannot free its engine-slots ticket still withdraws the attempt, moves its question to the cloud and records no failure then or later", { skip: NOT_WINDOWS }, async () => {
+  await withRunner(async (context, library, log) => {
+    await writeProcess(library);
+    const [question] = await raiseOpen(library, "Waiting");
+    const db = await leaseCore.leasesPool(context.server);
+    const projects = [{ name: context.project }];
+    await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
+      const systemctl = await withFakeSystemctl(box.home);
+      await withPoolRecord(projects, async () => {
+        const first = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
+        assert.equal(first.data?.state, "started", first.text);
+      });
+      const old = await attemptFor(box.dir, question);
+      await queueForSlot(db, old.name);
+      const cutting = cuttingOffOnce(context.server, () => existsSync(path.join(box.home, "stopped")));
+
+      await withCloudPrep(box.home, projects, async (fired) => {
+        const woke = await prepWake.act({ dir: box.dir }, { ...context, server: cutting }, WORDS);
+
+        assert.deepEqual(await systemctl.stops(), [`--user stop ${old.unit}`], woke.text);
+        assert.equal(fired.length, 1, woke.text);
+        const all = await journalsOf(box.dir);
+        const gone = all.find(({ name }) => name === old.name)!;
+        const next = all.find(({ name }) => name !== old.name)!;
+        assert.deepEqual({ count: all.length, withdrawn: gone.withdrawn !== undefined, outcome: gone.outcome }, { count: 2, withdrawn: true, outcome: undefined }, woke.text);
+        assert.deepEqual(await prepTickets(db, question), [next.leaseTicket]);
+
+        const later = await prepWake.act({ dir: box.dir }, context, WORDS);
+
+        assert.deepEqual({ concerns: later.data?.concerns, standing: later.data?.standing, fired: fired.length }, { concerns: [], standing: [], fired: 1 }, later.text);
+        assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
+        assert.deepEqual(await library.list("fyi"), []);
       });
     });
   });

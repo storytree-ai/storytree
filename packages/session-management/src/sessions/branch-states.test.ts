@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { mock, test } from "node:test";
 
@@ -385,39 +385,42 @@ test("4.47 the open-pulls look reads when a pull request's earliest check run st
   });
 });
 
-test("4.21 the look never stalls its process: while git takes its time asking origin, a timer due meanwhile still fires promptly (ADR-0836 D3: the app's minute look runs on its main process)", async (t) => {
+test("4.21 the look never stalls its process: while git takes its time asking origin, a timer due meanwhile still fires (ADR-0836 D3: the app's minute look runs on its main process)", async (t) => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
     await withTempDir(async (dir) => {
       const repo = path.join(dir, "site");
       git(dir, "init", "-q", "-b", "main", repo);
-      const roundTripMs = 3_000;
+      const origin = path.join(dir, "origin.git");
+      git(dir, "init", "-q", "--bare", origin);
+      const asked = path.join(dir, "asked");
+      const release = path.join(dir, "release");
+      const quoted = (file: string) => `'${file.replace(/\\/g, "/")}'`;
       git(repo, "remote", "add", "origin", "ssh://origin.invalid/site.git");
-      git(repo, "config", "core.sshCommand", `node -e "setTimeout(() => {}, ${roundTripMs})"`);
+      git(repo, "config", "ssh.variant", "simple");
+      git(repo, "config", "core.sshCommand", `slow() { : > ${quoted(asked)}; n=0; while [ -e ${quoted(asked)} ] && [ ! -e ${quoted(release)} ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; [ -e ${quoted(release)} ] && git upload-pack ${quoted(origin)}; }; slow`);
       await log.append(project, { session: "laptop", harness: "claude-code", source: "hook", machine: "elsewhere", folder: "C:\\site", branch: "claude/laptop", kind: "file-edited", files: ["x.ts"] });
 
       const watcher = { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
       const retryTest = { diagnostic: (message: string) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
-      const stalledTimer = (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("a timer waited");
-      await retryStep(retryTest, "timer behind the look", async () => {
-        let last = performance.now();
-        let worst = 0;
+      const noAnswer = (error: unknown) => error instanceof assert.AssertionError && error.message.startsWith("the slow origin");
+      await retryStep(retryTest, "git given up on before the slow origin answered", async () => {
+        rmSync(asked, { force: true });
+        rmSync(release, { force: true });
+        let fired = 0;
         const ticking = setInterval(() => {
-          const now = performance.now();
-          worst = Math.max(worst, now - last);
-          last = now;
+          if (existsSync(asked) && ++fired === 5) writeFileSync(release, "");
         }, 10);
-        const started = performance.now();
+        let written: Line[];
         try {
-          await resolveBranches(watcher, { allMergedPulls: async () => new Map(), allOpenPulls: async () => undefined, everyMs: 0, machine: "here" });
-          await new Promise((done) => setTimeout(done, 30));
+          written = await resolveBranches(watcher, { allMergedPulls: async () => new Map(), allOpenPulls: async () => undefined, everyMs: 0, machine: "here" });
         } finally {
           clearInterval(ticking);
         }
-        assert.ok(performance.now() - started >= roundTripMs, "the look waited on the slow origin");
-        assert.ok(worst < roundTripMs / 2, `a timer waited ${Math.round(worst)} ms behind the look`);
-      }, { retryable: stalledTimer });
+        assert.ok(fired >= 5 && written.length > 0, `the slow origin's answer did not reach the look: origin ${existsSync(asked) ? "was" : "was never"} asked, and the timer fired ${fired} of 5 times while it waited`);
+        assert.deepEqual(written.map((line) => (line.kind === "branch-state" ? [line.of, line.open, line.how] : line.kind)), [["claude/laptop", false, "deleted"]]);
+      }, { retryable: noAnswer });
     });
   } finally {
     await log.close();

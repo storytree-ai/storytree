@@ -404,7 +404,7 @@ const edit = verb({
     const renamed = renumbered((done.edited.fields as { title?: string }).title, false);
     const had = (record.fields as { frontCoverOf?: string[] }).frontCoverOf;
     const covered = record.type === "decision" && fields.frontCoverOf !== undefined
-      ? liveSaid(await context.claims(), context.session, `\`storytree library edit ${id} ${had?.length ? `--frontCoverOf ${had.join(",")}` : "--remove frontCoverOf"} --project ${context.project}\``)
+      ? liveSaid(await context.claims(), context.session, `\`storytree library edit ${id} ${had?.length ? `--frontCoverOf ${had.join(",")}` : "--remove frontCoverOf"} --project ${context.library.name}\``)
       : "";
     return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${renamed}${bare}${covered}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },

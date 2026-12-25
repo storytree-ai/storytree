@@ -15,7 +15,7 @@ async function hookBeside(script: string | undefined): Promise<string | undefine
   return existsSync(hook) ? hook : undefined;
 }
 
-function hooksSaid(report: SetupReport): string[] {
+export function hooksSaid(report: SetupReport): string[] {
   if (report.hooks === undefined) {
     return ["Hooks: not checked. This storytree command is not beside storytree's hooks, so it cannot register them: run the storytree your agent's setup put on your path."];
   }

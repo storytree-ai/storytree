@@ -125,6 +125,19 @@ test(`14.19 · bareTestHarnessProblems refuses node --test on a file that is no 
   }
 });
 
+test(`14.19 · bareTestHarnessProblems refuses the steps of every job, each under its own job's name: in a ci.yml whose job platforms runs node on ${HARNESS} and whose second job repeat-added runs node --test, one problem names job platforms and ${HARNESS} and the other job repeat-added and --test (${ESCAPE})`, async (t) => {
+  const file = "packages/cli/src/arguments.test.ts";
+  const second = `  repeat-added:\n    runs-on: windows-latest\n    steps:\n      - uses: actions/checkout@v6\n      - run: node --test ${file}\n`;
+  const workflow = `${ciYml(`node --import tsx ${HARNESS}`)}${second}`;
+  const problems = await problemsOf(t, { ...REPOSITORY_FILES, ...scriptFiles(file), ".github/workflows/ci.yml": workflow });
+  assert.equal(problems.length, 2, problems.join("\n"));
+  for (const [job, at] of [["platforms", HARNESS], ["repeat-added", "--test"]]) {
+    const found = problems.filter((problem) => new RegExp(`\\bjob ${job}\\b`).test(problem));
+    assert.equal(found.length, 1, `one problem for job ${job}:\n${problems.join("\n")}`);
+    assertRefuses(found[0], { workflow: "ci.yml", job, at });
+  }
+});
+
 test(`14.19 · bareTestHarnessProblems takes its test entries from the last command of the root package.json's own test and test:<name> scripts: in a nightly.yaml, node scripts/run-tests.mjs and node --import tsx tools/e2e.ts are each refused, while the test script's earlier guard, the register.mjs its last command hands to --import and the scripts testdata and gate name pass (${ESCAPE})`, async (t) => {
   const files = {
     "package.json": rootPackage({

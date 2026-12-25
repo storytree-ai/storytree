@@ -353,10 +353,15 @@ test("17.86 · library edit giving an existing decision its frontCoverOf, run by
   assert.ok(!retitled.text.includes(increment.id), retitled.text);
   assert.ok(!retitled.text.includes(mail.id), retitled.text);
 
-  const unheld = await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: form.id } }, contextOf("other"), WORDS);
+  const second = await library.recordDecision({ title: "Mail by hand", text: "Mail is sent by hand.", status: "accepted", frontCoverOf: [mail.id] });
+  const unheld = await edit.act({ "<id>": second.id, "<fields>": { frontCoverOf: form.id } }, contextOf("other"), WORDS);
   assert.doesNotMatch(unheld.text, /live now|does not wait/, unheld.text);
   assert.ok(!unheld.text.includes(increment.id), unheld.text);
   assert.ok(!unheld.text.includes(mail.id), unheld.text);
+
+  const undo = new RegExp(`library edit ${decision.id}[^\`\n]*`).exec(moved.text)?.[0] ?? "";
+  assert.deepEqual(/--frontCoverOf ([a-z0-9_,]+)/.exec(undo)?.[1]?.split(",").sort(), [form.id, story.id].sort(), moved.text);
+  assert.ok(undo.includes(`--project ${project}`), moved.text);
 });
 
 test("17.19 · library new decision refuses an accepted decision with no authority, with nothing written, naming adr new; with an authority it writes it (friction_b2b343a7a75e)", async (t) => {

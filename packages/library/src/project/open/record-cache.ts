@@ -18,6 +18,8 @@ interface CachedRow {
   updated_at: string;
 }
 
+const PART = 500;
+
 interface Change {
   seq: number;
   quiet: boolean;
@@ -151,7 +153,7 @@ export class CachedTransactions implements Transactions {
   }
 
   async #catchUp(db: DatabaseSync): Promise<void> {
-    const cursors = this.#cursors(db);
+    let cursors = this.#cursors(db);
     if (cursors === undefined || cursors.quiet === undefined) {
       const { seq, quiet, records } = await this.#whole();
       this.#keep(db, (stored) => {
@@ -163,33 +165,41 @@ export class CachedTransactions implements Transactions {
       });
       return;
     }
-    const changes = await this.#changes(cursors.seq, cursors.quiet);
-    if (changes.length === 0) return;
-    const seq = Math.max(cursors.seq, ...changes.flatMap((change) => change.quiet ? [] : [change.seq]));
-    const quiet = Math.max(cursors.quiet, ...changes.flatMap((change) => change.quiet ? [change.seq] : []));
-    this.#keep(db, (stored) => {
-      if (stored !== undefined && Math.max(stored.seq, stored.quiet ?? 0) >= Math.max(seq, quiet)) return;
-      for (const change of changes) {
-        if (change.record === undefined) db.prepare("DELETE FROM record_v1 WHERE domain = ? AND id = ?").run(this.#domain, change.id);
-        else this.#put(db, change.record);
-      }
-      db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = max(seq, excluded.seq)").run(this.#domain, seq);
-      db.prepare("INSERT INTO quiet_cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = max(seq, excluded.seq)").run(this.#domain, quiet);
-    });
+    while (cursors?.quiet !== undefined) {
+      const from = { seq: cursors.seq, quiet: cursors.quiet };
+      const changes = await this.#changes(from.seq, from.quiet);
+      if (changes.length === 0) return;
+      const seq = changes.findLast((change) => !change.quiet)?.seq ?? from.seq;
+      const quiet = changes.findLast((change) => change.quiet)?.seq ?? from.quiet;
+      let last = false;
+      this.#keep(db, (stored) => {
+        if (stored?.seq !== from.seq || stored.quiet !== from.quiet) return;
+        for (const change of changes) {
+          if (change.record === undefined) db.prepare("DELETE FROM record_v1 WHERE domain = ? AND id = ?").run(this.#domain, change.id);
+          else this.#put(db, change.record);
+        }
+        db.prepare("INSERT INTO cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = excluded.seq").run(this.#domain, seq);
+        db.prepare("INSERT INTO quiet_cursor_v1 (domain, seq) VALUES (?, ?) ON CONFLICT (domain) DO UPDATE SET seq = excluded.seq").run(this.#domain, quiet);
+        last = changes.length < PART;
+      });
+      if (last) return;
+      cursors = this.#cursors(db);
+    }
   }
 
   async #changes(since: number, quietSince: number): Promise<Change[]> {
     if (!(await this.#quieted())) {
-      const entries = await this.#inner.history({ since });
+      const entries = await this.#inner.history({ since, oldest: PART });
       return entries.map((entry) => ({ seq: entry.seq, quiet: false, id: entry.recordId, record: entry.action === "retired" ? undefined : entry.record }));
     }
     const { rows } = await this.#pool.query<{ kind: string; seq: string; id: string; action: string; record: RecordEnvelope }>(
-      `SELECT 'e' AS kind, seq, record_id AS id, action, record FROM record_event WHERE seq > $1
+      `WITH logged AS (SELECT seq, record_id AS id, action, record FROM record_event WHERE seq > $1 ORDER BY seq LIMIT $3)
+       SELECT 'e' AS kind, seq, id, action, record FROM logged
        UNION ALL
-       SELECT 'q', quiet_seq, id, 'updated', jsonb_build_object('id', id, 'type', type, 'version', version, 'fields', fields, 'createdAt', created_at, 'updatedAt', updated_at)
-         FROM record WHERE quiet_seq > $2
+       (SELECT 'q', quiet_seq, id, 'updated', jsonb_build_object('id', id, 'type', type, 'version', version, 'fields', fields, 'createdAt', created_at, 'updatedAt', updated_at)
+         FROM record WHERE quiet_seq > $2 ORDER BY quiet_seq LIMIT $3 - (SELECT count(*) FROM logged))
        ORDER BY 1, 2`,
-      [since, quietSince],
+      [since, quietSince, PART],
     );
     return rows.map((row) => ({ seq: Number(row.seq), quiet: row.kind === "q", id: row.id, record: row.action === "retired" ? undefined : row.record }));
   }

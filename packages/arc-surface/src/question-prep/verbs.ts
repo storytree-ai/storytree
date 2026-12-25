@@ -10,6 +10,7 @@ import { questionsToPrep } from "@storytree/session-management/schedules/prechec
 import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 
+import { boxSlotWaits } from "./question-prep-box-slots.js";
 import { cloudRoute } from "./question-prep-cloud.js";
 import { prepUnitCommand, wakeQuestionPrep, type PrepWakeInput } from "./question-prep.js";
 
@@ -89,25 +90,27 @@ async function questionStillOpen(library: Library, questions: Awaited<ReturnType
   return (await library.history({ id: question, actions: ["retired"] })).length === 0;
 }
 
-async function noLongerNeededIn(library: Library, ids: readonly string[]): Promise<string[]> {
+async function noLongerNeededIn(library: Library, ids: readonly string[], keepToScore: boolean): Promise<string[]> {
   const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
   const predicted = new Set(predictions.map(({ fields }) => fields.question));
   const done: string[] = [];
   for (const id of ids) {
-    const mark = questions.find((one) => one.id === id)?.fields.prep;
+    const fields = questions.find((one) => one.id === id)?.fields;
+    if (keepToScore && fields?.lifecycle === "settled" && fields.score === undefined && predicted.has(id)) continue;
+    const mark = fields?.prep;
     const prepped = mark !== undefined && mark.editedAt === undefined && predicted.has(id);
     if (prepped || !await questionStillOpen(library, questions, id)) done.push(id);
   }
   return done;
 }
 
-async function noLongerNeeded(context: PrepContext, server: Storytree, ids: readonly string[]): Promise<string[]> {
-  const done = await noLongerNeededIn(context.library, ids.filter((id) => !id.includes(":")));
+async function noLongerNeeded(context: PrepContext, server: Storytree, ids: readonly string[], keepToScore = false): Promise<string[]> {
+  const done = await noLongerNeededIn(context.library, ids.filter((id) => !id.includes(":")), keepToScore);
   if (ids.some((id) => id.includes(":"))) {
     await withNamedLibraries(server, context.project, async (others) => {
       for (const { project, library } of others) {
         const theirs = ids.flatMap((id) => (id.startsWith(`${project}:`) ? [id.slice(project.length + 1)] : []));
-        if (theirs.length > 0) done.push(...(await noLongerNeededIn(library, theirs)).map((id) => `${project}:${id}`));
+        if (theirs.length > 0) done.push(...(await noLongerNeededIn(library, theirs, keepToScore)).map((id) => `${project}:${id}`));
       }
     });
   }
@@ -221,6 +224,7 @@ const prepWake = verb({
       releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
       ...sinks,
       notNeeded: (ids) => noLongerNeeded(context, server, ids),
+      slotWaits: boxSlotWaits(server, (ids) => noLongerNeeded(context, server, ids, true)),
       ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),

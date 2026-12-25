@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { cloudQuestion, DEFAULT_CLOUD_DEADLINE_MS, cloudSettlement, liveCloudPreps } from "./question-prep-cloud.js";
 import { outcomeNote, outcomeOf, visibilityOf, withConcern } from "./question-prep-outcome.js";
+import { dropUnneeded, slotWaiters, withdraw, type PrepSlotWaits, type RunningAttempt, type SlotWaiter } from "./question-prep-slot-wait.js";
 
 export { liveCloudPreps };
 export { prepUnitCommand } from "./question-prep-unit-command.js";
@@ -98,6 +99,7 @@ export interface PrepWakeInput {
   readonly noted?: (attempt: string) => string | undefined;
   readonly stillOpen?: (question: string) => boolean | Promise<boolean>;
   readonly notNeeded?: (questions: readonly string[]) => Promise<readonly string[]>;
+  readonly slotWaits?: PrepSlotWaits;
   readonly laneStarted?: (lane: { readonly lane: string; readonly deadline: string }) => Promise<unknown> | void;
 }
 
@@ -127,6 +129,8 @@ export interface Attempt {
   readonly surfacedQuestions?: readonly string[];
   readonly surfacedAt?: string;
   readonly resolvedAt?: string;
+  readonly withdrawn?: { readonly at: string; readonly reason: string };
+  readonly keepOnBox?: boolean;
 }
 
 export interface NamedAttempt {
@@ -272,7 +276,11 @@ function exactAttempt(name: string, attempt: Attempt, files: PrepFiles): boolean
   return own && filesMatch(attempt.files, files);
 }
 
-const cleanPid = (files: PrepFiles): Promise<void> => rm(files.pid, { force: true });
+async function closeAttempt(input: PrepWakeInput, name: string, ticket: string | undefined, files: PrepFiles): Promise<void> {
+  if (ticket !== undefined) await input.releaseLease(ticket);
+  await rm(files.pid, { force: true });
+  await atomicWrite(path.join(input.dir, `${name}.handled`), "");
+}
 
 async function publishOutcome(input: PrepWakeInput, named: NamedAttempt, at: string): Promise<void> {
   const outcome = named.attempt.outcome!;
@@ -327,10 +335,20 @@ async function dropClosedQuestions(input: PrepWakeInput, named: NamedAttempt, at
   return gone;
 }
 
+async function readAttempt(dir: string, name: string): Promise<Attempt | undefined> {
+  try {
+    const attempt = JSON.parse((await readText(journalOf(dir, name))) ?? "{}") as Attempt;
+    return !Array.isArray(attempt.questions) || Number.isNaN(Date.parse(attempt.startedAt)) ? undefined : attempt;
+  } catch {
+    return undefined;
+  }
+}
+
 interface EarlierRuns {
   readonly running: Set<string>;
   readonly retried: Set<string>;
   readonly attempts: readonly NamedAttempt[];
+  readonly boxRunning: readonly RunningAttempt[];
   readonly current: ReadonlySet<string>;
 }
 
@@ -343,19 +361,19 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<EarlierRuns> {
   const current = new Set<string>();
   const running = new Set<string>();
   const retried = new Set<string>();
+  const boxRunning: RunningAttempt[] = [];
   for (const name of names) {
-    let attempt: Attempt;
-    try {
-      attempt = JSON.parse((await readText(journalOf(dir, name))) ?? "{}") as Attempt;
-      if (!Array.isArray(attempt.questions) || Number.isNaN(Date.parse(attempt.startedAt))) continue;
-    } catch {
-      continue;
-    }
+    let attempt = await readAttempt(dir, name);
+    if (attempt === undefined) continue;
     const named: NamedAttempt = { name, attempt };
     attempts.push(named);
     const run = runOf(dir, name, attempt.unit ?? `question-${name}`, attempt.questions);
     const files = run.files;
     if (attempt.outcome === undefined && await present(path.join(dir, `${name}.handled`))) continue;
+    if (attempt.withdrawn !== undefined) {
+      await closeAttempt(input, name, attempt.leaseTicket, files);
+      continue;
+    }
     if (attempt.launch?.state === "failed" && attempt.outcome === undefined) continue;
     if (attempt.outcome === undefined && attempt.route === "cloud") {
       const settledCloud = cloudSettlement(name, attempt, files, input, at);
@@ -370,6 +388,7 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<EarlierRuns> {
     const exact = exactAttempt(name, attempt, files);
     const unit = exact ? input.unitState?.(attempt.unit!) : undefined;
     if (attempt.outcome === undefined && unit === "active") {
+      boxRunning.push({ named, run });
       for (const question of attempt.questions) running.add(question);
       continue;
     }
@@ -407,28 +426,65 @@ async function settleEarlierRuns(input: PrepWakeInput): Promise<EarlierRuns> {
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined) for (const question of await dropClosedQuestions(input, named, at)) retried.delete(question);
     if (outcome.state === "failed" && named.attempt.resolvedAt === undefined && outcome.questions.some((question) => !(named.attempt.surfacedQuestions ?? []).includes(question))) current.add(name);
     await publishOutcome(input, named, at);
-    if (named.attempt.leaseTicket !== undefined) await input.releaseLease(named.attempt.leaseTicket);
-    await cleanPid(files);
-    await atomicWrite(path.join(dir, `${name}.handled`), "");
+    await closeAttempt(input, name, named.attempt.leaseTicket, files);
   }
   await resolveEarlierFailures(dir, attempts, at);
-  return { running, retried, attempts, current };
+  return { running, retried, attempts, boxRunning, current };
 }
 
-async function dropNotNeeded(input: PrepWakeInput, earlier: EarlierRuns, waiting: readonly string[]): Promise<ReadonlySet<string>> {
-  const asked = waiting.filter((question) => !earlier.running.has(question) && !input.raised.includes(question));
+async function unneededIdle(input: PrepWakeInput, earlier: EarlierRuns, queued: readonly string[]): Promise<Set<string>> {
+  const asked = queued.filter((question) => !earlier.running.has(question) && !input.raised.includes(question));
   if (input.notNeeded === undefined || asked.length === 0) return new Set();
-  const dropped = new Set(await input.notNeeded(asked));
+  return new Set(await input.notNeeded(asked));
+}
+
+async function resolveDropped(input: PrepWakeInput, earlier: EarlierRuns, dropped: ReadonlySet<string>): Promise<void> {
   for (const named of earlier.attempts) {
     const { outcome, resolvedAt } = named.attempt;
     if (outcome?.state !== "failed" || resolvedAt !== undefined || !outcome.questions.every((one) => dropped.has(one))) continue;
     named.attempt = { ...named.attempt, resolvedAt: input.now.toISOString() };
     await saveAttempt(input.dir, named);
   }
-  return dropped;
 }
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+function takingOffBox(input: PrepWakeInput, queued: readonly string[]) {
+  const pendingFile = new Set(queued);
+  const withdrawn: string[] = [];
+  const stuck: string[] = [];
+  const takeOff = async ({ named, run }: SlotWaiter, reason: string): Promise<boolean> => {
+    const problem = await withdraw(input.slotWaits!, run, async () => {
+      named.attempt = { ...named.attempt, withdrawn: { at: input.now.toISOString(), reason } };
+      await saveAttempt(input.dir, named);
+      await closeAttempt(input, run.name, named.attempt.leaseTicket, run.files);
+    });
+    if (problem === undefined) withdrawn.push(run.name);
+    else stuck.push(`${run.name} (${problem})`);
+    return problem === undefined;
+  };
+  return {
+    stuck,
+    async drop(waiter: SlotWaiter): Promise<boolean> {
+      const gone = await takeOff(waiter, "its question no longer needs prep");
+      if (gone) pendingFile.delete(waiter.question);
+      return gone;
+    },
+    async move(waiter: SlotWaiter): Promise<boolean> {
+      await writePending(input.dir, unique([...pendingFile, waiter.question]));
+      const moved = await takeOff(waiter, "moved to a free cloud place");
+      if (moved) pendingFile.add(waiter.question);
+      return moved;
+    },
+    started(question: string): void {
+      pendingFile.delete(question);
+    },
+    said(): string {
+      const left = withdrawn.length === 0 ? "" : ` Withdrawn while waiting for a box slot: ${withdrawn.join(", ")}.`;
+      return `${left}${stuck.length === 0 ? "" : ` Left waiting for a box slot, not stopped: ${stuck.join("; ")}.`}`;
+    },
+  };
+}
 
 type QuestionStart =
   | { readonly kind: "outage"; readonly reason: string }
@@ -436,7 +492,7 @@ type QuestionStart =
   | { readonly kind: "started"; readonly run: PrepRun; readonly fellBack?: string }
   | { readonly kind: "failed"; readonly run: PrepRun; readonly reason: string; readonly named: NamedAttempt };
 
-async function startQuestion(input: PrepWakeInput, question: string, cloud: string | undefined): Promise<QuestionStart> {
+async function startQuestion(input: PrepWakeInput, question: string, cloud: string | undefined, retried: boolean): Promise<QuestionStart> {
   const { dir, now } = input;
   const name = await nextName(dir, now);
   const unit = attemptUnit(name);
@@ -448,7 +504,7 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
     return { kind: "outage", reason: error instanceof Error ? error.message : String(error) };
   }
   if (lease === undefined) return { kind: "held" };
-  const attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket };
+  let attempt: Attempt = { questions: [question], startedAt: now.toISOString(), unit, files: run.files, leaseTicket: lease.ticket, ...(retried ? { keepOnBox: true } : {}) };
   const brief = briefOf(run, input.process, input.places);
   try {
     await writeFile(run.files.brief, brief);
@@ -466,6 +522,7 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
       cloudFired = true;
     } catch (error) {
       fellBack = error instanceof Error ? error.message : String(error);
+      attempt = { ...attempt, keepOnBox: true };
       await writeJson(journalOf(dir, run.name), attempt);
     }
     if (cloudFired) {
@@ -496,9 +553,7 @@ async function startQuestion(input: PrepWakeInput, question: string, cloud: stri
     const named: NamedAttempt = { name: run.name, attempt: { ...attempt, launch: { state: "failed", at, error: reason }, outcome } };
     await saveAttempt(dir, named);
     await publishOutcome(input, named, at);
-    await input.releaseLease(lease.ticket);
-    await cleanPid(run.files);
-    await atomicWrite(path.join(dir, `${run.name}.handled`), "");
+    await closeAttempt(input, run.name, lease.ticket, run.files);
     return { kind: "failed", run, reason, named };
   }
   await writeJson(journalOf(dir, run.name), { ...attempt, launch: { state: "succeeded", at: now.toISOString() } });
@@ -510,9 +565,16 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   await mkdir(dir, { recursive: true });
   const earlier = await settleEarlierRuns(input);
   const queued = unique([...(await readPending(dir)), ...input.raised, ...earlier.retried]);
-  const waiting = queued.filter((question) => !input.leftOut?.includes(question));
-  const dropped = await dropNotNeeded(input, earlier, waiting);
-  const pending = waiting.filter((question) => !dropped.has(question));
+  const asked = queued.filter((question) => !input.leftOut?.includes(question));
+  const dropped = await unneededIdle(input, earlier, asked);
+  const box = takingOffBox(input, queued);
+  const slots = await dropUnneeded(input.slotWaits, await slotWaiters(input.slotWaits, earlier.boxRunning), input.raised, box.drop);
+  for (const question of slots.dropped) dropped.add(question);
+  await resolveDropped(input, earlier, dropped);
+  const pending = asked.filter((question) => !dropped.has(question));
+  const movers = new Map(slots.needed
+    .filter(({ question, named }) => !named.attempt.keepOnBox && !earlier.retried.has(question) && cloudQuestion(question, input.places) !== undefined)
+    .map((waiter) => [waiter.question, waiter]));
   let settled: Settlement = { running: earlier.running, retried: earlier.retried, ...visibilityOf(earlier.attempts, earlier.current) };
   const remaining: string[] = [];
   const started: PrepRun[] = [];
@@ -522,18 +584,22 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
   const fellBack: string[] = [];
   let outage: string | undefined;
   let room = input.cloud === undefined ? 0 : input.cloud.room - await liveCloudPreps(dir);
-  for (const question of pending) {
-    if (outage !== undefined || settled.running.has(question)) {
-      remaining.push(question);
+  for (const question of unique([...movers.keys(), ...pending])) {
+    const waiter = outage === undefined && room > 0 ? movers.get(question) : undefined;
+    let free = outage === undefined && !settled.running.has(question);
+    if (waiter !== undefined) free = await box.move(waiter);
+    if (!free) {
+      if (pending.includes(question)) remaining.push(question);
       continue;
     }
     const cloud = room > 0 && !settled.retried.has(question) ? cloudQuestion(question, input.places) : undefined;
-    const start = await startQuestion(input, question, cloud);
+    const start = await startQuestion(input, question, cloud, settled.retried.has(question));
     if (start.kind === "outage") outage = start.reason;
     if (start.kind === "outage" || start.kind === "held") {
       remaining.push(question);
       continue;
     }
+    box.started(question);
     attempted.push(start.run.name);
     if (cloud !== undefined) room = start.kind === "started" && start.fellBack === undefined ? room - 1 : 0;
     if (start.kind === "started") {
@@ -545,8 +611,8 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     failed.push(question);
     failures.push(`${start.run.name} failed to start (${start.reason})`);
   }
-  if (queued.length > 0) await writePending(dir, remaining);
-  const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 ? "running" : "idle";
+  if (queued.length > 0 || movers.size > 0) await writePending(dir, remaining);
+  const state: PrepWake["state"] = started.length > 0 ? "started" : failed.length > 0 || outage !== undefined ? "failed" : remaining.length > 0 || box.stuck.length > 0 ? "running" : "idle";
   const parts = [
     ...(started.length === 0 ? [] : [`started ${started.map((run) => `${run.name} for ${run.questions.join(", ")}`).join("; ")}`]),
     ...fellBack,
@@ -559,7 +625,7 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     : state === "running"
       ? `question prep: a session is running; ${plural(remaining.length, "question")} pending for its follow-on.`
       : `question prep: ${parts.join("; ")}.`;
-  const unneeded = dropped.size === 0 ? "" : ` Needing no prep, so not started: ${[...dropped].join(", ")}.`;
+  const skipped = dropped.size === 0 ? "" : ` Needing no prep, so not started: ${[...dropped].join(", ")}.`;
   return {
     state,
     ...(attempted[0] === undefined ? {} : { run: attempted[0] }),
@@ -569,6 +635,6 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
     notNeeded: [...dropped],
     concerns: settled.concerns,
     standing: settled.standing,
-    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${unneeded}${settled.said}`,
+    said: `${said}${input.held === undefined ? "" : ` (${input.held})`}${skipped}${box.said()}${settled.said}`,
   };
 }

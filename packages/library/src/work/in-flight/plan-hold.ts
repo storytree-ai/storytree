@@ -162,6 +162,11 @@ export function heldSaid(increment: string): string {
   return `pending on increment ${increment}; the live plan is unchanged until it applies when ${increment} lands, at its pull request's merge or, for one that lands with no storytree pull request, when it closes landed. Reading the increment lists it.`;
 }
 
+export function liveSaid(claims: readonly PlanClaim[], session: string, undo: string): string {
+  const increment = heldIncrement(claims, session);
+  return increment === undefined ? "" : ` It is live now and does not wait on increment ${increment}; if ${increment} closes without landing, undo it with ${undo}.`;
+}
+
 export async function heldPending(library: PlanEditors, claims: readonly PlanClaim[], session: string): Promise<readonly PendingChange[]> {
   const increment = heldIncrement(claims, session);
   const record = increment === undefined ? null : await library.get(increment);

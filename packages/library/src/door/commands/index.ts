@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PendingChange, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
 import { PR_CUTOVER_ID } from "../../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, type PlanEdit } from "../../work/index.js";
+import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, liveSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, type PlanEdit } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
@@ -402,7 +402,11 @@ const edit = verb({
     const from = record.type === "contract" && Object.hasOwn(values, "edge") ? (record.fields as { capability?: string }).capability : undefined;
     const bare = await bareSaid(library, from, `library new contract --capability ${from} --title <title>`);
     const renamed = renumbered((done.edited.fields as { title?: string }).title, false);
-    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${renamed}${bare}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
+    const had = (record.fields as { frontCoverOf?: string[] }).frontCoverOf;
+    const covered = record.type === "decision" && fields.frontCoverOf !== undefined
+      ? liveSaid(await context.claims(), context.session, `\`storytree library edit ${id} ${had?.length ? `--frontCoverOf ${had.join(",")}` : "--remove frontCoverOf"}\``)
+      : "";
+    return { text: `Edited ${record.type} ${id}: ${changed}${removed}.${renamed}${bare}${covered}`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
 });
 

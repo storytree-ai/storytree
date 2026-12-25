@@ -91,6 +91,7 @@ test("14.4 · a library the step cannot reach fails it, 1, with a line saying th
   };
   assert.equal(await tellHatches({ root: "/checkout", project: "storytree", hatches: [NEW], storytree, log: (line) => log.push(line) }), 1);
   assert.deepEqual(log, ["fyi:comment-hatches: recording the branch's comment escape hatches failed, the library unreached or refusing: connect ECONNREFUSED 127.0.0.1:5432"]);
+  assert.ok(log.some((line) => line.includes("connect ECONNREFUSED 127.0.0.1:5432")), log.join("\n"));
 });
 
 test("14.4 · the step's storytree runner, cliRunner({ root, command }), runs command in root with no shell, so an argument holding spaces, double quotes and shell characters reaches it unchanged and its stdout comes back; a command that fails rejects", async (t) => {

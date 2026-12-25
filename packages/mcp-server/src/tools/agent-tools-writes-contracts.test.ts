@@ -453,6 +453,89 @@ test("9.34 · plan_edge on a link the story already has answers with that edge b
   });
 });
 
+test("9.59 · under an increment's claim on a branch, plan_edge's new description of a link planned before that increment waits on the increment, leaving the live link unchanged, and the answer says it is pending there; with no description nothing waits or is written", async () => {
+  await withProject(async ({ folder, library }) => {
+    git(folder, "init", "-b", "claude/address-form");
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc, story, capability: form } = await planned(agent);
+      const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
+      const edge = idOf(await agent.call("plan_edge", { from: link, to: form, description: "Reads the typed address" }));
+      const increment = idOf(await agent.call("park_increment", { arc, title: "Address form", objective: "Check it", body: "Red then green" }));
+      assert.equal((await agent.call("claim", { increment, reason: "driving the address form" })).isError, false);
+      const live = await library.get(edge);
+      const pendingOf = async () => (((await library.get(increment))?.fields as { pending?: { record: string; after?: unknown }[] }).pending ?? []).map(({ record, after }) => [record, after]);
+
+      const again = await agent.call("plan_edge", { from: link, to: form, description: "Reads the checked address" });
+      assert.equal(again.isError, false, again.text);
+      assert.deepEqual(await library.get(edge), live, "the live link is left alone");
+      assert.deepEqual(await pendingOf(), [[edge, { description: "Reads the checked address" }]]);
+      assert.equal(again.data.id, edge);
+      assert.match(again.text, new RegExp(`"2 · Confirmation link" already depends on "1 · Email form" through edge ${edge}\\b`), again.text);
+      assert.match(again.text, new RegExp(`pending on increment ${increment}; the live plan is unchanged`), again.text);
+      assert.doesNotMatch(again.text, /now its description|is live now/, again.text);
+
+      const bare = await agent.call("plan_edge", { from: link, to: form });
+      assert.equal(bare.isError, false, bare.text);
+      assert.doesNotMatch(bare.text, /pending|is live now/, bare.text);
+      assert.deepEqual(await library.get(edge), live);
+      assert.deepEqual(await pendingOf(), [[edge, { description: "Reads the checked address" }]]);
+    });
+  });
+});
+
+test("9.59 · under an increment's claim on a branch holding a link's retirement as pending, plan_edge's new description of that link is refused, with the live link unchanged and the pending retirement as it was", async () => {
+  await withProject(async ({ folder, library }) => {
+    git(folder, "init", "-b", "claude/address-form");
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc, story, capability: form } = await planned(agent);
+      const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
+      const edge = idOf(await agent.call("plan_edge", { from: link, to: form, description: "Reads the typed address" }));
+      const increment = idOf(await agent.call("park_increment", { arc, title: "Address form", objective: "Check it", body: "Red then green" }));
+      assert.equal((await agent.call("claim", { increment, reason: "driving the address form" })).isError, false);
+      const retired = await agent.call("retire_from_plan", { id: edge, reason: "the link reads the form some other way" });
+      assert.equal(retired.isError, false, retired.text);
+      const live = await library.get(edge);
+      const held = await library.get(increment);
+
+      const again = await agent.call("plan_edge", { from: link, to: form, description: "Reads the checked address" });
+      assert.deepEqual(await library.get(edge), live, "the live link is left alone");
+      assert.equal(again.isError, true, again.text);
+      assert.match(again.text, /pending retirement/, again.text);
+      assert.deepEqual(await library.get(increment), held);
+    });
+  });
+});
+
+test("9.60 · plan_edge's new description of a link the story already has is written on the live link and the answer says it is live, both holding no increment and, under a claim on a branch, on a link that increment planned", async () => {
+  await withProject(async ({ folder, library }) => {
+    git(folder, "init", "-b", "claude/address-form");
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc, story, capability: form } = await planned(agent);
+      const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
+      const welcome = idOf(await agent.call("plan_capability", { story, title: "Welcome email", ...FOUNDED }));
+      const edge = idOf(await agent.call("plan_edge", { from: link, to: form, description: "Reads the typed address" }));
+      const described = async (id: string) => ((await library.get(id))?.fields as { description?: string }).description;
+      const redescribed = async (from: string, id: string, description: string) => {
+        const answer = await agent.call("plan_edge", { from, to: form, description });
+        assert.equal(answer.isError, false, answer.text);
+        assert.equal(await described(id), description);
+        assert.equal(answer.data.id, id);
+        assert.match(answer.text, new RegExp(`already depends on "1 · Email form" through edge ${id}\\b`), answer.text);
+        assert.match(answer.text, /description is live now/, answer.text);
+        assert.doesNotMatch(answer.text, /pending/, answer.text);
+      };
+
+      await redescribed(link, edge, "Reads the checked address");
+
+      const increment = idOf(await agent.call("park_increment", { arc, title: "Welcome", objective: "Greet them", body: "Red then green" }));
+      assert.equal((await agent.call("claim", { increment, reason: "driving the welcome" })).isError, false);
+      const planned60 = idOf(await agent.call("plan_edge", { from: welcome, to: form }));
+      await redescribed(welcome, planned60, "Greets the address the form took");
+      assert.deepEqual(((await library.get(increment))?.fields as { pending?: unknown[] }).pending ?? [], [], "nothing waits on the increment");
+    });
+  });
+});
+
 test("9.35 · edit_plan moving a contract says where it now sits and which test title proves it there", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

@@ -89,7 +89,7 @@ async function fullSlotsRun({ cloud, engines, cap, looks, stepMs, idleMs = 120_0
   const started = [];
   let at = T0, looked = 0, stop = false;
   await runPool({
-    survey: async () => found, maxLanes: async () => cap, count: async () => engines, cloud, idleMs, pace,
+    survey: async () => (typeof found === "function" ? found() : found), maxLanes: async () => cap, count: async () => engines, cloud, idleMs, pace,
     stopFile: "/lanes/pool-stop", exists: async () => stop, now: () => at, say: () => {},
     launch: async (one, { engineUp }) => { started.push(one.id); engineUp(); return 0; },
     sleep: async () => { looked += 1; at += stepMs; await new Promise((go) => setImmediate(go)); if (looked >= looks) stop = true; },
@@ -127,7 +127,7 @@ test("3.40 · with every engine slot taken, a cloud switched off or at its cap f
 
   const ledger = { text: JSON.stringify({ lanes: ["x", "y"].map((increment) => ({ increment, session: `session_${increment}`, at: new Date(T0).toISOString(), state: "live" })), fireErrors: 0 }) };
   const capped = overflowOf({ ledger });
-  await fullSlotsRun({ cloud: capped.cloud, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0 });
+  await fullSlotsRun({ cloud: capped.cloud, engines: 3, cap: 3, looks: 3, stepMs: 0, idleMs: 0, found: work(["a", "b", "x", "y"]) });
   assert.deepEqual(capped.fires, [], "two lanes already live under a cap of two: no fire");
 
   const wanting = stubCloud({ wants: false });
@@ -735,4 +735,63 @@ test("3.40 · landed and with-the-watcher lanes still beating take no place unde
   assert.deepEqual({ wanted, fired: one.fires.map((fire) => fire.text) }, { wanted: true, fired: ["d", "e"] }, "only the live lanes hold places: f frees its own at the look that judges it landed");
   assert.equal(await one.cloud.wants(), false, "1 live + the two new fires fill the cap");
   assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((each) => [each.increment, each.state, each.beating]), [["a", "live", undefined], ["b", "landed", true], ["c", "handed", true], ["f", "landed", true], ["d", "live", undefined], ["e", "live", undefined]]);
+});
+
+const claimOf = (increment) => ({ increment, session: `session_${increment}`, holder: "live", since: new Date(T0).toISOString() });
+const cappedLedger = () => ({ text: JSON.stringify({ lanes: ["y", "z"].map((increment) => liveLane({ increment, session: `session_${increment}` })), fireErrors: 0 }) });
+const laneStates = (ledger) => JSON.parse(ledger.text).lanes.map((lane) => [lane.increment, lane.state]);
+const NO_FREE_SLOT = [["every engine slot taken", 2], ["a slot free but dispatch held back", 0]];
+
+for (const [how, engines] of NO_FREE_SLOT) {
+  test(`3.40 · with ${how} and the cloud at its cap, a lane whose increment has finished frees its place and the next ready increment is fired, nothing started on the box`, async () => {
+    const ledger = cappedLedger();
+    const { cloud, fires } = overflowOf({ ledger });
+    const found = work(["y", "z", "a", "b"], { status: { z: "closed" }, disposition: { z: "landed" }, claims: [claimOf("y")] });
+    const { started } = await poolRun({ found, cloud, engines });
+    assert.deepEqual(fires.map((fire) => fire.text), ["a"], "one place freed under a cap of two: a is fired, b waits");
+    assert.deepEqual(laneStates(ledger), [["y", "live"], ["z", "landed"], ["a", "live"]]);
+    assert.deepEqual(started, []);
+  });
+}
+
+test("3.40 · with every engine slot taken or dispatch held back, a cloud at its cap whose lanes are still live fires nothing", async () => {
+  for (const [how, engines] of NO_FREE_SLOT) {
+    const ledger = cappedLedger();
+    const { cloud, fires } = overflowOf({ ledger });
+    const { started } = await poolRun({ found: work(["y", "z", "a"], { claims: ["y", "z"].map(claimOf) }), cloud, engines });
+    assert.deepEqual(fires, [], how);
+    assert.deepEqual(started, [], how);
+    assert.deepEqual(laneStates(ledger), [["y", "live"], ["z", "live"]], how);
+  }
+});
+
+test("3.40 · with every engine slot taken and the cloud at its cap, the lanes still followed are surveyed for once in an idle interval, and once more after it", async () => {
+  const surveysIn = async (looks) => {
+    let surveys = 0;
+    const { cloud } = overflowOf({ ledger: cappedLedger() });
+    const found = () => { surveys += 1; return work(["y", "z", "a"], { claims: ["y", "z"].map(claimOf) }); };
+    await fullSlotsRun({ cloud, engines: 3, cap: 3, looks, stepMs: 20_000, idleMs: 120_000, found });
+    return surveys;
+  };
+  assert.equal(await surveysIn(4), 1, "four looks spanning 60s of a 120s interval");
+  assert.equal(await surveysIn(7), 2, "a look at 120s after the first surveys again");
+});
+
+test("3.40 · a full box with no cloud lane followed and no fire wanted makes no survey", async () => {
+  const ledger = { text: JSON.stringify({ lanes: [{ increment: "y", state: "landed" }, { increment: "z", state: "failed" }], fireErrors: 0 }) };
+  const { cloud } = overflowOf({ config: { enabled: false, cap: 2, trigger: "trig_01abc" }, ledger });
+  let surveys = 0;
+  await poolRun({ found: () => { surveys += 1; return work(["a"]); }, cloud, engines: 2 });
+  assert.equal(surveys, 0);
+});
+
+test("3.40 · on a full box a lane read that fails is said or read as none, and the pool keeps looking", async () => {
+  const unjudged = { watching: async () => ["z"], wants: async () => false, live: async () => { throw new Error("ledger unreadable"); }, overflow: async () => {} };
+  const { lines } = await poolRun({ found: work(["a"]), cloud: unjudged, engines: 2 });
+  assert.ok(lines.some((line) => /cloud lanes unread \(ledger unreadable\)/.test(line)), lines.join("\n"));
+
+  let surveys = 0;
+  const unnamed = { ...unjudged, watching: async () => { throw new Error("ledger unreadable"); } };
+  await poolRun({ found: () => { surveys += 1; return work(["a"]); }, cloud: unnamed, engines: 2 });
+  assert.equal(surveys, 0);
 });

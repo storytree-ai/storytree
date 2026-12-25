@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import * as capabilityList from "./capability-list.mjs";
+import { cloudBranch } from "./testing/fixtures.mjs";
 import { RETAKEN, WHOLE_TAKEN } from "../testing/review-ledger.mjs";
 
 function temporary(t) {
@@ -204,4 +205,70 @@ test("4.52 · a check whose library answers, or throws, before the deadline clea
   assertCleared("after the library answered");
   await assert.rejects(check(async () => { throw new Error("the read failed"); }), /the read failed/);
   assertCleared("after the library threw");
+});
+
+const NOT_ASKED = `branch ${cloudBranch} names no increment, and the library could not be asked which increment's claim is on it`;
+
+test("4.1 outside CI, a cloud-named branch whose library never answers is still waiting just before 60 seconds, and at 60 seconds is not checked, code 0, saying the library could not be asked which increment's claim is on it", async (t) => {
+  const root = repo(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  let answer;
+  const reach = () => {
+    asked += 1;
+    return new Promise(() => {});
+  };
+  capabilityList.checkBranch({ root, env: { GITHUB_HEAD_REF: cloudBranch }, reach, changedFiles: () => [] }).then((result) => (answer = result));
+  await turn();
+  assert.equal(asked, 1, "the library was not asked which claim is on the branch");
+
+  t.mock.timers.tick(59_999);
+  await turn();
+  assert.equal(answer, undefined, "the check gave up before 60 seconds");
+
+  t.mock.timers.tick(1);
+  await turn();
+  assert.ok(answer !== undefined, "the check is still waiting on the library after 60 seconds");
+  assert.deepEqual({ code: answer.code, out: answer.out, err: answer.err }, { code: 0, out: [`not checked: ${NOT_ASKED}`], err: [] });
+});
+
+test("4.1 run as a script outside CI against a library that stops answering, the check and its --when each exit 0 by themselves on the deadline, saying the library could not be asked which increment's claim is on the branch", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const library = await stallingLibrary(t, url);
+  const home = temporary(t);
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address } }));
+  const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
+
+  const run = async (args) => {
+    const child = spawn(process.execPath, ["--import", "tsx", script, ...args], {
+      cwd: path.resolve(path.dirname(script), "../../../.."),
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GITHUB_ACTIONS: "",
+        GITHUB_EVENT_NAME: "",
+        GITHUB_EVENT_PATH: "",
+        GITHUB_HEAD_REF: cloudBranch,
+        STORYTREE_HOME: home,
+        PGPASSWORD: library.password,
+        STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "5000",
+      },
+    });
+    t.after(() => child.kill("SIGKILL"));
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    let ended;
+    child.on("close", (code, signal) => (ended = { code, signal }));
+    await waitUntil(() => ended, 30_000, `the check ${args.join(" ")} to exit by itself once its library stopped answering`);
+    return { ...ended, stdout, stderr };
+  };
+  const [checked, when] = await Promise.all([run([]), run(["--when"])]);
+
+  assert.deepEqual(checked, { code: 0, signal: null, stdout: `not checked: ${NOT_ASKED}\n`, stderr: "" });
+  assert.deepEqual({ code: when.code, signal: when.signal }, { code: 0, signal: null }, when.stderr);
+  assert.match(when.stdout, /^\{.*\}\n$/, when.stdout);
+  assert.deepEqual(JSON.parse(when.stdout), { run: false, reason: NOT_ASKED });
 });

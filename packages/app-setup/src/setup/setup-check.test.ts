@@ -18,6 +18,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { buildBins } from "../bins/build.js";
 import { makeRepository, setUpProject } from "../project/making.js";
 import { runSetupCheck } from "./index.js";
+import { hooksSaid } from "./verbs.js";
 import { FIX_SENTENCES, launcherFile, machineState, putCommandOnPath, registerHooks, verifyHooks, type HookCommand } from "./index.js";
 import { ANSWERED, fakeTool, HOOK, readJson, throwawayHome, type HookEntry } from "../testing/homes.js";
 import { noteOf } from "./testing/note-of.js";
@@ -510,6 +511,22 @@ test("8.17 an elevated process is recognised by its high integrity label", { ski
     assert.equal((await machineState({ path: bin, waitMs: 5_000 })).elevated, false);
     fakeTool(bin, "whoami", {});
     assert.equal((await machineState({ path: bin, waitMs: 500 })).elevated, "could not tell");
+  });
+});
+
+test("8.54 · from an administrator (elevated) terminal with Codex here, the doctor's hook lines say Codex cannot run commands there and to open a normal terminal; from a normal terminal they say nothing of it", async () => {
+  await withTempDir(async (dir) => {
+    const home = throwawayHome(dir);
+    const administratorLines = async (elevated: boolean) => {
+      const machine = async () => ({ ...(await ANSWERED.machine()), elevated });
+      const report = await runSetupCheck({ ...ANSWERED, machine, look: true, hook: HOOK, folder: dir, homes: home.homes, storytreeHome: home.storytreeHome });
+      return hooksSaid(report).filter((line) => line.includes("administrator"));
+    };
+
+    assert.deepEqual(await administratorLines(true), [
+      'This runs in an administrator (elevated) terminal, and Codex cannot run commands from one: its Windows sandbox times out on every command, so storytree never sees them. Fix: Close this terminal, open a normal one (not "Run as administrator"), and start Codex from there.',
+    ]);
+    assert.deepEqual(await administratorLines(false), []);
   });
 });
 

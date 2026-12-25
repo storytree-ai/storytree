@@ -167,14 +167,17 @@ function pacer({ pace, dated }) {
   };
 }
 
-function spiller({ cloud, machineOnly, idleMs, now, survey, lanes, pool, dated }) {
+function spiller({ cloud, cloudLive, machineOnly, idleMs, now, survey, lanes, pool, dated }) {
   let spilled = -Infinity;
+  const wanted = () => cloud.wants().catch(() => false);
+  const followed = async () => (await cloud.watching?.().catch(() => []))?.length > 0;
   return async () => {
-    if (!cloud || machineOnly || now() - spilled < idleMs || !await cloud.wants().catch(() => false)) return;
+    if (!cloud || machineOnly || now() - spilled < idleMs || !(await wanted() || await followed())) return;
     spilled = now();
     try {
       const found = await survey();
-      await cloud.overflow(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])] });
+      await cloudLive(found);
+      if (await wanted()) await cloud.overflow(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => [])])] });
     } catch (error) { dated(`cloud overflow skipped (${firstLine(error)})`); }
   };
 }
@@ -226,8 +229,8 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
   const { codeChanged, freshen } = await watchCode({ codeVersion, refresh, pool, dated });
   const start = starter({ pool, launch, now, dated });
   const paced = pacer({ pace, dated });
-  const spill = spiller({ cloud, machineOnly, idleMs, now, survey, lanes, pool, dated });
   const cloudLive = async (found) => (cloud ? cloud.live(found).catch((error) => { dated(`cloud lanes unread (${firstLine(error)})`); return []; }) : []);
+  const spill = spiller({ cloud, cloudLive, machineOnly, idleMs, now, survey, lanes, pool, dated });
   const pause = (ms) => pauseFor({ pool, sleep, ms });
   const idle = idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, pollMs, idleMs });
   let unreachable = false;

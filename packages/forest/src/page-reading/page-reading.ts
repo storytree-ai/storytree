@@ -54,20 +54,20 @@ class Held implements News, LogReading {
       return;
     }
     this.add({ changes, lines: [] });
-    this.lines.push(...lines.filter(({ kind }) => READ_ONE_BY_ONE.has(kind)));
+    for (const line of lines) if (READ_ONE_BY_ONE.has(line.kind)) this.lines.push(line);
     this.fold = LogFold.fromSnapshot(fold);
     this.last = last ?? lines.at(-1);
   }
 
   begin(changes: readonly Change[], { lines, sessions, claims }: LinesStart): void {
     this.add({ changes: [...changes], lines: [] });
-    this.lines.push(...lines.filter(({ kind }) => READ_ONE_BY_ONE.has(kind)));
+    for (const line of lines) if (READ_ONE_BY_ONE.has(line.kind)) this.lines.push(line);
     this.fold = LogFold.fromBounded(sessions.map(heldLine), claims);
     for (const line of [...lines, ...sessions, ...claims]) if (this.last === undefined || line.seq > this.last.seq) this.last = line;
   }
 
   add({ changes, lines }: News): News {
-    const added: News = { changes: [], lines: [] };
+    const added: News = { changes: [], lines: lines.map(heldLine) };
     for (const change of changes) {
       if (change.type !== "health") { added.changes.push(thinned(change)); continue; }
       const { node, column, state } = change.record.fields as { node?: unknown; column?: unknown; state?: unknown };
@@ -75,11 +75,10 @@ class Held implements News, LogReading {
       this.#reported.set(node, state);
       added.changes.push({ ...change, record: { ...change.record, fields: { node, column, state } } });
     }
-    added.lines.push(...lines.map(heldLine));
-    this.changes.push(...added.changes);
+    for (const change of added.changes) this.changes.push(change);
     this.fold.add(added.lines);
     for (const line of added.lines) if (this.last === undefined || line.seq > this.last.seq) this.last = line;
-    this.lines.push(...added.lines.filter(({ kind }) => READ_ONE_BY_ONE.has(kind)));
+    for (const line of added.lines) if (READ_ONE_BY_ONE.has(line.kind)) this.lines.push(line);
     return added;
   }
 }
@@ -179,7 +178,7 @@ class Pager {
 
   async catchUp(sessionLines: NonNullable<LiveReads["sessionLines"]>, strangers: string[], lines: readonly Line[]): Promise<void> {
     const earlier = await sessionLines.call(this.reads, this.project, strangers);
-    const from = Math.min(...lines.map(({ seq }) => seq));
+    const from = lines.reduce((earliest, { seq }) => Math.min(earliest, seq), Infinity);
     if (!this.stopped) this.held.fold.foldEarlier(earlier.filter(({ seq }) => seq < from).map(heldLine));
   }
 

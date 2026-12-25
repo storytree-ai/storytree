@@ -11,6 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import * as capabilityList from "./capability-list.mjs";
 import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "../testing/review-ledger.mjs";
 import { checkout, tree, survey, cloudBranch, eventFile, dependabotEvent, personEvent } from "./testing/fixtures.mjs";
+import { plannedLibrary } from "./testing/planned-library.mjs";
 
 let sharedLedger;
 
@@ -109,13 +110,11 @@ test("4.1 in CI a pull request naming no increment fails with code 1 and says ev
   assert.equal(result.calls.reach, 0);
 });
 
-test("4.1 in CI Dependabot's pull request, a push and a merge queue run naming no increment are not checked and fail nothing, outside CI none fails either", async (t) => {
+test("4.1 in CI Dependabot's pull request, a push and a merge queue run naming no increment are not checked and fail nothing", async (t) => {
   const cases = [
     ["Dependabot", inCi(t, dependabotEvent, "pull_request", { GITHUB_HEAD_REF: "dependabot/npm_and_yarn/pg-8.1.0" }), /^not checked: branch dependabot\/npm_and_yarn\/pg-8\.1\.0 names no increment: Dependabot's pull requests are exempt$/],
     ["a push", inCi(t, {}, "push", { GITHUB_HEAD_REF: cloudBranch }), new RegExp(`^not checked: branch ${cloudBranch} names no increment$`)],
     ["a merge queue run naming none", inCi(t, { merge_group: { head_commit: { message: "Merge pull request #2 from storytree-ai/dependabot/npm_and_yarn/pg-8.1.0" } } }, "merge_group", { GITHUB_HEAD_REF: cloudBranch }), new RegExp(`^not checked: branch ${cloudBranch} names no increment$`)],
-    ["a local run", { GITHUB_HEAD_REF: cloudBranch }, new RegExp(`^not checked: branch ${cloudBranch} names no increment$`)],
-    ["a local run with a pull request event", { GITHUB_HEAD_REF: cloudBranch, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventFile(t, personEvent) }, new RegExp(`^not checked: branch ${cloudBranch} names no increment$`)],
   ];
   for (const [name, env, line] of cases) {
     const result = await run(t, { library: fakeLibrary({ id: WHOLE_TAKEN }), env, changed: [DRAWER] });
@@ -236,7 +235,8 @@ test("4.1 in CI a pull request whose branch names no increment but whose body do
   assert.ok(textOf(result.out).includes(`is on ${WHOLE_TAKEN}'s list`));
 });
 
-test("4.1 run as a script, a pull request naming no increment prints its refusal on stderr and nothing on stdout, and exits 1; a local run naming none prints its not-checked line on stdout and exits 0", () => {
+test("4.1 run as a script, a pull request naming no increment prints its refusal on stderr and nothing on stdout, and exits 1; a local run naming none, with no claim on its branch, prints its not-checked line on stdout and exits 0", async (t) => {
+  await plannedLibrary(t);
   const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
   const cwd = path.resolve(path.dirname(script), "../../../..");
   const scripted = (extra) => spawnSync(process.execPath, ["--import", "tsx", script], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
@@ -249,7 +249,7 @@ test("4.1 run as a script, a pull request naming no increment prints its refusal
 
   const skipped = scripted({});
   assert.equal(skipped.status, 0, skipped.stderr);
-  assert.equal(skipped.stdout, "not checked: branch cloud/fix-the-till names no increment\n");
+  assert.equal(skipped.stdout, "not checked: branch cloud/fix-the-till names no increment, and no claim is held on it\n");
   assert.equal(skipped.stderr, "");
 });
 

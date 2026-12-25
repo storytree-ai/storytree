@@ -362,6 +362,16 @@ test("17.86 · library edit giving an existing decision its frontCoverOf, run by
   const undo = new RegExp(`library edit ${decision.id}[^\`\n]*`).exec(moved.text)?.[0] ?? "";
   assert.deepEqual(/--frontCoverOf ([a-z0-9_,]+)/.exec(undo)?.[1]?.split(",").sort(), [form.id, story.id].sort(), moved.text);
   assert.ok(undo.includes(`--project ${project}`), moved.text);
+
+  const shelfless = await library.recordDecision({ title: "Mail in batches", text: "Mail is sent in batches.", status: "accepted" });
+  const shelvesOf = async () => ((await library.get(shelfless.id))?.fields as { frontCoverOf?: string[] }).frontCoverOf ?? [];
+  const filed = await edit.act({ "<id>": shelfless.id, "<fields>": { frontCoverOf: mail.id } }, contextOf("lane"), WORDS);
+  const removal = new RegExp(`library edit ${shelfless.id}[^\`\n]*`).exec(filed.text)?.[0] ?? "";
+  assert.ok(removal.includes("--remove frontCoverOf"), filed.text);
+  assert.ok(removal.includes(`--project ${project}`), filed.text);
+  assert.deepEqual(await shelvesOf(), [mail.id]);
+  await edit.act({ "<id>": shelfless.id, "<fields>": {}, remove: ["frontCoverOf"] }, contextOf("lane"), WORDS);
+  assert.deepEqual(await shelvesOf(), [], "the undo leaves it with no shelf, as before");
 });
 
 test("17.19 · library new decision refuses an accepted decision with no authority, with nothing written, naming adr new; with an authority it writes it (friction_b2b343a7a75e)", async (t) => {

@@ -476,9 +476,6 @@ function takingOffBox(input: PrepWakeInput, queued: readonly string[]) {
       if (moved) pendingFile.add(waiter.question);
       return moved;
     },
-    started(question: string): void {
-      pendingFile.delete(question);
-    },
     said(): string {
       const left = withdrawn.length === 0 ? "" : ` Withdrawn while waiting for a box slot: ${withdrawn.join(", ")}.`;
       return `${left}${stuck.length === 0 ? "" : ` Not withdrawn from the box: ${stuck.join("; ")}.`}`;
@@ -599,7 +596,6 @@ export async function wakeQuestionPrep(input: PrepWakeInput): Promise<PrepWake> 
       remaining.push(question);
       continue;
     }
-    box.started(question);
     attempted.push(start.run.name);
     if (cloud !== undefined) room = start.kind === "started" && start.fellBack === undefined ? room - 1 : 0;
     if (start.kind === "started") {

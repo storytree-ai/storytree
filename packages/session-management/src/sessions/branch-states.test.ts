@@ -388,7 +388,9 @@ test("4.47 the open-pulls look reads when a pull request's earliest check run st
 test("4.21 the look never stalls its process: while git takes its time asking origin, a timer due meanwhile still fires (ADR-0836 D3: the app's minute look runs on its main process)", async (t) => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
+  const hostSsh = ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT"].map((name) => [name, process.env[name]] as const);
   try {
+    for (const [name] of hostSsh) delete process.env[name];
     await withTempDir(async (dir) => {
       const repo = path.join(dir, "site");
       git(dir, "init", "-q", "-b", "main", repo);
@@ -423,6 +425,7 @@ test("4.21 the look never stalls its process: while git takes its time asking or
       }, { retryable: noAnswer });
     });
   } finally {
+    for (const [name, value] of hostSsh) if (value !== undefined) process.env[name] = value;
     await log.close();
   }
 });

@@ -1,41 +1,31 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, chmodSync, chownSync, cpSync, existsSync, lchownSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { connect, createServer, type Server } from "node:net";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { after, beforeEach, test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { waitUntil } from "@storytree/test-waits";
 
 import pg from "pg";
 
 import { ensureClientSignIn } from "./auth.js";
 import { binaryPackages, DataDirInUseError, ensureCluster, findBinaries, pgCtl as pgCtlAsServer, start, type LocalPostgres } from "./index.js";
 import { letThrough, serverAccount, type Account } from "./server.js";
+import { exe, freePort, freshCluster, keepForCleanUp, occupy, pgCtl, query, removeRoot, root, serverRunning, started, stopped, tool, toolAccount } from "./testing/cluster.js";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const holderScript = fileURLToPath(new URL("./testing/holder.ts", import.meta.url));
-const root = mkdtempSync(path.join(tmpdir(), "storytree-local-postgres-"));
-const exe = (tool: string): string => (process.platform === "win32" ? `${tool}.exe` : tool);
-const toolAccount = serverAccount();
-
-const servers = new Set<LocalPostgres>();
 const holders = new Set<ChildProcess>();
 
 beforeEach(() => nextTurn());
 
 after(async () => {
   for (const holder of holders) holder.kill();
-  for (const server of servers) await server.stop().catch(() => {});
-  for (const entry of readdirSync(root)) {
-    const dataDir = path.join(root, entry);
-    if (existsSync(path.join(dataDir, "PG_VERSION")) && serverRunning(dataDir)) pgCtl(["-D", dataDir, "-m", "immediate", "-w", "stop"]);
-  }
-  await removeTemp(root, 2_000);
+  await removeRoot();
 });
 
 test("1.1, 1.2 the binaries come from this machine's @embedded-postgres package, and on Windows arm64 from the x64 one, run under emulation", () => {
@@ -125,7 +115,7 @@ test("2.3 a second start on a data directory a live process holds is refused, na
 
   const refusal: unknown = await start({ dataDir }).then(
     (server) => {
-      servers.add(server);
+      keepForCleanUp(server);
       assert.fail("a second server was started on a held data directory");
     },
     (error: unknown) => error,
@@ -212,7 +202,7 @@ test("2.7 a cluster made when local connections were trusted is given the passwo
 
   const taken = await occupy();
   const failed: unknown = await start({ dataDir, port: (taken.address() as { port: number }).port }).then(
-    (server) => (servers.add(server), undefined),
+    (server) => (keepForCleanUp(server), undefined),
     (error: unknown) => error,
   );
   await new Promise((resolve) => taken.close(resolve));
@@ -390,30 +380,6 @@ test("2.15 a database an interrupted run left invalid is dropped when the server
   await stopped(server);
 });
 
-async function freshCluster(name: string): Promise<string> {
-  const template = path.join(root, "template");
-  await ensureCluster(template);
-  const dataDir = path.join(root, name);
-  cpSync(template, dataDir, { recursive: true });
-  keepOwner(template, dataDir);
-  chmodSync(dataDir, 0o700);
-  cpSync(`${template}.auth`, `${dataDir}.auth`, { recursive: true });
-  chmodSync(`${dataDir}.auth`, 0o700);
-  chmodSync(path.join(`${dataDir}.auth`, "installation.json"), 0o600);
-  return dataDir;
-}
-
-async function started(options: Parameters<typeof start>[0]): Promise<LocalPostgres> {
-  const server = await start(options);
-  servers.add(server);
-  return server;
-}
-
-async function stopped(server: LocalPostgres): Promise<void> {
-  await server.stop();
-  servers.delete(server);
-}
-
 interface Holder {
   pid: number;
   url: string;
@@ -458,28 +424,6 @@ async function hold(dataDir: string): Promise<Holder> {
   };
 }
 
-async function query(url: string, sql: string): Promise<unknown[]> {
-  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 10_000 });
-  await client.connect();
-  try {
-    return (await client.query(sql)).rows;
-  } finally {
-    await client.end();
-  }
-}
-
-function pgCtl(args: string[]): number {
-  return tool("pg_ctl", args);
-}
-
-function tool(name: string, args: string[]): number {
-  const result = spawnSync(path.join(findBinaries(), exe(name)), args, {
-    stdio: "ignore",
-    ...(toolAccount === undefined ? {} : { uid: toolAccount.uid, gid: toolAccount.gid }),
-  });
-  return result.status ?? 1;
-}
-
 function toolsFolder(name: string): string {
   const dir = path.join(root, name);
   mkdirSync(dir);
@@ -488,14 +432,6 @@ function toolsFolder(name: string): string {
     letThrough(path.join(dir, "inside"), toolAccount);
   }
   return dir;
-}
-
-function keepOwner(from: string, to: string): void {
-  if (process.platform === "win32") return;
-  const source = lstatSync(from);
-  const copy = lstatSync(to);
-  if (copy.uid !== source.uid || copy.gid !== source.gid) lchownSync(to, source.uid, source.gid);
-  if (source.isDirectory()) for (const entry of readdirSync(from)) keepOwner(path.join(from, entry), path.join(to, entry));
 }
 
 function firstAuthentication(port: number, user: string): Promise<number> {
@@ -514,29 +450,6 @@ function firstAuthentication(port: number, user: string): Promise<number> {
       resolve(received[0] === 0x52 ? received.readInt32BE(5) : -1);
     });
     socket.on("error", reject);
-  });
-}
-
-function occupy(): Promise<Server> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve(server));
-  });
-}
-
-function serverRunning(dataDir: string): boolean {
-  return pgCtl(["-D", dataDir, "status"]) === 0;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.on("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
-    });
   });
 }
 

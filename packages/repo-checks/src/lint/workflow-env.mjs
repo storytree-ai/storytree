@@ -11,10 +11,10 @@ import { literal } from "../eslint-rules/nodes.mjs";
 const ESCAPE = "escape_1b3b0da5720a";
 const KEY = /^("[^"]*"|'[^']*'|[^\s"'#][^:]*?):(?:\s(.*))?$/;
 const ITEM = /^-(?:\s|$)/;
-const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
+export const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 const GITHUB_ENV_WRITE = /\b([A-Za-z_]\w*)=[^\n]*>>\s*"?\$\{?GITHUB_ENV\b/g;
 
-async function gitFiles(root, ...patterns) {
+export async function gitFiles(root, ...patterns) {
   const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", ...patterns], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return stdout.split("\0").filter(Boolean);
 }
@@ -23,7 +23,7 @@ function unquote(text) {
   return /^(["']).*\1$/.test(text) ? text.slice(1, -1) : text;
 }
 
-function readYaml(text) {
+export function readYaml(text) {
   const lines = text.split(/\r?\n/).map((line) => ({ indent: line.match(/^ */)[0].length, text: line.trim(), raw: line }));
   let at = 0;
   const skip = () => {
@@ -80,8 +80,14 @@ function written(run) {
   return [...String(run ?? "").matchAll(GITHUB_ENV_WRITE)].map((found) => found[1]);
 }
 
-function commands(run) {
+export function commands(run) {
   return String(run ?? "").replace(/\\\r?\n/g, " ").split(/\n|&&|\|\||;|\|/).map((command) => command.trim().split(/\s+/).filter(Boolean).map(unquote));
+}
+
+export function nodeScript(words) {
+  const at = words.findIndex((word) => SCRIPT_FILE.test(word));
+  if (at < 0 || !words.slice(0, at).every((word, index) => word.startsWith("-") || words[index - 1]?.startsWith("-"))) return null;
+  return { flags: words.slice(0, at), script: words[at], args: words.slice(at + 1) };
 }
 
 function packageScript(root, dir, name) {
@@ -97,10 +103,10 @@ function entries(root, run, dir, packages, seen = new Set()) {
     if (start < 0) continue;
     const rest = words.slice(start + 1);
     if (words[start] === "node") {
-      const at = rest.findIndex((word) => SCRIPT_FILE.test(word));
-      if (at < 0 || !rest.slice(0, at).every((word, index) => word.startsWith("-") || rest[index - 1]?.startsWith("-"))) continue;
-      const file = path.posix.normalize(path.posix.join(dir, rest[at]));
-      if (existsSync(path.join(root, file))) found.push({ file, args: rest.slice(at + 1) });
+      const node = nodeScript(rest);
+      if (node === null) continue;
+      const file = path.posix.normalize(path.posix.join(dir, node.script));
+      if (existsSync(path.join(root, file))) found.push({ file, args: node.args });
       continue;
     }
     let target = dir;

@@ -107,30 +107,41 @@ test(`14.19 · bareTestHarnessProblems refuses node on ${HARNESS} with flags bef
   }
 });
 
-test(`14.19 · bareTestHarnessProblems refuses node --test on a file that is no test entry, directly or through pnpm exec: one problem each, naming --test (${ESCAPE})`, async (t) => {
+test(`14.19 · bareTestHarnessProblems refuses node --test on a file that is no test entry, directly, through pnpm exec, or after a script file handed to --import, --import= or --require: one problem each, naming --test (${ESCAPE})`, async (t) => {
   const file = "packages/cli/src/arguments.test.ts";
-  for (const run of [`node --test ${file}`, `node --import tsx --test ${file}`, `pnpm exec node --test ${file}`]) {
-    const problems = await problemsOf(t, { ...REPOSITORY_FILES, ...scriptFiles(file), ".github/workflows/ci.yml": ciYml(run) });
+  const runs = [
+    `node --test ${file}`,
+    `node --import tsx --test ${file}`,
+    `pnpm exec node --test ${file}`,
+    `node --import ./scripts/register.mjs --test ${file}`,
+    `node --import=./scripts/register.mjs --test ${file}`,
+    `node --require ./scripts/register.cjs --test ${file}`,
+  ];
+  for (const run of runs) {
+    const files = { ...REPOSITORY_FILES, ...scriptFiles(file, "scripts/register.mjs", "scripts/register.cjs"), ".github/workflows/ci.yml": ciYml(run) };
+    const problems = await problemsOf(t, files);
     assert.equal(problems.length, 1, `${run}:\n${problems.join("\n")}`);
     assertRefuses(problems[0], { workflow: "ci.yml", job: "platforms", at: "--test" });
   }
 });
 
-test(`14.19 · bareTestHarnessProblems takes its test entries from the last command of the root package.json's own test and test:<name> scripts: in a nightly.yaml, node scripts/run-tests.mjs and node --import tsx tools/e2e.ts are each refused, while the test script's earlier guard and the scripts testdata and gate name pass (${ESCAPE})`, async (t) => {
+test(`14.19 · bareTestHarnessProblems takes its test entries from the last command of the root package.json's own test and test:<name> scripts: in a nightly.yaml, node scripts/run-tests.mjs and node --import tsx tools/e2e.ts are each refused, while the test script's earlier guard, the register.mjs its last command hands to --import and the scripts testdata and gate name pass (${ESCAPE})`, async (t) => {
   const files = {
     "package.json": rootPackage({
-      test: "node scripts/check-setup.mjs && node scripts/run-tests.mjs",
+      test: "node scripts/check-setup.mjs && node --import ./scripts/register.mjs scripts/run-tests.mjs",
       "test:e2e": "node --import tsx tools/e2e.ts",
       testdata: "node scripts/testdata.mjs",
       gate: "node scripts/gate.mjs",
     }),
-    ...scriptFiles("scripts/check-setup.mjs", "scripts/run-tests.mjs", "tools/e2e.ts", "scripts/testdata.mjs", "scripts/gate.mjs"),
+    ...scriptFiles("scripts/check-setup.mjs", "scripts/run-tests.mjs", "tools/e2e.ts", "scripts/testdata.mjs", "scripts/gate.mjs", "scripts/register.mjs"),
     ".github/workflows/nightly.yaml": ciYml(
       "node scripts/check-setup.mjs",
       "node scripts/run-tests.mjs",
       "node --import tsx tools/e2e.ts",
       "node scripts/testdata.mjs",
       "node scripts/gate.mjs",
+      "node scripts/register.mjs",
+      "node --import ./scripts/register.mjs scripts/gate.mjs",
     ),
   };
   const problems = await problemsOf(t, files);
@@ -142,7 +153,7 @@ test(`14.19 · bareTestHarnessProblems takes its test entries from the last comm
   }
 });
 
-test(`14.19 · bareTestHarnessProblems passes pnpm test, pnpm run test:repeat, node on the test script's provision-worktree guard, node on a script that is no test entry (with a --test-data option too), and a command other than node that names ${HARNESS} (${ESCAPE})`, async (t) => {
+test(`14.19 · bareTestHarnessProblems passes pnpm test, pnpm run test:repeat, node on the test script's provision-worktree guard, node on a script that is no test entry (with a --test-data option too, or a --test of its own, also after an --import of a script file), and a command other than node that names ${HARNESS} (${ESCAPE})`, async (t) => {
   const workflow = ciYml(
     "pnpm test",
     "pnpm run test:repeat",
@@ -150,9 +161,27 @@ test(`14.19 · bareTestHarnessProblems passes pnpm test, pnpm run test:repeat, n
     "node --import tsx packages/cli/src/bins/storytree.ts",
     "pnpm exec node scripts/seed.mjs",
     "node scripts/seed.mjs --test-data scripts/seed.json",
+    "node scripts/seed.mjs --test",
+    "node --import ./scripts/register.mjs scripts/seed.mjs --test",
     `git diff --exit-code ${HARNESS}`,
   );
-  assert.deepEqual(await problemsOf(t, { ...REPOSITORY_FILES, ".github/workflows/ci.yml": workflow }), []);
+  const files = { ...REPOSITORY_FILES, ...scriptFiles("scripts/register.mjs"), ".github/workflows/ci.yml": workflow };
+  assert.deepEqual(await problemsOf(t, files), []);
+});
+
+test(`14.19 · bareTestHarnessProblems reads no command in a shell comment line of a multi-line run block, indented or holding && too: a block of such lines has no problem, and node on ${HARNESS} on the line after a comment ending in a backslash is still refused, once (${ESCAPE})`, async (t) => {
+  const comments = [
+    `# node --import tsx ${HARNESS}`,
+    `  # node --test packages/cli/src/arguments.test.ts`,
+    `# once: pnpm install && node --import tsx ${HARNESS}`,
+    "pnpm test",
+  ];
+  const commented = ciYml(comments.join("\n"));
+  assert.deepEqual(await problemsOf(t, { ...REPOSITORY_FILES, ".github/workflows/ci.yml": commented }), []);
+  const followed = ciYml([...comments, "# the harness again \\", `node --import tsx ${HARNESS}`].join("\n"));
+  const problems = await problemsOf(t, { ...REPOSITORY_FILES, ".github/workflows/ci.yml": followed });
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assertRefuses(problems[0], { workflow: "ci.yml", job: "platforms", at: HARNESS });
 });
 
 test(`14.19 · pnpm lint's RULES include a rule named bare-test-harness whose problems are bareTestHarnessProblems (${ESCAPE})`, async () => {

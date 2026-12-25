@@ -20,13 +20,13 @@ export async function tellHatches({ project, hatches, storytree, log = console.l
       const found = await storytree(["library", "list", "fyi", "--where", `about=${hatch.file}`, "--where", `what=${text}`]);
       if (TOLD.test(found)) continue;
       await storytree(["fyi", "new", "--title", `A comment kept by the escape hatch: ${hatch.file}:${hatch.line}`, "--what", text, "--about", hatch.file, "--project", project]);
-      log(`${STEP}: told the owner of ${hatch.file}:${hatch.line}`);
+      log(`${STEP}: recorded ${hatch.file}:${hatch.line}`);
       told += 1;
     }
-    log(`${STEP}: ${hatches.length} comment escape hatch${hatches.length === 1 ? "" : "es"} on the branch, ${told} newly told`);
+    log(`${STEP}: ${hatches.length} comment escape hatch${hatches.length === 1 ? "" : "es"} on the branch, ${told} newly recorded`);
     return 0;
   } catch (failure) {
-    log(`${STEP}: telling the owner of the branch's comment escape hatches failed, the library unreached or refusing: ${String(failure.stderr || failure.message).trim()}`);
+    log(`${STEP}: recording the branch's comment escape hatches failed, the library unreached or refusing: ${String(failure.stderr || failure.message).trim()}`);
     return 1;
   }
 }

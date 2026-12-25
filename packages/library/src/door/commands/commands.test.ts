@@ -336,7 +336,7 @@ test("17.86 · library edit giving an existing decision its frontCoverOf, run by
   await library.advanceIncrement(increment.id, "active");
   const decision = await library.recordDecision({ title: "Mail by queue", text: "Mail is queued.", status: "accepted", frontCoverOf: [form.id, story.id] });
   const contextOf = (session: string): LibraryVerbContext => ({
-    library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    library, project: "the-folder-project", session, folder: tmpdir(), writer: { actor: `session:${session}` },
     claims: async () => [{ session: "lane", increment: increment.id, since: "2026-11-03T00:00:00.000Z", branch: "claude/address-form" }],
     testedNumbers: async () => ({ tested: [], untested: [] }),
   });

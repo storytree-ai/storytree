@@ -353,6 +353,7 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
+    if (record.type === "fyi") throw new VerbRefusal(`library edit does not edit FYIs: put it on an arc with \`storytree fyi place ${id} --arc <arc>\`, mark it with \`storytree fyi heard ${id}\` or \`storytree fyi unheard ${id}\`, or record a corrected one in its place with \`storytree fyi new --title <t> --what <text|@file> --about <id|path|PR> --replaces ${id}\``);
     const asGiven = fieldsOf(named, record.type);
     const values = placedOnly(record.type, asGiven);
     const increment = typeof asGiven.increment === "string" ? asGiven.increment : undefined;

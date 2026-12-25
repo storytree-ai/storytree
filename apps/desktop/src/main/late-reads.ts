@@ -18,6 +18,10 @@ export function lateReads<Reads extends object>(methods: readonly (keyof Reads &
   }])) as Reads;
 }
 
+export function askOpenLibrary<Library, Answer>(library: Library | undefined, stopping: boolean, ask: (library: Library) => Answer): Answer | undefined {
+  return library === undefined || stopping ? undefined : ask(library);
+}
+
 export function projectAnswers<Project, Selection>({ reads, projects }: {
   reads(): { listProjects(): Project[] | Promise<Project[]> } | undefined;
   projects(): { read(): Selection; choose(name: unknown): unknown } | undefined;

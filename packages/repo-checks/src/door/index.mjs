@@ -1,8 +1,21 @@
+import { execFileSync } from "node:child_process";
+
 import { capabilityListFor } from "../capability-list/capability-list.mjs";
 import { mountedPartsFor } from "../mounted-parts/mounted-parts.mjs";
 
 const node = (...args) => ({ command: process.execPath, args: ["--import", "tsx", ...args], shell: false });
-export const listed = ({ root }) => capabilityListFor(root, {});
+const WHEN_TIMEOUT_MS = 90_000;
+
+export function listed({ root }) {
+  const decision = capabilityListFor(root, {});
+  if (decision.run) return decision;
+  const { command, args } = node("packages/repo-checks/src/door/capability-list.mjs", "--when");
+  try {
+    return JSON.parse(execFileSync(command, args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: WHEN_TIMEOUT_MS }));
+  } catch {
+    return decision;
+  }
+}
 
 export const gateSteps = [
   { name: "lint", command: () => node("packages/repo-checks/src/door/lint.mjs") },

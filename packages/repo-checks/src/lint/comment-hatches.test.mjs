@@ -44,7 +44,7 @@ test("14.4 · the gate's step fyi:comment-hatches runs packages/repo-checks/src/
   assert.equal(step.command().args.at(-1), "packages/repo-checks/src/door/comment-hatches.mjs");
 });
 
-test("14.4 · tellHatches records one FYI per hatch the branch adds through storytree fyi new, its what naming file, line, comment and reason, about the file, in the project; a hatch an FYI already tells, heard or not, by library list fyi on its about and what, is not told again, so a second run tells nothing more", async () => {
+test("14.4 · tellHatches records one FYI per hatch the branch adds through storytree fyi new with no --reason, its what naming file, line, comment and justification, about the file, in the project; a hatch an FYI already records, heard or not, by library list fyi on its about and what, is not recorded again; it says recorded <file>:<line> for each it records and closes with how many hatches the branch adds and how many are newly recorded", async () => {
   const fyis = [{ id: "fyi_aaaaaaaaaaaa", title: "told before", what: OLD_WHAT, about: OLD.file, heard: true }];
   const { calls, storytree } = library(fyis);
   const log = [];
@@ -59,11 +59,21 @@ test("14.4 · tellHatches records one FYI per hatch the branch adds through stor
     { about: OLD.file, what: OLD_WHAT },
     { about: NEW.file, what: NEW_WHAT },
   ]);
+  assert.deepEqual(log, [
+    "fyi:comment-hatches: recorded packages/b/src/new.ts:3",
+    "fyi:comment-hatches: 2 comment escape hatches on the branch, 1 newly recorded",
+  ]);
 
   calls.length = 0;
+  log.length = 0;
   assert.equal(await tellHatches({ root: "/checkout", project: "storytree", hatches: [OLD, NEW], storytree, log: (line) => log.push(line) }), 0);
   assert.deepEqual(calls.filter(([family]) => family === "fyi"), []);
   assert.equal(fyis.length, 2);
+  assert.deepEqual(log, ["fyi:comment-hatches: 2 comment escape hatches on the branch, 0 newly recorded"]);
+
+  log.length = 0;
+  assert.equal(await tellHatches({ root: "/checkout", project: "storytree", hatches: [NEW], storytree, log: (line) => log.push(line) }), 0);
+  assert.deepEqual(log, ["fyi:comment-hatches: 1 comment escape hatch on the branch, 0 newly recorded"]);
 });
 
 test("14.4 · a branch adding no hatch records nothing, calls no storytree command, and says it adds no comment escape hatch", async () => {
@@ -74,12 +84,13 @@ test("14.4 · a branch adding no hatch records nothing, calls no storytree comma
   assert.ok(log.some((line) => /adds no comment escape hatch/.test(line)), log.join("\n"));
 });
 
-test("14.4 · a library the step cannot reach fails it, 1, with a line saying why", async () => {
+test("14.4 · a library the step cannot reach fails it, 1, with a line saying that recording the hatches failed and why", async () => {
   const log = [];
   const storytree = async () => {
     throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
   };
   assert.equal(await tellHatches({ root: "/checkout", project: "storytree", hatches: [NEW], storytree, log: (line) => log.push(line) }), 1);
+  assert.deepEqual(log, ["fyi:comment-hatches: recording the branch's comment escape hatches failed, the library unreached or refusing: connect ECONNREFUSED 127.0.0.1:5432"]);
   assert.ok(log.some((line) => line.includes("connect ECONNREFUSED 127.0.0.1:5432")), log.join("\n"));
 });
 

@@ -236,9 +236,15 @@ function planEdgeTool(define: Define): void {
       const tree = await library.projectTree();
       const there = tree.stories.flatMap((story) => story.edges ?? []).find((edge) => edge.from === from && edge.to === to);
       if (there !== undefined) {
-        if (about !== undefined) await library.editEdge(there.id, { description: about }, writer);
+        let described = "";
+        if (about !== undefined) {
+          const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: "edge", id: there.id, fields: { description: about } }, writer);
+          if (done === null) return { text: `Nothing in the plan has the id ${there.id} any more.`, refused: true };
+          if ("refused" in done) return { text: done.refused, refused: true };
+          described = ` Its new description is ${"held" in done ? heldSaid(done.held) : "live now."}`;
+        }
         const titled = (id: string): string => quoted(capabilityTitle(tree, id) ?? id);
-        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts${about === undefined ? "" : ", and now its description"}. Plan them with plan_contract and edge ${there.id}.`, data: { id: there.id } };
+        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts.${described} Plan them with plan_contract and edge ${there.id}.`, data: { id: there.id } };
       }
       const drawn = await drawnBy(call, tree.stories.find((story) => story.capabilities.some((part) => part.id === from))?.id);
       if (drawn !== undefined) return { text: `Not planned: storytree draws ${drawn.said} links from its code's imports, so a link is there exactly when one capability's files import another's.`, refused: true };

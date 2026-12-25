@@ -4,17 +4,17 @@ import { appendFileSync, chmodSync, chownSync, existsSync, lstatSync, mkdirSync,
 import { connect } from "node:net";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { after, beforeEach, test } from "node:test";
+import { after, beforeEach, test, type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { waitUntil } from "@storytree/test-waits";
+import { retryStep, waitUntil, type RetryTest } from "@storytree/test-waits";
 
 import pg from "pg";
 
 import { ensureClientSignIn } from "./auth.js";
 import { binaryPackages, DataDirInUseError, ensureCluster, findBinaries, pgCtl as pgCtlAsServer, start, type LocalPostgres } from "./index.js";
-import { letThrough, serverAccount, type Account } from "./server.js";
+import { letThrough, saysPortInUse, serverAccount, type Account } from "./server.js";
 import { exe, freePort, freshCluster, keepForCleanUp, occupy, pgCtl, query, removeRoot, root, serverRunning, started, stopped, tool, toolAccount } from "./testing/cluster.js";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
@@ -69,7 +69,7 @@ test("2.1 ensureCluster makes a cluster only when there is none: asking every co
   assert.equal(readFileSync(path.join(other, "notes.txt"), "utf8"), "mine");
 });
 
-test("2.2 start runs the server on the data directory, it answers SELECT 1 at the url handed back, and stop stops it", async () => {
+test("2.2 start runs the server on the data directory, it answers SELECT 1 at the url handed back, and stop stops it", async (t) => {
   const dataDir = await freshCluster("start-stop");
   const server = await started({ dataDir });
   const url = new URL(server.url);
@@ -86,8 +86,11 @@ test("2.2 start runs the server on the data directory, it answers SELECT 1 at th
   await assert.rejects(query(server.url, "SELECT 1"), { code: "ECONNREFUSED" });
   await server.stop();
 
-  const port = await freePort();
-  const again = await started({ dataDir, port });
+  let port = 0;
+  const again = await retryStep(retryTest(t), "start on an asked-for port", async () => {
+    port = await freePort();
+    return started({ dataDir, port });
+  }, { retryable: (error) => saysPortInUse(String((error as Error).cause), port) });
   assert.equal(again.port, port);
   assert.deepEqual(await query(again.url, "SELECT 1 AS one"), [{ one: 1 }]);
   await stopped(again);
@@ -140,7 +143,7 @@ test("2.4 a server left running by a process that died is stopped and replaced, 
   await holder.kill();
   assert.deepEqual(await query(holder.url, "SELECT 1 AS one"), [{ one: 1 }], "its server outlived it");
 
-  const server = await started({ dataDir, port: await freePort() });
+  const server = await started({ dataDir });
   assert.notEqual(server.port, holder.port);
   assert.deepEqual(await query(server.url, "SELECT 1 AS one"), [{ one: 1 }]);
   await assert.rejects(query(holder.url, "SELECT 1"), { code: "ECONNREFUSED" }, "the orphaned server was stopped");
@@ -184,18 +187,25 @@ test("2.6 the server lets in only a client with the installation's password, whi
 
   await stopped(server);
   assert.equal(existsSync(handoff), false);
-  const again = await started({ dataDir, port: await freePort() });
+  const again = await started({ dataDir });
   assert.equal(decodeURIComponent(new URL(again.url).password), password);
   assert.equal((JSON.parse(readFileSync(handoff, "utf8")) as { port: number }).port, again.port);
   await stopped(again);
 });
 
-test("2.7 a cluster made when local connections were trusted is given the password before its server starts again, keeping its data, and an interrupted start never reopens it, even for a Windows administrator", async () => {
+test("2.7 a cluster made when local connections were trusted is given the password before its server starts again, keeping its data, and an interrupted start never reopens it, even for a Windows administrator", async (t) => {
   const dataDir = path.join(toolsFolder("legacy-home"), "legacy");
   assert.equal(tool("initdb", ["-D", dataDir, "-U", "postgres", "-A", "trust", "-E", "UTF8"]), 0);
   appendFileSync(path.join(dataDir, "postgresql.conf"), "\nlisten_addresses = '127.0.0.1'\n");
-  const oldPort = await freePort();
-  assert.equal(pgCtl(["-D", dataDir, "-o", `-p ${oldPort}`, "-l", `${dataDir}.log`, "-w", "start"]), 0);
+  const oldLog = `${dataDir}.log`;
+  const logged = () => (existsSync(oldLog) ? readFileSync(oldLog, "utf8") : "");
+  let oldPort = 0;
+  let before = 0;
+  await retryStep(retryTest(t), "start the legacy server", async () => {
+    before = logged().length;
+    oldPort = await freePort();
+    assert.equal(pgCtl(["-D", dataDir, "-o", `-p ${oldPort} -c lc_messages=C`, "-l", oldLog, "-w", "start"]), 0);
+  }, { retryable: () => saysPortInUse(logged().slice(before), oldPort) });
   const passwordless = `postgres://postgres@127.0.0.1:${oldPort}/postgres`;
   await query(passwordless, "CREATE TABLE kept (note text); INSERT INTO kept VALUES ('from before passwords')");
   assert.equal(pgCtl(["-D", dataDir, "-m", "fast", "-w", "stop"]), 0);
@@ -422,6 +432,10 @@ async function hold(dataDir: string): Promise<Holder> {
       holders.delete(child);
     },
   };
+}
+
+function retryTest(t: TestContext): RetryTest {
+  return { diagnostic: (message) => t.diagnostic(message), ...(t.filePath === undefined ? {} : { filePath: t.filePath }) };
 }
 
 function toolsFolder(name: string): string {

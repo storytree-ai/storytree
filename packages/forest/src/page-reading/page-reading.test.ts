@@ -1,78 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Change, Changes, ChangesFilter, Line, LineKind, LinesSince } from "@storytree/library";
+import type { Change, Line } from "@storytree/library";
 
-import type { LinesStart } from "@storytree/session-management";
-import { claimsFrom, LogFold, sessionsFrom, type LogFoldSnapshot } from "@storytree/session-management/readings";
-import { heldReading, joinedReads, liveReading, pageReading, type Keeping, type KeptReading, type LiveReads, type News, type Timers } from "./index.js";
-
-class Clock implements Timers {
-  #now = Date.UTC(2026, 8, 27, 12);
-  #timers: { ms: number; next: number; run: () => void }[] = [];
-
-  now(): number {
-    return this.#now;
-  }
-
-  every(ms: number, run: () => void): () => void {
-    const timer = { ms, next: this.#now + ms, run };
-    this.#timers.push(timer);
-    return () => {
-      this.#timers = this.#timers.filter((other) => other !== timer);
-    };
-  }
-
-  async advance(ms: number): Promise<void> {
-    const until = this.#now + ms;
-    for (;;) {
-      const due = this.#timers.filter((timer) => timer.next <= until).sort((a, b) => a.next - b.next)[0];
-      if (due === undefined) break;
-      this.#now = due.next;
-      due.next += due.ms;
-      due.run();
-      await settle();
-    }
-    this.#now = until;
-    await settle();
-  }
-}
-
-async function settle(): Promise<void> {
-  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
-}
-
-class App implements LiveReads {
-  readonly asked: string[] = [];
-  readonly changes: Change[] = [];
-  readonly lines: Line[] = [];
-  failing = false;
-
-  async changesSince(project: string, cursor: number): Promise<Changes> {
-    this.asked.push(`changes ${project} ${cursor}`);
-    if (this.failing) throw new Error("the app did not answer");
-    const changes = this.changes.filter(({ seq }) => seq > cursor);
-    return { changes, cursor: changes.at(-1)?.seq ?? cursor };
-  }
-
-  async linesSince(project: string, cursor: number): Promise<LinesSince> {
-    this.asked.push(`lines ${project} ${cursor}`);
-    if (this.failing) throw new Error("the app did not answer");
-    const lines = this.lines.filter(({ seq }) => seq > cursor);
-    return { lines, cursor: lines.at(-1)?.seq ?? cursor };
-  }
-
-  claim(capability: string): void {
-    const seq = this.lines.length + 1;
-    this.lines.push({ kind: "claimed", session: "s1", source: "tool", capability, reason: "building it", seq, project: "shop", at: new Date(0).toISOString() });
-  }
-
-  story(title: string): void {
-    const seq = this.changes.length + 1;
-    const at = new Date(0).toISOString();
-    this.changes.push({ seq, recordId: `story_${seq}`, type: "story", action: "created", record: { id: `story_${seq}`, type: "story", version: 1, fields: { title }, createdAt: at, updatedAt: at } });
-  }
-}
+import { claimsFrom, LogFold, sessionsFrom } from "@storytree/session-management/readings";
+import { heldReading, joinedReads, liveReading, pageReading, type News } from "./index.js";
+import { App, Clock, KeptStandIn, ReturningApp, settle, StartingApp } from "./testing/fakes.js";
 
 function start(app: App, clock: Clock) {
   const news: News[] = [];
@@ -344,27 +277,6 @@ test("15.2 · a surface's test hears what the page holds: the same thinning, so 
   reading.stop();
 });
 
-class KeptStandIn implements KeptReading {
-  pieces: News[] = [];
-  fold: string | undefined;
-  last: Line | undefined;
-  async read(): Promise<Keeping | undefined> {
-    if (this.pieces.length === 0) return undefined;
-    return {
-      changes: this.pieces.flatMap(({ changes }) => changes),
-      lines: this.pieces.flatMap(({ lines }) => lines),
-      ...(this.fold === undefined ? {} : { fold: JSON.parse(this.fold) as LogFoldSnapshot }),
-      ...(this.last === undefined ? {} : { last: this.last }),
-    };
-  }
-  async add({ changes, lines, fold, last }: Keeping): Promise<void> {
-    this.pieces.push({ changes, lines });
-    if (fold !== undefined) this.fold = JSON.stringify(fold);
-    if (last !== undefined) this.last = last;
-  }
-  async clear(): Promise<void> { this.pieces = []; this.fold = undefined; this.last = undefined; }
-}
-
 test("15.6 · the kept reading keeps the log's fold and only the lines a surface reads one by one, and the next start reads the same sessions and claims from it", async () => {
   const app = new App();
   const at = new Date(0).toISOString();
@@ -444,20 +356,6 @@ test("15.6 · a kept reading the library does not know is dropped, and the page 
   assert.deepEqual((await kept.read())?.changes.map(({ recordId }) => recordId), ["story_1", "story_2"]);
   reading.stop();
 });
-
-class StartingApp extends App {
-  given: LinesStart = { lines: [], sessions: [], claims: [], cursor: 0 };
-  override async changesSince(project: string, cursor: number, filter?: ChangesFilter): Promise<Changes> {
-    if (filter === undefined) return super.changesSince(project, cursor);
-    this.asked.push(`changes ${project} ${cursor} only ${filter.fields?.length ?? "every"} fields, health ${filter.healthColumns?.join(",") ?? "whole"}`);
-    const changes = this.changes.filter(({ seq, type, record }) => seq > cursor && (type !== "health" || filter.healthColumns?.includes(record.fields.column as string) !== false));
-    return { changes, cursor: this.changes.at(-1)?.seq ?? cursor };
-  }
-  async linesStart(project: string, kinds: readonly LineKind[]): Promise<LinesStart> {
-    this.asked.push(`start ${project} ${[...kinds].sort().join(",")}`);
-    return this.given;
-  }
-}
 
 test("15.1 · a first start with no kept reading asks for the thinned changes and the log's bounded start, never every line from 0; it holds the sessions and claims folded from them, keeps them, and asks on from the start's cursors", async () => {
   const app = new StartingApp();
@@ -584,16 +482,6 @@ test("15.1 · a reading stopped while its first start is on its way holds, keeps
   assert.deepEqual(app.asked, [], "and nothing is asked after it");
 });
 
-class ReturningApp extends StartingApp {
-  earlier: Line[] = [];
-  failingSessions = false;
-  async sessionLines(project: string, sessions: readonly string[]): Promise<Line[]> {
-    this.asked.push(`session lines ${project} ${sessions.join(",")}`);
-    if (this.failingSessions) throw new Error("the app did not answer");
-    return [...this.earlier, ...this.lines].filter(({ session }) => sessions.includes(session));
-  }
-}
-
 test("15.3 · news from a session the bounded start left out asks the log once for the lines that decide it and folds them first, so it shows its name, first folder and start; a failed ask is reported and the news heard again at the next tick", async () => {
   const app = new ReturningApp();
   const line = (seq: number, session: string, kind: string, more: Record<string, unknown> = {}) => ({ seq, session, source: "hook", project: "shop", at: new Date(seq * 60_000).toISOString(), kind, ...more }) as Line;
@@ -629,90 +517,4 @@ test("15.3 · news from a session the bounded start left out asks the log once f
   await clock.advance(2_000);
   assert.deepEqual(app.asked, ["changes shop 0", "lines shop 14"], "a session it has folded is not asked for again");
   reading.stop();
-});
-
-const BACKLOG = 200_000;
-
-const ends = (items: readonly { seq: number }[]) => [items.length, items[0]?.seq, items.at(-1)?.seq];
-
-test("15.6 · a start whose kept reading is 200,000 lines and 200,000 changes behind hears and holds the whole gap with no error, and asks on from the new cursors", async () => {
-  const app = new App();
-  app.story("Visitor signs up");
-  app.claim("cap_a");
-  const kept = new KeptStandIn();
-  const clock = new Clock();
-  const first = pageReading({ project: "shop", reads: app, timers: clock, kept });
-  await settle();
-  first.stop();
-
-  for (let written = 0; written < BACKLOG; written++) {
-    app.story("Visitor signs up");
-    app.claim("cap_a");
-  }
-  const next = pageReading({ project: "shop", reads: app, timers: clock, kept });
-  const heard: News[] = [];
-  const errors: unknown[] = [];
-  next.subscribe({ onNews: (news) => heard.push(news), onError: (error) => errors.push(error) });
-  await settle();
-
-  assert.deepEqual(errors, [], "the gap is read with no error");
-  const whole = [BACKLOG + 1, 1, BACKLOG + 1];
-  assert.deepEqual(heard.map(({ changes, lines }) => [ends(changes), ends(lines)]), [[whole, whole]], "the surfaces hear the kept reading and the whole gap");
-  assert.deepEqual([ends(next.held().changes), ends(next.held().lines)], [whole, whole], "and all of it is held");
-  app.asked.length = 0;
-  await clock.advance(2_000);
-  assert.deepEqual(app.asked, [`changes shop ${BACKLOG + 1}`, `lines shop ${BACKLOG + 1}`]);
-  next.stop();
-});
-
-test("15.3 · news of 200,000 lines from a session the fold has never seen asks for its lines once and folds them first, so it shows its name, first folder and start, with no error", async () => {
-  const app = new ReturningApp();
-  const at = (minute: number) => new Date(minute * 60_000).toISOString();
-  const line = (seq: number, session: string, kind: string, minute: number, more: Record<string, unknown> = {}) => ({ seq, session, source: "hook", project: "shop", at: at(minute), kind, ...more }) as Line;
-  app.earlier = [line(2, "back", "session-started", 2, { folder: "/back" }), line(3, "back", "session-named", 3, { title: "Fix the rail" })];
-  app.given = { lines: [], sessions: [line(1, "here", "session-started", 1, { folder: "/here" })], claims: [], cursor: 12 };
-  const clock = new Clock();
-  const reading = pageReading({ project: "shop", reads: app, timers: clock });
-  const heard: News[] = [];
-  const errors: unknown[] = [];
-  reading.subscribe({ onNews: (news) => heard.push(news), onError: (error) => errors.push(error) });
-  await settle();
-
-  const later = at(10);
-  for (let seq = 13; seq < 13 + BACKLOG; seq++) app.lines.push({ seq, session: "back", source: "hook", project: "shop", at: later, kind: "prompt-submitted", folder: "/back/.wt/x" } as Line);
-  app.asked.length = 0;
-  await clock.advance(2_000);
-
-  assert.deepEqual(errors, [], "the news is heard with no error");
-  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 12", "session lines shop back"]);
-  assert.deepEqual(reading.held().fold.sessions({ now: new Date(15 * 60_000) }).map(({ session, name, folder, startedAt }) => [session, name, folder, startedAt]),
-    [["here", undefined, "/here", at(1)], ["back", "Fix the rail", "/back", at(2)]]);
-  assert.deepEqual(heard.map(({ lines }) => ends(lines)), [[0, undefined, undefined], [BACKLOG, 13, 12 + BACKLOG]], "and the surfaces hear the whole batch");
-  reading.stop();
-});
-
-test("15.1 · a first start with 200,000 lines read one by one, and the next start from the reading it kept, hear and hold them all with no error", async () => {
-  const app = new StartingApp();
-  app.story("Visitor signs up");
-  for (let written = 0; written < BACKLOG; written++) app.claim("cap_a");
-  app.given = { lines: app.lines, sessions: [], claims: [app.lines.at(-1)!], cursor: BACKLOG };
-  const kept = new KeptStandIn();
-  const clock = new Clock();
-  const all = [BACKLOG, 1, BACKLOG];
-  const hearing = async () => {
-    const reading = pageReading({ project: "shop", reads: app, timers: clock, kept });
-    const heard: News[] = [];
-    const errors: unknown[] = [];
-    reading.subscribe({ onNews: (news) => heard.push(news), onError: (error) => errors.push(error) });
-    await settle();
-    assert.deepEqual(errors, [], "the start is read with no error");
-    assert.deepEqual(heard.map(({ changes, lines }) => [ends(changes), ends(lines)]), [[[1, 1, 1], all]]);
-    assert.deepEqual(ends(reading.held().lines), all);
-    reading.stop();
-  };
-
-  await hearing();
-  app.asked.length = 0;
-  await hearing();
-  assert.deepEqual(app.asked, ["changes shop 0", `lines shop ${BACKLOG - 1}`], "the next start reads what was kept and asks from where it got to");
 });

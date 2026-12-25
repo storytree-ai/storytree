@@ -11,6 +11,7 @@ import { literal } from "../eslint-rules/nodes.mjs";
 const ESCAPE = "escape_1b3b0da5720a";
 const KEY = /^("[^"]*"|'[^']*'|[^\s"'#][^:]*?):(?:\s(.*))?$/;
 const ITEM = /^-(?:\s|$)/;
+const PRELOAD = new Set(["--import", "--require"]);
 export const SCRIPT_FILE = /\.(?:[cm]?[jt]s|tsx|jsx)$/;
 const GITHUB_ENV_WRITE = /\b([A-Za-z_]\w*)=[^\n]*>>\s*"?\$\{?GITHUB_ENV\b/g;
 
@@ -81,11 +82,11 @@ function written(run) {
 }
 
 export function commands(run) {
-  return String(run ?? "").replace(/\\\r?\n/g, " ").split(/\n|&&|\|\||;|\|/).map((command) => command.trim().split(/\s+/).filter(Boolean).map(unquote));
+  return String(run ?? "").replace(/^[ \t]*#.*$/gm, "").replace(/\\\r?\n/g, " ").split(/\n|&&|\|\||;|\|/).map((command) => command.trim().split(/\s+/).filter(Boolean).map(unquote));
 }
 
 export function nodeScript(words) {
-  const at = words.findIndex((word) => SCRIPT_FILE.test(word));
+  const at = words.findIndex((word, index) => SCRIPT_FILE.test(word) && !word.startsWith("-") && !PRELOAD.has(words[index - 1]));
   if (at < 0 || !words.slice(0, at).every((word, index) => word.startsWith("-") || words[index - 1]?.startsWith("-"))) return null;
   return { flags: words.slice(0, at), script: words[at], args: words.slice(at + 1) };
 }

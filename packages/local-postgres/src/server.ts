@@ -278,17 +278,18 @@ async function startServer(
     const toolFrom = logSize(tools.toolLog);
     const code = await tool(tools, "pg_ctl", [
       "-D", dataDir,
-      "-o", `-p ${port} -c listen_addresses=127.0.0.1${settings.join("")}`,
+      "-o", `-p ${port} -c listen_addresses=127.0.0.1 -c lc_messages=C${settings.join("")}`,
       "-l", serverLog,
       "-w", "start",
     ]);
     if (code === 0) return port;
     if (portWasGiven || attempt === 5 || !saysPortInUse(readFrom(serverLog, serverFrom), port)) {
-      throw new Error(
-        `pg_ctl start failed with exit code ${code}; see ${serverLog} and ${tools.toolLog}` +
-          `\n\nthe end of what this start added to ${serverLog}:\n${lastLines(serverLog, serverFrom)}` +
-          `\n\nthe end of what this start added to ${tools.toolLog}:\n${lastLines(tools.toolLog, toolFrom)}`,
-      );
+      throw new Error(`pg_ctl start failed with exit code ${code}; see ${serverLog} and ${tools.toolLog}`, {
+        cause: new Error(
+          `the end of what this start added to ${serverLog}:\n${lastLines(serverLog, serverFrom)}` +
+            `\n\nthe end of what this start added to ${tools.toolLog}:\n${lastLines(tools.toolLog, toolFrom)}`,
+        ),
+      });
     }
     port = await pickPort();
     replaceFile(ownerFile(dataDir), JSON.stringify({ ...record, port }));

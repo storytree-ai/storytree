@@ -122,9 +122,12 @@ function libraryReads(r: Reading): Pick<PageReads, "projectTree" | "changesSince
 
 function logReads(r: Reading): Pick<PageReads, "linesSince" | "linesStart" | "sessionLines" | "contextReadings" | "windowReading" | "projectFolder"> {
   return {
-    linesSince: async (name, cursor) => {
+    linesSince: async (name, cursor, limit) => {
       const project = await known(r, name);
-      return (await activityLogOf(r)).since(project, cursor as number);
+      const opened = await activityLogOf(r);
+      if (limit === undefined) return opened.since(project, cursor as number);
+      const lines = await opened.lines(project, { after: cursor as number, oldest: limit as number });
+      return { lines, cursor: lines.at(-1)?.seq ?? cursor as number };
     },
     linesStart: async (name, kinds) => {
       const project = await known(r, name);

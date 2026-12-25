@@ -6,7 +6,7 @@ export const CLOCK_EVERY_MS = 60_000;
 
 export interface LiveReads {
   changesSince(project: string, cursor: number, filter?: ChangesFilter): Promise<Changes>;
-  linesSince(project: string, cursor: number): Promise<LinesSince>;
+  linesSince(project: string, cursor: number, limit?: number): Promise<LinesSince>;
   linesStart?(project: string, kinds: readonly LineKind[]): Promise<LinesStart>;
   sessionLines?(project: string, sessions: readonly string[]): Promise<Line[]>;
 }

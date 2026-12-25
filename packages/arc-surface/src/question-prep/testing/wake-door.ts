@@ -1,5 +1,5 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os, { tmpdir } from "node:os";
 import path from "node:path";
 
 import * as leaseCore from "@storytree/leases";
@@ -18,6 +18,8 @@ import type { PrepLeaseGuard } from "./question-prep.js";
 import { PREP_FAMILIES } from "../verbs.js";
 
 useStoryKinds(feedbackKinds);
+
+export const ENGINE_SLOTS = "engine-slots";
 
 export const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
@@ -39,7 +41,7 @@ export async function withRunner(body: (context: SessionVerbContext & { server: 
       } finally {
         await log.close();
         const db = await leaseCore.leasesPool(server);
-        await db.query("DELETE FROM lease_tickets WHERE key LIKE 'question-prep%' AND pid = $1", [process.pid]);
+        await db.query("DELETE FROM lease_tickets WHERE (key LIKE 'question-prep%' OR key = $1) AND pid = $2", [ENGINE_SLOTS, process.pid]);
       }
     });
   } finally {
@@ -65,10 +67,10 @@ export function realLeaseGuard(db: pg.Pool, machine: string, beforeRelease?: (ti
   };
 }
 
-export async function withPoolRecord(projects: readonly { name: string; checkout?: string }[], body: () => Promise<void>): Promise<void> {
+export async function withPoolRecord(projects: readonly { name: string; checkout?: string }[], body: () => Promise<void>, policy: Readonly<Record<string, unknown>> = {}): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), "pool-record-"));
   const file = path.join(dir, "agent-pool.json");
-  await writeFile(file, JSON.stringify({ machine: "test", projects }));
+  await writeFile(file, JSON.stringify({ machine: "test", projects, ...policy }));
   const saved = process.env.AGENT_POOL_CONFIG;
   process.env.AGENT_POOL_CONFIG = file;
   try {
@@ -89,7 +91,17 @@ export async function raiseOpen<const T extends readonly string[]>(library: Libr
   return ids as { -readonly [K in keyof T]: string };
 }
 
-export const journalsOf = async (dir: string): Promise<{ name: string; questions: string[]; unit: string; leaseTicket?: string }[]> => Promise.all((await readdir(dir)).filter((file) => file.endsWith(".questions.json")).sort().map(async (file) => ({ name: file.replace(/\.questions\.json$/, ""), ...(JSON.parse(await readFile(path.join(dir, file), "utf8")) as { questions: string[]; unit: string; leaseTicket?: string }) })));
+export interface DoorJournal {
+  name: string;
+  questions: string[];
+  unit: string;
+  leaseTicket?: string;
+  route?: string;
+  outcome?: { state: string };
+  withdrawn?: { at: string; reason: string };
+}
+
+export const journalsOf = async (dir: string): Promise<DoorJournal[]> => Promise.all((await readdir(dir)).filter((file) => file.endsWith(".questions.json")).sort().map(async (file) => ({ name: file.replace(/\.questions\.json$/, ""), ...(JSON.parse(await readFile(path.join(dir, file), "utf8")) as Omit<DoorJournal, "name">) })));
 
 export const NOT_WINDOWS = process.platform === "win32" ? "platform:win32: the prep launcher runs a shell script as systemd-run on the Mint box" : false;
 
@@ -121,3 +133,45 @@ export async function withFakeSystemdRun(script: string, body: (box: { dir: stri
 }
 
 export const RECORD_ARGV = 'printf \'%s\\n\' "$@" > "$HOME/argv"';
+
+export async function withFakeSystemctl(home: string): Promise<{ stops(): Promise<string[]>; refuseStops(refuse: boolean): Promise<void> }> {
+  const bin = path.join(home, "bin", "systemctl");
+  await writeFile(bin, [
+    "#!/bin/sh",
+    'printf \'%s\\n\' "$*" >> "$HOME/systemctl-calls"',
+    'case "$2" in',
+    '  is-active) if grep -qxF "$3" "$HOME/stopped" 2>/dev/null; then echo inactive; else echo active; fi ;;',
+    '  stop) if [ -e "$HOME/stop-fails" ]; then echo "Failed to stop $3" >&2; exit 1; fi; echo "$3" >> "$HOME/stopped" ;;',
+    "esac",
+    "",
+  ].join("\n"));
+  await chmod(bin, 0o755);
+  return {
+    stops: () => readFile(path.join(home, "systemctl-calls"), "utf8").then((text) => text.split("\n").filter((line) => line.startsWith("--user stop ")), () => []),
+    refuseStops: (refuse) => (refuse ? writeFile(path.join(home, "stop-fails"), "") : rm(path.join(home, "stop-fails"), { force: true })),
+  };
+}
+
+export async function queueForSlot(db: pg.Pool, attempt: string, ticket: { readonly held?: boolean; readonly machine?: string } = {}): Promise<string> {
+  const { rows } = await db.query<{ ticket: number }>(
+    "INSERT INTO lease_tickets (key, session, reason, machine, pid, held_at) VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END) RETURNING ticket",
+    [ENGINE_SLOTS, null, `a lane started from the command line: ${attempt}.brief.md`, ticket.machine ?? os.hostname(), process.pid, ticket.held === true],
+  );
+  return String(rows[0]!.ticket);
+}
+
+export async function withCloudPrep(home: string, projects: readonly { name: string; checkout?: string }[], body: (fired: string[]) => Promise<void>): Promise<void> {
+  await mkdir(path.join(home, ".storytree"), { recursive: true });
+  await writeFile(path.join(home, ".storytree", "secrets.json"), JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-test" }));
+  const fired: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: { readonly body?: unknown }) => {
+    fired.push((JSON.parse(String(init?.body)) as { text: string }).text);
+    return new Response(JSON.stringify({ claude_code_session_id: `session_${fired.length}` }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await withPoolRecord(projects, () => body(fired), { cloud: { enabled: true, cap: 3, trigger: "trig_test" }, engines: { claude: { active: true } } });
+  } finally {
+    globalThis.fetch = real;
+  }
+}

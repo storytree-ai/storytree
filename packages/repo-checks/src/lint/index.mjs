@@ -1,4 +1,5 @@
 import { allocationProblems } from "../allocation/allocation.mjs";
+import { bareTestHarnessProblems } from "./bare-test-harness.mjs";
 import { killWaitRepoProblems } from "./kill-wait.mjs";
 import { lengthReport, lengthWarnings } from "./length-rule.mjs";
 import { oxlintProblems } from "./oxlint.mjs";
@@ -21,6 +22,7 @@ export const RULES = [
   { name: "json-lines-readline", problems: jsonLinesReadlineRepoProblems },
   { name: "part-await", problems: partAwaitProblems },
   { name: "workflow-env", problems: workflowEnvProblems },
+  { name: "bare-test-harness", problems: bareTestHarnessProblems },
   { name: "sql-comments", problems: sqlCommentProblems },
   { name: "oxlint", problems: oxlintProblems },
   { name: "length", warnings: lengthWarnings },

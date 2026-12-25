@@ -271,6 +271,45 @@ test(`14.6 · workflowEnvProblems passes a fallback read inside if (process.argv
   assertNames(problems[0], { workflow: "website.yml", job: "source", at: "scripts/publish-ci.mjs:2", variable: "WEBSITE_SHA" });
 });
 
+const TAG_FILES = {
+  ...ROOT_FILES,
+  "scripts/stamp.mjs": `console.log(process.env.RELEASE_TAG ?? "dev");\n`,
+  "scripts/register.mjs": `export {};\n`,
+  "scripts/register.cjs": `"use strict";\n`,
+};
+
+function tagYml(run) {
+  return [
+    `name: Release\n`,
+    `on: [push]\n`,
+    `jobs:\n`,
+    `  direct:\n    runs-on: ubuntu-latest\n    steps:\n`,
+    `      - run: |\n${run.split("\n").map((line) => `          ${line}\n`).join("")}`,
+    `  ship:\n    runs-on: ubuntu-latest\n    env:\n      RELEASE_TAG: \${{ github.ref_name }}\n    steps:\n      - run: node scripts/stamp.mjs\n`,
+  ].join("");
+}
+
+test(`14.6 · workflowEnvProblems judges a job by scripts/stamp.mjs's fallback read when it runs node --import ./scripts/register.mjs scripts/stamp.mjs, --import=./scripts/register.mjs or --require ./scripts/register.cjs before it: exactly one problem names release.yml, job direct, scripts/stamp.mjs:1 and RELEASE_TAG (${ESCAPE})`, async (t) => {
+  for (const preload of ["--import ./scripts/register.mjs", "--import=./scripts/register.mjs", "--require ./scripts/register.cjs"]) {
+    const problems = await problemsOf(t, { ...TAG_FILES, ".github/workflows/release.yml": tagYml(`node ${preload} scripts/stamp.mjs`) });
+    assert.equal(problems.length, 1, `${preload}:\n${problems.join("\n")}`);
+    assertNames(problems[0], { workflow: "release.yml", job: "direct", at: "scripts/stamp.mjs:1", variable: "RELEASE_TAG" });
+  }
+});
+
+test(`14.6 · workflowEnvProblems reads no command in a shell comment line of a multi-line run block, indented or holding && too: a block whose only node scripts/stamp.mjs is in such lines has no problem, and the same block with the command on its own line after them has exactly one, for job direct (${ESCAPE})`, async (t) => {
+  const comments = [
+    `# node scripts/stamp.mjs`,
+    `  # node scripts/stamp.mjs`,
+    `# once: pnpm install && node scripts/stamp.mjs`,
+    `pnpm install --frozen-lockfile`,
+  ];
+  assert.deepEqual(await problemsOf(t, { ...TAG_FILES, ".github/workflows/release.yml": tagYml(comments.join("\n")) }), []);
+  const problems = await problemsOf(t, { ...TAG_FILES, ".github/workflows/release.yml": tagYml([...comments, "node scripts/stamp.mjs"].join("\n")) });
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assertNames(problems[0], { workflow: "release.yml", job: "direct", at: "scripts/stamp.mjs:1", variable: "RELEASE_TAG" });
+});
+
 test(`14.6 · pnpm lint's RULES include a rule named workflow-env whose problems are workflowEnvProblems (${ESCAPE})`, () => {
   const rule = RULES.find(({ name }) => name === "workflow-env");
   assert.ok(rule, RULES.map(({ name }) => name).join(", "));

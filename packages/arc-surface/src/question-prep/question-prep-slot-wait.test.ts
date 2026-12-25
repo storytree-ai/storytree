@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { test } from "node:test";
 
 import type { PrepRun } from "./question-prep.js";
@@ -96,7 +98,7 @@ test("6.11, 6.2 · a later wake with cloud room withdraws an attempt waiting for
       assert.deepEqual(await box.pending(), []);
       const gone = await box.journal(old);
       assert.equal(gone.withdrawn?.at, new Date(T0.getTime() + 60 * SECOND).toISOString());
-      assert.ok((gone.withdrawn?.reason.length ?? 0) > 0, "the journal says why it was withdrawn");
+      assert.equal(gone.withdrawn?.reason, "moved to a free cloud place");
       assert.equal(gone.outcome, undefined);
       const moved = await box.journal(next);
       assert.deepEqual({ route: moved.route, questions: moved.questions, ticket: moved.leaseTicket, keepOnBox: moved.keepOnBox }, { route: "cloud", questions: [Q[0]], ticket: "2", keepOnBox: undefined });
@@ -307,6 +309,7 @@ for (const cloud of [undefined, { room: 2 }]) {
       assert.deepEqual(await box.pending(), []);
       const journal = await box.journal(closed);
       assert.equal(journal.withdrawn?.at, new Date(T0.getTime() + 60 * SECOND).toISOString());
+      assert.equal(journal.withdrawn?.reason, "its question no longer needs prep");
       assert.equal(journal.outcome, undefined);
       assert.equal((await box.journal(running)).withdrawn, undefined);
 
@@ -332,5 +335,62 @@ test("6.12 · a waiting attempt for a question this wake is itself given is kept
 
     assert.deepEqual(queue.left.map((one) => one.run), [run.name], later.said);
     assert.deepEqual({ pending: later.pending, notNeeded: later.notNeeded }, { pending: [], notNeeded: [Q[0]] }, later.said);
+  });
+});
+
+test("6.12 · a waiting attempt whose question needs no prep and whose unit cannot be stopped keeps running and its lease: the question stays pending and out of notNeeded, nothing starts for it and the reply names the attempt", async () => {
+  const events: string[] = [];
+  await withBox(async (box) => {
+    const queue = slotQueue(box);
+    const stuck = await waitingAttempt(box, queue, Q[0]);
+    await box.wake([Q[0]], { at: 20 });
+    queue.closed.add(Q[0]);
+    queue.unstoppable.add(stuck.name);
+    events.length = 0;
+
+    const woke = await box.wake([], { at: 60, slotWaits: queue, cloud: { room: 2 } });
+
+    assert.deepEqual(queue.left.map(({ run }) => run), [stuck.name], woke.said);
+    assert.deepEqual({ notNeeded: woke.notNeeded, pending: woke.pending, saved: await box.pending(), state: woke.state }, { notNeeded: [], pending: [Q[0]], saved: [Q[0]], state: "running" }, woke.said);
+    assert.deepEqual(events, [], "its lease is not released");
+    assert.deepEqual({ fired: box.fired.length, launched: box.launched.length }, { fired: 0, launched: 1 });
+    const journal = await box.journal(stuck);
+    assert.deepEqual({ withdrawn: journal.withdrawn, outcome: journal.outcome }, { withdrawn: undefined, outcome: undefined });
+    assert.ok(woke.said.includes(stuck.name), `the reply names the attempt it could not stop: ${woke.said}`);
+  }, watchedGuard(() => undefined, events));
+});
+
+for (const { wanted, closed, cloud } of [
+  { wanted: "move", closed: false, cloud: { room: 1 } },
+  { wanted: "drop", closed: true, cloud: undefined },
+]) {
+  test(`6.11, 6.12 · a wake whose only event is an attempt it could not stop to ${wanted} it answers running and names it`, async () => {
+    await withBox(async (box) => {
+      const queue = slotQueue(box);
+      const stuck = await waitingAttempt(box, queue, Q[0]);
+      queue.unstoppable.add(stuck.name);
+      if (closed) queue.closed.add(Q[0]);
+
+      const woke = await box.wake([], { at: 60, slotWaits: queue, ...(cloud === undefined ? {} : { cloud }) });
+
+      assert.deepEqual({ state: woke.state, runs: woke.runs, pending: woke.pending, failed: woke.failed, notNeeded: woke.notNeeded }, { state: "running", runs: [], pending: [], failed: [], notNeeded: [] }, woke.said);
+      assert.ok(woke.said.includes(stuck.name), woke.said);
+    });
+  });
+}
+
+test("6.11 · a waiting attempt journaled with several questions keeps its box session though the cloud has room, while a one-question one beside it moves", async () => {
+  await withBox(async (box) => {
+    const queue = slotQueue(box);
+    const shared = await waitingAttempt(box, queue, Q[0]);
+    const single = await waitingAttempt(box, queue, Q[2], { at: 10 });
+    await writeFile(path.join(box.dir, `${shared.name}.questions.json`), JSON.stringify({ ...(await box.journal(shared)), questions: [Q[0], Q[1]] }));
+
+    const woke = await box.wake([], { at: 60, slotWaits: queue, cloud: { room: 2 } });
+
+    assert.deepEqual(queue.left.map(({ run }) => run), [single.name], woke.said);
+    assert.deepEqual(firedFor(box), [[Q[2]]], woke.said);
+    assert.equal((await box.journal(shared)).withdrawn, undefined);
+    assert.equal(box.launched.length, 2);
   });
 });

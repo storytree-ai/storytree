@@ -10,7 +10,7 @@ import { gateSteps } from "../door/index.mjs";
 import { lint, RULES } from "./index.mjs";
 
 test("14.1 pnpm lint runs its rules and fails naming each rule and file that breaks; it passes when none does", async (t) => {
-  assert.deepEqual(RULES.map(({ name }) => name), ["type-imports", "package-boundaries", "allocation", "process-match", "kill-wait", "pg-pool-outside-library", "json-lines-readline", "part-await", "workflow-env", "sql-comments", "oxlint", "length"]);
+  assert.deepEqual(RULES.map(({ name }) => name), ["type-imports", "package-boundaries", "allocation", "process-match", "kill-wait", "pg-pool-outside-library", "json-lines-readline", "part-await", "workflow-env", "bare-test-harness", "sql-comments", "oxlint", "length"]);
 
   const root = mkdtempSync(path.join(tmpdir(), "lint-"));
   t.after(() => removeTemp(root));

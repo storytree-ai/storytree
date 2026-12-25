@@ -52,10 +52,10 @@ export class App implements LiveReads {
     return { changes, cursor: changes.at(-1)?.seq ?? cursor };
   }
 
-  async linesSince(project: string, cursor: number): Promise<LinesSince> {
-    this.asked.push(`lines ${project} ${cursor}`);
+  async linesSince(project: string, cursor: number, limit?: number): Promise<LinesSince> {
+    this.asked.push(`lines ${project} ${cursor}${limit === undefined ? "" : ` at most ${limit}`}`);
     if (this.failing) throw new Error("the app did not answer");
-    const lines = this.lines.filter(({ seq }) => seq > cursor);
+    const lines = this.lines.filter(({ seq }) => seq > cursor).slice(0, limit);
     return { lines, cursor: lines.at(-1)?.seq ?? cursor };
   }
 

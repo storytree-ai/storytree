@@ -59,6 +59,57 @@ test("3.24 · the app answers the page's start: its changes thinned by the filte
   });
 });
 
+test("3.24 · the app answers the page's ask for new lines under a limit with only the oldest that many after the cursor, and the last one's number as the cursor, refused for a name that is not a project", async () => {
+  const shown = uniqueProjectName();
+  const other = uniqueProjectName();
+  await withApp([shown, other], async ({ storytree, log, reads }) => {
+    await storytree.openProject(shown);
+    await storytree.openProject(other);
+    const before = await log.append(shown, { session: "A", source: "hook", kind: "session-started" });
+    await log.append(other, { session: "B", source: "hook", kind: "session-started" });
+    const started = await log.append(shown, { session: "A", source: "hook", kind: "command-started", command: "pnpm gate", call: "c1" });
+    const ran = await log.append(shown, { session: "A", source: "hook", kind: "command-run", command: "pnpm gate", call: "c1" });
+    await log.append(other, { session: "B", source: "hook", kind: "turn-ended" });
+    const edited = await log.append(shown, { session: "A", source: "hook", kind: "file-edited", files: ["a.ts"] });
+    const ended = await log.append(shown, { session: "A", source: "hook", kind: "turn-ended" });
+    const whole = await reads.linesSince(shown, before.seq);
+    assert.deepEqual(whole.lines.map(({ seq }) => seq), [started.seq, ran.seq, edited.seq, ended.seq], "with no limit, every newer line");
+
+    const first = await reads.linesSince(shown, before.seq, 2);
+    assert.deepEqual(first, { lines: whole.lines.slice(0, 2), cursor: ran.seq }, "the oldest two after the cursor, each as the unlimited ask gives it");
+    const rest = await reads.linesSince(shown, first.cursor, 10);
+    assert.deepEqual(rest, { lines: whole.lines.slice(2), cursor: ended.seq }, "a limit no newer line fills answers what there is");
+    assert.deepEqual(await reads.linesSince(shown, ended.seq, 2), { lines: [], cursor: ended.seq }, "with nothing newer, the cursor asked with");
+    await assert.rejects(reads.linesSince(uniqueProjectName(), 0, 2), /there is no project called/);
+  });
+});
+
+test("3.24 · the app passes the page's limit to the activity log, so a limited ask over a long log receives from the database only what it answers", async () => {
+  const shown = uniqueProjectName();
+  await withApp([shown], async ({ storytree }) => {
+    await storytree.openProject(shown);
+    const history = await longHistory(shown, "/old-work", 100, "other-machine");
+    const store = await countingStore();
+    const url = new URL(testServerUrl());
+    url.port = String(store.port);
+    const counted = await connect({ url: url.href });
+    const reads = pageReads({ storytree: counted });
+    try {
+      await reads.linesSince(shown, Number.MAX_SAFE_INTEGER);
+      const before = store.received();
+      const limited = await reads.linesSince(shown, 0, 10);
+      const received = store.received() - before;
+      assert.equal(limited.lines.length, 10, "only the lines the limit allows");
+      assert.ok(history > 2_000_000, `the log is long: ${history} bytes`);
+      assert.ok(received < history / 10, `${received} bytes came from the database for 10 lines of a ${history} byte log`);
+    } finally {
+      await reads.close();
+      await counted.close();
+      await store.close();
+    }
+  });
+});
+
 test("3.25 · the app answers the page's ask for the lines that decide the sessions it names, from the activity log, refused for a name that is not a project", async () => {
   const shown = uniqueProjectName();
   await withApp([shown], async ({ storytree, log, reads }) => {

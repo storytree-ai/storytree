@@ -316,6 +316,49 @@ test("17.20 · library edit's answer for an edit held on the caller's increment 
   assert.ok(!next.some((command) => command.startsWith("library edit") && command.includes("--live")), JSON.stringify(next));
 });
 
+test("17.86 · library edit giving an existing decision its frontCoverOf, run by a session holding an increment claimed on a branch, answers that the edit is live now and does not wait on that increment, and names the shelves the decision had before; an edit of other fields, or a session holding no increment, gets neither", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const mail = await library.addCapability({ story: story.id, title: "Mail" });
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Redo it", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const decision = await library.recordDecision({ title: "Mail by queue", text: "Mail is queued.", status: "accepted", frontCoverOf: [form.id, story.id] });
+  const contextOf = (session: string): LibraryVerbContext => ({
+    library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` },
+    claims: async () => [{ session: "lane", increment: increment.id, since: "2026-11-03T00:00:00.000Z", branch: "claude/address-form" }],
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  });
+
+  const moved = await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: mail.id } }, contextOf("lane"), WORDS);
+  assert.match(moved.text, /live now/, moved.text);
+  assert.match(moved.text, /does not wait/, moved.text);
+  assert.ok(moved.text.includes(increment.id), moved.text);
+  assert.ok(moved.text.includes(form.id), moved.text);
+  assert.ok(moved.text.includes(story.id), moved.text);
+
+  const retitled = await edit.act({ "<id>": decision.id, "<fields>": { title: "Mail later" } }, contextOf("lane"), WORDS);
+  assert.doesNotMatch(retitled.text, /live now|does not wait/, retitled.text);
+  assert.ok(!retitled.text.includes(increment.id), retitled.text);
+  assert.ok(!retitled.text.includes(mail.id), retitled.text);
+
+  const unheld = await edit.act({ "<id>": decision.id, "<fields>": { frontCoverOf: form.id } }, contextOf("other"), WORDS);
+  assert.doesNotMatch(unheld.text, /live now|does not wait/, unheld.text);
+  assert.ok(!unheld.text.includes(increment.id), unheld.text);
+  assert.ok(!unheld.text.includes(mail.id), unheld.text);
+});
+
 test("17.19 · library new decision refuses an accepted decision with no authority, with nothing written, naming adr new; with an authority it writes it (friction_b2b343a7a75e)", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

@@ -244,7 +244,7 @@ function planEdgeTool(define: Define): void {
           described = ` Its new description is ${"held" in done ? heldSaid(done.held) : "live now."}`;
         }
         const titled = (id: string): string => quoted(capabilityTitle(tree, id) ?? id);
-        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts.${described} Plan them with plan_contract and edge ${there.id}.`, data: { id: there.id } };
+        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts. Plan them with plan_contract and edge ${there.id}.${described}`, data: { id: there.id } };
       }
       const drawn = await drawnBy(call, tree.stories.find((story) => story.capabilities.some((part) => part.id === from))?.id);
       if (drawn !== undefined) return { text: `Not planned: storytree draws ${drawn.said} links from its code's imports, so a link is there exactly when one capability's files import another's.`, refused: true };

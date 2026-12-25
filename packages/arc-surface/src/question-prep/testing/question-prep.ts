@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import type { PrepSlotWaits } from "../question-prep-slot-wait.js";
 import { wakeQuestionPrep, type PrepRun, type PrepWake } from "../question-prep.js";
 
 export const PROCESS = "process_04f988e3237f";
@@ -46,6 +47,8 @@ export interface AttemptJournal {
   readonly surfacedQuestions?: readonly string[];
   readonly surfacedAt?: string;
   readonly resolvedAt?: string;
+  readonly withdrawn?: { readonly at: string; readonly reason: string };
+  readonly keepOnBox?: boolean;
 }
 
 export interface AttemptSummary {
@@ -105,6 +108,7 @@ export interface Box {
     stillOpen?: (question: string) => boolean | Promise<boolean>;
     notNeeded?: (questions: readonly string[]) => Promise<readonly string[]>;
     laneStarted?: (lane: LaneStarted) => Promise<unknown> | void;
+    slotWaits?: PrepSlotWaits;
   }): Promise<Wake>;
   pending(): Promise<string[]>;
   journal(run: PrepRun): Promise<AttemptJournal>;
@@ -129,7 +133,7 @@ export interface PrepLeaseGuard {
   releaseLease(ticket: string): Promise<void>;
 }
 
-function inMemoryLeaseGuard(): PrepLeaseGuard {
+export function inMemoryLeaseGuard(): PrepLeaseGuard {
   const held = new Map<string, string>();
   let next = 0;
   const releaseLease = async (ticket: string): Promise<void> => {
@@ -167,7 +171,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
     fired,
     live,
     units,
-    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported, noted, stillOpen, notNeeded, laneStarted } = {}) =>
+    wake: (raised, { at = 0, held, places, launch, tell, record, unitState, graceMs, cloud, reported, noted, stillOpen, notNeeded, laneStarted, slotWaits } = {}) =>
       wakeQuestionPrep({
         dir,
         raised,
@@ -198,7 +202,7 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
         ...(reported === undefined ? {} : { reported }),
         ...(noted === undefined ? {} : { noted }),
         ...(stillOpen === undefined ? {} : { stillOpen }), ...(notNeeded === undefined ? {} : { notNeeded }),
-        laneStarted: laneStarted ?? ((lane) => void laneStarts.push(lane)),
+        laneStarted: laneStarted ?? ((lane) => void laneStarts.push(lane)), ...(slotWaits === undefined ? {} : { slotWaits }),
       }),
     pending: async () => (await exists(path.join(dir, "pending.json")) ? (JSON.parse(await readFile(path.join(dir, "pending.json"), "utf8")) as string[]) : []),
     journal,
@@ -226,4 +230,36 @@ export async function withBox(body: (box: Box) => Promise<void>, guard: PrepLeas
   } finally {
     await removeTemp(dir);
   }
+}
+
+export interface SlotQueue extends PrepSlotWaits {
+  readonly queued: Set<string>;
+  readonly closed: Set<string>;
+  readonly unstoppable: Set<string>;
+  readonly left: { readonly run: string; readonly unit: string }[];
+  unreadable: boolean;
+}
+
+export function slotQueue(box: Box, leaving: (run: PrepRun) => Promise<void> = async () => undefined): SlotQueue {
+  const queue: SlotQueue = {
+    queued: new Set(),
+    closed: new Set(),
+    unstoppable: new Set(),
+    left: [],
+    unreadable: false,
+    async waiting(runs) {
+      if (queue.unreadable) throw new Error("the engine-slots queue cannot be read");
+      const asked = new Set(runs.map(({ name }) => name));
+      return [...queue.queued].reverse().filter((name) => asked.has(name));
+    },
+    async leave(run) {
+      queue.left.push({ run: run.name, unit: unitOf(run) });
+      await leaving(run);
+      if (queue.unstoppable.has(run.name)) throw new Error(`Failed to stop ${unitOf(run)}`);
+      box.units.set(unitOf(run), "terminal");
+      queue.queued.delete(run.name);
+    },
+    notNeeded: async (questions) => questions.filter((question) => queue.closed.has(question)),
+  };
+  return queue;
 }

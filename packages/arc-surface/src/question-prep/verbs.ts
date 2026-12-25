@@ -10,6 +10,7 @@ import { questionsToPrep } from "@storytree/session-management/schedules/prechec
 import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 
+import { boxSlotWaits } from "./question-prep-box-slots.js";
 import { cloudRoute } from "./question-prep-cloud.js";
 import { prepUnitCommand, wakeQuestionPrep, type PrepWakeInput } from "./question-prep.js";
 
@@ -89,25 +90,27 @@ async function questionStillOpen(library: Library, questions: Awaited<ReturnType
   return (await library.history({ id: question, actions: ["retired"] })).length === 0;
 }
 
-async function noLongerNeededIn(library: Library, ids: readonly string[]): Promise<string[]> {
+async function noLongerNeededIn(library: Library, ids: readonly string[], keepToScore: boolean): Promise<string[]> {
   const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
   const predicted = new Set(predictions.map(({ fields }) => fields.question));
   const done: string[] = [];
   for (const id of ids) {
-    const mark = questions.find((one) => one.id === id)?.fields.prep;
+    const fields = questions.find((one) => one.id === id)?.fields;
+    if (keepToScore && fields?.lifecycle === "settled" && fields.score === undefined && predicted.has(id)) continue;
+    const mark = fields?.prep;
     const prepped = mark !== undefined && mark.editedAt === undefined && predicted.has(id);
     if (prepped || !await questionStillOpen(library, questions, id)) done.push(id);
   }
   return done;
 }
 
-async function noLongerNeeded(context: PrepContext, server: Storytree, ids: readonly string[]): Promise<string[]> {
-  const done = await noLongerNeededIn(context.library, ids.filter((id) => !id.includes(":")));
+async function noLongerNeeded(context: PrepContext, server: Storytree, ids: readonly string[], keepToScore = false): Promise<string[]> {
+  const done = await noLongerNeededIn(context.library, ids.filter((id) => !id.includes(":")), keepToScore);
   if (ids.some((id) => id.includes(":"))) {
     await withNamedLibraries(server, context.project, async (others) => {
       for (const { project, library } of others) {
         const theirs = ids.flatMap((id) => (id.startsWith(`${project}:`) ? [id.slice(project.length + 1)] : []));
-        if (theirs.length > 0) done.push(...(await noLongerNeededIn(library, theirs)).map((id) => `${project}:${id}`));
+        if (theirs.length > 0) done.push(...(await noLongerNeededIn(library, theirs, keepToScore)).map((id) => `${project}:${id}`));
       }
     });
   }
@@ -151,12 +154,12 @@ const prepWake = verb({
   command: {
     family: "schedule",
     name: "prep-wake",
-    summary: "hand the open questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease; a question an earlier wake left pending that no longer needs prep (settled, retired or already prepped) starts none, and is dropped and named; an id that names no open question is left out and named, and a word that is not a question id refuses the call",
+    summary: "hand the open questions given (and any waiting, and with --precheck every question the questions-to-prep precheck selects) to the question prep launcher: it starts one detached prep session per question on the Mint box, beside any running, and keeps a question pending only while its own session runs or another machine holds its lease; a question an earlier wake left pending that no longer needs prep (settled, retired or already prepped) starts none, and is dropped and named; an attempt still waiting for a box slot moves to a free cloud lane, or is dropped once its question needs no prep; an id that names no open question is left out and named, and a word that is not a question id refuses the call",
     usage: "schedule prep-wake [<question>|<project>:<question>…] [--precheck] [--held <why>] [--dir <folder>]",
   },
   tool: {
     name: "prep_questions",
-    description: "The one front door to question prep, by hand or automatic: hands the named question ids that are open (a question in another project the box names is `<project>:<question>`; an id that names no open question is left out and named, and a word that is not a question id refuses the call), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending; a question an earlier wake left pending that no longer needs prep, being settled, retired or already prepped, and that this call does not hand over itself, starts none and is dropped and named) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
+    description: "The one front door to question prep, by hand or automatic: hands the named question ids that are open (a question in another project the box names is `<project>:<question>`; an id that names no open question is left out and named, and a word that is not a question id refuses the call), or with precheck every question the questions-to-prep precheck selects (those to prep and those to score), to the question prep launcher, which starts one detached prep session for each question (a question whose own prep is running, or whose lease another machine holds, stays pending; a question an earlier wake left pending that no longer needs prep, being settled, retired or already prepped, and that this call does not hand over itself, starts none and is dropped and named; an attempt still waiting for a box slot moves to a free cloud lane, or is dropped once its question needs no prep) as the same attempt an on-raise or scheduled prep is: the per-question lease, attempt journal, brief, systemd unit, scheduled-process outcome and failure FYI. With precheck and nothing selected it starts nothing. Refused off the Mint box, where it names the ssh command to run there.",
   },
   inputs: {
     questions: { kind: "text", word: 0, many: true, optional: true, describe: "the ids of questions just raised, each `<project>:<question>` when in another project the pool record names; none for an end-mark wake" },
@@ -221,6 +224,7 @@ const prepWake = verb({
       releaseLease: async (ticket) => releaseLease(await leasesPool(server), ticket),
       ...sinks,
       notNeeded: (ids) => noLongerNeeded(context, server, ids),
+      slotWaits: boxSlotWaits(server, (ids) => noLongerNeeded(context, server, ids, true)),
       ...(cloud === undefined ? {} : { cloud }),
       ...(held === undefined ? {} : { held }),
       ...(places === undefined ? {} : { places }),

@@ -765,7 +765,7 @@ test("3.40 · with every engine slot taken or dispatch held back, a cloud at its
   }
 });
 
-test("3.40 · with every engine slot taken and the cloud at its cap, the lanes still followed are surveyed for once in an idle interval, and once more after it", async () => {
+test("3.13 · 3.40 · with every engine slot taken and the cloud at its cap, the lanes still followed are surveyed for once in an idle interval, and once more after it", async () => {
   const surveysIn = async (looks) => {
     let surveys = 0;
     const { cloud } = overflowOf({ ledger: cappedLedger() });
@@ -785,7 +785,7 @@ test("3.40 · a full box with no cloud lane followed and no fire wanted makes no
   assert.equal(surveys, 0);
 });
 
-test("3.40 · on a full box a lane read that fails is said or read as none, and the pool keeps looking", async () => {
+test("3.40 · on a full box a lane read that fails is said or read as none, a want that fails calls no overflow, and the pool keeps looking", async () => {
   const unjudged = { watching: async () => ["z"], wants: async () => false, live: async () => { throw new Error("ledger unreadable"); }, overflow: async () => {} };
   const { lines } = await poolRun({ found: work(["a"]), cloud: unjudged, engines: 2 });
   assert.ok(lines.some((line) => /cloud lanes unread \(ledger unreadable\)/.test(line)), lines.join("\n"));
@@ -794,4 +794,9 @@ test("3.40 · on a full box a lane read that fails is said or read as none, and 
   const unnamed = { ...unjudged, watching: async () => { throw new Error("ledger unreadable"); } };
   await poolRun({ found: () => { surveys += 1; return work(["a"]); }, cloud: unnamed, engines: 2 });
   assert.equal(surveys, 0);
+
+  let overflows = 0;
+  const unwanted = { watching: async () => ["z"], wants: async () => { throw new Error("ledger unreadable"); }, live: async () => [], overflow: async () => { overflows += 1; } };
+  await poolRun({ found: work(["a"]), cloud: unwanted, engines: 2 });
+  assert.equal(overflows, 0);
 });

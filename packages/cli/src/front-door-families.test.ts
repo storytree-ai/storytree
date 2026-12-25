@@ -96,7 +96,7 @@ test("10.17 storytree doors prints the front-door reading: every command walked 
   });
 });
 
-test("1.19 storytree lag prints Lag in real use's report over the lag readings kept in the storytree home", async () => {
+test("app 5.14 · storytree lag prints Lag in real use's report over the lag readings kept in the storytree home", async () => {
   await inWorld(command, async (world) => {
     const empty = await world.run(["lag"]);
     assert.equal(empty.code, 0, empty.stderr);

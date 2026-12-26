@@ -330,6 +330,8 @@ function retireFromPlanTool(define: Define): void {
       const { library, writer } = call;
       const waiting = await waitingRecord(library, await claimsOf(call), call.caller.session, target);
       if (waiting !== undefined) {
+        const refused = waiting.change.type === "contract" ? await refuseHeldPlanWrite(library, await claimsOf(call), call.caller.session, target) : undefined;
+        if (refused !== undefined) return { text: refused, refused: true };
         await library.dropPending(waiting.increment, target, reason, writer);
         return { text: `Dropped the waiting ${waiting.change.type} (${target}) from increment ${waiting.increment}: ${reason}.`, data: { id: target } };
       }

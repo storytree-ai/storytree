@@ -42,14 +42,15 @@ export function heldIncrement(claims: readonly PlanClaim[], session: string): st
   return last === undefined || !claimedOnBranch(last) ? undefined : last.increment;
 }
 
-async function capabilityOf(library: Pick<SchemaRecords, "get">, id: string): Promise<string | undefined> {
-  const record = await library.get(id);
+async function capabilityOf(library: Pick<SchemaRecords, "get">, id: string, pending: readonly PendingChange[] = []): Promise<string | undefined> {
+  const waiting = pending.filter(isNew).find((one) => one.record === id);
+  const record = waiting === undefined ? await library.get(id) : { id, type: waiting.type, fields: waiting.after };
   if (record === null) return undefined;
   const fields = record.fields as { capability?: string; edge?: string; from?: string };
   if (record.type === "capability") return record.id;
   if (record.type === "edge") return fields.from;
   if (record.type !== "contract") return undefined;
-  return fields.capability ?? (fields.edge === undefined ? undefined : await capabilityOf(library, fields.edge));
+  return fields.capability ?? (fields.edge === undefined ? undefined : await capabilityOf(library, fields.edge, pending));
 }
 
 async function listedOn(library: Pick<SchemaRecords, "get">, increment: string): Promise<readonly string[]> {
@@ -61,8 +62,7 @@ export async function refuseHeldPlanWrite(library: Pick<SchemaRecords, "get">, c
   if (session.startsWith("person:")) return undefined;
   const others = claims.filter((claim) => claim.session !== session && claim.holder === "live");
   if (others.length === 0) return undefined;
-  const waiting = (await waitingRecord(library, claims, session, id))?.change;
-  const capability = await capabilityOf(library, waiting?.type === "edge" ? (waiting.after["from"] as string) : id);
+  const capability = await capabilityOf(library, id, await heldPending(library, claims, session));
   if (capability === undefined) return undefined;
   let holder = others.find((claim) => claim.capability === capability);
   let on: string | undefined;

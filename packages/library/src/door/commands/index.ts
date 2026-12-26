@@ -416,12 +416,12 @@ const retire = verb({
     const reason = needed(why, "--reason");
     const type = (await context.library.get(id))?.type ?? "";
     const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
+    const refused = (waiting?.change.type ?? type) === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
+    if (refused !== undefined) throw new VerbRefusal(refused);
     if (waiting !== undefined) {
       await context.library.dropPending(waiting.increment, id, reason, context.writer!);
       return { text: `Dropped the waiting ${waiting.change.type} ${id} from increment ${waiting.increment}: it no longer waits there.` };
     }
-    const refused = type === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
-    if (refused !== undefined) throw new VerbRefusal(refused);
     if (PLAN_TYPES.has(type)) {
       const held = await heldOnIncrement(context, { record: id, retire: reason });
       if (held !== undefined) return { text: `Retiring ${id} is ${held}` };

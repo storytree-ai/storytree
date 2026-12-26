@@ -146,9 +146,9 @@ for (const backend of [memory, postgres]) {
     await linked(await active(), link, form);
   });
 
-  contract("10.94", "a pending depends_on list that would close a loop with a waiting link, alone or with a live one, is refused with nothing written", async (library) => {
+  contract("10.94", "a pending depends_on list that would close a loop with a waiting link, alone or with a live one, or with another pending depends_on list, is refused with nothing written", async (library) => {
     const { work, flight, transactions } = library;
-    const { form, link, mail, active, linked } = await linkedPlan(library);
+    const { story, form, link, mail, active, linked } = await linkedPlan(library);
     await work.addEdge({ from: mail.id, to: link.id });
     const increment = await active();
     await linked(increment, link, form);
@@ -161,6 +161,13 @@ for (const backend of [memory, postgres]) {
       await assert.rejects(flight.pendChange(increment, { record: form.id, fields: { dependsOn: [to.id] } }), loop(path));
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
+
+    const digest = await work.addCapability({ title: "4 · Digest", story: story.id });
+    const receipts = await work.addCapability({ title: "5 · Receipts", story: story.id });
+    await flight.pendChange(increment, { record: digest.id, fields: { dependsOn: [receipts.id] } });
+    const listed = await transactions.history();
+    await assert.rejects(flight.pendChange(increment, { record: receipts.id, fields: { dependsOn: [digest.id] } }), loop([receipts.id, digest.id, receipts.id]));
+    assert.deepEqual(await transactions.history(), listed, "nothing was written");
   });
 
   contract("10.95", "the plan read with an increment's pending changes shows its waiting links with their descriptions and contracts, and in the depends_on of the capability each starts from; the plan read without them shows none", async (library) => {

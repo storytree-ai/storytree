@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { INCREMENT_LINES } from "@storytree/session-management/testing/increment-lines";
 import { removeTemp } from "@storytree/test-waits";
 
 import * as capabilityList from "./capability-list.mjs";
@@ -83,6 +84,13 @@ test("4.1 of two Increment lines in a pull request body the first is its increme
 test("4.1 Increment: in the middle of a sentence, or on a line whose id is too long or too short, is not a pull request body's Increment line", (t) => {
   assert.equal(incrementOfBody(t, "Not this Increment: increment_0123456789ab.", "Increment: increment_d1c0285bed2d"), "increment_d1c0285bed2d", "mid-sentence");
   assert.equal(incrementOfBody(t, FOLLOW_UP, "Increment: increment_0123456789abc", "Increment: increment_0123456789a", "Increment: increment_d1c0285bed2d"), "increment_d1c0285bed2d", "13 and 11 hex digits");
+});
+
+test("4.1 in CI each pull request of the shared increment-lines table is judged as its branch's increment, else the one on its body's Increment line, else the first its body names", (t) => {
+  for (const row of INCREMENT_LINES) {
+    const env = { GITHUB_EVENT_PATH: pullRequestEvent(t, row.body) };
+    assert.equal(capabilityList.incrementOf(row.branch, env), row.names?.increment ?? row.mentionedFirst, JSON.stringify(row));
+  }
 });
 
 test("4.1 the refusal of a pull request naming no increment tells its author to write the line Increment: increment_<12 hex> in the body", (t) => {

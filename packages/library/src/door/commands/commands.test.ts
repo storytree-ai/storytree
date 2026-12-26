@@ -881,6 +881,38 @@ test("17.92 · library refile between two kinds the session's account may write 
   });
 });
 
+test("17.57 · library retire of a project's own record that shares a factory record's title, after which its id reads as the factory's record under another id, answers Retired with its own id and records the reason and writer", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [factoryName, productName] = [uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      await storytree.dropProject(productName);
+      await storytree.dropProject(factoryName);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  const unlinked = await storytree.openProject(productName);
+  await unlinked.recordFactory(factoryName);
+  await unlinked.close();
+  const product = await storytree.openProject(productName);
+  const fields = { title: "Keep it short", description: "Short wins.", statement: "Short.", why: "Reading.", howToApply: "Cut." };
+  const theirs = await factory.writeKnowledge("principle", fields);
+  const own = await product.writeKnowledge("principle", fields);
+  assert.notEqual(own.id, theirs.id);
+  const retire = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "retire")!;
+  const context: LibraryVerbContext = { library: product, project: product.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+
+  const done = await retire.act({ id: own.id, reason: "The factory's says it" } as never, context, WORDS);
+
+  assert.equal(done.text, `Retired ${own.id}.`);
+  assert.equal((await product.get(own.id))?.id, theirs.id, "the retired id now reads as the factory's record");
+  const last = (await product.history({ id: own.id })).at(-1);
+  assert.deepEqual([last?.action, last?.reason, last?.actor], ["retired", "The factory's says it", "session:lane"]);
+});
+
 test("31.34 · library edit --frontCoverOf given one id stores a one-id list and given a comma list stores each id in order; a decision's shelves move with the edit", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

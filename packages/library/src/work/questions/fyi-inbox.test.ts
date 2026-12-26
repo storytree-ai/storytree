@@ -4,6 +4,26 @@ import { test } from "node:test";
 import { withStorytree, untyped } from "../../testing/library-api.js";
 import { later } from "../../map/health/testing/health-record.js";
 import { uniqueProjectName } from "../../testing/pg.js";
+import type { SchemaRecord } from "../../records/index.js";
+
+const ENGINES = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
+const TWIN_BUILD = {
+  title: "Twin build",
+  description: "Does the Map help agents?",
+  arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+  hypotheses: ["Lanes with Map reads spend fewer tokens"],
+  measures: ["Tokens per landed increment"],
+  criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+  budget: "The owner's subscription",
+  stopRules: ["Stop at 14 days"],
+  frozen: "2026-11-05T03:00:00.000Z",
+};
+
+async function reportOf(lib: { unheardFyis(): Promise<SchemaRecord<"fyi">[]> }, about: string): Promise<SchemaRecord<"fyi">> {
+  const [report, ...rest] = (await lib.unheardFyis()).filter(({ fields }) => fields.about === about);
+  assert.ok(report !== undefined && rest.length === 0, `one automatic FYI about ${about}`);
+  return report;
+}
 
 test("12.23 recordFyi keeps what the owner should know with its title, what happened, when, what it is about and who noticed it; unheardFyis lists those he has not heard, oldest first; markFyisHeard marks them heard, so they are listed no more but stay in history, and refuses an id that is no FYI with nothing written (ADR-1607 D10)", async () => {
   const name = uniqueProjectName();
@@ -35,76 +55,129 @@ test("12.23 recordFyi keeps what the owner should know with its title, what happ
   });
 });
 
-test("12.24 recordFyi about a research or frozen experiment record replaces its unheard automatic FYI, so one FYI about it stays unheard, the hand-written one; once the automatic one was heard, or for an FYI about anything else, it is added", async () => {
+test("12.24 · recordFyi about a research or frozen experiment record rewrites that record's unheard FYI in place when its replaces names that FYI; naming none of them, it is added beside it and the older FYI is left unedited; once that FYI was heard, or about anything else, it is added", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
-    const fieldsAbout = async (about: string) => (await lib.unheardFyis()).filter(({ fields }) => fields.about === about).map(({ fields }) => fields);
+    const idsAbout = async (about: string) => (await lib.unheardFyis()).filter(({ fields }) => fields.about === about).map(({ id }) => id).sort();
+    const research = await lib.writeKnowledge("research", ENGINES);
+    const experiment = await lib.writeKnowledge("experiment", TWIN_BUILD);
+    const otherResearch = await lib.writeKnowledge("research", { ...ENGINES, title: "Mailers compared" });
+    const otherReport = await reportOf(lib, otherResearch.id);
+    const unrelated = await lib.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #3", by: "watcher", at: "2026-11-06T08:00:00.000Z" });
+    const onRecord = (about: string, title: string, replaces?: string[]) => ({ title, what: "It happened", about, by: "session:lane", at: "2026-11-06T09:00:00.000Z", ...(replaces === undefined ? {} : { replaces }) });
 
-    const research = await lib.writeKnowledge("research", { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" });
-    assert.equal((await fieldsAbout(research.id)).length, 1);
-    const onResearch = { title: "hand written", what: "Read the findings before choosing an engine", about: research.id, by: "session:lane", at: "2026-11-06T09:00:00.000Z" };
-    await lib.recordFyi(onResearch, { actor: "session:lane" });
-    assert.deepEqual(await fieldsAbout(research.id), [onResearch], "the hand-written FYI replaces the automatic one");
+    for (const record of [research, experiment]) {
+      const report = await reportOf(lib, record.id);
+      const written = await lib.history({ id: report.id });
 
-    const experiment = await lib.writeKnowledge("experiment", {
-      title: "Twin build",
-      description: "Does the Map help agents?",
-      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
-      hypotheses: ["Lanes with Map reads spend fewer tokens"],
-      measures: ["Tokens per landed increment"],
-      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
-      budget: "The owner's subscription",
-      stopRules: ["Stop at 14 days"],
-      frozen: "2026-11-05T03:00:00.000Z",
-    });
-    assert.equal((await fieldsAbout(experiment.id)).length, 1);
-    const onExperiment = { title: "hand written", what: "The plan is frozen; results come in two weeks", about: experiment.id, by: "session:lane", at: "2026-11-06T10:00:00.000Z" };
-    await lib.recordFyi(onExperiment);
-    assert.deepEqual(await fieldsAbout(experiment.id), [onExperiment], "the hand-written FYI replaces the frozen plan's automatic one");
+      const unnamed = await lib.recordFyi(onRecord(record.id, "On another matter"));
+      const misnamed = await lib.recordFyi(onRecord(record.id, "After the pull request", [unrelated.id]));
+      assert.deepEqual(await idsAbout(record.id), [report.id, unnamed.id, misnamed.id].sort(), "naming none of them, each is added beside the report");
+      assert.deepEqual(await lib.history({ id: report.id }), written, "the report is left unedited");
 
-    const heardResearch = await lib.writeKnowledge("research", { title: "Speech engines again", description: "A second look", researched: "2026-11-06", findings: "Still one" });
-    const automatic = (await lib.unheardFyis()).filter(({ fields }) => fields.about === heardResearch.id).map(({ id }) => id);
-    assert.equal(automatic.length, 1);
-    await lib.markFyisHeard(automatic);
-    const afterHeard = { title: "hand written", what: "A second look is in", about: heardResearch.id, by: "session:lane", at: "2026-11-07T09:00:00.000Z" };
-    await lib.recordFyi(afterHeard);
-    assert.deepEqual(await fieldsAbout(heardResearch.id), [afterHeard]);
-    assert.equal((await lib.list("fyi")).filter(({ fields }) => (fields as { about: string }).about === heardResearch.id).length, 2, "after the automatic one was heard, the hand-written one is added beside it");
+      const standIn = onRecord(record.id, "The report, by hand", [report.id]);
+      assert.equal((await lib.recordFyi(standIn)).id, report.id, "naming the report rewrites it in place");
+      const { replaces, ...rewritten } = (await lib.get(report.id))!.fields as { replaces?: string[] };
+      const { replaces: _named, ...given } = standIn;
+      assert.deepEqual(rewritten, given);
+      assert.deepEqual(replaces ?? [], [], "it does not name itself");
+      assert.deepEqual(await idsAbout(record.id), [report.id, unnamed.id, misnamed.id].sort(), "no FYI is added");
 
-    const first = { title: "One", what: "A pull request opened", about: "PR #3", by: "watcher", at: "2026-11-07T10:00:00.000Z" };
-    const second = { title: "Two", what: "It went red", about: "PR #3", by: "watcher", at: "2026-11-07T11:00:00.000Z" };
-    await lib.recordFyi(first);
-    await lib.recordFyi(second);
-    assert.deepEqual(await fieldsAbout("PR #3"), [first, second], "an FYI about anything else is added");
+      const kept = await lib.history({ id: report.id });
+      assert.equal((await lib.recordFyi(onRecord(record.id, "That other matter, again", [unnamed.id]))).id, unnamed.id, "the one named is the one rewritten");
+      assert.deepEqual(await lib.history({ id: report.id }), kept);
+    }
+
+    const beforeAcross = await idsAbout(research.id);
+    const otherWritten = await lib.history({ id: otherReport.id });
+    const across = await lib.recordFyi(onRecord(research.id, "Beside the mailers", [otherReport.id]));
+    assert.deepEqual(await idsAbout(research.id), [...beforeAcross, across.id].sort(), "another record's report is not this record's");
+    assert.deepEqual(await lib.history({ id: otherReport.id }), otherWritten);
+
+    const heardResearch = await lib.writeKnowledge("research", { ...ENGINES, title: "Speech engines again" });
+    const heard = await reportOf(lib, heardResearch.id);
+    await lib.markFyisHeard([heard.id]);
+    const heardHistory = await lib.history({ id: heard.id });
+    const afterHeard = await lib.recordFyi(onRecord(heardResearch.id, "A second look is in", [heard.id]));
+    assert.deepEqual(await idsAbout(heardResearch.id), [afterHeard.id], "after the report was heard, it is added beside it");
+    assert.deepEqual(await lib.history({ id: heard.id }), heardHistory);
+
+    const first = await lib.recordFyi(onRecord("PR #4", "A pull request opened"));
+    const opened = await lib.history({ id: first.id });
+    const second = await lib.recordFyi(onRecord("PR #4", "It went red", [first.id]));
+    assert.notEqual(second.id, first.id, "an FYI about anything else is added");
+    assert.deepEqual(await lib.history({ id: first.id }), opened);
   });
 });
 
-test("12.44 · recordFyi about an experiment record that rewrites its unheard FYI in place keeps the reason that FYI had when given no reason, and takes it away when given the reason none", async () => {
+test("12.24 · recordFyi does not rewrite a report that another live message already replaced: the FYI naming it is added, so unheardFyis lists it, and the report is left unedited", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
-    const experiment = await lib.writeKnowledge("experiment", {
-      title: "Twin build",
-      description: "Does the Map help agents?",
-      arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
-      hypotheses: ["Lanes with Map reads spend fewer tokens"],
-      measures: ["Tokens per landed increment"],
-      criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
-      budget: "The owner's subscription",
-      stopRules: ["Stop at 14 days"],
-      frozen: "2026-11-05T03:00:00.000Z",
-    });
-    const rewrite = (title: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about: experiment.id, by: "watcher", at: "2026-12-01T09:00:00.000Z", ...extra }));
-    const reasonOf = async (id: string) => ((await lib.get(id))!.fields as { reason?: string }).reason;
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const research = await lib.writeKnowledge("research", ENGINES);
+    const experiment = await lib.writeKnowledge("experiment", TWIN_BUILD);
+    const report = await reportOf(lib, research.id);
+    const frozenPlan = await reportOf(lib, experiment.id);
+    await lib.recordFyi({ title: "The engines moved on", what: "It happened", about: "PR #5", by: "watcher", at: "2026-12-01T09:00:00.000Z", reason: "broken", replaces: [report.id] });
+    await lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [frozenPlan.id] }));
 
-    const { id } = await rewrite("The arms cannot start", { reason: "broken" });
+    for (const replaced of [report, frozenPlan]) {
+      const written = await lib.history({ id: replaced.id });
+      const next = await lib.recordFyi({ title: "A later word", what: "It happened", about: replaced.fields.about, by: "session:lane", at: "2026-12-01T10:00:00.000Z", replaces: [replaced.id] });
+      assert.notEqual(next.id, replaced.id, "it is added, not written over the replaced report");
+      assert.ok((await lib.unheardFyis()).some(({ id }) => id === next.id), "and it stays listed");
+      assert.deepEqual(await lib.history({ id: replaced.id }), written);
+    }
+  });
+});
+
+test("12.49 · recordFyi refuses, writing nothing, an FYI about a research or experiment record whose replaces names that record's unheard FYI while its arc is another arc than the one that FYI is on, naming that FYI and its arc; on the same arc it is rewritten in place", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arcA = await lib.createArc({ title: "Alpha", intent: "An intent", endState: "An end state" });
+    const arcB = await lib.createArc({ title: "Beta", intent: "An intent", endState: "An end state" });
+    const research = await lib.writeKnowledge("research", ENGINES);
+    const experiment = await lib.writeKnowledge("experiment", TWIN_BUILD);
+    const report = await reportOf(lib, research.id);
+    const frozenPlan = await reportOf(lib, experiment.id);
+    await lib.placeFyis([report.id, frozenPlan.id], arcA.id);
+    await lib.addIncrement({ arc: arcB.id, title: "Reads the research", objective: "Test it", body: "Red then green", links: [research.id] });
+    const onRecord = (about: string, replaces: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: "For another arc", what: "It happened", about, by: "session:lane", at: "2026-12-01T09:00:00.000Z", replaces: [replaces], ...extra }));
+    const refused = (fyi: string) => (error: unknown) => error instanceof RangeError && error.message.includes(fyi) && error.message.includes(arcA.id);
+
+    const history = await lib.history();
+    await assert.rejects(onRecord(research.id, report.id), refused(report.id), "its about places it on beta");
+    await assert.rejects(onRecord(experiment.id, frozenPlan.id, { arc: arcB.id }), refused(frozenPlan.id), "its --arc places it on beta");
+    assert.deepEqual(await lib.history(), history, "a refusal writes nothing");
+
+    assert.equal((await onRecord(experiment.id, frozenPlan.id, { arc: arcA.id })).id, frozenPlan.id);
+  });
+});
+
+test("12.44 · recordFyi about an experiment record that rewrites its unheard FYI in place, naming it in replaces, keeps the reason that FYI had when given no reason, and is not refused for replacing it though it still is for another that reaches the owner; the reason none takes it away", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const experiment = await lib.writeKnowledge("experiment", TWIN_BUILD);
+    const { id } = await reportOf(lib, experiment.id);
+    const rewrite = (title: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title, what: "It happened", about: experiment.id, by: "watcher", at: "2026-12-01T09:00:00.000Z", replaces: [id], ...extra }));
+    const reasonOf = async () => ((await lib.get(id))!.fields as { reason?: string }).reason;
+
+    assert.equal((await rewrite("The arms cannot start", { reason: "broken" })).id, id, "rewritten in place");
     assert.equal((await rewrite("The arms still cannot start")).id, id, "rewritten in place");
-    assert.equal(await reasonOf(id), "broken", "no reason given: the one it had stays");
+    assert.equal(await reasonOf(), "broken", "no reason given: the one it had stays");
+
+    const other = await lib.recordFyi({ title: "The builds are stuck", what: "It happened", about: "PR #9", by: "watcher", at: "2026-12-01T09:00:00.000Z", reason: "stuck" });
+    const history = await lib.history();
+    await assert.rejects(rewrite("The arms and the builds", { replaces: [id, other.id] }), (error: unknown) => error instanceof RangeError && error.message.includes(other.id) && !error.message.includes(id));
+    assert.deepEqual(await lib.history(), history, "a refusal writes nothing");
 
     assert.equal((await rewrite("The arms have started", { reason: "none" })).id, id, "rewritten in place");
-    assert.equal(await reasonOf(id), undefined, "none takes the reason away");
-    assert.deepEqual((await lib.offeredFyis()).map((fyi) => fyi.id), []);
+    assert.equal(await reasonOf(), undefined, "none takes the reason away");
+    assert.deepEqual((await lib.offeredFyis()).map((fyi) => fyi.id), [other.id]);
   });
 });
 
@@ -112,8 +185,8 @@ test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, 
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {
     const lib = await storytree.openProject(name);
-    const placed = async (about: string, at: string) => {
-      const made = await lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "session:lane", at });
+    const placed = async (about: string, at: string, replaces?: string[]) => {
+      const made = await lib.recordFyi({ title: `About ${about}`, what: "It happened", about, by: "session:lane", at, ...(replaces === undefined ? {} : { replaces }) });
       return (await lib.list("fyi")).find((one) => one.id === made.id)!.fields;
     };
     const story = await lib.addStory({ title: "Visitor can sign up" });
@@ -139,7 +212,8 @@ test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, 
     assert.equal((await placed(arcB.id, "2026-12-01T09:01:00.000Z")).arc, arcB.id, "about an arc");
     assert.equal((await placed(inA.id, "2026-12-01T09:02:00.000Z")).arc, arcA.id, "about an increment");
     assert.equal((await placed(question.id, "2026-12-01T09:03:00.000Z")).arc, arcC.id, "about a question");
-    assert.equal((await placed(research.id, "2026-12-01T09:04:00.000Z")).arc, arcA.id, "about research, the earliest increment linking it, also when it replaces the automatic FYI");
+    const report = await reportOf(lib, research.id);
+    assert.equal((await placed(research.id, "2026-12-01T09:04:00.000Z", [report.id])).arc, arcA.id, "about research, the earliest increment linking it, also when it replaces the automatic FYI");
     assert.equal((await placed(contract.id, "2026-12-01T09:05:00.000Z")).arc, arcB.id, "about a contract an increment links, the newest one");
     assert.equal((await placed(form.id, "2026-12-01T09:06:00.000Z")).arc, arcA.id, "about a capability, the increment listing it, not beta's that only links its contract");
     assert.equal((await placed(checkContract.id, "2026-12-01T09:07:00.000Z")).arc, arcC.id, "about a contract whose capability an increment lists");

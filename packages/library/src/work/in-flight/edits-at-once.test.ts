@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 
 import { MissingReferenceError, type SchemaRecord } from "../../records/index.js";
+import { amid, instances } from "./testing/amid.js";
 import { ARC, memory, postgres, WORK, type Instance, type Library } from "./testing/pending-changes.js";
 
 async function setUp(library: Library) {
@@ -90,5 +91,25 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(arc)) as SchemaRecord<"arc">).fields.title, "Renamed arc");
     assert.deepEqual(await linksOf(library, increment), [target]);
     assert.deepEqual(await linksOf(library, arc), [target]);
+  });
+
+  test(`10.101 [${backend.label}] texts appended to one increment's body with appendBody at the same moment from separate library instances are all kept`, async () => {
+    const library = await backend.open();
+    try {
+      const { increment } = await setUp(library);
+      const paragraphs = async (): Promise<string[]> => ((await library.records.get(increment)) as SchemaRecord<"increment">).fields.body.split("\n\n").sort();
+
+      await amid(library, increment, (one) => one.editIncrement(increment, { appendBody: "Sent one from the first." }), [(two) => two.editIncrement(increment, { appendBody: "Sent one from the second." })]);
+
+      assert.deepEqual(await paragraphs(), [WORK.body, "Sent one from the first.", "Sent one from the second."].sort());
+
+      const more = ["Third.", "Fourth.", "Fifth."];
+      const each = await instances(library, more.length);
+      await Promise.all(more.map((appendBody, index) => each[index]!.flight.editIncrement(increment, { appendBody })));
+
+      assert.deepEqual(await paragraphs(), [WORK.body, "Sent one from the first.", "Sent one from the second.", ...more].sort());
+    } finally {
+      await library.cleanup();
+    }
   });
 }

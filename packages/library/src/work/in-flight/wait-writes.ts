@@ -159,13 +159,15 @@ async function stoodSince(records: SchemaRecords, id: string, event: string | un
   return [then, ...since].every((change) => eventWaitOf((records.current(change.record).fields as FieldsOf<"increment">).waitsFor) === event);
 }
 
-export async function releaseHolders(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"increment">[]> {
-  const heldBy = (await records.list("increment")).filter((increment) => increment.fields.heldOn?.includes(id) === true).sort(byCreation);
-  for (const increment of heldBy) {
-    const rest = (increment.fields.heldOn ?? []).filter((held) => held !== id);
-    await records.edit(increment.id, { heldOn: rest.length === 0 ? undefined : rest }, options);
-  }
-  return heldBy;
+export function releaseHolders(records: SchemaRecords, id: string, options?: WriteOptions): Promise<SchemaRecord<"increment">[]> {
+  return records.inOneWrite(async () => {
+    const heldBy = (await records.list("increment")).filter((increment) => increment.fields.heldOn?.includes(id) === true).sort(byCreation);
+    for (const increment of heldBy) {
+      const rest = (increment.fields.heldOn ?? []).filter((held) => held !== id);
+      await records.edit(increment.id, { heldOn: rest.length === 0 ? undefined : rest }, options);
+    }
+    return heldBy;
+  }, options?.signal);
 }
 
 function refuseLoop(work: WaitGraph, waiter: string, waits: readonly Wait[]): void {

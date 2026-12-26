@@ -212,7 +212,8 @@ export class WorkInFlight {
   }
 
   editIncrement(id: string, change: Change<FieldsOf<"increment">, IncrementEdit>, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
-    return this.#serially(() => questions.changing(this.#records, change, async (fieldsFrom) => {
+    const reading = typeof change !== "function" && change.appendBody !== undefined ? () => change : change;
+    return this.#serially(() => questions.changing(this.#records, reading, async (fieldsFrom) => {
       if (typeof change !== "function") refuseUneditable(change);
       const increment = await liveRecord(this.#records, id, ["increment"]);
       if (increment === null) return null;

@@ -322,52 +322,62 @@ for (const marksQuiet of [true, false]) {
   });
 }
 
-test("1.57 · a part that arrives after another connection has brought the shared copy further does not put an older record back over a newer one", async () => {
-  await withCacheFolder(async (file) => {
-    await withCountedProject(async (project) => {
-      await project.transactions.saveAll(notes(0, 10, "seeded"));
-      const slow = await reopen(project, file);
-      const other = await reopen(project, file);
-      try {
-        await slow.again.transactions.list("note");
-        await other.again.transactions.list("note");
-        await project.transactions.saveAll(notes(0, 1, "older"));
-        await project.transactions.saveAll(notes(10, 610, "made while away"));
-
-        let arrived!: () => void;
-        let deliver!: () => void;
-        const held = new Promise<void>((resolve) => { arrived = resolve; });
-        const released = new Promise<void>((resolve) => { deliver = resolve; });
-        let holding = true;
-        const restore = aroundQueries(slow.again.pool, async (run) => {
-          const result = await run();
-          if (holding && result.rows.length > 1) {
-            holding = false;
-            arrived();
-            await released;
-          }
-          return result;
-        });
+for (const cutShort of [false, true]) {
+  const outcome = cutShort
+    ? "kept only one part of the catch-up leaves the slow read to go on and end with the library's own records"
+    : "brought the shared copy up to date does not put an older record back over a newer one";
+  test(`1.57 · a part that arrives after another connection has ${outcome}`, async () => {
+    await withCacheFolder(async (file) => {
+      await withCountedProject(async (project) => {
+        await project.transactions.saveAll(notes(0, 10, "seeded"));
+        const slow = await reopen(project, file);
+        const other = await reopen(project, file);
         try {
-          const late = slow.again.transactions.list("note");
-          await Promise.race([held, late.then(() => assert.fail("the slow read finished without reading any changes"))]);
-          await project.transactions.saveAll(notes(0, 1, "newer"));
-          assert.equal((await other.again.transactions.get("note_0000"))?.fields.title, "newer");
-          deliver();
-          const direct = await project.transactions.list("note");
-          assert.deepEqual(apart(await late, direct), []);
-          assert.deepEqual(apart(await other.again.transactions.list("note"), direct), []);
+          await slow.again.transactions.list("note");
+          await other.again.transactions.list("note");
+          await project.transactions.saveAll(notes(0, 1, "older"));
+          await project.transactions.saveAll(notes(10, 610, "made while away"));
+
+          let arrived!: () => void;
+          let deliver!: () => void;
+          const held = new Promise<void>((resolve) => { arrived = resolve; });
+          const released = new Promise<void>((resolve) => { deliver = resolve; });
+          let holding = true;
+          const restore = aroundQueries(slow.again.pool, async (run) => {
+            const result = await run();
+            if (holding && result.rows.length > 1) {
+              holding = false;
+              arrived();
+              await released;
+            }
+            return result;
+          });
+          try {
+            const late = slow.again.transactions.list("note");
+            await Promise.race([held, late.then(() => assert.fail("the slow read finished without reading any changes"))]);
+            await project.transactions.saveAll(notes(0, 1, "newer"));
+            if (cutShort) {
+              const kept = await readOnePartThenFail(other.again);
+              assert.ok(kept < 602, `the other connection's one part held all ${kept} changes, so nothing was left to go on with`);
+            } else {
+              assert.equal((await other.again.transactions.get("note_0000"))?.fields.title, "newer");
+            }
+            deliver();
+            const direct = await project.transactions.list("note");
+            assert.deepEqual(apart(await late, direct), []);
+            assert.deepEqual(apart(await other.again.transactions.list("note"), direct), []);
+          } finally {
+            deliver();
+            restore();
+          }
         } finally {
-          deliver();
-          restore();
+          await slow.close();
+          await other.close();
         }
-      } finally {
-        await slow.close();
-        await other.close();
-      }
+      });
     });
   });
-});
+}
 
 test("1.58 · a catch-up cut short keeps the parts it finished: the next read in the same process goes on from there, and a later process reads only the changes left", async () => {
   await withCacheFolder(async (file) => {

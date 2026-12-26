@@ -118,14 +118,16 @@ function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiRea
       if (given !== undefined && aboutArc !== undefined && aboutArc !== given) throw new RangeError(`${fyi.about} is on ${aboutArc}, not ${given}; nothing was recorded`);
       const arc = aboutArc ?? given;
       const fields = { ...fyi, at: at ?? new Date().toISOString(), ...(arc === undefined ? {} : { arc }), ...(reason === undefined ? {} : { reason }) };
-      if (word === undefined && !reachesOwner(fields)) {
-        const waiting = (await liveMessages(records)).unheard.find((older) => fields.replaces?.includes(older.id) && reachesOwner(older.fields));
+      const replaced = (await liveMessages(records)).unheard.filter(({ id }) => fields.replaces?.includes(id));
+      const report = about?.type === "research" || about?.type === "experiment" ? replaced.find((older) => older.fields.about === fields.about) : undefined;
+      if (arc !== undefined && report?.fields.arc !== undefined && report.fields.arc !== arc) throw new RangeError(`${report.id} is on ${report.fields.arc}, not ${arc}; nothing was recorded`);
+      if (word === undefined) {
+        const waiting = replaced.find((older) => reachesOwner(older.fields) && !reachesOwner(older === report ? { ...older.fields, ...fields } : fields));
         if (waiting !== undefined) throw new RangeError(`${waiting.id} is waiting for the owner, and this FYI would replace it without reaching him: give a reason (${FYI_REASONS.join(", ")}), or none if the trouble is over; nothing was recorded`);
       }
-      if (about?.type === "research" || about?.type === "experiment") {
-        const unheard = (await records.list("fyi")).find(({ fields: one }) => one.about === fyi.about && one.heardAt === undefined);
-        const replaced = unheard === undefined ? null : await records.edit(unheard.id, { ...withoutOwnId(fields, unheard.id), ...(word === undefined ? {} : { reason }) }, options);
-        if (replaced !== null) return replaced as SchemaRecord<"fyi">;
+      if (report !== undefined) {
+        const rewritten = await records.edit(report.id, { ...withoutOwnId(fields, report.id), ...(word === undefined ? {} : { reason }) }, options);
+        if (rewritten !== null) return rewritten as SchemaRecord<"fyi">;
       }
       return records.create("fyi", fields, options);
     },

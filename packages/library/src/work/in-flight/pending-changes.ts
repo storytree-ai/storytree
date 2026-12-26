@@ -146,8 +146,10 @@ async function pendOnList(records: SchemaRecords, id: string, changes: readonly 
       const live = record.fields as Record<string, unknown>;
       const given = Object.keys(change.fields);
       const values = Object.fromEntries(given.map((field) => [field, change.fields[field] ?? null]));
-      const after = fresh ? overlaid(record.type, live, values) : { ...(earlier?.after ?? {}), ...values };
-      const before = fresh ? {} : { ...Object.fromEntries(given.map((field) => [field, live[field] ?? null])), ...(earlier?.before ?? {}) };
+      const other = record.type === "contract" ? otherPlace(change.fields) : undefined;
+      const kept = (held: Readonly<Record<string, unknown>> = {}): Record<string, unknown> => Object.fromEntries(Object.entries(held).filter(([field]) => field !== other));
+      const after = fresh ? overlaid(record.type, live, values) : { ...kept(earlier?.after), ...values };
+      const before = fresh ? {} : { ...Object.fromEntries(given.map((field) => [field, live[field] ?? null])), ...kept(earlier?.before) };
       const merged = fresh ? after : overlaid(record.type, live, after);
       records.check(record.type, merged);
       await checkReference(reads, "story", record.type === "capability" ? change.fields["story"] : undefined, "story");
@@ -187,11 +189,22 @@ function overlaid(type: PendingChange["type"], live: Readonly<Record<string, unk
   return merged;
 }
 
+function otherPlace(fields: Readonly<Record<string, unknown>>): "capability" | "edge" | undefined {
+  const capability = typeof fields["capability"] === "string";
+  if (capability === (typeof fields["edge"] === "string")) return undefined;
+  return capability ? "edge" : "capability";
+}
+
 async function pendedTitle(work: WorkModel, live: SchemaRecord<"contract">, earlier: Readonly<Record<string, unknown>>, fields: Readonly<Record<string, unknown>>, merged: Readonly<Record<string, unknown>>, tested: readonly string[]): Promise<string | undefined> {
   const pended = earlier["title"];
   const moves = Object.hasOwn(fields, "capability") || Object.hasOwn(fields, "edge");
-  if (moves && typeof pended === "string" && merged["capability"] === live.fields.capability && merged["edge"] === live.fields.edge) return numberedAs(pended, contractNumber(live.fields.title));
-  return work.contractTitle(overlaid("contract", live.fields, earlier) as SchemaRecord<"contract">["fields"], fields, tested, live.id);
+  const words = typeof pended === "string" ? numberedAs(pended, contractNumber(live.fields.title)) : undefined;
+  const other = otherPlace(fields);
+  const switched = other !== undefined && typeof earlier[other] === "string";
+  const back = merged["capability"] === live.fields.capability && merged["edge"] === live.fields.edge;
+  if (moves && back && (words !== undefined || switched)) return words;
+  if (!switched) return work.contractTitle(overlaid("contract", live.fields, earlier) as SchemaRecord<"contract">["fields"], fields, tested, live.id);
+  return (await work.contractTitle(words === undefined ? live.fields : { ...live.fields, title: words }, fields, tested, live.id)) ?? words;
 }
 
 export async function withPending(records: SchemaRecords, id: string, tree: ProjectTree): Promise<ProjectTree | null> {

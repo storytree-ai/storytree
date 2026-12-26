@@ -1,10 +1,9 @@
-import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 import { ConnectionError, isUnreachable } from "@storytree/library/connection-error";
 
 import { withLibrary } from "./feed.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const RETRY = 30_000;
 const TRY = 60_000;
@@ -57,6 +56,6 @@ export async function main(args, { now = Date.now, sleep = wait, out = console.l
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

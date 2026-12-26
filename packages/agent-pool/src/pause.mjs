@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { poolConfig } from "./pool-config.mjs";
 import { isEngine, readProcesses } from "./queue.mjs";
 import { handedOff, HOME } from "./watch.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const run = promisify(execFile);
 const ps = () => readProcesses({ run });
@@ -115,6 +115,6 @@ export async function main(args, box = {}) {
   return 2;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }

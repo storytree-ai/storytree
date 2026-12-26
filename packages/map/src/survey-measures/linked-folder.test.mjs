@@ -28,7 +28,7 @@ for (const [file, text] of Object.entries({
   "package.json": '{ "name": "fixture", "private": true }\n',
   "pnpm-workspace.yaml": 'packages:\n  - "packages/*"\n',
   "packages/shop/package.json": '{ "name": "@fixture/shop", "type": "module" }\n',
-  "packages/shop/src/value.ts": "export function value(x: number): number {\n  return x > 0 ? x : -x;\n}\n",
+  "packages/shop/src/value.ts": Array.from({ length: 3_000 }, (_, at) => `export function value${at}(x: number): number {\n  return x > 0 ? x : -x;\n}\n`).join(""),
 })) {
   mkdirSync(path.dirname(path.join(surveyed, file)), { recursive: true });
   writeFileSync(path.join(surveyed, file), text);
@@ -54,7 +54,7 @@ function start(folder) {
 function reading({ status, stdout, stderr }) {
   if (stdout === "") return { status, stderr, survey: "nothing printed" };
   const { stories, ...measured } = JSON.parse(stdout);
-  return { status, stderr, survey: { stories, ...Object.fromEntries(Object.entries(measured).map(([name, value]) => [name, (name === "cpu" ? Number.isFinite(value) && value >= 0 : value > 0) ? "measured" : value])) } };
+  return { status, stderr, survey: { stories, ...Object.fromEntries(Object.entries(measured).map(([name, value]) => [name, value > 0 ? "measured" : value])) } };
 }
 
 test("10.3 · survey-measures/benchmark.ts started through a linked folder surveys the folder and prints its reading, as by its real path", async () => {

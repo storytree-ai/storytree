@@ -10,6 +10,24 @@ export function isNew(change: PendingPlanChange): change is Extract<PendingPlanC
   return change.base === 0 && "after" in change;
 }
 
+export function setsList(change: PendingPlanChange): change is Extract<PendingPlanChange, { after: unknown }> {
+  return "after" in change && Object.hasOwn(change.after, "dependsOn");
+}
+
+export function landedLinks(change: Extract<PendingPlanChange, { after: unknown }>, live: readonly string[]): string[] {
+  const listed = (change.after["dependsOn"] as string[] | null | undefined) ?? [];
+  const linked = change.before["linked"] as string[] | undefined;
+  if (linked === undefined) return [...listed];
+  const shown = new Set([...linked, ...((change.before["dependsOn"] as string[] | null | undefined) ?? [])]);
+  return [...listed.filter((to) => live.includes(to) || !shown.has(to)), ...live.filter((to) => !listed.includes(to) && !shown.has(to))];
+}
+
+export async function linksOf(records: SchemaRecords, id: string, pending: readonly PendingPlanChange[]): Promise<string[]> {
+  const held = new Set(pending.flatMap((change) => ("retire" in change || isNew(change) ? [change.record] : [])));
+  const [capabilities, edges] = await Promise.all([records.list("capability"), records.list("edge")]);
+  return storyEdges(capabilities, edges).filter((edge) => edge.fields.from === id && !held.has(edge.id)).map((edge) => edge.fields.to);
+}
+
 export interface Relinked {
   readonly id: string;
   readonly story: string;
@@ -44,7 +62,7 @@ export async function faces(records: SchemaRecords, pending: readonly PendingPla
   const waiting = pending.filter(isNew).filter((change) => change.type === "edge").map((change) => ({ id: change.record, fields: change.after }) as unknown as SchemaRecord<"edge">);
   const known = facesOf(capabilities, storyEdges(capabilities, [...edges.filter((edge) => !retired.has(edge.id)), ...waiting]));
   for (const change of pending) {
-    if (change.type === "capability" && "after" in change && Object.hasOwn(change.after, "dependsOn")) known.set(change.record, (change.after["dependsOn"] as string[] | null) ?? []);
+    if (change.type === "capability" && setsList(change)) known.set(change.record, landedLinks(change, known.get(change.record) ?? []));
   }
   return known;
 }

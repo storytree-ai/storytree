@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { byCreation, checkReference, checkReferences, type FieldsOf, type HistoryEntry, liveRecord, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
-import { contractNumber, isNew, numberedAs, WorkModel, type CapabilityNode, type CapabilityWriteOptions, type ContractNode, type ContractWriteOptions, type EdgeNode, type ProjectTree, type StoryNode } from "../../map/index.js";
+import { contractNumber, isNew, landedLinks, linksOf, numberedAs, setsList, WorkModel, type CapabilityNode, type CapabilityWriteOptions, type ContractNode, type ContractWriteOptions, type EdgeNode, type ProjectTree, type StoryNode } from "../../map/index.js";
 import { readsOfOneWrite } from "./one-write-reads.js";
 
 export type PendingChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
@@ -99,7 +99,7 @@ async function addToList(records: SchemaRecords, id: string, change: NewRecord, 
 }
 
 function relisted(entry: PendingChange, capability: string, relist: (list: readonly string[]) => string[]): PendingChange {
-  if (entry.record !== capability || !("after" in entry) || !Object.hasOwn(entry.after, "dependsOn")) return entry;
+  if (entry.record !== capability || !setsList(entry)) return entry;
   return { ...entry, after: { ...entry.after, dependsOn: relist((entry.after["dependsOn"] as string[] | null) ?? []) } };
 }
 
@@ -121,6 +121,7 @@ async function pendOnList(records: SchemaRecords, id: string, changes: readonly 
     const fresh = earlier !== undefined && isNew(earlier);
     if (!fresh && plannedOn(history, id, record.id)) {
       if (options?.refusePlannedHere) throw new RangeError(`${record.type} ${JSON.stringify(record.id)} was planned on this increment, so no change to it can pend and nothing was written: move it with library edit, then give the others again`);
+      if (record.type === "capability" && "fields" in change && Array.isArray(change.fields["dependsOn"])) await work.refuseLoop(record.id, change.fields["dependsOn"], pending);
       results.push({ plannedHere: true });
       continue;
     }
@@ -162,7 +163,7 @@ async function pendOnList(records: SchemaRecords, id: string, changes: readonly 
         if (left !== undefined) throw new RangeError(`${record.id} cannot stop depending on ${String(left.after["to"])}: its link ${left.record} waits on this increment; drop that link first`);
         await work.refuseLoop(record.id, dependsOn, pending);
       }
-      entry = { ...head, before, after };
+      entry = { ...head, before: dependsOn === undefined ? before : { ...before, linked: await linksOf(reads, record.id, pending) }, after };
       if (record.type === "contract") {
         const title = fresh
           ? await work.contractTitle((record as SchemaRecord<"contract">).fields, change.fields, tested, record.id)
@@ -310,7 +311,7 @@ async function applyOne(work: WorkModel, retire: Retire, change: PendingChange, 
     const fields = Object.fromEntries(Object.entries(change.after).map(([field, value]) => [field, value ?? undefined]));
     const write = { ...options, reason: mark };
     if (type === "story") await work.editStory(record, fields, write);
-    else if (type === "capability") await work.editCapability(record, fields, { ...write, levelsChecked: true });
+    else if (type === "capability") await work.editCapability(record, fields, { ...write, levelsChecked: true, ...(setsList(change) ? { relist: (live) => landedLinks(change, live) } : {}) });
     else if (type === "edge") await work.editEdge(record, fields, write);
     else await work.editContract(record, fields, write);
   }
@@ -352,8 +353,8 @@ async function listWithout(records: SchemaRecords, id: string, done: readonly Pe
       if (edited !== undefined) list.push(edited);
     } else if (!isDeepStrictEqual(entry, handled)) {
       const written = (await records.history({ id: entry.record })).findLast((one) => one.seq > handled.base && appliedBy(one.reason, id));
-      if (written === undefined) list.push(entry);
-      else if (written.action !== "retired") list.push(rebased(entry, written));
+      if (written === undefined) list.push(judgedFrom(entry, handled));
+      else if (written.action !== "retired") list.push(judgedFrom(rebased(entry, written), handled));
     }
   }
   return list;
@@ -372,7 +373,12 @@ function editedSince(handled: PendingChange, entry: PendingChange, created: Hist
 function rebased(change: PendingChange, written: HistoryEntry): PendingChange {
   if ("retire" in change) return { ...change, base: written.seq };
   const live = written.record.fields as Record<string, unknown>;
-  return { ...change, base: written.seq, before: Object.fromEntries(Object.keys(change.before).map((field) => [field, live[field] ?? null])) };
+  return { ...change, base: written.seq, before: Object.fromEntries(Object.entries(change.before).map(([field, value]) => [field, field === "linked" ? value : (live[field] ?? null)])) };
+}
+
+function judgedFrom(entry: PendingChange, applied: PendingChange): PendingChange {
+  if (!setsList(applied) || !setsList(entry)) return entry;
+  return { ...entry, before: { ...entry.before, linked: applied.after["dependsOn"] ?? [] } };
 }
 
 export function dropPending(records: SchemaRecords, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
@@ -414,6 +420,7 @@ async function trimOnList(records: SchemaRecords, id: string, record: string, fi
   const without = (values: Readonly<Record<string, unknown>>): Record<string, unknown> => Object.fromEntries(Object.entries(values).filter(([field]) => !taken.includes(field)));
   const after = without(change.after);
   const before = without(change.before);
+  if (taken.includes("dependsOn")) delete before["linked"];
   if (change.type === "contract" && (taken.includes("capability") || taken.includes("edge")) && typeof after["title"] === "string") {
     const live = ((await records.get(record)) as SchemaRecord<"contract">).fields.title;
     const title = numberedAs(after["title"], contractNumber(live));
@@ -484,7 +491,7 @@ function movedSince(change: PendingChange, latest: HistoryEntry): boolean {
   if (latest.seq === change.base) return false;
   if (latest.action === "retired" || "retire" in change) return true;
   const live = latest.record.fields as Record<string, unknown>;
-  return Object.entries(change.before).some(([field, value]) => !isDeepStrictEqual(live[field] ?? null, value));
+  return Object.entries(change.before).some(([field, value]) => field !== "linked" && !isDeepStrictEqual(live[field] ?? null, value));
 }
 
 function overlay(tree: ProjectTree, pending: readonly PendingChange[]): ProjectTree {
@@ -523,16 +530,18 @@ function overlay(tree: ProjectTree, pending: readonly PendingChange[]): ProjectT
     const description = fields["description"] as string | null;
     return { ...rest, ...(description === null ? {} : { description }) };
   };
+  const lists = new Map(pending.filter(setsList).map((change) => [change.record, change]));
   const capabilityNode = (capability: CapabilityNode): CapabilityNode => {
     const fields = after.get(capability.id) ?? {};
     const added = waitingEdges.filter((edge) => edge.from === capability.id).map((edge) => edge.to);
     const linked = [...new Set([...capability.dependsOn.filter((to) => !unlinked.some((edge) => edge.from === capability.id && edge.to === to)), ...added])];
+    const list = lists.get(capability.id);
     const { parent: had, ...node } = shown(capability);
     const parent = Object.hasOwn(fields, "parent") ? (fields["parent"] as string | null) : had;
     return {
       ...node,
       ...(parent === null || parent === undefined ? {} : { parent }),
-      dependsOn: Object.hasOwn(fields, "dependsOn") ? [...((fields["dependsOn"] as string[] | null) ?? [])] : linked,
+      dependsOn: list === undefined ? linked : landedLinks(list, linked),
       proposed: Object.hasOwn(fields, "proposed") ? fields["proposed"] === true : capability.proposed,
       contracts: [...contracts.filter((one) => one.capability === capability.id && !retired.has(one.contract.id)).map(({ contract }) => shown(contract)), ...waitingOn(capability.id)],
     };

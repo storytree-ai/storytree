@@ -71,6 +71,15 @@ resource "google_storage_bucket" "lane_reports" {
       type = "Delete"
     }
   }
+
+  lifecycle_rule {
+    condition {
+      age = 1
+    }
+    action {
+      type = "AbortIncompleteMultipartUpload"
+    }
+  }
 }
 
 resource "google_service_account" "lane_report_writer" {

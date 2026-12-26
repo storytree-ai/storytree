@@ -12,8 +12,10 @@ folders, in src/owner-applies.mjs).
 
 ## Lifecycle and cost (ADR-1628 D3)
 
-- **Every object is deleted 30 days after upload** (`expire_days`). The rule is part of the bucket's
-  own resource, so the bucket never exists without it.
+- **Every object is deleted 30 days after upload** (`expire_days`).
+- **An upload left unfinished is aborted after 1 day.** Its stored parts are not yet an object, so
+  the first rule never removes them, and the lanes' key can start one.
+- Both rules are part of the bucket's own resource, so the bucket never exists without them.
 - Versioning is off and soft-delete retention is zero, so a deleted object stops costing at once.
 - Standard class, one region (`AUSTRALIA-SOUTHEAST1`).
 - Private: public access prevention is enforced and access is uniform.
@@ -104,9 +106,10 @@ gcloud billing budgets list \
 
 Expect:
 
-- The bucket: one lifecycle rule, `Delete` at age 30; `retentionDurationSeconds: '0'`; versioning
-  absent or false; public access prevention `enforced`; uniform access true; `STANDARD`;
-  `AUSTRALIA-SOUTHEAST1`; label `storytree-use: lane-reports`.
+- The bucket: two lifecycle rules, `Delete` at age 30 and `AbortIncompleteMultipartUpload` at age
+  1; `retentionDurationSeconds: '0'`; versioning absent or false; public access prevention
+  `enforced`; uniform access true; `STANDARD`; `AUSTRALIA-SOUTHEAST1`; label
+  `storytree-use: lane-reports`.
 - The bucket's policy: the writer once, as `roles/storage.objectCreator`, and the reader once, as
   `roles/storage.objectViewer`. The other entries are the ones Google gives the project's own
   owners, editors and viewers.

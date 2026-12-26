@@ -95,7 +95,7 @@ for (const [tool, what, given, left] of [
   ["edit_plan", "an edit", { title: "Reads any address" }, (contract: string, edge: string) => [[edge, undefined], [contract, "2.1 · Reads any address"]]],
   ["retire_from_plan", "a retirement", { reason: "overtaken" }, (_contract: string, edge: string) => [[edge, undefined]]],
 ] as const) {
-  test(`10.64 · ${tool}: ${what} of a waiting contract, while another live session claims the capability its link starts from, is refused naming the holder and the capability, with nothing written; taken once the session holds that capability itself`, async () => {
+  test(`library 10.64 · ${tool}: ${what} of a waiting contract, while another live session claims the capability its link starts from, is refused naming the holder and the capability, with nothing written; taken once the session holds that capability itself`, async () => {
     await withProject(async ({ folder, library }) => {
       git(folder, "init", "-b", "claude/reading-link");
       await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -129,6 +129,29 @@ for (const [tool, what, given, left] of [
     });
   });
 }
+
+test("9.32 · edit_plan moving a waiting contract to another capability says which number it had and which it takes when the change applies, and that its tests' titles take the new number", async () => {
+  await withProject(async ({ folder, library }) => {
+    git(folder, "init", "-b", "claude/reading-link");
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc, story, capability: form } = await planned(agent);
+      const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
+      const increment = idOf(await agent.call("park_increment", { arc, title: "Reading link", objective: "Link them", body: "Red then green" }));
+      assert.equal((await agent.call("claim", { increment, reason: "driving the reading link" })).isError, false);
+      const edge = idOf(await agent.call("plan_edge", { from: link, to: form }));
+      const contract = idOf(await agent.call("plan_contract", { edge, title: "Checks the address" }));
+      const pending = async () => (((await library.get(increment))?.fields as { pending?: { record: string; after?: { title?: string; capability?: string; edge?: string } }[] }).pending ?? []);
+      assert.equal((await pending())[1]?.after?.title, "2.1 · Checks the address");
+
+      const moved = await agent.call("edit_plan", { id: contract, capability: form });
+
+      assert.equal(moved.isError, false, moved.text);
+      assert.ok(moved.text.includes(increment), moved.text);
+      assert.match(moved.text, /Its number 2\.1 becomes 1\.1 when the change applies: rename its tests' titles to 1\.1/, moved.text);
+      assert.deepEqual((await pending()).map(({ record, after }) => [record, after?.title, after?.capability, after?.edge]), [[edge, undefined, undefined, undefined], [contract, "1.1 · Checks the address", form, undefined]]);
+    });
+  });
+});
 
 test("9.30 · plan_contract given a waiting edge numbers the contract from its dependent capability, past that capability's numbered tests, and its reply says a test titled with that number, or named in proved_by, proves it under storytree health local", async () => {
   await withProject(async ({ folder, library }) => {

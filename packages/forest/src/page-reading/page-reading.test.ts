@@ -38,7 +38,7 @@ test("15.4 · it reads everything at once, then asks about every two seconds fro
   app.claim("cap_b");
   await clock.advance(2_000);
   assert.deepEqual(news.at(-1)?.lines.map((line) => line.kind === "claimed" && line.capability), ["cap_b"], "a claim written while it runs arrives within two seconds");
-  assert.deepEqual(app.asked.slice(-2), ["changes shop 1", "lines shop 1"], "each read carries its own cursor forward");
+  assert.deepEqual(app.asked.slice(-2), ["changes shop 1", "lines shop 1 at most 10000"], "each read carries its own cursor forward");
 
   reading.stop();
   const asks = app.asked.length;
@@ -94,7 +94,7 @@ test("15.5 · one page reading asks once per tick however many surfaces hear it,
   await clock.advance(2_000);
   await clock.advance(2_000);
 
-  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 0", "changes shop 1", "lines shop 1", "changes shop 1", "lines shop 2"], "one changes ask and one lines ask per tick");
+  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 0", "changes shop 1", "lines shop 1 at most 10000", "changes shop 1", "lines shop 2 at most 10000"], "one changes ask and one lines ask per tick");
   assert.deepEqual(forest.map(({ changes, lines }) => [changes.length, lines.length]), [[1, 1], [0, 1]]);
   assert.deepEqual(sessions, forest);
   reading.stop();
@@ -334,7 +334,7 @@ test("15.6 · a page reading keeps what it reads, and the next start hears the k
   assert.deepEqual(app.asked, ["changes shop 1", "lines shop 0"], "it asks from just before where it got to, to check the library still knows it");
   assert.deepEqual(heard.map(({ changes, lines }) => [changes.map(({ seq }) => seq), lines.map(({ seq }) => seq)]), [[[1, 2, 3], [1, 2]]]);
   await clock.advance(2_000);
-  assert.deepEqual(app.asked.slice(-2), ["changes shop 3", "lines shop 2"]);
+  assert.deepEqual(app.asked.slice(-2), ["changes shop 3", "lines shop 2 at most 10000"]);
   assert.deepEqual((await kept.read())?.changes.map(({ seq }) => seq), [1, 2, 3], "what is new is kept too");
   next.stop();
 });
@@ -395,7 +395,7 @@ test("15.1 · a first start with no kept reading asks for the thinned changes an
 
   app.asked.length = 0;
   await clock.advance(2_000);
-  assert.deepEqual(app.asked, ["changes shop 2", "lines shop 12"], "it asks on from the start's cursors");
+  assert.deepEqual(app.asked, ["changes shop 2", "lines shop 12 at most 10000"], "it asks on from the start's cursors");
   reading.stop();
 });
 
@@ -453,7 +453,7 @@ test("15.1 · a first start whose ask fails is reported and asked again at the n
   app.asked.length = 0;
   await clock.advance(2_000);
   assert.equal(asks, 2, "and is not asked again once landed");
-  assert.deepEqual(app.asked, ["changes shop 1", "lines shop 5"], "the reading goes on from the start's cursors");
+  assert.deepEqual(app.asked, ["changes shop 1", "lines shop 5 at most 10000"], "the reading goes on from the start's cursors");
   reading.stop();
 });
 
@@ -498,7 +498,7 @@ test("15.3 · news from a session the bounded start left out asks the log once f
   app.failingSessions = true;
   app.asked.length = 0;
   await clock.advance(2_000);
-  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 12", "session lines shop back"], "only the session it never folded is asked for");
+  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 12 at most 10000", "session lines shop back"], "only the session it never folded is asked for");
   assert.equal(errors.length, 1, "a failed ask is reported");
   assert.deepEqual(reading.held().fold.sessions({ now: new Date(15 * 60_000) }).map(({ session }) => session), ["here"], "and nothing of the news is held");
 
@@ -508,13 +508,13 @@ test("15.3 · news from a session the bounded start left out asks the log once f
   app.sessionLines = async (project, sessions) => [...await sessionLines(project, sessions), later];
   app.asked.length = 0;
   await clock.advance(2_000);
-  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 12", "session lines shop back"], "the news is heard again at the next tick");
+  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 12 at most 10000", "session lines shop back"], "the news is heard again at the next tick");
   const options = { now: new Date(15 * 60_000) };
   assert.deepEqual(reading.held().fold.sessions(options), sessionsFrom([here, ...app.earlier, ...app.lines], options), "it reads as its whole history up to the news reads it");
 
   app.lines.push(line(15, "back", "turn-ended"));
   app.asked.length = 0;
   await clock.advance(2_000);
-  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 14"], "a session it has folded is not asked for again");
+  assert.deepEqual(app.asked, ["changes shop 0", "lines shop 14 at most 10000"], "a session it has folded is not asked for again");
   reading.stop();
 });

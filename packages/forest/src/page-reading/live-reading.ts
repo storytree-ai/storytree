@@ -3,6 +3,7 @@ import type { LinesStart } from "@storytree/session-management";
 
 export const ASK_EVERY_MS = 2_000;
 export const CLOCK_EVERY_MS = 60_000;
+export const MISSED_AT_MOST = 10_000;
 
 export interface LiveReads {
   changesSince(project: string, cursor: number, filter?: ChangesFilter): Promise<Changes>;
@@ -55,7 +56,7 @@ export function liveReading({ project, reads, onNews, onClock, onError, onAsked,
     if (asking || stopped) return;
     asking = true;
     try {
-      const [changes, lines] = await Promise.all([reads.changesSince(project, changesCursor), reads.linesSince(project, linesCursor)]);
+      const [changes, lines] = await Promise.all([reads.changesSince(project, changesCursor), reads.linesSince(project, linesCursor, first ? undefined : MISSED_AT_MOST)]);
       if (stopped) return;
       if (first || changes.changes.length > 0 || lines.lines.length > 0) await onNews({ changes: changes.changes, lines: lines.lines });
       if (stopped) return;

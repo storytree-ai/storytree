@@ -6,7 +6,8 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { connect, useStoryKinds } from "../../index.js";
+import { connect, useStoryKinds, type Library } from "../../index.js";
+import { withCloudAccount } from "../../testing/cloud-account.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { slip, slipFields } from "../../testing/slip-kind.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
@@ -659,6 +660,78 @@ test("17.47 · library edit given an FYI's id is refused, whether it changes a f
     assert.deepEqual(await library.get(id), written, `${name}: the FYI is unchanged`);
     assert.deepEqual(await library.history({ id }), history, `${name}: nothing was written`);
   }
+});
+
+test("17.89 · library edit of a live record whose kind the session's account may not write is refused with the record unchanged, saying that account may not write that kind and that a session on the library's host or the owner's own computer can", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    const owned = { actor: "session:owner" };
+    const routine = await ownerPlan.writeKnowledge("process", { title: "Grill the owner", description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" }, owned);
+    const role = await ownerPlan.writeKnowledge("agent", { title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [routine.id], tools: "All", workflow: "Build it." }, owned);
+    const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+    const context: LibraryVerbContext = { library: cloudPlan, project: cloudPlan.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+
+    for (const { id, type, fields } of [
+      { id: routine.id, type: "process", fields: { trigger: "When the owner asks" } },
+      { id: role.id, type: "agent", fields: { workflow: "Build it twice." } },
+    ]) {
+      const written = await ownerPlan.get(id);
+      const history = await ownerPlan.history({ id });
+      const read = String(history.at(-1)!.seq);
+
+      const refusal: unknown = await edit.act({ "<id>": id, "<fields>": fields, read } as never, context, WORDS).then(
+        (answer) => assert.fail(`${type}: not refused: ${answer.text}`),
+        (error: unknown) => error,
+      );
+
+      assert.ok(refusal instanceof VerbRefusal, `${type}: ${String(refusal)}`);
+      const said = refusal.message;
+      assert.doesNotMatch(said, /no live|no record|no such|not found|does not exist/i, `${type}: ${said}`);
+      assert.match(said, /\baccount\b/i, `${type}: ${said}`);
+      assert.match(said, /\b(may not|cannot|can't) write\b/i, `${type}: ${said}`);
+      assert.match(said, new RegExp(`\\b${type}\\b`), `${type}: ${said}`);
+      assert.match(said, /library's host\b/i, `${type}: ${said}`);
+      assert.match(said, /owner's (own )?computer\b/i, `${type}: ${said}`);
+      assert.deepEqual(await ownerPlan.get(id), written, `${type}: the record is unchanged`);
+      assert.deepEqual(await ownerPlan.history({ id }), history, `${type}: nothing was written`);
+    }
+  });
+});
+
+test("17.90 · library edit of a record retired after the edit read it is refused as no live record of that kind in the project", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    const processFields = { description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" };
+    const barred = await ownerPlan.writeKnowledge("process", { ...processFields, title: "Grill the owner" });
+    const reachable = await ownerPlan.defineTerm({ term: "Postcode", meaning: "Where the post goes." });
+    const story = await ownerPlan.addStory({ title: "Checkout", description: "Paying for an order." });
+    const planned = await ownerPlan.addCapability({ title: "1 · Card payment", story: story.id });
+    const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+
+    for (const { account, editor, id, type, write, fields } of [
+      { account: "owner", editor: ownerPlan, id: reachable.id, type: "definition", write: "editNote", fields: { meaning: "Where the parcel goes." } },
+      { account: "cloud", editor: cloudPlan, id: barred.id, type: "process", write: "editNote", fields: { trigger: "When the owner asks" } },
+      { account: "cloud", editor: cloudPlan, id: planned.id, type: "capability", write: "editCapability", fields: { title: "1 · Pay by card" } },
+    ] as const) {
+      const retiredFirst: Library = {
+        ...editor,
+        [write]: async (...given: [string, never, never]) => {
+          await ownerPlan.retire(id, "Overtaken");
+          return (editor[write] as (...args: [string, never, never]) => Promise<unknown>)(...given);
+        },
+      };
+      const context: LibraryVerbContext = { library: retiredFirst, project: editor.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+      const which = `${type} edited by the ${account}'s account`;
+
+      const refusal: unknown = await edit.act({ "<id>": id, "<fields>": fields } as never, context, WORDS).then(
+        (answer) => assert.fail(`${which}: not refused: ${answer.text}`),
+        (error: unknown) => error,
+      );
+
+      assert.ok(refusal instanceof VerbRefusal, `${which}: ${String(refusal)}`);
+      assert.match(refusal.message, new RegExp(`no live ${type}\\b.*in this project`), `${which}: ${refusal.message}`);
+      assert.doesNotMatch(refusal.message, /account/i, `${which}: ${refusal.message}`);
+      assert.equal((await ownerPlan.history({ id })).at(-1)?.action, "retired", `${which}: it was retired during the edit, and nothing was written after`);
+    }
+  });
 });
 
 test("31.34 · library edit --frontCoverOf given one id stores a one-id list and given a comma list stores each id in order; a decision's shelves move with the edit", async (t) => {

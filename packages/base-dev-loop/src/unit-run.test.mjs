@@ -365,6 +365,33 @@ test("reported", () => {});`,
   assert.equal(result.code, 0);
 });
 
+test("4.50 · a test file whose test passed while a key derivation was still pending exits, with V8's background allocation forced: the unit passes and is not killed", { timeout: 120_000 }, async (t) => {
+  const root = fixture(t, {
+    "pending.test.mjs": `import { pbkdf2 } from "node:crypto";
+import { test } from "node:test";
+test("passes", () => { pbkdf2("a", "b", 6_000_000, 64, "sha512", () => {}); });`,
+  });
+  const unitLimitMs = 45_000;
+  const result = await runUnit({ root, files: ["pending.test.mjs"], env: process.env, args: ["--stress-concurrent-allocation"], unitLimitMs, exitGraceMs: 10_000, stdio: "ignore" });
+  assert.deepEqual({ code: result.code, timedOut: result.timedOut, exitHung: relative(root, result.exitHung) }, { code: 0, timedOut: false, exitHung: [] }, unitReason({ ...result, unitLimitMs }, root));
+});
+
+test("4.51 · a finished file that never exits, with a child it started that has exited and was never reaped, is killed at the exit grace and named, not left to the unit's limit", { timeout: 120_000, skip: process.platform === "win32" && "platform:posix: Windows keeps no exited, unreaped process in its process table" }, async (t) => {
+  const root = fixture(t, {
+    "nested/exit-hang.test.mjs": `import { spawn } from "node:child_process";
+import { test } from "node:test";
+process.on("exit", () => {
+  spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+});
+test("passes", () => {});`,
+  });
+  const unitLimitMs = 30_000;
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs"], env: process.env, unitLimitMs, exitGraceMs: 2_000, stdio: "ignore" });
+  assert.deepEqual({ timedOut: result.timedOut, exitHung: relative(root, result.exitHung) }, { timedOut: false, exitHung: ["nested/exit-hang.test.mjs"] }, unitReason({ ...result, unitLimitMs }, root));
+  assert.notEqual(result.code, 0);
+});
+
 test("4.1 on Windows a file whose process has a live child, read from the listing, is busy past the grace, not killed as a hung exit", async (t) => {
   const root = fixture(t, {
     "blocked.test.mjs": `import { after, test } from "node:test";

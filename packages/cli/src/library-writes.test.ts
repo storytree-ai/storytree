@@ -118,7 +118,7 @@ test("library 17.65 `new contract` with a title past 300 characters is written, 
   });
 });
 
-test("library 17.63 `library edit` and `retire`, run by a session holding an increment, hold a change to a record planned before it as a pending change on the increment, the live record left alone; `library read` of the increment, which the edit's next step names, lists each under its pending field as before and after, or its retirement (ADR-0966)", async () => {
+test("library 17.63 `library edit` and `retire`, run by a session holding an increment, hold a change to a story, capability, contract or link planned before it as a pending change on the increment, the live record left alone; `library read` of the increment, which the edit's next step names, lists each under its pending field as before and after, or its retirement (ADR-0966)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });

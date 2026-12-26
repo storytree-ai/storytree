@@ -175,7 +175,7 @@ test("9.33 plan_contract and edit_plan take proof, how the contract is proved wi
   });
 });
 
-test("9.29 plan_edge writes an edge between two capabilities of one story, plan_contract given an edge writes that edge's contract, edit_plan corrects an edge's description, and show_plan lists each story's edges with their contracts", async () => {
+test("9.29 plan_edge, called by a session holding no increment on a branch, writes an edge between two capabilities of one story, plan_contract given an edge writes that edge's contract, edit_plan corrects an edge's description, and show_plan lists each story's edges with their contracts", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const story = idOf(await agent.call("plan_story", { title: "Visitor can sign up", ...FOUNDED }));

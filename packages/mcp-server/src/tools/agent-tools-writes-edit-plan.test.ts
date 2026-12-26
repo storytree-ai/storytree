@@ -439,7 +439,7 @@ test("9.9 edit_plan and retire_from_plan, under an increment's claim, hold a cha
   });
 });
 
-test("library 4.62 · plan_edge, under an increment's claim holding a pending retire of an edge, plans that edge's reverse, leaving the retired edge live; the reverse of an edge with no retire pending is refused as a loop", async () => {
+test("library 4.62 · plan_edge, under an increment's claim holding a pending retire of an edge, takes that edge's reverse, which waits on the increment until the landing writes it, leaving the retired edge live meanwhile; the reverse of an edge with no retire pending is refused as a loop", async () => {
   await withProject(async ({ folder, library }) => {
     git(folder, "init", "-b", "claude/reverse-link");
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -455,15 +455,25 @@ test("library 4.62 · plan_edge, under an increment's claim holding a pending re
 
       const reversed = await agent.call("plan_edge", { from: capability, to: link });
       assert.equal(reversed.isError, false, reversed.text);
-      assert.match(reversed.text, new RegExp(`^Planned edge edge_[0-9a-f]+: ${capability} depends on ${link}\\.`));
-      assert.deepEqual((await library.get(idOf(reversed)))?.fields, { from: capability, to: link });
+      assert.match(reversed.text, /wait/i, reversed.text);
+      assert.equal(await library.get(idOf(reversed)), null, "the reverse waits for the branch to merge");
+      const pending = ((await library.get(increment))?.fields as { pending?: { record: string; after?: unknown }[] }).pending ?? [];
+      assert.deepEqual(pending.map(({ record, after }) => [record, after]), [[edge, undefined], [idOf(reversed), { from: capability, to: link }]]);
       assert.deepEqual((await library.get(edge))?.fields, { from: link, to: capability }, "the retired edge is still live until the branch merges");
 
       const looped = await agent.call("plan_edge", { from: capability, to: welcome });
       assert.equal(looped.isError, true, looped.text);
       assert.match(looped.text, new RegExp(`dependency loop between capabilities: ${capability} → ${welcome} → ${capability}`));
-      const edges = (await library.projectTree()).stories.flatMap((node) => node.edges ?? []);
+      const liveEdges = async () => (await library.projectTree()).stories.flatMap((node) => node.edges ?? []);
+      assert.deepEqual((await liveEdges()).filter(({ from }) => from === capability), [], "neither reverse is live");
+      const after = ((await library.get(increment))?.fields as { pending?: { record: string }[] }).pending ?? [];
+      assert.deepEqual(after.map(({ record }) => record), [edge, idOf(reversed)], "the refused edge does not wait");
+
+      await library.applyPending(increment, "#41");
+      const edges = await liveEdges();
       assert.deepEqual(edges.filter(({ from }) => from === capability).map(({ to }) => to), [link], "the refused edge is not written");
+      assert.deepEqual((await library.get(idOf(reversed)))?.fields, { from: capability, to: link });
+      assert.equal(await library.get(edge), null, "the retired edge went with the landing");
     });
   });
 });

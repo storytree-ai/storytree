@@ -112,6 +112,51 @@ test("10.64 · Given another live session claims a capability, directly or on it
   assert.equal(await titleOf(onForm.id), "3.1 · Accepts a postal address");
 });
 
+test("10.64 · Given another live session claims the capability a waiting link starts from, when the session holding the link adds a contract on it, then the write is refused unwritten, naming the holder and the capability and to wait on its claim", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const create = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "new")!;
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const story = await library.addStory({ title: "Sign up" });
+  const form = await library.addCapability({ story: story.id, title: "Form" });
+  const thanks = await library.addCapability({ story: story.id, title: "Thanks page" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Thank them", objective: "Link them", body: "Red then green" });
+  await library.advanceIncrement(increment.id, "active");
+  const lane = { session: "lane", increment: increment.id, since: "2026-11-24T14:00:00.000Z", branch: "claude/thank-them", holder: "live" as const };
+  let claims: PlanClaim[] = [lane];
+  const context: LibraryVerbContext = {
+    library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" },
+    claims: async () => claims,
+    testedNumbers: async () => ({ tested: [], untested: [] }),
+  };
+  const made = await create.act({ "<kind>": "edge", "<fields>": { from: form.id, to: thanks.id } }, context, WORDS);
+  const edge = /edge_[0-9a-f]{12}/.exec(made.text)?.[0];
+  assert.ok(edge !== undefined, made.text);
+  assert.equal(await library.get(edge), null, "the link waits");
+  claims = [lane, { session: "form-lane", capability: form.id, since: "2026-11-24T15:00:00.000Z", holder: "live" }];
+  const before = (await library.get(increment.id))?.fields;
+
+  await assert.rejects(
+    create.act({ "<kind>": "contract", "<fields>": { edge, title: "Thanks them by name" } }, context, WORDS),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, String(error));
+      for (const part of ["nothing written", edge, form.id, "form-lane", "wait on that capability's claim"]) assert.ok(error.message.includes(part), `names ${part}: ${error.message}`);
+      return true;
+    },
+  );
+
+  assert.deepEqual((await library.get(increment.id))?.fields, before, "no contract waits on the increment");
+  assert.deepEqual((await library.projectTree()).stories[0]!.capabilities.flatMap(({ contracts }) => contracts), []);
+});
+
 test("10.65 · Given another live session claims a capability, directly or on its claimed increment's list, when another session (not a person) edits a contract to move it onto that capability (its capability, or an edge whose from is it), then the edit is refused unwritten, naming the holder and the capability and to wait on its claim; the holder's own move is accepted", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

@@ -35,6 +35,22 @@ function holding(work: WorkModel, capability: string): { readonly held: WorkMode
   return { held, reached, release };
 }
 
+function holdingAfterNewLink(work: WorkModel): { readonly held: WorkModel; readonly reached: Promise<void>; release(): void } {
+  let reach!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const held = Object.create(work) as WorkModel;
+  held.addEdge = async (...given: Parameters<WorkModel["addEdge"]>) => {
+    const added = await work.addEdge(...given);
+    reach();
+    await released;
+    return added;
+  };
+  held.addContract = work.addContract.bind(work);
+  return { held, reached, release };
+}
+
 function holdingWrite(records: SchemaRecords, method: "create" | "edit" | "retire", first: string): { readonly reached: Promise<void>; release(): void } {
   let reach!: () => void;
   let release!: () => void;
@@ -194,6 +210,42 @@ for (const backend of [memory, postgres]) {
     assert.equal(await titleOf(records, link), "2 · Emailed link");
     assert.equal(await records.get(mail), null);
     assert.deepEqual(await onList(records, increment), []);
+  });
+
+  contract("10.86", "a waiting link's description and a waiting contract edited while a merge's apply is creating them stay pending as ordinary edits, not stale, and apply at the next merge", async (library) => {
+    const { flight, records } = library;
+    const { arc, increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
+    const [form, link] = capabilities as [string, string];
+    const waits = async (change: Parameters<WorkInFlight["pendNew"]>[1]): Promise<string> => {
+      const result = await flight.pendNew(increment, change);
+      assert.ok(result !== null && "pending" in result, JSON.stringify(result));
+      return result.pending.record;
+    };
+    const edge = await waits({ type: "edge", fields: { from: link, to: form, description: "Reads the typed address" } });
+    const checked = await waits({ type: "contract", fields: { edge, title: "Checks the address" } });
+    const fieldsOf = async (id: string) => (await records.get(id))?.fields;
+    const applier = await library.another();
+    const editor = holdingAfterNewLink(applier.work);
+    const applying = new WorkInFlight(applier.records, editor.held).applyPending(increment, "#41");
+    await Promise.race([editor.reached, applying]);
+
+    await flight.pendChange(increment, { record: edge, fields: { description: "Reads the checked address" } });
+    await flight.pendChange(increment, { record: checked, fields: { title: "Rejects an unchecked address" } });
+    editor.release();
+
+    assert.deepEqual(await applying, { applied: [edge, checked] });
+    assert.deepEqual([await fieldsOf(edge), await fieldsOf(checked)], [{ from: link, to: form, description: "Reads the typed address" }, { edge, title: "2.1 · Checks the address" }]);
+    const left = ((await records.get(increment)) as SchemaRecord<"increment">).fields.pending ?? [];
+    assert.deepEqual(left.map(({ base: _, ...change }) => change), [
+      { record: edge, type: "edge", before: { description: "Reads the typed address" }, after: { description: "Reads the checked address" } },
+      { record: checked, type: "contract", before: { title: "2.1 · Checks the address" }, after: { title: "2.1 · Rejects an unchecked address" } },
+    ]);
+    assert.deepEqual(await flight.stalePending(increment), []);
+
+    assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [edge, checked] });
+    assert.deepEqual([await fieldsOf(edge), await fieldsOf(checked)], [{ from: link, to: form, description: "Reads the checked address" }, { edge, title: "2.1 · Rejects an unchecked address" }]);
+    assert.deepEqual(await onList(records, increment), []);
+    assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
   });
 
   contract("10.86", "a change pended while a landed close is applying is applied before the increment closes, and one pended after it closed is refused", async (library) => {

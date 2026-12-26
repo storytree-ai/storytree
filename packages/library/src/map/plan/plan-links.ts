@@ -6,6 +6,10 @@ import { facesOf, storyEdges } from "./plan-tree.js";
 
 export type PendingPlanChange = NonNullable<FieldsOf<"increment">["pending"]>[number];
 
+export function isNew(change: PendingPlanChange): change is Extract<PendingPlanChange, { after: unknown }> & { base: 0 } {
+  return change.base === 0 && "after" in change;
+}
+
 export interface Relinked {
   readonly id: string;
   readonly story: string;
@@ -34,9 +38,15 @@ export async function contractsOf(records: SchemaRecords, capability: string): P
   return (await records.list("contract")).filter((contract) => contract.fields.capability === capability);
 }
 
-export async function faces(records: SchemaRecords, retired: ReadonlySet<string> = new Set()): Promise<Map<string, string[]>> {
+export async function faces(records: SchemaRecords, pending: readonly PendingPlanChange[] = []): Promise<Map<string, string[]>> {
   const [capabilities, edges] = await Promise.all([records.list("capability"), records.list("edge")]);
-  return facesOf(capabilities, storyEdges(capabilities, edges.filter((edge) => !retired.has(edge.id))));
+  const retired = new Set(pending.flatMap((change) => ("retire" in change ? [change.record] : [])));
+  const waiting = pending.filter(isNew).filter((change) => change.type === "edge").map((change) => ({ id: change.record, fields: change.after }) as unknown as SchemaRecord<"edge">);
+  const known = facesOf(capabilities, storyEdges(capabilities, [...edges.filter((edge) => !retired.has(edge.id)), ...waiting]));
+  for (const change of pending) {
+    if (change.type === "capability" && "after" in change && Object.hasOwn(change.after, "dependsOn")) known.set(change.record, (change.after["dependsOn"] as string[] | null) ?? []);
+  }
+  return known;
 }
 
 export async function faceOf(records: SchemaRecords, id: string): Promise<string[]> {

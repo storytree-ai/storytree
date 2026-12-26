@@ -60,6 +60,10 @@ Run from the repository's root; those that read the library or storytree's TypeS
 - `runner.mjs run <brief-file> <log> <err> [add-dir ...]`, `runner.mjs status`: one lane, and the engine reading.
 - `feed.mjs reoffer <increment> [--project <name>] --reason "…"`: offer an increment the pool gave up on to it again.
 - `health.mjs [--all]`: concerns, then with `--all` what is healthy too; exits 1 on a concern. It changes nothing.
+- `lane-report.mjs --increment <id> --cause <text> --error <text> --doing <text>`: what a cloud lane runs once its hour of
+  waiting for the library is over (ADR-1628): one report to the private bucket, without the library; each text may be
+  `@<file>`. It reads `STORYTREE_LANE_REPORT_BUCKET` and `STORYTREE_LANE_REPORT_SECRET`
+  ([infra/lane-report-bucket](../../infra/lane-report-bucket/README.md)).
 - `pause.mjs pause [--repo <owner/name>] [--wait-minutes <n>]`: no new work; waits until no other lane runs and no pull
   request is in the merge queue, then says what is still open. `pause.mjs resume` takes work again; `pause.mjs status
   [--repo <owner/name>]`. Pause and resume start no process.

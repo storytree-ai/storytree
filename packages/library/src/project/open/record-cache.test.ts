@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
+import type { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import { removeTemp } from "@storytree/test-waits";
+import type { Pool, PoolClient } from "pg";
 
+import type { RecordEnvelope } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName, withCountedProject } from "../../testing/pg.js";
 import type { Project } from "../index.js";
 import { connect } from "./storytree.js";
@@ -33,6 +37,82 @@ async function withCacheFolder(body: (file: string) => Promise<void>): Promise<v
   } finally {
     await removeTemp(folder);
   }
+}
+
+function notes(from: number, to: number, title: string, history = true) {
+  return Array.from({ length: to - from }, (_, index) => ({
+    id: `note_${String(from + index).padStart(4, "0")}`, type: "note", fields: { title }, history,
+  }));
+}
+
+async function keepCopy(project: Project, file: string): Promise<void> {
+  const { again, close } = await reopen(project, file);
+  try {
+    await again.transactions.list("note");
+  } finally {
+    await close();
+  }
+}
+
+function rowsByStatement(pool: Pool): number[] {
+  const statements: number[] = [];
+  const watched = new WeakSet<PoolClient>();
+  pool.on("acquire", (client) => {
+    if (watched.has(client)) return;
+    watched.add(client);
+    const { connection } = client as unknown as { connection: EventEmitter };
+    let rows = 0;
+    connection.on("dataRow", () => { rows += 1; });
+    connection.on("commandComplete", () => {
+      statements.push(rows);
+      rows = 0;
+    });
+  });
+  return statements;
+}
+
+function changesIn(statements: readonly number[]): number {
+  return statements.filter((rows) => rows > 1).reduce((sum, rows) => sum + rows, 0);
+}
+
+function apart(copy: readonly RecordEnvelope[], library: readonly RecordEnvelope[]): string[] {
+  const held = new Map(copy.map((record) => [record.id, record]));
+  const wanted = new Set(library.map(({ id }) => id));
+  return [
+    ...library.filter((record) => !isDeepStrictEqual(held.get(record.id), record)).map(({ id }) => id),
+    ...copy.filter(({ id }) => !wanted.has(id)).map(({ id }) => id),
+  ];
+}
+
+type Query = (...args: unknown[]) => Promise<{ rows: unknown[] }>;
+
+function aroundQueries(pool: Pool, around: (run: () => Promise<{ rows: unknown[] }>) => Promise<{ rows: unknown[] }>): () => void {
+  const query = (pool.query as unknown as Query).bind(pool);
+  (pool as unknown as { query: Query }).query = (...args) => around(() => query(...args));
+  return () => { Reflect.deleteProperty(pool, "query"); };
+}
+
+async function readOnePartThenFail(project: Project): Promise<number> {
+  let part = 0;
+  let cut = false;
+  const restore = aroundQueries(project.pool, async (run) => {
+    if (part > 0) {
+      cut = true;
+      throw new Error("the server went away");
+    }
+    const result = await run();
+    if (result.rows.length > 1) part = result.rows.length;
+    return result;
+  });
+  try {
+    await project.transactions.list("note").catch((error: unknown) => {
+      if (!cut) throw error;
+    });
+  } finally {
+    restore();
+  }
+  assert.ok(cut, `one read brought back ${part} changes and nothing was asked for after it, so there was no finished part to keep`);
+  return part;
 }
 
 test("1.31 · a second identical read with nothing changed takes under 4 KB from the server, from the machine's own copy", async () => {
@@ -202,4 +282,129 @@ test("1.31 · by default a shared library keeps the copy in the storytree home, 
     await dropTestDatabases([`storytree_${name}`]);
     await removeTemp(home);
   }
+});
+
+for (const marksQuiet of [true, false]) {
+  const library = marksQuiet ? "re-writes with history: false among them" : "in a library that cannot mark a quiet re-write";
+  test(`1.57 · a copy over 1,200 changes behind, ${library}, is brought up to date in reads of at most 500 changes each and ends with the library's own records`, async () => {
+    await withCacheFolder(async (file) => {
+      await withCountedProject(async (project) => {
+        if (!marksQuiet) await project.pool.query("ALTER TABLE record DROP COLUMN quiet_seq");
+        await project.transactions.saveAll(notes(0, 1300, "seeded"));
+        await keepCopy(project, file);
+
+        await project.transactions.saveAll(notes(0, 600, "edited"));
+        await project.transactions.saveAll(notes(600, 601, "edited before a quiet re-write"));
+        await project.transactions.saveAll(notes(600, 601, "re-written quietly after its edit", !marksQuiet));
+        for (let start = 1200; start >= 700; start -= 100) {
+          await project.transactions.saveAll(notes(start, start + 100, "re-written quietly", !marksQuiet));
+        }
+        for (const index of [0, 250, 499, 500, 599, 601, 700, 1299]) {
+          await project.transactions.retire({ id: `note_${String(index).padStart(4, "0")}`, reason: "gone" });
+        }
+        await project.transactions.saveAll(notes(1300, 1310, "made while away"));
+
+        const { again, close } = await reopen(project, file);
+        try {
+          const statements = rowsByStatement(again.pool);
+          const copy = await again.transactions.list("note");
+          const direct = await project.transactions.list("note");
+          assert.equal(direct.length, 1302);
+          assert.deepEqual(apart(copy, direct), []);
+          const most = Math.max(...statements);
+          assert.ok(most <= 500, `one read brought back ${most} changes`);
+          assert.ok(changesIn(statements) >= 1200, `the reads seen brought back ${changesIn(statements)} rows, too few to hold every change`);
+        } finally {
+          await close();
+        }
+      });
+    });
+  });
+}
+
+for (const cutShort of [false, true]) {
+  const outcome = cutShort
+    ? "kept only one part of the catch-up leaves the slow read to go on and end with the library's own records"
+    : "brought the shared copy up to date does not put an older record back over a newer one";
+  test(`1.57 · a part that arrives after another connection has ${outcome}`, async () => {
+    await withCacheFolder(async (file) => {
+      await withCountedProject(async (project) => {
+        await project.transactions.saveAll(notes(0, 10, "seeded"));
+        const slow = await reopen(project, file);
+        const other = await reopen(project, file);
+        try {
+          await slow.again.transactions.list("note");
+          await other.again.transactions.list("note");
+          await project.transactions.saveAll(notes(0, 1, "older"));
+          await project.transactions.saveAll(notes(10, 610, "made while away"));
+
+          let arrived!: () => void;
+          let deliver!: () => void;
+          const held = new Promise<void>((resolve) => { arrived = resolve; });
+          const released = new Promise<void>((resolve) => { deliver = resolve; });
+          let holding = true;
+          const restore = aroundQueries(slow.again.pool, async (run) => {
+            const result = await run();
+            if (holding && result.rows.length > 1) {
+              holding = false;
+              arrived();
+              await released;
+            }
+            return result;
+          });
+          try {
+            const late = slow.again.transactions.list("note");
+            await Promise.race([held, late.then(() => assert.fail("the slow read finished without reading any changes"))]);
+            await project.transactions.saveAll(notes(0, 1, "newer"));
+            if (cutShort) {
+              const kept = await readOnePartThenFail(other.again);
+              assert.ok(kept < 602, `the other connection's one part held all ${kept} changes, so nothing was left to go on with`);
+            } else {
+              assert.equal((await other.again.transactions.get("note_0000"))?.fields.title, "newer");
+            }
+            deliver();
+            const direct = await project.transactions.list("note");
+            assert.deepEqual(apart(await late, direct), []);
+            assert.deepEqual(apart(await other.again.transactions.list("note"), direct), []);
+          } finally {
+            deliver();
+            restore();
+          }
+        } finally {
+          await slow.close();
+          await other.close();
+        }
+      });
+    });
+  });
+}
+
+test("1.58 · a catch-up cut short keeps the parts it finished: the next read in the same process goes on from there, and a later process reads only the changes left", async () => {
+  await withCacheFolder(async (file) => {
+    await withCountedProject(async (project) => {
+      await project.transactions.saveAll(notes(0, 1200, "seeded"));
+      await keepCopy(project, file);
+      await project.transactions.saveAll(notes(0, 1200, "edited"));
+
+      let first = 0;
+      let second = 0;
+      const { again, close } = await reopen(project, file);
+      try {
+        first = await readOnePartThenFail(again);
+        second = await readOnePartThenFail(again);
+      } finally {
+        await close();
+      }
+
+      const { again: later, close: closeLater } = await reopen(project, file);
+      try {
+        const statements = rowsByStatement(later.pool);
+        const copy = await later.transactions.list("note");
+        assert.deepEqual(apart(copy, await project.transactions.list("note")), []);
+        assert.equal(changesIn(statements), 1200 - first - second, `after parts of ${first} and ${second}, a later process read ${changesIn(statements)} changes`);
+      } finally {
+        await closeLater();
+      }
+    });
+  });
 });

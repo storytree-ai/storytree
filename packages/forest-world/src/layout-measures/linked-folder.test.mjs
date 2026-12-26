@@ -35,7 +35,7 @@ function start(folder, program, { args = [], imports = [], env = {} }) {
 }
 
 const stands = {
-  "../../../../apps/desktop/src/capture/output.ts": `export const buildFolder = () => process.env.STAND_IN_OUT;`,
+  "apps/desktop/src/capture/output.ts": `export const buildFolder = () => process.env.STAND_IN_OUT;`,
   esbuild: `import { writeFileSync } from "node:fs";
 export const build = async ({ entryPoints, outfile }) => writeFileSync(outfile, "stand-in bundle of " + entryPoints.join());
 export const stop = () => {};`,
@@ -44,8 +44,9 @@ export const stop = () => {};`,
 const standIns = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
 const modules = ${JSON.stringify(stands)};
 registerHooks({ resolve(specifier, context, nextResolve) {
-  if (!context.parentURL?.endsWith(${JSON.stringify(`/${BUILD}`)}) || !Object.hasOwn(modules, specifier)) return nextResolve(specifier, context);
-  return { url: "data:text/javascript," + encodeURIComponent(modules[specifier]), shortCircuit: true };
+  const stood = Object.keys(modules).find((end) => specifier === end || specifier.endsWith("/" + end));
+  if (!context.parentURL?.endsWith(${JSON.stringify(`/${BUILD}`)}) || stood === undefined) return nextResolve(specifier, context);
+  return { url: "data:text/javascript," + encodeURIComponent(modules[stood]), shortCircuit: true };
 } });`)}`;
 
 async function buildInto(folder, name) {

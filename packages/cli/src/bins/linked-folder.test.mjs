@@ -22,18 +22,19 @@ after(async () => {
 
 const stands = {
   esbuild: `export const build = async ({ entryPoints, outdir }) => console.log("stand-in: build of " + Object.keys(entryPoints).join() + " into " + outdir);`,
-  "@storytree/app-setup/bins": `export const LAUNCHER_PROGRAM = "stand-in-launcher";
+  "app-setup/bins": `export const LAUNCHER_PROGRAM = "stand-in-launcher";
 export const partsFromList = () => ({});
 export const stageNativeProbes = async () => {};
 export const buildLauncher = () => {};`,
-  "@storytree/map/tree-sitter-bundle": `export const embedTreeSitterWasm = () => ({});`,
+  "map/tree-sitter-bundle": `export const embedTreeSitterWasm = () => ({});`,
 };
 
 const standIns = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
 const modules = ${JSON.stringify(stands)};
 registerHooks({ resolve(specifier, context, nextResolve) {
-  if (!context.parentURL?.endsWith(${JSON.stringify(`/${PROGRAM}`)}) || !Object.hasOwn(modules, specifier)) return nextResolve(specifier, context);
-  return { url: "data:text/javascript," + encodeURIComponent(modules[specifier]), shortCircuit: true };
+  const stood = Object.keys(modules).find((end) => specifier === end || specifier.endsWith("/" + end));
+  if (!context.parentURL?.endsWith(${JSON.stringify(`/${PROGRAM}`)}) || stood === undefined) return nextResolve(specifier, context);
+  return { url: "data:text/javascript," + encodeURIComponent(modules[stood]), shortCircuit: true };
 } });`)}`;
 
 function start(folder) {

@@ -39,12 +39,12 @@ function start(program, { imports = [], args = [], extra = {} } = {}) {
 }
 
 const standIns = {
-  "@storytree/app-setup/bins": `export async function buildBins() { console.log("stand-in: the desktop tools' build was started"); process.exit(7); }
+  "app-setup/bins": `export async function buildBins() { console.log("stand-in: the desktop tools' build was started"); process.exit(7); }
 export const buildLauncher = () => {};
 export const stageNativeProbes = async () => {};
 export const ENTRY_BANNER = "";
 export const LAUNCHER_PROGRAM = "stand-in";`,
-  "@storytree/app-setup/deliver": `export const linuxRuntime = () => {};
+  "app-setup/deliver": `export const linuxRuntime = () => {};
 export const macRuntime = () => {};
 export const windowsRuntime = () => {};
 export const stageRuntime = async () => {};
@@ -56,8 +56,9 @@ export const NODE_VERSION = "0.0.0";`,
 const standingIn = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
 const standIns = new Map(Object.entries(${JSON.stringify(standIns)}));
 registerHooks({ resolve(specifier, context, nextResolve) {
-  return standIns.has(specifier)
-    ? { url: "data:text/javascript," + encodeURIComponent(standIns.get(specifier)), shortCircuit: true }
+  const stood = [...standIns.keys()].find((end) => specifier === end || specifier.endsWith("/" + end));
+  return stood !== undefined
+    ? { url: "data:text/javascript," + encodeURIComponent(standIns.get(stood)), shortCircuit: true }
     : nextResolve(specifier, context);
 } });`)}`;
 

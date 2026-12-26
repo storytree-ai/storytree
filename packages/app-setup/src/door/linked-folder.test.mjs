@@ -27,8 +27,9 @@ function standingIn(program, modules) {
   const code = `import { registerHooks } from "node:module";
 const modules = ${JSON.stringify(modules)};
 registerHooks({ resolve(specifier, context, nextResolve) {
-  if (!context.parentURL?.endsWith(${JSON.stringify(`/${program}`)}) || !Object.hasOwn(modules, specifier)) return nextResolve(specifier, context);
-  return { url: "data:text/javascript," + encodeURIComponent(modules[specifier]), shortCircuit: true };
+  const stood = Object.keys(modules).find((end) => specifier.endsWith("/" + end));
+  if (!context.parentURL?.endsWith(${JSON.stringify(`/${program}`)}) || stood === undefined) return nextResolve(specifier, context);
+  return { url: "data:text/javascript," + encodeURIComponent(modules[stood]), shortCircuit: true };
 } });`;
   return `data:text/javascript,${encodeURIComponent(code)}`;
 }
@@ -53,7 +54,7 @@ const CASES = [
   {
     program: "packages/app-setup/src/door/build-bins.ts",
     does: "builds the bins into the package's dist and names each",
-    options: { stands: { "../bins/build.js": `import path from "node:path";
+    options: { stands: { "bins/build.js": `import path from "node:path";
 export const buildBins = async (outdir) => ({ storytree: path.join(outdir, "stand-in.mjs") });` } },
     expected: { status: 0, stdout: `built ${path.join("packages", "app-setup", "dist", "stand-in.mjs")}\n`, stderr: "" },
   },
@@ -68,7 +69,7 @@ export const buildBins = async (outdir) => ({ storytree: path.join(outdir, "stan
     does: "prints the aggregates it read for the installs asked",
     options: {
       args: ["--project", "12", "--days", "7", install],
-      stands: { "../journey-events/aggregate.js": `export const journeyQueryKey = async () => "stand-in-key";
+      stands: { "journey-events/aggregate.js": `export const journeyQueryKey = async () => "stand-in-key";
 export const readJourneyAggregates = async (asked) => ({ asked });` },
     },
     expected: { status: 0, stdout: `${JSON.stringify({ asked: { projectId: "12", queryKey: "stand-in-key", installIds: [install], days: 7 } }, null, 2)}\n`, stderr: "" },
@@ -78,7 +79,7 @@ export const readJourneyAggregates = async (asked) => ({ asked });` },
     does: "builds the capture's renderer into the folder asked",
     options: {
       args: [renderer],
-      stands: { "../../../../apps/desktop/src/capture/index.ts": `export const buildCapture = async ({ dist, root }) => console.log("stand-in: buildCapture into " + dist + " from " + root);` },
+      stands: { "apps/desktop/src/capture/index.ts": `export const buildCapture = async ({ dist, root }) => console.log("stand-in: buildCapture into " + dist + " from " + root);` },
     },
     expected: { status: 0, stdout: `stand-in: buildCapture into ${renderer} from ${ROOT}\n`, stderr: "" },
   },

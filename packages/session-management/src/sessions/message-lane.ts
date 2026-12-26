@@ -42,9 +42,11 @@ export async function messageLane(context: MessageContext, { increment, mode, te
     if (holder.holder !== "live" || state === "ended" || state === "gone") return { ok: false, refused: "ended", session: lane };
   }
   if (mode === "note") {
-    const body = (((await context.library.get(increment))?.fields as { body?: string } | undefined)?.body ?? "").trimEnd();
     const note = `Note to its lane (${now.toISOString().slice(0, 10)}, from session ${context.session}, not shown to the lane's model): ${said}`;
-    await context.library.editIncrement(increment, { body: body === "" ? note : `${body}\n\n${note}` }, context.writer);
+    await context.library.editIncrement(increment, (stored) => {
+      const body = (stored.body ?? "").trimEnd();
+      return { body: body === "" ? note : `${body}\n\n${note}` };
+    }, context.writer);
   } else {
     await context.log.messages.queue(context.project, { session: lane, increment, mode, text: said, sender: context.session });
   }

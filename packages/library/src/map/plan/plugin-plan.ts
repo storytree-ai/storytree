@@ -260,10 +260,12 @@ async function retireDropped(run: PlanImport, storyId: string, capabilities: Rea
       run.done.left.push(gone.id, ...(await contractsOf(run.records, gone.id)).map((contract) => contract.id));
       continue;
     }
-    for (const cover of await frontCovers(run.records, gone.id)) {
-      await run.records.edit(cover.id, { frontCoverOf: [...new Set((cover.fields.frontCoverOf ?? []).map((shelf) => (shelf === gone.id ? storyId : shelf)))] }, run.options);
-      run.done.edited.push(cover.id);
-    }
+    await run.records.inOneWrite(async () => {
+      for (const cover of await frontCovers(run.records, gone.id)) {
+        await run.records.edit(cover.id, { frontCoverOf: [...new Set((cover.fields.frontCoverOf ?? []).map((shelf) => (shelf === gone.id ? storyId : shelf)))] }, run.options);
+        run.done.edited.push(cover.id);
+      }
+    }, run.options.signal);
     for (const contract of await contractsOf(run.records, gone.id)) {
       await run.records.retire(contract.id, `${run.plugin}'s plan no longer holds its capability`, run.options);
       run.done.retired.push(contract.id);

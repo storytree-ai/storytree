@@ -199,7 +199,7 @@ async function queueLoopRises({ project, machine, rows, cards, db, library, shor
     }
     const open = view?.increments.find(({ fields }) => fields.status !== "closed");
     if (open !== undefined) {
-      await library.editIncrement(open.id, { body: `${open.fields.body}\n${reading}` });
+      await library.editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${reading}` }));
       queued.push(`added the new reading to ${open.id} (${found.title})`);
       continue;
     }

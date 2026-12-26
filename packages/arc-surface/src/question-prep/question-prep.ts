@@ -216,7 +216,7 @@ function briefOf(run: PrepRun, process: string, places: readonly PrepPlace[] = [
           ...groups.map((group) => `- ${group.project} (checkout ${group.checkout ?? "not named in the pool record"}): ${group.ids.join(", ")}`),
         ]),
     ...others.map((group) => `A question in ${group.project}, a project other than ${own!.project}, lives in ${group.project}'s library: read its code in ${group.project}'s checkout and give \`--project ${group.project}\` to every storytree command (or \`project\` to every tool) that reads or writes it.`),
-    "Re-read the current precheck before choosing work, and score what it names to score.",
+    "Re-read the current precheck before choosing work. The question this run names is either prepped (steps 6 to 10) or, when it is settled and still to be scored, scored (step 11). Score only the question this run names, and leave every other question the precheck names to score to its own attempt.",
     `Write your report to ${run.files.report}.`,
     "",
   ].join("\n");
@@ -231,6 +231,7 @@ function cloudPayloadOf(run: PrepRun, process: string, question: string, brief: 
     "",
     "You are running in the cloud, so there is no report file on the box: in place of writing one, you end by recording this attempt's outcome in the library.",
     `Once the would-be answer and the prep mark are written, or once the question is retired under a standing rule (process step 7a), run \`pnpm -s storytree schedule ran ${process} --outcome ok --note "<the line step 10 asks for, or step 7a's for a retirement> [attempt=${run.name}]"\`, then end.`,
+    `For a settled question still to be scored, once its score is recorded (process step 11), run \`pnpm -s storytree schedule ran ${process} --outcome ok --note "<both verdicts> [attempt=${run.name}]"\`, then end.`,
     `Otherwise run \`pnpm -s storytree schedule ran ${process} --outcome failed --note "<why> [attempt=${run.name}]"\`, then end.`,
     "A session that cannot act on this payload records failed with why and ends, and never stops to ask the owner.",
     "",

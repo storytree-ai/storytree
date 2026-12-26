@@ -28,7 +28,7 @@ for (const [file, text] of Object.entries({
   "package.json": '{ "name": "fixture", "private": true }\n',
   "pnpm-workspace.yaml": 'packages:\n  - "packages/*"\n',
   "packages/shop/package.json": '{ "name": "@fixture/shop", "type": "module" }\n',
-  "packages/shop/src/value.ts": "export function value(x: number): number {\n  return x > 0 ? x : -x;\n}\n",
+  "packages/shop/src/value.ts": Array.from({ length: 3_000 }, (_, at) => `export function value${at}(x: number): number {\n  return x > 0 ? x : -x;\n}\n`).join(""),
 })) {
   mkdirSync(path.dirname(path.join(surveyed, file)), { recursive: true });
   writeFileSync(path.join(surveyed, file), text);

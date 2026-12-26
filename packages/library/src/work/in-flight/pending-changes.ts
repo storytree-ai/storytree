@@ -378,7 +378,7 @@ function rebased(change: PendingChange, written: HistoryEntry): PendingChange {
 
 function judgedFrom(entry: PendingChange, applied: PendingChange): PendingChange {
   if (!setsList(applied) || !setsList(entry)) return entry;
-  return { ...entry, before: { ...entry.before, linked: applied.after["dependsOn"] ?? [] } };
+  return { ...entry, before: { ...entry.before, linked: landedLinks(applied, (entry.before["linked"] as string[] | undefined) ?? []) } };
 }
 
 export function dropPending(records: SchemaRecords, id: string, record: string, reason: string, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {

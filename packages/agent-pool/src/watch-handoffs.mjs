@@ -19,6 +19,14 @@ export function ownBranch(pr, view, home = HOME) {
   return view.headRefName;
 }
 
+export function missingIncrementLine({ pr, increment, branch, body }) {
+  if (/(?:^|[/_-])increment[-_][0-9a-f]{12}(?![0-9a-f])/i.test(branch)) return undefined;
+  const line = /^ *increment: (increment_[0-9a-f]{12})(?![0-9a-f])/im.exec(body ?? "");
+  if (line?.[1].toLowerCase() === increment) return undefined;
+  return `Write the line "Increment: ${increment}" in PR #${pr}'s body, above any other "Increment:" line, then push:`
+    + " the branch names no increment, and CI reads the body as it stood at the last push.";
+}
+
 export function wrongRepo({ pr, increment, named, owner, ours }) {
   const home = owner?.repo ?? HOME;
   if (!named || named === home || (!owner && !ours)) return undefined;

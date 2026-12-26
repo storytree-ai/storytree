@@ -337,7 +337,7 @@ const edit = verb({
     });
     if (done === null) {
       const written = record.type === "question" || isPlanRecordType(record.type) || noteTypes().includes(record.type as never);
-      if (written && (await library.get(id)) !== null) throw new VerbRefusal(`the account this session uses may not write the kind ${record.type}, so "${id}" is unchanged: a session on the library's host or the owner's own computer can edit it`);
+      if (written && (await library.get(id)) !== null) throw unwritable(record.type, id);
       throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
     }
     if ("refused" in done) throw new VerbRefusal(done.refused);
@@ -360,11 +360,15 @@ const edit = verb({
   },
 });
 
+function unwritable(kind: string, id: string): VerbRefusal {
+  return new VerbRefusal(`the account this session uses may not write the kind ${kind}, so "${id}" is unchanged: a session on the library's host or the owner's own computer can edit it`);
+}
+
 async function editAnchor(fields: Fields, context: LibraryVerbContext): Promise<{ text: string; next: { command: string; why: string }[] }> {
   const wrong = Object.keys(fields).filter((field) => field !== "what" && field !== "audience");
   if (wrong.length > 0) throw new VerbRefusal(`the project's anchor has no ${wrong.join(" or ")}: it has what (what the project is) and audience (who it is for)`, { misuse: true });
   if (Object.keys(fields).length === 0) return { text: `No fields given: ${ANCHOR_ID} is unchanged.`, next: [] };
-  await context.library.setAnchor(fields as never, context.writer!);
+  if ((await context.library.setAnchor(fields as never, context.writer!)) === null) throw unwritable("anchor", ANCHOR_ID);
   return { text: `Edited the project's anchor ${ANCHOR_ID}: ${Object.keys(fields).join(", ")}.`, next: [{ command: `library read ${ANCHOR_ID}`, why: "read it back" }] };
 }
 
@@ -376,7 +380,9 @@ async function editCutover(fields: Fields, context: LibraryVerbContext): Promise
   if ((await context.library.prCutover()) === undefined && (given.at === undefined || given.repository === undefined)) {
     throw new VerbRefusal(`the repository cut-over is made with --at <time> and --repository <owner/name>`, { misuse: true });
   }
-  const cutover = (await context.library.setPrCutover(given as never, context.writer!)).fields;
+  const written = await context.library.setPrCutover(given as never, context.writer!);
+  if (written === null) throw unwritable("prCutover", PR_CUTOVER_ID);
+  const cutover = written.fields;
   return {
     text: `Pull requests recorded before ${cutover.at} are ${cutover.before ?? "a deleted repository"}'s; later ones are ${cutover.repository}'s.`,
     next: [{ command: `library read ${PR_CUTOVER_ID}`, why: "read it back" }],

@@ -294,8 +294,8 @@ const edit = verb({
   async act({ "<id>": given, "<fields>": named, remove = [], read: readGiven, live }, context: LibraryVerbContext) {
     const id = needed(given, "the record's id");
     const library = context.library;
-    if (id === ANCHOR_ID) return editAnchor(fieldsOf(named), context);
-    if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
+    if (id === ANCHOR_ID) return editAnchor(placedOnly(id, fieldsOf(named)), context);
+    if (id === PR_CUTOVER_ID) return editCutover(placedOnly(id, fieldsOf(named)), context);
     const stored = await library.get(id);
     const record = stored ?? (await waitingAsRecord(context, id));
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
@@ -393,7 +393,7 @@ const refile = verb({
     const to = needed(kind, "the kind it becomes");
     let refiled;
     try {
-      refiled = await withIdLists(fieldsOf(values, to), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
+      refiled = await withIdLists(placedOnly(to, fieldsOf(values, to)), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
     } catch (error) {
       if (error instanceof RangeError) throw new VerbRefusal(error.message, { misuse: true });
       throw error;

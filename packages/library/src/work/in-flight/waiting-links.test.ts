@@ -94,6 +94,26 @@ for (const backend of [memory, postgres]) {
     assert.ok(into !== null && "pending" in into, `a link into a capability it planned waits: ${JSON.stringify(into)}`);
   });
 
+  contract("10.93", "an active increment refuses a new contract on a link that does not wait on it, one live or waiting on another increment, naming the increment and the link, with nothing written", async (library) => {
+    const { work, flight, records, transactions } = library;
+    const { form, link, mail, active, linked, pendingOf } = await linkedPlan(library);
+    const live = await work.addEdge({ from: mail.id, to: form.id });
+    const [first, second] = [await active(), await active()];
+    const elsewhere = await linked(second, link, form);
+    const before = await transactions.history();
+
+    for (const edge of [live.id, elsewhere]) {
+      await assert.rejects(
+        flight.pendNew(first, { type: "contract", fields: { edge, title: "Reads the checked address" } }),
+        { name: "RangeError", message: `increment ${JSON.stringify(first)} holds no waiting link ${JSON.stringify(edge)}: only a contract on one waits with it` },
+      );
+    }
+
+    assert.equal(await pendingOf(first), undefined);
+    assert.deepEqual(await records.list("contract"), []);
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+  });
+
   contract("10.94", "a new link that would close a loop with the increment's waiting links or pending depends_on lists is refused, one its pending retirement frees is taken, and one with the ends of a link waiting on another open increment is refused naming it, an opposite one taken", async (library) => {
     const { work, flight, transactions } = library;
     const { story, form, link, mail, active, linked } = await linkedPlan(library);
@@ -124,6 +144,23 @@ for (const backend of [memory, postgres]) {
 
     await flight.closeIncrement(first, { note: "given up", disposition: "withdrawn" });
     await linked(await active(), link, form);
+  });
+
+  contract("10.94", "a pending depends_on list that would close a loop with a waiting link, alone or with a live one, is refused with nothing written", async (library) => {
+    const { work, flight, transactions } = library;
+    const { form, link, mail, active, linked } = await linkedPlan(library);
+    await work.addEdge({ from: mail.id, to: link.id });
+    const increment = await active();
+    await linked(increment, link, form);
+    const before = await transactions.history();
+
+    for (const [to, path] of [
+      [link, [form.id, link.id, form.id]],
+      [mail, [form.id, mail.id, link.id, form.id]],
+    ] as const) {
+      await assert.rejects(flight.pendChange(increment, { record: form.id, fields: { dependsOn: [to.id] } }), loop(path));
+    }
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
   });
 
   contract("10.95", "the plan read with an increment's pending changes shows its waiting links with their descriptions and contracts, and in the depends_on of the capability each starts from; the plan read without them shows none", async (library) => {
@@ -300,6 +337,25 @@ for (const backend of [memory, postgres]) {
     ]);
     assert.equal(await records.get(edge), null);
     assert.equal(await records.get(checked), null);
+  });
+
+  contract("10.97", "a retirement pended on a waiting link or contract is refused, naming it and to drop it instead, with nothing written and both still waiting", async (library) => {
+    const { flight, transactions } = library;
+    const { form, link, active, linked, promised, waitingOn } = await linkedPlan(library);
+    const increment = await active();
+    const edge = await linked(increment, link, form);
+    const checked = await promised(increment, edge, "Checks the address");
+    const before = await transactions.history();
+
+    for (const [type, record] of [["edge", edge], ["contract", checked]] as const) {
+      await assert.rejects(
+        flight.pendChange(increment, { record, retire: "not wanted" }),
+        { name: "RangeError", message: `${type} ${JSON.stringify(record)} only waits on this increment: drop it from the increment instead of retiring it` },
+      );
+    }
+
+    assert.deepEqual(await waitingOn(increment), [edge, checked]);
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
   });
 
   contract("10.97", "dropping a waiting contract drops it alone, and dropping a waiting link drops its waiting contracts with it, another link's left waiting", async (library) => {

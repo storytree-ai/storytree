@@ -11,7 +11,7 @@ import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolCon
 
 const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
 
-test("4.62 · library new edge, run by a session holding an increment with a pending retire of an edge, takes that edge's reverse, which waits on the increment, the retired edge left live; the reverse of an edge with no retire pending is refused as a loop", async (t) => {
+test("4.62 · library new edge, run by a session holding an increment with a pending retire of an edge, takes that edge's reverse, which waits on the increment until the landing writes it, the retired edge left live meanwhile; the reverse of an edge with no retire pending is refused as a loop", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();
   t.after(async () => {
@@ -51,6 +51,10 @@ test("4.62 · library new edge, run by a session holding an increment with a pen
     create.act({ "<kind>": "edge", "<fields>": { from: form.id, to: welcome.id } }, context, WORDS),
     (error: unknown) => error instanceof Error && error.message.includes(`dependency loop between capabilities: ${form.id} → ${welcome.id} → ${form.id}`),
   );
+
+  await library.applyPending(increment.id, "#41");
+  assert.deepEqual((await library.get(reversed))?.fields, { from: form.id, to: link.id });
+  assert.equal(await library.get(old.id), null, "the retired edge went with the landing");
 });
 
 test("17.22 · library new edge and library new contract --edge, run by a session holding no increment on a branch, write an edge and its contract, library edit corrects an edge's description, library read of a capability gives its dependsOn as the plan's tree does, and library move-to-edges moves stored same-story dependsOn ids onto edges", async (t) => {
@@ -164,7 +168,7 @@ async function heldWorld(t: { after(fn: () => Promise<void>): void }) {
     assert.ok(id !== undefined, made.text);
     return { id, text: made.text };
   };
-  return { library, verbOf, story, form, link, mail, increment, contextOf, pending, added };
+  return { library, verbOf, project, story, form, link, mail, increment, contextOf, pending, added };
 }
 
 test("17.87 · library new edge, and library new contract on that link, run by a session holding an increment claimed on a branch, answer that they wait on the increment, and library read of the increment lists the link's from, to, description and contracts to any session; a link out of a capability the increment planned, or with no such increment, is written live", async (t) => {
@@ -221,6 +225,30 @@ test("17.88 · library edit of a waiting link or contract by its id changes what
   await verbOf("retire").act({ id: reads.id, reason: "no longer read" }, held, WORDS);
   assert.deepEqual(await waiting(), [sends.id]);
   assert.deepEqual(await library.projectTree(), live, "the live plan is as it was");
+});
+
+test("17.87 · library read of an increment whose landing was cut off after creating its link still lists the contract waiting on that link, naming the link and the contract's title", async (t) => {
+  const { library, verbOf, project, form, link, increment, contextOf, pending, added } = await heldWorld(t);
+  const held = contextOf("lane", "claude/reading-link");
+  const edge = await added(held, "edge", { from: link.id, to: form.id });
+  const contract = await added(held, "contract", { edge: edge.id, title: "The link reads the checked address" });
+  const lower = await connectProject({ url: testServerUrl() });
+  try {
+    const { records } = await lower.openProject(project);
+    await records.create("edge", { from: link.id, to: form.id }, { id: edge.id });
+    await records.edit(increment.id, { pending: (await pending()).filter(({ record }) => record !== edge.id) as never });
+  } finally {
+    await lower.close();
+  }
+  assert.deepEqual((await pending()).map(({ record }) => record), [contract.id]);
+  assert.notEqual(await library.get(edge.id), null);
+
+  const read = await verbOf("read").act({ ids: [increment.id], linked: false, field: undefined, out: undefined }, contextOf("other", undefined), WORDS);
+
+  const listed = read.text.split("\n");
+  const at = listed.indexOf("pending: 1 change, applied when its branch merges:");
+  assert.notEqual(at, -1, read.text);
+  assert.equal(listed[at + 1], `  ${contract.id}  [contract]  new, on ${edge.id}: 2.1 · The link reads the checked address`, read.text);
 });
 
 async function justifiedWorld(t: { after(fn: () => Promise<void>): void }) {

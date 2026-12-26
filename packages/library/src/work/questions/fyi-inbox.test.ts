@@ -214,6 +214,7 @@ test("12.25 · recordFyi places an FYI on an arc from what it is about: an arc, 
     assert.equal((await placed(question.id, "2026-12-01T09:03:00.000Z")).arc, arcC.id, "about a question");
     const report = await reportOf(lib, research.id);
     assert.equal((await placed(research.id, "2026-12-01T09:04:00.000Z", [report.id])).arc, arcA.id, "about research, the earliest increment linking it, also when it replaces the automatic FYI");
+    assert.equal((await placed(research.id, "2026-12-01T09:04:30.000Z")).arc, arcA.id, "about research with nothing to replace, the earliest increment linking it");
     assert.equal((await placed(contract.id, "2026-12-01T09:05:00.000Z")).arc, arcB.id, "about a contract an increment links, the newest one");
     assert.equal((await placed(form.id, "2026-12-01T09:06:00.000Z")).arc, arcA.id, "about a capability, the increment listing it, not beta's that only links its contract");
     assert.equal((await placed(checkContract.id, "2026-12-01T09:07:00.000Z")).arc, arcC.id, "about a contract whose capability an increment lists");

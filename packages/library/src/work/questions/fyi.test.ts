@@ -326,6 +326,23 @@ test("12.29 · an FYI that replaced the automatic FYI about a research record in
   assert.deepEqual((stored.fields as { replaces?: string[] }).replaces, [other.id]);
 });
 
+test("12.29 · an FYI about a research record rewritten in place again keeps replacing what it replaced before, whether the new FYI names only it or another message too: unheardFyis does not list those again, and its replaces keeps their ids and not its own", async (t) => {
+  const { library, research, automatic, other } = await researchFyiReplacingItself(t);
+  const rewrite = (replaces: readonly string[]) => library.recordFyi({ title: "hand written", what: "Read the findings first", about: research.id, by: "session:s", at: "2026-12-01T09:00:00.000Z", replaces } as never);
+  const replacedBy = async () => [...(((await library.get(automatic.id))!.fields as { replaces?: string[] }).replaces ?? [])].sort();
+  const listedOf = async (ids: readonly string[]) => (await library.unheardFyis()).map(({ id }) => id).filter((id) => ids.includes(id));
+
+  await rewrite([automatic.id, other.id]);
+  assert.equal((await rewrite([automatic.id])).id, automatic.id, "rewritten in place again");
+  assert.deepEqual(await listedOf([automatic.id, other.id]), [automatic.id], "the replaced one is not listed again");
+  assert.deepEqual(await replacedBy(), [other.id]);
+
+  const later = await library.recordFyi({ title: "Engine benchmark, again", what: "Benchmarked", about: "PR #41", by: "session:s", at: "2026-12-01T08:30:00.000Z" });
+  assert.equal((await rewrite([automatic.id, later.id])).id, automatic.id);
+  assert.deepEqual(await listedOf([automatic.id, other.id, later.id]), [automatic.id]);
+  assert.deepEqual(await replacedBy(), [other.id, later.id].sort());
+});
+
 test("12.31 · fyi unheard clears the named FYIs' heard time so fyi list offers them again, leaves an FYI not heard unedited, and refuses an id naming no FYI, clearing none; the FYIs a heard mark folded stay heard", async (t) => {
   const { library, act } = await fyiVerbs(t);
   const make = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened`, about, by: "watcher", at: `2026-12-01T${at}:00.000Z`, reason: "broken" });
@@ -452,6 +469,7 @@ test("12.37 · fyi new --arc refuses, writing nothing, an --arc naming no arc or
   await assert.rejects(ask("packages/library", "arc_000000000000"), VerbRefusal);
   await assert.rejects(ask("packages/library", onA.id), VerbRefusal);
   await assert.rejects(ask(research.id, arcB.id, automatic[0]!.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
+  await assert.rejects(ask(research.id, arcB.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(arcA.id));
   assert.deepEqual(await library.history(), history, "a refusal writes nothing");
   assert.deepEqual((await library.list("fyi")).find(({ id }) => id === automatic[0]!.id), automatic[0], "the research's unheard FYI is left unedited");
 });

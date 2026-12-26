@@ -24,12 +24,15 @@
  },
  "src/page-reading/live-reading.ts": {
   "10": 36,
-  "15": 105
+  "15": 133
  },
  "src/page-reading/page-reading.ts": {
   "8": 1,
-  "10": 228,
-  "15": 987
+  "10": 219,
+  "15": 1204
+ },
+ "src/page-reading/testing/fakes.ts": {
+  "15": 826
  },
  "src/planet-places/island-growth.ts": {
   "10": 30
@@ -57,9 +60,6 @@
  "src/render/top-parts.ts": {
   "10": 338,
   "16": 12
- },
- "src/snapshot/forest-snapshot.ts": {
-  "14": 3
  },
  "src/story-nodes/story-nodes.ts": {
   "1": 56,

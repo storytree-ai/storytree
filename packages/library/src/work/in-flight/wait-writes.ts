@@ -46,26 +46,30 @@ export function addWait(
 export type ClearOptions = WriteOptions & { readonly reason?: string };
 
 export async function removeWait(records: SchemaRecords, waiter: string, blocker: string, options?: ClearOptions): Promise<SchemaRecord<"arc" | "increment"> | null> {
-  const record = await liveRecord(records, waiter, ["arc", "increment"]);
-  if (record === null) return null;
-  const waits = (record.fields.waits ?? []).filter((wait) => wait.on !== blocker);
-  return (await records.edit(waiter, { waits: waits.length === 0 ? undefined : waits }, options)) as SchemaRecord<"arc" | "increment"> | null;
+  return records.inOneWrite(async () => {
+    const record = await liveRecord(records, waiter, ["arc", "increment"]);
+    if (record === null) return null;
+    const waits = (record.fields.waits ?? []).filter((wait) => wait.on !== blocker);
+    return (await records.edit(waiter, { waits: waits.length === 0 ? undefined : waits }, options)) as SchemaRecord<"arc" | "increment"> | null;
+  }, options?.signal);
 }
 
 export async function clearWaitsOn(records: SchemaRecords, kind: "arc" | "increment", blocker: string, reason: string, options?: WriteOptions): Promise<string[]> {
-  const waiters = [
-    ...await records.select("arc", ["waits"]),
-    ...kind === "arc" ? [] : await records.select("increment", ["waits"], { not: { status: "closed" } }),
-  ];
-  const cleared: string[] = [];
-  for (const { id, fields } of waiters) {
-    const stored: readonly Wait[] = fields.waits ?? [];
-    if (!stored.some((wait) => wait.on === blocker)) continue;
-    const waits = stored.filter((wait) => wait.on !== blocker);
-    await records.edit(id, { waits: waits.length === 0 ? undefined : waits }, { ...options, reason });
-    cleared.push(id);
-  }
-  return cleared;
+  return records.inOneWrite(async () => {
+    const waiters = [
+      ...await records.select("arc", ["waits"]),
+      ...kind === "arc" ? [] : await records.select("increment", ["waits"], { not: { status: "closed" } }),
+    ];
+    const cleared: string[] = [];
+    for (const { id, fields } of waiters) {
+      const stored: readonly Wait[] = fields.waits ?? [];
+      if (!stored.some((wait) => wait.on === blocker)) continue;
+      const waits = stored.filter((wait) => wait.on !== blocker);
+      await records.edit(id, { waits: waits.length === 0 ? undefined : waits }, { ...options, reason });
+      cleared.push(id);
+    }
+    return cleared;
+  }, options?.signal);
 }
 
 export type WaitWrite = Omit<WaitFor, "note" | "reviewed" | "merged"> & { readonly note?: string };
@@ -103,32 +107,36 @@ export function checkedWaitFor({ releaser, note, checkBack, why, rank }: WaitWri
 }
 
 export async function removeWaitFor(records: SchemaRecords, id: string, releaser: WaitFor["releaser"], options?: ClearOptions, { merged }: { readonly merged?: number } = {}): Promise<SchemaRecord<"increment"> | null> {
-  const increment = await liveRecord(records, id, ["increment"]);
-  if (increment === null) return null;
-  const waitsFor = (increment.fields.waitsFor ?? [])
-    .filter((one) => one.releaser !== releaser)
-    .map((one) => (merged !== undefined && one.releaser === "owner" ? { ...one, merged } : one));
-  return (await records.edit(id, { waitsFor: waitsFor.length === 0 ? undefined : waitsFor }, options)) as SchemaRecord<"increment"> | null;
+  return records.inOneWrite(async () => {
+    const increment = await liveRecord(records, id, ["increment"]);
+    if (increment === null) return null;
+    const waitsFor = (increment.fields.waitsFor ?? [])
+      .filter((one) => one.releaser !== releaser)
+      .map((one) => (merged !== undefined && one.releaser === "owner" ? { ...one, merged } : one));
+    return (await records.edit(id, { waitsFor: waitsFor.length === 0 ? undefined : waitsFor }, options)) as SchemaRecord<"increment"> | null;
+  }, options?.signal);
 }
 
 export async function releaseOnVerdict(records: SchemaRecords, contract: string, capability: string | undefined, verdict: string, options?: WriteOptions, asOf?: number, failedLast?: string): Promise<string[]> {
-  const open = await records.select("increment", ["body", "links", "capabilities", "waitsFor"], { not: { status: "closed" } });
-  const waiting = open
-    .filter(({ fields }) => fields.waitsFor?.some((wait) => wait.releaser === "event") === true)
-    .filter((increment) => routesTo(increment, contract, capability))
-    .sort(byCreation);
-  const stood = asOf === undefined ? waiting.map(() => true) : await Promise.all(waiting.map(({ id, fields }) => stoodSince(records, id, eventWaitOf(fields.waitsFor), asOf)));
-  const stoodSinceAsOf = waiting.filter((_, index) => stood[index]);
-  const last = failedLast === undefined ? undefined : Date.parse(failedLast);
-  const setAt = last === undefined ? [] : await Promise.all(stoodSinceAsOf.map(({ id, fields }) => waitSetAt(records, id, eventWaitOf(fields.waitsFor))));
-  const about = last === undefined ? stoodSinceAsOf : stoodSinceAsOf.filter((_, index) => !(setAt[index]! > last));
-  for (const { id, fields } of about) {
-    const event = fields.waitsFor!.find((wait) => wait.releaser === "event")!;
-    const rest = fields.waitsFor!.filter((wait) => wait !== event);
-    const body = `${verdict} That released its event wait, "${event.note}" (check-back ${event.checkBack}).\n\n${fields.body}`;
-    await records.edit(id, { body, waitsFor: rest.length === 0 ? undefined : rest }, { ...options, reason: verdict });
-  }
-  return about.map(({ id }) => id);
+  return records.inOneWrite(async () => {
+    const open = await records.select("increment", ["body", "links", "capabilities", "waitsFor"], { not: { status: "closed" } });
+    const waiting = open
+      .filter(({ fields }) => fields.waitsFor?.some((wait) => wait.releaser === "event") === true)
+      .filter((increment) => routesTo(increment, contract, capability))
+      .sort(byCreation);
+    const stood = asOf === undefined ? waiting.map(() => true) : await Promise.all(waiting.map(({ id, fields }) => stoodSince(records, id, eventWaitOf(fields.waitsFor), asOf)));
+    const stoodSinceAsOf = waiting.filter((_, index) => stood[index]);
+    const last = failedLast === undefined ? undefined : Date.parse(failedLast);
+    const setAt = last === undefined ? [] : await Promise.all(stoodSinceAsOf.map(({ id, fields }) => waitSetAt(records, id, eventWaitOf(fields.waitsFor))));
+    const about = last === undefined ? stoodSinceAsOf : stoodSinceAsOf.filter((_, index) => !(setAt[index]! > last));
+    for (const { id, fields } of about) {
+      const event = fields.waitsFor!.find((wait) => wait.releaser === "event")!;
+      const rest = fields.waitsFor!.filter((wait) => wait !== event);
+      const body = `${verdict} That released its event wait, "${event.note}" (check-back ${event.checkBack}).\n\n${fields.body}`;
+      await records.edit(id, { body, waitsFor: rest.length === 0 ? undefined : rest }, { ...options, reason: verdict });
+    }
+    return about.map(({ id }) => id);
+  }, options?.signal);
 }
 
 function eventWaitOf(waitsFor: readonly WaitFor[] | undefined): string | undefined {

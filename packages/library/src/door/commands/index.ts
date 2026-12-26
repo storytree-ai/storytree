@@ -360,8 +360,8 @@ const edit = verb({
   },
 });
 
-function unwritable(kind: string, id: string): VerbRefusal {
-  return new VerbRefusal(`the account this session uses may not write the kind ${kind}, so "${id}" is unchanged: a session on the library's host or the owner's own computer can edit it`);
+function unwritable(kind: string, id: string, can = "edit"): VerbRefusal {
+  return new VerbRefusal(`the account this session uses may not write the kind ${kind}, so "${id}" is unchanged: a session on the library's host or the owner's own computer can ${can} it`);
 }
 
 async function editAnchor(fields: Fields, context: LibraryVerbContext): Promise<{ text: string; next: { command: string; why: string }[] }> {
@@ -406,7 +406,9 @@ const refile = verb({
       refiled = await withIdLists(placedOnly(to, fieldsOf(values, to)), (fields) => context.library.refile(id, to as KnowledgeKind, fields as never, context.writer!));
     } catch (error) {
       if (error instanceof RangeError) throw new VerbRefusal(error.message, { misuse: true });
-      throw error;
+      if ((error as { code?: unknown }).code !== "42501") throw error;
+      const from = (await context.library.get(id))!.type;
+      throw new VerbRefusal(`the account this session uses may not refile "${id}" from the kind ${from} to the kind ${to}, so it is unchanged: a session on the library's host or the owner's own computer can refile it`);
     }
     if (refiled === null) throw new VerbRefusal(`no live artifact "${id}" in this project`);
     return { text: `Refiled ${id} as ${to}.`, next: [{ command: `library read ${id}`, why: "read it back" }] };
@@ -437,6 +439,8 @@ const retire = verb({
       if (held !== undefined) return { text: `Retiring ${id} is ${held}` };
     }
     await context.library.retire(id, reason, context.writer!);
+    const left = await context.library.get(id);
+    if (left?.id === id) throw unwritable(left.type, id, "retire");
     return { text: `Retired ${id}.` };
   },
 });

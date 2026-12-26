@@ -119,13 +119,13 @@ test("4.66 · A note to a running pool lane keeps text another library instance 
           return library.editIncrement(...given);
         },
       };
-      const now = new Date();
+      const now = new Date("2026-03-04T12:00:00.000Z");
 
       assert.deepEqual(await messageLane({ log, library: meanwhile, project, session: "owner-terminal" }, { increment, mode: "note", text: " The SES quota went up today. ", now }), { ok: true, lane: "lane", mode: "note" });
 
       assert.equal(
         ((await library.get(increment))?.fields as { body?: string }).body,
-        `Promise: mail is sent.\n\nChecked by hand.\n\nNote to its lane (${now.toISOString().slice(0, 10)}, from session owner-terminal, not shown to the lane's model): The SES quota went up today.`,
+        `Promise: mail is sent.\n\nChecked by hand.\n\nNote to its lane (2026-03-04, from session owner-terminal, not shown to the lane's model): The SES quota went up today.`,
       );
     } finally {
       await elsewhere.close();

@@ -137,12 +137,13 @@ test("31.37 one superseding decision annotating two targets at the same moment f
     const { cover } = await shelf(one);
     const other = await one.recordDecision({ title: "Log every email", text: "Every email sent is logged.", status: "accepted" });
     const narrowing = await one.recordDecision({ title: "Transactional email only", text: "Mailgun sends receipts, never newsletters.", status: "accepted" });
-    const annotating = (target: string, clause: string) => (library: Library) => annotate(library, target, { by: narrowing.id, note: "Narrowed.", date: "2026-09-27", clauses: [clause], why: "Transactional email narrows it." });
+    const annotating = (target: string, clause: string, note: string) => (library: Library) => annotate(library, target, { by: narrowing.id, note, date: "2026-09-27", clauses: [clause], why: "Transactional email narrows it." });
 
-    await atOnce(one, two, annotating(cover.id, "D1"), annotating(other.id, "D2"));
+    await atOnce(one, two, annotating(cover.id, "D1", "Receipts only."), annotating(other.id, "D2", "Log receipts too."));
 
     const expected = [{ decision: cover.id, clauses: ["D1"] }, { decision: other.id, clauses: ["D2"] }].sort((left, right) => left.decision.localeCompare(right.decision));
     assert.deepEqual((await fieldsOf(one, narrowing.id)).entries, expected);
-    for (const target of [cover.id, other.id]) assert.equal((await fieldsOf(one, target)).paragraphs.length, 2, "each target holds its note");
+    assert.deepEqual((await fieldsOf(one, cover.id)).paragraphs, ["Mailgun: the simplest API.", '*Annotated 2026-09-27 by ADR-0003 "Transactional email only":* Receipts only.']);
+    assert.deepEqual((await fieldsOf(one, other.id)).paragraphs, ["Every email sent is logged.", '*Annotated 2026-09-27 by ADR-0003 "Transactional email only":* Log receipts too.']);
   });
 });

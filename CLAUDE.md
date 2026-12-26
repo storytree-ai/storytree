@@ -44,7 +44,8 @@ The text above that marker is written by hand, and it counts toward the file's 4
   exists only as an export in the backup bucket's `archive/`. `.mcp.json` registers the MCP server,
   one of its two front doors (Workflow below), for every session and worktree.
 - To change a role or a note it stands on: `search_notes` or `pnpm storytree library search <words>`,
-  then `pnpm storytree library edit <id> --<field> @file` or `pnpm storytree library new agent|principle|…`
+  then `pnpm storytree library edit <id> --<field> @file --project storytree` or
+  `pnpm storytree library new agent|principle|… --project storytree`
   (`write_note` also makes a new one). Then `pnpm build:guidance`, and commit what it changes.
 
 <!-- storytree:guidance START: generated from the library's `session-orchestrator` agent role; do not edit by hand. Regenerate with `pnpm build:guidance`; `pnpm check:guidance` fails when this file has drifted from the library. -->

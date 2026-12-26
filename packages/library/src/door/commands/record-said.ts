@@ -56,7 +56,7 @@ function incrementPrediction(fields: { capabilities?: string[]; noneNeeded?: str
 
 export async function newestEntryLine(library: Library, id: string): Promise<string[]> {
   const newest = (await library.history({ id, newest: 1 })).at(-1);
-  return newest === undefined ? [] : [`Newest history entry: ${newest.seq} (${newest.at}, by ${newest.actor ?? "a writer who gave no name"}); to edit it, name it as read: library edit ${id} … --read ${newest.seq}`];
+  return newest === undefined ? [] : [`Newest history entry: ${newest.seq} (${newest.at}, by ${newest.actor ?? "a writer who gave no name"}); to edit it, name it as read: library edit ${id} … --project ${library.name} --read ${newest.seq}`];
 }
 
 function pendingSaid(pending: readonly PendingChange[]): string[] {

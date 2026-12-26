@@ -25,6 +25,9 @@ const EMAIL = "storytree-lane-report-writer@example-project.iam.gserviceaccount.
 const KEY_ID = "9f1c2e7a5b3d4068a1c9e2f4b6d8a0c1e3f5a7b9";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const NAME = new RegExp(`^${INCREMENT}/2026-12-27T10:04:05\\.678Z-${UUID}\\.json$`);
+const PASSWORD = "hunter2".repeat(2);
+const armour = (edge) => `-----${edge} PRIVATE KEY-----`;
+const databaseLink = (password) => `postgres://storytree:${password}@db.internal:5432/storytree`;
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -165,7 +168,7 @@ test("3.63 · a key that cannot be read, a refused sign-in or upload (with its H
     ["not base64", "%%% not base64 %%%"],
     ["not JSON", base64("not a key at all")],
     ["no private key", base64(keyJson({ private_key: undefined }))],
-    ["no usable private key", base64(keyJson({ private_key: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" }))],
+    ["no usable private key", base64(keyJson({ private_key: `${armour("BEGIN")}\nAAAA\n${armour("END")}\n` }))],
   ];
   for (const [name, secret] of unreadable) {
     laneEnv(t, { STORYTREE_LANE_REPORT_SECRET: secret });
@@ -306,7 +309,7 @@ test("3.63 · run as a program it asks Google through the HTTPS_PROXY the enviro
 });
 
 test("3.63 · run as a program with a proxy address that cannot be read it prints one line that does not repeat the address, nothing on stderr, exits 1 and connects nowhere", async (t) => {
-  const { done, direct } = await program(await folder(t), "http://lane:hunter2hunter2@[not a url", 0);
+  const { done, direct } = await program(await folder(t), `http://lane:${PASSWORD}@[not a url`, 0);
 
   assert.equal(done.stderr, "", done.text);
   assert.equal(done.code, 1, done.text);
@@ -329,7 +332,7 @@ test("3.64 · a known secret shape or the value of a secret variable, the lanes'
     { secret: access, marker: "[scrubbed: value of CF_ACCESS_CLIENT_SECRET]" },
     { secret: apiKey, marker: "[scrubbed: API key]" },
     { secret: `Authorization: Bearer ${bearer}`, marker: "Authorization: Bearer [scrubbed: bearer token]" },
-    { secret: "postgres://storytree:hunter2hunter2@db.internal:5432/storytree", marker: "postgres://storytree:[scrubbed: password]@db.internal:5432/storytree" },
+    { secret: databaseLink(PASSWORD), marker: databaseLink("[scrubbed: password]") },
     { secret: JSON.stringify(privateKey.trim()).slice(1, -1), marker: "[scrubbed: private key]" },
   ];
   const lineOf = (key) => `before ${planted.map((one) => one[key]).join(" and ")} after`;

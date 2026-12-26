@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
-const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
+const PACKAGE = path.join(ROOT, "packages", "app-setup");
 const TSX = import.meta.resolve("tsx");
 
 const temp = realpathSync.native(mkdtempSync(path.join(tmpdir(), "linked-setup-")));

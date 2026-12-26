@@ -26,7 +26,7 @@ function plantPnpm(bin) {
 
 function start(folder, bin) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", TSX, path.join(folder, "src", "nightly.ts")], { env: { ...env, PATH: bin }, timeout: 60_000 });
+    const child = spawn(process.execPath, ["--import", TSX, path.join(folder, "src", "nightly.ts")], { env: { ...env, PATH: bin, NODE_NO_WARNINGS: "1" }, timeout: 60_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });

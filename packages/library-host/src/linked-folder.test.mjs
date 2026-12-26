@@ -29,7 +29,7 @@ else {
 }
 
 const home = path.join(temp, "home");
-const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$|CLOUDSDK_|GOOGLE_|PATH$)/i.test(name))), PATH: bin, HOME: home, USERPROFILE: home };
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$|CLOUDSDK_|GOOGLE_|PATH$)/i.test(name))), PATH: bin, HOME: home, USERPROFILE: home, NODE_NO_WARNINGS: "1" };
 
 function start(folder, program, { args = [] }) {
   return new Promise((resolve, reject) => {

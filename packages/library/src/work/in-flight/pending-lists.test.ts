@@ -103,6 +103,20 @@ for (const backend of [memory, postgres]) {
     return true;
   };
 
+  contract("10.83", "a live depends_on edit taken off a pending change that also sets the title leaves the title alone pending, with nothing left of the list", async (library) => {
+    const { work, flight, records } = library;
+    const { form, link, mail, increment } = await listPlan(library);
+    const pended = await flight.pendChange(increment, { record: form, fields: { title: "1 · Address form", dependsOn: [link, mail] } });
+    assert.ok(pended !== null && "pending" in pended, JSON.stringify(pended));
+    await work.editCapability(form, { dependsOn: [mail] });
+
+    await flight.trimPending(increment, form, ["dependsOn"]);
+
+    assert.deepEqual(((await records.get(increment)) as SchemaRecord<"increment">).fields.pending, [
+      { record: form, type: "capability", base: pended.pending.base, before: { title: "1 · Email form" }, after: { title: "1 · Address form" } },
+    ]);
+  });
+
   contract("10.102", "a link another session added live after a pending depends_on list was written is still there after the landing, beside the links the list names, with no residue", async (library) => {
     const { records } = library;
     const { form, link, mail, digest, increment, addedLive, list, reached, lands } = await listPlan(library);

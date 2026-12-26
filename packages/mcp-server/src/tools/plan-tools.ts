@@ -467,7 +467,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   };
   const listing = (fields as { capabilities?: string[] }).capabilities;
   const had = kind !== "increment" || listing === undefined ? [] : ((await library.get(target))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-  const move = kind === "contract" && changes.capability !== undefined && changes.title === undefined ? await movedNumber(target, changes.capability, call) : undefined;
+  const move = kind === "contract" && changes.capability !== undefined && changes.title === undefined ? await movedNumber(target, changes.capability, call, waiting?.change.after) : undefined;
   const nested = kind !== "capability" || parent === "none" ? undefined : parent;
   const levels = nested === undefined ? {} : { levels: await levelsBehind(call, nested, live ? undefined : heldIncrement(await claimsOf(call), call.caller.session)) };
   const options = move === undefined ? { ...writer, ...levels } : { ...writer, testedNumbers: move.tested };
@@ -501,10 +501,10 @@ async function levelsBehind({ library, folder }: Call, parent: string, pendingOf
   return folders(holding.flatMap(({ id }) => survey[id]?.parts?.capabilities[parent] ?? []));
 }
 
-async function movedNumber(id: string, capability: string, call: Call): Promise<{ title: string; tested: string[] }> {
+async function movedNumber(id: string, capability: string, call: Call, waits: Readonly<Record<string, unknown>> | undefined): Promise<{ title: string; tested: string[] }> {
   const tree = await call.library.projectTree();
   const titleOf = (want: string) => tree.stories.flatMap((story) => story.capabilities).find((one) => one.id === want)?.title;
-  const own = ((await call.library.get(id))?.fields as { title?: string } | undefined)?.title ?? "";
+  const own = (((await call.library.get(id))?.fields ?? waits) as { title?: string } | undefined)?.title ?? "";
   const from = /^(\d+\.\d+)(?![\d.])/.exec(own)?.[1];
   const prefix = /^(\d+) · /.exec(titleOf(capability) ?? "")?.[1];
   const renumbers = prefix !== undefined && from?.startsWith(`${prefix}.`) !== true;

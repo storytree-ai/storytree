@@ -249,10 +249,12 @@ export async function applyPending(records: SchemaRecords, work: WorkModel, reti
     }
     tryable.push(change);
   }
-  tryable.sort((one, other) => Number(isNew(other)) - Number(isNew(one)));
+  const linking = new Set<string>(pending.filter(isNew).flatMap((change) => (change.type === "edge" ? [change.after["from"] as string] : [])));
+  const turn = (change: PendingChange): number => (isNew(change) ? 0 : "after" in change && Object.hasOwn(change.after, "dependsOn") && linking.has(change.record) ? 2 : 1);
+  tryable.sort((one, other) => turn(one) - turn(other));
   const refused = new Map<string, UnappliedPending>();
   let progressed = true;
-  while (tryable.length > 0 && progressed) {
+  while (progressed) {
     progressed = false;
     refused.clear();
     for (const change of tryable) {
@@ -272,8 +274,9 @@ export async function applyPending(records: SchemaRecords, work: WorkModel, reti
         await records.edit(increment.id, { pending: left }, { ...options, reason: `${mark}: ${record}` });
         done.length = 0;
       }, options?.signal);
+      tryable = tryable.filter((other) => other !== change);
+      break;
     }
-    tryable = tryable.filter((change) => refused.has(change.record));
   }
   const unapplied = pending.flatMap((change) => {
     const one = stale.get(change.record) ?? refused.get(change.record);

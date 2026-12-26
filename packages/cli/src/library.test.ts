@@ -4,17 +4,22 @@ import { userInfo } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
+import { connect } from "@storytree/library";
 import { LIBRARY_FAMILIES } from "@storytree/library/commands";
 
 import { parseArgs } from "./door/args.js";
 import type { Context } from "./door/door.js";
 import { family } from "./door/mount.js";
-import { BuiltCommand, inWorld, type World } from "./testing/cli.js";
+import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
 before(() => command.build());
 after(() => command.remove());
+
+function editHint(stdout: string): string | undefined {
+  return /^Newest history entry: .*; to edit it, name it as read: (.*)$/m.exec(stdout)?.[1];
+}
 
 test("library 17.61 · phrase returns complete JSON records, selections and a continuation without trimming the phrase", async () => {
   await inWorld(command, async (world) => {
@@ -153,26 +158,40 @@ test("library 17.70 `read --field --out` writes the one field to the file exactl
   });
 });
 
-test("library 17.73 · `library read <id>`, with or without --bare, names the record's newest history entry seq as `--read <seq>`, and an edit by another writer naming that seq succeeds", async () => {
+test("library 17.73 · `library read <id>`, with or without --bare, names the record's newest history entry seq as `--project <the project it was read from> --read <seq>`, and an edit by another writer naming that seq succeeds", async () => {
   await inWorld(command, async (world) => {
-    const library = await world.library();
-    const note = await library.defineTerm({ term: "Seq", meaning: "First" });
-    await library.editNote(note.id, { meaning: "Second" }, { actor: "person:Sam" });
-    await library.editNote(note.id, { meaning: "Third" }, { actor: "person:Sam" });
-    const newest = (await library.history({ id: note.id })).at(-1)!.seq;
-    assert.ok(newest > 1, String(newest));
-    for (const extra of [[], ["--bare"]]) {
-      const read = await world.run(["library", "read", note.id, ...extra]);
-      assert.equal(read.code, 0, read.stderr);
-      assert.equal(read.stdout.match(/--read (\d+)/)?.[1], String(newest), read.stdout);
+    const productName = uniqueProjectName();
+    const server = await connect({ url: testServerUrl() });
+    try {
+      const own = await world.library();
+      await own.markFactory();
+      const product = await server.openProject(productName);
+      await product.recordFactory(world.project);
+      for (const [project, library, from] of [[productName, product, ["--project", productName]], [world.project, own, []]] as const) {
+        const note = await library.defineTerm({ term: "Seq", meaning: "First" });
+        await library.editNote(note.id, { meaning: "Second" }, { actor: "person:Sam" });
+        await library.editNote(note.id, { meaning: "Third" }, { actor: "person:Sam" });
+        const newest = (await library.history({ id: note.id })).at(-1)!.seq;
+        assert.ok(newest > 1, String(newest));
+        const hint = `library edit ${note.id} … --project ${project} --read ${newest}`;
+        for (const extra of [[], ["--bare"]]) {
+          const read = await world.run(["library", "read", note.id, ...from, ...extra]);
+          assert.equal(read.code, 0, read.stderr);
+          assert.equal(read.stdout.match(/--read (\d+)/)?.[1], String(newest), read.stdout);
+          assert.equal(editHint(read.stdout), hint, read.stdout);
+        }
+        const edit = await world.run(hint.split(" ").flatMap((word) => (word === "…" ? ["--meaning", "Mine"] : [word])));
+        assert.equal(edit.code, 0, edit.stderr);
+        assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, "Mine");
+      }
+    } finally {
+      await server.close();
+      await dropTestProjects([productName]);
     }
-    const edit = await world.run(["library", "edit", note.id, "--meaning", "Mine", "--read", String(newest), "--project", world.project]);
-    assert.equal(edit.code, 0, edit.stderr);
-    assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, "Mine");
   });
 });
 
-test("library 17.73 · `library read <id> --field <f> --out <file>` prints `--read <seq>` for the record's newest history entry seq and still writes the field to the file byte for byte", async () => {
+test("library 17.73 · `library read <id> --field <f> --out <file>` prints `--project <the project it was read from> --read <seq>` for the record's newest history entry seq and still writes the field to the file byte for byte", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
     const meaning = "  Indented first line.\n\nA trailing blank line and spaces follow.  \n\n";
@@ -183,6 +202,7 @@ test("library 17.73 · `library read <id> --field <f> --out <file>` prints `--re
     const saved = await world.run(["library", "read", note.id, "--field", "meaning", "--out", "meaning.txt"]);
     assert.equal(saved.code, 0, saved.stderr);
     assert.equal(saved.stdout.match(/--read (\d+)/)?.[1], String(newest), saved.stdout);
+    assert.equal(editHint(saved.stdout), `library edit ${note.id} … --project ${world.project} --read ${newest}`, saved.stdout);
     assert.equal(readFileSync(path.join(world.folder, "meaning.txt"), "utf8"), meaning);
   });
 });

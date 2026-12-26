@@ -698,13 +698,17 @@ test("17.89 · library edit of a live record whose kind the session's account ma
 });
 
 async function assertEditRefusedAsUnwritable(owner: Library, cloud: Library, id: string, kind: string, fields: Record<string, string>): Promise<void> {
-  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  await assertRefusedAsUnwritable(owner, cloud, "edit", id, kind, (read) => ({ "<id>": id, "<fields>": fields, read }));
+}
+
+async function assertRefusedAsUnwritable(owner: Library, cloud: Library, name: "edit" | "retire", id: string, kind: string, inputs: (read: string) => Record<string, unknown>): Promise<void> {
+  const verb = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === name)!;
   const context: LibraryVerbContext = { library: cloud, project: cloud.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
   const written = await owner.get(id);
   const history = await owner.history({ id });
-  assert.ok(written !== null, `${kind}: the record is live before the edit`);
+  assert.ok(written !== null, `${kind}: the record is live before the ${name}`);
 
-  const refusal: unknown = await edit.act({ "<id>": id, "<fields>": fields, read: String(history.at(-1)!.seq) } as never, context, WORDS).then(
+  const refusal: unknown = await verb.act(inputs(String(history.at(-1)!.seq)) as never, context, WORDS).then(
     (answer) => assert.fail(`${kind}: not refused: ${answer.text}`),
     (error: unknown) => error,
   );
@@ -784,6 +788,96 @@ test("17.90 · library edit of a record retired after the edit read it is refuse
       assert.doesNotMatch(refusal.message, /account/i, `${which}: ${refusal.message}`);
       assert.equal((await ownerPlan.history({ id })).at(-1)?.action, "retired", `${which}: it was retired during the edit, and nothing was written after`);
     }
+  });
+});
+
+async function assertRetireRefusedAsUnwritable(owner: Library, cloud: Library, id: string, kind: string): Promise<void> {
+  await assertRefusedAsUnwritable(owner, cloud, "retire", id, kind, () => ({ id, reason: "Overtaken" }));
+}
+
+test("17.91 · library retire of a live process, agent role, anchor and cut-over by an account that may not write their kinds is refused saying that account may not write that kind and where it can be done, each record and its history unchanged, while that account's retire of a definition answers Retired", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    const owned = { actor: "session:owner" };
+    const routine = await ownerPlan.writeKnowledge("process", { title: "Grill the owner", description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" }, owned);
+    const role = await ownerPlan.writeKnowledge("agent", { title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [routine.id], tools: "All", workflow: "Build it." }, owned);
+    const reachable = await ownerPlan.defineTerm({ term: "Postcode", meaning: "Where the post goes." });
+    await ownerPlan.setAnchor({ what: "A shop builder", audience: "Small shops" }, owned);
+    await ownerPlan.setPrCutover({ at: "2026-10-01T00:00:00.000Z", repository: "acme/shop" }, owned);
+    const retire = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "retire")!;
+    const context: LibraryVerbContext = { library: cloudPlan, project: cloudPlan.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+    const retired = await retire.act({ id: reachable.id, reason: "Overtaken" } as never, context, WORDS);
+    assert.equal(retired.text, `Retired ${reachable.id}.`);
+    assert.equal(await ownerPlan.get(reachable.id), null, "the account does retire a record of a kind it may write");
+
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, routine.id, "process");
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, role.id, "agent");
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, "project-anchor", "anchor");
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, "pr-cutover", "prCutover");
+  });
+});
+
+test("17.91 · library retire of a live question and of a live capability, by an account whose kinds the owner has narrowed to leave both out, is refused saying that account may not write that kind and where it can be done, each record and its history unchanged", async () => {
+  await withCloudAccount(async ({ ownerPlan, ownerSql, cloudPlan }) => {
+    const arc = await ownerPlan.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const question = await ownerPlan.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "Sign-up needs one.", statement: "Which?", context: "Two options.", options: "Mailgun or Postmark." });
+    const story = await ownerPlan.addStory({ title: "Checkout", description: "Paying for an order." });
+    const capability = await ownerPlan.addCapability({ title: "1 · Card payment", story: story.id });
+    await ownerSql("CREATE OR REPLACE FUNCTION cloud_session_kinds() RETURNS text[] LANGUAGE sql IMMUTABLE AS $kinds$ SELECT ARRAY['definition']::text[] $kinds$");
+
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, question.id, "question");
+    await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, capability.id, "capability");
+  });
+});
+
+async function assertRefileRefused(owner: Library, cloud: Library, id: string, from: string, to: string, fields: Record<string, string>): Promise<void> {
+  const refile = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "refile")!;
+  const context: LibraryVerbContext = { library: cloud, project: cloud.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const label = `${from} to ${to}`;
+  const written = await owner.get(id);
+  const history = await owner.history({ id });
+  assert.equal(written?.type, from, `${label}: the record is live before the refile`);
+
+  const refusal: unknown = await refile.act({ "<id>": id, "<kind>": to, "<fields>": fields } as never, context, WORDS).then(
+    (answer) => assert.fail(`${label}: not refused: ${answer.text}`),
+    (error: unknown) => error,
+  );
+
+  assert.ok(refusal instanceof VerbRefusal, `${label}: ${String(refusal)}`);
+  const said = refusal.message.replaceAll(id, "");
+  assert.doesNotMatch(said, /no live|no record|no such|not found|does not exist/i, `${label}: ${said}`);
+  assert.match(said, /\baccount\b/i, `${label}: ${said}`);
+  assert.match(said, /\b(may not|cannot|can't)\b/i, `${label}: ${said}`);
+  assert.match(said, new RegExp(`\\bfrom (the kind |kind |a |an )?${from}\\b`), `${label}: ${said}`);
+  assert.match(said, new RegExp(`\\b(to|as|into) (the kind |kind |a |an )?${to}\\b`), `${label}: ${said}`);
+  assert.match(said, /library's host\b/i, `${label}: ${said}`);
+  assert.match(said, /owner's (own )?computer\b/i, `${label}: ${said}`);
+  assert.deepEqual(await owner.get(id), written, `${label}: the record is unchanged`);
+  assert.deepEqual(await owner.history({ id }), history, `${label}: nothing was written`);
+}
+
+test("17.92 · library refile from a kind the session's account may not write, or into one, is refused naming the kinds it is refiled from and to, saying that account may not and where it can be done, each record and its history unchanged", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    const owned = { actor: "session:owner" };
+    const processFields = { description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" };
+    const routine = await ownerPlan.writeKnowledge("process", { ...processFields, title: "Grill the owner" }, owned);
+    const term = await ownerPlan.defineTerm({ term: "Postcode", meaning: "Where the post goes." });
+
+    await assertRefileRefused(ownerPlan, cloudPlan, routine.id, "process", "principle", { title: "Ask one at a time", description: "One question each turn", statement: "Ask one question at a time.", why: "Answers stay clear", howToApply: "Wait for the answer" });
+    await assertRefileRefused(ownerPlan, cloudPlan, term.id, "definition", "process", { ...processFields, title: "Check the postcode" });
+  });
+});
+
+test("17.92 · library refile between two kinds the session's account may write is refused naming the kinds it is refiled from and to, saying that account may not and where it can be done, the record and its history unchanged, while that account's refile of it as its own kind answers Refiled", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    const term = await ownerPlan.defineTerm({ term: "Postcode", meaning: "Where the post goes." });
+    const fields = { title: "Post by postcode", description: "One address form", statement: "Ask for the postcode.", why: "Less typing", howToApply: "Look it up" };
+    const principle = await ownerPlan.writeKnowledge("principle", { ...fields, title: "Keep it short" });
+    const refile = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "refile")!;
+    const context: LibraryVerbContext = { library: cloudPlan, project: cloudPlan.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+    const rewritten = await refile.act({ "<id>": principle.id, "<kind>": "principle", "<fields>": { ...fields, title: "Keep it shorter" } } as never, context, WORDS);
+    assert.equal(rewritten.text, `Refiled ${principle.id} as principle.`);
+
+    await assertRefileRefused(ownerPlan, cloudPlan, term.id, "definition", "principle", fields);
   });
 });
 

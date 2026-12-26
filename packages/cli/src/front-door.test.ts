@@ -148,12 +148,11 @@ test("1.7 `storytree health drain --increment x` is refused, exit 2, naming `sto
   });
 });
 
-test("1.7 `storytree quality show x`, quality being a family a factory plugin adds, is refused, exit 2, naming `storytree quality standing` and not offering `library read`, with nothing on stdout", async () => {
-  await inWorld(command, async (world) => {
-    const plugin = path.join(world.elsewhere, "factory", "plugins", "my-quality");
-    mkdirSync(plugin, { recursive: true });
-    writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-quality", type: "module", exports: { "./verbs": "./verbs.js" }, storytree: { interface: 1, verbs: [{ from: "./verbs", export: "families" }] } }));
-    writeFileSync(path.join(plugin, "verbs.js"), `const standing = {
+async function mountQuality(world: { elsewhere: string; home: string }) {
+  const plugin = path.join(world.elsewhere, "factory", "plugins", "my-quality");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "my-quality", type: "module", exports: { "./verbs": "./verbs.js" }, storytree: { interface: 1, verbs: [{ from: "./verbs", export: "families" }] } }));
+  writeFileSync(path.join(plugin, "verbs.js"), `const standing = {
   consumers: ["agent", "user"],
   command: { family: "quality", name: "standing", summary: "the findings standing on an increment" },
   tool: { name: "my_quality_standing", description: "the findings standing on an increment" },
@@ -163,17 +162,37 @@ test("1.7 `storytree quality show x`, quality being a family a factory plugin ad
 };
 export const families = [{ name: "quality", summary: "my quality", order: 30, verbs: [standing] }];
 `);
-    const invoke = (argv: readonly string[]) => storytree(command.script, argv, { cwd: world.elsewhere, home: world.home });
-    assert.equal((await invoke(["settings", "set", "factory", path.join(world.elsewhere, "factory")])).code, 0);
-    assert.equal((await invoke(["settings", "set", "module", "my-quality", "plugin", "my-quality"])).code, 0);
-    const mounted = await invoke(["quality", "standing"]);
-    assert.equal(mounted.code, 0, mounted.stderr);
+  const invoke = (argv: readonly string[]) => storytree(command.script, argv, { cwd: world.elsewhere, home: world.home });
+  assert.equal((await invoke(["settings", "set", "factory", path.join(world.elsewhere, "factory")])).code, 0);
+  assert.equal((await invoke(["settings", "set", "module", "my-quality", "plugin", "my-quality"])).code, 0);
+  const mounted = await invoke(["quality", "standing"]);
+  assert.equal(mounted.code, 0, mounted.stderr);
+  return invoke;
+}
+
+test("1.7 `storytree quality show x`, quality being a family a factory plugin adds, is refused, exit 2, naming `storytree quality standing` and not offering `library read`, with nothing on stdout", async () => {
+  await inWorld(command, async (world) => {
+    const invoke = await mountQuality(world);
 
     const ran = await invoke(["quality", "show", "x"]);
 
     assert.equal(ran.code, 2, ran.stderr);
     assert.match(ran.stderr, /storytree quality standing/);
     assert.doesNotMatch(ran.stderr, /library read/);
+    assert.equal(ran.stdout, "");
+  });
+});
+
+test("1.7 `storytree quality hit 5819`, with quality mounted by a factory plugin, is refused, exit 2, saying quality has no hit and naming `storytree quality standing <increment>` and `storytree quality ledger --since <date>`, with nothing on stdout", async () => {
+  await inWorld(command, async (world) => {
+    const invoke = await mountQuality(world);
+
+    const ran = await invoke(["quality", "hit", "5819"]);
+
+    assert.equal(ran.code, 2, ran.stderr);
+    assert.match(ran.stderr, /storytree quality has no "hit"/);
+    assert.match(ran.stderr, /storytree quality standing <increment>/);
+    assert.match(ran.stderr, /storytree quality ledger --since <date>/);
     assert.equal(ran.stdout, "");
   });
 });

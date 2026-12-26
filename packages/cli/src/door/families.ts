@@ -57,6 +57,10 @@ export const NO_SUCH_JOB: Readonly<Record<string, { why: string; instead?: strin
   "project list": {
     why: "no command lists projects: the desktop app's Projects tab lists them",
   },
+  "quality hit": {
+    why: "no command reads one hit by its number: `storytree quality standing <increment>` lists the hits still standing on an increment, each with its number, file and line, and `storytree quality ledger --since <date>` lists the answered ones",
+    instead: "quality standing",
+  },
   "quality show": {
     why: "quality has no show: `quality standing <increment>` lists the findings standing on an increment, each with its number, file and line",
     instead: "quality standing",

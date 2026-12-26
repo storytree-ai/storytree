@@ -54,7 +54,7 @@ function start(folder) {
 function reading({ status, stdout, stderr }) {
   if (stdout === "") return { status, stderr, survey: "nothing printed" };
   const { stories, ...measured } = JSON.parse(stdout);
-  return { status, stderr, survey: { stories, ...Object.fromEntries(Object.entries(measured).map(([name, value]) => [name, value > 0 ? "measured" : value])) } };
+  return { status, stderr, survey: { stories, ...Object.fromEntries(Object.entries(measured).map(([name, value]) => [name, (name === "cpu" ? Number.isFinite(value) && value >= 0 : value > 0) ? "measured" : value])) } };
 }
 
 test("10.3 · survey-measures/benchmark.ts started through a linked folder surveys the folder and prints its reading, as by its real path", async () => {

@@ -163,25 +163,26 @@ test("library 17.73 · `library read <id>`, with or without --bare, names the re
     const productName = uniqueProjectName();
     const server = await connect({ url: testServerUrl() });
     try {
-      const library = await world.library();
-      await library.markFactory();
+      const own = await world.library();
+      await own.markFactory();
       const product = await server.openProject(productName);
       await product.recordFactory(world.project);
-      for (const [project, held, from] of [[productName, product, ["--project", productName]], [world.project, library, []]] as const) {
-        const note = await held.defineTerm({ term: "Seq", meaning: "First" });
-        await held.editNote(note.id, { meaning: "Second" }, { actor: "person:Sam" });
-        await held.editNote(note.id, { meaning: "Third" }, { actor: "person:Sam" });
-        const newest = (await held.history({ id: note.id })).at(-1)!.seq;
+      for (const [project, library, from] of [[productName, product, ["--project", productName]], [world.project, own, []]] as const) {
+        const note = await library.defineTerm({ term: "Seq", meaning: "First" });
+        await library.editNote(note.id, { meaning: "Second" }, { actor: "person:Sam" });
+        await library.editNote(note.id, { meaning: "Third" }, { actor: "person:Sam" });
+        const newest = (await library.history({ id: note.id })).at(-1)!.seq;
         assert.ok(newest > 1, String(newest));
         const hint = `library edit ${note.id} … --project ${project} --read ${newest}`;
         for (const extra of [[], ["--bare"]]) {
           const read = await world.run(["library", "read", note.id, ...from, ...extra]);
           assert.equal(read.code, 0, read.stderr);
+          assert.equal(read.stdout.match(/--read (\d+)/)?.[1], String(newest), read.stdout);
           assert.equal(editHint(read.stdout), hint, read.stdout);
         }
         const edit = await world.run(hint.split(" ").flatMap((word) => (word === "…" ? ["--meaning", "Mine"] : [word])));
         assert.equal(edit.code, 0, edit.stderr);
-        assert.equal(((await held.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, "Mine");
+        assert.equal(((await library.get(note.id))?.fields as { meaning?: string } | undefined)?.meaning, "Mine");
       }
     } finally {
       await server.close();
@@ -200,6 +201,7 @@ test("library 17.73 · `library read <id> --field <f> --out <file>` prints `--pr
     assert.ok(newest > 1, String(newest));
     const saved = await world.run(["library", "read", note.id, "--field", "meaning", "--out", "meaning.txt"]);
     assert.equal(saved.code, 0, saved.stderr);
+    assert.equal(saved.stdout.match(/--read (\d+)/)?.[1], String(newest), saved.stdout);
     assert.equal(editHint(saved.stdout), `library edit ${note.id} … --project ${world.project} --read ${newest}`, saved.stdout);
     assert.equal(readFileSync(path.join(world.folder, "meaning.txt"), "utf8"), meaning);
   });

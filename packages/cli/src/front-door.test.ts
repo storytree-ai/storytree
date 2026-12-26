@@ -4,12 +4,12 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
-import { connect } from "@storytree/library";
+import { connect, type Library } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
 
 import * as door from "./door/door.js";
-import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName } from "./testing/cli.js";
+import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
@@ -368,6 +368,7 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
       assert.deepEqual((await library.list("arc")).length, 0, "a refused write wrote nothing");
 
       for (const [verb, usage] of [
+        ["refile", "library refile <id> <kind> --<field> <value|@file> …"],
         ["edit", "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]"],
         ["new", "library new <kind> --<field> <value|@file> …"],
       ] as const) {
@@ -394,5 +395,84 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
       await server.close();
       await dropTestProjects([productName, outsideName]);
     }
+  });
+});
+
+async function inBuiltProject(work: (built: { world: World; own: Library; product: Library; productName: string; arc: string; increment: string }) => Promise<void>): Promise<void> {
+  await inWorld(command, async (world) => {
+    const productName = uniqueProjectName();
+    const server = await connect({ url: testServerUrl() });
+    try {
+      const own = await world.library();
+      await own.markFactory();
+      const product = await server.openProject(productName);
+      await product.recordFactory(world.project);
+      const arc = (await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
+      const increment = (await product.addIncrement({ arc, title: "Home page", objective: "Build it", body: "Red then green" })).id;
+      await work({ world, own, product, productName, arc, increment });
+    } finally {
+      await server.close();
+      await dropTestProjects([productName]);
+    }
+  });
+}
+
+async function refusals(world: World, runs: readonly string[][]): Promise<string[]> {
+  const said: string[] = [];
+  for (const args of runs) {
+    const ran = await world.run(args);
+    if (ran.code !== 0) said.push(`${args.join(" ")}: ${ran.stderr}`);
+  }
+  return said;
+}
+
+test("1.49 · `library refile <id> <kind> …` with --arc or --increment alone refiles the artifact in the library holding that arc or increment, neither taken as a record field", async () => {
+  await inBuiltProject(async ({ world, product, productName, arc, increment }) => {
+    const refiled = { title: "Mailer", description: "Sends the mail.", statement: "S.", why: "W.", howToApply: "H." };
+    const flags = Object.entries(refiled).flatMap(([name, value]) => [`--${name}`, value]);
+    const ids: string[] = [];
+    for (const term of ["Named by project", "Named by arc", "Named by increment"]) ids.push((await product.defineTerm({ term, meaning: "Sends the mail." })).id);
+    const recordOf = async (id: string) => {
+      const record = await product.get(id);
+      return { type: record?.type, fields: record?.fields };
+    };
+
+    const control = await world.run(["library", "refile", ids[0]!, "principle", ...flags, "--project", productName]);
+    assert.equal(control.code, 0, control.stderr);
+    assert.deepEqual(await recordOf(ids[0]!), { type: "principle", fields: refiled });
+
+    assert.deepEqual(await refusals(world, [
+      ["library", "refile", ids[1]!, "principle", ...flags, "--arc", arc],
+      ["library", "refile", ids[2]!, "principle", ...flags, "--increment", increment],
+    ]), []);
+    for (const id of ids.slice(1)) assert.deepEqual(await recordOf(id), { type: "principle", fields: refiled });
+  });
+});
+
+test("1.49 · `library edit project-anchor` with --increment or --arc alone edits the anchor of the library holding that increment or arc, this folder's left alone", async () => {
+  await inBuiltProject(async ({ world, own, product, arc, increment }) => {
+    const before = await own.anchor();
+
+    assert.deepEqual(await refusals(world, [
+      ["library", "edit", "project-anchor", "--what", "A shop builder", "--increment", increment],
+      ["library", "edit", "project-anchor", "--audience", "Small shops", "--arc", arc],
+    ]), []);
+
+    assert.deepEqual(await product.anchor(), { what: "A shop builder", audience: "Small shops" });
+    assert.deepEqual(await own.anchor(), before);
+  });
+});
+
+test("1.49 · `library edit pr-cutover` with --increment or --arc alone writes the cut-over of the library holding that increment or arc, this folder's left alone", async () => {
+  await inBuiltProject(async ({ world, own, product, arc, increment }) => {
+    const before = await own.prCutover();
+
+    assert.deepEqual(await refusals(world, [
+      ["library", "edit", "pr-cutover", "--at", "2026-11-02T09:00:00Z", "--repository", "acme/shop", "--increment", increment],
+      ["library", "edit", "pr-cutover", "--before", "none", "--arc", arc],
+    ]), []);
+
+    assert.deepEqual(await product.prCutover(), { at: "2026-11-02T09:00:00Z", repository: "acme/shop", before: null });
+    assert.deepEqual(await own.prCutover(), before);
   });
 });

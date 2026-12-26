@@ -127,7 +127,7 @@ test("3.48 · a pool lane's brief names its lanes folder in its header, and the 
   assert.ok(header.includes(`Your lanes folder: ${b.lanesDir}.`), header);
 });
 
-test("arc-surface 6.5 · the shipped pool brief (pool-brief.md) tells a question prep session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, and failed otherwise", async () => {
+test("arc-surface 6.5 · the shipped pool brief (pool-brief.md) tells a question prep session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, ok too, for a settled question still to be scored, once its score is recorded, with the verdicts as the note, and failed otherwise", async () => {
   const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
   const bullets = shipped.split("\n").filter((line) => line.includes("Question prep <attempt> for <question>"));
   assert.equal(bullets.length, 1, shipped);
@@ -141,7 +141,23 @@ test("arc-surface 6.5 · the shipped pool brief (pool-brief.md) tells a question
   assert.ok(note !== undefined, `the ok command carries a note and the attempt's name: ${bullet}`);
   assert.match(note, /\bstep 10\b/, `the note is step 10's line: ${note}`);
   assert.match(note, /\b7a\b/, `or step 7a's, for a retirement: ${note}`);
+  assert.ok(ok.split(/(?<=\.)\s+/).some((one) => /\bsettled\b/i.test(one) && /\b(score|verdicts)\b[^,`]*\b(recorded|written)\b|\brecorded\b[^,`]*\b(score|verdicts)\b/i.test(one)), `a settled question's recorded score is an ok outcome too: ${bullet}`);
+  const notes = [...ok.matchAll(/--outcome ok --note "([^"]*) \[attempt=<attempt>\]"/g)].map((found) => found[1]);
+  assert.ok(notes.some((one) => /\bverdicts?\b/i.test(one)), `the note of a score is its verdicts: ${bullet}`);
   assert.match(bullet, /--outcome failed --note "[^"]*\[attempt=<attempt>\]"` otherwise\b/, bullet);
+});
+
+test("arc-surface 6.13 · the shipped pool brief's question prep rule says to score only the question the payload names, never the others the precheck lists", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const bullets = shipped.split("\n").filter((line) => line.includes("Question prep <attempt> for <question>"));
+  assert.equal(bullets.length, 1, shipped);
+  const [bullet] = bullets;
+  const sentences = bullet.split(/(?<=\.)\s+/);
+  assert.ok(
+    sentences.some((one) => /\b(leave|leaving|never|not)\b[^.]*\bothers?\b|\bothers?\b[^.]*\bown attempts?\b/i.test(one)),
+    `the other questions the precheck lists are left to their own attempts: ${bullet}`,
+  );
+  assert.ok(sentences.some((one) => /\bscor/i.test(one) && /\b(only|names?|named)\b/i.test(one)), `it scores the question the payload names: ${bullet}`);
 });
 
 test("3.35 · a dispatcher whose machine names a second project offers that project's ready work beside storytree's, in `ready` and its picks, and starts its lane in that project's checkout, briefed with it, its failures counted there", async (t) => {

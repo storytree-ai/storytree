@@ -78,9 +78,9 @@ const WORKTREE_ADD_TIMEOUT_MS = 600_000;
 const NAME_PART_MAX = 32;
 
 export async function makeWorkspace(context: WorkspaceContext, id: string, reason: string, watch: MergeWatch = {}, options: WorkspaceOptions = {}): Promise<WorkspaceAnswer> {
-  const refused = await workspaceRefusal(context, id, reason, watch);
-  if (refused !== undefined) return refused;
-  const listed = await listedCapabilities(context, id, reason);
+  const checked = await workspaceRefusal(context, id, reason, watch);
+  if ("refusal" in checked) return checked.refusal;
+  const listed = await listedCapabilities(context, id, reason, checked.standing);
   if (!("capabilities" in listed)) return listed;
   const ambiguity = listed.ambiguous.length === 0 ? {} : { ambiguous: listed.ambiguous };
   const linked = options.newWorktree === true ? undefined : linkedWorktree(context.folder);
@@ -93,14 +93,14 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
       why: `you are in the linked worktree ${linked.folder}, ${at}: claim ${id} here with \`storytree workspace claim ${id} --reason …\` (the claim tool), or ask from the main checkout for a fresh workspace`,
     };
   }
-  const here = capability ? await worktreeHoldingWork(context, linked) : undefined;
+  const here = capability ? worktreeHoldingWork(context, linked, checked.standing) : undefined;
   if (here !== undefined) {
     const claimed = await claim({ ...context, ...here }, id, reason);
     if (!claimed.ok) return claimed;
     const base = run(here.folder, ["rev-parse", "HEAD"]).trim();
     return { ok: true, status: "ready", claim: claimed.claim, ...here, base, existing: true, ...ambiguity, ...(claimed.takenOverFrom === undefined ? {} : { takenOverFrom: claimed.takenOverFrom }) };
   }
-  const inFlight = options.despiteOpenPulls === true ? undefined : await openPullsRefusal(context, id, watch);
+  const inFlight = options.despiteOpenPulls === true ? undefined : await openPullsRefusal(context, id, watch, checked.standing);
   if (inFlight !== undefined) return inFlight;
   const repository = repositoryOf(context.folder);
   if (typeof repository !== "string") return repository;
@@ -115,14 +115,15 @@ export async function makeWorkspace(context: WorkspaceContext, id: string, reaso
   }
 
   const where = placeFor(repository, id);
-  const before = await readClaim(context.log, context.project, id);
-  const claimed = await claim({ ...context, folder: where.folder, branch: where.branch }, id, reason, { moveBranch: true });
+  const standing = await readClaims(context.log, context.project, context);
+  const before = standing.find((claim) => (claim.increment ?? claim.capability) === id);
+  const claimed = await claim({ ...context, folder: where.folder, branch: where.branch }, id, reason, { moveBranch: true, standing });
   if (!claimed.ok) return claimed;
   const giveBack = async () => {
     if (before?.session === context.session && before.branch !== undefined) await claim({ ...context, branch: before.branch }, id, before.reason, { moveBranch: true });
     else await release(context, id);
   };
-  const capabilities = await claimAll({ ...context, folder: where.folder, branch: where.branch }, listed.capabilities, reason);
+  const capabilities = await claimAll({ ...context, folder: where.folder, branch: where.branch }, listed.capabilities, reason, standing);
   if (!capabilities.ok) {
     await giveBack();
     return listedRefusal(capabilities);
@@ -175,9 +176,9 @@ export async function makeFactoryWorktree(context: WorkspaceContext, id: string,
 
 export async function attachWorkspace(context: WorkspaceContext, id: string, reason: string, attachment: WorkspaceAttachment, watch: MergeWatch = {}): Promise<ClaimedWorkspace | WorkspaceRefusal> {
   const checking = { ...context, ...attachedBranch(context.folder, attachment.folder) };
-  const refused = await workspaceRefusal(checking, id, reason, watch);
-  if (refused !== undefined) return refused;
-  const listed = await listedCapabilities(checking, id, reason);
+  const checked = await workspaceRefusal(checking, id, reason, watch);
+  if ("refusal" in checked) return checked.refusal;
+  const listed = await listedCapabilities(checking, id, reason, checked.standing);
   if (!("capabilities" in listed)) return listed;
   const ambiguity = listed.ambiguous.length === 0 ? {} : { ambiguous: listed.ambiguous };
   const codex = context.harness === "codex";
@@ -203,12 +204,13 @@ export async function attachWorkspace(context: WorkspaceContext, id: string, rea
   }
 
   const branch = existingBranch || `codex/${attachment.name}`;
-  const before = await readClaim(context.log, context.project, id);
+  const standing = await readClaims(context.log, context.project, context);
+  const before = standing.find((claim) => (claim.increment ?? claim.capability) === id);
   const moving = before?.session === context.session && before.holder === "live";
-  const claimed = await claim({ ...context, folder, branch }, id, reason, moving ? { moveBranch: true } : { keepBranch: true });
+  const claimed = await claim({ ...context, folder, branch }, id, reason, moving ? { moveBranch: true, standing } : { keepBranch: true, standing });
   if (!claimed.ok) return claimed;
   if (claimed.alreadyHeld) return { ok: false, refused: "yours", claim: claimed.claim };
-  const capabilities = await claimAll({ ...context, folder, branch }, listed.capabilities, reason);
+  const capabilities = await claimAll({ ...context, folder, branch }, listed.capabilities, reason, standing);
   if (!capabilities.ok) {
     if (moving && before.branch !== undefined) await claim({ ...context, branch: before.branch }, id, before.reason, { moveBranch: true });
     else await release(context, id);
@@ -247,16 +249,21 @@ function attachedBranch(from: string, folder: string): { branch?: string } {
   }
 }
 
-async function workspaceRefusal(context: WorkspaceContext, id: string, reason: string, watch: MergeWatch): Promise<WorkspaceRefusal | undefined> {
-  const mine = await readClaim(context.log, context.project, id);
-  if (mine?.session === context.session && !(await endIfMerged({ ...context, source: "tool" }, mine, watch)) && !(await inMergeQueue(context.folder, mine, watch))
-    && !(linkedWorktree(context.folder) === undefined && !linkedBranches(context.folder).has(mine.branch ?? ""))) {
-    return { ok: false, refused: "yours", claim: mine };
+async function workspaceRefusal(context: WorkspaceContext, id: string, reason: string, watch: MergeWatch): Promise<{ refusal: WorkspaceRefusal } | { standing: readonly Claim[] }> {
+  let standing = await readClaims(context.log, context.project, context);
+  const mine = standing.find((claim) => (claim.increment ?? claim.capability) === id);
+  if (mine?.session === context.session) {
+    if (!(await endIfMerged({ ...context, source: "tool" }, mine, watch)) && !(await inMergeQueue(context.folder, mine, watch))
+      && !(linkedWorktree(context.folder) === undefined && !linkedBranches(context.folder).has(mine.branch ?? ""))) {
+      return { refusal: { ok: false, refused: "yours", claim: mine } };
+    }
+    standing = await readClaims(context.log, context.project, context);
   }
-  return claimRefusal(context, id, reason);
+  const refusal = await claimRefusal(context, id, reason, undefined, standing);
+  return refusal === undefined ? { standing } : { refusal };
 }
 
-async function listedCapabilities(context: WorkspaceContext, id: string, reason: string): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[]; fill?: string[] } | ListedHeld> {
+async function listedCapabilities(context: WorkspaceContext, id: string, reason: string, standing: readonly Claim[]): Promise<{ capabilities: string[]; ambiguous: readonly AmbiguousContractNumber[]; fill?: string[] } | ListedHeld> {
   const work = await context.library.get(id);
   if (work?.type !== "increment") return { capabilities: [], ambiguous: [] };
   const fields = work.fields as { arc?: string; capabilities?: string[]; noneNeeded?: string; body?: string; rules?: string; links?: string[]; leavesOut?: string[] };
@@ -268,7 +275,7 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
   const filled = filling ? await fillCapabilities(context, fields.body ?? "", fields.links ?? []) : { capabilities: listed, ambiguous: [] };
   const free: string[] = [];
   for (const capability of filled.capabilities) {
-    const refused = await claimRefusal(context, capability, reason, id);
+    const refused = await claimRefusal(context, capability, reason, id, standing);
     if (refused?.refused === "held") return { ...refused, listed: capability };
     if (refused === undefined) free.push(capability);
   }
@@ -314,11 +321,11 @@ async function releaseTaken(context: ClaimContext, answer: Extract<ClaimAllAnswe
   for (const taken of answer.claims) if (taken.alreadyHeld !== true) await release(context, taken.claim.capability!);
 }
 
-async function openPullsRefusal(context: WorkspaceContext, id: string, watch: MergeWatch): Promise<WorkspaceRefusal | undefined> {
+async function openPullsRefusal(context: WorkspaceContext, id: string, watch: MergeWatch, standing: readonly Claim[]): Promise<WorkspaceRefusal | undefined> {
   const pulls = await (watch.allOpenPulls ?? ghAllOpenPulls)(context.folder).catch(() => undefined);
   if (pulls === undefined) return undefined;
   const made = new RegExp(`(?:^|/)${stemFor(id)}-[a-z0-9]+$`);
-  const ours = new Set((await readClaims(context.log, context.project)).filter((one) => one.session === context.session).map((one) => one.branch));
+  const ours = new Set(standing.filter((one) => one.session === context.session).map((one) => one.branch));
   const forId = [...pulls].filter(([branch]) => made.test(branch) && !ours.has(branch));
   if (forId.length === 0) return undefined;
   const named = forId.map(([branch, pull]) => `#${pull.number} on ${branch}`).join("; ");
@@ -382,9 +389,9 @@ function linkedBranches(folder: string): Set<string> {
   }
 }
 
-async function worktreeHoldingWork(context: WorkspaceContext, linked: { folder: string; branch: string }): Promise<{ folder: string; branch: string } | undefined> {
+function worktreeHoldingWork(context: WorkspaceContext, linked: { folder: string; branch: string }, standing: readonly Claim[]): { folder: string; branch: string } | undefined {
   if (!linked.branch) return undefined;
-  const held = (await readClaims(context.log, context.project)).some((one) => one.session === context.session && one.branch === linked.branch);
+  const held = standing.some((one) => one.session === context.session && one.branch === linked.branch);
   return held ? linked : undefined;
 }
 

@@ -58,17 +58,18 @@ export type LandAnswer =
   | { ok: false; refused: "held"; holder: Claim }
   | { ok: false; refused: "unknown-capability"; capability: string };
 
-type ClaimOptions = { readonly moveBranch?: true; readonly keepBranch?: true; readonly file?: string; readonly throughOwnerWait?: true };
+type ClaimOptions = { readonly moveBranch?: true; readonly keepBranch?: true; readonly file?: string; readonly throughOwnerWait?: true; readonly standing?: readonly Claim[] };
 
 export async function claim(context: ClaimContext, id: string, reason: string, given: ClaimOptions = {}): Promise<ClaimAnswer> {
   const options: ClaimOptions = given.moveBranch || given.keepBranch || !inLinkedWorktree(context.folder) ? given : { ...given, moveBranch: true };
   const file = options.file === undefined ? {} : { file: options.file };
-  const standing = (await readHeld(context.log, context.project, context)).find((claim) => (claim.increment ?? claim.capability) === id);
+  const reading = options.standing ?? (await readHeld(context.log, context.project, context));
+  const standing = reading.find((claim) => (claim.increment ?? claim.capability) === id);
   const moves = options.moveBranch && context.branch !== undefined && context.branch !== standing?.branch;
   if (standing?.session === context.session && standing.holder === "live" && !moves) return { ok: true, claim: standing, alreadyHeld: true };
   const found = await claimable(context, id, options.throughOwnerWait === true);
   if (!("part" in found)) return found;
-  await reapDead(context.log, context.project, context, id);
+  await freeDead(context.log, context.project, reading, context, id);
   const answer = await context.log.locked<ClaimAnswer>(context.project, async (log) => {
     const standing = await heldNow(log, context);
     const current = standing.get(id);
@@ -131,10 +132,12 @@ export type ClaimAllAnswer =
   | { ok: true; claims: Extract<ClaimAnswer, { ok: true }>[] }
   | { ok: false; id: string; refusal: Exclude<ClaimAnswer, { ok: true }> };
 
-export async function claimAll(context: ClaimContext, ids: readonly string[], reason: string): Promise<ClaimAllAnswer> {
+export async function claimAll(context: ClaimContext, ids: readonly string[], reason: string, given?: readonly Claim[]): Promise<ClaimAllAnswer> {
+  const reading = given ?? (await readHeld(context.log, context.project, context));
+  const shared = reading.some((claim) => claim.session === context.session && claim.holder !== "live") ? {} : { standing: reading };
   const claims: Extract<ClaimAnswer, { ok: true }>[] = [];
   for (const id of [...new Set(ids)].sort()) {
-    const answer = await claim(context, id, reason);
+    const answer = await claim(context, id, reason, shared);
     if (!answer.ok) {
       for (const taken of claims) if (taken.alreadyHeld !== true) await release(context, taken.claim.capability ?? taken.claim.increment!);
       return { ok: false, id, refusal: answer };
@@ -159,13 +162,10 @@ function inLinkedWorktree(folder: string | undefined): boolean {
   }
 }
 
-export async function claimRefusal(context: ClaimContext, id: string, reason?: string, under?: string): Promise<Exclude<ClaimAnswer, { ok: true }> | undefined> {
+export async function claimRefusal(context: ClaimContext, id: string, reason?: string, under?: string, given?: readonly Claim[]): Promise<Exclude<ClaimAnswer, { ok: true }> | undefined> {
   const found = await claimable(context, id);
   if (!("part" in found)) return found;
-  const standing = await readClaims(context.log, context.project, {
-    ...(context.quietMs === undefined ? {} : { quietMs: context.quietMs }),
-    ...(context.restarted === undefined ? {} : { restarted: context.restarted }),
-  });
+  const standing = given ?? (await readClaims(context.log, context.project, context));
   const current = standing.find((claim) => (claim.increment ?? claim.capability) === id);
   const direct = current !== undefined && current.session !== context.session && current.holder === "live" && !takesOver(current, context, heldBy(context.session, standing));
   const listing = direct || current?.holder === "live" ? undefined : await listingOf(context, standing, found.part);

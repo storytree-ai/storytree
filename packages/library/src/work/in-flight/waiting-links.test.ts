@@ -283,21 +283,23 @@ for (const backend of [memory, postgres]) {
     assert.equal(await pendingOf(increment), undefined);
   });
 
-  for (const [way, unlink] of [
-    ["its reverse link is pending retirement", async ({ flight }: Library, increment: string, reverse: string, _from: string) => flight.pendChange(increment, { record: reverse, retire: "the form reads the link" })],
-    ["a pending depends_on list drops its reverse link", async ({ flight }: Library, increment: string, _reverse: string, from: string) => flight.pendChange(increment, { record: from, fields: { dependsOn: [] } })],
+  for (const [way, unlinkedBy, listFirst] of [
+    ["its reverse link is pending retirement", "retirement", false],
+    ["a pending depends_on list drops its reverse link", "list", false],
+    ["its reverse link is pending retirement, queued after that list,", "retirement", true],
   ] as const) {
     contract("10.96", `a new link that joined its capability's own pending depends_on list lands under its id with its description and contract and no residue, where ${way} and both are queued before it`, async (library) => {
       const { work, flight, records } = library;
       const { arc, form, link, mail, active, linked, promised, pendingOf, waitingOn } = await linkedPlan(library);
       const old = await work.addEdge({ from: link.id, to: form.id });
       const increment = await active();
-      await unlink(library, increment, old.id, link.id);
-      await flight.pendChange(increment, { record: form.id, fields: { dependsOn: [mail.id] } });
+      const unlinking = unlinkedBy === "retirement" ? old.id : link.id;
+      const unlink = () => flight.pendChange(increment, unlinkedBy === "retirement" ? { record: old.id, retire: "the form reads the link" } : { record: link.id, fields: { dependsOn: [] } });
+      const list = () => flight.pendChange(increment, { record: form.id, fields: { dependsOn: [mail.id] } });
+      for (const pend of listFirst ? [list, unlink] : [unlink, list]) await pend();
       const edge = await linked(increment, form, link, "Reads the link it sends");
       const checked = await promised(increment, edge, "The form reads only its own link");
-      const unlinking = way === "its reverse link is pending retirement" ? old.id : link.id;
-      assert.deepEqual(await waitingOn(increment), [unlinking, form.id, edge, checked]);
+      assert.deepEqual(await waitingOn(increment), [...(listFirst ? [form.id, unlinking] : [unlinking, form.id]), edge, checked]);
 
       const landed = await flight.applyPending(increment, "#47");
 
@@ -311,6 +313,29 @@ for (const backend of [memory, postgres]) {
       assert.equal((await flight.arcView(arc.id))?.increments.length, 1, "no residue");
     });
   }
+
+  contract("10.96", "a new link lands under its id with its description and contract and no residue when its capability's pending depends_on list is queued ahead of the increment's move of the other end back into the story, another session having moved it out", async (library) => {
+    const { work, flight, records } = library;
+    const { arc, story, form, link, mail, active, linked, promised, pendingOf, waitingOn } = await linkedPlan(library);
+    const elsewhere = await work.addStory({ title: "Visitor gets mail" });
+    const increment = await active();
+    await flight.pendChange(increment, { record: form.id, fields: { dependsOn: [mail.id] } });
+    const edge = await linked(increment, form, link, "Reads the link it sends");
+    const checked = await promised(increment, edge, "The form reads only its own link");
+    await work.editCapability(link.id, { story: elsewhere.id }, { actor: "session:other" });
+    await flight.pendChange(increment, { record: link.id, fields: { story: story.id } });
+    assert.deepEqual(await waitingOn(increment), [form.id, edge, checked, link.id]);
+
+    const landed = await flight.applyPending(increment, "#48");
+
+    assert.equal(landed?.residue, undefined, JSON.stringify(landed?.residue?.changes));
+    assert.deepEqual([...landed!.applied].sort(), [form.id, edge, checked, link.id].sort());
+    assert.deepEqual((await records.get(edge))?.fields, { from: form.id, to: link.id, description: "Reads the link it sends" });
+    assert.deepEqual((await records.get(checked))?.fields, { edge, title: "1.1 · The form reads only its own link" });
+    assert.deepEqual([...(await work.dependsOn(form.id))!].sort(), [link.id, mail.id].sort());
+    assert.equal(await pendingOf(increment), undefined);
+    assert.equal((await flight.arcView(arc.id))?.increments.length, 1, "no residue");
+  });
 
   contract("10.96", "a waiting link refused at the landing, as a loop or already there, is parked as residue on the arc with its contracts, none of them created", async (library) => {
     const { work, flight, records } = library;

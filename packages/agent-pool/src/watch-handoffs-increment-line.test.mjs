@@ -114,7 +114,12 @@ test("4.73 · a hand-over says no line to write when GitHub cannot be read, thou
   assert.deepEqual(unread.lines, [TAKEN]);
   const throughLibrary = await handedOver(t, { route: "library", body: "Fixes it.", unreadable: true });
   assert.equal(throughLibrary.code, 0, throughLibrary.lines.join("\n"));
-  assert.ok(throughLibrary.writes.length > 0, "handed over through the library");
+  assert.deepEqual(throughLibrary.writes, [
+    ["arc", "increment", "wait", OWN, "--for", "event", "--note",
+      `PR #41 is open and green and handed to the pool's watcher through the library by session ${SESSION}, which closes this on its merge or starts a fix session on a red.`,
+      "--check-back", "2026-10-13"],
+    ["workspace", "hold", "41", "--holder", SESSION, "--branch", CLOUD, "--increment", OWN],
+  ], "handed over through the library");
   assert.ok(!throughLibrary.lines.some((line) => line.includes("Increment: ")), throughLibrary.lines.join("\n"));
 });
 

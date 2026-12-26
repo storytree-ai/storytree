@@ -12,7 +12,7 @@ import { decisionLinks, idsNamedBy, linkedFromLines, linkingLines, newestEntryLi
 export { wholeRecord } from "./record-said.js";
 import { move } from "./move.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
+import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, noteTypes, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
 import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -335,7 +335,11 @@ const edit = verb({
             : await library.editNote(id, fields as never, writer);
       return edited === null ? null : { edited };
     });
-    if (done === null) throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
+    if (done === null) {
+      const written = record.type === "question" || isPlanRecordType(record.type) || noteTypes().includes(record.type as never);
+      if (written && (await library.get(id)) !== null) throw new VerbRefusal(`the account this session uses may not write the kind ${record.type}, so "${id}" is unchanged: a session on the library's host or the owner's own computer can edit it`);
+      throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
+    }
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
       return {

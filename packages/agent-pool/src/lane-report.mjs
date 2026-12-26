@@ -1,10 +1,10 @@
 import { randomUUID, sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import http from "node:http";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { scrub } from "@storytree/session-management";
+
+import { startedDirectly } from "./started-directly.mjs";
 
 const FLAGS = ["--increment", "--cause", "--error", "--doing"];
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -69,7 +69,7 @@ export async function main(args, { env = process.env, now = Date.now, fetch = gl
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   try {
     http.setGlobalProxyFromEnv?.();
   } catch {

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -13,6 +13,7 @@ import { POLICY_MARKER } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { countEngines, readProcesses } from "./queue.mjs";
 import { readPull, repoOf } from "./watch.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const run = promisify(execFile);
 const DISPATCHER = /launch\.mjs pool( |$)/;
@@ -197,6 +198,6 @@ export async function main(args, box = {}) {
   return concerns.length ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }

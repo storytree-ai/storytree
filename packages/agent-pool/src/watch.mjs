@@ -16,12 +16,13 @@ import { raisedSince, readWait, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, watchR
 import { HOME, lookOnGitHub, onMain, releasesOnGitHub, run } from "./watch-github.mjs";
 import { adoptRequests, forget, handOver, hand, handThroughLibrary, missingIncrementLine, ownBranch, records, recordVerdict, repoOf, VERDICTS, versionPath, VIEW, wrongRepo } from "./watch-handoffs.mjs";
 import { watchOnce } from "./watch-once.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 export { HOME, ownPull, readPull, SETUP_ATTEMPTS, scanSetup, readScan, queueRemovals, queueOutcome, failedOnQueue, onMain, lookOnGitHub, reachOf, readFailures, jobFields, asRun, releasesOnGitHub } from "./watch-github.mjs";
 export { ownBranch, wrongRepo, forget, handedOff, hand, handOver, handThroughLibrary, adoptRequests, VERDICTS, recordVerdict, libraryOf, repoOf } from "./watch-handoffs.mjs";
 export { watchOnce };
 
-export const WATCH_CODE = ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "release-watch.mjs", "exemptions-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "pool-config.mjs"]
+export const WATCH_CODE = ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "release-watch.mjs", "exemptions-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "pool-config.mjs", "started-directly.mjs"]
   .map((name) => `packages/agent-pool/src/${name}`);
 
 export const MARKS = [/watch\.mjs run( |$)/];
@@ -407,7 +408,7 @@ export async function main(args, box = {}) {
   return args[0] === "run" ? runCommand(b, say, dated) : watchCommand(b, say, dated);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

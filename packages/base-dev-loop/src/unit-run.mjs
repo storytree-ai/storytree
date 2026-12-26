@@ -39,7 +39,7 @@ process.on("exit", () => {
 });
 
 function testGuard(args, testLimitMs) {
-  const guard = ["--test-force-exit"];
+  const guard = ["--test-force-exit", "--single-threaded"];
   const givenLimit = args.find((arg) => arg.startsWith("--test-timeout="));
   if (givenLimit !== undefined) testLimitMs = Number(givenLimit.slice("--test-timeout=".length));
   else guard.push(`--test-timeout=${testLimitMs}`);
@@ -318,13 +318,14 @@ function treeCpu(pid, platform) {
         try {
           const stat = readFileSync(`/proc/${name}/stat`, "utf8");
           const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+          if (fields[0] === "Z" || fields[0] === "X") continue;
           table.push({ pid: Number(name), ppid: Number(fields[1]), used: (Number(fields[11]) + Number(fields[12])) * 10 });
         } catch {}
       }
     } else if (platform === "darwin") {
-      for (const line of execFileSync("ps", ["-A", "-o", "pid=,ppid=,pcpu=,command="], { encoding: "utf8" }).split("\n")) {
-        const [child, parent, share, ...command] = line.trim().split(/\s+/);
-        if (!share) continue;
+      for (const line of execFileSync("ps", ["-A", "-o", "pid=,ppid=,pcpu=,stat=,command="], { encoding: "utf8" }).split("\n")) {
+        const [child, parent, share, state, ...command] = line.trim().split(/\s+/);
+        if (!state || state.startsWith("Z")) continue;
         table.push({ pid: Number(child), ppid: Number(parent), used: Number(share.replace(",", ".")) / 100, commandLine: command.join(" ") });
       }
     } else return undefined;

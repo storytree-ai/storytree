@@ -82,7 +82,7 @@ test("4.42 · the look loop reads main's changes to the secret-check exemptions 
 });
 
 test("4.10 · an edit to any module the watcher is built from changes the code version its look loop compares, so it restarts", async (t) => {
-  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs"], (repo) => codeVersion({ repo, paths: WATCH_CODE }));
+  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "started-directly.mjs"], (repo) => codeVersion({ repo, paths: WATCH_CODE }));
   for (const { name, before, after } of edits) {
     assert.ok(before, `${name}: the watcher's code is read`);
     assert.notEqual(after, before, `${name}: editing it changes the version`);

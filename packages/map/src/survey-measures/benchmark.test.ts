@@ -38,6 +38,7 @@ function repository(t: TestContext) {
     write(`packages/${name}/src/value.ts`, "export function value(x: number): number {\n  return x > 0 ? x : -x;\n}\n");
     write(`packages/${name}/src/value.test.ts`, 'import { value } from "./value.js";\ntest("1.1 a value", () => value(1));\n');
   }
+  write("packages/shop/src/value.ts", Array.from({ length: 3_000 }, (_, at) => `export function value${at || ""}(x: number): number {\n  return x > 0 ? x : -x;\n}\n`).join(""));
   const both = commit("shop and cart");
   rmSync(path.join(folder, "packages/cart"), { recursive: true });
   const shopOnly = commit("cart gone");

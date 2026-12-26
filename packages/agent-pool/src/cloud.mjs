@@ -162,6 +162,20 @@ export async function cloudSecrets(file, read = (path) => readFile(path, "utf8")
   } catch { return {}; }
 }
 
+async function readLanes(lanes, found, { beats, history, body, route, now }) {
+  const seen = {};
+  const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
+  for (const lane of lanes) {
+    const beat = await beats(lane).catch(() => undefined);
+    seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
+    if (lane.state !== "live" && lane.state !== "waiting") continue;
+    const own = seen[lane.increment];
+    if (!stands(lane)) Object.assign(own, { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
+    else if (own.beat && now() - Date.parse(own.beat.at) > SILENT_MS) own.route = await route(own.beat.at).catch(() => "unknown");
+  }
+  return seen;
+}
+
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
   plugins = async () => [], history = async () => [], beats = async () => undefined, route = async () => "unknown", preps = async () => 0,
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text) }) {
@@ -174,16 +188,7 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
   const liveOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting");
   const readOnes = () => ledger.lanes.filter((lane) => lane.state === "live" || lane.state === "waiting" || lane.state === "handed" || lane.beating);
   const lookBack = async (found) => {
-    const seen = {};
-    const stands = (lane) => found.claims.some((held) => held.increment === lane.increment && Date.parse(held.since) >= Date.parse(lane.at));
-    for (const lane of readOnes()) {
-      const beat = await beats(lane).catch(() => undefined);
-      seen[lane.increment] = beat && Date.parse(beat.at) >= Date.parse(lane.at) ? { beat } : {};
-      if (lane.state !== "live" && lane.state !== "waiting") continue;
-      const own = seen[lane.increment];
-      if (!stands(lane)) Object.assign(own, { history: await history(lane).catch(() => []), body: await body({ id: lane.increment }).catch(() => "") });
-      else if (own.beat && now() - Date.parse(own.beat.at) > SILENT_MS) own.route = await route(own.beat.at).catch(() => "unknown");
-    }
+    const seen = await readLanes(readOnes(), found, { beats, history, body, route, now });
     if (ledger.beatsSeen === undefined && Object.values(seen).some((one) => one.beat)) { ledger.beatsSeen = at(now()); await save(); }
     return seen;
   };

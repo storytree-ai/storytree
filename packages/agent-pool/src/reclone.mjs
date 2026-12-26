@@ -3,7 +3,6 @@ import { existsSync, openSync, readdirSync, readFileSync, readlinkSync, realpath
 import { mkdir, readFile, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { lanesBeside } from "./pause.mjs";
@@ -11,6 +10,7 @@ import { poolConfig } from "./pool-config.mjs";
 import { pnpmCommand } from "./pnpm.mjs";
 import { fileStamp, readProcesses } from "./queue.mjs";
 import { forget } from "./watch.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const run = promisify(execFile);
 const windows = process.platform === "win32";
@@ -177,6 +177,6 @@ export async function main(args, box = {}) {
   return code;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   process.exitCode = await main(process.argv.slice(2));
 }

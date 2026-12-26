@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { constants, homedir } from "node:os";
 import { appendFile, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { FUNCTION_HOOKS, PLUGIN_FOLDER, SESSION_FILE } from "@storytree/claude-code-mod";
@@ -14,6 +13,7 @@ import { laneMemoryMax, poolConfig, readCap } from "./pool-config.mjs";
 import { TOKEN_ARC, appendResidue, askForToken, laneFailed, leaveResidue, releaseClaims } from "./recovery.mjs";
 import { countEngines, ENGINE_SLOTS, isoStamp, readProcesses, reserveSlot } from "./queue.mjs";
 import { pnpmCommand } from "./pnpm.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 async function loginEnvironment(home, env, identity) {
   const login = { ...env };
@@ -606,7 +606,7 @@ export async function main(args, options = {}) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

@@ -4,7 +4,6 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { laneSettings } from "./engine.mjs";
@@ -17,6 +16,7 @@ import { policyRecord, policyStep, poolPolicyKinds } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { handedOff } from "./watch.mjs";
 import { pnpmCommand } from "./pnpm.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const run = promisify(execFile);
 export const LIVE_CONFIG = ["projects", "sessions"];
@@ -481,7 +481,7 @@ async function pool(b) {
   return code;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
     process.exitCode = code;
   });

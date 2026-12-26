@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Line } from "@storytree/library";
+import type { ChangesFilter, Line } from "@storytree/library";
 
 import { pageReading, type News } from "./index.js";
 import { App, Clock, KeptStandIn, ReturningApp, settle, StartingApp } from "./testing/fakes.js";
@@ -89,5 +89,165 @@ test("15.1 · a first start with 200,000 lines read one by one, and the next sta
   await hearing();
   app.asked.length = 0;
   await hearing();
-  assert.deepEqual(app.asked, ["changes shop 0", `lines shop ${BACKLOG - 1}`], "the next start reads what was kept and asks from where it got to");
+  assert.deepEqual(app.asked, [thinnedAsk(0), `lines shop ${BACKLOG - 1} at most 10000`], "the next start reads what was kept and asks from where it got to");
+});
+
+const MISSED_AT_MOST = 10_000;
+const AFTER_A_REAL_ABSENCE = 163_363;
+
+function thinnedAsk(cursor: number): string {
+  return `changes shop ${cursor} only 20 fields, health reported`;
+}
+
+const START_ASK = "start shop claimed,closed,landed,merged,note-read,released,subagent-ended,subagent-started";
+
+const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+const seqs = (items: readonly { seq: number }[]) => items.map(({ seq }) => seq);
+
+async function keptAfterAFirstStart() {
+  const app = new StartingApp();
+  app.story("Visitor signs up");
+  for (let written = 0; written < 3; written++) app.claim("cap_old");
+  app.given = { lines: [...app.lines], sessions: [...app.lines], claims: [app.lines.at(-1)!], cursor: 3 };
+  const filters: (ChangesFilter | undefined)[] = [];
+  const changesSince = app.changesSince.bind(app);
+  app.changesSince = async (project, cursor, filter) => {
+    filters.push(filter);
+    return changesSince(project, cursor, filter);
+  };
+  const kept = new KeptStandIn();
+  const clock = new Clock();
+  const first = pageReading({ project: "shop", reads: app, timers: clock, kept });
+  await drained();
+  first.stop();
+  app.asked.length = 0;
+  const firstStartFilter = filters.splice(0)[0];
+  return { app, kept, clock, filters, firstStartFilter };
+}
+
+function missing(app: StartingApp, lines: number): Line {
+  app.story("Visitor pays");
+  for (let written = 0; written < lines; written++) app.claim("cap_new");
+  const latest = app.lines.at(-1)!;
+  app.given = { lines: [latest], sessions: [latest], claims: [latest], cursor: latest.seq };
+  return latest;
+}
+
+async function startedAgain(app: App, kept: KeptStandIn, clock: Clock) {
+  const reading = pageReading({ project: "shop", reads: app, timers: clock, kept });
+  const heard: News[] = [];
+  const errors: string[] = [];
+  reading.subscribe({ onNews: (news) => heard.push(news), onError: (error) => errors.push((error as Error).message) });
+  await drained();
+  return { reading, heard, errors };
+}
+
+for (const missed of [MISSED_AT_MOST - 1, AFTER_A_REAL_ABSENCE]) {
+  test(`15.7 · a start ${missed} lines behind, whose missed lines fill the limit of 10,000, drops the kept reading and takes the bounded first start: it holds, hands on and keeps only that start, and the next start asks from it`, async () => {
+    const { app, kept, clock } = await keptAfterAFirstStart();
+    const latest = missing(app, missed);
+
+    const { reading, heard, errors } = await startedAgain(app, kept, clock);
+
+    assert.deepEqual(errors, [], "the start is read with no error");
+    assert.deepEqual(app.asked, [thinnedAsk(0), "lines shop 2 at most 10000", thinnedAsk(0), START_ASK]);
+    assert.deepEqual(heard.map(({ changes, lines }) => [seqs(changes), seqs(lines)]), [[[1, 2], [latest.seq]]], "the surfaces hear the bounded start and nothing of the old reading");
+    assert.deepEqual([seqs(reading.held().changes), seqs(reading.held().lines)], [[1, 2], [latest.seq]], "nothing is held from the old reading, and nothing twice");
+    assert.deepEqual(reading.held().fold.claims({ now: new Date(0) }).map(({ capability }) => capability), ["cap_new"]);
+    const keeping = await kept.read();
+    assert.deepEqual([seqs(keeping?.changes ?? []), seqs(keeping?.lines ?? []), keeping?.last?.seq], [[1, 2], [latest.seq], latest.seq], "the bounded start replaces the kept reading");
+    app.asked.length = 0;
+    await clock.advance(2_000);
+    assert.deepEqual(app.asked, ["changes shop 2", `lines shop ${latest.seq}`], "it asks on from the start's cursors, with no limit");
+    reading.stop();
+
+    app.asked.length = 0;
+    const next = await startedAgain(app, kept, clock);
+    assert.deepEqual(app.asked, [thinnedAsk(1), `lines shop ${latest.seq - 1} at most 10000`], "the next start resumes from what was kept");
+    assert.deepEqual([seqs(next.reading.held().changes), seqs(next.reading.held().lines)], [[1, 2], [latest.seq]]);
+    next.reading.stop();
+  });
+}
+
+test("15.7 · a start whose missed lines come to one short of the limit of 10,000 asks for its changes with a first start's filter and resumes from the kept reading, holding the whole gap", async () => {
+  const { app, kept, clock, filters, firstStartFilter } = await keptAfterAFirstStart();
+  const latest = missing(app, MISSED_AT_MOST - 2);
+
+  const { reading, heard, errors } = await startedAgain(app, kept, clock);
+
+  assert.deepEqual(errors, [], "the start is read with no error");
+  assert.deepEqual(app.asked, [thinnedAsk(0), "lines shop 2 at most 10000"], "no bounded first start is taken");
+  assert.deepEqual(filters, [firstStartFilter]);
+  const whole = [latest.seq, 1, latest.seq];
+  assert.deepEqual(heard.map(({ changes, lines }) => [seqs(changes), ends(lines)]), [[[1, 2], whole]]);
+  assert.deepEqual([seqs(reading.held().changes), ends(reading.held().lines)], [[1, 2], whole]);
+  app.asked.length = 0;
+  await clock.advance(2_000);
+  assert.deepEqual(app.asked, ["changes shop 2", `lines shop ${latest.seq}`]);
+  reading.stop();
+});
+
+test("15.7 · a warm start's failed ask is tried again as the same bounded ask, and a failed bounded first start is tried again without asking for the missed lines", async () => {
+  const { app, kept, clock } = await keptAfterAFirstStart();
+  const latest = missing(app, AFTER_A_REAL_ABSENCE);
+  const linesStart = app.linesStart.bind(app);
+  let startFails = true;
+  app.linesStart = async (project, kinds) => {
+    const given = await linesStart(project, kinds);
+    if (!startFails) return given;
+    startFails = false;
+    throw new Error("the app did not answer");
+  };
+  app.failing = true;
+  const bounded = [thinnedAsk(0), "lines shop 2 at most 10000"];
+
+  const { reading, heard, errors } = await startedAgain(app, kept, clock);
+  assert.deepEqual(app.asked, bounded);
+  await clock.advance(2_000);
+  await drained();
+  assert.deepEqual(app.asked, [...bounded, ...bounded], "the failed ask is made again as it was");
+
+  app.failing = false;
+  await clock.advance(2_000);
+  await drained();
+  assert.deepEqual(app.asked, [...bounded, ...bounded, ...bounded, thinnedAsk(0), START_ASK]);
+  await clock.advance(2_000);
+  await drained();
+  assert.deepEqual(app.asked, [...bounded, ...bounded, ...bounded, thinnedAsk(0), START_ASK, thinnedAsk(0), START_ASK], "only the bounded start is asked again");
+
+  assert.deepEqual(errors, ["the app did not answer", "the app did not answer", "the app did not answer"]);
+  assert.deepEqual(heard.map(({ changes, lines }) => [seqs(changes), seqs(lines)]), [[[1, 2], [latest.seq]]]);
+  reading.stop();
+});
+
+test("15.7 · a host without the bounded start is asked with no limit and no filter, and reads a gap of 10,000 lines whole", async () => {
+  const app = new App();
+  app.story("Visitor signs up");
+  app.claim("cap_a");
+  const kept = new KeptStandIn();
+  const clock = new Clock();
+  const first = pageReading({ project: "shop", reads: app, timers: clock, kept });
+  await drained();
+  first.stop();
+  for (let written = 0; written < MISSED_AT_MOST; written++) app.claim("cap_a");
+  const limits: (number | undefined)[] = [];
+  const filters: (ChangesFilter | undefined)[] = [];
+  const linesSince = app.linesSince.bind(app);
+  const changesSince = app.changesSince.bind(app);
+  app.linesSince = async (project, cursor, limit) => {
+    limits.push(limit);
+    return linesSince(project, cursor, limit);
+  };
+  app.changesSince = async (project: string, cursor: number, filter?: ChangesFilter) => {
+    filters.push(filter);
+    return changesSince(project, cursor);
+  };
+
+  const { reading, errors } = await startedAgain(app, kept, clock);
+
+  assert.deepEqual(errors, [], "the gap is read with no error");
+  assert.deepEqual([limits, filters], [[undefined], [undefined]]);
+  assert.deepEqual(ends(reading.held().lines), [MISSED_AT_MOST + 1, 1, MISSED_AT_MOST + 1]);
+  reading.stop();
 });

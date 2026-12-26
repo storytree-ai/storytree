@@ -23,7 +23,7 @@ export interface PageReadsBridge {
   prCutover(name: string): Promise<PrCutover | undefined>;
   projectTree(name: string): Promise<AnnotatedTree>;
   changesSince(name: string, cursor: number, filter?: ChangesFilter): Promise<Changes>;
-  linesSince(name: string, cursor: number): Promise<LinesSince>;
+  linesSince(name: string, cursor: number, limit?: number): Promise<LinesSince>;
   linesStart?(name: string, kinds: readonly LineKind[]): Promise<LinesStart>;
   sessionLines?(name: string, sessions: readonly string[]): Promise<Line[]>;
   inherited(name: string): Promise<SchemaRecord[]>;

@@ -16,6 +16,7 @@ export interface PageReading extends LiveReading {
 }
 
 const COMMAND_SHOWN = 300;
+const MISSED_AT_MOST = 10_000;
 
 const READ_ONE_BY_ONE: ReadonlySet<Line["kind"]> = new Set(["claimed", "released", "landed", "closed", "merged", "subagent-started", "subagent-ended", "note-read"]);
 
@@ -232,10 +233,14 @@ class Pager {
     const line = last.last ?? last.lines.at(-1);
     const from = { changes: Math.max(0, (change?.seq ?? 0) - 1), lines: Math.max(0, (line?.seq ?? 0) - 1) };
     let unheard: Keeping | undefined = last;
+    const bounded = this.reads.linesStart !== undefined;
     await untilDone(this.clock, () => this.stopped, this.failed, async () => {
-      const [changes, lines] = await Promise.all([this.reads.changesSince(this.project, from.changes), this.reads.linesSince(this.project, from.lines)]);
+      const [changes, lines] = await Promise.all([
+        this.reads.changesSince(this.project, from.changes, bounded ? START_CHANGES : undefined),
+        this.reads.linesSince(this.project, from.lines, bounded ? MISSED_AT_MOST : undefined),
+      ]);
       if (this.stopped) return true;
-      if (!sameHead(change, line, changes.changes, lines.lines)) {
+      if (!sameHead(change, line, changes.changes, lines.lines) || (bounded && lines.lines.length >= MISSED_AT_MOST)) {
         unheard = undefined;
         await kept.clear().catch(() => {});
         void this.begin();

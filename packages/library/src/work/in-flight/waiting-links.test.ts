@@ -150,6 +150,8 @@ for (const backend of [memory, postgres]) {
     const { work, flight, transactions } = library;
     const { story, form, link, mail, active, linked } = await linkedPlan(library);
     await work.addEdge({ from: mail.id, to: link.id });
+    const digest = await work.addCapability({ title: "4 · Digest", story: story.id });
+    const receipts = await work.addCapability({ title: "5 · Receipts", story: story.id });
     const increment = await active();
     await linked(increment, link, form);
     const before = await transactions.history();
@@ -162,9 +164,8 @@ for (const backend of [memory, postgres]) {
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
 
-    const digest = await work.addCapability({ title: "4 · Digest", story: story.id });
-    const receipts = await work.addCapability({ title: "5 · Receipts", story: story.id });
-    await flight.pendChange(increment, { record: digest.id, fields: { dependsOn: [receipts.id] } });
+    const taken = await flight.pendChange(increment, { record: digest.id, fields: { dependsOn: [receipts.id] } });
+    assert.ok(taken !== null && "pending" in taken, JSON.stringify(taken));
     const listed = await transactions.history();
     await assert.rejects(flight.pendChange(increment, { record: receipts.id, fields: { dependsOn: [digest.id] } }), loop([receipts.id, digest.id, receipts.id]));
     assert.deepEqual(await transactions.history(), listed, "nothing was written");

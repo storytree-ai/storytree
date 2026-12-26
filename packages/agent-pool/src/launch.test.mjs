@@ -358,8 +358,8 @@ test("3.10 · its own code is the code it runs: a merge touching only other dev 
   assert.equal(pooled.briefs.length, 1, "starting nothing more");
 });
 
-test("3.10 · an edit to any of the watcher's modules the pool's code lists changes the dispatcher's code version, so it restarts", async (t) => {
-  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs"], (repo) => codeVersion({ repo }));
+test("3.10 · an edit to any of the watcher's modules, or to the start check, that the pool's code lists changes the dispatcher's code version, so it restarts", async (t) => {
+  const edits = await versionsAfterEachEdit(t, ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "started-directly.mjs"], (repo) => codeVersion({ repo }));
   for (const { name, before, after } of edits) {
     assert.ok(before, `${name}: the pool's code is read`);
     assert.notEqual(after, before, `${name}: editing it changes the version`);

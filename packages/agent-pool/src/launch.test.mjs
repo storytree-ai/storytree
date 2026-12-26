@@ -643,7 +643,7 @@ test("3.50 · the dispatcher judges a silent cloud lane by the route reader it i
 test("3.50 · with no route reader given, the dispatcher reads the tunnel's journal with journalctl: a silent lane is kept when it shows all four connections lost since its last beat, and failed when it shows them registered", { skip: process.platform === "win32" && "platform:win32: the stand-in journalctl is a shell script" }, async (t) => {
   const bin = await folder(t);
   const journal = join(bin, "journal");
-  await writeFile(join(bin, "journalctl"), `#!/bin/sh\ncat "${journal}"\n`, { mode: 0o755 });
+  await writeFile(join(bin, "journalctl"), `#!/bin/sh\nfor named in "-u storytree-cloudflared" "--since" "-o short-iso-precise"; do\n  case " $* " in *" $named "*) ;; *) exit 1 ;; esac\ndone\ncat "${journal}"\n`, { mode: 0o755 });
   const path = process.env.PATH;
   t.after(() => { process.env.PATH = path; });
   process.env.PATH = `${bin}${delimiter}${path}`;

@@ -708,7 +708,7 @@ async function assertRefusedAsUnwritable(owner: Library, cloud: Library, name: "
   const history = await owner.history({ id });
   assert.ok(written !== null, `${kind}: the record is live before the ${name}`);
 
-  const refusal: unknown = await verb.act(inputs(String(history.at(-1)!.seq)) as never, context, WORDS).then(
+  const refusal: unknown = await verb.act(inputs(String(history.at(-1)?.seq)) as never, context, WORDS).then(
     (answer) => assert.fail(`${kind}: not refused: ${answer.text}`),
     (error: unknown) => error,
   );
@@ -829,6 +829,27 @@ test("17.91 · library retire of a live question and of a live capability, by an
   });
 });
 
+test("17.91 · library retire of a live process and agent role that the project only inherits from its factory, by an account that may not write their kinds, is refused saying that account may not write that kind and where it can be done, each record still read by the project and neither project's record nor history changed", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan, factoryPlan }) => {
+    const owned = { actor: "session:owner" };
+    const routine = await factoryPlan!.writeKnowledge("process", { title: "Grill the owner", description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" }, owned);
+    const role = await factoryPlan!.writeKnowledge("agent", { title: "builder", description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [routine.id], tools: "All", workflow: "Build it." }, owned);
+
+    for (const { id, kind } of [{ id: routine.id, kind: "process" }, { id: role.id, kind: "agent" }]) {
+      const written = await factoryPlan!.get(id);
+      const history = await factoryPlan!.history({ id });
+      assert.deepEqual(await cloudPlan.get(id), written, `${kind}: the account reads it from the factory`);
+      assert.deepEqual(await ownerPlan.history({ id }), [], `${kind}: the project only inherits it`);
+
+      await assertRetireRefusedAsUnwritable(ownerPlan, cloudPlan, id, kind);
+
+      assert.deepEqual(await ownerPlan.get(id), written, `${kind}: the project still reads the factory's record`);
+      assert.deepEqual(await factoryPlan!.get(id), written, `${kind}: the factory's record is unchanged`);
+      assert.deepEqual(await factoryPlan!.history({ id }), history, `${kind}: nothing was written in the factory`);
+    }
+  }, { factory: true });
+});
+
 async function assertRefileRefused(owner: Library, cloud: Library, id: string, from: string, to: string, fields: Record<string, string>): Promise<void> {
   const refile = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "refile")!;
   const context: LibraryVerbContext = { library: cloud, project: cloud.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
@@ -876,6 +897,7 @@ test("17.92 · library refile between two kinds the session's account may write 
     const context: LibraryVerbContext = { library: cloudPlan, project: cloudPlan.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
     const rewritten = await refile.act({ "<id>": principle.id, "<kind>": "principle", "<fields>": { ...fields, title: "Keep it shorter" } } as never, context, WORDS);
     assert.equal(rewritten.text, `Refiled ${principle.id} as principle.`);
+    assert.equal(((await ownerPlan.get(principle.id))?.fields as { title?: string } | undefined)?.title, "Keep it shorter");
 
     await assertRefileRefused(ownerPlan, cloudPlan, term.id, "definition", "principle", fields);
   });

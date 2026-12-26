@@ -85,10 +85,10 @@ Read-only, with the owner's login:
 
 ```bash
 gcloud storage buckets describe "gs://$PROJECT-evidence" \
-  --format="yaml(lifecycle_config,soft_delete_policy,versioning_enabled,public_access_prevention,uniform_bucket_level_access,storage_class,location,labels)"
+  --format="yaml(lifecycle_config,soft_delete_policy,versioning_enabled,public_access_prevention,uniform_bucket_level_access,default_storage_class,location,labels)"
 # lifecycle_config: one rule, action Delete, condition age 90
 # soft_delete_policy.retentionDurationSeconds: '0'; versioning_enabled absent or false
-# public_access_prevention: enforced; uniform_bucket_level_access: true; storage_class: STANDARD
+# public_access_prevention: enforced; uniform_bucket_level_access: true; default_storage_class: STANDARD
 gcloud storage buckets get-iam-policy "gs://$PROJECT-evidence" --format=json
 # storytree-evidence appears once, as roles/storage.objectUser
 gcloud projects get-iam-policy "$PROJECT" --format=json | grep -c storytree-evidence

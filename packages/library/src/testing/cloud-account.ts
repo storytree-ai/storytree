@@ -8,6 +8,7 @@ import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl as as, un
 interface Granted {
   readonly owner: Project;
   readonly ownerPlan: Library;
+  readonly ownerSql: (sql: string) => Promise<unknown>;
   readonly cloud: Project;
   readonly cloudPlan: Library;
   readonly cloudSql: (sql: string, params?: unknown[]) => Promise<{ rowCount: number | null; rows: any[] }>;
@@ -40,6 +41,7 @@ export async function withCloudAccount(body: (granted: Granted) => Promise<void>
     await body({
       owner: ownerProject,
       ownerPlan: await ownerLibrary.openProject(run),
+      ownerSql: (sql) => withTestClientAs(owner, (client) => client.query(sql), database),
       cloud: await inCloud.openProject(run),
       cloudPlan: await cloudLibrary.openProject(run),
       cloudSql: (sql, params = []) => withTestClientAs(cloud, (client) => client.query(sql, params), database),

@@ -697,6 +697,59 @@ test("17.89 · library edit of a live record whose kind the session's account ma
   });
 });
 
+async function assertEditRefusedAsUnwritable(owner: Library, cloud: Library, id: string, kind: string, fields: Record<string, string>): Promise<void> {
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const context: LibraryVerbContext = { library: cloud, project: cloud.name, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const written = await owner.get(id);
+  const history = await owner.history({ id });
+  assert.ok(written !== null, `${kind}: the record is live before the edit`);
+
+  const refusal: unknown = await edit.act({ "<id>": id, "<fields>": fields, read: String(history.at(-1)!.seq) } as never, context, WORDS).then(
+    (answer) => assert.fail(`${kind}: not refused: ${answer.text}`),
+    (error: unknown) => error,
+  );
+
+  assert.ok(refusal instanceof VerbRefusal, `${kind}: ${String(refusal)}`);
+  const said = refusal.message;
+  assert.doesNotMatch(said, /no live|no record|no such|not found|does not exist/i, `${kind}: ${said}`);
+  assert.match(said, /\baccount\b/i, `${kind}: ${said}`);
+  assert.match(said, /\b(may not|cannot|can't) write\b/i, `${kind}: ${said}`);
+  assert.match(said.replaceAll(id, ""), new RegExp(`\\b${kind}\\b`), `${kind}: ${said}`);
+  assert.match(said, /library's host\b/i, `${kind}: ${said}`);
+  assert.match(said, /owner's (own )?computer\b/i, `${kind}: ${said}`);
+  assert.deepEqual(await owner.get(id), written, `${kind}: the record is unchanged`);
+  assert.deepEqual(await owner.history({ id }), history, `${kind}: nothing was written`);
+}
+
+test("17.89 · library edit project-anchor by an account that may not write the anchor's kind is refused saying so and where it can be done, the anchor and its history unchanged", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    await ownerPlan.setAnchor({ what: "A shop builder", audience: "Small shops" }, { actor: "session:owner" });
+
+    await assertEditRefusedAsUnwritable(ownerPlan, cloudPlan, "project-anchor", "anchor", { what: "A blog builder" });
+  });
+});
+
+test("17.89 · library edit pr-cutover by an account that may not write the cut-over's kind is refused saying so and where it can be done, the cut-over and its history unchanged", async () => {
+  await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
+    await ownerPlan.setPrCutover({ at: "2026-10-01T00:00:00.000Z", repository: "acme/shop" }, { actor: "session:owner" });
+
+    await assertEditRefusedAsUnwritable(ownerPlan, cloudPlan, "pr-cutover", "prCutover", { repository: "acme/store" });
+  });
+});
+
+test("17.89 · library edit of a live question and of a live capability, by an account whose kinds the owner has narrowed to leave both out, is refused saying that account may not write that kind and where it can be done, each record and its history unchanged", async () => {
+  await withCloudAccount(async ({ ownerPlan, ownerSql, cloudPlan }) => {
+    const arc = await ownerPlan.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const question = await ownerPlan.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "Sign-up needs one.", statement: "Which?", context: "Two options.", options: "Mailgun or Postmark." });
+    const story = await ownerPlan.addStory({ title: "Checkout", description: "Paying for an order." });
+    const capability = await ownerPlan.addCapability({ title: "1 · Card payment", story: story.id });
+    await ownerSql("CREATE OR REPLACE FUNCTION cloud_session_kinds() RETURNS text[] LANGUAGE sql IMMUTABLE AS $kinds$ SELECT ARRAY['definition']::text[] $kinds$");
+
+    await assertEditRefusedAsUnwritable(ownerPlan, cloudPlan, question.id, "question", { stakes: "Delivery needs one." });
+    await assertEditRefusedAsUnwritable(ownerPlan, cloudPlan, capability.id, "capability", { title: "1 · Pay by card" });
+  });
+});
+
 test("17.90 · library edit of a record retired after the edit read it is refused as no live record of that kind in the project", async () => {
   await withCloudAccount(async ({ ownerPlan, cloudPlan }) => {
     const processFields = { description: "Ask until it is clear", statement: "Ask one question at a time.", trigger: "A plan is vague", steps: "1. Ask", surfaces: "the chat", failureModes: "Asking five at once" };

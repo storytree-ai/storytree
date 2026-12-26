@@ -1,0 +1,116 @@
+name: Test database profile (throwaway)
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: db-profile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    name: ${{ matrix.arm }} on ${{ matrix.system }} ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [today, template]
+        system: [Linux, Windows, macOS]
+        shard: ["1/2", "2/2", "1/3", "2/3", "3/3", "whole"]
+        exclude:
+          - { system: Linux, shard: "1/3" }
+          - { system: Linux, shard: "2/3" }
+          - { system: Linux, shard: "3/3" }
+          - { system: Linux, shard: whole }
+          - { system: Windows, shard: "1/2" }
+          - { system: Windows, shard: "2/2" }
+          - { system: Windows, shard: whole }
+          - { system: macOS, shard: "1/2" }
+          - { system: macOS, shard: "2/2" }
+          - { system: macOS, shard: "1/3" }
+          - { system: macOS, shard: "2/3" }
+          - { system: macOS, shard: "3/3" }
+        include:
+          - { arm: ddl, system: Linux, shard: "1/2" }
+          - { arm: ddl, system: Linux, shard: "2/2" }
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-latest' || matrix.system == 'Windows' && 'windows-latest' || 'macos-latest' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Main's test timing history, so the shards split as main's do
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p ~/.storytree/0.3 history
+          run=${{ matrix.system == 'macOS' && '51932576547' || '51998184156' }}
+          gh run download $run --repo ${{ github.repository }} --pattern "test-timings-history-${{ matrix.system }}*" --dir history
+          find history -name '*.jsonl' -exec cat {} + | LC_ALL=C sort -u > ~/.storytree/0.3/test-timings.jsonl
+          rm -rf history
+          wc -l ~/.storytree/0.3/test-timings.jsonl
+      - name: Test
+        id: test
+        continue-on-error: true
+        env:
+          STORYTREE_UNIT_LIMIT_MS: 900000
+          STORYTREE_DB_PROBE_TEMPLATE: ${{ matrix.arm == 'template' && '1' || '' }}
+          STORYTREE_DB_PROBE_DDL: ${{ matrix.arm == 'ddl' && '1' || '' }}
+        run: |
+          export STORYTREE_DB_PROBE="$PWD/.pgtest-probe"
+          mkdir -p "$STORYTREE_DB_PROBE"
+          export NODE_OPTIONS="--import $(node -p "require('url').pathToFileURL(require('path').resolve('probe/probe.mjs')).href")"
+          pnpm run test --full ${{ matrix.shard != 'whole' && format('--shard={0}', matrix.shard) || '' }} 2>&1 | tee .pgtest-probe/run.log
+      - if: always() && matrix.arm == 'ddl'
+        run: cp .pgtest/pg.log .pgtest-probe/pg.log
+      - if: always()
+        run: |
+          echo "name=${{ matrix.arm }}-${{ matrix.system }}-$(echo '${{ matrix.shard }}' | tr / of)" >> "$GITHUB_ENV"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ env.name }}
+          path: .pgtest-probe
+          include-hidden-files: true
+          retention-days: 7
+  bench:
+    name: bench on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Linux, Windows, macOS]
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-latest' || matrix.system == 'Windows' && 'windows-latest' || 'macos-latest' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - env:
+          BENCH_MS: 120000
+        run: |
+          export STORYTREE_DB_PROBE="$PWD/.pgtest-probe"
+          export NODE_OPTIONS="--import $(node -p "require('url').pathToFileURL(require('path').resolve('probe/probe.mjs')).href")"
+          node --import tsx probe/bench.mjs bench.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-${{ matrix.system }}
+          path: bench.json
+          retention-days: 7

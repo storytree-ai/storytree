@@ -255,16 +255,7 @@ test("3.63 · a missing or unknown argument, an increment that is no increment i
   }
 });
 
-test("3.63 · run as a program it asks Google through the HTTPS_PROXY the environment names and nothing else, never the library, and a refusing proxy gets one line and exit 1", async (t) => {
-  const dir = await folder(t);
-  const asked = [];
-  const proxy = createServer((request, response) => { asked.push(request.url); response.writeHead(403).end(); });
-  proxy.on("connect", (request, socket) => { asked.push(request.url); socket.on("error", () => {}); socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); });
-  proxy.listen(0, "127.0.0.1");
-  await once(proxy, "listening");
-  t.after(() => proxy.close());
-  const { port } = proxy.address();
-
+async function program(dir, proxy, port) {
   const direct = join(dir, "direct.log");
   await writeFile(direct, "");
   const guard = join(dir, "guard.mjs");
@@ -286,11 +277,25 @@ net.Socket.prototype.connect = function (...args) {
   const env = { ...process.env, STORYTREE_HOME: dir, PGPASSWORD: "unused", CF_ACCESS_CLIENT_ID: "unused", CF_ACCESS_CLIENT_SECRET: "unused-unused",
     STORYTREE_LANE_REPORT_BUCKET: BUCKET, STORYTREE_LANE_REPORT_SECRET: SECRET, CLAUDE_CODE_SESSION_ID: SESSION };
   for (const name of ["NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy", "HTTP_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy"]) delete env[name];
-  env.HTTPS_PROXY = `http://127.0.0.1:${port}`;
+  env.HTTPS_PROXY = proxy;
   const script = fileURLToPath(new URL("./lane-report.mjs", import.meta.url));
   const cwd = fileURLToPath(new URL("../../..", import.meta.url));
   const done = await new Promise((settled) => execFile(process.execPath, ["--import", "tsx", "--import", pathToFileURL(guard).href, script, ...args()], { cwd, env, timeout: 45_000 },
     (error, stdout, stderr) => settled({ code: error ? error.code : 0, stdout, stderr, text: `${stdout}${stderr}` })));
+  return { done, direct };
+}
+
+test("3.63 · run as a program it asks Google through the HTTPS_PROXY the environment names and nothing else, never the library, and a refusing proxy gets one line and exit 1", async (t) => {
+  const dir = await folder(t);
+  const asked = [];
+  const proxy = createServer((request, response) => { asked.push(request.url); response.writeHead(403).end(); });
+  proxy.on("connect", (request, socket) => { asked.push(request.url); socket.on("error", () => {}); socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => proxy.close());
+  const { port } = proxy.address();
+
+  const { done, direct } = await program(dir, `http://127.0.0.1:${port}`, port);
 
   assert.deepEqual(asked, ["oauth2.googleapis.com:443"], done.text);
   assert.equal(await readFile(direct, "utf8"), "", `nothing connected around the proxy: ${done.text}`);
@@ -298,6 +303,17 @@ net.Socket.prototype.connect = function (...args) {
   assert.equal(done.stderr, "", done.text);
   assert.equal(done.stdout.trimEnd().split("\n").length, 1, done.text);
   assert.match(done.stdout, /reach|connect|network|proxy|403/i);
+});
+
+test("3.63 · run as a program with a proxy address that cannot be read it prints one line that does not repeat the address, nothing on stderr, exits 1 and connects nowhere", async (t) => {
+  const { done, direct } = await program(await folder(t), "http://lane:hunter2hunter2@[not a url", 0);
+
+  assert.equal(done.stderr, "", done.text);
+  assert.equal(done.code, 1, done.text);
+  assert.equal(done.stdout.trimEnd().split("\n").length, 1, done.text);
+  assert.match(done.stdout, /proxy|reach|connect|network/i);
+  assert.doesNotMatch(done.stdout, /hunter2|not a url/);
+  assert.equal(await readFile(direct, "utf8"), "", `nothing connected: ${done.text}`);
 });
 
 test("3.64 · a known secret shape or the value of a secret variable, the lanes' key in base64 or its private key, is replaced by the scrubber's marker in cause, error and doing before sending, and the rest is unchanged", async (t) => {

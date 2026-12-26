@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, symlinkSync, unlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -9,35 +9,33 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
+const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 const TSX = import.meta.resolve("tsx");
 
-const temp = mkdtempSync(path.join(tmpdir(), "linked-setup-"));
-const linked = path.join(temp, "linked");
-symlinkSync(ROOT, linked, "junction");
+const temp = realpathSync.native(mkdtempSync(path.join(tmpdir(), "linked-setup-")));
+const links = [];
 after(async () => {
-  unlinkSync(linked);
+  for (const each of links.splice(0)) unlinkSync(each);
   await removeTemp(temp);
 });
 
-const home = path.join(temp, "home");
-const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|POSTHOG_|NODE_TEST_CONTEXT$)/i.test(name)));
-const env = { ...ownEnv, HOME: home, USERPROFILE: home, STORYTREE_HOME: path.join(home, ".storytree"), POSTHOG_QUERY_APIKEY: "stand-in-key" };
-
-function standingIn(program, modules) {
-  const code = `import { registerHooks } from "node:module";
-const modules = ${JSON.stringify(modules)};
-registerHooks({ resolve(specifier, context, nextResolve) {
-  const stood = Object.keys(modules).find((end) => specifier.endsWith("/" + end));
-  if (!context.parentURL?.endsWith(${JSON.stringify(`/${program}`)}) || stood === undefined) return nextResolve(specifier, context);
-  return { url: "data:text/javascript," + encodeURIComponent(modules[stood]), shortCircuit: true };
-} });`;
-  return `data:text/javascript,${encodeURIComponent(code)}`;
+function link(target, at) {
+  symlinkSync(target, at, "junction");
+  links.push(at);
+  return at;
 }
 
-function start(folder, program, { args = [], stands }) {
-  const imports = stands === undefined ? [TSX] : [TSX, standingIn(program, stands)];
+const linkedRoot = link(ROOT, path.join(temp, "linked"));
+const home = path.join(temp, "home");
+const empty = path.join(temp, "empty");
+mkdirSync(empty);
+const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|POSTHOG_|GOOGLE_|CLOUDSDK_|NODE_TEST_CONTEXT$)/i.test(name)));
+const env = { ...ownEnv, HOME: home, USERPROFILE: home, STORYTREE_HOME: path.join(home, ".storytree") };
+const noPrograms = { ...Object.fromEntries(Object.entries(env).filter(([name]) => !/^path$/i.test(name))), PATH: empty };
+
+function start(program, { args = [], cwd = ROOT, imports = [TSX], vars = env } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), path.join(folder, program), ...args], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
+    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), program, ...args], { cwd, env: vars, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -48,16 +46,8 @@ function start(folder, program, { args = [], stands }) {
 }
 
 const install = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
-const renderer = path.join(temp, "renderer");
 
 const CASES = [
-  {
-    program: "packages/app-setup/src/door/build-bins.ts",
-    does: "builds the bins into the package's dist and names each",
-    options: { stands: { "bins/build.js": `import path from "node:path";
-export const buildBins = async (outdir) => ({ storytree: path.join(outdir, "stand-in.mjs") });` } },
-    expected: { status: 0, stdout: `built ${path.join("packages", "app-setup", "dist", "stand-in.mjs")}\n`, stderr: "" },
-  },
   {
     program: "packages/app-setup/src/door/dev-home.ts",
     does: "asked for nothing prints its usage and exits 2",
@@ -66,31 +56,79 @@ export const buildBins = async (outdir) => ({ storytree: path.join(outdir, "stan
   },
   {
     program: "packages/app-setup/src/door/journey-aggregates.ts",
-    does: "prints the aggregates it read for the installs asked",
-    options: {
-      args: ["--project", "12", "--days", "7", install],
-      stands: { "journey-events/aggregate.js": `export const journeyQueryKey = async () => "stand-in-key";
-export const readJourneyAggregates = async (asked) => ({ asked });` },
-    },
-    expected: { status: 0, stdout: `${JSON.stringify({ asked: { projectId: "12", queryKey: "stand-in-key", installIds: [install], days: 7 } }, null, 2)}\n`, stderr: "" },
-  },
-  {
-    program: "packages/app-setup/testing/journey-events/build.mjs",
-    does: "builds the capture's renderer into the folder asked",
-    options: {
-      args: [renderer],
-      stands: { "apps/desktop/src/capture/index.ts": `export const buildCapture = async ({ dist, root }) => console.log("stand-in: buildCapture into " + dist + " from " + root);` },
-    },
-    expected: { status: 0, stdout: `stand-in: buildCapture into ${renderer} from ${ROOT}\n`, stderr: "" },
+    does: "with no query key to be had says so and exits 1",
+    options: { args: ["--project", "12", "--days", "7", install], cwd: temp, vars: noPrograms },
+    expected: { status: 1, stdout: "", stderr: "No query-read key: set POSTHOG_QUERY_APIKEY or the secret posthog_query_apikey.\n" },
   },
 ];
+
+const ENTRIES = [
+  { built: "storytree-hook.mjs", source: ["app-setup", "src", "door", "storytree-hook.ts"] },
+  { built: "storytree-setup.mjs", source: ["app-setup", "src", "door", "storytree-setup.ts"] },
+  { built: "storytree-mcp.mjs", source: ["mcp-server", "src", "bins", "storytree-mcp.ts"] },
+  { built: "storytree.mjs", source: ["cli", "src", "bins", "storytree.ts"] },
+];
+
+function plantedCheckout() {
+  const checkout = path.join(temp, "checkout");
+  const own = path.join(checkout, "packages", "app-setup");
+  cpSync(path.join(PACKAGE, "src"), path.join(own, "src"), { recursive: true });
+  for (const { built, source } of ENTRIES) {
+    const file = path.join(checkout, "packages", ...source);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(path.join(checkout, "packages", source[0], "package.json"), JSON.stringify({ type: "module" }));
+    writeFileSync(file, `const planted: string = "planted ${built}";\nconsole.log(planted);\n`);
+  }
+  link(path.join(PACKAGE, "node_modules"), path.join(own, "node_modules"));
+  return checkout;
+}
+
+const untimed = (text) => text.replace(/\(\d+ ms/g, "(N ms");
 
 describe("a Setup program started through a linked folder", { concurrency: 2 }, () => {
   for (const { program, does, options, expected } of CASES) {
     test(`19.5 · ${path.posix.basename(path.posix.dirname(program))}/${path.posix.basename(program)} started through a linked folder ${does}, as by its real path`, async () => {
-      const [real, through] = await Promise.all([start(ROOT, program, options), start(linked, program, options)]);
+      const [real, through] = await Promise.all([start(path.join(ROOT, program), options), start(path.join(linkedRoot, program), options)]);
       assert.deepEqual(real, expected);
       assert.deepEqual(through, real);
     });
   }
+
+  test("19.5 · door/build-bins.ts started through a linked folder builds bins that run into its package's dist and names each, as by its real path", async () => {
+    const checkout = plantedCheckout();
+    const linked = link(checkout, path.join(temp, "linked-checkout"));
+    const dist = path.join(checkout, "packages", "app-setup", "dist");
+    const build = async (folder) => {
+      await removeTemp(dist);
+      const said = await start(path.join(folder, "packages", "app-setup", "src", "door", "build-bins.ts"), { cwd: checkout });
+      assert.equal(said.status, 0, said.stdout + said.stderr);
+      const ran = await Promise.all(ENTRIES.map(({ built }) => start(path.join(dist, built), { cwd: checkout, imports: [] })));
+      return { status: said.status, stdout: said.stdout, stderr: untimed(said.stderr), ran };
+    };
+
+    const real = await build(checkout);
+    const phases = ["bundle JavaScript", "stage native probes", ...(process.platform === "win32" ? ["compile Windows launcher"] : [])];
+    assert.deepEqual(real, {
+      status: 0,
+      stdout: ENTRIES.map(({ built }) => `built ${path.join("packages", "app-setup", "dist", built)}\n`).join(""),
+      stderr: phases.map((phase) => `buildBins: ${phase} START (N ms)\nbuildBins: ${phase} PASS (N ms)\n`).join(""),
+      ran: ENTRIES.map(({ built }) => ({ status: 0, stdout: `planted ${built}\n`, stderr: "" })),
+    });
+    assert.deepEqual(await build(linked), real);
+  });
+
+  test("19.5 · journey-events/build.mjs started through a linked folder builds the capture's renderer into the folder asked and says so, as by its real path", async () => {
+    const renderer = path.join(temp, "renderer");
+    const build = async (folder) => {
+      await removeTemp(renderer);
+      const said = await start(path.join(folder, "packages/app-setup/testing/journey-events/build.mjs"), { args: [renderer] });
+      return { ...said, built: existsSync(renderer) ? readdirSync(renderer).sort() : [] };
+    };
+
+    const real = await build(ROOT);
+    assert.equal(real.status, 0, real.stdout + real.stderr);
+    assert.equal(real.stdout, `Built ${ROOT}'s desktop page into ${renderer}.\n`, real.stderr);
+    for (const name of ["index.html", "renderer.js", "road-worker.js", "territory-worker.js", "styles.css"]) assert.ok(real.built.includes(name), `${name} among ${real.built.join(", ")}`);
+    assert.deepEqual(await build(linkedRoot), real);
+  });
 });

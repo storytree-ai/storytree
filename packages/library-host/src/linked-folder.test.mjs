@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, symlinkSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -10,7 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
-const temp = mkdtempSync(path.join(tmpdir(), "linked-host-"));
+const temp = realpathSync.native(mkdtempSync(path.join(tmpdir(), "linked-host-")));
 const linked = path.join(temp, "linked");
 symlinkSync(PACKAGE, linked, "junction");
 after(async () => {
@@ -18,24 +18,22 @@ after(async () => {
   await removeTemp(temp);
 });
 
-const standInBucket = `export const gcloudBucket = ({ project }) => ({
-  async list(pattern) { throw new Error("stand-in bucket of " + project + ": no backup at " + pattern); },
-  async download() { throw new Error("stand-in bucket: nothing to download"); },
-});`;
-
-const standingIn = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
-registerHooks({ resolve(specifier, context, nextResolve) {
-  return specifier === "./pull-offline.mjs" && context.parentURL?.endsWith("/src/verify-offbox.mjs")
-    ? { url: ${JSON.stringify(`data:text/javascript,${encodeURIComponent(standInBucket)}`)}, shortCircuit: true }
-    : nextResolve(specifier, context);
-} });`)}`;
+const bin = path.join(temp, "bin");
+mkdirSync(bin);
+const recorder = path.join(bin, "recorder.mjs");
+writeFileSync(recorder, `process.stderr.write("planted gcloud " + process.argv.slice(2).join(" ") + "\\n");\nprocess.stdout.write("[]");\n`);
+if (process.platform === "win32") writeFileSync(path.join(bin, "gcloud.cmd"), `@"${process.execPath}" "${recorder}" %*\r\n@exit /b %errorlevel%\r\n`);
+else {
+  writeFileSync(path.join(bin, "gcloud"), `#!/bin/sh\nexec "${process.execPath}" "${recorder}" "$@"\n`);
+  chmodSync(path.join(bin, "gcloud"), 0o755);
+}
 
 const home = path.join(temp, "home");
-const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$|CLOUDSDK_|GOOGLE_)/i.test(name))), HOME: home, USERPROFILE: home };
+const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$|CLOUDSDK_|GOOGLE_|PATH$)/i.test(name))), PATH: bin, HOME: home, USERPROFILE: home };
 
-function start(folder, program, { imports = [], args = [] }) {
+function start(folder, program, { args = [] }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports, path.join(folder, "src", program), ...args], { cwd: temp, env, timeout: 60_000 });
+    const child = spawn(process.execPath, [path.join(folder, "src", program), ...args], { cwd: temp, env, timeout: 60_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -48,9 +46,9 @@ function start(folder, program, { imports = [], args = [] }) {
 const CASES = [
   {
     program: "verify-offbox.mjs",
-    does: "asks the bucket for its backups and fails saying why",
-    options: { imports: ["--import", standingIn], args: ["--project", "planted-project", "--state", path.join(temp, "state")] },
-    stderr: "stand-in bucket of planted-project: no backup at backups/**\n",
+    does: "asks gcloud for the project's backups and, told of none, fails saying so",
+    options: { args: ["--project", "planted-project", "--state", path.join(temp, "state")] },
+    stderr: "planted gcloud --quiet storage objects list gs://planted-project-library-backups/backups/** --format=json\nNo backup carries a digest\n",
   },
   {
     program: "pull-offline.mjs",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, symlinkSync, unlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -8,40 +8,27 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
-const PROGRAM = "packages/cli/src/bins/build.ts";
+const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 const TSX = import.meta.resolve("tsx");
 
-const temp = mkdtempSync(path.join(tmpdir(), "linked-command-"));
-const linked = path.join(temp, "linked");
-symlinkSync(ROOT, linked, "junction");
+const temp = realpathSync.native(mkdtempSync(path.join(tmpdir(), "linked-command-")));
+const links = [];
 after(async () => {
-  unlinkSync(linked);
+  for (const each of links.splice(0)) unlinkSync(each);
   await removeTemp(temp);
 });
 
-const stands = {
-  esbuild: `export const build = async ({ entryPoints, outdir }) => console.log("stand-in: build of " + Object.keys(entryPoints).join() + " into " + outdir);`,
-  "app-setup/bins": `export const LAUNCHER_PROGRAM = "stand-in-launcher";
-export const partsFromList = () => ({});
-export const stageNativeProbes = async () => {};
-export const buildLauncher = () => {};`,
-  "map/tree-sitter-bundle": `export const embedTreeSitterWasm = () => ({});`,
-};
+function link(target, at) {
+  symlinkSync(target, at, "junction");
+  links.push(at);
+  return at;
+}
 
-const standIns = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
-const modules = ${JSON.stringify(stands)};
-registerHooks({ resolve(specifier, context, nextResolve) {
-  const stood = Object.keys(modules).find((end) => specifier === end || specifier.endsWith("/" + end));
-  if (!context.parentURL?.endsWith(${JSON.stringify(`/${PROGRAM}`)}) || stood === undefined) return nextResolve(specifier, context);
-  return { url: "data:text/javascript," + encodeURIComponent(modules[stood]), shortCircuit: true };
-} });`)}`;
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$)/i.test(name)));
 
-function start(folder) {
+function start(program, { cwd, imports = [] }) {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env };
-    delete env.NODE_TEST_CONTEXT;
-    const child = spawn(process.execPath, ["--import", TSX, "--import", standIns, path.join(folder, PROGRAM)], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
+    const child = spawn(process.execPath, [...imports, program], { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -51,12 +38,28 @@ function start(folder) {
   });
 }
 
-test("16.4 · bins/build.ts started through a linked folder builds the command into the package's dist and says so, as by its real path", async () => {
-  const [real, through] = await Promise.all([start(ROOT), start(linked)]);
+test("16.4 · bins/build.ts started through a linked folder builds a command that runs into its package's dist and says so, as by its real path", async () => {
+  const checkout = path.join(temp, "checkout");
+  const own = path.join(checkout, "packages", "cli");
+  const bins = path.join(own, "src", "bins");
+  mkdirSync(bins, { recursive: true });
+  copyFileSync(path.join(PACKAGE, "src", "bins", "build.ts"), path.join(bins, "build.ts"));
+  writeFileSync(path.join(own, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(path.join(bins, "storytree.ts"), `const planted: string = "planted command";\nconsole.log(planted);\n`);
+  link(path.join(PACKAGE, "node_modules"), path.join(own, "node_modules"));
+  const linked = link(checkout, path.join(temp, "linked"));
+  const dist = path.join(own, "dist");
+  const build = async (folder) => {
+    await removeTemp(dist);
+    const said = await start(path.join(folder, "packages", "cli", "src", "bins", "build.ts"), { cwd: checkout, imports: ["--import", TSX] });
+    assert.equal(said.status, 0, said.stdout + said.stderr);
+    return { said, ran: await start(path.join(dist, "storytree.mjs"), { cwd: checkout }) };
+  };
+
+  const real = await build(checkout);
   assert.deepEqual(real, {
-    status: 0,
-    stdout: `stand-in: build of storytree into ${path.join(ROOT, "packages", "cli", "dist")}\nbuilt ${path.join("packages", "cli", "dist", "storytree.mjs")}\n`,
-    stderr: "",
+    said: { status: 0, stdout: `built ${path.join("packages", "cli", "dist", "storytree.mjs")}\n`, stderr: "" },
+    ran: { status: 0, stdout: "planted command\n", stderr: "" },
   });
-  assert.deepEqual(through, real);
+  assert.deepEqual(await build(linked), real);
 });

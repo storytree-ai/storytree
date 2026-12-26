@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 const APP = fileURLToPath(new URL("../", import.meta.url));
+const TSX = import.meta.resolve("tsx");
 
-const temp = mkdtempSync(path.join(tmpdir(), "linked-desktop-"));
+const temp = realpathSync.native(mkdtempSync(path.join(tmpdir(), "linked-desktop-")));
 const links = [];
 after(async () => {
   for (const each of links.splice(0)) unlinkSync(each);
@@ -28,7 +29,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/
 
 function start(program, { imports = [], args = [], extra = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports, program, ...args], { cwd: temp, env: { ...env, ...extra }, timeout: 60_000 });
+    const child = spawn(process.execPath, [...imports, program, ...args], { cwd: temp, env: { ...env, ...extra }, timeout: 180_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -38,29 +39,7 @@ function start(program, { imports = [], args = [], extra = {} } = {}) {
   });
 }
 
-const standIns = {
-  "app-setup/bins": `export async function buildBins() { console.log("stand-in: the desktop tools' build was started"); process.exit(7); }
-export const buildLauncher = () => {};
-export const stageNativeProbes = async () => {};
-export const ENTRY_BANNER = "";
-export const LAUNCHER_PROGRAM = "stand-in";`,
-  "app-setup/deliver": `export const linuxRuntime = () => {};
-export const macRuntime = () => {};
-export const windowsRuntime = () => {};
-export const stageRuntime = async () => {};
-export const writePayloadManifest = () => {};
-export const NODE_VERSION = "0.0.0";`,
-  esbuild: `export async function build() {}`,
-};
-
-const standingIn = `data:text/javascript,${encodeURIComponent(`import { registerHooks } from "node:module";
-const standIns = new Map(Object.entries(${JSON.stringify(standIns)}));
-registerHooks({ resolve(specifier, context, nextResolve) {
-  const stood = [...standIns.keys()].find((end) => specifier === end || specifier.endsWith("/" + end));
-  return stood !== undefined
-    ? { url: "data:text/javascript," + encodeURIComponent(standIns.get(stood)), shortCircuit: true }
-    : nextResolve(specifier, context);
-} });`)}`;
+const untimed = (text) => text.replace(/\(\d+ ms/g, "(N ms");
 
 describe("a desktop release program started through a linked folder", { concurrency: 2 }, () => {
   test("4.55 · mac-signing.mjs started through a linked folder writes the same signing mode to the job's output and exits 0, as by its real path", async () => {
@@ -77,15 +56,29 @@ describe("a desktop release program started through a linked folder", { concurre
     assert.deepEqual(await mode(linked, "mode-linked"), real);
   });
 
-  test("4.55 · tools.mjs started through a linked folder starts building the desktop's tools and exits with the build's code, as by its real path", async () => {
+  test("4.55 · tools.mjs started through a linked folder builds the desktop's tools beside itself and exits 1 naming the licence its folder lacks, as by its real path", async () => {
     const app = path.join(temp, "checkout");
     mkdirSync(app);
     for (const name of readdirSync(APP).filter((each) => each.endsWith(".mjs"))) copyFileSync(path.join(APP, name), path.join(app, name));
+    link(path.join(APP, "node_modules"), path.join("checkout", "node_modules"));
     const linked = link(app, "linked-checkout");
-    const stage = (folder) => start(path.join(folder, "tools.mjs"), { imports: ["--import", standingIn] });
+    const built = path.join(app, "dist", "agent-tools", "common");
+    const stage = async (folder) => {
+      await removeTemp(path.join(app, "dist"));
+      const result = await start(path.join(folder, "tools.mjs"), { imports: ["--import", TSX], extra: { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:9" } });
+      return {
+        status: result.status,
+        stdout: untimed(result.stdout),
+        stderr: untimed(result.stderr),
+        built: ["storytree.mjs", "storytree-mcp.mjs", "storytree-deliver.mjs"].filter((name) => existsSync(path.join(built, name))),
+      };
+    };
 
     const real = await stage(app);
-    assert.deepEqual(real, { status: 7, stdout: "tools: storytree commands (buildBins) START\nstand-in: the desktop tools' build was started\n", stderr: "" });
+    assert.equal(real.status, 1, real.stdout + real.stderr);
+    assert.match(real.stdout, /^tools: storytree commands \(buildBins\) START\ntools: storytree commands \(buildBins\) done \(N ms\)\ntools: delivery helper bundle START\ntools: delivery helper bundle done \(N ms\)\n/);
+    assert.match(real.stderr, /ENOENT[^\n]*onnxruntime-LICENSE/);
+    assert.deepEqual(real.built, ["storytree.mjs", "storytree-mcp.mjs", "storytree-deliver.mjs"]);
     assert.deepEqual(await stage(linked), real);
   });
 });

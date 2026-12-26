@@ -103,6 +103,36 @@ test("4.51 · A note to a running pool lane is written on its increment, naming 
   });
 });
 
+test("4.66 · A note to a running pool lane keeps text another library instance adds to the increment's body at the same moment", async () => {
+  await withLane(async ({ project, increment, log, library }) => {
+    const elsewhere = await connect({ url: testServerUrl() });
+    try {
+      const other = await elsewhere.openProject(project);
+      let added = false;
+      const meanwhile: typeof library = {
+        ...library,
+        editIncrement: async (...given) => {
+          if (!added) {
+            added = true;
+            await other.editIncrement(increment, { appendBody: "Checked by hand.\n\n" });
+          }
+          return library.editIncrement(...given);
+        },
+      };
+      const now = new Date("2026-03-04T12:00:00.000Z");
+
+      assert.deepEqual(await messageLane({ log, library: meanwhile, project, session: "owner-terminal" }, { increment, mode: "note", text: " The SES quota went up today. ", now }), { ok: true, lane: "lane", mode: "note" });
+
+      assert.equal(
+        ((await library.get(increment))?.fields as { body?: string }).body,
+        `Promise: mail is sent.\n\nChecked by hand.\n\nNote to its lane (2026-03-04, from session owner-terminal, not shown to the lane's model): The SES quota went up today.`,
+      );
+    } finally {
+      await elsewhere.close();
+    }
+  });
+});
+
 test("4.52 · A Codex pool lane, which keeps no heartbeat, takes messages once its hooks mark it a lane: while its claim binds and its lines say it has not ended, a steer or follow-up is queued for it and a note written; unmarked it is no lane, and once it ended or went quiet it is refused as ended", async () => {
   await withLane(async ({ project, increment, log, library }) => {
     const owner = { log, library, project, session: "owner-terminal" };

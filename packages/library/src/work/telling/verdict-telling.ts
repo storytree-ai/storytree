@@ -174,7 +174,7 @@ export class VerdictTelling {
     const [current] = joinable === undefined ? [] : await this.#records.list("increment", { ids: [joinable.id] });
     if (current !== undefined) {
       const { body } = current.fields as FieldsOf<"increment">;
-      if (!body.includes(flake.seen)) await this.#flight.editIncrement(current.id, { body: `${body}\n${evidence}` }, write);
+      if (!body.includes(flake.seen)) await this.#flight.editIncrement(current.id, (stored) => (stored.body.includes(flake.seen) ? {} : { body: `${stored.body}\n${evidence}` }), write);
       if (current.fields.arc === arcId && (current.fields as { fixesTest?: string }).fixesTest === undefined) await this.#records.edit(current.id, { fixesTest: test }, write);
       return current.id;
     }

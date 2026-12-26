@@ -271,6 +271,44 @@ test("3.8 · recordMeasures racing another run, whose shape arc and open increme
   assert.ok(body.startsWith("Parked by the other run.") && body.includes("1 · Alpha") && body.includes("2 · Gamma"), `the racing run's reading is added to the open increment: ${body}`);
 });
 
+test("3.9 · a later sibling-loop reading added to a story's open shape increment keeps text another library instance adds to its body at the same moment", async (t) => {
+  const { library, alpha, record, nextDay, parked } = await loopFixture(t, false);
+  await record();
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+  await record();
+  const [open] = await parked(alpha.id);
+  assert.ok(open !== undefined, "the first rise parks an increment");
+  await nextDay("p.ts", P_LOOPED, "2026-11-12T12:00:00Z");
+
+  const elsewhere = await connect({ url: process.env.STORYTREE_TEST_PG_URL! });
+  try {
+    const other = await elsewhere.openProject(library.name);
+    let added = false;
+    const meanwhile: RecordLibrary = {
+      projectTree: library.projectTree.bind(library),
+      createArc: library.createArc.bind(library),
+      addIncrement: library.addIncrement.bind(library),
+      arcView: library.arcView.bind(library),
+      editIncrement: async (...given) => {
+        if (!added) {
+          added = true;
+          await other.editIncrement(open.id, { appendBody: "Checked by hand." });
+        }
+        return library.editIncrement(...given);
+      },
+    };
+
+    const answer = await record(meanwhile);
+
+    const [after] = await parked(alpha.id);
+    const kept = `${open.fields.body}\n\nChecked by hand.`;
+    assert.ok(after!.fields.body.startsWith(kept), `the text added meanwhile is kept: ${after!.fields.body}\n${answer}`);
+    assert.match(after!.fields.body.slice(kept.length), /^\n- Alpha tools at origin\/main [0-9a-f]+: sibling loops rose from 1 to 2\.\n  Loop under /, "and the reading follows it on the next line");
+  } finally {
+    await elsewhere.close();
+  }
+});
+
 test("3.8 · recordMeasures takes a story's last sibling-loop reading at the measure's own version only: an earlier, lower reading at another version is not it, so the first reading at the new version parks nothing", async (t) => {
   const { library, alpha, db, record, loops, parked } = await loopFixture(t, true, 2);
   await codeMeasures.writeReadings(db, [{

@@ -238,6 +238,10 @@ export class WorkInFlight {
     return this.#serially(() => pending.pendChanges(this.#records, id, changes, options));
   }
 
+  pendNew(_id: string, _change: pending.NewRecord, _options?: pending.PendOptions): Promise<Pended | null> {
+    return Promise.resolve(null);
+  }
+
   withPending(id: string, tree: ProjectTree): Promise<ProjectTree | null> {
     return pending.withPending(this.#records, id, tree);
   }

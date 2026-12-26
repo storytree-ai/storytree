@@ -10,6 +10,10 @@ export type PlanChange =
   | { readonly record: string; readonly fields: Readonly<Record<string, unknown>> }
   | { readonly record: string; readonly retire: string };
 
+export type NewRecord =
+  | { readonly type: "edge"; readonly fields: Readonly<FieldsOf<"edge">> }
+  | { readonly type: "contract"; readonly fields: Readonly<FieldsOf<"contract">> };
+
 export type PendOptions = CapabilityWriteOptions & ContractWriteOptions & { readonly refusePlannedHere?: boolean };
 
 export type Pended = { readonly pending: PendingChange } | { readonly plannedHere: true };

@@ -14,7 +14,7 @@ import { codeVersion, countEngines, holdRunner, isoStamp, readProcesses } from "
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { raisedSince, readWait, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, watchReleases } from "./release-watch.mjs";
 import { HOME, lookOnGitHub, onMain, releasesOnGitHub, run } from "./watch-github.mjs";
-import { adoptRequests, forget, handOver, hand, handThroughLibrary, ownBranch, records, recordVerdict, repoOf, VERDICTS, versionPath, VIEW, wrongRepo } from "./watch-handoffs.mjs";
+import { adoptRequests, forget, handOver, hand, handThroughLibrary, missingIncrementLine, ownBranch, records, recordVerdict, repoOf, VERDICTS, versionPath, VIEW, wrongRepo } from "./watch-handoffs.mjs";
 import { watchOnce } from "./watch-once.mjs";
 
 export { HOME, ownPull, readPull, SETUP_ATTEMPTS, scanSetup, readScan, queueRemovals, queueOutcome, failedOnQueue, onMain, lookOnGitHub, reachOf, readFailures, jobFields, asRun, releasesOnGitHub } from "./watch-github.mjs";
@@ -143,6 +143,7 @@ function githubDoors({ repo, exec, storytree }) {
       const pull = JSON.parse((await exec("gh", ["api", `repos/${on}/pulls/${pr}`])).stdout);
       const source = pull.head?.repo;
       return {
+        body: pull.body,
         headRefName: pull.head?.ref,
         isCrossRepository: source?.full_name !== pull.base?.repo?.full_name,
         headRepository: { name: source?.name },
@@ -265,6 +266,9 @@ async function handoverCommand(args, b, box, { out, keepOpen, named }) {
     local: (hand) => main(hand, box), remote: b.remote,
     library: async (request) => handThroughLibrary({ ...request, branch: branch ?? await b.ownBranchOf().catch(() => ""), storytree: b.here, now: b.now }) });
   for (const line of lines) out(line);
+  const missing = code === 0 && view !== undefined && (on ?? HOME) === HOME
+    && missingIncrementLine({ pr: args[1], increment: args[2], branch, body: view.body });
+  if (missing) out(missing);
   return code;
 }
 

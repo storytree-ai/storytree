@@ -90,7 +90,10 @@ test("1.23 · the command line mounts a declared family with the families within
   assert.deepEqual(mounted.retired, garden.retired);
   assert.equal(mounted.families?.[0]?.name, "bed");
   const gathering = mounted.families?.[0]?.verbs[0];
-  assert.equal(gathering?.usage, "garden bed gather <beds> … [--basket <basket> …] --<field> <value> … [--project <project>]");
+  assert.equal(mounted.verbs[1]?.usage, "garden water [--rained] [--project <project>] [--arc <arc>] [--increment <increment>]");
+  const tidied = command({ ...gather, inputs: { ...gather.inputs, tidy: { kind: "switch", describe: "keep it" } }, writes: { when: "tidy" } });
+  assert.equal(tidied.usage, "garden bed gather <beds> … [--basket <basket> …] --<field> <value> … [--tidy] [--project <project>]");
+  assert.equal(gathering?.usage, "garden bed gather <beds> … [--basket <basket> …] --<field> <value> … (--project <project> | --arc <arc> | --increment <increment>)");
 
   const writing = contextOf();
   const gathered = await gathering!.act(parseArgs(["north", "south", "--basket", "wicker", "--basket", "tin", "--colour", "red", "--project", "p"], [], "/work"), writing.context);

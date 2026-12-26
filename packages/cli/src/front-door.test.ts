@@ -344,7 +344,7 @@ test("1.45 a knowledge note a command writes from a session's shell carries what
   });
 });
 
-test("1.49 a command that writes a library takes --project, --arc or --increment, at least one: naming none is refused with its usage, saying what to pass, and the write lands in the library named, an arc's own found across the folder's factory's circle, while a project outside it is refused (ADR-1348 D3)", async () => {
+test("1.49 a command that writes a library takes --project, --arc or --increment, at least one: naming none is refused with its usage, saying what to pass, and the write lands in the library named, an arc's own found across the folder's factory's circle, while a project outside it is refused; the usage of a command that always writes and takes any record field as a flag shows that one of the three is required (ADR-1348 D3)", async () => {
   await inWorld(command, async (world) => {
     const [productName, outsideName] = [uniqueProjectName(), uniqueProjectName()];
     const server = await connect({ url: testServerUrl() });
@@ -366,6 +366,15 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
         assert.match(refused.stderr, /usage: storytree .*--project <project>/);
       }
       assert.deepEqual((await library.list("arc")).length, 0, "a refused write wrote nothing");
+
+      for (const [verb, usage] of [
+        ["edit", "library edit <id> --<field> <value|@file> … [--remove <field>]… [--read <seq>] [--live]"],
+        ["new", "library new <kind> --<field> <value|@file> …"],
+      ] as const) {
+        const help = await world.run(["library", verb, "--help"]);
+        assert.equal(help.code, 0, help.stderr);
+        assert.equal(help.stdout.split("\n")[0], `storytree ${usage} (--project <project> | --arc <arc> | --increment <increment>)`);
+      }
 
       const own = await world.run([...arc, "--project", world.project]);
       assert.equal(own.code, 0, own.stderr);

@@ -5,8 +5,8 @@ import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { checkedManifest } from './host.mjs';
+import { startedDirectly } from './started-directly.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const PLAIN = /^[A-Za-z0-9_.:/\\*@=+-]+$/;
@@ -107,7 +107,7 @@ export async function pullOffline({ out, recipient, project, bucket = gcloudBuck
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const value = flag => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
   pullOffline({ out: value('--out'), recipient: value('--recipient'), project: value('--project') })

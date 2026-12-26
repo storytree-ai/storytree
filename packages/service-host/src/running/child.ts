@@ -6,6 +6,7 @@ import { pluginServices, type ServiceHost } from "@storytree/plugin-loader";
 import { readSettings } from "@storytree/project-and-caller";
 
 import type { Declared } from "./declared.js";
+import { startedDirectly } from "./started-directly.js";
 
 export interface ChildSpec {
   readonly service: Declared;
@@ -53,7 +54,7 @@ async function runChild(spec: ChildSpec): Promise<number> {
   }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === ENTRY) {
+if (startedDirectly(import.meta.url)) {
   process.exitCode = await runChild(JSON.parse(process.argv[2]!) as ChildSpec);
   process.exit();
 }

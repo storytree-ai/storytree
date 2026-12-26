@@ -1,6 +1,7 @@
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { buildLauncher, LAUNCHER_PROGRAM, partsFromList, stageNativeProbes } from "@storytree/app-setup/bins";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
 import { embedTreeSitterWasm } from "@storytree/map/tree-sitter-bundle";
@@ -29,7 +30,7 @@ export async function buildCommand(outdir: string): Promise<string> {
   return path.join(outdir, "storytree.mjs");
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const built = await buildCommand(path.resolve(here, "..", "..", "dist"));
   console.log(`built ${path.relative(process.cwd(), built)}`);
 }

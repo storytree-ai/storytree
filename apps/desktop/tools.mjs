@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process";
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { startedDirectly } from "./started-directly.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -161,4 +162,4 @@ function isMachO(file) {
   return [0xfeedfacf, 0xcffaedfe, 0xcafebabe, 0xbebafeca].includes(header.readUInt32BE(0));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await stageTools();
+if (startedDirectly(import.meta.url)) await stageTools();

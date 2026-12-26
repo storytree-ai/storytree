@@ -2,7 +2,7 @@ import { spawn as spawnChild } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { startedDirectly } from "./started-directly.mjs";
 
 const logged = (line) => console.log(`test harness: ${line}`);
 
@@ -75,7 +75,7 @@ export async function uploadRunningUnits({ file, name, actions, env, spawn = spa
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const { RUNNING_UNITS_FILE: file, RUNNING_UNITS_NAME: name, RUNNING_UNITS_ACTIONS: actions } = process.env;
   watchRunningUnits({ file, upload: (slot) => uploadRunningUnits({ file, name: `${name}-${slot}`, actions, env: process.env }) });
 }

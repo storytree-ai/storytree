@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process';
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { chainOf, checkedCounts, checkedCreation, checkedManifest, operator } from './host.mjs';
 import { gcloudBucket } from './pull-offline.mjs';
+import { startedDirectly } from './started-directly.mjs';
 
 const CORE = ['storytree_storytree', 'storytree-trunks', 'storytree-lag', 'storytree-quality'];
 const SHRINK = 0.8, GROWTH = 2;
@@ -178,7 +178,7 @@ export async function verifyOffbox({ bucket, state, now = new Date(), restore = 
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const value = flag => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
   const pgRestore = value('--pg-restore');

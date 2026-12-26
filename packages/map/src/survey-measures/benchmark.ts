@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -116,7 +117,7 @@ export async function surveyBenchmark({ folder, commit, tree, runs }: { folder: 
   }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === SURVEY_RUN) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === SURVEY_RUN) {
   const [folder, treeFile] = process.argv.slice(2) as [string, string];
   void surveyHere(folder, treeFile).then((survey) => process.stdout.write(`${JSON.stringify(survey)}\n`));
 }

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,6 +12,7 @@ import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
 import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
@@ -111,11 +112,12 @@ export function testCommand({ argv: given = process.argv.slice(2), hold: takeHol
 
 function harnessEntry(tested) {
   if (!process.argv[1]) return undefined;
-  const relative = path.relative(tested, path.resolve(process.argv[1]));
+  const given = path.resolve(process.argv[1]);
+  const relative = path.relative(tested, existsSync(given) ? realpathSync(given) : given);
   return relative.startsWith("..") || path.isAbsolute(relative) ? undefined : relative.split(path.sep).join("/");
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) testCommand();
+if (startedDirectly(import.meta.url)) testCommand();
 
 async function main() {
   const refusal = runtimeRefusal() ?? floorRefusal(process.version, root);

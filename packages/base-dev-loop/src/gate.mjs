@@ -1,8 +1,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { startedDirectly } from "./started-directly.mjs";
 import { appendWholeRun, GATE_RUN_ENV, readWholeRuns, startClock, storytreeHome, wholeRunRow } from "./whole-runs.mjs";
 
 let loaded;
@@ -202,7 +202,7 @@ function runCheck(step, { root, signal, forceSignal, env, command: { command, ar
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const controller = new AbortController();
   const force = new AbortController();
   const stop = () => controller.signal.aborted ? force.abort() : controller.abort();

@@ -17,6 +17,7 @@ on:
       - apps/desktop/release-assets.mjs
       - apps/desktop/dist.mjs
       - apps/desktop/mac-signing.mjs
+      - apps/desktop/started-directly.mjs
       - apps/desktop/delivery-assets.mjs
       - apps/desktop/check-install.mjs
       - apps/desktop/check-install-mac.mjs

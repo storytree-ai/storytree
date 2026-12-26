@@ -5,8 +5,9 @@ import { appendFileSync, closeSync, existsSync, lstatSync, mkdtempSync, openSync
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { macDeliveryAssets } from "./delivery-assets.mjs";
+import { startedDirectly } from "./started-directly.mjs";
 
 const APPLE = ["APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"];
 
@@ -254,7 +255,7 @@ function cleanup() {
   if (process.env.APPLE_API_KEY) rmSync(process.env.APPLE_API_KEY, { force: true });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedDirectly(import.meta.url)) {
   if (process.argv[2] === "mode") appendFileSync(process.env.GITHUB_OUTPUT, `mode=${macSigning(process.env).mode}\n`);
   else if (process.argv[2] === "prepare") prepare(process.env);
   else if (process.argv[2] === "sign") await signRelease(process.env);

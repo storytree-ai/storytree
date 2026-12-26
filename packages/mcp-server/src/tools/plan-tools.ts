@@ -1,7 +1,7 @@
 import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
 
-import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid } from "@storytree/library/commands";
+import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/library/commands";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
@@ -189,12 +189,19 @@ function planContractTool(define: Define): void {
       };
       const tree = await call.library.projectTree();
       if (edge !== undefined) {
-        const from = tree.stories.flatMap((story) => story.edges ?? []).find((one) => one.id === edge)?.from;
+        const claims = await claimsOf(call);
+        const waiting = await waitingRecord(call.library, claims, call.caller.session, edge);
+        const from = (waiting?.change.after["from"] as string | undefined) ?? tree.stories.flatMap((story) => story.edges ?? []).find((one) => one.id === edge)?.from;
         const tested = from === undefined ? [] : await testedNumbers(call, from, tree);
-        const contract = await call.library.addContract({ title: name, edge, ...optional({ description: about, provedBy: proved, proof: how as StoredProof | undefined }) }, { ...call.writer, testedNumbers: tested });
+        const fields = { title: name, edge, ...optional({ description: about, provedBy: proved, proof: how as StoredProof | undefined }) };
+        const writer = { ...call.writer, testedNumbers: tested };
+        const held = await holdNewPlan(call.library, claims, call.caller.session, { type: "contract", fields }, writer);
+        const contract = held === undefined ? await call.library.addContract(fields, writer) : { id: held.pending.record, fields: held.pending.after as { title: string } };
         const number = /^(\d+\.\d+) · /.exec(contract.fields.title)?.[1];
         const naming = number === undefined ? " A test named in its proved_by proves it" : ` A test titled "${number} · …", or named in proved_by, proves it`;
-        return { text: `Planned contract ${quoted(contract.fields.title)} (${contract.id}) on edge ${edge}.${naming} under \`storytree health local\`.${await linked(contract.id)}`, data: { id: contract.id } };
+        const unlinked = increment === undefined || held === undefined ? "" : ` It does not join ${increment}'s links: it is listed with its link on ${held.held}.`;
+        const placed = held === undefined ? await linked(contract.id) : ` It waits with its link: it is ${heldSaid(held.held)}${unlinked}`;
+        return { text: `Planned contract ${quoted(contract.fields.title)} (${contract.id}) on edge ${edge}.${naming} under \`storytree health local\`.${placed}`, data: { id: contract.id } };
       }
       const owner = capability!;
       const tested = await testedNumbers(call, owner, tree);
@@ -234,7 +241,10 @@ function planEdgeTool(define: Define): void {
     async ({ from, to, description: about }, call) => {
       const { library, writer } = call;
       const tree = await library.projectTree();
-      const there = tree.stories.flatMap((story) => story.edges ?? []).find((edge) => edge.from === from && edge.to === to);
+      const linkIn = (read: AnnotatedTree) => read.stories.flatMap((story) => story.edges ?? []).find((edge) => edge.from === from && edge.to === to);
+      const pendingOf = heldIncrement(await claimsOf(call), call.caller.session);
+      const live = linkIn(tree);
+      const there = live ?? linkIn(await library.projectTree({ pendingOf }));
       if (there !== undefined) {
         let described = "";
         if (about !== undefined) {
@@ -244,11 +254,18 @@ function planEdgeTool(define: Define): void {
           described = ` Its new description is ${"held" in done ? heldSaid(done.held) : "live now."}`;
         }
         const titled = (id: string): string => quoted(capabilityTitle(tree, id) ?? id);
-        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts. Plan them with plan_contract and edge ${there.id}.${described}`, data: { id: there.id } };
+        const waits = live === undefined ? ` The link waits on increment ${pendingOf} until its branch merges.` : "";
+        return { text: `${titled(from)} already depends on ${titled(to)} through edge ${there.id}, which holds the link's contracts. Plan them with plan_contract and edge ${there.id}.${waits}${described}`, data: { id: there.id } };
       }
       const drawn = await drawnBy(call, tree.stories.find((story) => story.capabilities.some((part) => part.id === from))?.id);
       if (drawn !== undefined) return { text: `Not planned: storytree draws ${drawn.said} links from its code's imports, so a link is there exactly when one capability's files import another's.`, refused: true };
-      const edge = await library.addEdge({ from, to, ...optional({ description: about }) }, { ...writer, pending: await heldPending(library, await claimsOf(call), call.caller.session) });
+      const fields = { from, to, ...optional({ description: about }) };
+      const held = await holdNewPlan(library, await claimsOf(call), call.caller.session, { type: "edge", fields }, writer);
+      if (held !== undefined) {
+        const id = held.pending.record;
+        return { text: `Planned edge ${id}: ${from} depends on ${to}. It waits: it is ${heldSaid(held.held)} Plan its contracts with plan_contract and edge ${id}.`, data: { id } };
+      }
+      const edge = await library.addEdge(fields, { ...writer, pending: await heldPending(library, await claimsOf(call), call.caller.session) });
       return { text: `Planned edge ${edge.id}: ${from} depends on ${to}. Plan its contracts with plan_contract and edge ${edge.id}.`, data: { id: edge.id } };
     },
     { writes: true },
@@ -311,6 +328,11 @@ function retireFromPlanTool(define: Define): void {
     z.object({ id: id("capability, contract or edge to retire"), reason: z.string().min(1).describe("Why it is retired, in a line") }),
     async ({ id: target, reason }, call) => {
       const { library, writer } = call;
+      const waiting = await waitingRecord(library, await claimsOf(call), call.caller.session, target);
+      if (waiting !== undefined) {
+        await library.dropPending(waiting.increment, target, reason, writer);
+        return { text: `Dropped the waiting ${waiting.change.type} (${target}) from increment ${waiting.increment}: ${reason}.`, data: { id: target } };
+      }
       const found = partOf(await library.projectTree(), target);
       if (found === undefined) return { text: `${target} is not a capability, contract or edge in this project's plan: only those are retired here.`, refused: true };
       const refused = found.kind === "contract" ? await refuseHeldPlanWrite(library, await claimsOf(call), call.caller.session, target) : undefined;
@@ -413,7 +435,8 @@ const EDITABLE = {
 
 async function editPlan(target: string, changes: Changes, call: Call, live = false): Promise<Answer> {
   const { library, writer } = call;
-  const kind = target === ANCHOR_ID ? "anchor" : (kindOf(await library.projectTree(), target) ?? ((await library.get(target))?.type === "increment" ? "increment" : undefined));
+  const waiting = await waitingRecord(library, await claimsOf(call), call.caller.session, target);
+  const kind = target === ANCHOR_ID ? "anchor" : (waiting?.change.type ?? kindOf(await library.projectTree(), target) ?? ((await library.get(target))?.type === "increment" ? "increment" : undefined));
   if (kind === undefined) return { text: `Nothing in the plan has the id ${target}; show_plan lists every id.`, refused: true };
   const given = Object.entries(changes).filter(([, value]) => value !== undefined);
   const allowed: readonly string[] = EDITABLE[kind];
@@ -453,7 +476,8 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   if ("refused" in done) return { text: done.refused, refused: true };
   if ("held" in done) {
     const renumbers = move === undefined ? "" : renumberedSaid(move.title, done.title, true);
-    return { text: `Your change to ${kind} ${quoted(String(((await library.get(target))?.fields as { title?: string } | undefined)?.title))} (${target}) is ${heldSaid(done.held)}${renumbers}`, data: { id: target } };
+    const title = (((await library.get(target))?.fields ?? waiting?.change.after) as { title?: string } | undefined)?.title;
+    return { text: `Your change to ${kind} ${title === undefined ? "" : `${quoted(title)} `}(${target}) is ${heldSaid(done.held)}${renumbers}`, data: { id: target } };
   }
   const title = (done.edited.fields as { title: string }).title;
   const to = /^(\d+\.\d+) · /.exec(title)?.[1];

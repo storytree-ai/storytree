@@ -21,7 +21,7 @@ import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snaps
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
 export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
-export type { AppliedPending, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
+export type { AppliedPending, NewRecord, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
@@ -238,8 +238,8 @@ export class WorkInFlight {
     return this.#serially(() => pending.pendChanges(this.#records, id, changes, options));
   }
 
-  pendNew(_id: string, _change: pending.NewRecord, _options?: pending.PendOptions): Promise<Pended | null> {
-    return Promise.resolve(null);
+  pendNew(id: string, change: pending.NewRecord, options?: pending.PendOptions): Promise<Pended | null> {
+    return this.#serially(() => pending.pendNew(this.#records, id, change, options));
   }
 
   withPending(id: string, tree: ProjectTree): Promise<ProjectTree | null> {

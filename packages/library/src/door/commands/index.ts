@@ -2,15 +2,17 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PendingChange, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
+import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
 import { PR_CUTOVER_ID } from "../../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdPlanChange, isPlanRecordType, liveSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, type PlanEdit } from "../../work/index.js";
+import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, isPlanRecordType, liveSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, waitingRecord, type NewRecord, type PlanEdit } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
+import { decisionLinks, idsNamedBy, linkedFromLines, linkingLines, newestEntryLine, wholeRecord, withDependsOn, type Stored } from "./record-said.js";
+export { wholeRecord } from "./record-said.js";
 import { move } from "./move.js";
 export { mediaGuidance } from "./media.js";
-import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, recordLines, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
+import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
 import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -189,6 +191,11 @@ const create = verb({
     const target = kind !== "contract" ? undefined : typeof fields.capability === "string" ? fields.capability : typeof fields.edge === "string" ? fields.edge : undefined;
     const refused = target === undefined ? undefined : await refuseHeldPlanWrite(context.library, await context.claims(), context.session, target);
     if (refused !== undefined) throw new VerbRefusal(refused);
+    if (kind === "edge" || kind === "contract") {
+      const claims = await context.claims();
+      const held = await withIdLists(fields, (fields) => holdNewPlan(context.library, claims, context.session, { type: kind, fields } as unknown as NewRecord, context.writer!));
+      if (held !== undefined) return { text: `Your new ${kind} ${held.pending.record} waits: it is ${heldSaid(held.held)}`, next: [{ command: `library read ${held.held}`, why: "see what waits on it" }] };
+    }
     const numbers = kind === "contract" && typeof fields.capability === "string" ? await context.testedNumbers(fields.capability) : undefined;
     const pending = kind === "capability" || kind === "edge" ? { pending: await heldPending(context.library, await context.claims(), context.session) } : {};
     const placed = arcOf === undefined ? {} : { arc: arcOf };
@@ -205,15 +212,6 @@ const create = verb({
   },
 });
 
-type Stored = NonNullable<Awaited<ReturnType<Library["get"]>>>;
-
-async function withDependsOn(library: Library, record: Stored): Promise<Stored> {
-  if (record.type !== "capability") return record;
-  const dependsOn = (await library.dependsOn(record.id)) ?? [];
-  const fields = record.fields as { dependsOn?: string[] };
-  return dependsOn.length === 0 && fields.dependsOn === undefined ? record : { ...record, fields: { ...record.fields, dependsOn } } as Stored;
-}
-
 const moveToEdges = verb({
   command: { family: "library", name: "move-to-edges", summary: "move every capability's stored dependsOn ids of its own story onto edges, each capability's dependsOn reading the same (ADR-1282 D2)", usage: "library move-to-edges" },
   tool: NOT_A_TOOL,
@@ -225,53 +223,6 @@ const moveToEdges = verb({
     return { text: `Moved ${moved.edges.length} ${moved.edges.length === 1 ? "link" : "links"} onto edges, from ${moved.capabilities.length} ${moved.capabilities.length === 1 ? "capability" : "capabilities"}: ${moved.capabilities.join(", ")}.` };
   },
 });
-
-async function decisionLinks(library: Library, record: Stored): Promise<string[]> {
-  if (record.type !== "decision") return [];
-  const fields = record.fields as Fields;
-  const edges = (["links", "supersedes", "supersedesClauses", "narrows"] as const).flatMap((field) =>
-    (Array.isArray(fields[field]) ? (fields[field] as unknown[]) : []).map((entry) => ({ field, to: field === "supersedesClauses" ? String((entry as { decision: unknown }).decision) : String(entry) })));
-  const kinds = await Promise.all(edges.map(async ({ to }) => (await library.get(to))?.type));
-  const lines = edges.filter((_, index) => kinds[index] === "decision").map(({ field, to }) => `  ${field} ${to}  ${justificationSaid(fields, to, "") || "(old shape: no justification)"}`);
-  return lines.length === 0 ? [] : ["decision links:", ...lines];
-}
-
-function linkingLines(linking: readonly Stored[], id: string): string[] {
-  return linking.map((record) => `  ${record.id}  [${record.type}]  ${labelOf(record.fields)}${justificationSaid(record.fields, id, "  ")}`);
-}
-
-async function linkedFromLines(library: Library, record: Stored, linking: readonly Stored[]): Promise<string[]> {
-  return [...(await supersededLines(library, record)), ...(linking.length === 0 ? [] : ["Linked from:", ...linkingLines(linking, record.id)])];
-}
-
-const RECORD_ID = /^[a-z]+_[0-9a-f]{12}$/;
-
-function idsNamedBy(record: Stored): string[] {
-  return Object.values(record.fields).flatMap((value) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && RECORD_ID.test(item)) : []));
-}
-
-export function wholeRecord(record: Stored): string {
-  const { pending } = record.fields as Fields & { pending?: PendingChange[] };
-  const held = record.type === "increment" && pending !== undefined && pending.length > 0 ? pendingSaid(pending) : [];
-  const listed = record.type === "increment" && (((record.fields as Fields).capabilities as string[] | undefined) ?? []).length > 0;
-  const lines = listed ? recordLines(record).replace(/^capabilities:/m, "capabilities (queue-time prediction):") : recordLines(record);
-  const prediction = record.type === "increment" ? incrementPrediction(record.fields as Fields & { capabilities?: string[]; noneNeeded?: string }) : [];
-  return [lines, ...prediction, ...held].join("\n");
-}
-
-function incrementPrediction(fields: { capabilities?: string[]; noneNeeded?: string }): string[] {
-  const prediction = fields.noneNeeded !== undefined
-    ? "Queue-time capability prediction: none needed"
-    : (fields.capabilities ?? []).length > 0
-      ? undefined
-      : "Queue-time capability prediction: not checked";
-  return [...(prediction === undefined ? [] : [prediction]), "The taking session claims what it actually needs, including capabilities discovered mid-work."];
-}
-
-async function newestEntryLine(library: Library, id: string): Promise<string[]> {
-  const newest = (await library.history({ id, newest: 1 })).at(-1);
-  return newest === undefined ? [] : [`Newest history entry: ${newest.seq} (${newest.at}, by ${newest.actor ?? "a writer who gave no name"}); to edit it, name it as read: library edit ${id} … --read ${newest.seq}`];
-}
 
 const read = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
@@ -323,15 +274,9 @@ async function heldOnIncrement(context: LibraryVerbContext, change: PlanChange):
   return increment === undefined ? undefined : heldSaid(increment);
 }
 
-function pendingSaid(pending: readonly PendingChange[]): string[] {
-  const said = (value: unknown): string => (value === null || value === undefined ? "(none)" : typeof value === "string" ? value : JSON.stringify(value));
-  return [
-    `pending: ${pending.length} ${pending.length === 1 ? "change" : "changes"}, applied when its branch merges:`,
-    ...pending.flatMap((change) => [
-      `  ${change.record}  [${change.type}]  read at history entry ${change.base}`,
-      ...("retire" in change ? [`    retire: ${change.retire}`] : Object.entries(change.after).map(([field, value]) => `    ${field}: ${said(change.before[field])} -> ${said(value)}`)),
-    ]),
-  ];
+async function waitingAsRecord(context: LibraryVerbContext, id: string): Promise<Stored | null> {
+  const waiting = await waitingRecord(context.library, await context.claims(), context.session, id);
+  return waiting === undefined ? null : ({ id, type: waiting.change.type, fields: waiting.change.after } as unknown as Stored);
 }
 
 const edit = verb({
@@ -351,7 +296,8 @@ const edit = verb({
     const library = context.library;
     if (id === ANCHOR_ID) return editAnchor(fieldsOf(named), context);
     if (id === PR_CUTOVER_ID) return editCutover(fieldsOf(named), context);
-    const record = await library.get(id);
+    const stored = await library.get(id);
+    const record = stored ?? (await waitingAsRecord(context, id));
     if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
     if (record.type === "fyi") throw new VerbRefusal(`library edit does not edit FYIs: put it on an arc with \`storytree fyi place ${id} --arc <arc>\`, mark it with \`storytree fyi heard ${id}\` or \`storytree fyi unheard ${id}\`, or record a corrected one in its place with \`storytree fyi new --title <t> --what <text|@file> --about <id|path|PR> --replaces ${id}\``);
     const asGiven = fieldsOf(named, record.type);
@@ -393,7 +339,7 @@ const edit = verb({
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
       return {
-        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)}${renumbered(done.title, true)} To apply it now, run this edit again with --live: it takes these fields off that pending change.`,
+        text: `Your edit of ${record.type} ${id} (${Object.keys(fields).join(", ")}) is ${heldSaid(done.held)}${renumbered(done.title, true)}${stored === null ? "" : " To apply it now, run this edit again with --live: it takes these fields off that pending change."}`,
         next: [{ command: `library read ${done.held}`, why: "see its pending changes" }],
       };
     }
@@ -469,6 +415,11 @@ const retire = verb({
     const id = needed(given, "the record's id");
     const reason = needed(why, "--reason");
     const type = (await context.library.get(id))?.type ?? "";
+    const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
+    if (waiting !== undefined) {
+      await context.library.dropPending(waiting.increment, id, reason, context.writer!);
+      return { text: `Dropped the waiting ${waiting.change.type} ${id} from increment ${waiting.increment}: it no longer waits there.` };
+    }
     const refused = type === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
     if (refused !== undefined) throw new VerbRefusal(refused);
     if (PLAN_TYPES.has(type)) {
@@ -612,7 +563,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
-export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid } from "../../work/index.js";
+export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid, waitingRecord } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

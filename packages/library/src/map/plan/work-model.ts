@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
-import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
+import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
 import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
@@ -141,17 +141,17 @@ export class WorkModel {
     return this.editCapability(id, { proposed }, options);
   }
 
-  addContract(contract: NewContract, options?: ContractWriteOptions): Promise<SchemaRecord<"contract">> {
+  addContract(contract: NewContract, options?: ContractWriteOptions & { readonly id?: string }): Promise<SchemaRecord<"contract">> {
     return this.#serially(async () => {
       if (contract.edge !== undefined && contract.capability === undefined) return this.#addEdgeContract(contract, options);
       this.#refusePlugins("contract", "capability", await this.#pluginOfCapability(contract.capability));
       await checkReference(this.#records, "capability", contract.capability, "capability");
-      const title = await this.#numbered(contract.title, contract.capability!, options?.testedNumbers ?? []);
+      const title = await this.#numbered(contract.title, contract.capability!, options?.testedNumbers ?? [], options?.id);
       return this.#records.create("contract", { ...contract, title }, options);
     });
   }
 
-  addEdge(edge: NewEdge, options?: CapabilityWriteOptions): Promise<SchemaRecord<"edge">> {
+  addEdge(edge: NewEdge, options?: CapabilityWriteOptions & { readonly id?: string }): Promise<SchemaRecord<"edge">> {
     return this.#serially(async () => {
       const { pending = [], levels: _levels, ...write } = options ?? {};
       await checkReference(this.#records, "from", edge.from, "capability");
@@ -165,8 +165,7 @@ export class WorkModel {
         if (from.fields.story !== to.fields.story) refuse("to", `${to.id} is another story's capability: a link between stories is a dependsOn on ${from.id}, not an edge`);
         const face = await faceOf(this.#records, from.id);
         if (face.includes(to.id)) refuse("to", `${from.id} already depends on ${to.id}`);
-        const retired = new Set(pending.flatMap((change) => ("retire" in change ? [change.record] : [])));
-        const known = await faces(this.#records, retired);
+        const known = await faces(this.#records, pending);
         await this.#refuseLoop(from.id, [...(known.get(from.id) ?? []), to.id], known);
       }
       return this.#records.create("edge", edge, write);
@@ -256,6 +255,10 @@ export class WorkModel {
     if (owners !== undefined) await this.#refusePended(number, owners, self);
   }
 
+  async refuseLoop(id: string, dependsOn: readonly unknown[], pending: readonly PendingPlanChange[]): Promise<void> {
+    await this.#refuseLoop(id, dependsOn, await faces(this.#records, pending));
+  }
+
   async #movedTitle(title: string, capability: string, tested: readonly string[], self: string): Promise<string | undefined> {
     const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
     if (prefix === undefined || contractNumber(title)?.startsWith(`${prefix}.`)) return undefined;
@@ -308,7 +311,7 @@ export class WorkModel {
   async #numbered(title: string, capability: string, tested: readonly string[], self?: string): Promise<string> {
     if (typeof title !== "string" || !couldBeId(capability)) return title;
     if (contractNumber(title) !== undefined) {
-      await this.#refuseTakenNumber(title, capability);
+      await this.#refuseTakenNumber(title, capability, self);
       return separated(title);
     }
     const prefix = /^(\d+) · /.exec((await this.#titleOf(capability)) ?? "")?.[1];
@@ -324,7 +327,7 @@ export class WorkModel {
     const capabilities = await this.#records.list("capability");
     const story = capabilities.find(({ id }) => id === capability)?.fields.story;
     const inStory = new Set(capabilities.filter((one) => one.fields.story === story).map(({ id }) => id));
-    const edges = (await this.#records.list("edge")).filter(({ fields }) => inStory.has(fields.from)).map(({ id }) => id);
+    const edges = (await this.#links()).filter(({ from }) => inStory.has(from)).map(({ id }) => id);
     return new Set([capability, ...edges]);
   }
 
@@ -333,8 +336,14 @@ export class WorkModel {
     const story = from === undefined ? undefined : ((await this.#records.get(from)) as SchemaRecord<"capability"> | null)?.fields.story;
     if (story === undefined) return undefined;
     const capabilities = (await this.#records.list("capability")).filter((capability) => capability.fields.story === story).map(({ id }) => id);
-    const edges = (await this.#records.list("edge")).filter((other) => capabilities.includes(other.fields.from)).map(({ id }) => id);
+    const edges = (await this.#links()).filter(({ from }) => capabilities.includes(from)).map(({ id }) => id);
     return new Set([...capabilities, ...edges]);
+  }
+
+  async #links(): Promise<{ id: string; from: string }[]> {
+    const open = await this.#records.select("increment", ["pending"], { not: { status: "closed" } });
+    const waiting = open.flatMap((increment) => increment.fields.pending ?? []).flatMap((change) => (change.type === "edge" && isNew(change) ? [{ id: change.record, from: change.after["from"] as string }] : []));
+    return [...(await this.#records.list("edge")).map(({ id, fields }) => ({ id, from: fields.from })), ...waiting];
   }
 
   async #pended(owners: ReadonlySet<string>, self: string | undefined): Promise<{ number: string | undefined; contract: string; increment: string }[]> {
@@ -344,7 +353,7 @@ export class WorkModel {
         if (change.type !== "contract" || change.record === self || !("after" in change)) continue;
         const { title, capability, edge } = change.after as ContractEdit;
         if (title === undefined && capability === undefined && edge === undefined) continue;
-        const live = (await this.#records.get(change.record)) as SchemaRecord<"contract"> | null;
+        const live = isNew(change) ? { fields: change.after as FieldsOf<"contract"> } : ((await this.#records.get(change.record)) as SchemaRecord<"contract"> | null);
         if (live === null || !owners.has(capability ?? edge ?? live.fields.capability ?? live.fields.edge ?? "")) continue;
         held.push({ number: contractNumber(title ?? live.fields.title), contract: change.record, increment: increment.id });
       }
@@ -499,7 +508,7 @@ export class WorkModel {
     const { testedNumbers: tested = [], ...write } = options ?? {};
     if (typeof contract.title !== "string") return this.#records.create("contract", contract, write);
     if (contractNumber(contract.title) !== undefined) {
-      await this.#refuseTakenStoryNumber(contract.title, contract.edge!);
+      await this.#refuseTakenStoryNumber(contract.title, contract.edge!, (options as { readonly id?: string } | undefined)?.id);
       return this.#records.create("contract", { ...contract, title: separated(contract.title) }, write);
     }
     return this.#records.create("contract", { ...contract, title: await this.#numbered(contract.title, from!, tested) }, write);

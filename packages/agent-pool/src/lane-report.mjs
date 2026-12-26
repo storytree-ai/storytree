@@ -70,6 +70,11 @@ export async function main(args, { env = process.env, now = Date.now, fetch = gl
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  http.setGlobalProxyFromEnv?.();
+  try {
+    http.setGlobalProxyFromEnv?.();
+  } catch {
+    console.log("lane report not sent: the proxy the environment names cannot be used");
+    process.exit(1);
+  }
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }

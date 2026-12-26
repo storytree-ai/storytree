@@ -6,6 +6,7 @@ import { git } from "@storytree/project-and-caller/testing/folders";
 import { readSessions } from "../sessions/index.js";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
+import { STANDING_CLAIMS } from "./standing.js";
 import { sessionTools, type ToolCall } from "../door/tools.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { WORDS, withWorld, worktrees, branches, statusOf } from "../testing/workspace-world.js";
@@ -30,6 +31,38 @@ test("5.12 session A makes a workspace for a proposed increment: a new folder wh
     assert.equal(await statusOf(library, increment), "active");
 
 
+  });
+});
+
+test("5.12 · making a workspace for a proposed increment with two listed capabilities claims the increment and both on the new branch, reading who holds what outside the claim lock at most twice", async () => {
+  await withWorld(async ({ log, library, project, park, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = (await library.addCapability({ title: "Form", story: story.id })).id;
+    const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
+    const increment = await park("email form");
+    await library.editIncrement(increment, { capabilities: [form, mail] });
+    const reading = log.reading.bind(log);
+    let standingReads = 0;
+    log.reading = (of) => {
+      const reads = reading(of);
+      return {
+        ...reads,
+        read: (query) => {
+          if (query.text === STANDING_CLAIMS.text) standingReads += 1;
+          return reads.read(query);
+        },
+      };
+    };
+
+    const made = await makeWorkspace(as("A"), increment, "building the email form", { allOpenPulls: async () => new Map() });
+    const outsideTheLock = standingReads;
+
+    assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
+    assert.deepEqual(
+      (await readClaims(log, project)).map((one) => [one.increment ?? one.capability, one.session, one.branch]).sort(),
+      [[increment, "A", made.branch], [form, "A", made.branch], [mail, "A", made.branch]].sort(),
+    );
+    assert.ok(outsideTheLock >= 1 && outsideTheLock <= 2, `who holds what was read ${outsideTheLock} times outside the claim lock`);
   });
 });
 

@@ -403,6 +403,26 @@ test("5.55 several capabilities are claimed in one call, in ascending id order w
   });
 });
 
+test("5.55 · an increment this session already holds counts as taken in a claim of several, even when its claim read idle before the call and a wait has since landed on it: both are held after", async () => {
+  await withWorld(async ({ log, library, project, emailForm, as }) => {
+    const { park } = await arcOf(library);
+    const [held, blocker] = [await park("email form", [emailForm]), await park("design")];
+    assert.ok((await claim(as("A"), held, "building the email form")).ok);
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-ended", reason: "other" });
+    await library.addWait(held, blocker, "the design comes first");
+    assert.equal((await readClaim(log, project, held))?.holder, "idle", "quiet before the call");
+
+    const taken = await claimAll(as("A"), [held, emailForm], "building the email form");
+
+    assert.ok(taken.ok, JSON.stringify(taken));
+    assert.deepEqual(taken.claims.map((one) => [one.claim.increment ?? one.claim.capability, one.alreadyHeld === true]), [[emailForm, false], [held, true]]);
+    assert.deepEqual(
+      (await readClaims(log, project)).map((one) => [one.increment ?? one.capability, one.session, one.holder]).sort(),
+      [[emailForm, "A", "live"], [held, "A", "live"]].sort(),
+    );
+  });
+});
+
 test("5.57 a session clearing an owner wait to finish the increment itself claims it first, through that wait, so it holds it from the clear until the close; anything else still holding it refuses the claim and leaves the wait standing", async () => {
   await withWorld(async ({ log, project, library, as }) => {
     const { arc, park } = await arcOf(library);

@@ -19,11 +19,13 @@ for (const backend of [memory, postgres]) {
       }
     });
   };
-  contract("10.54", "an active increment takes a pending change to a story, capability or contract it did not plan, leaving the live record alone; a second change merges; one another open increment holds is refused naming it", async ({ work, flight, records, transactions }) => {
+  contract("10.54", "an active increment takes a pending change to a story, capability, contract or link it did not plan, leaving the live record alone; a second change merges; one another open increment holds is refused naming it", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const promise = await work.addContract({ title: "Accepts a valid address", capability: form.id });
+    const mailer = await work.addCapability({ title: "Mailer", story: story.id });
+    const sends = await work.addEdge({ from: mailer.id, to: form.id });
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     const other = await flight.addIncrement({ arc: arc.id, ...WORK });
     const latest = async (id: string) => (await transactions.history({ id, newest: 1 }))[0]!.seq;
@@ -53,6 +55,9 @@ for (const backend of [memory, postgres]) {
       { record: form.id, type: "capability", base, before: { title: form.fields.title, description: null }, after: { title: "Address form", description: "Where they type it" } },
       { record: promise.id, type: "contract", base: await latest(promise.id), retire: "overtaken by the address form" },
     ], "merged: the first base and before stay");
+    const unsent = { record: sends.id, type: "edge", base: await latest(sends.id), retire: "read some other way" };
+    assert.deepEqual(await flight.pendChange(increment.id, { record: sends.id, retire: "read some other way" }), { pending: unsent }, "a link waits as they do");
+    assert.deepEqual(await records.get(sends.id), sends, "the live link is left alone");
 
     await flight.advanceIncrement(other.id, "active");
     const held = await transactions.history();
@@ -119,7 +124,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await work.projectTree(), live, "every other reader reads the live nesting");
   });
 
-  contract("10.56", "pending changes apply through the editors when the increment lands, marked with the pull request; stale or refused ones are parked as residue on its arc; applying again applies nothing twice", async ({ work, flight, records, transactions }) => {
+  contract("10.56", "pending changes apply through the editors when the increment lands, the history entry of a record it changes or retires marked with the pull request; stale or refused ones are parked as residue on its arc, naming the history entry that moved a changed record; applying again applies nothing twice", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -317,11 +322,12 @@ for (const backend of [memory, postgres]) {
     }
   });
 
-  contract("10.59", "an open increment drops one pending change by its record, with a reason, its history saying so and the live plan left as it was; a record it holds no change for, or a closed increment, is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  contract("10.59", "an open increment drops one pending change by its record, with a reason, its history saying so and the live plan left as it was; a record it holds no change for, a waiting link an existing contract is pending a move onto, or a closed increment, is refused with nothing written", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const link = await work.addCapability({ title: "Confirmation link", story: story.id });
+    const promise = await work.addContract({ title: "Accepts a valid address", capability: form.id });
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     await flight.advanceIncrement(increment.id, "active");
     await flight.pendChange(increment.id, { record: form.id, fields: { title: "Address form" } });
@@ -343,6 +349,19 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), closed, "nothing was written");
     assert.ok(before.length < closed.length);
     assert.equal(await flight.dropPending("increment_000000000000", form.id, "x"), null);
+
+    const moving = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await flight.advanceIncrement(moving.id, "active");
+    const waiting = await flight.pendNew(moving.id, { type: "edge", fields: { from: link.id, to: form.id } });
+    assert.ok(waiting !== null && "pending" in waiting, JSON.stringify(waiting));
+    const edge = waiting.pending.record;
+    await flight.pendChange(moving.id, { record: promise.id, fields: { edge } });
+    const moved = await transactions.history();
+    await assert.rejects(flight.dropPending(moving.id, edge, "unwanted"), (error: unknown) => error instanceof RangeError && (error.message.includes(edge) || error.message.includes(promise.id)), "a contract is pending a move onto it");
+    assert.deepEqual(await transactions.history(), moved, "nothing was written");
+    await flight.dropPending(moving.id, promise.id, "stays where it is");
+    await flight.dropPending(moving.id, edge, "unwanted");
+    assert.equal(((await records.get(moving.id)) as SchemaRecord<"increment">).fields.pending, undefined, "with the move gone the link drops");
   });
 
   contract("10.61", "a pending edit to a plugin's story, capability or contract is refused before it is staged, naming the plugin's plan file, with nothing written, while another story's record still pends", async ({ work, flight, records, transactions }) => {
@@ -837,6 +856,30 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), unchanged, "nothing was written");
     assert.equal(await pendingOf(refused), undefined);
     assert.equal(await flight.pendChanges("increment_000000000000", [{ record: refused.valid, fields: { capability: refused.link } }]), null);
+  });
+
+  contract("4.67", "a contract waiting on a link that waits on an open increment holds its number: the next contract of the story numbered from that capability is given the number after it, one naming the number is refused naming the increment, and a closed increment holds none", async (library) => {
+    const { work, records, transactions } = library;
+    const { retrieval, api, notes, active, titleOf, planned } = await numberedPlan(library);
+    const reads = await work.addEdge({ from: api.id, to: notes.id });
+    const increment = await active();
+    const [edge, waiting] = ["edge_0000000000aa", "contract_0000000000aa"];
+    await records.edit(increment, {
+      pending: [
+        { record: edge, type: "edge", base: 0, before: {}, after: { from: retrieval.id, to: api.id } },
+        { record: waiting, type: "contract", base: 0, before: {}, after: { edge, title: "3.2 · Retrieval asks the API" } },
+      ],
+    });
+
+    assert.equal(await titleOf(await planned(retrieval.id, "Reads notes")), "3.3 · Reads notes", "planned past the waiting contract's number");
+    const before = await transactions.history();
+    const taken = takenBy("3.2", waiting, increment);
+    await assert.rejects(work.addContract({ title: "3.2 · Drops duplicates", capability: retrieval.id }), taken, "on the capability");
+    await assert.rejects(work.addContract({ title: "3.2 · Drops duplicates", edge: reads.id }), taken, "on a link of the story");
+    assert.deepEqual(await transactions.history(), before, "nothing was written");
+
+    await records.edit(increment, { status: "closed", outcome: { date: "2026-12-26", note: "abandoned", disposition: "failed" } });
+    assert.equal((await work.addContract({ title: "3.2 · Drops duplicates", capability: retrieval.id })).fields.title, "3.2 · Drops duplicates", "a closed increment holds none");
   });
 }
 

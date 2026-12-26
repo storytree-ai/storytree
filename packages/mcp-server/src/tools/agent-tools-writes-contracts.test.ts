@@ -352,8 +352,9 @@ test("9.18 apply_pending applies an open increment's pending plan changes under 
   });
 });
 
-test("9.31 · plan_contract given an open increment adds the new contract to that increment's links, so selecting its arc rings the contract's gate; an id that is not an open increment is refused before any write", async () => {
+test("9.31 · plan_contract given an open increment adds a contract it writes live to that increment's links, so selecting its arc rings the contract's gate; one that waits with its link on an increment is listed there instead, and the answer says so; an id that is not an open increment is refused before any write", async () => {
   await withProject(async ({ folder, library }) => {
+    git(folder, "init", "-b", "claude/reading-link");
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc, story, capability: form } = await planned(agent);
       const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
@@ -380,6 +381,21 @@ test("9.31 · plan_contract given an open increment adds the new contract to tha
       const tree = await library.projectTree();
       assert.equal(tree.stories[0]!.edges?.[0]?.contracts.length, before, "nothing was written on a refusal");
       assert.deepEqual(tree.stories[0]!.capabilities.find(({ id }) => id === form)?.contracts, [], "nothing was written on a refusal");
+
+      const welcome = idOf(await agent.call("plan_capability", { story, title: "Welcome email", ...FOUNDED }));
+      const holding = idOf(await agent.call("park_increment", { arc, title: "Welcome reads the form", objective: "Read it", body: "Red then green" }));
+      const cited = idOf(await agent.call("park_increment", { arc, title: "Check the welcome", objective: "Check it", body: "Red then green", links: [story] }));
+      assert.equal((await agent.call("claim", { increment: holding, reason: "driving the welcome" })).isError, false);
+      const waits = idOf(await agent.call("plan_edge", { from: welcome, to: form }));
+      const held = await agent.call("plan_contract", { edge: waits, increment: cited, title: "Welcome reads the checked address" });
+      assert.equal(held.isError, false, held.text);
+      assert.match(held.text, /wait/i, held.text);
+      assert.ok(held.text.includes(holding), held.text);
+      assert.doesNotMatch(held.text, /links, so selecting/, held.text);
+      assert.deepEqual(((await library.get(cited))?.fields as { links?: string[] }).links, [story], "the waiting contract is not added to the increment's links");
+      const listed = ((await library.get(holding))?.fields as { pending?: { record: string }[] }).pending ?? [];
+      assert.deepEqual(listed.map(({ record }) => record), [waits, idOf(held)], "it is listed with its link on the increment that holds it");
+      assert.equal(await library.get(idOf(held)), null);
     });
   });
 });
@@ -512,7 +528,6 @@ test("9.60 · plan_edge's new description of a link the story already has is wri
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc, story, capability: form } = await planned(agent);
       const link = idOf(await agent.call("plan_capability", { story, title: "Confirmation link", ...FOUNDED }));
-      const welcome = idOf(await agent.call("plan_capability", { story, title: "Welcome email", ...FOUNDED }));
       const edge = idOf(await agent.call("plan_edge", { from: link, to: form, description: "Reads the typed address" }));
       const described = async (id: string) => ((await library.get(id))?.fields as { description?: string }).description;
       const redescribed = async (from: string, id: string, description: string) => {
@@ -529,8 +544,9 @@ test("9.60 · plan_edge's new description of a link the story already has is wri
 
       const increment = idOf(await agent.call("park_increment", { arc, title: "Welcome", objective: "Greet them", body: "Red then green" }));
       assert.equal((await agent.call("claim", { increment, reason: "driving the welcome" })).isError, false);
-      const planned60 = idOf(await agent.call("plan_edge", { from: welcome, to: form }));
-      await redescribed(welcome, planned60, "Greets the address the form took");
+      const thanks = idOf(await agent.call("plan_capability", { story, title: "Thank you", ...FOUNDED }));
+      const planned60 = idOf(await agent.call("plan_edge", { from: thanks, to: form }));
+      await redescribed(thanks, planned60, "Greets the address the form took");
       assert.deepEqual(((await library.get(increment))?.fields as { pending?: unknown[] }).pending ?? [], [], "nothing waits on the increment");
     });
   });

@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import * as cloudModule from "./cloud.mjs";
 import { CLAIM_GRACE_MS, cloudCounts, cloudOverflow, judgeLanes } from "./cloud.mjs";
+import { pickPool } from "./feed.mjs";
 
 const T0 = Date.parse("2026-11-06T04:00:00Z");
 
@@ -13,10 +14,10 @@ function work(ids, extra = {}) {
   };
 }
 
-function overflowOf({ clock = () => T0, lines = [], ledger = {}, history, beats, body } = {}) {
+function overflowOf({ clock = () => T0, lines = [], ledger = {}, history, beats, body, route } = {}) {
   const cloud = cloudOverflow({
     config: { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, secrets: async () => ({ token: "sk-ant-oat01-x" }), file: "/lanes/pool-cloud.json", now: clock, say: (line) => lines.push(line),
-    history, beats, ...(body ? { body } : {}),
+    history, beats, route, ...(body ? { body } : {}),
     read: async () => { if (!ledger.text) throw Object.assign(new Error("none"), { code: "ENOENT" }); return ledger.text; },
     write: async (_, text) => { ledger.text = text; },
     fire: async () => { throw new Error("nothing fires here"); },
@@ -100,7 +101,7 @@ test("3.50 · a lane holding a live claim whose beats stopped, its last beat end
   const claimed = iso(T0 + 2 * MIN);
   const lastBeat = iso(T0 + 10 * MIN);
   const judge = async (now, beat) => {
-    const one = overflowOf({ ledger: { text: beatLedger([liveLane()], iso(T0 - MIN)) }, clock: () => now, history: async () => [], beats: async () => beat });
+    const one = overflowOf({ ledger: { text: beatLedger([liveLane()], iso(T0 - MIN)) }, clock: () => now, history: async () => [], beats: async () => beat, route: async () => "up" });
     const flying = await one.cloud.live(heldBy(claimed));
     return { flying, lane: JSON.parse(one.ledger.text).lanes[0], lines: one.lines };
   };
@@ -120,8 +121,8 @@ test("3.50 · a lane holding a live claim whose beats stopped, its last beat end
 
 const HOUR = 60 * MIN;
 const waitingLane = (extra = {}) => liveLane({ state: "waiting", ...extra });
-const judgeOne = async (lane, { now, found = work(["a"]), beat, history = [], body = "" }) => {
-  const one = overflowOf({ ledger: { text: beatLedger([lane], iso(T0 - MIN)) }, clock: () => now, history: async () => history, body: async () => body, beats: async () => beat });
+const judgeOne = async (lane, { now, found = work(["a"]), beat, history = [], body = "", route }) => {
+  const one = overflowOf({ ledger: { text: beatLedger([lane], iso(T0 - MIN)) }, clock: () => now, history: async () => history, body: async () => body, beats: async () => beat, route });
   const flying = await one.cloud.live(found);
   return { flying, lane: JSON.parse(one.ledger.text).lanes[0], lines: one.lines };
 };
@@ -176,7 +177,7 @@ test("3.50 · a lane judged failed while its latest beat since its fire has not 
   assert.deepEqual([released.lane.state, released.lane.why, released.lane.beating], ["failed", "its claim was released with no hand-over", true]);
   const idle = await judgeOne(liveLane(), { now, found: work(["a"], { claims: [{ increment: "a", session: "session_cloud", holder: "idle", since: iso(T0 + 5 * MIN) }] }), beat: fresh });
   assert.deepEqual([idle.lane.state, idle.lane.beating], ["failed", true]);
-  const silent = await judgeOne(liveLane(), { now: T0 + 40 * MIN, found: heldBy(iso(T0 + 5 * MIN)), beat: fresh });
+  const silent = await judgeOne(liveLane(), { now: T0 + 40 * MIN, found: heldBy(iso(T0 + 5 * MIN)), beat: fresh, route: async () => "up" });
   assert.deepEqual([silent.lane.state, silent.lane.why, silent.lane.beating], ["failed", `went silent at ${fresh.at}, holding its claim`, true], "its beat has not ended");
 
   const ended = await judgeOne(liveLane(), { now, history, beat: { ...fresh, ended: iso(T0 + 20 * MIN) } });
@@ -306,4 +307,189 @@ test("3.50 · a lane with the watcher marked beating whose increment then closes
   assert.deepEqual([landed.lane.state, landed.lane.beating], ["landed", true]);
   const ended = await looked(liveLane({ state: "handed", beating: true }), { now: T0 + 20 * MIN + 30_000, found: closedWork("landed"), beat: { ...beat, ended: iso(T0 + 20 * MIN) } });
   assert.deepEqual([ended.lane.state, "beating" in ended.lane], ["landed", false]);
+});
+
+const LAST_BEAT = T0 + 10 * MIN;
+const beatAt = (ms) => ({ session: "session_cloud", at: iso(ms) });
+const idleBy = (since) => work(["a"], { claims: [{ increment: "a", session: "session_cloud", holder: "idle", since }] });
+const HOLDERS = [
+  ["live", heldBy(iso(T0 + 2 * MIN)), `went silent at ${iso(LAST_BEAT)}, holding its claim`],
+  ["idle", idleBy(iso(T0 + 2 * MIN)), "its holder session_cloud reads idle"],
+];
+
+test("3.50 · a lane holding a claim, live or idle, whose beats stopped is kept live while the route to the library since its last beat reads dropped or unknown, cannot be read or has no reader", async () => {
+  const routes = [["dropped", async () => "dropped"], ["unknown", async () => "unknown"], ["unreadable", async () => { throw new Error("journalctl: not found"); }], ["no reader", undefined]];
+  for (const [holder, found] of HOLDERS) {
+    for (const [how, route] of routes) {
+      const { flying, lane } = await judgeOne(liveLane(), { now: LAST_BEAT + 5 * MIN, found, beat: beatAt(LAST_BEAT), route });
+      assert.deepEqual([flying, lane.state, lane.why], [["a"], "live", undefined], `${holder} claim, route ${how}`);
+    }
+  }
+});
+
+test("3.50 · a lane cut off from the library is kept until an hour and a minute after its last beat, then fails as went silent or as its holder reading idle, and fails so at once when that beat says ended or the route reads up", async () => {
+  assert.equal(cloudModule.LIBRARY_RETRY_MS, HOUR, "the retry hour");
+  const beat = beatAt(LAST_BEAT);
+  for (const [holder, found, why] of HOLDERS) {
+    const judge = async (now, seen, word) => {
+      const { flying, lane } = await judgeOne(liveLane(), { now, found, beat: seen, route: async () => word });
+      return [flying, lane.state, lane.why];
+    };
+    assert.deepEqual(await judge(LAST_BEAT + HOUR + MIN - 1, beat, "dropped"), [["a"], "live", undefined], `${holder}: just within`);
+    assert.deepEqual(await judge(LAST_BEAT + HOUR + MIN + 1, beat, "dropped"), [[], "failed", why], `${holder}: just past`);
+    assert.deepEqual(await judge(LAST_BEAT + 2 * MIN, { ...beat, ended: iso(LAST_BEAT + 1000) }, "dropped"), [[], "failed", why], `${holder}: an ended beat`);
+    assert.deepEqual(await judge(LAST_BEAT + 2 * MIN, beat, "up"), [[], "failed", why], `${holder}: the route up`);
+  }
+});
+
+test("3.50 · a lane cut off from the library that beats again stays live on its claim, and its hour runs from the new beat", async () => {
+  const ledger = { text: beatLedger([liveLane()], iso(T0 - MIN)) };
+  const look = async (now, beat) => {
+    const one = overflowOf({ ledger, clock: () => now, history: async () => [], beats: async () => beat, route: async () => "dropped" });
+    const flying = await one.cloud.live(heldBy(iso(T0 + 2 * MIN)));
+    const [lane] = JSON.parse(ledger.text).lanes;
+    return [flying, lane.state, lane.why, lane.claimed];
+  };
+  const kept = [["a"], "live", undefined, "session_cloud"];
+  const back = LAST_BEAT + 45 * MIN;
+  assert.deepEqual(await look(LAST_BEAT + 40 * MIN, beatAt(LAST_BEAT)), kept, "cut off for 40 minutes");
+  assert.deepEqual(await look(back + 5000, beatAt(back)), kept, "back");
+  assert.deepEqual(await look(back + 50 * MIN, beatAt(back)), kept, "cut off again, over an hour after the first beat it missed");
+});
+
+test("3.50 · the route is asked only for a lane that holds a claim and whose beat has gone silent, since that lane's own last beat, and each such lane is judged by its own answer", async () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  const now = T0 + 20 * MIN;
+  const found = work(ids, { claims: ["a", "b", "c", "e"].map((increment) => ({ increment, session: "session_cloud", holder: "live", since: iso(T0 + 2 * MIN) })) });
+  const beats = { a: beatAt(T0 + 10 * MIN), b: beatAt(T0 + 12 * MIN), c: beatAt(now - 30_000), d: beatAt(T0 + 11 * MIN) };
+  const asked = [];
+  const one = overflowOf({ ledger: { text: beatLedger(ids.map((increment) => liveLane({ increment })), iso(T0 - MIN)) }, clock: () => now, history: async () => [], body: async () => "",
+    beats: async (lane) => beats[lane.increment], route: async (since) => { asked.push(since); return since === iso(T0 + 10 * MIN) ? "up" : "dropped"; } });
+  await one.cloud.live(found);
+  assert.deepEqual([...new Set(asked)].sort(), [iso(T0 + 10 * MIN), iso(T0 + 12 * MIN)], "a and b alone are silent and hold a claim");
+  assert.deepEqual(JSON.parse(one.ledger.text).lanes.map((lane) => [lane.increment, lane.state]), [["a", "failed"], ["b", "live"], ["c", "live"], ["d", "live"], ["e", "live"]]);
+});
+
+test("3.42 · while a lane is held as cut off from the library, its claim reading idle, the box is offered neither its increment nor one sharing its listed capabilities", async () => {
+  const base = { ...idleBy(iso(T0 + 2 * MIN)), increments: work(["a", "b", "c"]).increments };
+  const found = { ...base, increments: base.increments.map((one) => (one.id === "b" ? { ...one, capabilities: ["capability_a"] } : one)) };
+  const now = LAST_BEAT + 10 * MIN;
+  const one = overflowOf({ ledger: { text: beatLedger([liveLane()], iso(T0 - MIN)) }, clock: () => now, history: async () => [], beats: async () => beatAt(LAST_BEAT), route: async () => "dropped" });
+  const running = await one.cloud.live(found);
+  assert.deepEqual(pickPool(found, { running, max: Infinity, now }).picks.map((pick) => pick.id), ["c"]);
+});
+
+const LOST = [
+  `2026-12-23T15:31:41.818131+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z WRN Serve tunnel error error="accept stream listener error: failed to accept QUIC stream: timeout: no recent network activity" connIndex=3 event=0`,
+  `2026-12-23T15:31:41.819311+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z WRN Serve tunnel error error="datagram manager error: timeout: no recent network activity" connIndex=1 event=0`,
+  `2026-12-23T15:31:41.826477+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z WRN Serve tunnel error error="accept stream listener error: failed to accept QUIC stream: timeout: no recent network activity" connIndex=2 event=0`,
+  `2026-12-23T15:31:42.082046+11:00 box cloudflared[2642]: 2026-12-23T04:31:42Z ERR Serve tunnel error error="accept stream listener error: failed to accept QUIC stream: timeout: no recent network activity" connIndex=0 event=0`,
+];
+const REDIALLING = [
+  `2026-12-23T15:31:43.305288+11:00 box cloudflared[2642]: 2026-12-23T04:31:43Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=0 event=0`,
+  `2026-12-23T15:31:56.262776+11:00 box cloudflared[2642]: 2026-12-23T04:31:56Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=2 event=0`,
+  `2026-12-23T15:31:56.263475+11:00 box cloudflared[2642]: 2026-12-23T04:31:56Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=1 event=0`,
+  `2026-12-23T15:31:56.263475+11:00 box cloudflared[2642]: 2026-12-23T04:31:56Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=3 event=0`,
+];
+const BACK = [
+  `2026-12-23T15:32:58.342239+11:00 box cloudflared[2642]: 2026-12-23T04:32:58Z INF Registered tunnel connection connIndex=0 event=0 location=syd08 protocol=quic`,
+  `2026-12-23T15:33:55.853720+11:00 box cloudflared[2642]: 2026-12-23T04:33:55Z INF Registered tunnel connection connIndex=3 event=0 location=syd08 protocol=quic`,
+  `2026-12-23T15:33:55.869320+11:00 box cloudflared[2642]: 2026-12-23T04:33:55Z INF Registered tunnel connection connIndex=2 event=0 location=syd07 protocol=quic`,
+  `2026-12-23T15:33:55.871956+11:00 box cloudflared[2642]: 2026-12-23T04:33:55Z INF Registered tunnel connection connIndex=1 event=0 location=syd06 protocol=quic`,
+];
+const DROP = [...LOST, ...REDIALLING, ...BACK];
+const RESTARTED = [
+  "2026-12-20T06:40:07.665544+11:00 box systemd[1]: Stopping storytree-cloudflared.service - storytree: cloudflared...",
+  "2026-12-20T06:40:07.861373+11:00 box cloudflared[2205]: 2026-12-19T19:40:07Z INF Unregistered tunnel connection connIndex=3 event=0",
+  "2026-12-20T06:40:07.889189+11:00 box cloudflared[2205]: 2026-12-19T19:40:07Z INF Unregistered tunnel connection connIndex=0 event=0",
+  "2026-12-20T06:40:17.722906+11:00 box systemd[1]: Stopped storytree-cloudflared.service - storytree: cloudflared...",
+  "-- Boot 00000000000000000000000000000000 --",
+  "2026-12-20T06:41:19.870220+11:00 box systemd[1]: Started storytree-cloudflared.service - storytree: cloudflared...",
+  "2026-12-20T06:41:20.336052+11:00 box cloudflared[2642]: 2026-12-19T19:41:20Z INF Registered tunnel connection connIndex=0 event=0 location=syd08 protocol=quic",
+  "2026-12-20T06:41:21.125818+11:00 box cloudflared[2642]: 2026-12-19T19:41:21Z INF Registered tunnel connection connIndex=1 event=0 location=syd06 protocol=quic",
+  "2026-12-20T06:41:21.896800+11:00 box cloudflared[2642]: 2026-12-19T19:41:21Z INF Registered tunnel connection connIndex=2 event=0 location=syd06 protocol=quic",
+  "2026-12-20T06:41:22.586827+11:00 box cloudflared[2642]: 2026-12-19T19:41:22Z INF Registered tunnel connection connIndex=3 event=0 location=syd08 protocol=quic",
+];
+const onThe23rd = (time) => `2026-12-23T${time}.000Z`;
+const stamped = (line, local) => line.replace(/^\S+/, `2026-12-23T${local}+11:00`);
+
+test("3.50 · tunnelDropped reads the real drop of 2026-12-23 as a drop when all four connections are lost after the time asked, are still down at it or lose the last of them after it, and not when all were back before it", () => {
+  const dropped = (since) => cloudModule.tunnelDropped(DROP, onThe23rd(since));
+  assert.equal(dropped("04:31:00"), true, "all four lost after");
+  assert.equal(dropped("04:32:00"), true, "all four down at the time asked, dialling again and not yet registered");
+  assert.equal(dropped("04:31:42"), true, "three lost before, the fourth after");
+  assert.equal(dropped("04:34:00"), false, "all registered again before");
+});
+
+test("3.50 · tunnelDropped reads one or three connections lost, or all four lost one at a time, as no drop", () => {
+  const since = onThe23rd("04:30:00");
+  assert.equal(cloudModule.tunnelDropped([LOST[3]], since), false, "one lost");
+  assert.equal(cloudModule.tunnelDropped(LOST.slice(0, 3), since), false, "three lost");
+  const inTurn = [3, 1, 2, 0].flatMap((index, turn) => [
+    stamped(LOST[turn], `15:31:4${turn * 2}.000000`),
+    stamped(BACK.find((line) => line.includes(`connIndex=${index} `)), `15:31:4${turn * 2 + 1}.000000`),
+  ]);
+  assert.equal(cloudModule.tunnelDropped(inTurn, since), false, "each was back before the next was lost");
+  assert.equal(cloudModule.tunnelDropped(inTurn.filter((line) => !line.includes("Registered")), since), true, "the same losses with none back");
+});
+
+test("3.50 · tunnelDropped reads the tunnel's service stopping or starting since the time asked as a drop, and a restart finished before it, all four registered again, as none", () => {
+  const before = "2026-12-19T19:39:00.000Z";
+  assert.equal(cloudModule.tunnelDropped([RESTARTED[0]], before), true, "stopping");
+  assert.equal(cloudModule.tunnelDropped([RESTARTED[5]], before), true, "starting");
+  assert.equal(cloudModule.tunnelDropped(RESTARTED, before), true, "the whole restart");
+  assert.equal(cloudModule.tunnelDropped(RESTARTED, "2026-12-19T19:42:00.000Z"), false, "over before the time asked");
+});
+
+const onEachConnection = (line) => [0, 1, 2, 3].map((index) => line.replace(/connIndex=\d/, `connIndex=${index}`));
+const EACH_SIGN_ALONE = {
+  "service stopping": [RESTARTED[0]],
+  "service stopped": [RESTARTED[3]],
+  "service started": [RESTARTED[5]],
+  "service's process exited": ["2026-12-20T06:40:17.722560+11:00 box systemd[1]: storytree-cloudflared.service: Main process exited, code=killed, status=9/KILL"],
+  "serve tunnel error": onEachConnection(LOST[1]),
+  "connection terminated": onEachConnection(`2026-12-23T15:31:41.858006+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z WRN Connection terminated error="datagram manager error: timeout: no recent network activity" connIndex=1`),
+  "retrying connection": onEachConnection("2026-12-23T15:31:41.818641+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z INF Retrying connection in up to 2s connIndex=3 event=0"),
+  "failed to dial": onEachConnection(`2026-12-23T15:31:48.312184+11:00 box cloudflared[2642]: 2026-12-23T04:31:48Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0 event=0`),
+  "unregistered connection": onEachConnection(RESTARTED[1]),
+};
+
+test("3.50 · tunnelDropped reads each sign alone as a drop: the service stopping, stopped, started or its process exiting, and all four connections lost by serve tunnel errors, terminations, retries, failed dials or unregistrations", () => {
+  const read = Object.entries(EACH_SIGN_ALONE).map(([sign, lines]) => [sign, cloudModule.tunnelDropped(lines, "2026-12-19T19:39:00.000Z")]);
+  assert.deepEqual(read, Object.keys(EACH_SIGN_ALONE).map((sign) => [sign, true]));
+});
+
+const sinceArgument = (args) => {
+  const at = args.findIndex((arg) => arg === "--since" || arg.startsWith("--since="));
+  if (at < 0) return undefined;
+  const value = args[at] === "--since" ? args[at + 1] : args[at].slice("--since=".length);
+  return value.startsWith("@") ? Number(value.slice(1)) * 1000 : Date.parse(value);
+};
+const journalOf = (lines) => async (args) => {
+  assert.match(args.join(" "), /storytree-cloudflared/, "the tunnel's own unit");
+  const since = sinceArgument(args);
+  if (since !== undefined) assert.match(args.join(" "), /short-iso-precise/, "stamped as tunnelDropped reads it");
+  const kept = since === undefined ? lines : lines.filter((line) => Date.parse(line.split(" ")[0]) >= since);
+  if (kept.length) return `${kept.join("\n")}\n`;
+  return args.includes("-q") || args.includes("--quiet") ? "" : "-- No entries --\n";
+};
+
+test("3.50 · routeSince answers dropped when the journal shows all four connections down since the time asked, and up when it shows less than that, nothing since, or a drop over before it", async () => {
+  const route = (since, lines) => cloudModule.routeSince(onThe23rd(since), journalOf(lines));
+  assert.equal(await route("04:31:00", DROP), "dropped");
+  assert.equal(await route("04:31:00", [LOST[3]]), "up", "one connection lost");
+  assert.equal(await route("04:36:00", DROP), "up", "over two minutes before");
+  assert.equal(await route("05:00:00", DROP), "up", "a journal with older lines and none near");
+});
+
+test("3.50 · routeSince reads from ten minutes before the time asked, so connections already down then count toward a drop completed after it", async () => {
+  const last = stamped(LOST[3], "15:41:40.000000");
+  assert.equal(await cloudModule.routeSince(onThe23rd("04:41:30"), journalOf([...LOST.slice(0, 3), last])), "dropped");
+});
+
+test("3.50 · routeSince answers unknown when the journal cannot be run or holds nothing at all for the tunnel's service", async () => {
+  const since = onThe23rd("04:31:00");
+  assert.equal(await cloudModule.routeSince(since, async () => { throw new Error("spawn journalctl ENOENT"); }), "unknown", "it cannot be run");
+  assert.equal(await cloudModule.routeSince(since, journalOf([])), "unknown", "no entries at all");
+  assert.equal(await cloudModule.routeSince(since, async () => ""), "unknown", "quietly none");
 });

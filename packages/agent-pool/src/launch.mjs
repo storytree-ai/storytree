@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { laneSettings } from "./engine.mjs";
 import { blind, incrementBody, pickPlan, pickPool, planState, readOnly, surveyLibrary, surveyProjects, withLibrary } from "./feed.mjs";
 import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, fileStamp, holdRunner, isoStamp, readProcesses, reserveSlot, runningLanes, withLockFile } from "./queue.mjs";
-import { claimHistory, cloudCounts, cloudOverflow, cloudSecrets, readPlugins, whyRefused } from "./cloud.mjs";
+import { claimHistory, cloudCounts, cloudOverflow, cloudSecrets, readPlugins, routeSince, whyRefused } from "./cloud.mjs";
 import { refusals, runLane as runEngineLane, SIGNALED } from "./runner.mjs";
 import { readBoxPace } from "./pace.mjs";
 import { policyRecord, policyStep, poolPolicyKinds } from "./policy.mjs";
@@ -429,6 +429,7 @@ async function pool(b) {
       const { openActivityLog } = await import("@storytree/session-management");
       return withLibrary(lane.project ?? "storytree", async (_library, storytree) => claimHistory(await openActivityLog(storytree), lane.project ?? "storytree", lane.increment, lane.at));
     }),
+    route: b.route ?? ((since) => routeSince(since, async (args) => (await run("journalctl", args, { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 })).stdout)),
     beats: b.beats ?? (async (lane) => {
       const { openActivityLog } = await import("@storytree/session-management");
       return withLibrary(lane.project ?? "storytree", async (_library, storytree) => (await (await openActivityLog(storytree)).beats.ofIncrements(lane.project ?? "storytree", [lane.increment])).get(lane.increment));

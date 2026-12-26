@@ -78,7 +78,7 @@ test("6.5 · a question raised with cloud room takes its lease and journals its 
   });
 });
 
-test("6.5 · a cloud attempt's payload tells the session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, and to record failed otherwise", async () => {
+test("6.5 · a cloud attempt's payload tells the session to record ok once its would-be answer and prep mark are written or once the question is retired under a standing rule (step 7a), with step 10's or step 7a's line as the note, to record ok too, for a settled question still to be scored, once its score is recorded, with the verdicts as the note, and to record failed otherwise", async () => {
   await withBox(async (box) => {
     await box.wake([Q[0]], { cloud: { room: 1 } });
     assert.equal(box.fired.length, 1, "the question is fired to the cloud");
@@ -95,6 +95,9 @@ test("6.5 · a cloud attempt's payload tells the session to record ok once its w
     assert.ok(note !== undefined, `the ok command carries a note and the attempt's name: ${rule}`);
     assert.match(note, /\bstep 10\b/, `the note is step 10's line: ${note}`);
     assert.match(note, /\b7a\b/, `or step 7a's, for a retirement: ${note}`);
+    assert.ok(ok.split("\n").some((line) => /\bsettled\b/i.test(line) && /\b(score|verdicts)\b[^,`]*\b(recorded|written)\b|\brecorded\b[^,`]*\b(score|verdicts)\b/i.test(line)), `a settled question's recorded score is an ok outcome too: ${rule}`);
+    const notes = [...ok.matchAll(new RegExp(`--outcome ok --note "([^"]*) \\[attempt=${run.name}\\]"`, "g"))].map((found) => found[1]!);
+    assert.ok(notes.some((one) => /\bverdicts?\b/i.test(one)), `the note of a score is its verdicts: ${rule}`);
     assert.match(rule, new RegExp(`^Otherwise\\b[^\\n]*schedule ran ${PROCESS} --outcome failed --note "[^"]*\\[attempt=${run.name}\\]"`, "m"));
   });
 });

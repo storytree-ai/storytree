@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ConnectionError } from "@storytree/library/connection-error";
 import { removeTemp } from "@storytree/test-waits";
@@ -35,26 +35,21 @@ const failing = (...errors) => {
 function lane() {
   let time = START;
   const timers = [], tries = [], lines = [];
-  const sleep = (ms) => new Promise((done) => timers.push({ at: time + ms, done }));
+  const fireNext = () => {
+    timers.sort((a, b) => a.at - b.at);
+    const next = timers.shift();
+    time = next.at;
+    assert.ok(time - START <= 3 * 60 * MINUTE, `still waiting three hours on:\n${lines.join("\n")}`);
+    next.done();
+  };
+  const sleep = (ms) => new Promise((done) => {
+    timers.push({ at: time + ms, done });
+    setImmediate(fireNext);
+  });
   async function run(main, args, open) {
     const before = lines.length;
-    let settled = false;
-    const result = main(args, { now: () => time, sleep, out: (line) => lines.push(String(line)), open: () => { tries.push(time - START); return open(); } })
-      .finally(() => { settled = true; });
-    result.catch(() => {});
-    for (let idle = 0; !settled;) {
-      await new Promise((go) => setImmediate(go));
-      if (settled) break;
-      timers.sort((a, b) => a.at - b.at);
-      const next = timers.shift();
-      if (next) {
-        time = next.at;
-        next.done();
-        idle = 0;
-        assert.ok(time - START <= 3 * 60 * MINUTE, `still waiting three hours on:\n${lines.join("\n")}`);
-      } else assert.ok(++idle < 10_000, "main waits on neither its try nor the injected sleep");
-    }
-    return { code: await result, text: lines.slice(before).join("\n"), lines: lines.slice(before) };
+    const code = await main(args, { now: () => time, sleep, out: (line) => lines.push(String(line)), open: () => { tries.push(time - START); return open(); } });
+    return { code, text: lines.slice(before).join("\n"), lines: lines.slice(before) };
   }
   return { run, sleep, tries, elapsed: () => time - START };
 }
@@ -201,15 +196,15 @@ test("3.61 · a --since that is no time, is missing or lies in the future, or an
   }
 });
 
-test("3.61 · run as a program it opens the library itself and exits with that code: 2 when the Access token is not set, 1 when the hour is over and nothing listens", async (t) => {
+test("3.61 · run as a program it opens the library itself and exits with that code: 2 when the Access token is not set, 1 when the hour is over and nothing listens; imported by another script it does nothing", async (t) => {
   const home = await mkdtemp(join(tmpdir(), "library-wait-"));
   t.after(() => removeTemp(home));
   await writeFile(join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: "wss://storytree@127.0.0.1:1/storytree" } }));
   const script = fileURLToPath(new URL("./library-wait.mjs", import.meta.url));
   const cwd = fileURLToPath(new URL("../../..", import.meta.url));
-  const program = (secret, args) => {
+  const program = (secret, args, file = script) => {
     const env = { ...process.env, STORYTREE_HOME: home, PGPASSWORD: "unused", CF_ACCESS_CLIENT_ID: "unused", CF_ACCESS_CLIENT_SECRET: secret };
-    return new Promise((done) => execFile(process.execPath, ["--import", "tsx", script, ...args], { cwd, env, timeout: 45_000 },
+    return new Promise((done) => execFile(process.execPath, ["--import", "tsx", file, ...args], { cwd, env, timeout: 45_000 },
       (error, stdout, stderr) => done({ code: error ? error.code : 0, text: `${stdout}${stderr}` })));
   };
   const unset = await program("", []);
@@ -220,4 +215,10 @@ test("3.61 · run as a program it opens the library itself and exits with that c
   assert.equal(over.code, 1, over.text);
   assert.match(over.text, /hour is over/i);
   assert.ok(over.text.includes(UNREACHABLE), over.text);
+
+  const importer = join(home, "importer.mjs");
+  await writeFile(importer, `await import(${JSON.stringify(pathToFileURL(script).href)});\nconsole.log("imported");\n`);
+  const imported = await program("", [], importer);
+  assert.equal(imported.code, 0, imported.text);
+  assert.equal(imported.text, "imported\n");
 });

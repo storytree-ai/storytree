@@ -426,7 +426,8 @@ const retire = verb({
   async act({ id: given, reason: why }, context: LibraryVerbContext) {
     const id = needed(given, "the record's id");
     const reason = needed(why, "--reason");
-    const type = (await context.library.get(id))?.type ?? "";
+    const record = await context.library.get(id);
+    const type = record?.type ?? "";
     const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
     const refused = (waiting?.change.type ?? type) === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
     if (refused !== undefined) throw new VerbRefusal(refused);
@@ -438,7 +439,17 @@ const retire = verb({
       const held = await heldOnIncrement(context, { record: id, retire: reason });
       if (held !== undefined) return { text: `Retiring ${id} is ${held}` };
     }
-    await context.library.retire(id, reason, context.writer!);
+    try {
+      await context.library.retire(id, reason, context.writer!);
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "25P02") throw error;
+      const again: unknown = await context.library.inOneWrite(async () => {
+        await context.library.writeKnowledge(record!.type as never, record!.fields as never);
+        throw error;
+      }).catch((found: unknown) => found);
+      if ((again as { code?: unknown }).code !== "42501") throw error;
+      throw unwritable(type, id, "retire");
+    }
     const left = await context.library.get(id);
     if (left?.id === id) throw unwritable(left.type, id, "retire");
     return { text: `Retired ${id}.` };

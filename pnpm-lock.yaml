@@ -676,9 +676,6 @@ importers:
       '@storytree/arc-surface':
         specifier: workspace:*
         version: link:../arc-surface
-      '@storytree/file-replacement':
-        specifier: workspace:*
-        version: link:../file-replacement
       '@storytree/forest-world':
         specifier: workspace:*
         version: link:../forest-world

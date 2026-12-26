@@ -2,7 +2,7 @@ import type { Change, ChangesFilter, Line } from "@storytree/library";
 import type { LinesStart } from "@storytree/session-management";
 import { LogFold, type LogFoldSnapshot, type LogReading } from "@storytree/session-management/readings";
 
-import { ASK_EVERY_MS, liveReading, pageTimers, type LiveReading, type LiveReads, type News, type Timers } from "./live-reading.js";
+import { ASK_EVERY_MS, MISSED_AT_MOST, liveReading, pageTimers, type LiveReading, type LiveReads, type News, type Timers } from "./live-reading.js";
 
 export interface NewsListener {
   onNews(news: News): unknown;
@@ -16,7 +16,6 @@ export interface PageReading extends LiveReading {
 }
 
 const COMMAND_SHOWN = 300;
-const MISSED_AT_MOST = 10_000;
 
 const READ_ONE_BY_ONE: ReadonlySet<Line["kind"]> = new Set(["claimed", "released", "landed", "closed", "merged", "subagent-started", "subagent-ended", "note-read"]);
 

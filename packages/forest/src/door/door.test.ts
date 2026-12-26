@@ -8,7 +8,6 @@ import * as codeSurvey from "./code-survey.js";
 import * as doorIndex from "./index.js";
 import * as page from "./page.js";
 import * as pageReading from "./page-reading.js";
-import * as snapshot from "./snapshot.js";
 import * as territories from "./territories.js";
 import * as territoryWorker from "./territory-worker.js";
 
@@ -18,7 +17,6 @@ const MODULES: Readonly<Record<string, Record<string, unknown>>> = {
   "./src/door/code-survey.ts": codeSurvey,
   "./src/door/page.ts": page,
   "./src/door/page-reading.ts": pageReading,
-  "./src/door/snapshot.ts": snapshot,
   "./src/door/claim-mark.ts": claimMark,
   "./src/door/territory-worker.ts": territoryWorker,
 };
@@ -37,7 +35,6 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
   "./page-reading": ["pageReading", "heldReading", "joinedReads", "liveReading", "pageKeptReading", "pageTimers", "ASK_EVERY_MS", "CLOCK_EVERY_MS"],
-  "./snapshot": ["saveForestSnapshot"],
   "./claim-mark": ["pennantOutline", "quietColour", "quietHsl", "sessionColour"],
   "./territory-worker": ["answerSearch", "answerAsk"],
 };

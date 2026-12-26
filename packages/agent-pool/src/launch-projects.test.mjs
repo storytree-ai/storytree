@@ -334,3 +334,31 @@ test("3.62 · the shipped pool brief (pool-brief.md) tells a cloud lane that can
   assert.match(over, /which of the two|cause/i);
   assert.match(over, /\bstop\b/i);
 });
+
+test("3.65 · the shipped pool brief tells a cloud lane whose hour is over to write the full error and what it was doing to files and run lane-report after pushing and before its last message, to say the printed line and stop with no retry, and never to report on GitHub", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const rules = shipped.split(/\n(?=- )/).filter((block) => block.includes("library-wait.mjs"));
+  assert.equal(rules.length, 1, `one rule of the shipped brief names the wait command: ${shipped}`);
+  const [rule] = rules;
+  assert.match(rule, /cloud lane/i);
+  const hour = rule.search(/\bexits?(?: code)? `?1\b/i);
+  assert.ok(hour >= 0, `says what to do once the hour is over: ${rule}`);
+  const over = rule.slice(hour);
+
+  const command = "node --import tsx packages/agent-pool/src/lane-report.mjs";
+  assert.ok(over.includes(command), `once the hour is over it runs lane-report: ${over}`);
+  const reported = over.indexOf(command);
+  const committed = over.search(/\bcommit/i);
+  const pushed = over.search(/\bpush/i);
+  assert.ok(committed >= 0 && committed < reported && pushed >= 0 && pushed < reported, `commits and pushes before the report: ${over}`);
+  assert.ok(over.toLowerCase().lastIndexOf("last message") > reported, `reports before the last message: ${over}`);
+  for (const flag of ["--increment", "--cause", "--error @", "--doing @"]) assert.ok(over.includes(flag), `gives ${flag}: ${over}`);
+  assert.match(over, /full error/i);
+  assert.match(over, /\bwhat\b[^.]*\bdoing\b/i);
+  assert.match(over, /\bfiles?\b/i);
+  assert.match(over, /printed line|line it prints|prints[^.]*\bline\b|\bline\b[^.]*print/i);
+  assert.match(over, /whether|either way|even if/i);
+  assert.match(over, /no retry|(do not|don't|never) (retry|run it (again|twice))|without retrying|run it once/i);
+  assert.match(over, /\bstop\b/i);
+  assert.match(over, /never\b[^.]*\bGitHub\b/i);
+});

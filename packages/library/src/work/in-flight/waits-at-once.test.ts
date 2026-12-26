@@ -1,69 +1,10 @@
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 
 import type { SchemaRecord } from "../../records/index.js";
 import type { WorkInFlight } from "../index.js";
-import { ARC, memory, postgres, WORK, type Instance, type Library } from "./testing/pending-changes.js";
-
-async function instances(library: Library, count: number): Promise<Instance[]> {
-  const opened: Instance[] = [];
-  while (opened.length < count) opened.push(await library.another());
-  return opened;
-}
-
-type Write = (flight: WorkInFlight) => Promise<unknown>;
-
-async function amid(library: Library, id: string, clear: Write, writes: readonly Write[]): Promise<number> {
-  const clearing = await library.another();
-  const writers = await instances(library, writes.length);
-  const outsideTheClear = AsyncLocalStorage.snapshot();
-  const started: Promise<unknown>[] = [];
-  let holding = 0;
-
-  const inOneWrite = clearing.records.inOneWrite.bind(clearing.records);
-  clearing.records.inOneWrite = (work, signal) =>
-    inOneWrite(async () => {
-      holding += 1;
-      try {
-        return await work();
-      } finally {
-        holding -= 1;
-      }
-    }, signal);
-
-  const startNext = async (): Promise<void> => {
-    const next = started.length;
-    if (next >= writes.length) return;
-    const writer = writers[next]!;
-    let ask!: () => void;
-    const asked = new Promise<void>((resolve) => (ask = resolve));
-    const own = writer.records.inOneWrite.bind(writer.records);
-    writer.records.inOneWrite = (work, signal) => {
-      ask();
-      return own(work, signal);
-    };
-    const done = outsideTheClear(() => writes[next]!(writer.flight));
-    done.catch(() => undefined);
-    started.push(done);
-    await (holding > 0 ? Promise.race([asked, done]) : done);
-  };
-
-  const reads = clearing.records as unknown as Record<"get" | "list" | "select", (...given: unknown[]) => Promise<unknown>>;
-  for (const method of ["get", "list", "select"] as const) {
-    const read = reads[method].bind(reads);
-    reads[method] = async (...given) => {
-      const result = await read(...given);
-      if ([result].flat().some((record) => (record as { id?: string } | null)?.id === id)) await startNext();
-      return result;
-    };
-  }
-
-  await clear(clearing.flight);
-  await Promise.all(started);
-  assert.ok(started.length > 0, "the other write was started once the clearing had read the record");
-  return started.length;
-}
+import { amid, instances, type Write } from "./testing/amid.js";
+import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
 
 async function waitsOn(library: Library, id: string): Promise<[string, string][]> {
   const waits = ((await library.records.get(id)) as SchemaRecord<"arc" | "increment">).fields.waits ?? [];
@@ -89,6 +30,20 @@ const VERDICT = "VERDICT: 3.49 verified failing.";
 const RELEASED = `${VERDICT} That released its event wait, "the next lag run" (check-back 2999-01-01).\n\n${WORK.body}`;
 const SIGN_IN = { releaser: "owner", note: "Sign in to the mailer", why: "Sending waits on it" } as const;
 
+async function heldOnOf(library: Library, id: string): Promise<string[]> {
+  return [...(((await library.records.get(id)) as SchemaRecord<"increment">).fields.heldOn ?? [])].sort();
+}
+
+async function heldWork(library: Library) {
+  const { flight } = library;
+  const arc = await flight.createArc(ARC);
+  const ask = async (title: string): Promise<string> => (await flight.raiseQuestion({ arc: arc.id, title, stakes: "The words", statement: title, context: "None yet", options: "Warm or plain" })).id;
+  const [settled, kept, takenOff, added] = [await ask("Which tone?"), await ask("Which mailer?"), await ask("Which colour?"), await ask("Which day?")];
+  const increment = (await flight.addIncrement({ arc: arc.id, ...WORK, heldOn: [settled, kept, takenOff] })).id;
+  const rehold: Write = (two) => two.editIncrement(increment, (stored) => ({ heldOn: [...(stored.heldOn ?? []).filter((held) => held !== takenOff), added] }));
+  return { increment, settled, kept, added, rehold };
+}
+
 for (const backend of [memory, postgres]) {
   const numbered = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
     test(`${number} [${backend.label}] ${title}`, async () => {
@@ -102,6 +57,24 @@ for (const backend of [memory, postgres]) {
   };
   const contract = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.89", title, body);
   const clearing = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.99", title, body);
+  const unholding = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.100", title, body);
+
+  unholding("settling a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", async (library) => {
+    const { increment, settled, kept, rehold, added } = await heldWork(library);
+
+    await amid(library, increment, (one) => one.settleQuestion(settled, { answer: "Warm" }), [rehold]);
+
+    assert.deepEqual(await heldOnOf(library, increment), [kept, added].sort());
+  });
+
+  unholding("retiring a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", async (library) => {
+    const { increment, settled, kept, rehold, added } = await heldWork(library);
+
+    await amid(library, increment, (one) => one.retireQuestion(settled, "No longer asked"), [rehold]);
+
+    assert.deepEqual(await heldOnOf(library, increment), [kept, added].sort());
+    assert.equal((await library.records.get(settled)), null, "the question was retired");
+  });
 
   contract("waits added together by addWait to one increment, and to one arc, from separate library instances are all kept", async (library) => {
     const { flight, records } = library;

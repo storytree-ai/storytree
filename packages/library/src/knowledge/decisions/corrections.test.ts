@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 
-import type { Library } from "../../index.js";
+import { connect, type Library } from "../../index.js";
 
-import { withLibrary } from "../../testing/pg.js";
+import { dropTestDatabases, testServerUrl, uniqueProjectName, withLibrary } from "../../testing/pg.js";
 import { annotate, correct } from "./index.js";
 
 async function shelf(library: Library) {
@@ -54,5 +55,94 @@ test("31.26 · annotate adds a dated note to the target naming the decision that
     const { cursor } = await library.changesSince(0);
     await assert.rejects(annotate(library, cover.id, { by: definition.id, note: "Not a decision." }), /not a live decision/);
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
+  });
+});
+
+async function withTwoInstances(body: (one: Library, two: Library) => Promise<void>): Promise<void> {
+  const name = uniqueProjectName();
+  const connections = [await connect({ url: testServerUrl() }), await connect({ url: testServerUrl() })] as const;
+  try {
+    await body(await connections[0].openProject(name), await connections[1].openProject(name));
+  } finally {
+    await Promise.all(connections.map((storytree) => storytree.close()));
+    await dropTestDatabases([`storytree_${name}`]);
+  }
+}
+
+async function atOnce(one: Library, two: Library, first: (library: Library) => Promise<unknown>, second: (library: Library) => Promise<unknown>): Promise<void> {
+  const outsideTheFirst = AsyncLocalStorage.snapshot();
+  let ask!: () => void;
+  const asked = new Promise<void>((resolve) => (ask = resolve));
+  let started: Promise<unknown> | undefined;
+  let holding = 0;
+  const other: Library = {
+    ...two,
+    inOneWrite: (work, options) => {
+      ask();
+      return two.inOneWrite(work, options);
+    },
+  };
+  const held: Library = {
+    ...one,
+    inOneWrite: (work, options) =>
+      one.inOneWrite(async () => {
+        holding += 1;
+        try {
+          return await work();
+        } finally {
+          holding -= 1;
+        }
+      }, options),
+    editNote: async (...given) => {
+      if (started === undefined) {
+        started = outsideTheFirst(() => second(other));
+        started.catch(() => undefined);
+        await (holding > 0 ? Promise.race([asked, started]) : started);
+      }
+      return one.editNote(...given);
+    },
+  };
+
+  await first(held);
+  assert.ok(started !== undefined, "the second annotation was started once the first was about to write");
+  await started;
+}
+
+async function fieldsOf(library: Library, id: string) {
+  const fields = (await library.decision(id))!.record.fields;
+  const entries = (fields.supersedesClauses ?? []).map(({ decision, clauses }) => ({ decision, clauses: [...(clauses ?? [])].sort() }));
+  return { paragraphs: fields.text.split("\n\n"), entries: entries.sort((one, two) => one.decision.localeCompare(two.decision)) };
+}
+
+test("31.37 two annotations of one target made at the same moment from separate library instances keep both notes in the target's text and both clauses in the superseding decision's supersedesClauses", async () => {
+  await withTwoInstances(async (one, two) => {
+    const { cover } = await shelf(one);
+    const narrowing = await one.recordDecision({ title: "Transactional email only", text: "Mailgun sends receipts, never newsletters.", status: "accepted" });
+    const annotating = (note: string, clause: string) => (library: Library) => annotate(library, cover.id, { by: narrowing.id, note, date: "2026-09-27", clauses: [clause], why: "Transactional email narrows it." });
+
+    await atOnce(one, two, annotating("No newsletters.", "D1"), annotating("No attachments.", "D2"));
+
+    const [original, ...notes] = (await fieldsOf(one, cover.id)).paragraphs;
+    assert.equal(original, "Mailgun: the simplest API.");
+    assert.equal(notes.length, 2, `both notes are in the text: ${JSON.stringify(notes)}`);
+    const [attachments, newsletters] = notes.sort((left, right) => left.split(":* ")[1]!.localeCompare(right.split(":* ")[1]!));
+    assert.match(attachments!, /^\*Annotated 2026-09-27 by .*"Transactional email only":\* No attachments\.$/);
+    assert.match(newsletters!, /^\*Annotated 2026-09-27 by .*"Transactional email only":\* No newsletters\.$/);
+    assert.deepEqual((await fieldsOf(one, narrowing.id)).entries, [{ decision: cover.id, clauses: ["D1", "D2"] }]);
+  });
+});
+
+test("31.37 one superseding decision annotating two targets at the same moment from separate library instances keeps each target and its clauses in that decision's supersedesClauses", async () => {
+  await withTwoInstances(async (one, two) => {
+    const { cover } = await shelf(one);
+    const other = await one.recordDecision({ title: "Log every email", text: "Every email sent is logged.", status: "accepted" });
+    const narrowing = await one.recordDecision({ title: "Transactional email only", text: "Mailgun sends receipts, never newsletters.", status: "accepted" });
+    const annotating = (target: string, clause: string) => (library: Library) => annotate(library, target, { by: narrowing.id, note: "Narrowed.", date: "2026-09-27", clauses: [clause], why: "Transactional email narrows it." });
+
+    await atOnce(one, two, annotating(cover.id, "D1"), annotating(other.id, "D2"));
+
+    const expected = [{ decision: cover.id, clauses: ["D1"] }, { decision: other.id, clauses: ["D2"] }].sort((left, right) => left.decision.localeCompare(right.decision));
+    assert.deepEqual((await fieldsOf(one, narrowing.id)).entries, expected);
+    for (const target of [cover.id, other.id]) assert.equal((await fieldsOf(one, target)).paragraphs.length, 2, "each target holds its note");
   });
 });

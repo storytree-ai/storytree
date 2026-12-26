@@ -8,7 +8,7 @@ import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-cha
 
 const sorted = (...ids: string[]): string[] => [...ids].sort();
 
-async function listPlan({ work, flight }: Library) {
+async function listPlan({ work, flight }: Library, alsoLinked: readonly string[] = []) {
   const arc = await flight.createArc(ARC);
   const story = await work.addStory({ title: "Visitor can sign up" });
   const add = async (title: string, storyId = story.id): Promise<string> => (await work.addCapability({ title, story: storyId })).id;
@@ -18,6 +18,8 @@ async function listPlan({ work, flight }: Library) {
   const digest = await add("4 · Digest");
   const receipts = await add("5 · Receipts");
   const toLink = (await work.addEdge({ from: form, to: link })).id;
+  const olderLinks: string[] = [];
+  for (const title of alsoLinked) olderLinks.push((await work.addEdge({ from: form, to: await add(title) })).id);
   const increment = (await flight.addIncrement({ arc: arc.id, ...WORK })).id;
   await flight.advanceIncrement(increment, "active");
 
@@ -35,7 +37,7 @@ async function listPlan({ work, flight }: Library) {
   const lands = async (pr = "#41"): Promise<void> => {
     assert.deepEqual(await flight.applyPending(increment, pr), { applied: [form] });
   };
-  return { story, add, another, form, link, mail, digest, receipts, toLink, increment, addedLive, list, reached, shown, lands };
+  return { story, add, another, form, link, mail, digest, receipts, toLink, olderLinks, increment, addedLive, list, reached, shown, lands };
 }
 
 function holding(work: WorkModel, capability: string): { readonly held: WorkModel; readonly reached: Promise<void>; release(): void } {
@@ -52,6 +54,16 @@ function holding(work: WorkModel, capability: string): { readonly held: WorkMode
     return work.editCapability(...given);
   };
   return { held, reached, release };
+}
+
+async function whileApplying(library: Library, form: string, increment: string, meanwhile: () => Promise<void>): Promise<void> {
+  const applier = await library.another();
+  const editor = holding(applier.work, form);
+  const applying = new WorkInFlight(applier.records, editor.held).applyPending(increment, "#41");
+  await Promise.race([editor.reached, applying]);
+  await meanwhile();
+  editor.release();
+  assert.deepEqual(await applying, { applied: [form] });
 }
 
 function pausingAfterFirstRead(records: SchemaRecords, type: string): { readonly reached: Promise<void>; paused(): boolean; release(): void } {
@@ -214,12 +226,36 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(increment)) as SchemaRecord<"increment">).fields.pending, undefined);
   });
 
+  contract("10.102", "a list written again while the first is being applied, by a writer who was shown a link added live and left it out, drops it at the next landing with what the first added", async (library) => {
+    const { form, link, mail, digest, receipts, increment, addedLive, list, reached, lands } = await listPlan(library);
+    await list([link, mail]);
+    await addedLive(digest);
+    await whileApplying(library, form, increment, () => list([link, receipts]));
+    assert.deepEqual(await reached(), sorted(link, mail, digest), "the first list landed");
+
+    await lands("#42");
+
+    assert.deepEqual(await reached(), sorted(link, receipts));
+  });
+
+  contract("10.102", "a link the first list drops, named again by a list written while the first is being applied, comes back at the next landing", async (library) => {
+    const { form, link, mail, receipts, increment, list, reached, lands } = await listPlan(library);
+    await list([mail]);
+    await whileApplying(library, form, increment, () => list([link, receipts]));
+    assert.deepEqual(await reached(), [mail], "the first list landed");
+
+    await lands("#42");
+
+    assert.deepEqual(await reached(), sorted(link, receipts));
+  });
+
   contract("10.103", "the plan read with the increment's pending changes shows a depends_on list as it then lands: a link added live among them, none retired live, left out or pending retirement", async (library) => {
     const { work, flight, records } = library;
-    const { add, form, link, mail, digest, receipts, toLink, increment, addedLive, list, reached, shown } = await listPlan(library);
+    const { form, link, mail, digest, receipts, toLink, olderLinks, increment, addedLive, list, reached, shown } = await listPlan(library, ["6 · Coupons"]);
+    const retiring = olderLinks[0]!;
     await addedLive(receipts);
-    const retiring = await addedLive(await add("6 · Coupons"));
-    await flight.pendChange(increment, { record: retiring, retire: "no coupons on the form" });
+    const pended = await flight.pendChange(increment, { record: retiring, retire: "no coupons on the form" });
+    assert.ok(pended !== null && "pending" in pended, JSON.stringify(pended));
     await list([link, mail]);
     await addedLive(digest);
     await records.retire(toLink, "the form no longer reads the link", { actor: "session:other" });

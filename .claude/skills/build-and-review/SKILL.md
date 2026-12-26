@@ -32,7 +32,7 @@ An increment is claimed and you are about to build it. Use it again at each revi
    - spawn a fresh `code-reviewer` and a fresh `test-reviewer`, each briefed with only the increment, the worktree and its slice, never your reasoning.
 6. **Answer every hit.** Take each hit's number, file and line from `quality standing` or `quality take`'s return, never from the reviewer's prose.
    - A code hit that a test can pin goes first to the test writer, which turns each distinct point the finding makes into its own failing test; then the builder turns them green.
-   - A hit no test can pin goes to the builder. You may send a pinnable one straight to the builder, saying why in the hit's answer (ADR-1491).
+   - A hit no test can pin goes to the builder. You may send a pinnable one straight to the builder, saying why in the hit's answer (ADR-1570 D6).
    - Record each answer: `quality answer <hit> fixed|rejected … --increment <increment>`. A contract not met is fixed, or put to the owner.
    - While a slice lists a finding, commit and review that slice again.
 7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1120 D1). Do what the refusal says:

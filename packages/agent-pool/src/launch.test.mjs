@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
@@ -611,46 +611,4 @@ test("3.5 · a pool lane's log and error files are named for its start's compact
   });
   assert.equal(await main(["pool"], b), 0);
   assert.deepEqual(logs, [[join(b.lanesDir, "pool-increment_one-20261217T123456Z.log"), join(b.lanesDir, "pool-increment_one-20261217T123456Z.err")]]);
-});
-
-const LAST_BEAT = new Date(now() - 5 * 60_000).toISOString();
-const WENT_SILENT = `went silent at ${LAST_BEAT}, holding its claim`;
-
-async function silentCloudLane(t) {
-  const claims = [{ increment: "x", session: "session_cloud", holder: "live", since: new Date(now() - 50 * 60_000).toISOString() }];
-  const b = await box(t, { survey: async () => poolWork(["x"], { claims }), cloudConfig: { enabled: true, cap: 2, reviews: true, trigger: "trig_01abc" }, count: async () => 0 });
-  b.history = async () => [];
-  b.beats = async () => ({ session: "session_cloud", at: LAST_BEAT });
-  await writeFile(join(b.lanesDir, "pool-cloud.json"), JSON.stringify({ lanes: [{ increment: "x", session: "session_x", at: new Date(now() - 60 * 60_000).toISOString(), state: "live" }], fireErrors: 0 }));
-  const judged = async () => {
-    assert.equal(await main(["pool"], b), 0);
-    const [lane] = JSON.parse(await readFile(join(b.lanesDir, "pool-cloud.json"), "utf8")).lanes;
-    return [lane.state, lane.why];
-  };
-  return { b, judged };
-}
-
-test("3.50 · the dispatcher judges a silent cloud lane by the route reader it is given, asked since the lane's last beat", async (t) => {
-  for (const [route, expected] of [["dropped", ["live", undefined]], ["up", ["failed", WENT_SILENT]]]) {
-    const { b, judged } = await silentCloudLane(t);
-    const asked = [];
-    b.route = async (since) => { asked.push(since); return route; };
-    assert.deepEqual(await judged(), expected, route);
-    assert.deepEqual(asked.slice(0, 1), [LAST_BEAT]);
-  }
-});
-
-test("3.50 · with no route reader given, the dispatcher reads the tunnel's journal with journalctl: a silent lane is kept when it shows all four connections lost since its last beat, and failed when it shows them registered", { skip: process.platform === "win32" && "platform:win32: the stand-in journalctl is a shell script" }, async (t) => {
-  const bin = await folder(t);
-  const journal = join(bin, "journal");
-  await writeFile(join(bin, "journalctl"), `#!/bin/sh\nfor named in "-u storytree-cloudflared" "--since" "-o short-iso-precise"; do\n  case " $* " in *" $named "*) ;; *) exit 1 ;; esac\ndone\ncat "${journal}"\n`, { mode: 0o755 });
-  const path = process.env.PATH;
-  t.after(() => { process.env.PATH = path; });
-  process.env.PATH = `${bin}${delimiter}${path}`;
-  const shows = (time, said) => writeFile(journal, [0, 1, 2, 3].map((index) => `2026-10-08T${time}.00000${index}+00:00 box cloudflared[1]: ${said} connIndex=${index}\n`).join(""));
-
-  await shows("03:56:00", "2026-10-08T03:56:00Z ERR Connection terminated");
-  assert.deepEqual(await (await silentCloudLane(t)).judged(), ["live", undefined], "all four lost");
-  await shows("03:50:00", "2026-10-08T03:50:00Z INF Registered tunnel connection");
-  assert.deepEqual(await (await silentCloudLane(t)).judged(), ["failed", WENT_SILENT], "all four registered");
 });

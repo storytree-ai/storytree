@@ -600,7 +600,7 @@ function lastLines(file: string, offset: number): string {
   return readFrom(file, offset).trimEnd().split("\n").slice(-40).join("\n");
 }
 
-function saysPortInUse(log: string, port: number): boolean {
+export function saysPortInUse(log: string, port: number): boolean {
   return log.includes(`Is another postmaster already running on port ${port}?`);
 }
 

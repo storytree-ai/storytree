@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 
 import { CORE, hostOf, mount, partName, partsGraph, pluginFolder, pluginServices, storyServices, type Composition, type ServiceRun, type SwitchedOff } from "@storytree/plugin-loader";
 import { readPartsOff, readServicesOn, readStandIns, storytreeHome } from "@storytree/project-and-caller";
+import { startedDirectly } from "./started-directly.js";
 
 export interface Declared {
   readonly id: string;
@@ -69,6 +70,6 @@ export async function freshMountedServices(hostDir: string, home: string): Promi
   return JSON.parse(stdout.trim().split("\n").at(-1)!) as Mounted;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === ENTRY) {
+if (startedDirectly(import.meta.url)) {
   process.stdout.write(`\n${JSON.stringify(mountedServices(process.argv[2]!, process.argv[3]))}\n`);
 }

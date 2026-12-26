@@ -1,9 +1,9 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { makeDevHome, removeDevHome } from "../dev-home/dev-home.js";
+import { startedDirectly } from "./started-directly.js";
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const [dir, ...flags] = process.argv.slice(2);
   const harnesses = [...(flags.includes("--codex") ? ["codex" as const] : []), ...(flags.includes("--claude") ? ["claude-code" as const] : [])];
   const known = ["--codex", "--claude", "--remove"];

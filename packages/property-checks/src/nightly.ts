@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,7 +53,7 @@ export async function runNightly({ root, run, log }: NightlyOptions): Promise<nu
   return run("pnpm", ["test", ...files], { ...process.env, STORYTREE_PROPERTY_TIER: "nightly", STORYTREE_UNIT_LIMIT_MS: String(UNIT_LIMIT_MS) });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   process.exitCode = await runNightly({
     root,

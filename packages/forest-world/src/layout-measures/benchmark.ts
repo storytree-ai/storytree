@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
@@ -106,7 +107,7 @@ export async function layoutBenchmark({ seed, runs }: { seed: string; runs: numb
   };
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === SELF) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === SELF) {
   const [seed] = process.argv.slice(2) as [LayoutSeed];
   void layOutHere(seed).then((layout) => process.stdout.write(`${JSON.stringify(layout)}\n`));
 }

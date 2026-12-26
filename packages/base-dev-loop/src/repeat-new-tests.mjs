@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { startedDirectly } from "./started-directly.mjs";
 
 export const TIMES = 5;
 
@@ -202,7 +203,7 @@ export function repeatTests({ root, tests, times = TIMES, entry, env = process.e
   return 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
   const root = process.cwd();

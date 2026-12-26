@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +15,7 @@ export function writePartsList(host: string, file: string): void {
   writeFileSync(file, `${JSON.stringify({ host, ...value, inputs }, null, 2)}\n`);
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [host, file] = process.argv.slice(2);
   if (host === undefined || file === undefined) throw new Error("usage: parts-list.ts <host folder> <list file>");
   writePartsList(path.resolve(host), path.resolve(file));

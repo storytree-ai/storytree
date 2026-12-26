@@ -1,8 +1,7 @@
-import { fileURLToPath } from "node:url";
-
 import { journeyQueryKey, readJourneyAggregates } from "../journey-events/aggregate.js";
+import { startedDirectly } from "./started-directly.js";
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const take = (flag: string) => { const at = args.indexOf(flag); return at < 0 ? undefined : args.splice(at, 2)[1]; };
   const projectId = take("--project") ?? process.env.POSTHOG_PROJECT_ID ?? "";

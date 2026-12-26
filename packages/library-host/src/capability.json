@@ -2,6 +2,7 @@
   "capability": "1 · Verified backups",
   "exceptions": {
     "pull-offline.mjs": "2 · Off-box copies",
+    "started-directly.mjs": "2 · Off-box copies",
     "verify-offbox.mjs": "2 · Off-box copies",
     "firewall.sh": "3 · The box's access",
     "cloud-route.sh": "3 · The box's access",

@@ -296,3 +296,41 @@ test("3.38 · another project's read-only, blind and planning lanes start in its
   assert.match(lanes.increment_look.brief, /Rules for every read-only pool lane of project storytree-website/);
   assert.match(lanes.increment_eye.brief, /^# Pool lane: increment_eye\n\nYour increment: increment_eye\. You are a blind reviewer/);
 });
+
+test("3.62 · the shipped pool brief (pool-brief.md) tells a cloud lane that cannot reach the library, or whose token is refused, to run library-wait in its turn for up to an hour, and what to do on exit 75, 0 and 1", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const rules = shipped.split(/\n(?=- )/).filter((block) => block.includes("library-wait.mjs"));
+  assert.equal(rules.length, 1, `one rule of the shipped brief names the wait command: ${shipped}`);
+  const [rule] = rules;
+
+  assert.match(rule, /cloud lane/i);
+  assert.match(rule, /cannot reach the library/i);
+  assert.match(rule, /Cloudflare Access/, rule);
+  assert.match(rule, /\b401\b/, rule);
+  assert.match(rule, /\b403\b/, rule);
+  assert.ok(rule.includes("node --import tsx packages/agent-pool/src/library-wait.mjs"), rule);
+  assert.match(rule, /foreground/i, rule);
+  assert.match(rule, /longest time limit/i, rule);
+  assert.match(rule, /never end(ing)? (the|your|a|its) turn/i, rule);
+  assert.match(rule, /\bhour\b/i, rule);
+
+  const marks = [...rule.matchAll(/\bexits?(?: code)? `?(75|0|1)\b/gi)];
+  const on = (code) => {
+    const at = marks.findIndex((mark) => mark[1] === code);
+    assert.ok(at >= 0, `says what to do on exit ${code}: ${rule}`);
+    const next = marks.slice(at + 1).find((mark) => mark[1] !== code);
+    return rule.slice(marks[at].index, next?.index);
+  };
+  assert.match(on("75"), /command it prints/i);
+  const back = on("0");
+  assert.match(back, /claim/i);
+  assert.match(back, /another lane/i);
+  assert.match(back, /push/i);
+  assert.match(back, /\bend\b/i);
+  const over = on("1");
+  assert.match(over, /commit/i);
+  assert.match(over, /push/i);
+  assert.match(over, /last message/i);
+  assert.match(over, /which of the two|cause/i);
+  assert.match(over, /\bstop\b/i);
+});

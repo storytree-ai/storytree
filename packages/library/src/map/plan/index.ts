@@ -7,7 +7,7 @@ export type { Anchor, AnchorEdit, AnchorGaps, ArcNode, CapabilityNode, ContractN
 export type { ImportedPluginPlan, PluginPlan, PluginPlanCapability, PluginPlanHeld } from "./plugin-plan.js";
 export { WorkModel } from "./work-model.js";
 export { contractNumber, numberedAs } from "./plan-numbers.js";
-export { isNew } from "./plan-links.js";
+export { isNew, landedLinks, linksOf, setsList } from "./plan-links.js";
 export type {
   CapabilityEdit,
   CapabilityWriteOptions,

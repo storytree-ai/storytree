@@ -31,6 +31,10 @@ Rules for every pool lane (ADR-0955): one dispatcher starts each lane from one p
   - Find the branch by the name written on the increment, never by searching origin for the increment's id, which a harness's branch name does not carry.
   - If a pull request from it merged or closed, or the branch is gone, build from main as usual.
   - Reviews of the earlier lane's change stay in the QA ledger: `pnpm storytree quality standing <increment>` lists what still stands.
+- **A cloud lane that cannot reach the library waits for it, for up to an hour (ADR-1628 D1).** When a storytree call through either front door (an MCP tool or the command line) says it cannot reach the library, or that Cloudflare Access refused the lane's token (HTTP 401 or 403), run `node --import tsx packages/agent-pool/src/library-wait.mjs` from your worktree, in the foreground of the same turn and with the longest time limit the tool allows: one run can take nine minutes, longer than the tool's default limit. Never end your turn to wait.
+  - On exit 75 the library is still out: run the command it prints, the same way. It carries when the wait began, so the hour counts from the first run.
+  - On exit 0 the library answers again: check that you still hold your claims before carrying on where you were. If another lane holds them now, push what you have and end.
+  - On exit 1 the hour is over: commit and push what you have, say in your last message that the library stayed away and which of the two causes it met (the library cannot be reached, or Cloudflare Access refused the token), and stop.
 - **Land by handing your pull request to the watcher (ADR-0955 D3), not by watching CI yourself.** Once `pnpm gate` is green and the NON-DRAFT pull request is open and pushed, run from {checkout}:
   `node packages/agent-pool/src/watch.mjs handover <pr> <increment>`
   - It works on the box and from any other machine (over ssh to the box, ADR-0974), with your session's id.

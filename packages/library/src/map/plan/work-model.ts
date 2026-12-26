@@ -39,6 +39,7 @@ export interface CapabilityWriteOptions extends WriteOptions {
   readonly pending?: readonly PendingPlanChange[];
   readonly levels?: readonly string[] | undefined;
   readonly levelsChecked?: boolean | undefined;
+  readonly relist?: ((live: readonly string[]) => readonly string[]) | undefined;
 }
 
 export class WorkModel {
@@ -107,34 +108,40 @@ export class WorkModel {
   }
 
   editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability"> | null> {
-    return this.#serially(async () => {
-      const stored = (await liveRecord(this.#records, id, ["capability"])) as SchemaRecord<"capability"> | null;
-      if (stored === null) return null;
-      await this.refusePluginEdit(stored, fields);
-      await checkReference(this.#records, "story", fields.story, "story");
-      await checkReferences(this.#records, "dependsOn", fields.dependsOn, "capability");
-      if (Array.isArray(fields.dependsOn)) await this.#refuseLoop(id, fields.dependsOn);
-      if (fields.story !== undefined && fields.story !== stored.fields.story) await this.#refuseNestedMove(stored, "parent" in fields);
-      if (fields.title !== undefined || fields.story !== undefined) await this.#refuseTakenCapabilityNumber(fields.title ?? stored.fields.title, fields.story ?? stored.fields.story, id);
-      if (fields.parent !== undefined) await this.refuseParent(fields.parent, fields.story ?? stored.fields.story, id, { levels: options?.levels, levelsChecked: options?.levelsChecked });
-      let edit: CapabilityEdit = fields;
-      if ("story" in fields || "covers" in fields) {
-        const covers = await this.#covered(fields.story ?? stored.fields.story, "covers" in fields ? fields.covers : stored.fields.covers, id);
-        if ("covers" in fields) edit = { ...fields, covers };
-      }
-      const listed = !("dependsOn" in fields) || fields.dependsOn === undefined || Array.isArray(fields.dependsOn);
-      const relinks = listed && ("dependsOn" in fields || ("story" in fields && fields.story !== stored.fields.story));
-      if (!relinks) return (await this.#records.edit(id, edit, options)) as SchemaRecord<"capability"> | null;
-      const story = fields.story ?? stored.fields.story;
-      const own = { id, story, face: "dependsOn" in fields ? (fields.dependsOn ?? []) : await faceOf(this.#records, id) };
-      const dependents = story === stored.fields.story ? [] : await dependentsOf(this.#records, id);
-      const plans = [await relink(this.#records, own, own), ...(await Promise.all(dependents.map(async (dependent) => relink(this.#records, dependent, own))))];
-      const { dependsOn: _given, ...rest } = edit;
-      const change = { ...rest, ...(isDeepStrictEqual(stored.fields.dependsOn ?? [], plans[0]!.cross) ? {} : { dependsOn: plans[0]!.cross }) };
-      const written = Object.keys(change).length === 0 ? stored : ((await this.#records.edit(id, change, options)) as SchemaRecord<"capability"> | null);
-      for (const plan of plans) await applyRelink(this.#records, plan, options);
-      return written === null ? null : withFace(written, await faceOf(this.#records, id));
+    return this.#serially(() => {
+      const relist = options?.relist;
+      if (relist === undefined) return this.#editCapability(id, fields, options);
+      return this.#records.inOneWrite(async () => this.#editCapability(id, { ...fields, dependsOn: [...relist(await faceOf(this.#records, id))] }, options), options?.signal);
     });
+  }
+
+  async #editCapability(id: string, fields: CapabilityEdit, options?: CapabilityWriteOptions): Promise<SchemaRecord<"capability"> | null> {
+    const stored = (await liveRecord(this.#records, id, ["capability"])) as SchemaRecord<"capability"> | null;
+    if (stored === null) return null;
+    await this.refusePluginEdit(stored, fields);
+    await checkReference(this.#records, "story", fields.story, "story");
+    await checkReferences(this.#records, "dependsOn", fields.dependsOn, "capability");
+    if (Array.isArray(fields.dependsOn)) await this.#refuseLoop(id, fields.dependsOn);
+    if (fields.story !== undefined && fields.story !== stored.fields.story) await this.#refuseNestedMove(stored, "parent" in fields);
+    if (fields.title !== undefined || fields.story !== undefined) await this.#refuseTakenCapabilityNumber(fields.title ?? stored.fields.title, fields.story ?? stored.fields.story, id);
+    if (fields.parent !== undefined) await this.refuseParent(fields.parent, fields.story ?? stored.fields.story, id, { levels: options?.levels, levelsChecked: options?.levelsChecked });
+    let edit: CapabilityEdit = fields;
+    if ("story" in fields || "covers" in fields) {
+      const covers = await this.#covered(fields.story ?? stored.fields.story, "covers" in fields ? fields.covers : stored.fields.covers, id);
+      if ("covers" in fields) edit = { ...fields, covers };
+    }
+    const listed = !("dependsOn" in fields) || fields.dependsOn === undefined || Array.isArray(fields.dependsOn);
+    const relinks = listed && ("dependsOn" in fields || ("story" in fields && fields.story !== stored.fields.story));
+    if (!relinks) return (await this.#records.edit(id, edit, options)) as SchemaRecord<"capability"> | null;
+    const story = fields.story ?? stored.fields.story;
+    const own = { id, story, face: "dependsOn" in fields ? (fields.dependsOn ?? []) : await faceOf(this.#records, id) };
+    const dependents = story === stored.fields.story ? [] : await dependentsOf(this.#records, id);
+    const plans = [await relink(this.#records, own, own), ...(await Promise.all(dependents.map(async (dependent) => relink(this.#records, dependent, own))))];
+    const { dependsOn: _given, ...rest } = edit;
+    const change = { ...rest, ...(isDeepStrictEqual(stored.fields.dependsOn ?? [], plans[0]!.cross) ? {} : { dependsOn: plans[0]!.cross }) };
+    const written = Object.keys(change).length === 0 ? stored : ((await this.#records.edit(id, change, options)) as SchemaRecord<"capability"> | null);
+    for (const plan of plans) await applyRelink(this.#records, plan, options);
+    return written === null ? null : withFace(written, await faceOf(this.#records, id));
   }
 
   setProposed(id: string, proposed: boolean, options?: WriteOptions): Promise<SchemaRecord<"capability"> | null> {

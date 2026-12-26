@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import { type FieldEdit, type LibrarySchema, type ListFilter, type RecordType, type SchemaRecord, SchemaRecords, type Transactions, type WriteOptions } from "../../records/index.js";
+import { isInsufficientPrivilege } from "../shared/connection-error.js";
 import { assertProjectName, ProjectGoneError } from "./names.js";
 
 export const SYSTEM_KINDS: readonly RecordType[] = ["agent", "check", "principle", "guardrail", "pattern", "process"];
@@ -112,7 +113,7 @@ export class InheritedRecords extends SchemaRecords {
       try {
         await this.create(inherited.type, inherited.fields as never, { id, onlyIfNew: true, ...writerOf(options) });
       } catch (error) {
-        if ((await super.history({ id })).length === 0) throw error;
+        if (isInsufficientPrivilege(error) || (await super.history({ id })).length === 0) throw error;
       }
       await super.retire(id, reason, options);
     }, options.signal);

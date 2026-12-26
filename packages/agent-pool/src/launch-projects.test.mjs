@@ -157,7 +157,8 @@ test("arc-surface 6.13 · the shipped pool brief's question prep rule says to sc
     sentences.some((one) => /\b(leave|leaving|never|not)\b[^.]*\bothers?\b|\bothers?\b[^.]*\bown attempts?\b/i.test(one)),
     `the other questions the precheck lists are left to their own attempts: ${bullet}`,
   );
-  assert.ok(sentences.some((one) => /\bscor/i.test(one) && /\b(only|names?|named)\b/i.test(one)), `it scores the question the payload names: ${bullet}`);
+  const ownClauses = bullet.split(/[.;,]\s+| and (?=leave\b|never\b)/).filter((clause) => !/\bothers?\b/i.test(clause));
+  assert.ok(ownClauses.some((clause) => /\bscor/i.test(clause) && /\b(only|names?|named)\b/i.test(clause)), `it scores the question the payload names: ${bullet}`);
 });
 
 test("3.35 · a dispatcher whose machine names a second project offers that project's ready work beside storytree's, in `ready` and its picks, and starts its lane in that project's checkout, briefed with it, its failures counted there", async (t) => {

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
 
-import { PROCESS, PREP_PROCESS, WORDS, prepWake, withRunner, journalsOf, raiseOpen, NOT_WINDOWS, withFakeSystemdRun, withFakeSystemctl, RECORD_ARGV } from "./testing/wake-door.js";
+import { PROCESS, PREP_PROCESS, WORDS, prepWake, withRunner, journalsOf, raiseOpen, NOT_WINDOWS, withPoolRecord, withFakeSystemdRun, withFakeSystemctl, RECORD_ARGV } from "./testing/wake-door.js";
 
 const LEAVES_OTHERS = /\b(leave|leaving|never|not)\b[^.]*\bothers?\b|\bothers?\b[^.]*\bown attempts?\b/i;
 
@@ -22,21 +22,25 @@ test("6.13 · `schedule prep-wake --precheck` gives each question its own attemp
     await settledToScore(library, first);
     await settledToScore(library, second);
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+      await withPoolRecord([{ name: context.project }], async () => {
+        const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
 
-      assert.equal(woke.data?.state, "started", woke.text);
-      const journals = await journalsOf(box.dir);
-      assert.deepEqual(journals.map(({ questions }) => questions.join()).sort(), [first, second, open].sort(), "one attempt for each question");
-      for (const journal of journals) {
-        const brief = await briefIn(box.dir, journal.name);
-        const own = journal.questions[0]!;
-        for (const id of [first, second, open]) assert.equal(brief.includes(id), id === own, `the brief of ${own}'s attempt names its own question alone: ${brief}`);
-        if (own === open) continue;
-        const sentences = brief.split(/(?<=\.)\s+|\n/);
-        assert.ok(sentences.some((one) => /\bsettled\b/i.test(one) && /\bscor/i.test(one)), `the brief says to score its question when that is settled and still to be scored: ${brief}`);
-        assert.ok(sentences.some((one) => LEAVES_OTHERS.test(one)), `the brief leaves every other question to score to its own attempt: ${brief}`);
-        assert.doesNotMatch(brief, /\bscore (what|whatever|everything|all)\b/i, "it no longer hands the attempt all the precheck names to score");
-      }
+        assert.equal(woke.data?.state, "started", woke.text);
+        const journals = await journalsOf(box.dir);
+        assert.deepEqual(journals.map(({ questions }) => questions.join()).sort(), [first, second, open].sort(), "one attempt for each question");
+        for (const journal of journals) {
+          const brief = await briefIn(box.dir, journal.name);
+          const own = journal.questions[0]!;
+          for (const id of [first, second, open]) assert.equal(brief.includes(id), id === own, `the brief of ${own}'s attempt names its own question alone: ${brief}`);
+          if (own === open) continue;
+          const sentences = brief.split(/(?<=\.)\s+|\n/);
+          const ownClauses = sentences.map((one) => one.split(/[,;]\s+| and (?=leave\b|never\b)/).filter((clause) => !/\bothers?\b/i.test(clause)));
+          assert.ok(ownClauses.some((clauses) => clauses.some((clause) => /\bscor/i.test(clause) && /\b(only|names?|named)\b/i.test(clause))), `the brief says to score the question this run names: ${brief}`);
+          assert.ok(ownClauses.map((clauses) => clauses.join(", ")).some((one) => /\bsettled\b/i.test(one) && /\bscor/i.test(one)), `the brief says to score its question when that is settled and still to be scored: ${brief}`);
+          assert.ok(sentences.some((one) => LEAVES_OTHERS.test(one)), `the brief leaves every other question to score to its own attempt: ${brief}`);
+          assert.doesNotMatch(brief, /\bscore (what|whatever|everything|all)\b/i, "it no longer hands the attempt all the precheck names to score");
+        }
+      });
     });
   });
 });
@@ -49,23 +53,25 @@ test("6.13 · a settled question whose attempt still runs is named in no new bri
     await settledToScore(library, ending);
     await settledToScore(library, running);
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
-      await withFakeSystemctl(box.home);
-      const first = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
-      assert.equal(first.data?.state, "started", first.text);
-      const before = await journalsOf(box.dir);
-      const ended = before.find(({ questions }) => questions[0] === ending)!;
+      await withPoolRecord([{ name: context.project }], async () => {
+        await withFakeSystemctl(box.home);
+        const first = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+        assert.equal(first.data?.state, "started", first.text);
+        const before = await journalsOf(box.dir);
+        const ended = before.find(({ questions }) => questions[0] === ending)!;
 
-      for (const [extension, text] of [["md", "# done\n"], ["exit", "0\n"], ["ended", "0\n"]]) await writeFile(path.join(box.dir, `${ended.name}.${extension}`), text!);
-      await appendFile(path.join(box.home, "stopped"), `${ended.unit}\n`);
+        for (const [extension, text] of [["md", "# done\n"], ["exit", "0\n"], ["ended", "0\n"]]) await writeFile(path.join(box.dir, `${ended.name}.${extension}`), text!);
+        await appendFile(path.join(box.home, "stopped"), `${ended.unit}\n`);
 
-      const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
+        const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
 
-      assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [running] }, woke.text);
-      const added = (await journalsOf(box.dir)).filter(({ name }) => !before.some((one) => one.name === name));
-      assert.deepEqual(added.map(({ questions }) => questions), [[ending]], "only the question whose attempt ended is started again");
-      const brief = await briefIn(box.dir, added[0]!.name);
-      assert.ok(brief.includes(ending), brief);
-      assert.equal(brief.includes(running), false, `the running attempt's question is named in no new brief: ${brief}`);
+        assert.deepEqual({ state: woke.data?.state, pending: woke.data?.pending }, { state: "started", pending: [running] }, woke.text);
+        const added = (await journalsOf(box.dir)).filter(({ name }) => !before.some((one) => one.name === name));
+        assert.deepEqual(added.map(({ questions }) => questions), [[ending]], "only the question whose attempt ended is started again");
+        const brief = await briefIn(box.dir, added[0]!.name);
+        assert.ok(brief.includes(ending), brief);
+        assert.equal(brief.includes(running), false, `the running attempt's question is named in no new brief: ${brief}`);
+      });
     });
   });
 });

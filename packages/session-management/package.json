@@ -21,6 +21,7 @@
     "./processes/closing": "./src/processes/closing/index.ts",
     "./processes/testing": "./src/processes/testing/child.ts",
     "./testing/shared-tables": "./src/testing/shared-tables.ts",
+    "./testing/increment-lines": "./src/testing/increment-lines.ts",
     "./processes/verbs": "./src/processes/verbs.ts",
     "./schedules/verbs": "./src/schedules/verbs.ts",
     "./schedules/prechecks": "./src/schedules/prechecks.ts",

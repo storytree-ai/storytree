@@ -147,7 +147,9 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
   const face = declared.command;
   const where = wherePlaces(declared);
   const taking = { ...declared, inputs: { ...declared.inputs, ...Object.fromEntries(where.map((key) => [key, WHERE_INPUTS[key]])) } };
-  const usage = face.usage === undefined || where.length === 0 ? commandUsage(taking) : `${face.usage} ${where.map((key) => `[--${key} <${key}>]`).join(" ")}`;
+  const placeRequired = declared.writes === true && where.length > 0 && takesFields(declared);
+  const usage = placeRequired ? `${commandUsage(declared)} (${WHERE_USAGE})`
+    : face.usage === undefined || where.length === 0 ? commandUsage(taking) : `${face.usage} ${where.map((key) => `[--${key} <${key}>]`).join(" ")}`;
   const switches = Object.entries(declared.inputs).flatMap(([name, input]) => input.kind === "switch" ? [name] : []);
   const misused = (error: VerbRefusal): Refusal => new Refusal(error.misuse ? `${error.message}\nusage: storytree ${usage}` : error.message, {
     code: error.misuse ? 2 : 1,
@@ -188,7 +190,11 @@ export function command(declared: Verb<VerbInputs, CommandCaller & CommandPlace>
 function wherePlaces(declared: Verb<VerbInputs, never>): (keyof typeof WHERE_INPUTS)[] {
   if (!declared.writes || declared.callerless) return [];
   const added = (Object.keys(WHERE_INPUTS) as (keyof typeof WHERE_INPUTS)[]).filter((key) => !(key in declared.inputs));
-  return Object.values(declared.inputs).some((one) => one.kind === "fields") ? added.filter((key) => key === "project") : added;
+  return takesFields(declared) ? added.filter((key) => key === "project") : added;
+}
+
+function takesFields(declared: Verb<VerbInputs, never>): boolean {
+  return Object.values(declared.inputs).some((one) => one.kind === "fields");
 }
 
 function writesNow(declared: Verb<VerbInputs, never>, given: Readonly<Record<string, unknown>>): boolean {

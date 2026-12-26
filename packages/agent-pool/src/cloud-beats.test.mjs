@@ -441,6 +441,24 @@ test("3.50 · tunnelDropped reads the tunnel's service stopping or starting sinc
   assert.equal(cloudModule.tunnelDropped(RESTARTED, "2026-12-19T19:42:00.000Z"), false, "over before the time asked");
 });
 
+const onEachConnection = (line) => [0, 1, 2, 3].map((index) => line.replace(/connIndex=\d/, `connIndex=${index}`));
+const EACH_SIGN_ALONE = {
+  "service stopping": [RESTARTED[0]],
+  "service stopped": [RESTARTED[3]],
+  "service started": [RESTARTED[5]],
+  "service's process exited": ["2026-12-20T06:40:17.722560+11:00 box systemd[1]: storytree-cloudflared.service: Main process exited, code=killed, status=9/KILL"],
+  "serve tunnel error": onEachConnection(LOST[1]),
+  "connection terminated": onEachConnection(`2026-12-23T15:31:41.858006+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z WRN Connection terminated error="datagram manager error: timeout: no recent network activity" connIndex=1`),
+  "retrying connection": onEachConnection("2026-12-23T15:31:41.818641+11:00 box cloudflared[2642]: 2026-12-23T04:31:41Z INF Retrying connection in up to 2s connIndex=3 event=0"),
+  "failed to dial": onEachConnection(`2026-12-23T15:31:48.312184+11:00 box cloudflared[2642]: 2026-12-23T04:31:48Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0 event=0`),
+  "unregistered connection": onEachConnection(RESTARTED[1]),
+};
+
+test("3.50 · tunnelDropped reads each sign alone as a drop: the service stopping, stopped, started or its process exiting, and all four connections lost by serve tunnel errors, terminations, retries, failed dials or unregistrations", () => {
+  const read = Object.entries(EACH_SIGN_ALONE).map(([sign, lines]) => [sign, cloudModule.tunnelDropped(lines, "2026-12-19T19:39:00.000Z")]);
+  assert.deepEqual(read, Object.keys(EACH_SIGN_ALONE).map((sign) => [sign, true]));
+});
+
 const sinceArgument = (args) => {
   const at = args.findIndex((arg) => arg === "--since" || arg.startsWith("--since="));
   if (at < 0) return undefined;

@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind, type Library, type PhraseKind, type PlanChange, type RecordType, type Storytree } from "../../index.js";
 import { PR_CUTOVER_ID } from "../../map/index.js";
-import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, isPlanRecordType, liveSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, waitingRecord, type NewRecord, type PlanEdit } from "../../work/index.js";
+import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, isPlanRecordType, liveSaid, overtakenSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, waitingRecord, type NewRecord, type PlanEdit } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
 import { changes, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
@@ -248,6 +248,7 @@ const read = verb({
     if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}" in ${where}`).join("\n"));
     const named = await Promise.all((records as Stored[]).map((record) => withDependsOn(library, record)));
     const linkingAll = bare ? new Map<string, Stored[]>() : await library.linkingInAll(named.map((record) => record.id));
+    const overtaken = bare ? undefined : await library.overtakenBy(named.filter((record) => record.type === "increment").map((record) => record.id));
     const parts = bare ? named.map((): string[] => []) : await Promise.all(named.map(async (record) => [...(record.type === "story" || record.type === "capability" ? (await attachedTo(library, record.id, record.type === "story")).lines : await decisionLinks(library, record)), ...(await linkedFromLines(library, record, linkingAll.get(record.id) ?? []))]));
     if (field !== undefined) {
       if (named.length > 1 || withLinked) throw new VerbRefusal("--field reads one record's field; give one id", { misuse: true });
@@ -264,7 +265,7 @@ const read = verb({
     const linked = await Promise.all(linkedIds.map((id) => library.get(id)));
     const gone = linkedIds.filter((_, index) => linked[index] === null);
     const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
-    const shown = [...named.map((record, index) => [wholeRecord(record), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
+    const shown = [...named.map((record, index) => [wholeRecord(record), ...(overtaken?.get(record.id) ?? []).map(overtakenSaid), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not in ${where}: ${gone.join(", ")}`] : [];
     return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
@@ -586,6 +587,7 @@ export type NoteToolContext = NotesToolContext<Library, Pick<Storytree, "ownData
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = NOTES_TOOLS;
 export { justificationSaid, supersededLines } from "../../knowledge/index.js";
 export { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, refuseHeldIncrementEdit, refuseHeldPlanWrite, refuseHeldUnstart, refuseHoldOffArc, refuseNoneNeededOverwrite, refuseSharedCapability, renumberedSaid, waitingRecord } from "../../work/index.js";
+export { mergedOvertakes, overtakenSaid } from "../../work/index.js";
 
 export async function bareSaid(library: Library, capability: string | undefined, plan: string): Promise<string> {
   const part = capability === undefined ? undefined : (await library.projectTree()).stories.flatMap((story) => story.capabilities).find((node) => node.id === capability);

@@ -31,12 +31,15 @@ Use it when planning or queueing an arc or an increment, or when turning an owne
 7. Work made from a review's or Fable's finding has an end state naming, in the finding's words, the fault it fixes or the contract it meets.
    - Read the accepted decisions on that surface first. If the end state would contradict one, the thing works as decided: drop it. Bring it to the owner, naming the decision, only when it is a real fault (ADR-1606 D5).
    - Never queue taste, or label or name placement, that he has not complained about (ADR-1606 D2).
-8. Queueing in storytree's own project:
+8. Work that will reverse something an earlier increment landed names that increment when you queue it (ADR-1633): `overtakes` on `queue_increment` or `edit_plan`, or `--overtakes <increment> --extent <whole|part> --no-longer-holds <line>`.
+   - The line says what no longer holds, in content. Choose `part` when anything the earlier one landed still stands.
+   - The earlier increment shows it only once this one lands.
+9. Queueing in storytree's own project:
    - give its text and contracts to the explorer, then pass its predicted `--capabilities a,b`, or `--none-needed <reason>`; queueing with neither is refused (ADR-1528 D3);
    - a new public library method also crosses "7 · Expose the API";
    - the list is a prediction, never a claim.
-9. Work whose pull request lands on another repository (storytree-ai/storytree-website) is queued in that repository's own library, from its checkout. It never goes on a storytree arc.
-10. Work that waits on an owner answer not yet asked is born held: raise the question first, then queue the work `--held-on <question>`. Never queue first and hold after: the pool can dispatch it in between.
+10. Work whose pull request lands on another repository (storytree-ai/storytree-website) is queued in that repository's own library, from its checkout. It never goes on a storytree arc.
+11. Work that waits on an owner answer not yet asked is born held: raise the question first, then queue the work `--held-on <question>`. Never queue first and hold after: the pool can dispatch it in between.
 
 ## Surfaces
 

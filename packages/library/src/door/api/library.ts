@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { type Changes, type ChangesFilter, changesSince, couldBeId, DataQuestions, linkingIn, linkingInAll, naming, type Naming, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { functionDescriptionMethods, type FunctionDescriptionMethods } from "../../knowledge/search/function-descriptions.js";
-import { fyiMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
+import { fyiMethods, overtakingMethods, type OvertakingMethods, type FyiNote, type SurveyOptions, type WorkSurvey } from "../../work/index.js";
 import { arcMessages as readArcMessages, type ArcMessage } from "../../work/in-flight/arc-messages.js";
 
 export interface Storytree {
@@ -51,7 +51,8 @@ export interface Library
     MediaMethods,
     HealthRunMethods,
     HealthPruneMethods,
-    FunctionDescriptionMethods {
+    FunctionDescriptionMethods,
+    OvertakingMethods {
   readonly name: string;
   readonly identity: string;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
@@ -153,6 +154,7 @@ function libraryOf(project: Project): Library {
     ...healthRunMethods(project.pool),
     ...healthPruneMethods(project.pool),
     ...functionDescriptionMethods(project.pool),
+    ...overtakingMethods(project.pool),
     close: () => project.close(),
   };
   return library;

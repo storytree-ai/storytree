@@ -16,6 +16,8 @@ export interface CloseInput {
   readonly date?: string;
 }
 
+export type Overtake = NonNullable<FieldsOf<"increment">["overtakes"]>[number];
+
 export interface NewIncrement {
   readonly arc: string;
   readonly title: string;
@@ -27,6 +29,7 @@ export interface NewIncrement {
   readonly noneNeeded?: string;
   readonly links?: string[];
   readonly remedies?: string[];
+  readonly overtakes?: Overtake[];
   readonly heldOn?: string[];
   readonly machine?: string;
   readonly estimateHours?: number;
@@ -47,6 +50,7 @@ export interface IncrementEdit {
   readonly noneNeeded?: string | undefined;
   readonly links?: string[] | undefined;
   readonly remedies?: string[] | undefined;
+  readonly overtakes?: Overtake[] | undefined;
   readonly heldOn?: string[] | undefined;
   readonly machine?: string | undefined;
   readonly estimateHours?: number | undefined;
@@ -157,6 +161,15 @@ const listingOf = (other: OpenListing): string => `open increment ${other.increm
 
 export function rank(status: string): number {
   return (INCREMENT_STATUSES as readonly string[]).indexOf(status);
+}
+
+const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "overtakes", "heldOn", "machine", "estimateHours", "escape"]);
+
+export function refuseUneditable(fields: IncrementEdit): void {
+  const other = Object.keys(fields).find((key) => !EDITABLE.has(key));
+  if (other !== undefined) {
+    throw new RangeError(`editIncrement changes ${[...EDITABLE].join(", ")}, not ${JSON.stringify(other)}: an increment's arc, status and outcome move through their own verbs`);
+  }
 }
 
 export function escapeAnswer(escape: Escape | undefined, close: CloseInput): { escape?: Escape } {

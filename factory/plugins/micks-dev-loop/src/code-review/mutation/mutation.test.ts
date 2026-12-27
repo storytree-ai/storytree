@@ -23,7 +23,6 @@ import { deletedLines } from "./mutation.js";
 import { movedInto } from "./edited.js";
 import { killListing } from "./kill.js";
 import * as mutationTs from "./mutation.js";
-import { probeOf } from "./probe.js";
 import type { LearnedKind } from "./mutation.js";
 import { aridList, briefWithReport, changeBreaks, fileBreaks, MUTATION_SURVIVOR, MUTATION_WEAKENING, mutationReport, mutationText, openLedger, openReviews, qualityTools, readReach, recordSurvivors, reportForBrief, runTests, sliceChange, spread, takenWithSurvivors, TEST_CAP, worktreeChange, type HitRow, type ReviewReturn, type TestRun } from "../index.js";
 import * as codeReview from "../index.js";
@@ -4288,89 +4287,11 @@ const copyRunDiff = [
   ` ${COPY_RUN_LINES[0]}`, ` ${COPY_RUN_LINES[1]}`, `+${COPY_RUN_LINES[2]}`, ` ${COPY_RUN_LINES[3]}`,
 ].join("\n") + "\n";
 
-function copyRunWhy(summary: string): string {
-  return [
-    "import assert from \"node:assert/strict\";",
-    "import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from \"node:fs\";",
-    "import { tmpdir } from \"node:os\";",
-    "import { join } from \"node:path\";",
-    "import { test } from \"node:test\";",
-    "import { fileURLToPath, pathToFileURL } from \"node:url\";",
-    "import { Worker } from \"node:worker_threads\";",
-    "import { LIMIT } from \"./limit.js\";",
-    `const SUMMARY = ${JSON.stringify(summary)};`,
-    String.raw`
-function report(about) {
-  try {
-    const limit = readFileSync(new URL("./limit.ts", import.meta.url), "utf8");
-    const at = process.env.NODE_V8_COVERAGE;
-    const files = at === undefined ? [] : readdirSync(at).map((name) => {
-      try {
-        const text = readFileSync(join(at, name), "utf8");
-        const coverage = JSON.parse(text);
-        const cache = coverage["source-map-cache"] ?? {};
-        const scripts = (coverage.result ?? []).filter(({ url }) => /elsewhere|worker\.mjs|limit/.test(url)).map(({ url, functions }) => {
-          const entry = cache[url] ?? cache[url.split("?")[0]];
-          const content = entry?.data?.sourcesContent?.[0];
-          return { url, functions: functions.map(({ functionName, ranges }) => [functionName, ranges]), cached: entry !== undefined, sources: entry?.data?.sources, contentIsLimit: content === limit, contentLength: content?.length, mappings: entry?.data?.mappings, lineLengths: entry?.lineLengths };
-        });
-        return { name, holdsLimitText: text.includes(JSON.stringify(limit).slice(1, -1)), cacheKeys: Object.keys(cache), scripts };
-      } catch (error) {
-        return { name, error: String(error) };
-      }
-    });
-    writeFileSync(SUMMARY, JSON.stringify({ ...about, coverageFolder: at ?? null, limitAt: new URL("./limit.ts", import.meta.url).href, limitLength: limit.length, files }, null, 1));
-  } catch (error) {
-    writeFileSync(SUMMARY, JSON.stringify({ ...about, error: String(error?.stack ?? error) }));
-  }
-}`,
-    `test("over on a worker thread, from a copy", async () => {`,
-    "  assert.equal(LIMIT, 10);",
-    "  const folder = mkdtempSync(join(tmpdir(), \"qa-copied-run-\"));",
-    "  try {",
-    "    copyFileSync(fileURLToPath(new URL(\"./limit.ts\", import.meta.url)), join(folder, \"elsewhere.ts\"));",
-    "    writeFileSync(join(folder, \"worker.mjs\"), `import { parentPort } from \"node:worker_threads\";\\nimport { over } from \"./elsewhere.ts\";\\nparentPort.postMessage({ answer: [over(11), over(10)], sees: process.env.NODE_V8_COVERAGE ?? null });\\n`);",
-    `    const worker = new Worker(pathToFileURL(join(folder, "worker.mjs")), { execArgv: ["--import", ${JSON.stringify(TSX)}] });`,
-    "    const exited = new Promise((done) => worker.once(\"exit\", done));",
-    "    const posted = await new Promise((done, fail) => { worker.once(\"message\", done); worker.once(\"error\", fail); });",
-    "    assert.deepEqual(posted.answer, [true, false]);",
-    "    report({ exitCode: await exited, workerSees: posted.sees, folder });",
-    "  } finally {",
-    "    rmSync(folder, { recursive: true, force: true });",
-    "  }",
-    "});",
-  ].join("\n") + "\n";
-}
-
-async function diagnoseCopiedWorker(): Promise<void> {
-  const made: string[] = [];
-  try {
-    const dir = mkdtempSync(join(tmpdir(), "qa-copied-why-"));
-    made.push(dir);
-    const summary = join(dir, "diagnostic.json");
-    const test = "plugins/copy/src/limit-copy.test.ts";
-    write(dir, { ...copyRun(), [test]: copyRunWhy(summary) });
-    const probe = probeOf(dir, new Map([[COPY_RUN, changeBreaks(dir, copyRunDiff).breaks]]));
-    const copy = mutationTs.copyCheckout(dir, new Set(["plugins/copy"]), tmpdir());
-    made.push(copy);
-    const result = await runTests(copy, [test, "plugins/copy/src/limit.test.ts"], 90_000, process.env, { probe });
-    const target = join(realpathSync(copy), COPY_RUN);
-    console.log(`20.36 diagnostic, probe target: ${pathToFileURL(target).href}; native: ${pathToFileURL(realpathSync.native(target)).href}`);
-    console.log(`20.36 diagnostic, run: ${JSON.stringify({ passed: result.passed, passing: result.passing, failing: result.failing, reading: result.reading, output: result.passed ? undefined : result.output }, null, 1)}`);
-    console.log(`20.36 diagnostic, coverage: ${existsSync(summary) ? readFileSync(summary, "utf8") : "the variant test wrote no summary"}`);
-  } catch (error) {
-    console.log(`20.36 diagnostic failed: ${error instanceof Error ? error.stack : String(error)}`);
-  } finally {
-    for (const folder of made) await removeTemp(folder).catch((error: unknown) => console.log(`20.36 diagnostic left ${folder}: ${String(error)}`));
-  }
-}
-
 test("20.36 · a break on a line a test runs only from a copy of its file at another path on a worker thread is caught by that test, which the report credits as it does a test running the line from the file itself, though another test runs the line in its own process without telling the break", { timeout: 300_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-copied-"));
   try {
     write(dir, copyRun());
     const report = await mutationReport(dir, copyRunDiff);
-    if (process.platform === "win32") await diagnoseCopiedWorker();
     const evidence = JSON.stringify({ leftOut: [], leftOutEvidence: {}, ...report }, null, 2);
     assert.ok(report.ran, evidence);
     assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, evidence);

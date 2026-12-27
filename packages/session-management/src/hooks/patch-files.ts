@@ -1,5 +1,6 @@
 const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s;
 const END_PATCH = /^\p{White_Space}*\*\*\* End Patch\p{White_Space}*$/u;
+const END_OF_FILE = /^\*\*\* End of File\p{White_Space}*$/u;
 const LEADING_SPACE = /^\p{White_Space}+/u;
 const TRAILING_SPACE = /(?<!\p{White_Space})\p{White_Space}+$/u;
 
@@ -22,7 +23,8 @@ export function patchEdits(patch: string): PatchEdit[] {
   for (const [at, written] of lines.entries()) {
     const bare = written.replace(LEADING_SPACE, "");
     const line = (updating === undefined || at === end) && bare.startsWith("***") ? bare : written;
-    if (line.startsWith("***")) {
+    if (END_OF_FILE.test(line)) endHunk();
+    else if (line.startsWith("***")) {
       endHunk();
       adding = undefined;
       if (!line.startsWith("*** Move to:")) updating = undefined;
@@ -33,7 +35,7 @@ export function patchEdits(patch: string): PatchEdit[] {
     else if (updating !== undefined) {
       hunk ??= { old: [], added: [] };
       const rest = line.slice(1);
-      if (line.startsWith(" ")) {
+      if (line === "" || line.startsWith(" ")) {
         hunk.old.push(rest);
         hunk.added.push(rest);
       } else if (line.startsWith("-")) hunk.old.push(rest);

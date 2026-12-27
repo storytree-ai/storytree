@@ -17,7 +17,7 @@ import { NodeHttpExecutor } from "builder-util/out/nodeHttpExecutor.js";
 import { AppImageUpdater, MacUpdater, NsisUpdater } from "electron-updater";
 import { ElectronHttpExecutor } from "electron-updater/out/electronHttpExecutor.js";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { background, type Launch } from "../lifecycle/background.js";
 import { keepBackups } from "../lifecycle/backups.js";
@@ -165,7 +165,7 @@ for (const platform of PLATFORMS) {
     const applying = updater.check();
     let settled = false;
     applying.then(() => { settled = true; }, () => { settled = true; });
-    while (events.length === 0 && !settled) await new Promise((resolve) => setImmediate(resolve));
+    await waitUntil(() => events.length > 0 || settled, 10_000, `the ${platform} release install to record its first event or settle`);
     if (events.length === 0) await applying;
     assert.deepEqual(events, ["stopping"]);
     finishStop();
@@ -290,7 +290,7 @@ test("4.7 Check for updates checks the release feed now, shares a check already 
   assert.deepEqual(current, { phase: "up-to-date", runningBuild: "0.3.1", channel: "alpha" });
   assert.ok(checkedAt !== undefined && Date.parse(checkedAt) >= before && Date.parse(checkedAt) <= Date.now(), `checked at ${checkedAt}, while the check ran`);
   updater.request("check");
-  while (updater.request("status").phase === "checking") await new Promise(resolve => setImmediate(resolve));
+  await waitUntil(() => updater.request("status").phase !== "checking", 10_000, "the asked release check to leave the checking phase");
   assert.equal(feed.checks, 2, "asking again checks now");
   assert.equal(updater.request("status").phase, "up-to-date");
 });

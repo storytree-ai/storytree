@@ -19,8 +19,9 @@ import { commandSession, commandWriter, person } from "../writer.js";
 
 const DOOR_ANSWERED_LOCK_WAIT_MS = 2000;
 
-export function libraryPool(address?: string): { idleMs: number; maxConnections: number } {
-  return { idleMs: /^wss:/i.test(address ?? "") ? 10_000 : 0, maxConnections: 4 };
+export function connectLibrary(open: (options: ConnectOptions) => Promise<Storytree>, library: ConnectOptions, onWait: (what: string) => void): Promise<Storytree> {
+  const idleMs = /^wss:/i.test(library.address ?? "") ? 10_000 : 0;
+  return open({ ...library, idleMs, maxConnections: 4, onWait });
 }
 
 export type ClaimContext = {
@@ -585,8 +586,7 @@ class Opened {
   #connection(): Promise<Storytree> {
     return (this.#storytree ??= (async () => {
       const { connect } = await import("@storytree/library");
-      const { library } = this.#routed();
-      return connect({ ...library, ...libraryPool(library.address), onWait: this.#say });
+      return connectLibrary(connect, this.#routed().library, this.#say);
     })());
   }
 

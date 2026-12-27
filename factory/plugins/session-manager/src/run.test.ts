@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { boxProjects, startRun, tellOwner } from "./run.js";
 import * as manager from "./run.js";
+import "./testing/private-home.js";
 
 const now = new Date("2026-10-27T02:15:00.000Z");
 const instructions = "---\nname: mint-box-overnight-manager\n---\n\nYou are the SESSION MANAGER.\n";

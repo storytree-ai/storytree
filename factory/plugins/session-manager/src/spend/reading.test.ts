@@ -78,7 +78,7 @@ test("3.6 · BigQuery's query reply becomes rows, its numbers read as numbers", 
 test("3.7 · an invoice adjustment or tax (a goodwill credit, say) is listed apart, never in month-to-date, the projection or a spike", () => {
   const rows = flatMonth();
   rows.push({ invoiceMonth: "202610", day: "2026-10-01", project: "(no project)", service: "Invoice", currency: "AUD", costType: "adjustment", cost: -500, asOf: "2026-10-01T08:00:00Z" });
-  rows.push({ invoiceMonth: "202610", day: "2026-10-01", project: "(no project)", service: "Invoice", currency: "AUD", costType: "tax", cost: -50, asOf: "2026-10-01T08:00:00Z" });
+  rows.push({ invoiceMonth: "202610", day: "2026-10-01", project: CONFIG.project, service: "Invoice", currency: "AUD", costType: "tax", cost: -50, asOf: "2026-10-01T08:00:00Z" });
   const reading = read(rows, now);
   assert.equal(reading.monthToDate, 30);
   assert.equal(reading.projectedMonth, 31);

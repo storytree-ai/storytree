@@ -9,6 +9,7 @@ import { LeaseOutage } from "@storytree/leases";
 import { connect } from "@storytree/library";
 import { openLeaseCore, runManagerOnBox } from "./box-run.js";
 import { MANAGER_RUN_LEASE, wakesDir } from "./wakes.mjs";
+import "./testing/private-home.js";
 
 const now = new Date("2026-12-11T02:15:00.000Z");
 const instructions = "---\nname: mint-box-overnight-manager\n---\n\nYou are the SESSION MANAGER.\n";

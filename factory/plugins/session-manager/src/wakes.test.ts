@@ -8,6 +8,7 @@ import * as leases from "@storytree/leases";
 import { LeaseOutage } from "@storytree/leases";
 import { connect } from "@storytree/library";
 import * as manager from "./run.js";
+import "./testing/private-home.js";
 
 const now = new Date("2026-12-11T02:15:00.000Z");
 const instructions = "---\nname: mint-box-overnight-manager\n---\n\nYou are the SESSION MANAGER.\n";

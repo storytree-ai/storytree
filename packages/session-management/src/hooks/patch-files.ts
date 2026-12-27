@@ -12,7 +12,7 @@ export function patchEdits(patch: string): PatchEdit[] {
   let adding: (PatchEdit & { text: string }) | undefined;
   let updating: PatchEdit | undefined;
   let hunk: { old: string[]; added: string[] } | undefined;
-  let ended = false;
+  let ended: boolean | undefined;
   const endHunk = () => {
     if (updating !== undefined && hunk !== undefined && (hunk.old.length > 0 || hunk.added.length > 0)) {
       (updating.replacements ??= []).push({ old_string: hunk.old.join("\n"), new_string: hunk.added.join("\n") });
@@ -25,8 +25,8 @@ export function patchEdits(patch: string): PatchEdit[] {
     const bare = written.replace(LEADING_SPACE, "");
     const line = (updating === undefined || at === end) && bare.startsWith("***") ? bare : written;
     if (line !== "") ended = END_OF_FILE.test(line);
-    if (ended) endHunk();
-    else if (line.startsWith("***")) {
+    if (ended) continue;
+    if (line.startsWith("***")) {
       endHunk();
       adding = undefined;
       if (!line.startsWith("*** Move to:")) updating = undefined;

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type Ref } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { Canvas, flushSync as flushRoot, useFrame, useStore, useThree, type RootState } from '@react-three/fiber';
 import { flushSync } from 'react-dom';
 import { Html, OrbitControls } from '@react-three/drei';
@@ -180,7 +180,11 @@ function Wheel({ radius, framing, floor }: { radius: number; framing: number; fl
   const size = useThree(state => state.size), camera = useThree(state => state.camera);
   const unit = Math.max(size.height, 1) / 2 / Math.tan(SHEET_FOV * Math.PI / 360);
   const middle = camera.position.clone().setLength(SHEET_RADIUS + PLATE_CLEARANCE);
-  return <OrbitControls makeDefault enablePan={false} enableRotate={false} target={middle} minDistance={unit / 30} maxDistance={unit / wheelFloor(radius, floor?.(size) ?? framing, size)} />;
+  const floored = unit / wheelFloor(radius, floor?.(size) ?? framing, size);
+  const furthest = () => Math.max(floored, camera.position.length() - middle.length());
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  useFrame(() => { if (controls.current !== null) controls.current.maxDistance = furthest(); });
+  return <OrbitControls ref={controls} makeDefault enablePan={false} enableRotate={false} target={middle} minDistance={unit / 30} maxDistance={furthest()} />;
 }
 
 function PaintWhileSeen({ watch }: { watch: ViewportWatch | undefined }) {

@@ -16,18 +16,12 @@ export type Guide = GlobeControls & { frame(milliseconds: number): boolean; home
 type Motion = { from: GlobePose; to: GlobePose; elapsed: number; duration: number; slide?: boolean };
 export function createGlobeGuide(host: GlobeHost): Guide {
   let motion: Motion | undefined;
-  let written: GlobePose | undefined;
+  const { current, write, forget, undrawn } = drawnPose(host);
   let whole: CameraStop | undefined;
   const toWhole = (stop: CameraStop): boolean => {
     const from = current(), opening = host.opening(stop.framing);
     return go(from, { turn: { yaw: nearestYaw(from.turn.yaw, opening.turn.yaw), pitch: opening.turn.pitch }, framing: opening.framing, sideOffset: stop.sideOffset ?? from.sideOffset }, stop.duration ?? 600);
   };
-  const current = (): GlobePose => {
-    const drawn = host.read();
-    if (written !== undefined && Math.abs(drawn.framing - written.framing) < 1e-6 && Math.abs(drawn.sideOffset - written.sideOffset) < 1e-6) written = undefined;
-    return written === undefined ? drawn : { ...written, turn: drawn.turn };
-  };
-  const write = (pose: GlobePose): void => { written = pose; host.write(pose); };
   function frame(milliseconds: number): boolean {
     if (motion === undefined) return false;
     motion.elapsed += Math.max(0, milliseconds);
@@ -81,11 +75,10 @@ export function createGlobeGuide(host: GlobeHost): Guide {
       const cut = motion;
       motion = undefined;
       if (cut?.slide) { host.write({ ...current(), sideOffset: cut.to.sideOffset }); host.invalidate(); }
-      written = undefined;
+      forget();
     },
     moving() {
-      current();
-      return motion !== undefined || written !== undefined;
+      return undrawn() || motion !== undefined;
     },
     notes: () => knowledgeNotes(host),
     islands: () => islandBoxes(host),
@@ -96,6 +89,21 @@ export function createGlobeGuide(host: GlobeHost): Guide {
       return true;
     },
     frame,
+  };
+}
+
+function drawnPose(host: GlobeHost) {
+  let written: GlobePose | undefined;
+  const current = (): GlobePose => {
+    const drawn = host.read();
+    if (written !== undefined && Math.abs(drawn.framing - written.framing) < 1e-6 && Math.abs(drawn.sideOffset - written.sideOffset) < 1e-6) written = undefined;
+    return written === undefined ? drawn : { ...written, turn: drawn.turn };
+  };
+  return {
+    current,
+    write(pose: GlobePose): void { written = pose; host.write(pose); },
+    forget(): void { written = undefined; },
+    undrawn(): boolean { current(); return written !== undefined; },
   };
 }
 

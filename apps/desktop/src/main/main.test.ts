@@ -40,17 +40,19 @@ const RUNNING_STAND_IN = `
 const Module = require("node:module");
 const { EventEmitter } = require("node:events");
 const perf = require("node:perf_hooks");
+const net = require("node:net");
 const path = require("node:path");
 const dir = path.dirname(process.argv[2]);
 const anything = new Proxy(function () {}, { get: (_, key) => key === "then" ? undefined : anything, apply: () => anything, construct: () => anything });
 const standIn = (target) => new Proxy(target, { get: (own, key) => key === "then" ? undefined : key in own ? own[key] : anything });
 const startCheck = process.argv.includes("--start-check");
-let exitAfterNextTry = false;
-let heldExit;
+const retryWaits = [1000, 2000, 4000, 8000, 15000];
+let triesSaid = 0;
+let exitAfterPendingRetry = false;
 const sayError = console.error;
 console.error = (...parts) => {
   sayError(...parts);
-  if (heldExit !== undefined && String(parts[0]).includes("cannot be reached yet")) setImmediate(() => process.exit(heldExit));
+  if (String(parts[0]).includes("cannot be reached yet")) triesSaid += 1;
 };
 const windows = [];
 const powerMonitor = standIn(new EventEmitter());
@@ -76,8 +78,9 @@ const app = standIn(Object.assign(new EventEmitter(), {
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
   exit: (code) => {
-    if (exitAfterNextTry) {
-      heldExit = code;
+    if (exitAfterPendingRetry) {
+      const exitOnceARefusalHasHadTimeToBeSaid = () => net.connect(1, "127.0.0.1").on("error", () => setTimeout(() => process.exit(code), 500));
+      setTimeout(exitOnceARefusalHasHadTimeToBeSaid, retryWaits[Math.min(triesSaid, retryWaits.length) - 1]);
       return;
     }
     if (!startCheck) process.exit(code);
@@ -112,8 +115,9 @@ process.on("message", ([say, ms]) => {
     powerMonitor.emit("resume");
   }
   if (say === "delay") meet(ms);
-  if (say === "quit, exiting only after the next try") {
-    exitAfterNextTry = true;
+  if (say === "quit, exiting only after the pending retry was due") {
+    exitAfterPendingRetry = true;
+    sayError("the quit is asked now");
     app.emit("before-quit", { preventDefault() {} });
   }
   if (say === "delay, then quit") {
@@ -211,11 +215,14 @@ test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it l
   assert.deepEqual(app.destroyed(), [true], "the window it opened was destroyed");
 });
 
-test("1.7 · quitting while the app is still trying to reach its library opens no window at a try made before it exits, so it exits with every window it opened destroyed", { timeout: 120_000 }, async (t) => {
+test("1.7 · 1.50 · quitting while the app is still trying to reach its library makes no further try and opens no window, though its exit comes only after the next retry was due, so it exits with every window it opened destroyed", { timeout: 120_000 }, async (t) => {
   const app = await running(t);
   await app.until(() => app.loaded.length > 0, "a window to open its page while the library is being tried", 30_000);
-  app.say("quit, exiting only after the next try");
+  app.say("quit, exiting only after the pending retry was due");
   assert.equal(await app.exited, 0, app.said());
+  const [beforeQuit, afterQuit] = app.said().split("the quit is asked now");
+  assert.match(beforeQuit!, /cannot be reached yet/, app.said());
+  assert.doesNotMatch(afterQuit!, /cannot be reached yet/, app.said());
   assert.deepEqual(app.destroyed(), [true], app.said());
 });
 

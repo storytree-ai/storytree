@@ -121,7 +121,9 @@ function projectActions(options: ActionOptions): Pick<SetupHelpBridge, "addProje
       if (typeof name !== "string" || typeof what !== "string" || typeof audience !== "string") throw new Error("There is no project with that name.");
       return await withProject(options.library(), name, async (library) => {
         const halves = { what: what.trim() || undefined, audience: audience.trim() || undefined };
-        if (halves.what !== undefined || halves.audience !== undefined || (await library.anchor()) !== undefined) await library.setAnchor(halves, { actor: SENTENCE_ACTOR });
+        if (halves.what !== undefined || halves.audience !== undefined || (await library.anchor()) !== undefined) {
+          if ((await library.setAnchor(halves, { actor: SENTENCE_ACTOR })) === null) throw new Error("this account may not write the project's sentence. Save it on the library's host or on the owner's own computer.");
+        }
         return sentenceOf(await library.anchor());
       });
     },

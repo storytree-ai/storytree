@@ -446,8 +446,9 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   if (wrong.length > 0) return { text: `A ${kind} has no ${wrong.join(" or ")} to correct; it has ${allowed.join(", ")}.`, refused: true };
   if (given.length === 0) return { text: `Nothing to correct: give the ${kind}'s ${allowed.join(", ")}.`, refused: true };
   if (kind === "anchor") {
-    const anchor = (await library.setAnchor(optional({ what: changes.what, audience: changes.audience }), writer)).fields;
-    return { text: `Corrected the project's anchor: ${anchorLine(anchor)}.`, data: { id: target } };
+    const written = await library.setAnchor(optional({ what: changes.what, audience: changes.audience }), writer);
+    if (written === null) return { text: "Not corrected: the account this session uses may not write the project's anchor, so nothing was written. A session on the library's host or the owner's own computer can write it.", refused: true };
+    return { text: `Corrected the project's anchor: ${anchorLine(written.fields)}.`, data: { id: target } };
   }
   if (kind === "capability" && (changes.covers !== undefined || changes.depends_on !== undefined || changes.story !== undefined)) {
     const story = ((await library.get(target))?.fields as { story?: string } | undefined)?.story;

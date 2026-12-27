@@ -195,7 +195,7 @@ test("7.16 the card handed at session start says to park and claim a change's in
     const served = session.client.getInstructions() ?? "";
     for (const said of [
       "Queue the change's increment with `queue_increment` and `claim` it before you build, never afterwards to record work already done",
-      "A small fix, one that adds or changes no contract, needs no more plan than that: one increment with a one-line objective on an active arc that already owns that part of the project, or, when none does, on a new arc for that one fix, whose title and intent are the fix's title and whose end state is \"this fix has landed\". It plans no new story, capability or contract (it may name an existing contract it restores); anything bigger goes on an arc of its own, planned as above.",
+      "A small fix, one that adds or changes no contract, is one increment with a one-line objective, on an active arc that owns that part of the project or, with none, on a new arc of its own: title and intent the fix's title, end state \"this fix has landed\". It plans no new story, capability or contract (it may name an existing contract it restores); anything bigger goes on an arc of its own, planned as above.",
     ]) assert.ok(served.includes(said), `the served card lacks: ${said}`);
   } finally {
     await session.close();

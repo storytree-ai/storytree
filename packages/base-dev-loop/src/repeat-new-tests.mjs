@@ -1,10 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startedDirectly } from "./started-directly.mjs";
 
 export const TIMES = 5;
+const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const NUMBERED = /^\d+\.\d+/;
@@ -15,6 +17,12 @@ const BODY = /^\s*(?::[^={]*)?(?:=>\s*)?\{/;
 const COOKED = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
 const escaped = (value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+const hashOf = (body) => createHash("sha256").update(body).digest("hex").slice(0, 16);
+
+function take(list, item) {
+  const at = list.indexOf(item);
+  return at >= 0 && list.splice(at, 1).length > 0;
+}
 
 function cooked(value) {
   return value.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_, escape) =>
@@ -149,7 +157,7 @@ export function newTests(diff, { readFile, readBlob }) {
       if (left === 0) return true;
       moved.set(body, left - 1);
       return false;
-    }).map(({ line, test, pattern }) => ({ file, line, test, pattern }));
+    }).map(({ line, test, pattern, body }) => ({ file, line, test, pattern, body }));
   });
 }
 
@@ -157,11 +165,32 @@ export function namePattern(tests) {
   return `^(?:${[...new Set(tests.map(({ test, pattern }) => pattern ?? escaped(test)))].join("|")})$`;
 }
 
-export function changeNewTests(root, base = "origin/main") {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+function gitIn(cwd) {
+  return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+}
+
+function changeTests(root, base = "origin/main") {
+  const git = gitIn(root);
   const diff = git("diff", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").trim());
   const quiet = (read) => { try { return read(); } catch { return undefined; } };
-  return newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
+  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
+  const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
+  const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
+  return { tests, kept: tests.filter(({ body }) => !take(listed, hashOf(body))) };
+}
+
+export function changeNewTests(root, base) {
+  return changeTests(root, base).kept;
+}
+
+function writeMoved(root, folder) {
+  const git = gitIn(path.resolve(folder));
+  const theirs = git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0").filter((file) => TEST_FILE.test(file))
+    .flatMap((file) => titlesIn(git("cat-file", "blob", `HEAD:./${file}`)).map(({ body }) => hashOf(body)));
+  const { tests } = changeTests(root);
+  const held = tests.map(({ body }) => hashOf(body)).filter((hash) => take(theirs, hash));
+  writeFileSync(path.join(root, MOVED), `${JSON.stringify(held, null, 2)}\n`);
+  console.log(`repeat: listed ${held.length} of ${tests.length} new tests as moved in ${MOVED}`);
 }
 
 function reds(root) {
@@ -205,8 +234,14 @@ export function repeatTests({ root, tests, times = TIMES, entry, env = process.e
 
 if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
-  const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
   const root = process.cwd();
-  const entry = args.find((arg) => !arg.startsWith("--")) ?? path.relative(root, fileURLToPath(new URL("./test.mjs", import.meta.url)));
-  process.exitCode = repeatTests({ root, tests: changeNewTests(root), times, entry: ["--import", "tsx", entry] });
+  const movedFrom = args.indexOf("--moved-from");
+  if (movedFrom >= 0) writeMoved(root, args[movedFrom + 1]);
+  else {
+    const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
+    const entry = args.find((arg) => !arg.startsWith("--")) ?? path.relative(root, fileURLToPath(new URL("./test.mjs", import.meta.url)));
+    const { tests, kept } = changeTests(root);
+    if (kept.length < tests.length) console.log(`repeat: ${tests.length - kept.length} counted as moved, listed in ${MOVED}`);
+    process.exitCode = repeatTests({ root, tests: kept, times, entry: ["--import", "tsx", entry] });
+  }
 }

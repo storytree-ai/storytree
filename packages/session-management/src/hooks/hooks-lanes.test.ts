@@ -5,7 +5,7 @@ import { after, before, test } from "node:test";
 import { withTestClient } from "@storytree/library/testing/pg";
 import { waitUntil } from "@storytree/test-waits";
 import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
-import { SHELL_GUARD } from "./shell-guard.js";
+import { killsFromSearch, SHELL_GUARD } from "./shell-guard.js";
 import { hookFailures, noteHookFailure } from "./failures.js";
 import { hookLines, runHook as runHookHere, type ReachLog } from "./hooks.js";
 import { CLOSE_OUT_REMINDER } from "./close-out-reminder.js";
@@ -403,6 +403,8 @@ test("3.59 before a shell command in a storytree project, the shell guard refuse
       "cd /tmp && ps -ef | grep vitest | awk '{print $2}' | sudo xargs kill",
       "kill $(pgrep -f gate)",
       "pkill -f increment_d2eaa9199142",
+      "if true; then timeout 5 pkill -f increment_d2eaa9199142; fi",
+      "pgrep -f gate | env A=1 xargs kill",
     ];
     for (const harness of ["claude-code", "codex"] as const) {
       for (const command of kills) {
@@ -415,4 +417,149 @@ test("3.59 before a shell command in a storytree project, the shell guard refuse
       assert.equal(await before(harness, kills[0]!, outside), undefined, `${harness}: outside a project it goes ahead`);
     }
   });
+});
+
+const LEADS = ["A=1", "env A=1", "timeout 5", "/usr/bin/timeout -k 2 5", "nohup", "sudo -u me", "nice -n 5", "exec", "command", "stdbuf -oL", "setsid", "ionice -c 3", "LC_ALL=C timeout 5"];
+
+const AROUND: ((command: string) => string)[] = [
+  (command) => `if true; then ${command}; fi`,
+  (command) => `if ${command}; then :; fi`,
+  (command) => `if false; then :; else ${command}; fi`,
+  (command) => `for i in 1; do ${command}; done`,
+  (command) => `while ${command}; do break; done`,
+  (command) => `until ${command}; do break; done`,
+  (command) => `! ${command}`,
+  (command) => `time ${command}`,
+  (command) => `{ ${command}; }`,
+];
+
+function led(marked: string): string[] {
+  const bare = marked.replace("@", "");
+  return [...LEADS.map((lead) => marked.replace("@", () => `${lead} `)), ...AROUND.map((around) => around(bare))];
+}
+
+function letThrough(commands: readonly string[]): string[] {
+  return commands.filter((command) => !killsFromSearch(command));
+}
+
+test("3.59 · a search piped into kill, and pkill -f, are refused behind any shell keyword, NAME=value word or wrapper command before the search, the kill or the pkill", () => {
+  const marked = [
+    "@pgrep -f gate | xargs kill",
+    "pgrep -f gate | @xargs -r kill -9",
+    "@ps aux | grep vitest | awk '{print $2}' | xargs kill",
+    "ps aux | grep vitest | awk '{print $2}' | @xargs kill",
+    "@pkill -f gate",
+    "echo stopping\n@pkill -9 -f gate",
+  ];
+  assert.deepEqual(letThrough(marked.flatMap(led)), []);
+});
+
+test("3.59 · kill given a search as $(…) or backticks, bare or inside double quotes, is refused behind any shell keyword, NAME=value word or wrapper command before the kill or before the search", () => {
+  const substitutions: ((search: string) => string)[] = [
+    (search) => `$(${search})`,
+    (search) => `\`${search}\``,
+    (search) => `"$(${search})"`,
+    (search) => `"\`${search}\`"`,
+  ];
+  const commands = substitutions.flatMap((given) => [
+    ...led(`@kill -9 ${given("pgrep -f gate")}`),
+    ...LEADS.map((lead) => `kill ${given(`${lead} pgrep -f gate`)}`),
+    `kill ${given("! pgrep -f gate")}`,
+    `kill ${given("if true; then timeout 5 pgrep -f gate; fi")}`,
+  ]);
+  const inside = [
+    "kill $(timeout 5 ps aux | grep vitest | awk '{print $2}')",
+    'echo "$(timeout 5 pgrep -f gate | xargs kill)"',
+    'echo "$(pgrep -f gate | env A=1 xargs kill)"',
+    'echo "$(timeout 5 pkill -f gate)"',
+    'echo "`env A=1 pkill -f gate`"',
+    "echo $(nohup pkill -f gate)",
+  ];
+  assert.deepEqual(letThrough([...commands, ...inside]), []);
+});
+
+test("3.59 · a here-document's body that kills from a search is refused, bare or behind a keyword, NAME=value word or wrapper inside the body", () => {
+  const bodies = [
+    "pkill -f gate",
+    "pgrep -f gate | xargs kill",
+    "kill $(pgrep -f gate)",
+    "timeout 5 pkill -f gate",
+    "if true; then pkill -f gate; fi",
+    "A=1 pgrep -f gate | xargs kill",
+    "pgrep -f gate | env A=1 xargs kill",
+    "nohup kill $(timeout 5 pgrep -f gate)",
+  ];
+  const documents: ((body: string) => string)[] = [
+    (body) => `bash <<EOF\n${body}\nEOF`,
+    (body) => `bash <<'EOF'\necho stopping\n${body}\nEOF\necho done`,
+    (body) => `cat <<-EOF > stop.sh\n\t${body}\n\tEOF`,
+    (body) => `cat <<'EOF' | bash\n${body}\nEOF`,
+  ];
+  assert.deepEqual(letThrough(documents.flatMap((document) => bodies.map(document))), []);
+});
+
+test("3.59 · a kill from a search stays refused behind a wrapper the reader does not know, and across redirections, line breaks, groups, substitutions and here-strings", () => {
+  assert.deepEqual(letThrough([
+    "doas kill $(pgrep -f gate)",
+    'doas kill "$(pgrep -f gate)"',
+    "flock /tmp/gate.lock kill `pgrep -f gate`",
+    "pgrep -f gate | xargs doas kill",
+    "pgrep -f gate | xargs -r flock /tmp/gate.lock kill -9",
+    "pgrep -f gate 2>/dev/null | xargs kill",
+    "ps aux 2>&1 | grep vitest | awk '{print $2}' | xargs kill",
+    "ps -ef | grep -f - <<EOF | awk '{print $2}' | xargs kill\nvitest\nEOF",
+    "pgrep -f gate |\n  xargs kill",
+    "pgrep -f gate | bash -c 'sort -u' | xargs kill",
+    "(pgrep -f gate) | xargs kill",
+    "echo $(pgrep -f gate) | xargs kill",
+    'echo "$(pgrep -f gate)" | xargs kill',
+    'echo "$(pgrep -f gate | xargs kill)"',
+    'xargs kill <<< "$(pgrep -f gate)"',
+    "kill -9 2>/dev/null $(pgrep -f gate)",
+    "kill $(cat app.pid) $(pgrep -f gate)",
+    "kill -- -$(pgrep -o -f gate)",
+    "kill $(\n  pgrep -f gate\n)",
+    "pkill -u me -9 -f gate",
+    "pkill gate -f",
+  ]), []);
+});
+
+test("3.59 · a command that kills nothing a search found goes ahead: a kill of a process id already read, pkill without -f, a search feeding no kill, and the words quoted or given to echo", () => {
+  const commands = [
+    "kill 4242",
+    "timeout 5 kill 4242",
+    "kill $PID",
+    'kill "$(cat app.pid)"',
+    "timeout 5 kill $(cat app.pid)",
+    "if kill -0 $PID; then kill $PID; fi",
+    "pkill gate",
+    "timeout 5 pkill -x node",
+    "env A=1 pkill -F app.pid",
+    "command -v pkill -f",
+    "echo pkill -f gate",
+    "echo timeout 5 pkill -f gate",
+    "echo 'timeout 5 pkill -f gate'",
+    'git commit -m "env A=1 pkill -f gate"',
+    "echo 'ps aux | xargs kill'",
+    'echo "ps aux | xargs kill"',
+    'echo "$(date): ps aux | xargs kill"',
+    "kill '$(pgrep -f gate)'",
+    "kill '`pgrep -f gate`'",
+    "ps aux | grep node",
+    "timeout 5 pgrep -f gate | wc -l",
+    "if pgrep -f gate; then echo up; fi",
+    "echo $(pgrep -f gate)",
+    'pid="$(pgrep -f gate)"; echo "$pid"',
+    "pgrep -f gate; kill 4242",
+    "timeout 5 pgrep -f gate & kill 4242",
+    "pgrep -f gate && echo 4242 | xargs kill",
+    "pgrep -f gate\necho 4242 | xargs kill",
+    "pgrep -f gate | wc -l; cat app.pid | xargs kill",
+    "kill $(cat app.pid); pgrep -f gate",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a substitution after a backslash inside double quotes is plain words, so a kill given it goes ahead", () => {
+  assert.deepEqual([String.raw`kill "\$(pgrep -f gate)"`, "kill \"\\`pgrep -f gate\\`\""].filter(killsFromSearch), []);
 });

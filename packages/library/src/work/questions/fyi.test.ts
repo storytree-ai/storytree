@@ -298,6 +298,59 @@ test("12.29 · fyi list folds unheard FYIs about different records that answer t
   );
 });
 
+test("12.29 · fyi list lists an unheard research report and each newer FYI about the same research record on its own, naming none as folded, while two about an experiment record still fold; a later message whose replaces names the report takes it off the list", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const research = await library.writeKnowledge("research", RESEARCH);
+  const experiment = await library.writeKnowledge("experiment", {
+    title: "Twin build",
+    description: "Does the Map help agents?",
+    arms: [{ name: "on", description: "Map reads on" }, { name: "off", description: "Map reads off" }],
+    hypotheses: ["Lanes with Map reads spend fewer tokens"],
+    measures: ["Tokens per landed increment"],
+    criteria: { helps: "Fewer tokens", noHelp: "Within 5%", inconclusive: "An arm stops early" },
+    budget: "The owner's subscription",
+    stopRules: ["Stop at 14 days"],
+    frozen: "2026-11-05T03:00:00.000Z",
+  });
+  const [report] = (await library.unheardFyis()).filter(({ fields }) => fields.about === research.id);
+  assert.ok(report, "the research report's FYI is waiting");
+  const make = (title: string, about: string, at: string, extra: Record<string, unknown> = {}) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2099-01-01T${at}:00.000Z`, ...extra }));
+  const onBeta = await make("It bears on beta", research.id, "09:00");
+  const onMailer = await make("It bears on the mailer", research.id, "10:00");
+  const armStopped = await make("An arm stopped", experiment.id, "10:30", { reason: "broken" });
+  const armRestarted = await make("The arm runs again", experiment.id, "11:00", { reason: "broken" });
+  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string; by: string } }, ending = "") =>
+    `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by ${fyi.fields.by}${ending})`;
+  const armLine = line(armRestarted, `, reason broken, folds ${armStopped.id}`);
+
+  assert.equal(await act("list", {}), ["FYIs waiting to be heard, oldest first (4):", line(report), line(onBeta), line(onMailer), armLine].join("\n"));
+
+  const movedOn = await make("The engines moved on", "PR #5", "12:00", { reason: "broken", replaces: [report.id] });
+  assert.equal(await act("list", {}), ["FYIs waiting to be heard, oldest first (4):", line(onBeta), line(onMailer), armLine, line(movedOn, ", reason broken")].join("\n"));
+});
+
+test("12.29 · fyi list lists each FYI about a research record on its own when what it shares is an answered note, and the other FYIs answering that note still fold into the newest of them, with research ones older than them, between them and newer", async (t) => {
+  const { library, act } = await fyiVerbs(t);
+  const researched = async (title: string) => (await library.writeKnowledge("research", { ...RESEARCH, title })).id;
+  const [engines, mailers, hosts] = [await researched("Voice engines compared"), await researched("Mailers compared"), await researched("Hosts compared")];
+  await library.markFyisHeard((await library.unheardFyis()).map(({ id }) => id));
+  const make = (title: string, about: string, at: string) =>
+    library.recordFyi(untyped({ title, what: `${title} happened`, about, by: "session:s", at: `2026-12-01T${at}:00.000Z`, answers: NOTE_A }));
+  const enginesFyi = await make("The engines were compared", engines, "08:00");
+  const first = await make("The first build ran", "PR #1", "09:00");
+  const mailersFyi = await make("The mailers were compared", mailers, "10:00");
+  const second = await make("The second build ran", "PR #2", "11:00");
+  const hostsFyi = await make("The hosts were compared", hosts, "12:00");
+  const line = (fyi: { id: string; fields: { at: string; title: string; what: string; about: string } }, ending = "") =>
+    `  ${fyi.fields.at.slice(0, 16).replace("T", " ")}  ${fyi.id}  ${fyi.fields.title}\n      ${fyi.fields.what} (about ${fyi.fields.about}, by session:s${ending}, answers ${NOTE_A})`;
+
+  assert.equal(
+    await act("list", {}),
+    ["FYIs waiting to be heard, oldest first (4):", line(enginesFyi), line(mailersFyi), line(second, `, folds ${first.id}`), line(hostsFyi)].join("\n"),
+  );
+});
+
 async function researchFyiReplacingItself(t: TestContext) {
   const harness = await fyiVerbs(t);
   const { library } = harness;

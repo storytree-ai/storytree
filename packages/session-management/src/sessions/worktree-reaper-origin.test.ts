@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -10,6 +11,38 @@ import { openActivityLog } from "../activity/index.js";
 import { reapWorktrees } from "./index.js";
 
 const DAY_MS = 24 * 60 * 60_000;
+
+function secondsAgo(days: number): number {
+  return Math.floor((Date.now() - days * DAY_MS) / 1000);
+}
+
+function headReflog(folder: string): string {
+  return path.resolve(folder, git(folder, "rev-parse", "--git-path", "logs/HEAD").trim());
+}
+
+function dateReflog(folder: string, days: number, newestDays = days): void {
+  const log = headReflog(folder);
+  const entries = readFileSync(log, "utf8").trimEnd().split("\n");
+  const dated = entries.map((entry, at) => entry.replace(/> \d+ /, `> ${secondsAgo(at === entries.length - 1 ? newestDays : days)} `));
+  writeFileSync(log, `${dated.join("\n")}\n`);
+}
+
+function ageFile(file: string, days: number): void {
+  const then = new Date(Date.now() - days * DAY_MS);
+  utimesSync(file, then, then);
+}
+
+function ageHeadFile(folder: string, days: number): void {
+  ageFile(path.resolve(folder, git(folder, "rev-parse", "--git-path", "HEAD").trim()), days);
+}
+
+function commitDated(folder: string, message: string, days: number): void {
+  execFileSync("git", ["-c", "user.name=storytree test", "-c", "user.email=test@storytree.invalid", "commit", "-q", "--allow-empty", "-m", message], {
+    cwd: folder,
+    env: { ...process.env, GIT_COMMITTER_DATE: `${secondsAgo(days)} +0000` },
+    stdio: "ignore",
+  });
+}
 
 function withOrigin(dir: string): { repo: string; origin: string } {
   const repo = path.join(dir, "site");
@@ -22,18 +55,12 @@ function withOrigin(dir: string): { repo: string; origin: string } {
   return { repo, origin };
 }
 
-function unmergedTree(repo: string, name: string, push: boolean): string {
+function unmergedTree(repo: string, name: string, push: boolean, committedDaysAgo = 0): string {
   const folder = path.join(repo, ".claude", "worktrees", name);
   git(repo, "worktree", "add", "-q", "-b", `claude/${name}`, folder, "main");
-  git(folder, "commit", "-q", "--allow-empty", "-m", `work on ${name}`);
+  commitDated(folder, `work on ${name}`, committedDaysAgo);
   if (push) git(folder, "push", "-q", "origin", `HEAD:refs/heads/claude/${name}`);
   return folder;
-}
-
-function idleFor(folder: string, days: number): void {
-  const reflog = path.resolve(folder, git(folder, "rev-parse", "--git-path", "logs/HEAD").trim());
-  const then = new Date(Date.now() - days * DAY_MS);
-  utimesSync(reflog, then, then);
 }
 
 async function closedOut(log: Awaited<ReturnType<typeof openActivityLog>>, project: string, repo: string, folder: string): Promise<void> {
@@ -51,7 +78,7 @@ function observer(log: Awaited<ReturnType<typeof openActivityLog>>, project: str
   return { log, project, folder: repo, session: "observer", harness: "claude-code", source: "hook" } as const;
 }
 
-test("4.18 a clean worktree idle 8 days whose every commit is on a non-main origin branch is removed with its branch and nothing is pushed; one with a commit on no origin branch, one idle only 1 day and one holding an untracked file stay, the last with nothing committed in it", async () => {
+test("4.18 after git gc, a clean worktree idle 8 days, or 100 days with its HEAD reflog emptied, whose every commit is on a non-main origin branch is removed with its branch and nothing is pushed; one with a commit on no origin branch, one whose HEAD moved 1 day ago though its reflog file is 8 days old, one with no HEAD reflog and one holding an untracked file stay, the last with nothing committed in it", async () => {
   const log = await openActivityLog(testServerUrl());
   const project = uniqueProjectName();
   try {
@@ -64,17 +91,25 @@ test("4.18 a clean worktree idle 8 days whose every commit is on a non-main orig
       const scratch = unmergedTree(repo, "scratch", true);
       writeFileSync(path.join(scratch, "scratch.txt"), "not committed\n");
       const headOfScratch = git(scratch, "rev-parse", "HEAD");
-      for (const folder of [idle, unpushed, scratch]) idleFor(folder, 8);
-      idleFor(fresh, 1);
-      for (const folder of [idle, unpushed, fresh, scratch]) await closedOut(log, project, repo, folder);
+      const emptied = unmergedTree(repo, "emptied", true, 100);
+      const unlogged = unmergedTree(repo, "unlogged", true, 100);
+      for (const folder of [idle, unpushed, scratch]) dateReflog(folder, 8);
+      dateReflog(fresh, 8, 1);
+      dateReflog(emptied, 100);
+      for (const folder of [emptied, unlogged]) ageHeadFile(folder, 100);
+      git(repo, "-c", "gc.reflogExpire=90.days", "-c", "gc.reflogExpireUnreachable=30.days", "gc", "-q");
+      assert.equal(readFileSync(headReflog(emptied), "utf8"), "", "git gc emptied the 100-day-old reflog");
+      ageFile(headReflog(fresh), 8);
+      rmSync(headReflog(unlogged));
+      for (const folder of [idle, unpushed, fresh, scratch, emptied, unlogged]) await closedOut(log, project, repo, folder);
       const refsOnOrigin = git(origin, "for-each-ref");
 
       const reaped = await reapWorktrees(observer(log, project, repo), REAP_WATCH);
 
-      assert.deepEqual(reaped, [idle]);
+      assert.deepEqual([...reaped].sort(), [emptied, idle]);
       assert.equal(existsSync(idle), false, "the idle pushed worktree is deleted");
       assert.equal(git(repo, "branch", "--list", "--format=%(refname:short)", "claude/idle").trim(), "", "its branch is deleted");
-      for (const kept of [unpushed, fresh, scratch]) assert.equal(existsSync(kept), true, `${kept} stays`);
+      for (const kept of [unpushed, fresh, scratch, unlogged]) assert.equal(existsSync(kept), true, `${kept} stays`);
       assert.equal(git(repo, "branch", "--list", "--format=%(refname:short)", "claude/unpushed").trim(), "claude/unpushed");
       assert.equal(git(origin, "for-each-ref"), refsOnOrigin, "nothing is pushed to origin");
       assert.equal(git(scratch, "rev-parse", "HEAD"), headOfScratch, "nothing is committed in the untracked one");
@@ -97,7 +132,7 @@ test("4.18 an idle unmerged worktree whose branch origin no longer has stays tho
       assert.equal(git(origin, "branch", "--list", "claude/stale").trim(), "", "origin has dropped the branch");
       git(repo, "rev-parse", "--verify", "refs/remotes/origin/claude/stale");
       for (const folder of [live, stale]) {
-        idleFor(folder, 8);
+        dateReflog(folder, 8);
         await closedOut(log, project, repo, folder);
       }
 
@@ -119,7 +154,7 @@ test("4.18 an idle unmerged worktree whose commits are on origin stays when orig
     await withTempDir(async (dir) => {
       const { repo } = withOrigin(dir);
       const idle = unmergedTree(repo, "idle", true);
-      idleFor(idle, 8);
+      dateReflog(idle, 8);
       await closedOut(log, project, repo, idle);
       git(repo, "remote", "set-url", "origin", path.join(dir, "nowhere.git"));
 

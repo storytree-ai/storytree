@@ -10,7 +10,7 @@ import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
 import { refusalAnswer } from "./edit-gate.js";
 import { commandAt } from "./leading-words.js";
-import { script, tokens } from "./shell-writes.js";
+import { script, tokens, type Operator, type Word } from "./shell-writes.js";
 import { isTestCode } from "./test-paths.js";
 
 export const LANE_INCREMENT = "STORYTREE_LANE_INCREMENT";
@@ -179,28 +179,39 @@ function oldHeld(folder: string, history: History): string | undefined {
   return undefined;
 }
 
-function simpleCommands(command: string, cwd: string): { argv: string[]; folder: string }[] {
-  const found: { argv: string[]; folder: string }[] = [];
+export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[] };
+
+export function simpleCommands(command: string, cwd: string): SimpleCommand[] {
+  const found: SimpleCommand[] = [];
   const outer: string[] = [];
   let here = cwd;
-  let argv: string[] = [];
+  let words: Word[] = [];
+  let before: Operator[] = [];
   for (const token of [...tokens(command), { op: ";" }]) {
     if ("word" in token) {
-      argv.push(token.word);
+      words.push(token);
       continue;
     }
-    if (argv.length > 0) {
-      found.push({ argv, folder: here });
+    if (words.length > 0) {
+      const argv = words.map(({ word }) => word);
+      found.push({ argv, words, folder: here, before });
+      before = [];
       const { at, external } = commandAt(argv);
       const name = path.basename(argv[at] ?? "");
       const nested = name === "sh" || name === "bash" ? script(argv.slice(at + 1)) : undefined;
-      if (nested !== undefined) found.push(...simpleCommands(nested, here));
+      const inner = nested === undefined ? [] : simpleCommands(nested, here);
+      if (inner.length > 0) {
+        inner[0]!.before.unshift({ op: "(" });
+        found.push(...inner);
+        before = [{ op: ")" }];
+      }
       const into = !external && (name === "cd" || name === "pushd") ? argv.slice(at + 1).find((word) => !word.startsWith("-")) : undefined;
       if (into !== undefined) here = path.resolve(here, expandHome(into));
     }
+    before.push(token);
     if (token.op === "(") outer.push(here);
     if (token.op === ")") here = outer.pop() ?? here;
-    argv = [];
+    words = [];
   }
   return found;
 }

@@ -4,8 +4,9 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
-type Token = Word | { op: string };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
+export type Operator = { op: string; body?: string };
+type Token = Word | Operator;
 type Known = Map<string, string | null>;
 
 const OPS = ["&>>", "<<<", "<<-", ">>", ">|", ">&", "&>", "<<", "<>", "<&", "||", "|&", "&&", ";;", "|", "&", ";", "<", ">", "(", ")"];
@@ -16,18 +17,37 @@ const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
+type Heredoc = { end: string; operator: Operator };
+
+function bodies(command: string, from: number, pending: readonly Heredoc[]): number {
+  let i = from;
+  for (const { end: last, operator } of pending) {
+    const body: string[] = [];
+    while (i < command.length) {
+      const stop = command.indexOf("\n", i) < 0 ? command.length : command.indexOf("\n", i);
+      const line = command.slice(i, stop);
+      i = stop + 1;
+      const read = operator.op === "<<-" ? line.replace(/^\t+/, "") : line;
+      if (read === last) break;
+      body.push(read);
+    }
+    operator.body = body.join("\n");
+  }
+  return i;
+}
+
 export function tokens(command: string): Token[] {
   const found: Token[] = [];
-  const pending: { end: string; tabs: boolean }[] = [];
+  const pending: Heredoc[] = [];
   let word: string | undefined;
   let live: Word["live"] = [];
   let quoted = false;
-  let heredoc: string | undefined;
+  let heredoc: Operator | undefined;
   const end = () => {
     if (word === undefined) return;
     found.push({ word, live });
     live = [];
-    if (heredoc !== undefined) pending.push({ end: word, tabs: heredoc === "<<-" });
+    if (heredoc !== undefined) pending.push({ end: word, operator: heredoc });
     word = undefined;
     quoted = false;
     heredoc = undefined;
@@ -68,22 +88,16 @@ export function tokens(command: string): Token[] {
       end();
       found.push({ op: "\n" });
       i += 1;
-      for (const { end: last, tabs } of pending.splice(0)) {
-        while (i < command.length) {
-          const stop = command.indexOf("\n", i) < 0 ? command.length : command.indexOf("\n", i);
-          const line = command.slice(i, stop);
-          i = stop + 1;
-          if ((tabs ? line.replace(/^\t+/, "") : line) === last) break;
-        }
-      }
+      i = bodies(command, i, pending.splice(0));
     } else if (c === "#" && word === undefined) {
       while (i < command.length && command[i] !== "\n") i += 1;
     } else if ("|&;<>()".includes(c)) {
       if ((c === "<" || c === ">") && !quoted && word !== undefined && /^\d+$/.test(word)) word = undefined;
       else end();
       const op = OPS.find((candidate) => command.startsWith(candidate, i))!;
-      found.push({ op });
-      if (op === "<<" || op === "<<-") heredoc = op;
+      const operator = { op };
+      found.push(operator);
+      if (op === "<<" || op === "<<-") heredoc = operator;
       i += op.length;
     } else {
       if (c === "$" || c === "`") reference((word ?? "").length, true);

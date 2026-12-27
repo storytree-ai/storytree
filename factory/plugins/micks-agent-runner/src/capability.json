@@ -17,6 +17,7 @@
     "pool-config.mjs": "21 · Pool health warns 30 days before a box credential lapses",
     "queue.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
     "reclone.mjs": "25 · A machine moves onto a fresh clone of the repository, keeping its old checkout",
+    "read-failures.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "release-watch.mjs": "19 · The watcher reruns a release red only the runner caused on a growing schedule",
     "sweep.mjs": "27 · The lanes folder sheds finished lanes' logs and caps the factory-health log",
     "test-line.mjs": "30 · The Mint box admits engines by measured headroom, kept for the manager and voice",

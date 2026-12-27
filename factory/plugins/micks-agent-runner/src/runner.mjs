@@ -1,7 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, homedir, hostname } from "node:os";
-import { existsSync } from "node:fs";
 import { appendFile, open, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +12,7 @@ import { recordLaneFailure, withLibrary } from "./feed.mjs";
 import { appEnv, servicePath } from "./github-app.mjs";
 import { claimsOf, CLAIM_REFUSED, endLane, handOverPull, installWorktree, moveClaims, openedBrief, openLane, pullsOn, refusalOf, sessionEnvironment, sessionName } from "./lane-session.mjs";
 import { bothAnswer, checkoutProject, reserveCap, showStatus, storytreeCommand } from "./command.mjs";
-import { appendResidue, askForToken, laneFailed, leaveResidue, releaseClaims } from "./recovery.mjs";
+import { appendResidue, askForToken, laneFailed, leaveResidue, recoveryRoots, releaseClaims } from "./recovery.mjs";
 import { detectLimitHit, laneSettings, pickFixed, pickFresh, readLatestAllowance, readOptional } from "./engine.mjs";
 import { newestSevenDayEvent, recordRateLimit as recordToLibrary } from "./rate-limit.mjs";
 import { KIMI_UNSET, kimiHandOver, kimiRefused, kimiStart, kimiVariables, RATE_LIMITED } from "./kimi.mjs";
@@ -301,9 +300,7 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
   if (!given.trim()) throw new Error(`brief ${brief} is empty`);
   let original = given;
   const settings = laneSettings({ home, env });
-  const { factoryFolder } = await import("@storytree/project-and-caller");
-  const clone = env.STORYTREE_FACTORY || factoryFolder(join(home, ".storytree", "0.3")).folder;
-  const recoveryRoots = [{ label: "storytree", folder: cwd }, ...(existsSync(join(clone, ".git")) ? [{ label: "factory", folder: clone }] : [])];
+  const roots = await recoveryRoots({ cwd, env, home });
   const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} ${message}`);
   const signaled = () => { dated(`lane runner stopped by a signal: exit ${SIGNALED} so the runner keeps this lane queued`); return SIGNALED; };
   const outOfMemory = (logs) => laneOutOfMemory({ logs, holders: result.holders, memoryMax, increment, project, began, day, failed, storytree, dated });
@@ -490,7 +487,7 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     if (!leftSomething(before, await traces({ increment, lanesDir: settings.lanesDir, heads }))) {
       if (result.signaled) await leaveResidue({ increment, session, logs: [last.log, resumed.log], storytree, day, dated });
       else await laneFailed({ increment, project, why: `exit 0 with no report and no push, twice (started, then resumed once; the resume exited ${result.code})`, logs: [last.log, resumed.log],
-        lane: session, started: began, failed, storytree, day, dated, git, roots: recoveryRoots, recovery: true });
+        lane: session, started: began, failed, storytree, day, dated, git, roots, recovery: true });
       return 1;
     }
     return ended(result.code, resumed.log);
@@ -501,7 +498,7 @@ async function driveLane({ brief, log, err, addDirs = [], cwd = process.cwd(), h
     return 75;
   }
   if (before && result.code !== 0 && !result.signaled && !leftSomething(before, await traces({ increment, lanesDir: settings.lanesDir, heads }))) {
-    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated, git, roots: recoveryRoots, recovery: true });
+    await laneFailed({ increment, project, why: `exit ${result.code} with no report and no push`, logs: [last.log], lane: await sessionOf(last.log), started: began, failed, storytree, day, dated, git, roots, recovery: true });
     return result.code;
   }
   return ended(result.code, last.log);

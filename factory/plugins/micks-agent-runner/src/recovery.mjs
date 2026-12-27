@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -118,6 +119,12 @@ async function recoveryWorktrees({ increment, git, roots }) {
     }
   }
   return found.join("\n");
+}
+
+export async function recoveryRoots({ cwd, env, home }) {
+  const { factoryFolder } = await import("@storytree/project-and-caller");
+  const clone = env.STORYTREE_FACTORY || factoryFolder(join(home, ".storytree", "0.3")).folder;
+  return [{ label: "storytree", folder: cwd }, ...(existsSync(join(clone, ".git")) ? [{ label: "factory", folder: clone }] : [])];
 }
 
 async function recoveryDetail({ failure, started, why, logs, increment, git, roots }) {

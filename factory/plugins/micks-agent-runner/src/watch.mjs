@@ -7,8 +7,6 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
-
 import { hopVia, noteRed, watchHops } from "./claim-chains.mjs";
 import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
@@ -21,10 +19,12 @@ import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exempt
 import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDULE_URL, watchNode } from "./node-watch.mjs";
 import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, raisedSince, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
+import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs"]
+export { reachOf, readFailures };
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
@@ -211,58 +211,6 @@ export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 
     failures = readFailures(runs, reach);
   } catch { }
   return { ...pull, runner: runnerReruns(runs), ...(failures ? { failures } : {}) };
-}
-
-const redJob = (job) => job.steps > 0 && (job.conclusion === "failure" || job.conclusion === "timed_out") && !FOLLOWERS.has(job.name);
-
-export function reachOf(files) {
-  return new Set(files.map((file) => PACKAGE.exec(file.slice(0, file.lastIndexOf("/")))?.[1]).filter(Boolean));
-}
-
-const PACKAGE = new RegExp(`^((?:${WORKSPACE_ROOTS.join("|")})/[^/]+)`);
-
-export function readFailures(runs, reach) {
-  const units = new Set(), tests = new Set(), where = {};
-  let outside = true;
-  for (const job of runs.flatMap((one) => one.jobs).filter(redJob)) {
-    const failed = new Set(), killed = new Map(), found = [];
-    let heading, raw, listed;
-    for (const line of (job.log ?? "").split("\n")) {
-      const head = /\s=== (.+?) ===\s*$/.exec(line);
-      if (head) [raw, heading] = [head[1], PACKAGE.exec(head[1])?.[1]];
-      const repeat = /\brepeat: \d+ new tests?, \d+ times each: (.+)$/.exec(line)?.[1];
-      if (repeat) {
-        raw = heading = undefined;
-        listed = repeat.split("; ").map((entry) => [PACKAGE.exec(entry)?.[1], entry]);
-      }
-      const unit = /\sFAIL {4}(\S+)/.exec(line)?.[1];
-      if (unit) {
-        failed.add(unit);
-        units.add(unit);
-        if (PACKAGE.exec(unit)?.[1] !== unit || reach.has(unit)) outside = false;
-        const files = line.split("; ").filter((part) => part.includes(": its last reported test ended"))
-          .map((part) => part.slice(0, part.indexOf(": its last reported test ended")).split(" ").pop());
-        if (files.length) killed.set(unit, files);
-      }
-      const test = /✖ (.+?) \(\d+(?:\.\d+)?ms\)\s*$/.exec(line)?.[1];
-      if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
-    }
-    if (!failed.size) outside = false;
-    for (const [unit, files] of killed) for (const file of files) {
-      tests.add(file);
-      where[file] ??= unit;
-    }
-    const only = failed.size === 1 ? [...failed][0] : undefined;
-    for (const [test, placed, file, repeated] of found) {
-      const unit = placed ?? (repeated ? undefined : only);
-      if ((killed.has(unit) || killed.has(file)) && !/\s/.test(test) && /[\\/]/.test(test)) continue;
-      tests.add(test);
-      if (unit) where[test] ??= unit;
-    }
-  }
-  if (!units.size) outside = false;
-  return { outside, units: [...units], tests: [...tests], where, runs: runs.map(({ id, attempt, repo }) => ({ id, attempt, repo })),
-    key: runs.map((one) => `${one.id}:${one.attempt}`).join(",") };
 }
 
 const filesSeen = new Map();

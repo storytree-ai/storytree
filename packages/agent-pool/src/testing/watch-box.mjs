@@ -20,6 +20,8 @@ export async function box(t, { looks = {}, board = "" } = {}) {
     cutover: async () => undefined,
     look: async (pr) => looks[pr],
     stateOf: async () => "OPEN",
+    disposition: async () => undefined,
+    behind: async () => undefined,
     storytree: async (args) => { calls.push(args); return args[0] === "noticeboard" ? board : ""; },
     viewOf: async (pr) => view(pr),
     alive: async (pid) => live.has(pid),

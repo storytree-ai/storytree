@@ -6,8 +6,6 @@
   "scripts": {
     "test": "node --import tsx scripts/test.mjs",
     "test:merge": "node plugins/micks-dev-loop/src/factory-tests.mjs --merged",
-    "build:briefing": "node --import tsx plugins/voice/src/bins/build-briefing.ts",
-    "check:briefing": "node --import tsx plugins/voice/src/bins/build-briefing.ts --check",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {

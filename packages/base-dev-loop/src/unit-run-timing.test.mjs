@@ -103,6 +103,17 @@ test("4.52 · in a cloud container a learned deadline under the cloud default gi
   assert.deepEqual(limits(420_000, set), [{ ms: 840_000, source: "learned" }, { ms: 840_000, source: `learned for ${unit}` }]);
 });
 
+test("4.52 · a STORYTREE_UNIT_LIMIT_MS that is not a finite positive number is ignored: the default stands, and in a cloud container 810 s", (t) => {
+  const home = history(t);
+  const forUnit = (env) => unitLimit("cli", { home, ...machine, env });
+  for (const value of ["soon", "-5", "Infinity"]) {
+    assert.deepEqual(forUnit({ STORYTREE_UNIT_LIMIT_MS: value }), { ms: UNIT_LIMIT_MS, source: "default" }, value);
+    const inCloud = forUnit({ ...cloud, STORYTREE_UNIT_LIMIT_MS: value });
+    assert.equal(inCloud.ms, 810_000, value);
+    assert.match(inCloud.source, /cloud container/, value);
+  }
+});
+
 test("4.17 · the timing history keeps each unit's most recent rows on each machine, so a history carried from run to run stays small", (t) => {
   const home = history(t, [...Array.from({ length: TIMING_ROWS_KEPT + 5 }, (_, i) => ["cli", "pass", 1_000 + i]), ...passes("forest", 7_000)]);
   const rows = () => readFileSync(path.join(home, "test-timings.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));

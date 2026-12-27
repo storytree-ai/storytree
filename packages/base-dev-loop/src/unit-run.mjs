@@ -434,7 +434,7 @@ export function defaultUnitLimit(env = process.env) {
   return given ? { ms, source: "STORYTREE_UNIT_LIMIT_MS" } : { ms: UNIT_LIMIT_MS, source: "default" };
 }
 
-function statedLimit(root, unit) {
+export function statedLimit(root, unit) {
   try {
     return Number(JSON.parse(readFileSync(path.join(root, unit, "package.json"), "utf8")).testLimitMs);
   } catch {

@@ -242,10 +242,15 @@ test("16.4 · the tool this package registers answers the folder's project's led
   });
 });
 
-test("16.4 · `quality ledger` on the command line gives the ledger reading the agent link's tool gives", async () => {
+test("16.4 · `quality ledger` on the command line gives the ledger reading the agent link's tool gives, its counts and each graduated part's trial", async () => {
   await withLibrary(async (library, storytree) => {
     const ledger = await openLedger(storytree);
     await ledger.record({ project: library.name, review: "r1", packages: ["library"], ran: [{ check: "check_a", hits: [{ package: "library", file: "a.ts", line: 1 }] }] });
+    const story = await library.addStory({ title: "Reviewing" });
+    const arc = await library.createArc({ title: "Reviewing", intent: "Review", endState: "Reviewed", stories: [story.id] });
+    const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
+    const check = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
+    await qa.graduate(library, check.id, { part: "the same call on both sides of an equality", enforcedBy: "self-equal-assertion", arc: arc.id });
     const tools: Record<string, (args: object, call: { library: typeof library; storytree: typeof storytree; project: string }) => Promise<{ text: string }>> = {};
     qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
     const verb = QUALITY_FAMILIES[0]!.verbs.find((one) => (one.command as { name: string }).name === "ledger")!;
@@ -253,10 +258,11 @@ test("16.4 · `quality ledger` on the command line gives the ledger reading the 
 
     const line = await verb.act({} as never, context, { door: "command", say: (step) => `storytree ${step.command}` });
 
-    assert.equal(line.text, [
+    assert.deepEqual(line.text.split("\n").slice(0, 2), [
       "QA ledger: per check and package, reviews that ran it, and its hits (fixed, rejected, unanswered):",
       "  check_a  library  ran 1, 1 hit (0 fixed, 0 rejected, 1 unanswered)",
-    ].join("\n"));
+    ], line.text);
+    assert.match(line.text, /the same call on both sides of an equality/);
     assert.equal(line.text, (await tools.quality_ledger!({}, { library, storytree, project: library.name })).text);
   });
 });

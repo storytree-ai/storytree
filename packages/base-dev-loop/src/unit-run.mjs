@@ -16,6 +16,7 @@ const SESSION_VARIABLES = [...WATCHED_HARNESSES.flatMap((harness) => (harness.sh
 
 export const TEST_LIMIT_MS = 60_000;
 export const UNIT_LIMIT_MS = 180_000;
+const CLOUD_UNIT_LIMIT_MS = 810_000;
 export const EXIT_GRACE_MS = 20_000;
 export const CAPTURE_LIMIT_MS = 10_000;
 export { windowsProcesses, windowsThreads };
@@ -417,7 +418,9 @@ function stillRunning(runningFile) {
 
 export function defaultUnitLimit(env = process.env) {
   const ms = Number(env.STORYTREE_UNIT_LIMIT_MS);
-  return env.STORYTREE_UNIT_LIMIT_MS && Number.isFinite(ms) && ms > 0 ? { ms, source: "STORYTREE_UNIT_LIMIT_MS" } : { ms: UNIT_LIMIT_MS, source: "default" };
+  const given = env.STORYTREE_UNIT_LIMIT_MS && Number.isFinite(ms) && ms > 0;
+  if (env.CLAUDE_CODE_REMOTE === "true" && !(given && ms > CLOUD_UNIT_LIMIT_MS)) return { ms: CLOUD_UNIT_LIMIT_MS, source: "cloud container" };
+  return given ? { ms, source: "STORYTREE_UNIT_LIMIT_MS" } : { ms: UNIT_LIMIT_MS, source: "default" };
 }
 
 export function unitLimit(unit, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
@@ -432,7 +435,7 @@ export function unitLimit(unit, { home = defaultHome(), platform = process.platf
   if (set) [ms, source] = [set.ms, `set: ${set.reason}`];
   else if (passes.length >= LEARN_FROM_PASSES) {
     const learned = Math.max(UNIT_LIMIT_FLOOR_MS, twiceSlowest(passes));
-    if (source === "STORYTREE_UNIT_LIMIT_MS" && learned < ms) source = `STORYTREE_UNIT_LIMIT_MS, above its learned ${learned / 1000} s`;
+    if (source !== "default" && learned < ms) source = `${source}, above its learned ${learned / 1000} s`;
     else [ms, source] = [learned, "learned"];
   }
   else if (anyPasses.length > 0 && twiceSlowest(anyPasses) > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, twiceSlowest(anyPasses)), "twice its slowest pass, too few to learn from"];
@@ -460,7 +463,7 @@ export function unitTestLimit(unit, { home = defaultHome(), platform = process.p
 export function namedFilesLimit(files, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1, moves } = {}) {
   const units = new Set(readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit !== undefined && row.platform === platform && row.arch === arch).map((row) => row.unit));
   const base = defaultUnitLimit(env);
-  let unit = base.source === "default" ? { ms: base.ms, source: "default; STORYTREE_UNIT_LIMIT_MS raises it" } : base;
+  let unit = base.source === "STORYTREE_UNIT_LIMIT_MS" ? base : { ms: base.ms, source: `${base.source}; STORYTREE_UNIT_LIMIT_MS raises it` };
   let test = { ms: TEST_LIMIT_MS, source: "default" };
   for (const file of files) {
     const owner = [...units].filter((name) => name === file || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0];

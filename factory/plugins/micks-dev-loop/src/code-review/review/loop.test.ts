@@ -104,6 +104,20 @@ test("17.7 · a contract found not met stops standing, and stops counting toward
   });
 });
 
+test("17.7 · a contract found not met stops standing once the increment retires it, pending its merge", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    await reviews.brief(library, increment, DIFF);
+    await reviews.take(library.name, increment, { ...clean(checks, contracts), contracts: [{ contract: contracts[0]!, met: false, why: "a bad email is kept" }, { contract: contracts[1]!, met: false, why: "a good email is lost" }] });
+    await library.advanceIncrement(increment, "active");
+
+    await library.pendChange(increment, { record: contracts[0]!, retire: "overtaken by 1.2" });
+
+    assert.deepEqual(await reviews.unmet(library, increment), [{ contract: contracts[1], why: "a good email is lost" }]);
+  });
+});
+
 test("17.2 · the second brief holds each earlier hit with its answer, and a return that leaves a rejection unjudged is refused naming it, recording nothing", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);
@@ -502,6 +516,31 @@ test("17.22 · a slice's brief read from a branch cut after another branch's rev
       const brief = await reviews.brief(library, codeChange, worktreeChange(dir));
       assert.equal(brief.iteration, 2);
       assert.deepEqual(brief.earlier.map(({ id }) => id), []);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("17.22 · a drive another branch's review judged failed does not stand after a brief read from a branch cut after it", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts, checks } = await plan(library);
+    const story = ((await library.get(capability))!.fields as { story: string }).story;
+    await library.editStory(story, { title: "Library", guardrails: [{ check: "Drive the real app", trigger: "change" }] });
+    const guardrail = `${story}#1`;
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      writeFileSync(join(dir, "packages/library/src/capability.json"), JSON.stringify({ capability: "1 · Email form" }));
+      await reviews.brief(library, increment, worktreeChange(dir));
+      await reviews.take(library.name, increment, clean(checks, contracts));
+      await reviews.drove(library.name, increment, { review: 1, drives: [{ guardrail, verdict: "failed", why: "the card floats", pictures: ["a.png"], trace: "t" }] });
+      assert.deepEqual((await reviews.failed(library.name, increment)).map((drive) => drive.guardrail), [guardrail]);
+      cutNextLane(dir);
+
+      await reviews.brief(library, increment, worktreeChange(dir));
+
+      assert.deepEqual(await reviews.failed(library.name, increment), []);
     } finally {
       await removeTemp(dir);
     }

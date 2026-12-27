@@ -242,6 +242,25 @@ test("16.4 · the tool this package registers answers the folder's project's led
   });
 });
 
+test("16.4 · `quality ledger` on the command line gives the ledger reading the agent link's tool gives", async () => {
+  await withLibrary(async (library, storytree) => {
+    const ledger = await openLedger(storytree);
+    await ledger.record({ project: library.name, review: "r1", packages: ["library"], ran: [{ check: "check_a", hits: [{ package: "library", file: "a.ts", line: 1 }] }] });
+    const tools: Record<string, (args: object, call: { library: typeof library; storytree: typeof storytree; project: string }) => Promise<{ text: string }>> = {};
+    qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
+    const verb = QUALITY_FAMILIES[0]!.verbs.find((one) => (one.command as { name: string }).name === "ledger")!;
+    const context = { folder: process.cwd(), library, project: library.name, session: "person:test", server: storytree } as unknown as SessionVerbContext;
+
+    const line = await verb.act({} as never, context, { door: "command", say: (step) => `storytree ${step.command}` });
+
+    assert.equal(line.text, [
+      "QA ledger: per check and package, reviews that ran it, and its hits (fixed, rejected, unanswered):",
+      "  check_a  library  ran 1, 1 hit (0 fixed, 0 rejected, 1 unanswered)",
+    ].join("\n"));
+    assert.equal(line.text, (await tools.quality_ledger!({}, { library, storytree, project: library.name })).text);
+  });
+});
+
 async function recordReading(storytree: Parameters<typeof openLedger>[0], project: string, change: string, iteration: number, at: string, verdicts: readonly { guardrail: string; verdict: string; why?: string }[]): Promise<void> {
   const reading = { review: `${change}#${iteration}`, verdicts: verdicts.map((one) => ({ ...one, evidence: { pictures: [], trace: "" } })) };
   await (await storytree.ownDatabase(LEDGER_DATABASE)).query(
@@ -821,6 +840,21 @@ test("16.16 · a plan review is kept under the plan slice: its brief and hits re
 
     await verbs.get("answer")!.act({ hit: String(hits[0]!.id), how: "fixed" } as never, context, words);
     assert.equal((await ledger.rows(library.name)).hits.find(({ id }) => id === hits[0]!.id)?.answer, "fixed");
+  });
+});
+
+test("16.16 · `quality standing` on the increment lists an unanswered plan hit with its slice", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const planChange = qa.sliceChange(increment, "plan");
+    const { hits } = await reviews.take(library.name, planChange, planReturn(await reviews.brief(library, planChange, ""), { "plan-done": [{ part: "done", found: "Done names no check an agent can run" }] }));
+    const tools: Record<string, (args: object, call: { library: typeof library; storytree: typeof storytree }) => Promise<{ text: string }>> = {};
+    qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
+
+    const { text } = await tools.quality_standing!({ increment }, { library, storytree });
+
+    assert.deepEqual(text.split("\n").slice(1), [`  hit ${hits[0]!.id}  plan-done  done:1  plan slice, planner  unanswered`], text);
   });
 });
 

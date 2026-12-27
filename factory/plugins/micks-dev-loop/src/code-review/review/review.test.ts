@@ -214,6 +214,19 @@ test("15.32 · an increment whose links name a contract marked for agentic user 
   });
 });
 
+test("15.22 · a library record the increment's sessions retired since claiming it is listed as retired, with its retirement reason", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const process = await library.writeKnowledge("process", { title: "Manager: sweep stale claims", description: "The two-hourly sweep.", statement: "Release a quiet claim.", trigger: "Every two hours.", steps: "Release.", surfaces: "Sessions.", failureModes: "A live claim released." });
+    const from = new Date().toISOString();
+    await library.retire(process.id, "the watcher sweeps them now", { actor: "session:S" });
+
+    const brief = await (await openReviews(storytree)).brief(library, increment, DIFF, undefined, undefined, [], [{ actor: "session:S", from }]);
+
+    assert.deepEqual(brief.records, [{ record: process.id, type: "process", title: "Manager: sweep stale claims", action: "retired", reason: "the watcher sweeps them now" }]);
+  });
+});
+
 test("15.22 · the brief's tool reads who claimed the increment from the server's activity log and lists the library records they wrote since", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
@@ -667,6 +680,18 @@ test("15.12 · the brief lists each change-triggered guardrail of the capabiliti
       { id: `${screen.id}#1`, on: { id: screen.id, title: "1 · Story panel" }, check: "Open the panel on a seeded story", needs: ["one where a reader can tell: open the panel on a seeded story"] },
     ]);
     assert.match(briefText(brief), new RegExp(`Guardrails \\(2\\)[^]*${story.id}#1  Desktop app\\n    Drive the real app from seeded fixtures`));
+  });
+});
+
+test("15.12 · a change-triggered guardrail that only the increment's pending plan changes give a capability it names is briefed as a drive", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability } = await plan(library);
+    await library.advanceIncrement(increment, "active");
+    await library.pendChange(increment, { record: capability, fields: { guardrails: [{ check: "Open the form on a seeded visitor", trigger: "change" }] } });
+
+    const brief = await (await openReviews(storytree)).brief(library, increment, DIFF);
+
+    assert.deepEqual(brief.guardrails, [{ id: `${capability}#1`, on: { id: capability, title: "1 · Email form" }, check: "Open the form on a seeded visitor", needs: ["one where a reader can tell: open the form on a seeded visitor"] }]);
   });
 });
 

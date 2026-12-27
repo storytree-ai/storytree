@@ -4243,6 +4243,31 @@ test("20.29 · the brief's mutation reports share one deadline: the second half'
   }
 });
 
+test("20.29 · a brief given no deadline gives its mutation reports nine minutes after they start: a run that ends a millisecond inside them is followed by one more, given that millisecond, and none after it is given any time", async () => {
+  const own = checkout();
+  try {
+    await withLibrary(async (library, storytree) => {
+      const increment = await plan(library);
+      const reviews = await openReviews(storytree);
+      const brief = await reviews.brief(library, increment, worktreeChange(own));
+      let clock = 0;
+      const limits: number[] = [];
+      const run: TestRun = async (_root, _tests, limitMs) => {
+        limits.push(limitMs);
+        clock += limits.length === 1 ? 9 * MINUTE - 1 : 1;
+        return { passed: true, ms: 1 };
+      };
+
+      const { mutation } = await codeReview.briefWithReports(storytree, brief, own, { run, now: () => clock });
+
+      assert.ok(mutation?.ran, JSON.stringify(mutation));
+      assert.deepEqual(limits.filter((limit) => limit > 0), [9 * MINUTE, 1]);
+    });
+  } finally {
+    await removeTemp(own);
+  }
+});
+
 const COPY_RUN = "plugins/copy/src/limit.ts";
 const COPY_RUN_LINES = ["export const LIMIT = 10;", "export function over(n: number): boolean {", "  return n > LIMIT;", "}"];
 

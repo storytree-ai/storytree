@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { withLibrary } from "../testing/pg.js";
@@ -62,6 +63,19 @@ test("14.2 · the tool this package registers answers the checks reading as data
       enforces: [{ id: principle.id, kind: "principle", title: "Test creation principles" }, { id: gone.id }],
       slice: "test",
     }] });
+  });
+});
+
+test("14.2 · the checks tool is served by what the package's manifest names under `tools`: those parts register quality_checks, which answers the checks reading", async () => {
+  await withLibrary(async (library) => {
+    const manifest = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { name: string; storytree: { tools?: { from: string; export: string }[] } };
+    const tools: Record<string, (args: object, call: { library: typeof library }) => Promise<{ text: string }>> = {};
+    for (const { from, export: named } of manifest.storytree.tools ?? []) {
+      const parts = ((await import(`${manifest.name}${from.slice(1)}`)) as Record<string, (() => ReturnType<typeof qualityTools>)[]>)[named] ?? [];
+      for (const part of parts) part().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
+    }
+
+    assert.equal((await tools.quality_checks?.({}, { library }))?.text, "No quality control checks are in this library.");
   });
 });
 

@@ -1409,6 +1409,23 @@ test("18.8 · a brief given by hand only a branch's later commit's diff, taken t
   }
 });
 
+test("18.8 · a brief given a diff by hand keeps a graduated hit on a line of another diff it lists, from an --also checkout, beside the one on the given diff's line", async () => {
+  await withCheckout({ [FILE]: TRIP }, async (checkout, diff) => {
+    await withCheckout({ [EARLIER_FILE]: TRIP }, async (other) => {
+      await withLibrary(async (library, storytree) => {
+        const { increment, contract, tautology, skips } = await graduatedPlan(library);
+        const reviews = await openReviews(storytree);
+        await reviews.brief(library, increment, diff, undefined, undefined, [worktreeChange(other)]);
+
+        await reviews.take(library.name, increment, { review: 1, checks: [{ check: tautology, tripped: false }, { check: skips, tripped: false }], contracts: [{ contract, met: true, touched: false }] }, await graduatedFindings(library, checkout, [other]));
+
+        const rows = (await (await openLedger(storytree)).rows(library.name)).hits.map(({ file, line, foundBy }) => `${file}:${line} ${foundBy}`);
+        assert.deepEqual(rows.sort(), [`${EARLIER_FILE}:3 graduated`, `${FILE}:3 graduated`]);
+      });
+    });
+  });
+});
+
 test("15.75 · a code slice's take records no graduated hit on test code, a testing folder's file as much as a test file, though it records that the checks ran, so a hand-written wait the test reviewer also cites is one hit in the ledger, the test slice's; a source file's graduated hit stays the code slice's, and a whole review records all three", async () => {
   await withLibrary(async (library, storytree) => {
     const { another, increment, principle, arc, tautology } = await graduatedPlan(library);

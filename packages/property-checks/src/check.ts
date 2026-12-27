@@ -58,7 +58,8 @@ export async function propertyCheck(t: TestContext, options: CheckOptions, prope
       const ms = now() - started;
       if (!nightly) addToTally(ms, file, env, io.tallyPath);
       record({ ...row, ms, result: "fail", seed: details.seed, path: details.counterexamplePath }, env, io.recordPath);
-      const words = [fc.defaultReportMessage(details), `Replay it alone: STORYTREE_PROPERTY_SEED=${details.seed} STORYTREE_PROPERTY_PATH=${details.counterexamplePath}`];
+      const thrown = details.errorInstance === null ? [] : [String(details.errorInstance)];
+      const words = [fc.defaultReportMessage(details), ...thrown, `Replay it alone: STORYTREE_PROPERTY_SEED=${details.seed} STORYTREE_PROPERTY_PATH=${details.counterexamplePath}`];
       if (nightly) words.push(pinAdvice(details.seed));
       throw new Error(words.join("\n"));
     }

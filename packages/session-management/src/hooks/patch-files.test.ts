@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { patchEdits } from "./patch-files.js";
+import { fc, propertyCheck } from "@storytree/property-checks";
+import { patchEdits, patchFiles } from "./patch-files.js";
 
 const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
 
@@ -38,4 +39,102 @@ test("3.84 patchEdits keeps an Update File's replacements when a Move to line co
     { path: "src/old.ts", replacements: [{ old_string: "export const a = 1;", new_string: "export const a = 2;" }] },
     { path: "src/new.ts" },
   ]);
+});
+
+const WHITE_SPACE = ["\t", "\v", "\f", "\r", " ", "\u0085", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"];
+
+const spacing = fc.oneof(fc.constant(""), fc.array(fc.constantFrom(...WHITE_SPACE), { minLength: 1, maxLength: 3 }).map((all) => all.join("")));
+const lookalike = fc.tuple(spacing, fc.constantFrom("Add File", "Update File", "Delete File", "Move to"), fc.nat(2)).map(([indent, marker, n]) => `${indent.replaceAll("\r", "")}*** ${marker}: src/f${n}.ts`);
+const fileLines = fc.array(fc.option(lookalike, { nil: undefined, freq: 2 }), { maxLength: 2 });
+const hunk = fc.record({ before: fileLines, removed: fileLines, added: fileLines, after: fileLines }).filter((one) => one.removed.length + one.added.length > 0);
+const fileName = fc.tuple(fc.constantFrom("", " "), fc.constantFrom("", " ", "\r", "\u2028", "\u2029"), fc.constantFrom("", "\ufeff"))
+  .map(([lead, inner, end]) => (stem: string) => `${lead}src/${stem}${inner}.ts${end}`);
+const section = fc.record({
+  file: fc.nat(2),
+  kind: fc.constantFrom("add", "update", "delete", "move"),
+  indent: spacing,
+  trail: spacing,
+  body: fileLines,
+  hunks: fc.array(hunk, { minLength: 1, maxLength: 3 }),
+  bareFirst: fc.boolean(),
+  to: fileName,
+  toTrail: spacing,
+});
+
+type Written = { path: string; body?: string[]; replacements: { old_string: string; new_string: string }[] };
+
+const codexPatches = fc.record({
+  names: fc.tuple(fileName, fileName, fileName),
+  sections: fc.array(section, { minLength: 1, maxLength: 5 }),
+  begin: fc.tuple(spacing, spacing),
+  end: fc.tuple(spacing, spacing),
+  endings: fc.array(fc.constantFrom("\n", "\r\n"), { minLength: 1, maxLength: 6 }),
+  closed: fc.boolean(),
+}).map(({ names, sections, begin, end, endings, closed }) => {
+  const files = new Map<string, Written>();
+  const state = new Map<string, "added" | "updated" | "gone">();
+  const lines: (string | string[])[] = [`${begin[0]}*** Begin Patch${begin[1]}`];
+  let afterUpdate = false;
+  let count = 0;
+  const textOf = (given: (string | undefined)[]) => given.map((line) => line ?? `line ${count++}`);
+  const fileAt = (path: string) => {
+    const file = files.get(path) ?? { path, replacements: [] };
+    files.set(path, file);
+    return file;
+  };
+
+  sections.forEach((given, at) => {
+    const path = names[given.file]!(`f${given.file}`);
+    const was = state.get(path);
+    const kind = was === "gone" ? "add" : was === "added" && given.kind !== "add" ? "update" : was === "updated" && given.kind === "delete" ? "update" : given.kind;
+    const marker = kind === "add" ? "Add File" : kind === "delete" ? "Delete File" : "Update File";
+    lines.push(`${afterUpdate ? "" : given.indent}*** ${marker}: ${path}${given.trail}`);
+    afterUpdate = kind === "update" || kind === "move";
+    const file = fileAt(path);
+    if (kind === "delete") {
+      state.set(path, "gone");
+    } else if (kind === "add") {
+      file.body = textOf(given.body);
+      file.replacements = [];
+      lines.push(file.body);
+      state.set(path, "added");
+    } else {
+      if (kind === "move") {
+        const to = given.to(`moved${at}`);
+        lines.push(`*** Move to: ${to}${given.toTrail}`);
+        fileAt(to);
+        state.set(path, "gone");
+      } else if (was !== "added") state.set(path, "updated");
+      given.hunks.forEach((one, index) => {
+        const before = textOf(one.before);
+        const removed = textOf(one.removed);
+        const added = textOf(one.added);
+        const after = textOf(one.after);
+        if (index > 0 || !given.bareFirst) lines.push("@@");
+        lines.push(...before.map((line) => ` ${line}`), ...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`), ...after.map((line) => ` ${line}`));
+        const old = [...before, ...removed, ...after];
+        file.body?.push(...old);
+        file.replacements.push({ old_string: old.join("\n"), new_string: [...before, ...added, ...after].join("\n") });
+      });
+    }
+  });
+
+  lines.push(`${end[0]}*** End Patch${end[1]}`);
+  const written = lines.flatMap((line) => (typeof line === "string" ? [line] : line.map((text) => `+${text}`)));
+  const patch = written.map((line, index) => (index === written.length - 1 && !closed ? line : `${line}${endings[index % endings.length]}`)).join("");
+  const edits = [...files.values()].map(({ path, body, replacements }) => ({
+    path,
+    ...(body === undefined ? {} : { text: body.map((line) => `${line}\n`).join("") }),
+    ...(replacements.length === 0 ? {} : { replacements }),
+  }));
+  return { patch, edits };
+});
+
+const noReturns = (path: string) => path.replaceAll("\r", "");
+
+test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once at its path in first-seen order with the last Add File's text and the Update File hunks after it, an indented file line inside an Update File section naming no file, and patchFiles gives those paths, a carriage return inside a path judged neither kept nor dropped (escape_851e2d4506e5)", async (t) => {
+  await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 300 }, fc.property(codexPatches, ({ patch, edits }) => {
+    assert.deepEqual(patchEdits(patch).map((edit) => ({ ...edit, path: noReturns(edit.path) })), edits.map((edit) => ({ ...edit, path: noReturns(edit.path) })), JSON.stringify(patch));
+    assert.deepEqual(patchFiles(patch).map(noReturns), edits.map((edit) => noReturns(edit.path)), JSON.stringify(patch));
+  }));
 });

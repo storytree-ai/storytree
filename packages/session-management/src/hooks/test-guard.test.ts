@@ -87,6 +87,18 @@ test("3.63 with --test-guard by-agent only the test-writer agent edits test code
   assert.equal(await runHook({ argv: ["claude-code", TEST_GUARD, "by-agent"], input: "not json" }), undefined);
 });
 
+test("3.91 · With --test-guard by-agent on Codex the session's apply_patch to a test file whose file line is indented is refused with the same answer as the plain one (escape_851e2d4506e5)", async () => {
+  const answer = (indent: string) => {
+    const command = ["*** Begin Patch", `${indent}*** Update File: src/cart.test.ts`, "@@", "-a", "+b", "*** End Patch"].join("\n");
+    return runHook({ argv: ["codex", TEST_GUARD, "by-agent"], input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd: folder, tool_name: "apply_patch", tool_input: { command } }) });
+  };
+  const plain = await answer("");
+  assert.match(refused(plain), /src[\\/]cart\.test\.ts is test code/);
+  for (const indent of [" ", "  ", "\t", "\u00a0", "\u0085", "\u3000"]) {
+    assert.equal(await answer(indent), plain, `a file line indented by ${JSON.stringify(indent)}`);
+  }
+});
+
 function shell(harness: "claude-code" | "codex", agent: string | undefined, command: string, cwd = folder): Promise<string | undefined> {
   const who = agent === undefined ? {} : { agent_id: "a1", agent_type: agent };
   return runHook({ argv: [harness, TEST_GUARD, "by-agent"], input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s1", cwd, ...who, tool_name: "Bash", tool_input: { command } }) });

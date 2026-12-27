@@ -37,6 +37,7 @@ export const POINTERS: Readonly<Record<string, string>> = {
   "story list": "library list story",
   "resteer list": "library list resteer",
   "library find-text": "library exact",
+  "library kinds": "library list",
   "find-text": "library exact",
   "pool status": "session list",
 };

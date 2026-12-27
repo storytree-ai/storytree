@@ -235,9 +235,10 @@ async function run(): Promise<void> {
   answerSetupAndLibrary(page, treesRead);
   if (args.startCheck) return startCheck();
   phases.phase("opening the library");
-  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), now: Date.now, sleep });
-  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
+  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
   build = await whichBuild();
+  if ("stopped" in started || stopping.stopping()) return;
+  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
   const { installing, canRestart, quiet, signingIn } = answerSettings(page);
   console.log(`storytree 0.3: ${build}`);
   windowQuery = problem === undefined ? {} : { problem };
@@ -341,6 +342,7 @@ async function openLibrary(): Promise<string | undefined> {
     home: home.dir,
     startLocal: () => start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) }),
     connect,
+    stopped: stopping.stopping,
   });
   ({ storytree, postgres } = opened);
   errorsOpened = errorRecords.open(opened.storytree);

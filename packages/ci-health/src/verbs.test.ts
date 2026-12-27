@@ -256,7 +256,7 @@ test("3.24 · `health investigate` links the first contract a flaky test's title
     { test: "agent-pool 4.1, 4.3: the reader", contract: "contract_4.1" },
     { test: "watch › 4.1, 4.3 · the reader", contract: "contract_4.1" },
     { test: "4.1, 4.3 the reader › 4.5 · claims", contract: "contract_4.1" },
-    { test: "the 4.3 cap › 4.1, 4.5 · the reader", contract: "contract_4.1" },
+    { test: "the watcher's 4.3 cap › 4.1, 4.5 · the reader", contract: "contract_4.1" },
   ];
   assert.deepEqual(await contractsInvestigationsLink(expected.map(({ test }) => test)), expected);
 });

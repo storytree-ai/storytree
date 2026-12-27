@@ -32,6 +32,8 @@ const SHELLS = /^(sh|bash|zsh|dash|ksh|su)$/;
 
 const SOURCERS = /^(eval|source|\.)$/;
 
+const SUDO_SHELL = /^(-[^-ugpCDRThrtU]*[si]|--(shell|login)$)/;
+
 const ranBy: ScriptOf = (name, args) => (name === "eval" ? args.join(" ") : SHELLS.test(name) ? script(args) : undefined);
 
 const killIn = (words: readonly string[]): boolean => words.some((word) => path.basename(word) === "kill");
@@ -43,6 +45,8 @@ type Frame = { held: string[]; fed: boolean; searched: boolean; ticked: boolean 
 class Reading {
   readonly #outer: Frame[] = [];
   readonly #documents: Operator[] = [];
+  readonly #run = new Set<string>();
+  readonly #named = new Set<string>();
   #argv: string[] = [];
   #searched = false;
   #piped = false;
@@ -60,7 +64,8 @@ class Reading {
   }
 
   documentsKill(): boolean {
-    return this.#documents.some(({ body = "", quoted, closed }) => ((this.#shelled || !closed) && killsFromSearch(body)) || (!quoted && substitutions(body).some(killsFromSearch)));
+    const shelled = this.#shelled || [...this.#run].some((program) => this.#named.has(program));
+    return this.#documents.some(({ body = "", quoted, closed }) => ((shelled || !closed) && killsFromSearch(body)) || (!quoted && substitutions(body).some(killsFromSearch)));
   }
 
   #open(held: string[], fed: boolean, ticked = false): void {
@@ -124,9 +129,11 @@ class Reading {
   #add(word: string): boolean {
     this.#argv.push(word);
     this.#piped = false;
-    const { at } = commandAt(this.#argv);
+    const { at, wrappers } = commandAt(this.#argv);
     const name = path.basename(this.#argv[at] ?? "");
-    this.#shelled ||= SHELLS.test(path.basename(word)) || SOURCERS.test(name);
+    const sudoShell = at === this.#argv.length && wrappers.at(-1) === "sudo" && SUDO_SHELL.test(word);
+    this.#shelled ||= sudoShell || SHELLS.test(path.basename(word)) || SOURCERS.test(name);
+    (at === this.#argv.length - 1 && word.includes("/") ? this.#run : this.#named).add(path.normalize(word));
     if (name === "pkill") return this.#argv.slice(at + 1).some((arg) => /^-[a-zA-Z]*f/.test(arg));
     if (name === "ps" || name === "pgrep") {
       this.#searched = true;

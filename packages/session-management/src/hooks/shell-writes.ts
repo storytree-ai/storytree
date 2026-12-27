@@ -12,11 +12,13 @@ type Known = Map<string, string | null>;
 
 const OPS = ["&>>", "<<<", "<<-", ">>", ">|", ">&", "&>", "<<", "<>", "<&", "||", "|&", "&&", ";;", "|", "&", ";", "<", ">", "(", ")"];
 const WRITES = new Set([">", ">>", ">|", "&>", "&>>", ">&"]);
-const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
+export const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
+
+export const ticks = ({ word, live }: Word): number[] => live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
 
 type Heredoc = { end: string; operator: Operator };
 

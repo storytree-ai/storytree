@@ -10,7 +10,7 @@ import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
 import { refusalAnswer } from "./edit-gate.js";
 import { commandAt } from "./leading-words.js";
-import { script, tokens, type Mode, type Operator, type Word } from "./shell-writes.js";
+import { REDIRECTS, script, ticks, tokens, type Mode, type Operator, type Word } from "./shell-writes.js";
 import { isTestCode } from "./test-paths.js";
 
 export const LANE_INCREMENT = "STORYTREE_LANE_INCREMENT";
@@ -179,7 +179,7 @@ function oldHeld(folder: string, history: History): string | undefined {
   return undefined;
 }
 
-export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[] };
+export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[]; target?: true };
 
 export type ScriptOf = (name: string, args: readonly string[]) => string | undefined;
 
@@ -190,10 +190,21 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
   const outer: string[] = [];
   let here = cwd;
   let words: Word[] = [];
+  let targets: SimpleCommand[] = [];
+  let redirects: Operator[] = [];
   let before: Operator[] = [];
   for (const token of [...tokens(command, mode), { op: ";" }]) {
     if ("word" in token) {
-      words.push(token);
+      if (redirects.length > 0 && ticks(token).length % 2 === 0) targets.push({ argv: [token.word], words: [token], folder: here, before: redirects, target: true });
+      else {
+        words.push(token);
+        before.push(...redirects);
+      }
+      redirects = [];
+      continue;
+    }
+    if (REDIRECTS.has(token.op)) {
+      redirects.push(token);
       continue;
     }
     if (words.length > 0) {
@@ -212,10 +223,17 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
       const into = !external && (name === "cd" || name === "pushd") ? argv.slice(at + 1).find((word) => !word.startsWith("-")) : undefined;
       if (into !== undefined) here = path.resolve(here, expandHome(into));
     }
-    before.push(token);
+    for (const target of targets) {
+      target.before.unshift(...before);
+      found.push(target);
+      before = [];
+    }
+    before.push(...redirects, token);
     if (token.op === "(") outer.push(here);
     if (token.op === ")") here = outer.pop() ?? here;
     words = [];
+    targets = [];
+    redirects = [];
   }
   return found;
 }

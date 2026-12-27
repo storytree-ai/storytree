@@ -1,11 +1,14 @@
-const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/;
+const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s;
+const END_PATCH = /^\p{White_Space}*\*\*\* End Patch\p{White_Space}*$/u;
+const LEADING_SPACE = /^\p{White_Space}+/u;
+const TRAILING_SPACE = /(?<!\p{White_Space})\p{White_Space}+$/u;
 
 type PatchReplacement = { old_string: string; new_string: string };
 type PatchEdit = { path: string; text?: string; replacements?: PatchReplacement[] };
 
 export function patchEdits(patch: string): PatchEdit[] {
   const edits: PatchEdit[] = [];
-  let adding: { path: string; text: string } | undefined;
+  let adding: (PatchEdit & { text: string }) | undefined;
   let updating: PatchEdit | undefined;
   let hunk: { old: string[]; added: string[] } | undefined;
   const endHunk = () => {
@@ -14,7 +17,11 @@ export function patchEdits(patch: string): PatchEdit[] {
     }
     hunk = undefined;
   };
-  for (const line of patch.split(/\r?\n/)) {
+  const lines = patch.split(/\r?\n/);
+  const end = lines.findLastIndex((line) => END_PATCH.test(line));
+  for (const [at, written] of lines.entries()) {
+    const bare = written.replace(LEADING_SPACE, "");
+    const line = (updating === undefined || at === end) && bare.startsWith("***") ? bare : written;
     if (line.startsWith("***")) {
       endHunk();
       adding = undefined;
@@ -32,23 +39,19 @@ export function patchEdits(patch: string): PatchEdit[] {
       } else if (line.startsWith("-")) hunk.old.push(rest);
       else if (line.startsWith("+")) hunk.added.push(rest);
     }
-    const file = PATCH_FILE.exec(line)?.[1]?.trimEnd();
-    if (file === undefined || edits.some((edit) => edit.path === file)) continue;
-    if (line.startsWith("*** Add File:")) edits.push((adding = { path: file, text: "" }));
-    else if (line.startsWith("*** Update File:")) {
-      updating = { path: file };
-      edits.push(updating);
-    } else edits.push({ path: file });
+    const file = PATCH_FILE.exec(line)?.[1]?.replace(TRAILING_SPACE, "").replace(/[\t\r]/g, "");
+    if (!file) continue;
+    let edit = edits.find((one) => one.path === file);
+    if (edit === undefined) edits.push((edit = { path: file }));
+    if (line.startsWith("*** Add File:")) {
+      delete edit.replacements;
+      adding = Object.assign(edit, { text: "" });
+    } else if (line.startsWith("*** Update File:")) updating = edit;
   }
   endHunk();
   return edits;
 }
 
 export function patchFiles(patch: string): string[] {
-  const files: string[] = [];
-  for (const line of patch.split(/\r?\n/)) {
-    const file = PATCH_FILE.exec(line)?.[1]?.trimEnd();
-    if (file !== undefined && !files.includes(file)) files.push(file);
-  }
-  return files;
+  return patchEdits(patch).map((edit) => edit.path);
 }

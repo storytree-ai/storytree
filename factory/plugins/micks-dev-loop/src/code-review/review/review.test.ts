@@ -6211,6 +6211,35 @@ for (const clone of [false, true]) {
   });
 }
 
+test("15.82 · `quality brief --diff` run from a checkout holding the plugin in factory/plugins briefs it as standing there, with the packages, contracts and retired contracts of the worktree's own brief, on a computer whose factory clone has no branch of the increment", async () => {
+  await withLibrary(async (library, storytree) => {
+    await voiceFactory(library, async (given) => {
+      const { panel } = await reviewingPanel(library);
+      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
+      const own = grownCheckout(IN_CHECKOUT_NUMBERED_EDIT, "1.1 · A wrong secret is answered 404", ADDED);
+      const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
+      const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+      const context = { folder: own, library, project: library.name, session: "person:test", server: storytree } as never;
+      try {
+        await onFactory(given.factory, async () => {
+          const diff = execFileSync("git", ["diff", "origin/main"], { cwd: own, encoding: "utf8" });
+          for (const slice of BOTH_SLICES) {
+            const there = await briefedByTool({ library, storytree, project: library.name }, { increment: increment.id, worktree: own, slice });
+            const byDiff = savedBrief((await verbs.get("brief")!.act({ increment: increment.id, diff, slice } as never, context, words)).text);
+
+            assert.doesNotMatch(byDiff, /is crossed only/, `the ${slice} slice`);
+            const judged = (text: string) => text.split("\n").filter((line) => /packages it touches: |^Contracts \(|^Retired contracts \(/.test(line)).map((line) => line.replace(/^Review \d+ of /, ""));
+            assert.deepEqual(judged(byDiff), judged(briefText(there)), `the ${slice} slice`);
+            for (const { id } of [...there.contracts, ...there.retired!]) assert.ok(byDiff.includes(id), `the ${slice} slice lists ${id}`);
+          }
+        });
+      } finally {
+        await removeTemp(own);
+      }
+    });
+  });
+});
+
 test("15.82 · an increment naming only a storytree capability, whose change adds a contract to the plan of a plugin standing in the checkout, is briefed with that plugin capability and its contracts read from the change's plan file", async (t) => {
   pinFactory(t);
   await withLibrary(async (library, storytree) => {

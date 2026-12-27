@@ -47,8 +47,14 @@ const spacing = fc.oneof(fc.constant(""), fc.array(fc.constantFrom(...WHITE_SPAC
 const lookalike = fc.tuple(spacing, fc.constantFrom("Add File", "Update File", "Delete File", "Move to"), fc.nat(2)).map(([indent, marker, n]) => `${indent.replaceAll("\r", "")}*** ${marker}: src/f${n}.ts`);
 const fileLines = fc.array(fc.option(lookalike, { nil: undefined, freq: 2 }), { maxLength: 2 });
 const hunk = fc.record({ before: fileLines, removed: fileLines, added: fileLines, after: fileLines }).filter((one) => one.removed.length + one.added.length > 0);
-const fileName = fc.tuple(fc.constantFrom("", " "), fc.constantFrom("", " ", "\r", "\u2028", "\u2029"), fc.constantFrom("", "\ufeff"))
+const fileName = fc.tuple(fc.constantFrom("", " "), fc.constantFrom("", " ", "\u2028", "\u2029"), fc.constantFrom("", "\ufeff"))
   .map(([lead, inner, end]) => (stem: string) => `${lead}src/${stem}${inner}.ts${end}`);
+const droppedOne = fc.record({ at: fc.oneof(fc.constant(0), fc.nat(30)), char: fc.constantFrom("\t", "\r") });
+const dropped = fc.oneof(fc.constant([]), fc.array(droppedOne, { minLength: 1, maxLength: 3 }));
+const scattered = (path: string, all: readonly { at: number; char: string }[]) => all.reduce((written, { at, char }) => {
+  const where = at % (written.length + 1);
+  return `${written.slice(0, where)}${char}${written.slice(where)}`;
+}, path);
 const section = fc.record({
   file: fc.nat(2),
   kind: fc.constantFrom("add", "update", "delete", "move"),
@@ -59,6 +65,8 @@ const section = fc.record({
   bareFirst: fc.boolean(),
   to: fileName,
   toTrail: spacing,
+  dropped,
+  toDropped: dropped,
 });
 
 type Written = { path: string; body?: string[]; replacements: { old_string: string; new_string: string }[] };
@@ -88,7 +96,7 @@ const codexPatches = fc.record({
     const was = state.get(path);
     const kind = was === "gone" ? "add" : was === "added" && given.kind !== "add" ? "update" : was === "updated" && given.kind === "delete" ? "update" : given.kind;
     const marker = kind === "add" ? "Add File" : kind === "delete" ? "Delete File" : "Update File";
-    lines.push(`${afterUpdate ? "" : given.indent}*** ${marker}: ${path}${given.trail}`);
+    lines.push(`${afterUpdate ? "" : given.indent}*** ${marker}: ${scattered(path, given.dropped)}${given.trail}`);
     afterUpdate = kind === "update" || kind === "move";
     const file = fileAt(path);
     if (kind === "delete") {
@@ -101,7 +109,7 @@ const codexPatches = fc.record({
     } else {
       if (kind === "move") {
         const to = given.to(`moved${at}`);
-        lines.push(`*** Move to: ${to}${given.toTrail}`);
+        lines.push(`*** Move to: ${scattered(to, given.toDropped)}${given.toTrail}`);
         fileAt(to);
         state.set(path, "gone");
       } else if (was !== "added") state.set(path, "updated");
@@ -130,11 +138,9 @@ const codexPatches = fc.record({
   return { patch, edits };
 });
 
-const noReturns = (path: string) => path.replaceAll("\r", "");
-
-test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once at its path in first-seen order with the last Add File's text and the Update File hunks after it, an indented file line inside an Update File section naming no file, and patchFiles gives those paths, a carriage return inside a path judged neither kept nor dropped (escape_851e2d4506e5)", async (t) => {
+test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once at its path in first-seen order with the last Add File's text and the Update File hunks after it, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
   await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 300 }, fc.property(codexPatches, ({ patch, edits }) => {
-    assert.deepEqual(patchEdits(patch).map((edit) => ({ ...edit, path: noReturns(edit.path) })), edits.map((edit) => ({ ...edit, path: noReturns(edit.path) })), JSON.stringify(patch));
-    assert.deepEqual(patchFiles(patch).map(noReturns), edits.map((edit) => noReturns(edit.path)), JSON.stringify(patch));
+    assert.deepEqual(patchEdits(patch), edits, JSON.stringify(patch));
+    assert.deepEqual(patchFiles(patch), edits.map((edit) => edit.path), JSON.stringify(patch));
   }));
 });

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -149,4 +150,83 @@ test("6.3 · a numbered test titled through a local wrapper over two backends is
   assert.equal(flaky.length, 1, lines.join("\n"));
   assert.match(flaky[0], /^flaky: a\.test\.mjs › 4\.2 .*new through the wrapper failed 1 of 5 repeats\. /);
   assert.ok(!readFileSync(path.join(dir, ".pgtest", "red-runs.jsonl"), "utf8").includes("4.1"));
+});
+
+const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
+
+function noting(cases) {
+  return [
+    'import { appendFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    'const note = (name) => appendFileSync("ran.txt", name + "\\n");',
+    ...cases.map(([title, body]) => `test("${title}", () => { note("${body}"); });`),
+    "",
+  ].join("\n");
+}
+
+test("6.5 · --moved-from writes moved-tests.json and runs no test; committed, it leaves new only the tests whose bodies the other repository's HEAD test files lack, each listing excusing one test, the command printing how many counted as moved, and a file already on origin/main excuses nothing", (t) => {
+  const committed = [["9.1 · over there", "carried"], ["9.2 · over there", "before"], ["9.3 · over there", "twin"], ["9.4 · over there", "twin"]];
+  const there = repository(t, { "tools/a.test.mjs": noting(committed), "tools/helper.mjs": noting([["9.5 · not in a test file", "helper"]]) });
+  write(there.dir, { "tools/a.test.mjs": noting([...committed, ["9.6 · never committed there", "uncommitted"]]) });
+
+  const { dir, git } = repository(t, {
+    ".gitignore": "node_modules\n.pgtest\nran.txt\n",
+    "packages/base-dev-loop/package.json": "{}\n",
+  });
+  write(dir, {
+    "entry.mjs": ENTRY,
+    "node_modules/tsx/package.json": JSON.stringify({ name: "tsx", type: "module", exports: "./index.mjs" }),
+    "node_modules/tsx/index.mjs": "",
+    "packages/thing/src/b.test.mjs": noting([["1.1 · carried", "carried"], ["1.2 · altered", "after"], ["1.3 · really new", "fresh"],
+      ["1.4 · first twin", "twin"], ["1.5 · second twin", "twin"], ["1.6 · never committed there", "uncommitted"], ["1.7 · in no test file there", "helper"]]),
+  });
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  commit();
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const command = (...args) => {
+    const run = spawnSync(process.execPath, [COMMAND, ...args], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
+    return { status: run.status, out: `${run.stdout}${run.stderr}` };
+  };
+  const found = () => changeNewTests(dir).map(({ test }) => test).sort();
+  const list = path.join(dir, "packages", "base-dev-loop", "moved-tests.json");
+
+  const wrote = command("--moved-from", there.dir);
+  assert.equal(wrote.status, 0, wrote.out);
+  assert.doesNotMatch(wrote.out, /repeat 1 of/);
+  assert.equal(existsSync(path.join(dir, "ran.txt")), false, "writing the list runs no test");
+  assert.ok(existsSync(list), wrote.out);
+  assert.doesNotMatch(readFileSync(list, "utf8"), /carried|twin|note\(/, "the list holds hashes, not bodies");
+  commit();
+
+  const stillNew = ["1.2 · altered", "1.3 · really new", "1.6 · never committed there", "1.7 · in no test file there"];
+  assert.deepEqual(found(), stillNew);
+  const again = command("--moved-from", there.dir);
+  assert.equal(again.status, 0, again.out);
+  assert.deepEqual(found(), stillNew, "writing the list a second time keeps what it excused");
+
+  const repeated = command("entry.mjs");
+  assert.equal(repeated.status, 0, repeated.out);
+  assert.deepEqual(readFileSync(path.join(dir, "ran.txt"), "utf8").trim().split("\n").sort(),
+    ["after", "fresh", "helper", "uncommitted"].flatMap((name) => Array(5).fill(name)), repeated.out);
+  const said = repeated.out.split("\n").filter((line) => /\bmoved\b/.test(line));
+  assert.ok(said.some((line) => /(?<![\d.])3(?![\d.])/.test(line)), `the three counted as moved are printed:\n${repeated.out}`);
+
+  write(dir, { "packages/thing/src/d.test.mjs": noting([["1.8 · a second copy", "carried"]]) });
+  commit();
+  const copies = found();
+  assert.deepEqual(copies.filter((title) => !/^1\.[18] /.test(title)), stillNew);
+  assert.equal(copies.filter((title) => /^1\.[18] /.test(title)).length, 1, `one listing excuses one of the two tests with that body: ${copies.join("; ")}`);
+
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  write(dir, { "packages/thing/src/c.test.mjs": noting([["2.1 · carried once more", "carried"], ["2.2 · twin once more", "twin"]]) });
+  commit();
+  assert.deepEqual(found(), ["2.1 · carried once more", "2.2 · twin once more"], "a list the change does not touch excuses nothing");
+
+  const edited = command("--moved-from", there.dir);
+  assert.equal(edited.status, 0, edited.out);
+  commit();
+  assert.deepEqual(found(), [], "a list the change edits excuses again");
 });

@@ -11,7 +11,7 @@ import { missingProjectReading } from "@storytree/project-and-caller/routing";
 import { MAPPED_CODE_GUIDANCE } from "@storytree/map";
 import { folderLanguages } from "@storytree/map/folder-languages";
 import { unreadableOf, unreadableSentence } from "@storytree/map/languages";
-import { COMMIT_STORYTREE, IDENTITY_FIX, makeRepository, notAProjectYet, setUpProject, smallFixesArc, smallFixesSentence, starterPackStatus, starterRolesIn, suggestProjectName, unimportedPackages, unimportedSentence, type RepositoryMade, type StarterPackStatus } from "@storytree/app-setup/project";
+import { COMMIT_STORYTREE, IDENTITY_FIX, makeRepository, notAProjectYet, setUpProject, starterPackStatus, starterRolesIn, suggestProjectName, unimportedPackages, unimportedSentence, type RepositoryMade, type StarterPackStatus } from "@storytree/app-setup/project";
 import { checkFile, checkFilesWritten, codexHooksState, factoryWay, FIX_SENTENCES, fixSentence, HOOK_TESTS, openStorytree, runSetupCheck, verifyHooks, type FactoryWay, type Fix, type SetupOptions } from "@storytree/app-setup/setup";
 import { isUnreachable, NOT_RUNNING_ANSWER, refusalOf, result, type Answer } from "./answers.js";
 import type { Connections } from "./connections.js";
@@ -116,7 +116,7 @@ async function reachedProject(check: Check): Promise<CallToolResult> {
   const facts = await projectFacts(ctx, library, storytree, said);
   const caller = seenCaller(await callLines(log, name, metaOf(context), { harness: heard.harness, tool: "check_setup" }), heard, metaOf(context));
   await log.append(name, { ...lineOf(caller), source: "tool", folder, kind: "tool-called", tool: "check_setup" });
-  const known = { ...data, starterRoles: facts.starterRoles, ...facts.fromFactory, starterPack: facts.starterPack, unimported: facts.unimported, smallFixesArc: facts.smallFixes ?? null };
+  const known = { ...data, starterRoles: facts.starterRoles, ...facts.fromFactory, starterPack: facts.starterPack, unimported: facts.unimported };
   if (connected) {
     said.push(connectedSentence(caller));
     return result({ text: cardAfter(said.join(" "), card, facts.beside), data: { ...known, verified: false, passed: true, missing: [], fixes: [], session: caller.session } });
@@ -137,10 +137,8 @@ async function projectFacts({ folder, served }: Resolved, library: Library, stor
   if (starterPack.offered && served().includes("take_starter_pack")) said.push(newerPackSentence(starterPack));
   const declared = await unimportedPackages(folder, library);
   if (declared.length > 0) said.push(`${unimportedSentence(declared)} Call import_project with this project's folder before you plan stories: each package it declares becomes an imported story, and plan_story refuses until it is imported.`);
-  const smallFixes = (await smallFixesArc(library))?.id;
-  if (smallFixes !== undefined) said.push(smallFixesSentence(smallFixes));
   const beside = (await library.list("story")).some((story) => story.fields.mapped !== undefined) ? MAPPED_CODE_GUIDANCE : undefined;
-  return { starterRoles, fromFactory, starterPack, unimported: declared.map((one) => one.title), smallFixes, beside };
+  return { starterRoles, fromFactory, starterPack, unimported: declared.map((one) => one.title), beside };
 }
 
 async function hooksVerification({ ctx, name, report, said }: Check, log: ActivityLog, caller: Caller) {
@@ -193,7 +191,7 @@ async function setUpProjectAnswer(ctx: Resolved, { name, join }: { name: string;
   if (running.state === "not running") return result(settled ? already : { text: NOT_RUNNING_ANSWER });
   try {
     if (settled && (await (await connections.server(running.library)).listProjects()).includes(existing.project!)) return result(already);
-    const { replaced, smallFixesArc: smallFixes } = await setUpProject({
+    const { replaced } = await setUpProject({
       folder, project: name, storytree: await connections.server(running.library), join: join === true,
       ...(setup.storytreeHome === undefined ? {} : { storytreeHome: setup.storytreeHome }),
       ...(setup.factory === undefined ? {} : { factory: setup.factory }),
@@ -201,7 +199,7 @@ async function setUpProjectAnswer(ctx: Resolved, { name, join }: { name: string;
     if (join !== true) {
       try { journey?.projectCreated?.(); } catch {}
     }
-    return result(await setUpReply(ctx, caller, running.library, { name, join: join === true, replaced, smallFixes }));
+    return result(await setUpReply(ctx, caller, running.library, { name, join: join === true, replaced }));
   } catch (error) {
     if (isUnreachable(error)) {
       await connections.close();
@@ -211,7 +209,7 @@ async function setUpProjectAnswer(ctx: Resolved, { name, join }: { name: string;
   }
 }
 
-async function setUpReply({ folder, setup, connections, card }: Resolved, caller: Caller, address: StorytreeAddress, { name, join, replaced, smallFixes }: { name: string; join: boolean; replaced: string | undefined; smallFixes: string | undefined }): Promise<Answer> {
+async function setUpReply({ folder, setup, connections, card }: Resolved, caller: Caller, address: StorytreeAddress, { name, join, replaced }: { name: string; join: boolean; replaced: string | undefined }): Promise<Answer> {
   const repository = join ? undefined : makeRepository(folder);
   const { library, log } = await connections.reach(address, name, undefined, { folder, home: setup.storytreeHome ?? storytreeHome() });
   await log.append(name, { ...lineOf(caller), source: "tool", folder, kind: "tool-called", tool: "set_up_project" });
@@ -223,11 +221,10 @@ async function setUpReply({ folder, setup, connections, card }: Resolved, caller
   if (repository !== undefined && repository.state !== "already") said.push(repositorySentence(repository));
   if (repository?.state !== "made" && repository?.state !== "no identity") said.push(COMMIT_STORYTREE);
   if (starterRoles.length > 0) said.push(rolesSentence(starterRoles));
-  if (smallFixes !== undefined) said.push(smallFixesSentence(smallFixes));
   const unreadable = unreadableOf(await folderLanguages(folder).catch(() => undefined));
   if (unreadable !== undefined) said.push(unreadableSentence(unreadable));
   said.push(fixes[0] === "codex-approval" ? FIX_SENTENCES["codex-approval"] : SET_UP_THIS_SESSION);
-  return { text: cardAfter(said.join(" "), card), data: { project: name, starterRoles, fixes, smallFixesArc: smallFixes ?? null, ...(repository === undefined ? {} : { repository }), ...(unreadable === undefined ? {} : { unreadable }), ...(replaced === undefined ? {} : { replaced }) } };
+  return { text: cardAfter(said.join(" "), card), data: { project: name, starterRoles, fixes, ...(repository === undefined ? {} : { repository }), ...(unreadable === undefined ? {} : { unreadable }), ...(replaced === undefined ? {} : { replaced }) } };
 }
 
 function newerPackSentence({ seeded, current, factory }: StarterPackStatus): string {

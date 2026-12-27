@@ -9,7 +9,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 
 import { createAgentTools } from "../index.js";
 import { storyParts } from "@storytree/plugin-loader";
-import { SMALL_FIXES_ARC } from "@storytree/app-setup/project";
 import { setupGuidance } from "@storytree/app-setup/setup";
 import { decisionRights, readStandIns } from "@storytree/project-and-caller";
 import { CONCEPTS } from "@storytree/shown-words";
@@ -190,16 +189,13 @@ test("7.15 the card handed at session start says the layout the map draws for Py
   }
 });
 
-test("7.16 the card handed at session start says to park and claim a change's increment before building it, never afterwards, and to park a small fix that adds or changes no contract on the project's small-fixes arc, anything bigger on an arc of its own", async () => {
+test("7.16 the card handed at session start says to park and claim a change's increment before building it, never afterwards, and to park a small fix that adds or changes no contract on the active arc that owns its part, or on a new arc of its own, titled after it and done once it has landed, with no new story, capability or contract, anything bigger on an arc of its own", async () => {
   const session = await sessionStart();
   try {
     const served = session.client.getInstructions() ?? "";
     for (const said of [
       "Queue the change's increment with `queue_increment` and `claim` it before you build, never afterwards to record work already done",
-      "A small fix, one that adds or changes no contract",
-      `one increment with a one-line objective on this project's standing small-fixes arc "${SMALL_FIXES_ARC}"`,
-      "no new story, capability or contract",
-      "anything bigger goes on an arc of its own",
+      "A small fix, adding or changing no contract, is one increment with a one-line objective on an active arc that owns its part, else on its own new arc: title and intent the fix's title, end state \"this fix has landed\". It plans no story, capability or contract (it may name one it restores); anything bigger gets its own arc.",
     ]) assert.ok(served.includes(said), `the served card lacks: ${said}`);
   } finally {
     await session.close();

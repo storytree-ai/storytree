@@ -69,7 +69,7 @@ const CARDS: Record<Kind, Omit<Card, "kind">> = {
   arc: {
     title: "The plan comes first.",
     line: "Your agent plans before it builds. The plan lives here, under Arcs: an arc is a goal, with the pieces of work that reach it listed under it.",
-    what: "An arc's pieces of work are called increments. Your project may start with a standing arc for small changes, “Small fixes”; your agent adds its own as you ask it for things.",
+    what: "An arc's pieces of work are called increments. Your agent adds arcs as you ask it for things.",
     why: "A plan that lives beside the work lets the next agent pick up the next piece without asking you.",
     how: "A session claims a piece of work before it starts, lands it through a pull request, and closes it. Pieces that wait on others show as waiting.",
     decisions: [adr(638, "The arc surface"), adr(760, "Waiting work shows as waiting"), adr(772, "Landed is a work outcome")],

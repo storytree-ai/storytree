@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { copyFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import { connect } from "@storytree/library";
 import type { DoorWords, Verb, VerbInputs } from "@storytree/library/verbs";
+import { removeTemp } from "@storytree/test-waits";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -28,7 +29,7 @@ test("3.114 · apply-pending that leaves a stale change names `storytree library
   t.after(async () => {
     process.env.PATH = PATH;
     try {
-      await rm(folder, { recursive: true, force: true });
+      await removeTemp(folder);
       await storytree.dropProject(project);
     } finally {
       await storytree.close();

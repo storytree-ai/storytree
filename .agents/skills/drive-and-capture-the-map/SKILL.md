@@ -12,7 +12,7 @@ The map is a 3D view that turns, tilts and zooms, so a picture of it is evidence
 
 ## When to use
 
-You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, or a drive agent's drive of a map guardrail or contract, which it judges itself from its own pictures (ADR-1431). Not for flat screens with no map in them, though steps 3 and 6 hold there too.
+You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, or a drive agent's drive of a map guardrail or contract, which it judges itself from its own pictures (ADR-1573 D3). Not for flat screens with no map in them, though steps 3 and 6 hold there too.
 
 
 ## Steps
@@ -26,7 +26,7 @@ A drive that never reaches the state it judges is the commonest failed map readi
 - **Gates, roads and anything the code survey draws:** the full survey. `captureSeed('code-rows')` returns storytree's own library with its survey; when it lacks an island you name, `seedHolding(islands)` from fresh-seed.ts builds a fresh pair read-only. The eight-story `captureSeed('forest')` seed has no survey, so it draws no gates.
 - **A real library instead of a snapshot:** `liveAnswers` from live.ts, as apps/desktop/src/capture/README.md says.
 
-The capture kit (`apps/desktop/src/capture`, its README the reference) builds the page (`buildCapture`), serves it with a stand-in bridge, and runs views (`runCapture`, or `withCapture` for a script of its own). Copy the nearest capture under packages/map-renderer/testing/view rather than writing a harness. Run a capture in the foreground behind the heavy-run lock: `node ~/.storytree/your-factory/plugins/micks-dev-loop/src/heavy-lock.mjs -- node --import tsx <capture.mjs>`.
+The capture kit (`apps/desktop/src/capture`, its README the reference) builds the page (`buildCapture`), serves it with a stand-in bridge, and runs views (`runCapture`, or `withCapture` for a script of its own). Copy the nearest capture under packages/map-renderer/testing/view rather than writing a harness. Run a capture in the foreground behind the heavy-run lock: `node factory/plugins/micks-dev-loop/src/heavy-lock.mjs -- node --import tsx <capture.mjs>`.
 
 ### 2. Wait for the layout before any picture
 

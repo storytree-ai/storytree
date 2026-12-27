@@ -3,10 +3,11 @@ import path from "node:path";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import { waitUntil } from "@storytree/test-waits";
-import { endMapChrome, freshPage, mapBundle, openedMap, settled } from "./testing/map-page.js";
+import { endChrome } from "./end-chrome.js";
+import { freshPage, launched, mapBundle, openedMap, server, settled } from "./testing/map-page.js";
 import { DETAIL_ZOOM } from "./zoom-detail.js";
 
-after(endMapChrome);
+after(async () => { endChrome(await server, await launched); });
 
 test("3.87 · an island on the map as it opens has its land stand when it is built, however late its turn comes, never traced on", async t => {
   const page = await freshPage(t, { width: 800, height: 600 });

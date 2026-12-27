@@ -1,7 +1,6 @@
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium, type Browser, type BrowserServer, type Page } from "playwright-core";
-import { endChrome } from "../end-chrome.js";
 import { waitUntil } from "@storytree/test-waits";
 
 const MAP = path.join(import.meta.dirname, "..");
@@ -78,9 +77,8 @@ async function bundleMap(linked: boolean, late: boolean, unclaimed: boolean, par
   return result.outputFiles[0]!.text;
 }
 
-let server: Promise<BrowserServer> | undefined;
-let launched: Promise<Browser> | undefined;
-export async function endMapChrome(): Promise<void> { endChrome(await server, await launched); }
+export let server: Promise<BrowserServer> | undefined;
+export let launched: Promise<Browser> | undefined;
 export async function freshPage(t: { after(run: () => Promise<void>): void }, viewport: { width: number; height: number }): Promise<Page> {
   server ??= chromium.launchServer({ channel: "chrome", headless: true });
   launched ??= server.then(running => chromium.connect(running.wsEndpoint()));

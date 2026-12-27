@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Page } from "playwright-core";
 import { waitUntil } from "@storytree/test-waits";
-import { endMapChrome, openedMap, settled } from "./testing/map-page.js";
+import { endChrome } from "./end-chrome.js";
+import { launched, openedMap, server, settled } from "./testing/map-page.js";
 
-after(endMapChrome);
+after(async () => { endChrome(await server, await launched); });
 
 type View = { zoom: number; x: number; y: number; heading: number; tilt: number; sheet: number[]; onSheet: number[] };
 type Controls = { stop(stop: object): boolean; moving(): boolean };
@@ -106,6 +107,51 @@ test("3.132 · a view the reader has dragged, wheeled, spun and tilted over an i
     assert.ok(Math.hypot(after.onSheet[0]! - before.onSheet[0]!, after.onSheet[1]! - before.onSheet[1]!) > 20, `${what}: the island moved on the sheet, from ${before.onSheet} to ${after.onSheet}`);
     sameView(after, moved, what);
   }
+});
+
+test("3.132 · a view moved only by a middle-button drag, which zooms it, keeps that zoom, its turn and tilt, and its middle island's place, as stories arrive", async t => {
+  const { page } = await openedMap(t);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const opened = await stillView(page, "one", "as the map opened");
+  await page.mouse.move(400, 300);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(400, 150, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  const watched = await nearestTheMiddle(page, ["one", "two"]);
+  const before = await stillView(page, watched, "zoomed by a middle-button drag");
+  assert.ok(Math.abs(before.zoom - opened.zoom) > opened.zoom * 0.2, `the middle-button drag changed the zoom, from ${opened.zoom} to ${before.zoom}`);
+  await showStories(page, ["three", "four", "five"]);
+  const after = await stillView(page, watched, "stories added");
+  assert.notDeepEqual(after.sheet, before.sheet, "stories added: the sheet changed size");
+  assert.ok(Math.hypot(after.onSheet[0]! - before.onSheet[0]!, after.onSheet[1]! - before.onSheet[1]!) > 20, `stories added: island ${watched} moved on the sheet, from ${before.onSheet} to ${after.onSheet}`);
+  sameView(after, before, `stories added, island ${watched}`);
+});
+
+test("3.85 · a view wheeled out as far as it goes keeps its zoom when the map's frame grows to a size whose own furthest-out limit is nearer in than that zoom", async t => {
+  const { page } = await openedMap(t);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.mouse.move(400, 300);
+  const wheelOut = async (notches: number) => {
+    for (let notch = 0; notch < notches; notch++) {
+      await page.mouse.wheel(0, 240);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+  };
+  await wheelOut(40);
+  const furthest = await stillView(page, "one", "wheeled out");
+  await wheelOut(3);
+  const before = await stillView(page, "one", "wheeled out further still");
+  assert.ok(Math.abs(before.zoom - furthest.zoom) <= furthest.zoom * 0.005, `the view is as far out as it goes, at ${furthest.zoom}, not ${before.zoom}`);
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await waitUntil(() => page.evaluate(() => {
+    const { width, height } = (window as unknown as { __globe: { size: { width: number; height: number } } }).__globe.size;
+    return width === 1600 && height === 1200;
+  }), 20_000, "the map's frame to be 1600 by 1200");
+  const after = await stillView(page, "one", "the frame grown");
+  assert.ok(Math.abs(after.zoom - before.zoom) <= before.zoom * 0.005, `the frame grown: the zoom stays ${before.zoom}, not ${after.zoom}`);
+  await page.keyboard.press("Home");
+  const home = await stillView(page, "one", "Home");
+  assert.ok(home.zoom / 2 > before.zoom * 1.1, `the larger frame's furthest-out limit, half of ${home.zoom}, is nearer in than the ${before.zoom} kept`);
 });
 
 test("3.66 · 3.132 · after a stop at the whole map, a spin key or a tilt key moves the view, so a sheet that then changes size leaves it as it is, never gliding back to the whole map", async t => {

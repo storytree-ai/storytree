@@ -429,6 +429,7 @@ const retire = verb({
     const reason = needed(why, "--reason");
     const type = (await context.library.get(id))?.type ?? "";
     const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
+    if (type === "" && waiting === undefined) throw new VerbRefusal(`no live record "${id}" in this project`);
     const refused = (waiting?.change.type ?? type) === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
     if (refused !== undefined) throw new VerbRefusal(refused);
     if (waiting !== undefined) {

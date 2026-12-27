@@ -46,7 +46,9 @@ const WHITE_SPACE = ["\t", "\v", "\f", "\r", " ", "\u0085", "\u00a0", "\u1680", 
 const spacing = fc.oneof(fc.constant(""), fc.array(fc.constantFrom(...WHITE_SPACE), { minLength: 1, maxLength: 3 }).map((all) => all.join("")));
 const lookalike = fc.tuple(spacing, fc.constantFrom("Add File", "Update File", "Delete File", "Move to"), fc.nat(2)).map(([indent, marker, n]) => `${indent.replaceAll("\r", "")}*** ${marker}: src/f${n}.ts`);
 const fileLines = fc.array(fc.option(lookalike, { nil: undefined, freq: 2 }), { maxLength: 2 });
-const hunk = fc.record({ before: fileLines, removed: fileLines, added: fileLines, after: fileLines }).filter((one) => one.removed.length + one.added.length > 0);
+const contextLines = fc.array(fc.oneof(fc.constant(""), fc.constant(undefined), lookalike), { maxLength: 3 });
+const contextLine = (line: string) => (line === "" ? "" : ` ${line}`);
+const hunk = fc.record({ before: contextLines, removed: fileLines, added: fileLines, after: contextLines, endOfFile: fc.option(spacing, { nil: undefined, freq: 2 }) }).filter((one) => one.removed.length + one.added.length > 0 && one.after.at(-1) !== "");
 const fileName = fc.tuple(fc.constantFrom("", " "), fc.constantFrom("", " ", "\u2028", "\u2029"), fc.constantFrom("", "\ufeff"))
   .map(([lead, inner, end]) => (stem: string) => `${lead}src/${stem}${inner}.ts${end}`);
 const droppedOne = fc.record({ at: fc.oneof(fc.constant(0), fc.nat(30)), char: fc.constantFrom("\t", "\r") });
@@ -119,7 +121,8 @@ const codexPatches = fc.record({
         const added = textOf(one.added);
         const after = textOf(one.after);
         if (index > 0 || !given.bareFirst) lines.push("@@");
-        lines.push(...before.map((line) => ` ${line}`), ...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`), ...after.map((line) => ` ${line}`));
+        lines.push(...before.map(contextLine), ...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`), ...after.map(contextLine));
+        if (one.endOfFile !== undefined) lines.push(`*** End of File${one.endOfFile}`);
         const old = [...before, ...removed, ...after];
         file.body?.push(...old);
         file.replacements.push({ old_string: old.join("\n"), new_string: [...before, ...added, ...after].join("\n") });
@@ -138,7 +141,7 @@ const codexPatches = fc.record({
   return { patch, edits };
 });
 
-test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once at its path in first-seen order with the last Add File's text and the Update File hunks after it, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
+test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once at its path in first-seen order with the last Add File's text and the Update File hunks after it, a wholly empty line inside a hunk read as an empty context line, a hunk closed by *** End of File followed by the section's later hunks, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
   await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 300 }, fc.property(codexPatches, ({ patch, edits }) => {
     assert.deepEqual(patchEdits(patch), edits, JSON.stringify(patch));
     assert.deepEqual(patchFiles(patch), edits.map((edit) => edit.path), JSON.stringify(patch));

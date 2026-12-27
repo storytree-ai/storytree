@@ -463,7 +463,7 @@ export function unitTestLimit(unit, { home = defaultHome(), platform = process.p
 export function namedFilesLimit(files, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1, moves } = {}) {
   const units = new Set(readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit !== undefined && row.platform === platform && row.arch === arch).map((row) => row.unit));
   const base = defaultUnitLimit(env);
-  let unit = base.source === "default" ? { ms: base.ms, source: "default; STORYTREE_UNIT_LIMIT_MS raises it" } : base;
+  let unit = base.source === "STORYTREE_UNIT_LIMIT_MS" ? base : { ms: base.ms, source: `${base.source}; STORYTREE_UNIT_LIMIT_MS raises it` };
   let test = { ms: TEST_LIMIT_MS, source: "default" };
   for (const file of files) {
     const owner = [...units].filter((name) => name === file || file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0];

@@ -73,8 +73,9 @@ if (given !== undefined && process.env.NODE_TEST_CONTEXT !== undefined) {
   session.connect();
   await session.post("Profiler.enable");
   await session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
-  const named = new Map(Object.keys(targets).flatMap((file) => [[pathToFileURL(file).href, file], [file, file]]));
-  const urls = Object.keys(targets).map((file) => pathToFileURL(file).href);
+  const spelt = (url) => url.replace(/%(?:7E|5B|5D|7C)/g, decodeURIComponent);
+  const named = new Map(Object.keys(targets).flatMap((file) => [[spelt(pathToFileURL(file).href), file], [file, file]]));
+  const urls = Object.keys(targets).map((file) => spelt(pathToFileURL(file).href));
   const children = mkdtempSync(join(dirname(out), "st-mutation-children-"));
   process.env.NODE_V8_COVERAGE = children;
   const DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -145,28 +146,30 @@ if (given !== undefined && process.env.NODE_TEST_CONTEXT !== undefined) {
     const { result } = await session.post("Profiler.takePreciseCoverage");
     const hits = {};
     for (const script of result) {
-      const file = named.get(script.url.split("?")[0]);
-      if (file !== undefined) credit(hits, script, script.url, () => findSourceMap(script.url), file);
+      const file = named.get(spelt(script.url.split("?")[0]));
+      if (file !== undefined) credit(hits, script, script.url, () => findSourceMap(script.url) ?? findSourceMap(pathToFileURL(file).href), file);
     }
     const texts = Object.keys(targets).map((file) => readFileSync(file, "utf8"));
     const escaped = texts.map((one) => JSON.stringify(one).slice(1, -1));
     for (const name of readdirSync(children)) {
       const at = join(children, name);
       const text = readFileSync(at, "utf8");
-      if (urls.some((url) => text.includes(url)) || escaped.some((one) => text.includes(one))) {
+      const plain = spelt(text);
+      if (urls.some((url) => plain.includes(url)) || escaped.some((one) => text.includes(one))) {
         let child;
         try {
           child = JSON.parse(text);
         } catch {
           continue;
         }
-        const cache = child["source-map-cache"] ?? {};
+        const cache = Object.fromEntries(Object.entries(child["source-map-cache"] ?? {}).map(([url, one]) => [spelt(url), one]));
         for (const script of child.result ?? []) {
-          const entry = cache[script.url] ?? cache[script.url.split("?")[0]];
-          const own = named.get(script.url.split("?")[0]);
+          const url = spelt(script.url);
+          const entry = cache[url] ?? cache[url.split("?")[0]];
+          const own = named.get(url.split("?")[0]);
           if (own !== undefined) credit(hits, script, "child " + script.url, () => entry?.data ? { lineLengths: entry.lineLengths, payload: entry.data } : undefined, own);
           else Object.keys(targets).forEach((file, at) => {
-            const index = (entry?.data?.sources ?? []).findIndex((source, one) => source === urls[at] || entry.data.sourcesContent?.[one] === texts[at]);
+            const index = (entry?.data?.sources ?? []).findIndex((source, one) => spelt(source) === urls[at] ||entry.data.sourcesContent?.[one] === texts[at]);
             if (index !== -1) credit(hits, script, "child " + script.url + " " + file, () => ({ lineLengths: entry.lineLengths, payload: entry.data }), file, index);
           });
         }

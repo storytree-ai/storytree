@@ -752,7 +752,7 @@ function loadedFiles(coverage: string, real: string): Set<string> {
     try {
       const { result: scripts, "source-map-cache": cache } = JSON.parse(readFileSync(path.join(coverage, name), "utf8")) as { result?: { url?: string }[]; "source-map-cache"?: Record<string, { data?: { sources?: string[] } }> };
       for (const { url } of scripts ?? []) {
-        for (const at of [url, ...(url === undefined ? [] : cache?.[url]?.data?.sources ?? [])]) {
+        for (const at of [url, ...(url === undefined ? [] : (cache?.[url] ?? (url.startsWith("file:") ? cache?.[pathToFileURL(fileURLToPath(url)).href] : undefined))?.data?.sources ?? [])]) {
           if (!at?.startsWith("file:")) continue;
           const relative = path.relative(real, fileURLToPath(at));
           if (!relative.startsWith("..") && !path.isAbsolute(relative)) found.add(relative.split(path.sep).join("/"));

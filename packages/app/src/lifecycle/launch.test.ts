@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
+import { removeTemp } from "@storytree/test-waits";
 
 import { buildLabel, checkoutSha, launchToRecord } from "./launch.js";
 
@@ -39,6 +41,35 @@ test("1.6 a packaged build run from an AppImage records the AppImage file, not t
     { command: "/home/u/Applications/storytree.AppImage", args: ["--no-sandbox"] },
     "where the kernel blocks the sandbox, the AppImage reopens as it was started, with --no-sandbox",
   );
+});
+
+test("1.6 · keeping the launch record writes it with the app's process id as indented JSON, leaves the installed app's record alone when there is none to write, and says a write that fails", async (t) => {
+  const { keepLaunchRecord } = await import("./launch.js");
+  const home = mkdtempSync(path.join(tmpdir(), "storytree-launch-"));
+  t.after(() => removeTemp(home));
+  const keep = (record: { command: string; args: string[] } | undefined, file: string) => {
+    const said: string[] = [];
+    const errors: string[] = [];
+    keepLaunchRecord({ record, file, pid: 4_194_304, log: (line) => said.push(line), error: (line) => errors.push(line) });
+    return { said, errors };
+  };
+
+  const file = path.join(home, "app.json");
+  writeFileSync(file, "the installed app's record");
+  assert.deepEqual(keep(undefined, file), { said: [`not recording how to open the app: ${file} stays with the installed app`], errors: [] });
+  assert.equal(readFileSync(file, "utf8"), "the installed app's record");
+
+  assert.deepEqual(keep({ command: "dev/electron", args: ["code/apps/desktop"] }, file), { said: [], errors: [] });
+  assert.equal(
+    readFileSync(file, "utf8"),
+    '{\n  "command": "dev/electron",\n  "args": [\n    "code/apps/desktop"\n  ],\n  "pid": 4194304\n}\n',
+  );
+
+  const nowhere = path.join(home, "missing", "app.json");
+  assert.deepEqual(keep({ command: "dev/electron", args: [] }, nowhere), {
+    said: [],
+    errors: [`recording how to open the app: ENOENT: no such file or directory, open '${nowhere}'`],
+  });
 });
 
 test("1.6 the app says which build it is: its version when packaged, else the development checkout and commit it runs from", async (t) => {

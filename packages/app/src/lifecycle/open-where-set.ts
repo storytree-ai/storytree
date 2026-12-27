@@ -10,6 +10,7 @@ export interface AppLibraryOptions<P extends StartedPostgres = StartedPostgres> 
   readonly home: string;
   readonly startLocal: () => Promise<P>;
   readonly connect: (options: ConnectOptions) => Promise<Storytree>;
+  readonly stopped: () => boolean;
 }
 
 export interface AppLibrary<P extends StartedPostgres = StartedPostgres> {
@@ -18,12 +19,21 @@ export interface AppLibrary<P extends StartedPostgres = StartedPostgres> {
   readonly where: string;
 }
 
+export const STOPPING = "The app is stopping, so its library is not opened.";
+
+async function unlessStopping(storytree: Storytree, stopped: () => boolean): Promise<Storytree> {
+  if (!stopped()) return storytree;
+  await storytree.close().catch(() => {});
+  throw new Error(STOPPING);
+}
+
 export async function openAppLibrary<P extends StartedPostgres>(options: AppLibraryOptions<P>): Promise<AppLibrary<P>> {
   const setting = readLibrary(options.home);
   if (setting.location === "postgres") {
     const { address } = setting;
+    let storytree: Storytree;
     try {
-      return { storytree: await options.connect({ address }), postgres: undefined, where: `the Postgres at ${address}` };
+      storytree = await options.connect({ address });
     } catch (error) {
       const said = error instanceof Error ? error.message : String(error);
       throw new Error(
@@ -32,10 +42,13 @@ export async function openAppLibrary<P extends StartedPostgres>(options: AppLibr
         { cause: error },
       );
     }
+    return { storytree: await unlessStopping(storytree, options.stopped), postgres: undefined, where: `the Postgres at ${address}` };
   }
   const postgres = await options.startLocal();
   try {
-    return { storytree: await options.connect({ url: postgres.url }), postgres, where: withoutPassword(postgres.url) };
+    if (options.stopped()) throw new Error(STOPPING);
+    const storytree = await unlessStopping(await options.connect({ url: postgres.url }), options.stopped);
+    return { storytree, postgres, where: withoutPassword(postgres.url) };
   } catch (error) {
     await postgres.stop().catch(() => {});
     throw error;

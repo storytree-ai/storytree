@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
+import { findBinaries, pgCtl } from "@storytree/local-postgres";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { mainBuild } from "./bundles.js";
@@ -45,12 +47,35 @@ const dir = path.dirname(process.argv[2]);
 const anything = new Proxy(function () {}, { get: (_, key) => key === "then" ? undefined : anything, apply: () => anything, construct: () => anything });
 const standIn = (target) => new Proxy(target, { get: (own, key) => key === "then" ? undefined : key in own ? own[key] : anything });
 const startCheck = process.argv.includes("--start-check");
-let exitAfterNextTry = false;
-let heldExit;
+const realSetTimeout = setTimeout;
+const realClearTimeout = clearTimeout;
+const heldWaits = new Map();
+let exitOnceSettled = false;
+let waitsAtQuit;
+let trays = 0;
+let triesAfterQuit = 0;
+const fs = require("node:fs");
+const readFile = fs.readFileSync;
+fs.readFileSync = (file, ...rest) => {
+  if (exitOnceSettled && String(file).endsWith("settings.json")) triesAfterQuit += 1;
+  return readFile(file, ...rest);
+};
+const quitAndEndTheHeldWaits = () => {
+  exitOnceSettled = true;
+  waitsAtQuit = heldWaits.size;
+  globalThis.setTimeout = realSetTimeout;
+  app.emit("before-quit", { preventDefault() {} });
+  for (const [timer, end] of heldWaits) {
+    realClearTimeout(timer);
+    end();
+  }
+  heldWaits.clear();
+};
+let libraryFailed = false;
 const sayError = console.error;
 console.error = (...parts) => {
   sayError(...parts);
-  if (heldExit !== undefined && String(parts[0]).includes("cannot be reached yet")) setImmediate(() => process.exit(heldExit));
+  if (String(parts[0]).includes("library could not be opened")) libraryFailed = true;
 };
 const windows = [];
 const powerMonitor = standIn(new EventEmitter());
@@ -70,25 +95,31 @@ BrowserWindow.getAllWindows = () => windows.map(standIn);
 const app = standIn(Object.assign(new EventEmitter(), {
   isPackaged: false,
   getVersion: () => "0.0.0",
-  getAppPath: () => dir,
+  getAppPath: () => {
+    if (process.env.STAND_IN_QUITS_AS_BUILD_IS_READ && libraryFailed && waitsAtQuit === undefined) quitAndEndTheHeldWaits();
+    return process.env.STAND_IN_APP_PATH ?? dir;
+  },
   getPath: () => dir,
   isReady: () => true,
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
   exit: (code) => {
-    if (exitAfterNextTry) {
-      heldExit = code;
-      return;
-    }
-    if (!startCheck) process.exit(code);
+    if (!startCheck && !exitOnceSettled) process.exit(code);
     process.exitCode = code;
     process.channel.unref();
   },
 }));
-const electron = standIn({ app, BrowserWindow, powerMonitor });
-process.on("exit", () => require("node:fs").writeFileSync(path.join(dir, "destroyed.json"), JSON.stringify(windows.map((window) => window.isDestroyed()))));
+const Tray = function () { trays += 1; return anything; };
+const electron = standIn({ app, BrowserWindow, powerMonitor, Tray });
+process.on("exit", () => {
+  const write = (file, value) => fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
+  write("destroyed.json", windows.map((window) => window.isDestroyed()));
+  write("quit.json", { waitsAtQuit, triesAfterQuit, trays });
+});
 const load = Module._load;
-Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
+Module._load = function (request, ...rest) {
+  return request === "electron" ? electron : load.call(this, request, ...rest);
+};
 const delays = [];
 perf.monitorEventLoopDelay = (options) => {
   const resolution = options?.resolution ?? 10;
@@ -112,16 +143,23 @@ process.on("message", ([say, ms]) => {
     powerMonitor.emit("resume");
   }
   if (say === "delay") meet(ms);
-  if (say === "quit, exiting only after the next try") {
-    exitAfterNextTry = true;
-    app.emit("before-quit", { preventDefault() {} });
-  }
+  if (say === "quit, ending the pending waits at once") quitAndEndTheHeldWaits();
+  if (say === "quit") app.emit("before-quit", { preventDefault() {} });
   if (say === "delay, then quit") {
     meet(ms);
     app.emit("before-quit", { preventDefault() {} });
   }
 });
 require(process.argv[2]);
+if (process.env.STAND_IN_HOLDS_WAITS) {
+  globalThis.setTimeout = (run, ms, ...rest) => {
+    if (!(ms >= 1000)) return realSetTimeout(run, ms, ...rest);
+    const timer = realSetTimeout(() => {}, 2 ** 31 - 1);
+    heldWaits.set(timer, () => run(...rest));
+    return timer;
+  };
+  globalThis.clearTimeout = (timer) => { heldWaits.delete(timer); realClearTimeout(timer); };
+}
 `;
 
 const unresponsive = { name: "freeze", response: 0, longFrames: 0, longestFrame: 0, settled: 0, progress: false, freeze: { side: "main", kind: "unresponsive" } };
@@ -146,21 +184,56 @@ async function bundledMain(t: TestContext, standIn: string) {
   return { dist, runner, home: path.join(dist, "home"), bundle: path.join(dist, "main.cjs"), stopWith: (end: () => Promise<unknown>) => { ended = end; } };
 }
 
+const desktop = fileURLToPath(new URL("../..", import.meta.url));
+
+function anyoneLeft(group: number) {
+  try {
+    process.kill(-group, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function endLocalPostgres(app: number, dataDir: string) {
+  if (process.platform !== "win32" && anyoneLeft(app)) {
+    process.kill(-app, "SIGKILL");
+    await waitUntil(() => !anyoneLeft(app), 10_000, "the tools the app started to end");
+  }
+  if (existsSync(path.join(dataDir, "postmaster.pid"))) await pgCtl(dataDir, ["-m", "immediate", "-w", "stop"], { bin: findBinaries({ resolveFrom: desktop }) });
+}
+
 const recorderAsked = (url: string) => new URL(url).searchParams.get("lag-recorder");
 
-async function running(t: TestContext, args: string[] = [], set: Record<string, string> = {}) {
+async function libraryThatRefusesThePassword(t: TestContext) {
+  const fields = Buffer.from("SFATAL\0C28P01\0Mpassword authentication failed\0\0");
+  const head = Buffer.from("E\0\0\0\0");
+  head.writeInt32BE(fields.length + 4, 1);
+  const server = createServer((connection) => {
+    connection.on("error", () => {});
+    connection.once("data", () => connection.end(Buffer.concat([head, fields])));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => void server.close());
+  return `postgres://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none`;
+}
+
+async function running(t: TestContext, args: string[] = [], set: Record<string, string> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
   const { dist, runner, home, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
   mkdirSync(home);
-  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: "postgres://nobody@127.0.0.1:1/none" } }));
+  const library = address === "local" ? { location: "local" } : { location: "postgres", address };
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library }));
   const inherited = Object.fromEntries(["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"].flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
   const env = { ...inherited, HOME: dist, USERPROFILE: dist, APPDATA: dist, LOCALAPPDATA: dist, XDG_CONFIG_HOME: dist, STORYTREE_HOME: home, PGPASSWORD: "none", ...set };
-  const child = spawn(process.execPath, [runner, bundle, ...args], { env, cwd: dist, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const local = address === "local";
+  const child = spawn(process.execPath, [runner, bundle, ...args], { env, cwd: dist, stdio: ["ignore", "pipe", "pipe", "ipc"], detached: local && process.platform !== "win32" });
   let said = "";
   child.stdout!.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });
   child.stderr!.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });
   const exited = new Promise<number | null>((resolve) => child.on("close", (code) => resolve(code)));
   stopWith(async () => {
     child.kill("SIGKILL");
+    if (local) await endLocalPostgres(child.pid!, path.join(home, "pgdata"));
     await exited;
   });
   const loaded: string[] = [];
@@ -183,7 +256,8 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
     return found;
   }, budgetMs, what);
   const destroyed = () => JSON.parse(readFileSync(path.join(dist, "destroyed.json"), "utf8")) as boolean[];
-  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, exited, said: () => said };
+  const atExit = () => JSON.parse(readFileSync(path.join(dist, "quit.json"), "utf8")) as { waitsAtQuit?: number; triesAfterQuit: number; trays: number };
+  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -211,12 +285,31 @@ test("5.10 · 5.11 · 5.2 · 5.13 · 1.7 · the desktop app lets every page it l
   assert.deepEqual(app.destroyed(), [true], "the window it opened was destroyed");
 });
 
-test("1.7 · quitting while the app is still trying to reach its library opens no window at a try made before it exits, so it exits with every window it opened destroyed", { timeout: 120_000 }, async (t) => {
-  const app = await running(t);
+test("1.7 · 1.50 · quitting while the app is still trying to reach its library makes no further try and opens no window, even when the pending retry wait ends at once, so it exits with every window it opened destroyed", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, [], { STAND_IN_HOLDS_WAITS: "yes" });
   await app.until(() => app.loaded.length > 0, "a window to open its page while the library is being tried", 30_000);
-  app.say("quit, exiting only after the next try");
+  app.say("quit, ending the pending waits at once");
   assert.equal(await app.exited, 0, app.said());
+  assert.deepEqual(app.atExit(), { waitsAtQuit: 1, triesAfterQuit: 0, trays: 0 }, app.said());
   assert.deepEqual(app.destroyed(), [true], app.said());
+});
+
+test("1.7 · 1.50 · a quit that comes while the build is being read, after the library failed for good, opens nothing after it: no tray and no window", { timeout: 120_000 }, async (t) => {
+  const library = await libraryThatRefusesThePassword(t);
+  const app = await running(t, [], { STAND_IN_QUITS_AS_BUILD_IS_READ: "yes" }, library);
+  assert.equal(await app.exited, 0, app.said());
+  assert.match(app.said(), /library could not be opened.*refused the password/, app.said());
+  assert.deepEqual(app.atExit(), { waitsAtQuit: 0, triesAfterQuit: 0, trays: 0 }, app.said());
+  assert.deepEqual(app.destroyed(), [], app.said());
+});
+
+test("1.51 · a quit asked while the app is still creating and starting its local Postgres exits with that server stopped: the app says it stopped it before it exits, and no server is left on the data folder", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, [], { STAND_IN_APP_PATH: desktop }, "local");
+  await app.until(() => app.said().includes("Postgres: creating the cluster"), "the app to say it is creating its local Postgres", 30_000);
+  app.say("quit");
+  assert.equal(await app.exited, 0, app.said());
+  assert.match(app.said(), /^Postgres: stopped \(/m, `the app exited without saying it stopped its local Postgres: ${app.said()}`);
+  assert.ok(!existsSync(path.join(app.home, "pgdata", "postmaster.pid")), `a server is left on the data folder: ${app.said()}`);
 });
 
 test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder, and writes no freeze for a window that stops responding or a delay of its main process's event loop, its quit included", { timeout: 120_000 }, async (t) => {

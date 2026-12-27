@@ -9,7 +9,6 @@ import { approveTrunk, findProject, forgetTrunk, inMainCheckout, machineOf, PROJ
 
 import { isInside } from "../bins/path-inside.js";
 import { keepOnThisComputer } from "./removed-projects.js";
-import { smallFixesArc } from "./small-fixes.js";
 import { seedStarterPack } from "./starter-pack.js";
 import { IGNORE_FILE, STORYTREE_FOLDER } from "./storytree-folder.js";
 
@@ -24,7 +23,7 @@ export interface SetUpOptions {
 
 export const FACTORY_NAME = "factory";
 
-export async function setUpProject({ folder, project, storytree, storytreeHome: home = storytreeHome(), join = false, factory = FACTORY_NAME }: SetUpOptions): Promise<{ project: string; marker: string; replaced?: string; smallFixesArc?: string }> {
+export async function setUpProject({ folder, project, storytree, storytreeHome: home = storytreeHome(), join = false, factory = FACTORY_NAME }: SetUpOptions): Promise<{ project: string; marker: string; replaced?: string }> {
   const at = canonical(path.resolve(folder));
   const existing = findProject(at);
   const rejoining = join && existing.project === project && existing.folder === at;
@@ -36,7 +35,6 @@ export async function setUpProject({ folder, project, storytree, storytreeHome: 
   if (refused !== undefined) throw refused;
   const library = await storytree.openProject(project);
   const { identity } = library;
-  let smallFixes: string | undefined;
   try {
     if (!join) await forgetProjectActivity(storytree, project);
     const own = trunks.find((trunk) => trunk.project === project);
@@ -45,7 +43,6 @@ export async function setUpProject({ folder, project, storytree, storytreeHome: 
     if (!registered) throw new ProjectFolderError(`${at} or project "${project}" was set up on this machine a moment ago by something else; check it again before setting it up.`);
     rememberApproval(home, machine.id, own ?? { project, folder: at });
     if (!join) await library.recordFactory(await userFactory(storytree, factory, [...projects, project]));
-    if (!join) smallFixes = (await smallFixesArc(library))?.id;
   } finally {
     await library.close();
   }
@@ -71,7 +68,7 @@ export async function setUpProject({ folder, project, storytree, storytreeHome: 
     throw error;
   }
   if (replaced !== undefined && rootMarkerNames(at, replaced)) rmSync(path.join(at, ROOT_MARKER_FILE), { force: true });
-  return { project, marker, ...(replaced === undefined ? {} : { replaced }), ...(smallFixes === undefined ? {} : { smallFixesArc: smallFixes }) };
+  return { project, marker, ...(replaced === undefined ? {} : { replaced }) };
 }
 
 function rootMarkerNames(folder: string, project: string): boolean {

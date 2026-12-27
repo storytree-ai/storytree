@@ -8,7 +8,7 @@ export interface AppParts {
   journey: Held<{ finish(): Promise<void> }>;
   reads: Held<{ close(): Promise<void> }>;
   library: Held<{ close(): Promise<void> }>;
-  postgres: Held<{ stop(): Promise<void> }>;
+  postgres: Held<{ stop(): Promise<void> } | Promise<{ stop(): Promise<void> }>>;
   error(line: string): void;
 }
 
@@ -30,7 +30,8 @@ export function appShutdown(parts: AppParts): AppShutdown {
         await parts.journey.held()?.finish();
         await close(parts.reads, "the projects");
         await close(parts.library, "the library");
-        await parts.postgres.held()?.stop().catch((error: unknown) => parts.error(`stopping Postgres: ${messageOf(error)}`));
+        const postgres = await Promise.resolve(parts.postgres.held()).catch(() => undefined);
+        await postgres?.stop().catch((error: unknown) => parts.error(`stopping Postgres: ${messageOf(error)}`));
         parts.postgres.letGo?.();
       })();
       return shutDown;

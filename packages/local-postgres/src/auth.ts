@@ -178,12 +178,12 @@ function protectWindows(paths: readonly string[]): void {
     foreach ($item in $env:STORYTREE_PRIVATE_PATHS.Split([char]10)) {
       if ([System.IO.Directory]::Exists($item)) {
         $owner = [System.IO.Directory]::GetAccessControl($item, 'Owner').GetOwner([System.Security.Principal.SecurityIdentifier])
-        $acl = New-Object System.Security.AccessControl.DirectorySecurity
-        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+        $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
       } else {
         $owner = [System.IO.File]::GetAccessControl($item, 'Owner').GetOwner([System.Security.Principal.SecurityIdentifier])
-        $acl = New-Object System.Security.AccessControl.FileSecurity
-        $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow')
+        $acl = [System.Security.AccessControl.FileSecurity]::new()
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'Allow')
       }
       if ($owner -ne $sid) { $acl.SetOwner($sid) }
       $acl.SetAccessRuleProtection($true, $false)

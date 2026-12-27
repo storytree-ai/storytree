@@ -15,7 +15,7 @@ function parts(failing: readonly string[] = []) {
     journey?: { finish(): Promise<void> };
     reads?: { close(): Promise<void> };
     library?: { close(): Promise<void> };
-    postgres?: { stop(): Promise<void> };
+    postgres?: { stop(): Promise<void> } | Promise<{ stop(): Promise<void> }>;
   } = {
     backups: { stop: () => { calls.push("backups"); } },
     journey: { finish: step("journey") },
@@ -51,4 +51,51 @@ test("1.43 a part that fails to stop is said, and the next stops all the same", 
   await shutdown.shutdown();
   assert.deepEqual(calls, ["backups", "journey", "reads", "library", "postgres"]);
   assert.deepEqual(errors, ["closing the projects: reads broke", "closing the library: library broke", "stopping Postgres: postgres broke"]);
+});
+
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function quitWhilePostgresStarts() {
+  const app = parts();
+  delete app.held.backups;
+  delete app.held.reads;
+  delete app.held.library;
+  let started!: (postgres: { stop(): Promise<void> }) => void;
+  let refused!: (error: Error) => void;
+  const starting = new Promise<{ stop(): Promise<void> }>((resolve, reject) => {
+    started = resolve;
+    refused = reject;
+  });
+  starting.catch(() => {});
+  app.held.postgres = starting;
+  return { ...app, started, refused };
+}
+
+test("1.51 · a quit while Postgres is still starting waits for it, then stops it, once, however often the quit is asked", async () => {
+  const { calls, errors, held, shutdown, started } = quitWhilePostgresStarts();
+  let ended = false;
+  const first = shutdown.shutdown();
+  const second = shutdown.shutdown();
+  void first.finally(() => { ended = true; }).catch(() => {});
+  await turn();
+  assert.equal(ended, false, "the shutdown ended while Postgres was still starting");
+  assert.deepEqual(calls, ["journey"]);
+  started({ stop: async () => { await turn(); calls.push("postgres"); } });
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, ["journey", "postgres"], "Postgres is stopped, once, before the shutdown ends");
+  assert.deepEqual(errors, []);
+  assert.deepEqual(Object.keys(held), ["journey"], "Postgres is let go once stopped");
+});
+
+test("1.51 · a quit while Postgres is still starting ends without an error when that start fails, having nothing to stop", async () => {
+  const { calls, errors, shutdown, refused } = quitWhilePostgresStarts();
+  let ended = false;
+  const done = shutdown.shutdown();
+  void done.finally(() => { ended = true; }).catch(() => {});
+  await turn();
+  assert.equal(ended, false, "the shutdown ended while Postgres was still starting");
+  refused(new Error("pg_ctl start failed"));
+  await assert.doesNotReject(done);
+  assert.deepEqual(calls, ["journey"]);
+  assert.deepEqual(errors, []);
 });

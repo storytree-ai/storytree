@@ -25,7 +25,7 @@ export { installChoice } from "../updates/install-choice-file.js";
 export type { InstallChoice, InstallChoiceState } from "../updates/install-choice.js";
 export { agentActiveAt } from "../updates/agent-activity.js";
 export type { ReleaseOptions } from "../updates/releases.js";
-export { buildLabel, checkoutSha, launchToRecord } from "../lifecycle/launch.js";
+export { buildLabel, checkoutSha, keepLaunchRecord, launchToRecord } from "../lifecycle/launch.js";
 export type { LaunchRecord } from "../lifecycle/launch.js";
 export { openAppLibrary } from "../lifecycle/open-where-set.js";
 export { keepTryingBehind, openAtStartup, type LibraryQuery } from "../lifecycle/startup-wait.js";

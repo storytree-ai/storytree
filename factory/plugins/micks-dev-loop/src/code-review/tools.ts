@@ -12,6 +12,7 @@ export interface ToolCall {
   readonly storytree: Storytree;
   readonly project: string;
   readonly log?: unknown;
+  readonly folder?: string;
 }
 
 export interface ToolAnswer {

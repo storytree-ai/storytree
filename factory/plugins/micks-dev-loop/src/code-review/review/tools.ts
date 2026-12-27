@@ -68,7 +68,7 @@ export function reviewTools(define: DefineTool): void {
     also: z.array(z.string().min(1)).optional().describe("Each checkout outside the project whose branch is the change's other half, as an increment landing in storytree and the factory repo has: its diff is listed beside the change's"),
     drill: z.boolean().optional().describe("The review is a red-team drill's on a planted defect: kept apart from the increment's own reviews and out of the live readings"),
     slice,
-  }), async ({ increment, diff, worktree, also, drill, slice: sliced }, { library, storytree, project, log }) => {
+  }), async ({ increment, diff, worktree, also, drill, slice: sliced }, { library, storytree, project, log, folder }) => {
     if (sliced === "plan") {
       const brief = await (await openReviews(storytree)).brief(library, sliceChange(increment, "plan"), worktree ?? "");
       return { text: served(brief, briefText(brief)), data: { brief } };
@@ -77,7 +77,7 @@ export function reviewTools(define: DefineTool): void {
     const writers = log === undefined ? [] : await claimingWriters(log as Parameters<typeof claimingWriters>[0], project, increment);
     const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
     const halves = withHalf(factory, increment, drill, worktree, also);
-    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), diff ?? worktreeChange(worktree!), undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((folder) => worktreeChange(folder)), writers);
+    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), diff ?? worktreeChange(worktree!), undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((half) => worktreeChange(half)), writers, drill ? undefined : worktree ?? folder);
     const { text, mutation } = await briefWithReports(storytree, brief, diff === undefined ? worktree : undefined);
     return { text: served(brief, text), data: { brief, ...(mutation === undefined ? {} : { mutation }) } };
   }, AGENT);

@@ -19,6 +19,14 @@ export function branchDiff(cwd: string, base = branchBase(cwd)?.ref): string {
   return git("diff", from);
 }
 
+export function checkoutOf(folder: string): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+  } catch {
+    return folder;
+  }
+}
+
 export function branchFiles(cwd: string): string[] {
   return [...branchDiff(cwd).matchAll(/^\+\+\+ b\/(.+?)\t?$/gm)].map((one) => one[1]!);
 }

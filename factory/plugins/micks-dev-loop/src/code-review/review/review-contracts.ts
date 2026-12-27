@@ -5,7 +5,7 @@ import type { HistoryEntry, Library, PendingChange, PluginPlan, PluginPlanHeld }
 import { capabilitiesOfFiles } from "@storytree/map/code-survey";
 
 import type { Slice } from "../checks/checks.js";
-import { capabilityNumberOf, pluginPlans, type planChanges } from "./review-git.js";
+import { capabilityNumberOf, checkoutOf, pluginPlans, type planChanges } from "./review-git.js";
 import { numberNamed } from "./review-touched.js";
 import type { Brief, PluginRead, PluginReader, RecordEntry, Writer } from "./review-types.js";
 
@@ -195,7 +195,7 @@ export async function pluginCapabilities(library: Library, fields: unknown): Pro
 
 export function factoryRead(plugins: readonly string[], reader: PluginReader | undefined, root: string | undefined, halves: readonly string[]): { brief?: NonNullable<Brief["factory"]>; diff?: string; plans: Map<string, PluginPlan>; held: Map<string, PluginPlanHeld> } | undefined {
   if (plugins.length === 0) return undefined;
-  const checkouts = [root, ...halves].filter((folder) => folder !== undefined);
+  const checkouts = [root, ...halves].filter((folder) => folder !== undefined).map(checkoutOf);
   const standing = new Map(plugins.flatMap((plugin) => {
     const checkout = checkouts.find((folder) => existsSync(join(folder, "factory", "plugins", plugin, "package.json")));
     return checkout === undefined ? [] : [[plugin, pluginPlans(join(checkout, "factory"), plugin)] as const];

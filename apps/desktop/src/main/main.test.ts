@@ -53,6 +53,21 @@ let exitOnceSettled = false;
 let waitsAtQuit;
 let trays = 0;
 let triesAfterQuit = 0;
+let letToolEnd;
+let exitedWhileHeld;
+const childProcess = require("node:child_process");
+const holdingPostgres = { ...childProcess, spawn: (command, ...rest) => {
+  const tool = path.basename(command).replace(/\\.exe$/i, "");
+  if (exitedWhileHeld !== undefined || !["initdb", "pg_ctl", "postgres"].includes(tool)) return childProcess.spawn(command, ...rest);
+  const held = new EventEmitter();
+  exitedWhileHeld = false;
+  letToolEnd = () => {
+    letToolEnd = undefined;
+    held.emit("exit", 1);
+  };
+  process.send({ held: tool });
+  return held;
+} };
 const fs = require("node:fs");
 const readFile = fs.readFileSync;
 fs.readFileSync = (file, ...rest) => {
@@ -96,13 +111,14 @@ const app = standIn(Object.assign(new EventEmitter(), {
   getVersion: () => "0.0.0",
   getAppPath: () => {
     if (process.env.STAND_IN_QUITS_AS_BUILD_IS_READ && libraryFailed && waitsAtQuit === undefined) quitAndEndTheHeldWaits();
-    return dir;
+    return process.env.STAND_IN_APP_PATH ?? dir;
   },
   getPath: () => dir,
   isReady: () => true,
   requestSingleInstanceLock: () => true,
   whenReady: () => Promise.resolve(),
   exit: (code) => {
+    if (letToolEnd !== undefined) exitedWhileHeld = true;
     if (!startCheck && !exitOnceSettled) process.exit(code);
     process.exitCode = code;
     process.channel.unref();
@@ -113,10 +129,14 @@ const electron = standIn({ app, BrowserWindow, powerMonitor, Tray });
 process.on("exit", () => {
   const write = (file, value) => fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
   write("destroyed.json", windows.map((window) => window.isDestroyed()));
-  write("quit.json", { waitsAtQuit, triesAfterQuit, trays });
+  write("quit.json", { waitsAtQuit, triesAfterQuit, trays, exitedWhileHeld });
 });
 const load = Module._load;
-Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
+Module._load = function (request, ...rest) {
+  if (request === "electron") return electron;
+  if (request === "node:child_process" && process.env.STAND_IN_HOLDS_POSTGRES) return holdingPostgres;
+  return load.call(this, request, ...rest);
+};
 const delays = [];
 perf.monitorEventLoopDelay = (options) => {
   const resolution = options?.resolution ?? 10;
@@ -141,6 +161,10 @@ process.on("message", ([say, ms]) => {
   }
   if (say === "delay") meet(ms);
   if (say === "quit, ending the pending waits at once") quitAndEndTheHeldWaits();
+  if (say === "quit, then let the held tool end") {
+    app.emit("before-quit", { preventDefault() {} });
+    setImmediate(() => letToolEnd?.());
+  }
   if (say === "delay, then quit") {
     meet(ms);
     app.emit("before-quit", { preventDefault() {} });
@@ -198,7 +222,8 @@ async function libraryThatRefusesThePassword(t: TestContext) {
 async function running(t: TestContext, args: string[] = [], set: Record<string, string> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
   const { dist, runner, home, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
   mkdirSync(home);
-  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address } }));
+  const library = address === "local" ? { location: "local" } : { location: "postgres", address };
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library }));
   const inherited = Object.fromEntries(["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"].flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
   const env = { ...inherited, HOME: dist, USERPROFILE: dist, APPDATA: dist, LOCALAPPDATA: dist, XDG_CONFIG_HOME: dist, STORYTREE_HOME: home, PGPASSWORD: "none", ...set };
   const child = spawn(process.execPath, [runner, bundle, ...args], { env, cwd: dist, stdio: ["ignore", "pipe", "pipe", "ipc"] });
@@ -212,7 +237,9 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   });
   const loaded: string[] = [];
   let stallRead = false;
-  child.on("message", (heard: { loaded?: string; stallRead?: boolean }) => {
+  let held: string | undefined;
+  child.on("message", (heard: { loaded?: string; stallRead?: boolean; held?: string }) => {
+    if (heard.held !== undefined) held = heard.held;
     if (heard.loaded !== undefined) loaded.push(heard.loaded);
     if (heard.stallRead) stallRead = true;
   });
@@ -230,8 +257,8 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
     return found;
   }, budgetMs, what);
   const destroyed = () => JSON.parse(readFileSync(path.join(dist, "destroyed.json"), "utf8")) as boolean[];
-  const atExit = () => JSON.parse(readFileSync(path.join(dist, "quit.json"), "utf8")) as { waitsAtQuit?: number; triesAfterQuit: number; trays: number };
-  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said };
+  const atExit = () => JSON.parse(readFileSync(path.join(dist, "quit.json"), "utf8")) as { waitsAtQuit?: number; triesAfterQuit: number; trays: number; exitedWhileHeld?: boolean };
+  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, held: () => held, destroyed, atExit, exited, said: () => said };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -275,6 +302,15 @@ test("1.7 · 1.50 · a quit that comes while the build is being read, after the 
   assert.match(app.said(), /library could not be opened.*refused the password/, app.said());
   assert.deepEqual(app.atExit(), { waitsAtQuit: 0, triesAfterQuit: 0, trays: 0 }, app.said());
   assert.deepEqual(app.destroyed(), [], app.said());
+});
+
+test("1.51 · a quit asked while the app's local Postgres is still starting does not ask the app to exit until that start has ended", { timeout: 120_000 }, async (t) => {
+  const desktop = fileURLToPath(new URL("../..", import.meta.url));
+  const app = await running(t, [], { STAND_IN_HOLDS_POSTGRES: "yes", STAND_IN_APP_PATH: desktop }, "local");
+  await app.until(() => app.held(), "the start of the local Postgres to run its first tool", 30_000);
+  app.say("quit, then let the held tool end");
+  assert.equal(await app.exited, 0, app.said());
+  assert.equal(app.atExit().exitedWhileHeld, false, `the app asked to exit while ${app.held()} was still running: ${app.said()}`);
 });
 
 test("5.13 · 5.2 · a start with the lag recorder off tells every page it loads into its window, the reload included, to mount no recorder, and writes no freeze for a window that stops responding or a delay of its main process's event loop, its quit included", { timeout: 120_000 }, async (t) => {

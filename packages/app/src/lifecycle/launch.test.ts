@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { removeTemp } from "@storytree/test-waits";
+
 import { buildLabel, checkoutSha, launchToRecord } from "./launch.js";
 
 const devApp = path.resolve("code", "storytree03-wt", "forest", "apps", "desktop");
@@ -44,7 +46,7 @@ test("1.6 a packaged build run from an AppImage records the AppImage file, not t
 test("1.6 · keeping the launch record writes it with the app's process id as indented JSON, leaves the installed app's record alone when there is none to write, and says a write that fails", async (t) => {
   const { keepLaunchRecord } = await import("./launch.js");
   const home = mkdtempSync(path.join(tmpdir(), "storytree-launch-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  t.after(() => removeTemp(home));
   const keep = (record: { command: string; args: string[] } | undefined, file: string) => {
     const said: string[] = [];
     const errors: string[] = [];

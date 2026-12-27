@@ -154,3 +154,34 @@ testCommand({ root: ${JSON.stringify(root)} });
     "shard 3/3: packages/cli, packages/forest, packages/library, packages/map",
   ], output);
 });
+
+test("4.55 · pnpm test --shard counts a test file that runs as a unit of its own and has no recorded pass as long as its package's testLimitMs says", (t) => {
+  const alone = "factory/plugins/dev-loop/src/big.test.mjs";
+  const files = { "package.json": JSON.stringify({ name: "root", private: true }), [alone]: "" };
+  for (const [unit, testLimitMs] of Object.entries({ "factory/plugins/dev-loop": 900_000, "packages/cli": undefined, "packages/forest": undefined, "packages/library": undefined })) {
+    files[`${unit}/package.json`] = JSON.stringify({ name: `@w/${path.basename(unit)}`, testLimitMs });
+    files[`${unit}/src/a.test.mjs`] = "";
+  }
+  const root = fixture(t, files);
+  writeFileSync(path.join(root, "run.mjs"), `const { testCommand } = await import(${JSON.stringify(runner)});
+testCommand({ root: ${JSON.stringify(root)}, alone: [${JSON.stringify(alone)}] });
+`);
+  const home = path.join(root, "home");
+  const passed = (ms) => ({ result: "pass", ms });
+  recordTimings({
+    "factory/plugins/dev-loop": passed(100_000),
+    "packages/cli": passed(330_000),
+    "packages/forest": passed(200_000),
+    "packages/library": passed(140_000),
+  }, { home });
+  const env = { ...process.env, STORYTREE_HOME: home };
+  for (const name of ["NODE_TEST_CONTEXT", "STORYTREE_TEST_DEADLINE", "STORYTREE_TEST_JOBS", "STORYTREE_TEST_SCOPE"]) delete env[name];
+
+  const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), "run.mjs", "--full", "--shard=1/2", "--scope"], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
+  const output = `${run.stdout}${run.stderr}`;
+  assert.equal(run.status, 0, output);
+  assert.deepEqual(run.stdout.split("\n").filter((line) => /^shard \d+\/\d+: /.test(line)), [
+    `shard 1/2: ${alone}`,
+    "shard 2/2: packages/cli, packages/forest, packages/library, factory/plugins/dev-loop",
+  ], output);
+});

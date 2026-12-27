@@ -92,6 +92,20 @@ test("4.54 · asked with no root, a unit's testLimitMs is read from this checkou
   assert.equal(unitLimit(unit, { home: history(t), ...machine }).ms, Math.min(testLimitMs, UNIT_LIMIT_CEILING_MS));
 });
 
+test("4.54 · a test file run as a unit of its own with no history to learn from is stopped at its own package's testLimitMs, never above the 15-minute ceiling", (t) => {
+  const root = packages(t, { "factory/plugins/slow": 600_000, "packages/endless": 3_600_000, "packages/plain": undefined });
+  writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "root", testLimitMs: 700_000 }));
+  const files = ["factory/plugins/slow/src/review.test.ts", "factory/plugins/slow/src/deep/er/loop.test.ts", "packages/endless/src/a.test.mjs", "packages/plain/src/a.test.mjs"];
+  for (const file of files) {
+    mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(root, file), "");
+  }
+  const home = history(t);
+  const limits = (env = {}) => files.map((file) => unitLimit(file, { root, home, ...machine, env }).ms);
+  assert.deepEqual(limits(), [600_000, 600_000, 900_000, UNIT_LIMIT_MS]);
+  assert.deepEqual(limits({ STORYTREE_UNIT_LIMIT_MS: "360000" }).slice(0, 2), [600_000, 600_000]);
+});
+
 test("4.16 · a run that gives its own default deadline never gives a unit a learned one under it", (t) => {
   const env = { STORYTREE_UNIT_LIMIT_MS: "360000" };
   const fast = history(t, passes("cli", 50_000, 50_000, 50_000, 50_000, 50_000));

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, unlinkSync, writeFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -56,6 +56,23 @@ const staging = repository("staging", { "docs/design/rail/stills/shot.png": "byt
 const captures = path.join(temp, "captures");
 const dirtyCapture = () => write(path.join(captures, "run.log"), `opened ${["", "home", "jbloggs", "forest"].join("/")}\n`);
 
+const heldStory = path.join(temp, "kettle.test.mjs");
+write(heldStory, `import assert from "node:assert/strict";
+import { test } from "node:test";
+test("1.1 boils", () => {});
+test("1.2 pours", () => assert.fail("spilt"));
+`);
+const resultsReporter = path.join(temp, "results-reporter.mjs");
+write(resultsReporter, `export default async function* results(events) {
+  for await (const { type, data } of events) {
+    if (type === "test:pass") yield "passed " + data.name + "\\n";
+    if (type === "test:fail") yield "failed " + data.name + "\\n";
+  }
+}
+`);
+const heldTemp = path.join(temp, "held-temp");
+mkdirSync(heldTemp);
+
 function standingIn(jobs) {
   const code = `import { registerHooks } from "node:module";
 const jobs = Object.entries(${JSON.stringify(jobs)});
@@ -66,9 +83,9 @@ registerHooks({ load(url, context, nextLoad) {
   return `data:text/javascript,${encodeURIComponent(code)}`;
 }
 
-function start(folder, door, { args = [], imports = [], cwd = ROOT, input = "" }) {
+function start(folder, door, { args = [], imports = [], cwd = ROOT, input = "", vars = {} }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), path.join(folder, DOOR, door), ...args], { cwd, env, timeout: 120_000 });
+    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), path.join(folder, DOOR, door), ...args], { cwd, env: { ...env, ...vars }, timeout: 120_000 });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
@@ -209,6 +226,17 @@ export const seedRecordProblems = (root, files) => files.map((file) => file + ":
     status: 0,
     stdout: /pnpm run test --help +print this/,
   },
+  {
+    door: "held-story-tests.mjs",
+    does: "runs the tests of the story file it is given and exits with the run's code",
+    options: {
+      imports: [TSX],
+      args: [`--test-reporter=${pathToFileURL(resultsReporter).href}`, "--test-reporter-destination=stdout", heldStory],
+      vars: { STORYTREE_TEST_PG_URL: "postgres://unused@127.0.0.1:1/postgres", TMPDIR: heldTemp, TMP: heldTemp, TEMP: heldTemp },
+    },
+    status: 1,
+    stdout: /^passed 1\.1 boils\nfailed 1\.2 pours$/m,
+  },
 ];
 
 describe("a door program started through a linked folder", { concurrency: 3 }, () => {
@@ -217,7 +245,7 @@ describe("a door program started through a linked folder", { concurrency: 3 }, (
       prepare();
       const real = await start(ROOT, door, options);
       assert.equal(real.status, status, real.stdout + real.stderr);
-      assert.match(real.stdout, stdout);
+      assert.match(real.stdout, stdout, real.stdout + real.stderr);
       assert.match(real.stderr, stderr);
       prepare();
       const through = await start(linked, door, options);
@@ -228,7 +256,7 @@ describe("a door program started through a linked folder", { concurrency: 3 }, (
   test("13.12 · every file in src/door/ is a program started through a linked folder here or a module with none", () => {
     const files = readdirSync(path.join(ROOT, DOOR)).filter((name) => /\.(mjs|ts)$/.test(name) && !/\.test\.(mjs|ts)$/.test(name));
     const started = new Set(CASES.map(({ door }) => door));
-    assert.equal(started.size, 14);
+    assert.equal(started.size, 15);
     assert.deepEqual(files.filter((name) => !started.has(name) && !MODULES_WITH_NO_PROGRAM.includes(name)), [], "each of these is started through a linked folder by no test here");
   });
 });

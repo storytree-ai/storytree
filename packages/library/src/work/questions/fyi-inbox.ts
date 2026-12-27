@@ -28,8 +28,10 @@ export interface FyiInbox {
 
 const newestFirst = (one: SchemaRecord<"fyi">, other: SchemaRecord<"fyi">): number => other.fields.at.localeCompare(one.fields.at);
 
+const isResearchRecord = (about: string): boolean => /^research_[0-9a-f]{12}$/.test(about);
+
 export function reachesOwner({ title, about, reason, answers }: FieldsOf<"fyi">): boolean {
-  return reason !== undefined || answers !== undefined || title.startsWith("What your answer found: ") || /^research_[0-9a-f]{12}$/.test(about);
+  return reason !== undefined || answers !== undefined || title.startsWith("What your answer found: ") || isResearchRecord(about);
 }
 
 function statedReason(word: string | undefined): FieldsOf<"fyi">["reason"] {
@@ -68,6 +70,7 @@ function groupFyis(fyis: readonly SchemaRecord<"fyi">[]): Map<string, SchemaReco
   const find = (at: number): number => (parent[at] === at ? at : (parent[at] = find(parent[at]!)));
   const seen = new Map<string, number>();
   fyis.forEach(({ fields }, at) => {
+    if (isResearchRecord(fields.about)) return;
     for (const key of [`about ${fields.about}`, ...(fields.answers === undefined ? [] : [`answers ${fields.answers}`])]) {
       const first = seen.get(key);
       if (first === undefined) seen.set(key, at);

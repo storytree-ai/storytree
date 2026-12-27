@@ -28,7 +28,7 @@ const NAMED = 20;
 
 const NESTED_BUDGET_MS = 2_000;
 
-const SHELLS = /^(sh|bash|zsh|dash|ksh)$/;
+const SHELLS = /^(sh|bash|zsh|dash|ksh|su)$/;
 
 const SOURCERS = /^(eval|source|\.)$/;
 
@@ -60,7 +60,7 @@ class Reading {
   }
 
   documentsKill(): boolean {
-    return this.#documents.some(({ body = "", quoted }) => (this.#shelled && killsFromSearch(body)) || (!quoted && substitutions(body).some(killsFromSearch)));
+    return this.#documents.some(({ body = "", quoted, closed }) => ((this.#shelled || !closed) && killsFromSearch(body)) || (!quoted && substitutions(body).some(killsFromSearch)));
   }
 
   #open(held: string[], fed: boolean, ticked = false): void {

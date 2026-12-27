@@ -5,7 +5,7 @@ import path from "node:path";
 import { commandAt } from "./leading-words.js";
 
 export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
-export type Operator = { op: string; body?: string; quoted?: boolean; at?: number };
+export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
 export type Mode = "whole" | "inside";
 type Token = Word | Operator;
 type Known = Map<string, string | null>;
@@ -29,7 +29,10 @@ function bodies(command: string, from: number, pending: readonly Heredoc[]): num
       const line = command.slice(i, stop);
       i = stop + 1;
       const read = operator.op === "<<-" ? line.replace(/^\t+/, "") : line;
-      if (read === last) break;
+      if (read === last) {
+        operator.closed = true;
+        break;
+      }
       body.push(read);
     }
     operator.body = body.join("\n");

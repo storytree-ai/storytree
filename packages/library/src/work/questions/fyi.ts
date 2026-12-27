@@ -63,7 +63,7 @@ const create = verb({
     about: { kind: "text", describe: "what it is about: a record's id, a file path or a pull request; when it is about a question, name the question's id" },
     at: { kind: "text", optional: true, describe: "when it happened, an ISO 8601 time; now when left out" },
     by: { kind: "text", optional: true, describe: "who noticed it; the caller when left out" },
-    replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated" },
+    replaces: { kind: "text", optional: true, describe: "the earlier messages (FYIs, questions, voice or feedback notes) it replaces, comma-separated; a research or experiment record's unheard report stays unless named here" },
     answers: { kind: "text", optional: true, describe: "the voice or feedback note it answers" },
     arc: { kind: "text", optional: true, describe: "the arc to place it on, also where the write lands; refused when its about places it on another arc" },
     reason: { kind: "text", optional: true, describe: REASON_DESCRIBE },
@@ -78,7 +78,8 @@ const create = verb({
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     }
     const placed = fyi.fields.arc === undefined ? "unplaced, left for the sweep (fyi unplaced)" : `placed on ${fyi.fields.arc}`;
-    return { text: `Recorded FYI ${fyi.id}: ${fyi.fields.title} (${placed})`, next: [{ command: "fyi list", why: "the FYIs the owner has not heard yet" }] };
+    const said = links.length === 0 ? "" : `\nReplaced ${links.join(", ")}`;
+    return { text: `Recorded FYI ${fyi.id}: ${fyi.fields.title} (${placed})${said}`, next: [{ command: "fyi list", why: "the FYIs the owner has not heard yet" }] };
   },
 });
 

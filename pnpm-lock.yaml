@@ -255,6 +255,12 @@ importers:
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../../../packages/test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
 
   factory/plugins/micks-dev-loop:
     dependencies:

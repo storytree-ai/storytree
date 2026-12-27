@@ -6,7 +6,8 @@
   "type": "module",
   "description": "Mick's agent runner (ADR-1216 D4), standing in for storytree's part agent-pool (story_b2051c0f7372): a copy of storytree's packages/agent-pool as of storytree abec557 (the dispatcher, lane runner, engine switch, watcher, feed and health), his to maintain from then on, plus what is his: running on the Mint box, his configuration (box/agent-pool.json), the briefs naming the box and the factory-lane rule, the box's lane scripts (box/), and the laptop's hand-over over ssh to the box",
   "scripts": {
-    "test": "pnpm -w test"
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
   },
   "exports": {
     "./feed": "./src/feed.mjs",
@@ -37,7 +38,9 @@
   },
   "devDependencies": {
     "@storytree/property-checks": "workspace:*",
-    "@storytree/test-waits": "workspace:*"
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "typescript": "~7.0.2"
   },
   "storytree": {
     "interface": 1,

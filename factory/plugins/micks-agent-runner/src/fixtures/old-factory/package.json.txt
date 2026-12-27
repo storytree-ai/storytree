@@ -1,0 +1,17 @@
+{
+  "name": "storytree-factory",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.7",
+  "scripts": {
+    "test": "node --import tsx scripts/test.mjs",
+    "test:merge": "node plugins/micks-dev-loop/src/factory-tests.mjs --merged",
+    "build:briefing": "node --import tsx plugins/voice/src/bins/build-briefing.ts",
+    "check:briefing": "node --import tsx plugins/voice/src/bins/build-briefing.ts --check",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "link:storytree/packages/local-postgres",
+    "tsx": "^4.23.15"
+  }
+}

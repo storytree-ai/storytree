@@ -12,7 +12,19 @@ import { removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftove
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
 
-const SESSION_VARIABLES = [...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV];
+const LANE_VARIABLES = new Set([
+  ...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV,
+  "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "STORYTREE_GITHUB_AS", "STORYTREE_LANE_RUN", "STORYTREE_LANE_INCREMENT",
+  "STORYTREE_SESSION_FILE", "STORYTREE_FACTORY", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "ENABLE_CLAUDEAI_MCP_SERVERS", "AI_AGENT",
+]);
+const LANE_FAMILIES = /^(?:GIT_CONFIG_|CLAUDE|CODEX_|KIMI_|ANTHROPIC_)/;
+const GH_WRAPPER = /(?:^|[\\/])plugins[\\/]micks-agent-runner[\\/]box[\\/]gh[\\/]?$/;
+
+export function laneFreeEnv(env) {
+  return Object.fromEntries(Object.entries(env)
+    .filter(([name]) => !LANE_VARIABLES.has(name) && !LANE_FAMILIES.test(name))
+    .map(([name, value]) => [name, name.toUpperCase() === "PATH" ? value?.split(path.delimiter).filter((folder) => !GH_WRAPPER.test(folder)).join(path.delimiter) : value]));
+}
 
 export const TEST_LIMIT_MS = 60_000;
 export const UNIT_LIMIT_MS = 180_000;
@@ -32,6 +44,7 @@ const TRIM_TIMINGS_AT = 5_000;
 const limitsFile = (home) => path.join(home, "test-limits.json");
 
 const tsx = import.meta.resolve("tsx");
+const checkout = fileURLToPath(new URL("../../..", import.meta.url));
 const reporter = fileURLToPath(new URL("./test-running-reporter.mjs", import.meta.url));
 let runs = 0;
 const liveTemps = new Set();
@@ -66,9 +79,7 @@ function prepareEvidence({ evidence, root, platform, env }) {
 
 function childEnv(env) {
   const { NODE_TEST_CONTEXT: _, STORYTREE_TEST_EVIDENCE: _evidence, ...own } = env;
-  for (const name of SESSION_VARIABLES) delete own[name];
-  delete own.STORYTREE_FACTORY;
-  return own;
+  return laneFreeEnv(own);
 }
 
 function makeUnitTemp() {
@@ -423,7 +434,15 @@ export function defaultUnitLimit(env = process.env) {
   return given ? { ms, source: "STORYTREE_UNIT_LIMIT_MS" } : { ms: UNIT_LIMIT_MS, source: "default" };
 }
 
-export function unitLimit(unit, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
+function statedLimit(root, unit) {
+  try {
+    return Number(JSON.parse(readFileSync(path.join(root, unit, "package.json"), "utf8")).testLimitMs);
+  } catch {
+    return NaN;
+  }
+}
+
+export function unitLimit(unit, { root = checkout, home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
   const here = readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit === unit && row.platform === platform && row.arch === arch);
   const rows = here.filter((row) => (row.jobs ?? 1) === jobs);
   const set = readLimits(home)[unit];
@@ -438,7 +457,11 @@ export function unitLimit(unit, { home = defaultHome(), platform = process.platf
     if (source !== "default" && learned < ms) source = `${source}, above its learned ${learned / 1000} s`;
     else [ms, source] = [learned, "learned"];
   }
-  else if (anyPasses.length > 0 && twiceSlowest(anyPasses) > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, twiceSlowest(anyPasses)), "twice its slowest pass, too few to learn from"];
+  else {
+    const stated = statedLimit(root, unit);
+    if (stated > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, stated), "its package.json's testLimitMs"];
+    if (anyPasses.length > 0 && twiceSlowest(anyPasses) > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, twiceSlowest(anyPasses)), "twice its slowest pass, too few to learn from"];
+  }
   const lastPass = rows.findLastIndex((row) => row.result === "pass");
   const kills = rows.slice(lastPass + 1).filter((row) => row.timedOut).length;
   if (kills === 0) return { ms, source };

@@ -1,0 +1,84 @@
+{
+  "name": "micks-agent-runner",
+  "story": "story_1a563f074110",
+  "testLimitMs": 600000,
+  "private": true,
+  "type": "module",
+  "description": "Mick's agent runner (ADR-1216 D4), standing in for storytree's part agent-pool (story_b2051c0f7372): a copy of storytree's packages/agent-pool as of storytree abec557 (the dispatcher, lane runner, engine switch, watcher, feed and health), his to maintain from then on, plus what is his: running on the Mint box, his configuration (box/agent-pool.json), the briefs naming the box and the factory-lane rule, the box's lane scripts (box/), and the laptop's hand-over over ssh to the box",
+  "scripts": {
+    "test": "pnpm -w test"
+  },
+  "exports": {
+    "./feed": "./src/feed.mjs",
+    "./health": "./src/health.mjs",
+    "./interface": "./src/interface.mjs",
+    "./launch": "./src/launch.mjs",
+    "./policy-verbs": "./src/policy-verbs.mjs",
+    "./runner": "./src/runner.mjs",
+    "./services": "./src/services.mjs",
+    "./watch": "./src/watch.mjs",
+    "./pace": "./src/pace.mjs",
+    "./test-line": "./src/test-line.mjs"
+  },
+  "dependencies": {
+    "@storytree/agent-pool": "workspace:*",
+    "@storytree/arc-surface": "workspace:*",
+    "@storytree/base-dev-loop": "workspace:*",
+    "@storytree/claude-code-mod": "workspace:*",
+    "@storytree/file-replacement": "workspace:*",
+    "@storytree/leases": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/plan-usage": "workspace:*",
+    "@storytree/plugin-loader": "workspace:*",
+    "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "session-manager": "workspace:*",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@storytree/property-checks": "workspace:*",
+    "@storytree/test-waits": "workspace:*"
+  },
+  "storytree": {
+    "interface": 1,
+    "for": "agent-pool",
+    "plan": "./plan.json",
+    "services": [
+      {
+        "name": "dispatcher",
+        "from": "./services",
+        "export": "dispatcher",
+        "run": "always"
+      },
+      {
+        "name": "watcher",
+        "from": "./services",
+        "export": "watcher",
+        "run": "always"
+      }
+    ],
+    "declares": [
+      "./launch",
+      "./runner"
+    ],
+    "storyKinds": [
+      {
+        "from": "./policy-verbs",
+        "export": "poolPolicyKinds"
+      }
+    ],
+    "verbs": [
+      {
+        "from": "./policy-verbs",
+        "export": "POOL_FAMILIES"
+      }
+    ],
+    "guidance": [
+      {
+        "from": "./policy-verbs",
+        "export": "poolGuidance",
+        "order": 75
+      }
+    ]
+  }
+}

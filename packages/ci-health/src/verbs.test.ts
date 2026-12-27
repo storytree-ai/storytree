@@ -230,3 +230,51 @@ test("3.24 · `health investigate` given no --unit on the command line takes the
 
   assert.deepEqual(asked.map(({ test, of }) => ({ test, of })), [{ test: "a flaky one", of: "unplaced" }]);
 });
+
+async function contractsInvestigationsLink(titles: readonly string[]): Promise<{ test: unknown; contract: unknown }[]> {
+  const asked: Record<string, unknown>[] = [];
+  const contracts = ["1.2 · Totals", "4.1 · Reading", "4.3 · Cap", "4.5 · Claims", "4.36 · Flakes"].map((title) => ({ id: `contract_${title.split(" ")[0]}`, title }));
+  const library = {
+    projectTree: async () => ({ stories: [{ id: "story_aaaaaaaaaaaa", title: "Agent pool", capabilities: [{ id: "capability_a", title: "4 · Watching", contracts }] }] }),
+    investigateFlake: async (flake: Record<string, unknown>) => (asked.push(flake), "increment_dddddddddddd"),
+  } as unknown as Library;
+  const investigate = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "investigate")!;
+  const flake = { unit: "packages/agent-pool", seen: "PR #9 at abc1234", evidence: "retried as random", found: "The watcher retried PR #9 for it" };
+  for (const title of titles) await investigate.act({ ...flake, test: title }, { library, project: "p", session: "test", folder: tmpdir() }, WORDS);
+  return asked.map(({ test, contract }) => ({ test, contract }));
+}
+
+test("3.24 · `health investigate` links the first contract a flaky test's title opens with, whatever follows the number, after a package name or a suite too", async () => {
+  const expected = [
+    { test: "4.1, 4.3 the reader", contract: "contract_4.1" },
+    { test: "4.3, 4.1: the reader", contract: "contract_4.3" },
+    { test: "4.1–4.3 the reader", contract: "contract_4.1" },
+    { test: "4.1-4.3 the reader", contract: "contract_4.1" },
+    { test: "4.1–4.3, 4.5: the reader", contract: "contract_4.1" },
+    { test: "4.1, 4.3, 4.5: the reader", contract: "contract_4.1" },
+    { test: "4.1/4.3 the reader", contract: "contract_4.1" },
+    { test: "agent-pool 4.1, 4.3: the reader", contract: "contract_4.1" },
+    { test: "watch › 4.1, 4.3 · the reader", contract: "contract_4.1" },
+    { test: "4.1, 4.3 the reader › 4.5 · claims", contract: "contract_4.1" },
+    { test: "the watcher's 4.3 cap › 4.1, 4.5 · the reader", contract: "contract_4.1" },
+  ];
+  assert.deepEqual(await contractsInvestigationsLink(expected.map(({ test }) => test)), expected);
+});
+
+test("3.24 · `health investigate` links no contract when the story has none for the number a title opens with, not a later number it has one for", async () => {
+  const expected = [
+    { test: "4.9, 4.36 · a flake", contract: undefined },
+    { test: "4.9–4.36: a flake", contract: undefined },
+    { test: "watch › 4.9 · like 4.36 does", contract: undefined },
+    { test: "4.9, the reader › 4.36 · a flake", contract: undefined },
+  ];
+  assert.deepEqual(await contractsInvestigationsLink(expected.map(({ test }) => test)), expected);
+});
+
+test("3.24 · `health investigate` links the number standing alone later in a title no part of which opens with a number", async () => {
+  const expected = [
+    { test: "the cart 1.2 adds up", contract: "contract_1.2" },
+    { test: "watch › a flake of 4.36", contract: "contract_4.36" },
+  ];
+  assert.deepEqual(await contractsInvestigationsLink(expected.map(({ test }) => test)), expected);
+});

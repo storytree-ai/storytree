@@ -63,6 +63,57 @@ test("4.16 · a run that gives its own default deadline never gives a unit a lea
   assert.deepEqual(unitLimit("session-management", { home: drifting, ...machine, env }), { ms: 714_000, source: "learned" });
 });
 
+const cloud = { CLAUDE_CODE_REMOTE: "true" };
+
+test("4.52 · in a cloud container a unit's default deadline is 810 s, or STORYTREE_UNIT_LIMIT_MS when that is longer, for a unit and for named files, and anywhere else it is unchanged", (t) => {
+  const home = history(t);
+  const forUnit = (env) => unitLimit("cli", { home, ...machine, env });
+  const forNamed = (env) => unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env }).unit;
+  for (const env of [cloud, { ...cloud, STORYTREE_UNIT_LIMIT_MS: "360000" }]) {
+    for (const limit of [forUnit(env), forNamed(env)]) {
+      assert.equal(limit.ms, 810_000);
+      assert.match(limit.source, /cloud container/);
+    }
+  }
+  const longer = { ...cloud, STORYTREE_UNIT_LIMIT_MS: "840000" };
+  for (const limit of [forUnit(longer), forNamed(longer)]) assert.deepEqual(limit, { ms: 840_000, source: "STORYTREE_UNIT_LIMIT_MS" });
+  for (const elsewhere of [{}, { CLAUDE_CODE_REMOTE: "false" }]) {
+    assert.deepEqual(forUnit(elsewhere), { ms: UNIT_LIMIT_MS, source: "default" });
+    assert.equal(forNamed(elsewhere).ms, UNIT_LIMIT_MS);
+    const given = { ...elsewhere, STORYTREE_UNIT_LIMIT_MS: "360000" };
+    for (const limit of [forUnit(given), forNamed(given)]) assert.deepEqual(limit, { ms: 360_000, source: "STORYTREE_UNIT_LIMIT_MS" });
+  }
+});
+
+test("4.52 · in a cloud container a learned deadline under the cloud default gives way to it and the row says so, and a longer learned one stands, for a unit and for named files", (t) => {
+  const unit = "packages/cli";
+  const limits = (slowest, env) => {
+    const given = { home: history(t, passes(unit, ...Array(5).fill(slowest))), ...machine, env };
+    return [unitLimit(unit, given), unitRun.namedFilesLimit([`${unit}/src/run.test.ts`], given).unit];
+  };
+  const set = { ...cloud, STORYTREE_UNIT_LIMIT_MS: "360000" };
+  for (const [slowest, env, learned] of [[50_000, cloud, 100], [357_000, set, 714]]) {
+    const [own, named] = limits(slowest, env);
+    assert.equal(own.ms, 810_000);
+    assert.match(own.source, /cloud container/);
+    assert.match(own.source, new RegExp(`above its learned ${learned} s`));
+    assert.equal(named.ms, 810_000);
+    assert.match(named.source, /cloud container/);
+  }
+  assert.deepEqual(limits(420_000, set), [{ ms: 840_000, source: "learned" }, { ms: 840_000, source: `learned for ${unit}` }]);
+});
+
+test("4.52 · a STORYTREE_UNIT_LIMIT_MS that is not a finite positive number is ignored: the default stands, and in a cloud container 810 s", (t) => {
+  const home = history(t);
+  const forUnit = (env) => unitLimit("cli", { home, ...machine, env });
+  for (const value of ["soon", "-5", "Infinity"]) {
+    assert.deepEqual(forUnit({ STORYTREE_UNIT_LIMIT_MS: value }), { ms: UNIT_LIMIT_MS, source: "default" }, value);
+    const inCloud = forUnit({ ...cloud, STORYTREE_UNIT_LIMIT_MS: value });
+    assert.equal(inCloud.ms, 810_000, value);
+    assert.match(inCloud.source, /cloud container/, value);
+  }
+});
+
 test("4.17 · the timing history keeps each unit's most recent rows on each machine, so a history carried from run to run stays small", (t) => {
   const home = history(t, [...Array.from({ length: TIMING_ROWS_KEPT + 5 }, (_, i) => ["cli", "pass", 1_000 + i]), ...passes("forest", 7_000)]);
   const rows = () => readFileSync(path.join(home, "test-timings.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -251,6 +302,15 @@ test("4.37 · files named on the command line with nothing learned keep the defa
   assert.match(bare.source, /^default/);
   assert.match(bare.source, /STORYTREE_UNIT_LIMIT_MS/);
   assert.equal(unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env: { STORYTREE_UNIT_LIMIT_MS: "360000" } }).unit.ms, 360_000);
+});
+
+test("4.37 · in a cloud container, files named on the command line with nothing learned have a row that names the cloud container and says STORYTREE_UNIT_LIMIT_MS raises it", (t) => {
+  const home = namedHistory(t, []);
+  for (const env of [cloud, { ...cloud, STORYTREE_UNIT_LIMIT_MS: "360000" }]) {
+    const { source } = unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env }).unit;
+    assert.match(source, /cloud container/);
+    assert.match(source, /STORYTREE_UNIT_LIMIT_MS raises it/);
+  }
 });
 
 test("4.24 · a run records the tests that could need more than 60 s, and every run of a test it already holds, kept per test; units' own rows are unchanged", (t) => {
@@ -457,6 +517,7 @@ test("4.1 a run of named files past its deadline says it was killed, naming the 
   const repo = fileURLToPath(new URL("../../..", import.meta.url));
   const env = { ...process.env, STORYTREE_HOME: path.join(dir, "home"), STORYTREE_TEST_PG_URL: "postgres://unused", STORYTREE_UNIT_LIMIT_MS: "3000" };
   delete env.STORYTREE_HEAVY_LOCK_HOLDER;
+  delete env.CLAUDE_CODE_REMOTE;
   delete env.NODE_TEST_CONTEXT;
   const run = spawnSync(process.execPath, ["--import", "tsx", "packages/base-dev-loop/src/test.mjs", path.join(dir, "hangs.test.mjs")], { cwd: repo, env, encoding: "utf8", timeout: 40_000 });
   const output = `${run.stdout}${run.stderr}`;

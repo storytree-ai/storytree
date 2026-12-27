@@ -104,8 +104,12 @@ function asRun(title: string): string {
 
 const COUNTING_NAME = /^(?:[a-z][a-z0-9-]*\s+)?(\d+\.\d+)/;
 
-function countingName(result: TestResult): string | undefined {
-  return [...result.suites, result.name].find((name) => COUNTING_NAME.test(name));
+export function countingName(names: readonly string[]): { readonly name: string; readonly number: string } | undefined {
+  for (const name of names) {
+    const number = COUNTING_NAME.exec(name)?.[1];
+    if (number !== undefined) return { name, number };
+  }
+  return undefined;
 }
 
 const NUMBERED_NAME = /^test_((?:[a-z][a-z0-9]*_)*?)(\d+)_(\d+)(?![0-9])/i;
@@ -208,7 +212,8 @@ export function judgeRun(proofs: readonly StoryProofs[], reported: readonly Test
       for (const id of ids) tests.get(id)!.push(result);
       continue;
     }
-    const name = countingName(result);
+    const counting = countingName([...result.suites, result.name]);
+    const name = counting?.name;
     const credited = new Map<string, { story: StoryProofs; numbers: readonly string[] }>();
     for (const story of name === undefined ? [] : proofs) {
       const held = story.titles.get(name!);
@@ -223,8 +228,8 @@ export function judgeRun(proofs: readonly StoryProofs[], reported: readonly Test
     const only = credited.size === 1 ? [...credited.values()][0]! : undefined;
     const ids = [...new Set([...(only === undefined ? [] : only.numbers.flatMap((number) => only.story.contracts.get(number) ?? [])), ...provedFor(proofs, result)])];
     if (ids.length === 0) unmatched.push(result);
-    if (ids.length === 0 && name !== undefined) {
-      const number = COUNTING_NAME.exec(name)![1]!;
+    if (ids.length === 0 && counting !== undefined) {
+      const { number } = counting;
       const reason = only !== undefined ? `its story ${only.story.story} has no contract ${number}` : credited.size === 0 ? "no story's tests hold its title" : "more than one story's tests hold its title";
       miss([...result.suites, result.name].join(" › "), { number, reason, among: proofs });
     }

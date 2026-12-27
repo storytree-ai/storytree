@@ -13,7 +13,8 @@ export { wholeRecord } from "./record-said.js";
 import { move } from "./move.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, noteTypes, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
-import { handedNoteKind, LaterWriterError, StaleRevertError } from "../../records/index.js";
+import { handedNoteKind, handedStoryKinds, LaterWriterError, StaleRevertError } from "../../records/index.js";
+import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
 export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "../../knowledge/index.js";
@@ -467,7 +468,8 @@ const list = verb({
     open: { kind: "switch", describe: "only open increments (proposal or active)" },
   },
   async act({ kind: given, where, all, open }, context: LibraryVerbContext, door) {
-    const kind = needed(given, "the kind of record");
+    const kinds = [...Object.keys(SCHEMA_VERSIONS), ...handedStoryKinds().map((one) => one.kind)];
+    const kind = needed(given, `the kind of record: the record types are ${kinds.join(", ")}`);
     if (open && kind !== "increment") throw new VerbRefusal(`--open keeps only open increments, so it lists no ${kind}`, { misuse: true });
     const dormant = await dormantSaid(context, door, [kind]);
     if (dormant.length > 0) return { text: dormant.join("\n") };

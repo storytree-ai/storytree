@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { rmSync, utimesSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -89,16 +90,39 @@ test("11.7 · `storytree machine health` reads the machine against the limits in
 
 const DAY_MS = 24 * 60 * 60_000;
 
-function ago(file: string, ms: number): void {
-  const then = new Date(Date.now() - ms);
+function secondsAgo(days: number): number {
+  return Math.floor((Date.now() - days * DAY_MS) / 1000);
+}
+
+function headReflog(folder: string): string {
+  return path.resolve(folder, git(folder, "rev-parse", "--git-path", "logs/HEAD").trim());
+}
+
+function dateReflog(folder: string, days: number, newestDays = days): void {
+  const log = headReflog(folder);
+  const entries = readFileSync(log, "utf8").trimEnd().split("\n");
+  const dated = entries.map((entry, at) => entry.replace(/> \d+ /, `> ${secondsAgo(at === entries.length - 1 ? newestDays : days)} `));
+  writeFileSync(log, `${dated.join("\n")}\n`);
+}
+
+function ageFile(file: string, days: number): void {
+  const then = new Date(Date.now() - days * DAY_MS);
   utimesSync(file, then, then);
 }
 
-function idleReflog(folder: string, ms: number): void {
-  ago(path.resolve(folder, git(folder, "rev-parse", "--git-path", "logs/HEAD").trim()), ms);
+function ageHeadFile(folder: string, days: number): void {
+  ageFile(path.resolve(folder, git(folder, "rev-parse", "--git-path", "HEAD").trim()), days);
 }
 
-test("11.9 · `storytree machine health` lists each worktree under the main checkout's .claude/worktrees idle 7 days that has commits on no origin branch or uncommitted or untracked files, with its path, branch, unpushed commit count, uncommitted file count and idle days, and the listing alone does not refuse", async () => {
+function commitDated(folder: string, message: string, days: number): void {
+  execFileSync("git", ["-c", "user.name=storytree test", "-c", "user.email=test@storytree.invalid", "commit", "-q", "--allow-empty", "-m", message], {
+    cwd: folder,
+    env: { ...process.env, GIT_COMMITTER_DATE: `${secondsAgo(days)} +0000` },
+    stdio: "ignore",
+  });
+}
+
+test("11.9 · `storytree machine health` lists each worktree under the main checkout's .claude/worktrees idle 7 days that has commits on no origin branch or uncommitted or untracked files, with its path, branch, unpushed commit count, uncommitted file count and idle days, still after git gc has rewritten or emptied its HEAD reflog, and the listing alone does not refuse", async () => {
   await withTempDir(async (dir) => {
     const repo = path.join(dir, "site");
     const origin = path.join(dir, "origin.git");
@@ -139,15 +163,26 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     const outside = tree(dir, "outside");
     commit(outside, 1);
 
-    idleReflog(ahead, 9 * DAY_MS);
-    idleReflog(dirty, 12 * DAY_MS);
-    ago(path.join(dirty, "a.txt"), 9 * DAY_MS);
-    ago(path.join(dirty, "one.txt"), 8 * DAY_MS + 2 * 60 * 60_000);
-    ago(path.join(dirty, "two.txt"), 11 * DAY_MS);
-    idleReflog(deleted, 10 * DAY_MS);
-    idleReflog(pushed, 8 * DAY_MS);
-    idleReflog(recent, DAY_MS);
-    idleReflog(outside, 8 * DAY_MS);
+    const oldHead = tree(trees, "old-head");
+    commitDated(oldHead, "work on old-head", 120);
+    const oldCommit = tree(trees, "old-commit");
+    commitDated(oldCommit, "work on old-commit", 100);
+
+    dateReflog(ahead, 9);
+    dateReflog(dirty, 12);
+    ageFile(path.join(dirty, "a.txt"), 9);
+    ageFile(path.join(dirty, "one.txt"), 8 + 2 / 24);
+    ageFile(path.join(dirty, "two.txt"), 11);
+    dateReflog(deleted, 10);
+    dateReflog(pushed, 8);
+    dateReflog(recent, 30, 1);
+    dateReflog(outside, 8);
+    dateReflog(oldHead, 100);
+    ageHeadFile(oldHead, 100);
+    dateReflog(oldCommit, 100);
+    ageHeadFile(oldCommit, 120);
+    git(repo, "gc", "-q");
+    for (const folder of [oldHead, oldCommit]) assert.equal(readFileSync(headReflog(folder), "utf8"), "", "git gc emptied the reflog");
 
     const answer = await healthVerb(() => linuxReadings(linux(20, 3, 40))).act({}, { folder: pushed, home: dir }, WORDS);
 
@@ -160,6 +195,8 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
         [ahead, "claude/ahead", "2 unpushed", "0 uncommitted", "idle 9 days"],
         [deleted, "claude/deleted", "0 unpushed", "1 uncommitted", "idle 10 days"],
         [dirty, "claude/dirty", "0 unpushed", "3 uncommitted", "idle 8 days"],
+        [oldCommit, "claude/old-commit", "1 unpushed", "0 uncommitted", "idle 100 days"],
+        [oldHead, "claude/old-head", "1 unpushed", "0 uncommitted", "idle 100 days"],
       ],
     );
     assert.equal(answer.text.includes(outside), false, "a worktree outside .claude/worktrees is not listed");

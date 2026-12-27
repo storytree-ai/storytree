@@ -1820,6 +1820,14 @@
             "by": "test-criterion",
             "reason": "A test can keep a run holding a plugin's passing and failing numbered tests and read both contracts in the taken review."
           }
+        },
+        {
+          "title": "15.84 · A test the change lists in moved-tests.json as moved from another repository is not a new test of its test slice's brief, so it asks for no red run",
+          "description": "The base loop's 6.5 lets a change that brings a package from another repository list its unchanged tests, so CI does not repeat them as new; the review's red-run check reads the same list by the same rule (the list counts only when the change edits it, once for each entry, and a test whose function was altered is still new). Without it the take of a moved package records a hit for each of its tests. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can commit a moved test, an altered one and the list, and read which of them the brief's new tests hold."
+          }
         }
       ]
     },

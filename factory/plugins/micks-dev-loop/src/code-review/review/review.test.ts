@@ -408,7 +408,7 @@ test("15.30 · two clean returns in a row, word for word the same, are both take
 });
 
 function registeredTools() {
-  type Call = { library: Library; storytree: unknown; project: string; log?: unknown };
+  type Call = { library: Library; storytree: unknown; project: string; log?: unknown; folder?: string };
   const tools: Record<string, (args: object, call: Call) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
   qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
   return tools;
@@ -6157,7 +6157,7 @@ async function onFactory(folder: string, run: () => Promise<void>): Promise<void
   }
 }
 
-async function briefedByTool(call: { library: Library; storytree: unknown; project: string }, given: object): Promise<Brief> {
+async function briefedByTool(call: { library: Library; storytree: unknown; project: string; folder?: string }, given: object): Promise<Brief> {
   const answered = await registeredTools().quality_brief!(given, call);
   const brief = answered.data?.brief as Brief | undefined;
   assert.ok(brief, answered.text);
@@ -6211,34 +6211,87 @@ for (const clone of [false, true]) {
   });
 }
 
-test("15.82 · `quality brief --diff` run from a checkout holding the plugin in factory/plugins briefs it as standing there, with the packages, contracts and retired contracts of the worktree's own brief, on a computer whose factory clone has no branch of the increment", async () => {
+type Slice = (typeof BOTH_SLICES)[number];
+type ByDiff = {
+  own: string;
+  elsewhere: string;
+  there(slice: Slice): Promise<Brief>;
+  command(folder: string, slice: Slice): Promise<string>;
+  tool(folder: string, slice: Slice, worktree?: string): Promise<string>;
+};
+
+async function byDiffOfGrownCheckout(run: (given: ByDiff) => Promise<void>): Promise<void> {
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel } = await reviewingPanel(library);
       const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
       const own = grownCheckout(IN_CHECKOUT_NUMBERED_EDIT, "1.1 · A wrong secret is answered 404", ADDED);
+      const elsewhere = localCheckout("main", true);
       const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
       const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-      const context = { folder: own, library, project: library.name, session: "person:test", server: storytree } as never;
+      const call = { library, storytree, project: library.name };
       try {
         await onFactory(given.factory, async () => {
           const diff = execFileSync("git", ["diff", "origin/main"], { cwd: own, encoding: "utf8" });
-          for (const slice of BOTH_SLICES) {
-            const there = await briefedByTool({ library, storytree, project: library.name }, { increment: increment.id, worktree: own, slice });
-            const byDiff = savedBrief((await verbs.get("brief")!.act({ increment: increment.id, diff, slice } as never, context, words)).text);
-
-            assert.doesNotMatch(byDiff, /is crossed only/, `the ${slice} slice`);
-            const judged = (text: string) => text.split("\n").filter((line) => /packages it touches: |^Contracts \(|^Retired contracts \(/.test(line)).map((line) => line.replace(/^Review \d+ of /, ""));
-            assert.deepEqual(judged(byDiff), judged(briefText(there)), `the ${slice} slice`);
-            for (const { id } of [...there.contracts, ...there.retired!]) assert.ok(byDiff.includes(id), `the ${slice} slice lists ${id}`);
-          }
+          await run({
+            own,
+            elsewhere,
+            there: (slice) => briefedByTool(call, { increment: increment.id, worktree: own, slice }),
+            command: async (folder, slice) => {
+              const context = { folder, library, project: library.name, session: "person:test", server: storytree } as never;
+              return savedBrief((await verbs.get("brief")!.act({ increment: increment.id, diff, slice } as never, context, words)).text);
+            },
+            tool: async (folder, slice, worktree) => briefText(await briefedByTool({ ...call, folder }, { increment: increment.id, diff, slice, ...(worktree === undefined ? {} : { worktree }) })),
+          });
         });
       } finally {
         await removeTemp(own);
+        await removeTemp(elsewhere);
       }
     });
   });
+}
+
+function assertStandsAs(byDiff: string, there: Brief, what: string): void {
+  assert.doesNotMatch(byDiff, /is crossed only/, what);
+  const judged = (text: string) => text.split("\n").filter((line) => /packages it touches: |^Contracts \(|^Retired contracts \(/.test(line)).map((line) => line.replace(/^Review \d+ of /, ""));
+  assert.deepEqual(judged(byDiff), judged(briefText(there)), what);
+  for (const { id } of [...there.contracts, ...there.retired!]) assert.ok(byDiff.includes(id), `${what} lists ${id}`);
+}
+
+test("15.82 · `quality brief --diff` run from a checkout holding the plugin in factory/plugins briefs it as standing there, with the packages, contracts and retired contracts of the worktree's own brief, on a computer whose factory clone has no branch of the increment", async () => {
+  await byDiffOfGrownCheckout(async ({ own, there, command }) => {
+    for (const slice of BOTH_SLICES) {
+      const worktrees = await there(slice);
+      assertStandsAs(await command(own, slice), worktrees, `the ${slice} slice`);
+    }
+  });
 });
+
+test("15.82 · the quality_brief tool given `diff` from a session whose folder is a checkout holding the plugin briefs it as standing there, and given `diff` and `worktree` reads the worktree's standing, not the session folder's", async () => {
+  await byDiffOfGrownCheckout(async ({ own, elsewhere, there, tool }) => {
+    for (const slice of BOTH_SLICES) {
+      const worktrees = await there(slice);
+      assertStandsAs(await tool(own, slice), worktrees, `the ${slice} slice from the session's folder`);
+      assertStandsAs(await tool(elsewhere, slice, own), worktrees, `the ${slice} slice from the worktree, the session's folder holding no plugin`);
+      assert.match(await tool(own, slice, elsewhere), /voice is crossed only/, `the ${slice} slice of a worktree holding no plugin, the session's folder holding one`);
+    }
+  });
+});
+
+for (const door of ["command", "tool"] as const) {
+  const asked = door === "command" ? "`quality brief --diff` run" : "the quality_brief tool given `diff`";
+  test(`15.82 · ${asked} from a subfolder of a checkout holding the plugin briefs it as standing there, as from the checkout's top folder`, async () => {
+    await byDiffOfGrownCheckout(async (given) => {
+      const below = join(given.own, "packages", "reviewing", "src");
+      mkdirSync(below, { recursive: true });
+      for (const slice of BOTH_SLICES) {
+        const worktrees = await given.there(slice);
+        assertStandsAs(await given[door](below, slice), worktrees, `the ${slice} slice`);
+      }
+    });
+  });
+}
 
 test("15.82 · an increment naming only a storytree capability, whose change adds a contract to the plan of a plugin standing in the checkout, is briefed with that plugin capability and its contracts read from the change's plan file", async (t) => {
   pinFactory(t);

@@ -174,6 +174,9 @@ test("12.44 · recordFyi about an experiment record that rewrites its unheard FY
     assert.equal(await reasonOf(), undefined, "none takes the reason away");
     assert.deepEqual((await lib.offeredFyis()).map((fyi) => fyi.id), []);
 
+    await rewrite("The arms broke again", { reason: "broken" });
+    assert.equal(await reasonOf(), "broken");
+
     const other = await lib.recordFyi({ title: "The builds are stuck", what: "It happened", about: "PR #9", by: "watcher", at: "2026-12-01T09:00:00.000Z", reason: "stuck" });
     const history = await lib.history();
     await assert.rejects(rewrite("The arms and the builds", { replaces: [id, other.id] }), (error: unknown) => error instanceof RangeError && error.message.includes(other.id) && !error.message.includes(id));

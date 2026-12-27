@@ -282,7 +282,7 @@ test("1.53 · a command connects to the library with bounds that let an idle dat
     [{ address: "postgres://storytree_library@library.example.com:5432/postgres" }, atOnce],
     [{ address: "postgresql://storytree_library@library.example.com/postgres" }, atOnce],
     [{ address: "postgres://wss@wss.example.com/wss?application_name=wss://" }, atOnce],
-    [{ url: "postgres://postgres:postgres@127.0.0.1:5432/postgres" }, atOnce],
+    [{ url: "postgres://postgres@127.0.0.1:5432/postgres" }, atOnce],
   ] as const) {
     const opened = {} as Storytree;
     const asked: ConnectOptions[] = [];

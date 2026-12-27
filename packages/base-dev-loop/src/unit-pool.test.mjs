@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { fixture } from "./testing/unit-run-fixtures.mjs";
 import { DEFAULT_JOBS, runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
+import { recordTimings } from "./unit-run.mjs";
+
+const runner = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
 
 test("4.10 · a pool runs at most its jobs at once, starts the next as one ends, and starts none once stopped", async () => {
   let now = 0;
@@ -105,4 +111,46 @@ test("4.23 · --shard=<i>/<n> is taken from the arguments as shard i of n; one m
   for (const bad of ["--shard=3/2", "--shard=0/2", "--shard=1/1", "--shard=a/2", "--shard=1"]) {
     assert.match(takeShard([bad]).refusal ?? "", /--shard=<i>\/<n>/, bad);
   }
+});
+
+test("4.55 · pnpm test --shard counts a unit with no recorded pass as long as its package.json's testLimitMs says, a recorded pass time still wins, and a unit that states nothing weighs the median of the recorded passes", (t) => {
+  const stated = {
+    "factory/plugins/dev-loop": 900_000,
+    "factory/plugins/runner": 600_000,
+    "packages/brief": 20_000,
+    "packages/cli": undefined,
+    "packages/forest": undefined,
+    "packages/library": undefined,
+    "packages/map": 900_000,
+    "packages/plain": undefined,
+  };
+  const files = { "package.json": JSON.stringify({ name: "root", private: true }) };
+  for (const [unit, testLimitMs] of Object.entries(stated)) {
+    files[`${unit}/package.json`] = JSON.stringify({ name: `@w/${path.basename(unit)}`, testLimitMs });
+    files[`${unit}/src/a.test.mjs`] = "";
+  }
+  const root = fixture(t, files);
+  writeFileSync(path.join(root, "run.mjs"), `const { testCommand } = await import(${JSON.stringify(runner)});
+testCommand({ root: ${JSON.stringify(root)} });
+`);
+  const home = path.join(root, "home");
+  const passed = (ms) => ({ result: "pass", ms });
+  recordTimings({
+    "packages/cli": passed(330_000),
+    "packages/forest": passed(200_000),
+    "packages/library": passed(140_000),
+    "packages/map": passed(120_000),
+    "factory/plugins/runner": { result: "fail", ms: 360_000, timedOut: true },
+  }, { home });
+  const env = { ...process.env, STORYTREE_HOME: home };
+  for (const name of ["NODE_TEST_CONTEXT", "STORYTREE_TEST_DEADLINE", "STORYTREE_TEST_JOBS", "STORYTREE_TEST_SCOPE"]) delete env[name];
+
+  const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), "run.mjs", "--full", "--shard=1/3", "--scope"], { cwd: root, env, encoding: "utf8", timeout: 60_000 });
+  const output = `${run.stdout}${run.stderr}`;
+  assert.equal(run.status, 0, output);
+  assert.deepEqual(run.stdout.split("\n").filter((line) => /^shard \d+\/\d+: /.test(line)), [
+    "shard 1/3: factory/plugins/dev-loop",
+    "shard 2/3: factory/plugins/runner, packages/plain, packages/brief",
+    "shard 3/3: packages/cli, packages/forest, packages/library, packages/map",
+  ], output);
 });

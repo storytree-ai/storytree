@@ -215,6 +215,44 @@ test("1.38 retiring a system record a product reads from its factory is all or n
   });
 });
 
+test("1.63 · Retiring a system record a product only inherits from its factory, when the database fails the write of the product's own copy, rejects with that failure and its own code, never the aborted transaction's, and leaves the record still read from the factory", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string) => ({ title, description: `${title}.`, statement: "The factory's wording.", why: "It helps.", howToApply: "Do it." });
+    const failures = [
+      { record: await made.knowledge.writeKnowledge("principle", principle("Keep it small")), code: "40P01", message: "deadlock detected writing the copy" },
+      { record: await made.knowledge.writeKnowledge("principle", principle("Test first")), code: "53100", message: "the disk is full writing the copy" },
+    ];
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.close();
+    const built = await storytree.openProject(product);
+    await withTestClient(async (client) => {
+      await client.query(`CREATE FUNCTION fail_copy() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION USING ERRCODE = TG_ARGV[0], MESSAGE = TG_ARGV[1]; END $$`);
+      for (const [index, { record, code, message }] of failures.entries()) {
+        await client.query(`CREATE TRIGGER fail_copy_${index} BEFORE INSERT ON record FOR EACH ROW WHEN (NEW.id = '${record.id}') EXECUTE FUNCTION fail_copy('${code}', '${message}')`);
+      }
+    }, databaseOf(product));
+
+    const rejected: unknown[] = [];
+    for (const { record } of failures) {
+      rejected.push(await built.records.retire(record.id, "not part of this product").then(
+        () => "retired",
+        (error: unknown) => [(error as { code?: unknown }).code, (error as Error).message],
+      ));
+    }
+
+    assert.deepEqual(rejected, failures.map(({ code, message }) => [code, message]));
+    for (const { record } of failures) {
+      assert.deepEqual(await built.records.get(record.id), await made.records.get(record.id), "the product still reads the factory's record");
+      assert.deepEqual(await built.records.history({ id: record.id }), [], "the product wrote nothing under its id");
+    }
+    assert.deepEqual((await built.records.list("principle")).map((each) => each.id), failures.map(({ record }) => record.id).sort());
+  });
+});
+
 test("1.39 a product's inherited records are the factory's system records it reads and holds no record of its own for: its copies, shadows, retirements and the factory's memory left out (ADR-1040)", async () => {
   const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
   await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {

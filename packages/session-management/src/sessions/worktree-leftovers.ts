@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readlinkSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { runGit } from "../activity/git.js";
@@ -128,5 +128,8 @@ export function inside(parent: string, child: string): boolean {
 }
 
 export function headMovedAt(folder: string, git: Git): number {
-  return statSync(path.resolve(folder, git(folder, ["rev-parse", "--git-path", "logs/HEAD"]))).mtimeMs;
+  const file = (name: string) => path.resolve(folder, git(folder, ["rev-parse", "--git-path", name]));
+  const newest = readFileSync(file("logs/HEAD"), "utf8").trim().split("\n").at(-1) ?? "";
+  if (newest !== "") return Number(/> (\d+) /.exec(newest)?.[1]) * 1000;
+  return Math.max(Number(git(folder, ["log", "-1", "--no-show-signature", "--format=%ct", "HEAD"])) * 1000, statSync(file("HEAD")).mtimeMs);
 }

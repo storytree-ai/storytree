@@ -50,7 +50,7 @@ export function worktreesSaid(kept: readonly KeptWorktree[]): string {
 }
 
 function uncommittedFiles(folder: string): string[] {
-  const entries = runGit(["status", "--porcelain", "-z"], { cwd: folder, timeout: TIMEOUT_MS, maxBuffer: 1 << 26 }).split("\0").filter((entry) => entry !== "");
+  const entries = runGit(["status", "--porcelain", "-z", "--untracked-files=all"], { cwd: folder, timeout: TIMEOUT_MS, maxBuffer: 1 << 26 }).split("\0").filter((entry) => entry !== "");
   const files: string[] = [];
   for (let at = 0; at < entries.length; at++) {
     const entry = entries[at] as string;

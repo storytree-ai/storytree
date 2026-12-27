@@ -71,7 +71,8 @@ console.log(survey["story-shop"].files.length);`;
   }
 });
 
-function offThreadWatched(t: TestContext) {
+async function offThreadWatched(t: TestContext) {
+  await new Promise(setImmediate);
   let started = 0;
   const count = () => { started += 1; };
   process.on("worker", count);
@@ -89,7 +90,7 @@ function offThreadWatched(t: TestContext) {
 }
 
 test("8.76 · a read still waiting when an off-thread survey reader closes is refused saying the reader is closed", async (t) => {
-  const { reader, outcome, started } = offThreadWatched(t);
+  const { reader, outcome, started } = await offThreadWatched(t);
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-closed-"));
   t.after(() => removeTemp(folder));
   const waiting = [outcome(reader.read(path.join(folder, "one"), tree)), outcome(reader.read(path.join(folder, "two"), tree))];
@@ -99,7 +100,7 @@ test("8.76 · a read still waiting when an off-thread survey reader closes is re
 });
 
 test("8.76 · a read asked after an off-thread survey reader's close is refused saying the reader is closed, and starts no worker", async (t) => {
-  const { reader, outcome, started } = offThreadWatched(t);
+  const { reader, outcome, started } = await offThreadWatched(t);
   const folder = await mkdtemp(path.join(tmpdir(), "code-survey-closed-"));
   t.after(() => removeTemp(folder));
   await reader.close();

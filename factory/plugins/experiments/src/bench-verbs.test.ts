@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -56,6 +57,46 @@ test("9.2 · Experiments declares `experiment bench sweep`, a dry run unless giv
         }
         assert.ok(!answer.text.includes("fresh-clone.bin"), `a bench not yet due would delete nothing: ${answer.text}`);
         assert.ok(!answer.text.includes("design.md"), "an unlisted name is not in what would go");
+      } finally {
+        for (const [name, value] of Object.entries(before)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
+      }
+    });
+  });
+});
+
+test("9.2 · `experiment bench sweep --apply` deletes what is due and its answer says deleted, and a bench whose study is not closed is answered as not closed and keeps its names", async () => {
+  const [family] = EXPERIMENT_FAMILIES;
+  const sweepVerb = family!.families!.find((one) => one.name === "bench")!.verbs[0]!;
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  await withTempDir(async (home) => {
+    await withLibrary(async (library) => {
+      const arc = await library.createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
+      const due = await library.addIncrement({ arc: arc.id, title: "Due study", objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date: daysAgo(31) } });
+      const open = await library.addIncrement({ arc: arc.id, title: "Open study", objective: "Run it", body: "Run it." });
+      const dueFolder = path.join(home, "storytree-lanes", "due-bench");
+      const openFolder = path.join(home, "storytree-experiments", "open-bench");
+      for (const [folder, study, name, bytes] of [[dueFolder, due.id, "clone.bin", 4], [openFolder, open.id, "kept.bin", 3]] as const) {
+        await mkdir(folder, { recursive: true });
+        await writeFile(path.join(folder, "BENCH.json"), JSON.stringify({ study, bench: [name] }));
+        await writeFile(path.join(folder, name), Buffer.alloc(bytes));
+      }
+      const context: VerbContext = { library, project: "storytree", session: "s", folder: home };
+      process.env.HOME = home;
+      process.env.USERPROFILE = home;
+      try {
+        assert.equal(homedir(), home, "the sweep only ever sees the temporary home");
+        const answer = await sweepVerb.act({ apply: true }, context, WORDS);
+
+        assert.equal(answer.text, [
+          "Swept study benches.",
+          `${dueFolder}: study ${due.id}, closed ${daysAgo(31)}, due ${daysAfter(daysAgo(31), 30)}, 4 bytes: deleted clone.bin`,
+          `${openFolder}: study ${open.id}, not closed, 3 bytes: nothing yet`,
+        ].join("\n"));
+        assert.deepEqual(await readdir(dueFolder), ["BENCH.json"]);
+        assert.deepEqual(await readdir(openFolder).then((names) => names.sort()), ["BENCH.json", "kept.bin"]);
       } finally {
         for (const [name, value] of Object.entries(before)) {
           if (value === undefined) delete process.env[name];

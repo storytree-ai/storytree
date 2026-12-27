@@ -10,6 +10,8 @@ import { setTimeout as latency } from "node:timers/promises";
 import { promisify } from "node:util";
 
 import { PLUGIN_FOLDER } from "@storytree/claude-code-mod";
+import { connect } from "@storytree/library";
+import { planUsageStore, readingHistory } from "@storytree/plan-usage";
 import { sessionsFrom } from "@storytree/session-management";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
@@ -2991,6 +2993,36 @@ test("22.11 · a Claude usage-limit stop fails closed with no Kimi run when ther
   });
 });
 
+async function claudeLimitLane(t) {
+  const options = await lane(t);
+  options.env.FAST_FAIL_S = "0";
+  await engineSet(options, { fallback: ["claude", "kimi"] });
+  await secrets(options, { CLAUDE_CODE_OAUTH_TOKEN: "test-login", KIMI_API_KEY: "kimi-test-key" });
+  await force(options, "claude");
+  options.fetch = kimiModels;
+  return options;
+}
+
+test("22.11 · the hand-over brief kimi is given points at the Claude run's own log", async (t) => {
+  const options = await claudeLimitLane(t);
+  options.commands.claude = claudeSaying("Claude AI usage limit reached|1760000000", "log", 1);
+  options.commands.kimi = command(receipt);
+  assert.equal(await runLane(options), 0, options.lines.join("\n"));
+  const ran = JSON.parse(await readFile(join(options.lanesDir, "lane.kimi.log"), "utf8"));
+  assert.match(ran.args[1], /\(its log: [^)]+\)/);
+  assert.equal(ran.args[1].match(/\(its log: ([^)]+)\)/)[1], options.log);
+});
+
+test("22.11 · a Claude run ended by a signal is not handed to kimi, though it said the usage-limit words", { skip: process.platform === "win32" && "platform:posix: Windows reports no signal for a process that ends itself" }, async (t) => {
+  const options = await claudeLimitLane(t);
+  const kimiRan = join(options.home, "kimi-ran");
+  options.commands.claude = command("require('node:fs').writeSync(2,'Claude AI usage limit reached|1760000000\\n');process.kill(process.pid,'SIGKILL');");
+  options.commands.kimi = command(`require('node:fs').writeFileSync(${JSON.stringify(kimiRan)},'1');`);
+  assert.equal(await runLane(options), 137, options.lines.join("\n"));
+  await assert.rejects(readFile(kimiRan), { code: "ENOENT" }, `no kimi run: ${options.lines.join("\n")}`);
+  assert.equal(await readFile(options.err, "utf8"), "Claude AI usage limit reached|1760000000\n");
+});
+
 const modelRecorder = (name, runs) => `const fs=require('node:fs');const a=process.argv;fs.appendFileSync(${JSON.stringify(runs)},JSON.stringify({engine:${JSON.stringify(name)},resume:a.includes('--resume'),flag:a.includes('--model')?a[a.indexOf('--model')+1]:null,model:process.env.STORYTREE_MODEL??null})+'\\n');`;
 const modelsTold = async (runs) => (await readFile(runs, "utf8")).trim().split("\n").map((line) => JSON.parse(line)).map(({ engine, resume, flag, model }) => [engine, resume, flag, model]);
 const poolModels = (options, { claude, codex, ...engines } = {}) => engineSet(options, { codex: codex ? { model: codex } : {}, claude: claude ? { model: claude } : {}, ...engines });
@@ -3132,6 +3164,23 @@ test("32.1 · a Codex run records nothing though its log holds a rate_limit_even
     assert.equal(await runLane(options), 0, options.lines.join("\n"));
     assert.deepEqual(recorded, [{ event: control, machine: hostname() }], "the same recorder takes a Claude run's seven-day event, so the empty list above is the run's own");
   });
+});
+
+test("32.1 · with no recorder given, a Claude lane's seven-day reading reaches plan usage's recorder in the library this computer's setting names, as Claude's week on this machine", async (t) => {
+  const options = await lane(t);
+  await force(options, "claude");
+  const session = `default-recorder-${newKey()}`;
+  options.commands.claude = sayingLines({ ...rateLimitEvent(0.66, "default-recorder"), session_id: session });
+  const home = join(options.home, ".storytree", "0.3");
+  await mkdir(home);
+  storytreeHomeOnTestLibrary(t, home);
+  options.env.STORYTREE_HOME = home;
+  assert.equal(await runLane(options), 0, options.lines.join("\n"));
+  const server = await connect({ url: process.env.STORYTREE_TEST_PG_URL });
+  t.after(() => server.close());
+  const recorded = (await readingHistory(await planUsageStore(server), { engine: "claude" })).filter((reading) => reading.session === session);
+  assert.deepEqual(recorded.map(({ seenAt: _seen, ...reading }) => reading), [{ engine: "claude", window: "week", percent: 66, resetsAt: "2026-12-12T01:00:00.000Z",
+    source: "Claude Code rate_limit_event", machine: hostname(), session }], options.lines.join("\n"));
 });
 
 test("32.1 · a recorder that fails is said in the runner's output with its message, and the lane's outcome is the engine's, for a clean exit and a failing one", async (t) => {

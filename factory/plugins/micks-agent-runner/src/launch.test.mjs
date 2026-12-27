@@ -20,7 +20,7 @@ import { google, ledgerOf, objectName, uploaded, writeKey } from "./fixtures/goo
 import { leaseOpener, newKey, queuedRuns, storytreeHomeOnTestLibrary, unreachableLeases } from "./fixtures/leases.mjs";
 import { LONG_LINE, LONG_LINE_TEXT, NO_ROOM, NO_ROOM_TEXT, readingWith, ROOMY, ROOMY_TEXT, SHORT_LINE, SHORT_LINE_TEXT, TWO_ROOM, TWO_ROOM_TEXT } from "./fixtures/readings.mjs";
 import { CLAIM_REFUSED, SIGNALED } from "./runner.mjs";
-import { contextBrief, readLaneContext } from "./feed.mjs";
+import { contextBrief, POOL_SESSION, readLaneContext } from "./feed.mjs";
 
 const run = promisify(execFile);
 const now = () => Date.parse("2026-10-08T04:00:00Z");
@@ -357,6 +357,23 @@ test("31.1 · the dispatcher's main hears a given looked with the reading of eac
   b.looked = async (reading) => { heard.push(reading); };
   assert.equal(await main(["pool"], b), 0);
   assert.deepEqual(heard, [{ ready: 0, free: 0 }, { ready: 0, free: 1 }]);
+});
+
+test("31.1 · by default the dispatcher writes a look's reading to storytree's activity log as one pool-looked line from the pool, and the unchanged look after it writes none", async (t) => {
+  const { testServerUrl } = await import("@storytree/library/testing/pg");
+  const { openActivityLog } = await import("@storytree/session-management");
+  const b = await box(t, { count: async () => 0, maxLanes: async () => 37 });
+  delete b.looked;
+  storytreeHomeOnTestLibrary(t, b.lanesDir);
+  const log = await openActivityLog(testServerUrl(), { machine: "launch-test" });
+  t.after(() => log.close());
+  const written = () => log.lines("storytree", { kinds: ["pool-looked"] });
+  const before = (await written()).length;
+  assert.equal(await main(["pool"], b), 0, b.lines.join("\n"));
+  assert.equal(b.events.filter((one) => one === "sleep").length, 2, "two looks");
+  const added = (await written()).slice(before);
+  assert.deepEqual(added.map(({ kind, session, harness, source, ready, free }) => ({ kind, session, harness, source, ready, free })),
+    [{ kind: "pool-looked", session: POOL_SESSION, harness: "pool", source: "tool", ready: 0, free: 37 }], b.lines.join("\n"));
 });
 
 test("26.1 · a dispatcher lane asking for room after a command-line starter does not take the room they wait for first", async (t) => {

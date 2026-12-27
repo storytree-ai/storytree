@@ -47,6 +47,26 @@ test("8.39 pnpm lag:desktop's Electron launcher comes from the checkout's own pl
   assert.equal(typeof (await electronOf(checkout))?.launch, "function");
 });
 
+test("8.39 pnpm lag:desktop takes _electron from the checkout's playwright-core whether the name comes as the module's own or as its CommonJS default's", async (t) => {
+  const held = process.env.STORYTREE_CHECKOUT;
+  delete process.env.STORYTREE_CHECKOUT;
+  t.after(() => { if (held !== undefined) process.env.STORYTREE_CHECKOUT = held; });
+  for (const [type, source, from] of [
+    ["module", 'export const _electron = { from: "the module" };\n', "the module"],
+    ["commonjs", 'const api = { _electron: { from: "the default" } };\nmodule.exports = api;\n', "the default"],
+  ]) {
+    const folder = mkdtempSync(path.join(tmpdir(), "lag-playwright-"));
+    t.after(() => removeTemp(folder));
+    for (const [name, kind, text] of [[path.join("@storytree", "map-renderer"), "commonjs", ""], ["playwright-core", type, source]]) {
+      const at = path.join(folder, "node_modules", name);
+      mkdirSync(at, { recursive: true });
+      writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: name.replaceAll(path.sep, "/"), type: kind, main: "index.js" }));
+      writeFileSync(path.join(at, "index.js"), text);
+    }
+    assert.deepEqual(await electronOf(folder), { from });
+  }
+});
+
 test("8.3 pnpm lag:desktop --home starts cold on a new home and warm on one an earlier run left", async () => {
   const from = mkdtempSync(path.join(tmpdir(), "lag-home-from-"));
   const home = path.join(mkdtempSync(path.join(tmpdir(), "lag-home-")), "run");
@@ -186,6 +206,38 @@ test("8.6 pnpm lag:desktop starts the app on a home naming the seeded library, i
     await removeTemp(home);
     await removeTemp(out);
   }
+});
+
+test("8.6 pnpm lag:desktop by default starts the app under Electron, giving the launcher the built app, the seeded project and a home naming the seeded library", async (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), "lag-launch-"));
+  t.after(() => removeTemp(base));
+  const home = path.join(base, "home"), temp = path.join(base, "temp"), app = path.join(base, "app");
+  for (const folder of [home, temp, path.join(app, "dist")]) mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(app, "dist", "main.cjs"), "");
+  const { PGPASSWORD } = configureLeaseHome(home);
+  const launched = path.join(base, "launched.json"), recorder = path.join(base, "record-launch.mjs"), electron = path.join(base, "electron");
+  writeFileSync(recorder, `import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { reach } from ${JSON.stringify(new URL("./reach.mjs", import.meta.url).href)};
+const playwright = await reach(process.env.STORYTREE_CHECKOUT, "playwright-core", ["@storytree/map-renderer"]);
+(playwright._electron ?? playwright.default._electron).launch = async ({ executablePath, args, env }) => {
+  writeFileSync(${JSON.stringify(launched)}, JSON.stringify({ executablePath, args, settings: JSON.parse(readFileSync(path.join(env.STORYTREE_HOME, "settings.json"), "utf8")) }));
+  throw new Error("launch recorded, no Electron started");
+};
+`);
+  const { STORYTREE_HEAVY_LOCK_HOLDER: _holder, APP_DIR: _app, ELECTRON_ARGS: _args, ...env } = process.env;
+  const run = spawn(process.execPath, ["--import", "tsx", "--import", pathToFileURL(recorder).href, fileURLToPath(new URL("./desktop-lag.mjs", import.meta.url)), "--sizes", "standard", "--out", path.join(base, "out")], {
+    cwd: checkout, env: { ...env, STORYTREE_HOME: home, PGPASSWORD, TMPDIR: temp, TMP: temp, TEMP: temp, APP_DIR: app, ELECTRON_EXE: electron }, stdio: ["ignore", "pipe", "pipe"], timeout: 120_000,
+  });
+  let said = "";
+  for (const stream of [run.stdout, run.stderr]) stream.on("data", (data) => { said += data; });
+  const code = await new Promise((done) => run.on("close", done));
+  assert.ok(existsSync(launched), `the Electron launcher was reached: ${said}`);
+  const address = new URL(process.env.STORYTREE_TEST_PG_URL);
+  address.password = "";
+  assert.deepEqual(JSON.parse(readFileSync(launched, "utf8")), { executablePath: electron, args: [app, "--project", "lag-standard"], settings: { library: { location: "postgres", address: address.toString() } } });
+  assert.equal(code, 1, said);
+  assert.match(said, /^lag:desktop: launch recorded, no Electron started$/m);
 });
 
 test("8.6 pnpm lag:desktop's Chromium page answers the Arcs board's start reads from the seeded library, not the stand-in bridge's empty defaults", async () => {

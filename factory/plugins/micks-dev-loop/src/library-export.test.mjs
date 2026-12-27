@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { reach } from "./reach.mjs";
 import { removeTemp, storytree } from "./testing.mjs";
@@ -43,6 +47,48 @@ test("5.2 a story and its decisions print as files, the story's and each capabil
     );
     assert.match(printed.get("decisions/adr-0998.md"), /^- \*\*Front cover of:\*\* none$/m, "a decision on no shelf says so");
   });
+});
+
+test("5.10 pnpm library:export reads the library the setting names, the app's own or a Postgres address, and says which", { timeout: 180_000 }, async (t) => {
+  const { start } = await reach(storytree, "@storytree/local-postgres");
+  const base = mkdtempSync(path.join(tmpdir(), "library-export-setting-"));
+  const own = path.join(base, "own"), named = path.join(base, "named");
+  let server;
+  t.after(async () => {
+    await server?.stop();
+    await removeTemp(base);
+  });
+  server = await start({ dataDir: path.join(own, "pgdata"), owner: "the storytree 0.3 desktop app" });
+  const seeding = await connect({ url: server.url });
+  try {
+    const library = await seeding.openProject("storytree");
+    try {
+      await library.addStory({ title: "The kettle", description: "The kettle boils water." });
+    } finally {
+      await library.close();
+    }
+  } finally {
+    await seeding.close();
+  }
+  const address = new URL(server.url);
+  const password = decodeURIComponent(address.password);
+  address.password = "";
+  mkdirSync(named);
+  writeFileSync(path.join(named, "settings.json"), JSON.stringify({ library: { location: "postgres", address: address.href } }));
+  const tsx = pathToFileURL(createRequire(path.join(storytree, "package.json")).resolve("tsx")).href;
+
+  for (const [home, env, said] of [
+    [own, {}, `the app's library: ${path.join(own, "pgdata")}`],
+    [named, { PGPASSWORD: password }, `the library at ${address.href}`],
+  ]) {
+    const root = path.join(base, `${path.basename(home)}-root`);
+    mkdirSync(root);
+    const { stdout } = await promisify(execFile)(process.execPath, ["--import", tsx, fileURLToPath(new URL("./export-library.mjs", import.meta.url))], {
+      cwd: root, encoding: "utf8", timeout: 60_000, env: { ...process.env, STORYTREE_CHECKOUT: storytree, STORYTREE_HOME: home, ...env },
+    });
+    assert.ok(stdout.split(/\r?\n/).includes(said), stdout);
+    assert.equal(readFileSync(path.join(root, "library-export", "stories", "kettle.md"), "utf8").split("\n")[0], "# Story: the kettle", stdout);
+  }
 });
 
 test("5.11 the fold moves each story-text definition into the text of the story or capability behind its cover, in the order written, and retires it; one with no cover is listed and left, one behind a retired node's cover listed and retired; afterwards only a piece with no cover is left a definition", async (t) => {

@@ -4,7 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import pg from "pg";
-import { connect, type Library } from "@storytree/library";
+import { connect, type ConnectOptions, type Library, type Storytree } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
 
@@ -267,21 +267,32 @@ test("1.15 a command kept waiting on the library, here for another session's wri
   });
 });
 
-test("1.53 · a command's pool bounds let an idle database connection go at once, or after 10 seconds when the library's address is wss://, and hold at most four per pool; over the local library a command leaves none idle on the server while it waits on another session's write", async () => {
-  const { libraryPool } = door as unknown as { libraryPool?: (address?: string) => unknown };
-  assert.equal(typeof libraryPool, "function", "door.ts exports no libraryPool(address?) to choose the bounds by the library's address");
+test("1.53 · a command connects to the library with bounds that let an idle database connection go at once, or after 10 seconds when the library's address is wss://, and hold at most four per pool; over the local library it leaves none idle on the server while it waits on another session's write", async () => {
+  const { connectLibrary } = door as unknown as {
+    connectLibrary?: (open: (options: ConnectOptions) => Promise<Storytree>, library: ConnectOptions, onWait: (what: string) => void) => Promise<Storytree>;
+  };
+  assert.equal(typeof connectLibrary, "function", "door.ts exports no connectLibrary(connect, library, onWait) to connect with the bounds for the library's address");
   const kept = { idleMs: 10_000, maxConnections: 4 };
   const atOnce = { idleMs: 0, maxConnections: 4 };
-  for (const [address, bounds] of [
-    ["wss://storytree_library@library.example.com/postgres", kept],
-    ["wss://storytree_library@127.0.0.1:8443/postgres", kept],
-    ["WSS://storytree_library@library.example.com/postgres", kept],
-    ["postgres://storytree_library@library.example.com:5432/postgres", atOnce],
-    ["postgresql://storytree_library@library.example.com/postgres", atOnce],
-    ["postgres://wss@wss.example.com/wss?application_name=wss://", atOnce],
-    [undefined, atOnce],
+  const onWait = (): void => {};
+  for (const [library, bounds] of [
+    [{ address: "wss://storytree_library@library.example.com/postgres" }, kept],
+    [{ address: "wss://storytree_library@127.0.0.1:8443/postgres", connectTimeoutMs: 5_000 }, kept],
+    [{ address: "WSS://storytree_library@library.example.com/postgres" }, kept],
+    [{ address: "postgres://storytree_library@library.example.com:5432/postgres" }, atOnce],
+    [{ address: "postgresql://storytree_library@library.example.com/postgres" }, atOnce],
+    [{ address: "postgres://wss@wss.example.com/wss?application_name=wss://" }, atOnce],
+    [{ url: "postgres://postgres:postgres@127.0.0.1:5432/postgres" }, atOnce],
   ] as const) {
-    assert.deepEqual(libraryPool!(address), bounds, `the pool bounds for ${address ?? "no address"}`);
+    const opened = {} as Storytree;
+    const asked: ConnectOptions[] = [];
+    const connected = await connectLibrary!(async (options) => {
+      asked.push(options);
+      return opened;
+    }, library, onWait);
+    const where = JSON.stringify(library);
+    assert.deepEqual(asked, [{ ...library, ...bounds, onWait }], `what connect is asked for ${where}`);
+    assert.equal(connected, opened, `connectLibrary answers with connect's library for ${where}`);
   }
   await inWorld(command, async (world) => {
     const database = `storytree_${world.project}`;

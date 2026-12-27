@@ -7,7 +7,8 @@ import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type V
 import { narrowedSaid } from "./ranked.js";
 import { treeLines, treeSearch, type TreeHit } from "./tree.js";
 import { refuseStaleEdit } from "./stale-edit.js";
-import { libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid, type Reachable } from "./elsewhere.js";
+import { libraryNamed, PROJECT_INPUT } from "../../verbs/named-library.js";
+import { librariesNamed, PROJECTS_INPUT, unopenedSaid, type EveryReachable } from "./elsewhere.js";
 
 export type Found = Extract<NewLine, { kind: "note-read" }>["found"];
 
@@ -63,7 +64,7 @@ export interface NotesLibrary
   extends Pick<Knowledge, "search" | "frontCovers" | "editNote" | "recordDecision" | "defineTerm" | "writeKnowledge" | "rankAll" | "findPhrase">,
     Pick<DecisionLibrary, "decision" | "get" | "list" | "linkingIn">,
     Pick<SchemaRecords, "history">,
-    Reachable<NotesLibrary> {
+    EveryReachable<NotesLibrary> {
   naming(id: string): Promise<SchemaRecord[]>;
   holds(): Promise<{ readonly heldOn: Readonly<Record<string, readonly string[]>> }>;
   projectTree(): Promise<NotesTree>;

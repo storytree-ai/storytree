@@ -8,6 +8,7 @@
     "project/index.ts": "34 · Host project libraries",
     "records/index.ts": "36 · Records",
     "verbs/command-input.ts": "16 · Define the command shape",
+    "verbs/named-library.ts": "16 · Define the command shape",
     "verbs/verb.ts": "16 · Define the command shape",
     "work/index.ts": "32 · Coordinate the work",
     "work/routing.ts": "32 · Coordinate the work",

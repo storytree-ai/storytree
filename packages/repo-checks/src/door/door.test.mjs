@@ -13,6 +13,7 @@ import * as commentHatches from "./comment-hatches.mjs";
 import * as coverageMap from "./coverage-map.mjs";
 import * as evidenceCheck from "./evidence-check.mjs";
 import * as gate from "./gate.mjs";
+import * as heldStoryTests from "./held-story-tests.mjs";
 import * as index from "./index.mjs";
 import * as leakScan from "./leak-scan.mjs";
 import * as libraryPilot from "./library-pilot.mjs";
@@ -28,8 +29,7 @@ import * as startedDirectly from "./started-directly.mjs";
 import * as testProgram from "./test.mjs";
 import * as testRun from "./test-run.mjs";
 
-const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "started-directly.mjs": startedDirectly, "test.mjs": testProgram, "test-run.mjs": testRun };
-const DOOR_FILES = [...Object.keys(DOOR_MODULES), "held-story-tests.mjs"];
+const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "held-story-tests.mjs": heldStoryTests, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "started-directly.mjs": startedDirectly, "test.mjs": testProgram, "test-run.mjs": testRun };
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SRC = "packages/repo-checks/src/";
 const DOOR = `${SRC}door/`;
@@ -109,7 +109,7 @@ test("13.8 · the git hooks the dev loop installs run check files that exist", (
 
 test("13.8 · importing every file in src/door/ starts no program: no output, no exit code", () => {
   const files = readdirSync(path.join(ROOT, DOOR)).filter((name) => /\.(mjs|ts)$/.test(name) && !/\.test\.(mjs|ts)$/.test(name));
-  assert.deepEqual(files.sort(), DOOR_FILES.sort(), `${DOOR} holds exactly the door files listed here`);
+  assert.deepEqual(files.sort(), Object.keys(DOOR_MODULES).sort(), `${DOOR} holds exactly the door files this test imports`);
   assert.equal(process.exitCode, undefined);
   const urls = files.map((name) => pathToFileURL(path.join(ROOT, DOOR, name)).href);
   const script = 'for (const url of process.argv.slice(1)) await import(url); process.stdout.write(`imported ${process.exitCode ?? 0}`);';

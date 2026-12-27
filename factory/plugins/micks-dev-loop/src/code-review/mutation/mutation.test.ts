@@ -4292,8 +4292,9 @@ test("20.36 · a break on a line a test runs only from a copy of its file at ano
   try {
     write(dir, copyRun());
     const report = await mutationReport(dir, copyRunDiff);
-    assert.ok(report.ran);
-    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] });
+    const evidence = JSON.stringify({ leftOut: [], leftOutEvidence: {}, ...report }, null, 2);
+    assert.ok(report.ran, evidence);
+    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, evidence);
   } finally {
     await removeTemp(dir);
   }

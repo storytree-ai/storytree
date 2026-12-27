@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -1795,6 +1796,63 @@ test("15.53 · a kill run of a reviewer's own hit with a break the new test miss
       assert.deepEqual(taken.hits.filter(({ check }) => check === RED_RUN).map(({ file, line }) => ({ file, line })), [{ file: CUT_TEST, line: 4 }]);
     } finally {
       await removeTemp(dir);
+    }
+  });
+});
+
+const LIST_MOVED = fileURLToPath(new URL("../../../../../../packages/base-dev-loop/src/repeat-new-tests.mjs", import.meta.url));
+
+function noting(cases: readonly (readonly [title: string, body: string, options?: string])[]): string {
+  return [
+    'import { test } from "node:test";',
+    ...cases.map(([title, body, options]) => `test("${title}", ${options === undefined ? "" : `${options}, `}() => { note("${body}"); });`),
+    "",
+  ].join("\n");
+}
+
+test("15.84 · a test slice's new tests leave out each test the change lists in moved-tests.json as moved from another repository, once for each entry, keeping an altered one and one never listed, and leave none out when the change does not edit the list", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const there = driveCheckout({ "tools/a.test.mjs": noting([["9.1 · over there", "carried"], ["9.2 · over there", "untimed"], ["9.3 · over there", "before"], ["9.4 · over there", "twin"]]) });
+    const moved = "packages/library/src/moved.test.ts";
+    const own = driveCheckout({ [moved]: noting([
+      ["1.1 · carried", "carried"],
+      ["1.2 · gained a timeout", "untimed", "{ timeout: 300_000 }"],
+      ["1.3 · altered", "after"],
+      ["1.4 · never listed", "fresh"],
+      ["1.5 · first twin", "twin"],
+      ["1.6 · second twin", "twin"],
+    ]) }, { "packages/base-dev-loop/package.json": "{}\n" });
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: own });
+    const commit = () => {
+      git("add", "-A");
+      git("commit", "-qm", "more");
+    };
+    const listed = async () => (await briefedByTool({ library, storytree, project: library.name }, { increment, worktree: own, slice: "test" })).reds;
+    try {
+      execFileSync(process.execPath, [LIST_MOVED, "--moved-from", there], { cwd: own });
+      commit();
+
+      const reds = await listed();
+      const twin = (one: { test: string }) => one.test.endsWith("twin");
+      assert.deepEqual(reds?.filter((one) => !twin(one)), [
+        { file: moved, line: 4, test: "1.3 · altered", red: false },
+        { file: moved, line: 5, test: "1.4 · never listed", red: false },
+      ]);
+      assert.equal(reds?.filter(twin).length, 1, `one entry excuses one of the two tests with that body: ${reds?.map((one) => one.test).join("; ")}`);
+
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      const later = "packages/library/src/later.test.ts";
+      writeFileSync(join(own, later), noting([["2.1 · carried once more", "carried"], ["2.2 · untimed once more", "untimed"]]));
+      commit();
+      assert.deepEqual(await listed(), [
+        { file: later, line: 2, test: "2.1 · carried once more", red: false },
+        { file: later, line: 3, test: "2.2 · untimed once more", red: false },
+      ], "a list the change does not edit excuses nothing");
+    } finally {
+      await removeTemp(own);
+      await removeTemp(there);
     }
   });
 });

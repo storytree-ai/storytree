@@ -85,6 +85,13 @@ test("3.7 · an invoice adjustment or tax (a goodwill credit, say) is listed apa
   assert.deepEqual(reading.adjustments, [{ costType: "adjustment", cost: -500 }, { costType: "tax", cost: -50 }]);
   assert.equal(reading.topServices[0]?.share, 1);
   assert.deepEqual(reading.daily[0], { day: "2026-10-22", cost: 1 });
+
+  const inWindow = flatMonth();
+  inWindow.push({ invoiceMonth: "202610", day: "2026-10-25", project: CONFIG.project, service: "Invoice", currency: "AUD", costType: "adjustment", cost: -500, asOf: "2026-10-25T08:00:00Z" });
+  inWindow.push({ invoiceMonth: "202610", day: "2026-10-29", project: CONFIG.project, service: "Invoice", currency: "AUD", costType: "tax", cost: 50, asOf: "2026-10-29T08:00:00Z" });
+  const around = read(inWindow, now);
+  assert.equal(around.sevenDayMean, 1);
+  assert.equal(around.daySpike, false);
 });
 
 function otherRow(day: string, cost: number, asOf = `${day}T12:00:00Z`): SpendRow {

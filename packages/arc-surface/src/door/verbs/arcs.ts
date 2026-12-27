@@ -300,7 +300,7 @@ const incrementApplyPending = verb({
     const head = `Applied ${done.applied.length} of increment ${id}'s pending plan changes at the merge of PR #${number}${done.applied.length === 0 ? "" : `: ${done.applied.join(", ")}`}.`;
     return {
       text: left.length === 0 ? head : [head, `Not applied (${left.length}), queued as ${done.residue!.increment} to redo by hand:`, ...lines].join("\n"),
-      next: done.residue === undefined ? [] : [{ command: `library read ${done.residue.increment}`, tool: "open", why: "redo or let go of each change it could not apply" }],
+      next: done.residue === undefined ? [] : [{ command: `library read ${done.residue.increment}`, why: "redo or let go of each change it could not apply" }],
     };
   },
 });

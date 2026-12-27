@@ -603,3 +603,33 @@ test("17.49 · library history <id> --project <project> prints the record's hist
     assert.deepEqual(historyRefusal.next, readRefusal.next);
   });
 });
+
+const kindsNamed = (said: string): string[] => said.split("\n").find((line) => line.includes("the record types are "))?.split("the record types are ")[1]?.trimEnd().split(", ") ?? [];
+
+test("17.93 · library list with no kind is refused as misuse, saying it needs the kind of record and naming exactly the kinds library list of an unknown kind names, a handed story kind among them and a mounted plugin's not", async (t) => {
+  t.after(useStoryKinds([slip]));
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const note = { kind: "voice.note", version: 1, fields: { type: "object", properties: { words: { type: "string" } }, required: ["words"] }, writers: ["storytree_voice"] };
+  const library = await storytree.openProject(project, { kinds: [note] });
+  const list = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "list")! as Verb<VerbInputs, LibraryVerbContext>;
+  const context: LibraryVerbContext = { library, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const refused = async (kind?: string): Promise<Error> => list.act({ kind, where: [], all: false, open: false } as never, context, WORDS).then((answer) => assert.fail(answer.text), (error: unknown) => error as Error);
+
+  const unknown = (await refused("widget")).message;
+  const named = kindsNamed(unknown);
+  assert.ok(named.includes("decision") && named.includes("slip") && !named.includes("voice.note"), unknown);
+
+  const bare = await refused();
+  assert.ok(bare instanceof VerbRefusal && bare.misuse, bare.message);
+  assert.match(bare.message, /needs the kind of record/);
+  assert.doesNotMatch(bare.message, /voice\.note/);
+  assert.deepEqual(kindsNamed(bare.message).sort(), [...named].sort(), bare.message);
+});

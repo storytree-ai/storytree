@@ -13,6 +13,7 @@ import * as commentHatches from "./comment-hatches.mjs";
 import * as coverageMap from "./coverage-map.mjs";
 import * as evidenceCheck from "./evidence-check.mjs";
 import * as gate from "./gate.mjs";
+import * as heldStoryTests from "./held-story-tests.mjs";
 import * as index from "./index.mjs";
 import * as leakScan from "./leak-scan.mjs";
 import * as libraryPilot from "./library-pilot.mjs";
@@ -28,7 +29,7 @@ import * as startedDirectly from "./started-directly.mjs";
 import * as testProgram from "./test.mjs";
 import * as testRun from "./test-run.mjs";
 
-const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "started-directly.mjs": startedDirectly, "test.mjs": testProgram, "test-run.mjs": testRun };
+const DOOR_MODULES = { "allocation-rule.ts": allocationRule, "capability-list.mjs": capabilityList, "capture-runs.mjs": captureRuns, "check-own-health.mjs": checkOwnHealth, "comment-hatches.mjs": commentHatches, "coverage-map.mjs": coverageMap, "evidence-check.mjs": evidenceCheck, "gate.mjs": gate, "held-story-tests.mjs": heldStoryTests, "index.mjs": index, "leak-scan.mjs": leakScan, "library-pilot.mjs": libraryPilot, "library-reach.mjs": libraryReach, "library-server.mjs": libraryServer, "lint.mjs": lint, "lockfile-additions.mjs": lockfileAdditions, "mounted-parts.mjs": mountedParts, "package-rule.ts": packageRule, "push-check.mjs": pushCheck, "seed-records.mjs": seedRecords, "started-directly.mjs": startedDirectly, "test.mjs": testProgram, "test-run.mjs": testRun };
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const SRC = "packages/repo-checks/src/";
 const DOOR = `${SRC}door/`;

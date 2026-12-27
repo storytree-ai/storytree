@@ -200,11 +200,12 @@ async function pendedTitle(work: WorkModel, live: SchemaRecord<"contract">, earl
   const pended = earlier["title"];
   const moves = Object.hasOwn(fields, "capability") || Object.hasOwn(fields, "edge");
   const words = typeof pended === "string" ? numberedAs(pended, contractNumber(live.fields.title)) : undefined;
-  const other = otherPlace(fields);
-  const switched = other !== undefined && typeof earlier[other] === "string";
+  const to = fields["capability"] ?? fields["edge"];
+  const from = earlier["capability"] ?? earlier["edge"];
+  const elsewhere = typeof to === "string" && typeof from === "string" && to !== from;
   const back = merged["capability"] === live.fields.capability && merged["edge"] === live.fields.edge;
-  if (moves && back && (words !== undefined || switched)) return words;
-  if (!switched) return work.contractTitle(overlaid("contract", live.fields, earlier) as SchemaRecord<"contract">["fields"], fields, tested, live.id);
+  if (moves && back && (words !== undefined || elsewhere)) return words;
+  if (!elsewhere) return work.contractTitle(overlaid("contract", live.fields, earlier) as SchemaRecord<"contract">["fields"], fields, tested, live.id);
   return (await work.contractTitle(words === undefined ? live.fields : { ...live.fields, title: words }, fields, tested, live.id)) ?? words;
 }
 

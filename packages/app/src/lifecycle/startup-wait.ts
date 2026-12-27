@@ -1,4 +1,4 @@
-import { libraryProblem } from "./open-where-set.js";
+import { libraryProblem, STOPPING } from "./open-where-set.js";
 
 export const STARTUP_WAIT_MS = 120_000;
 
@@ -29,19 +29,23 @@ export interface Clock {
 export async function openPatiently<T>(options: Clock & {
   open(): Promise<T>;
   waiting(reason: string): void;
+  stopped(): boolean;
   within?: number;
 }): Promise<T> {
   const deadline = options.now() + (options.within ?? STARTUP_WAIT_MS);
-  for (let tries = 0; ; tries += 1) {
+  let failed: unknown = new Error(STOPPING);
+  for (let tries = 0; !options.stopped(); tries += 1) {
     try {
       return await options.open();
     } catch (error) {
+      failed = error;
       const delay = BACKOFF_MS[Math.min(tries, BACKOFF_MS.length - 1)]!;
-      if (!libraryUnreachable(error) || options.now() + delay > deadline) throw error;
+      if (options.stopped() || !libraryUnreachable(error) || options.now() + delay > deadline) break;
       options.waiting(waitingFor(error));
       await options.sleep(delay);
     }
   }
+  throw failed;
 }
 
 export async function keepTrying<T>(options: Clock & {
@@ -63,6 +67,7 @@ export async function keepTrying<T>(options: Clock & {
       options.failed(error);
       return;
     }
+    if (options.stopped()) return;
     options.opened(library);
     return;
   }
@@ -77,18 +82,19 @@ export async function openAtStartup<T>(options: Clock & {
   open(): Promise<T>;
   show(query: LibraryQuery): void;
   log(line: string): void;
-}): Promise<{ readonly opened: T } | { readonly problem: string; readonly unreachable: boolean }> {
+  stopped(): boolean;
+}): Promise<{ readonly opened: T } | { readonly problem: string; readonly unreachable: boolean } | { readonly stopped: true }> {
   try {
-    return {
-      opened: await openPatiently({
-        ...options,
-        waiting: (reason) => {
-          options.log(reason);
-          options.show({ waiting: reason });
-        },
-      }),
-    };
+    const opened = await openPatiently({
+      ...options,
+      waiting: (reason) => {
+        options.log(reason);
+        options.show({ waiting: reason });
+      },
+    });
+    return options.stopped() ? { stopped: true } : { opened };
   } catch (error) {
+    if (options.stopped()) return { stopped: true };
     const unreachable = libraryUnreachable(error);
     const problem = unreachable ? `${libraryProblem(error)} ${KEEPS_TRYING}` : libraryProblem(error);
     options.log(problem);

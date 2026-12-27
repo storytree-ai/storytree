@@ -40,7 +40,7 @@ interface Manifest {
 const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as Manifest;
 
 const NAMES: Readonly<Record<string, readonly string[]>> = {
-  ".": ["pageReads", "readSurfaces", "setSurface", "surfaceOn", "ReleaseUpdater", "installation", "releaseChannel", "releaseChannelChoice", "stableBuild", "TRAY_MENU", "buildLabel", "openAppLibrary"],
+  ".": ["pageReads", "readSurfaces", "setSurface", "surfaceOn", "ReleaseUpdater", "installation", "releaseChannel", "releaseChannelChoice", "stableBuild", "TRAY_MENU", "buildLabel", "keepLaunchRecord", "openAppLibrary"],
   "./lifecycle/bridge": ["LIFECYCLE_CHANNELS"],
   "./lifecycle/open-where-set": ["openAppLibrary", "libraryProblem"],
   "./lifecycle/stopping": ["appShutdown"],

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -19,6 +20,26 @@ export function launchToRecord({ appPath, execPath, packaged, installedHere }: L
   if (packaged !== undefined) return { command: packaged.portableFile ?? execPath, args: [] };
   if (installedHere) return undefined;
   return { command: execPath, args: [appPath] };
+}
+
+export interface KeepLaunchOptions {
+  readonly record: LaunchRecord | undefined;
+  readonly file: string;
+  readonly pid: number;
+  log(line: string): void;
+  error(line: string): void;
+}
+
+export function keepLaunchRecord({ record, file, pid, log, error }: KeepLaunchOptions): void {
+  if (record === undefined) {
+    log(`not recording how to open the app: ${file} stays with the installed app`);
+    return;
+  }
+  try {
+    writeFileSync(file, `${JSON.stringify({ ...record, pid }, null, 2)}\n`);
+  } catch (failure) {
+    error(`recording how to open the app: ${failure instanceof Error ? failure.message : String(failure)}`);
+  }
 }
 
 export interface BuildOptions {

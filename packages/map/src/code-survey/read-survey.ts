@@ -488,6 +488,8 @@ export function offThreadSurveyReader(workerFile: string | URL, options: { execA
   const codeName = options.keptIn === undefined ? undefined : surveyCodeName(workerFile);
   const keep: SurveyKeep | undefined = options.keptIn === undefined || codeName === undefined ? undefined : { folder: options.keptIn, code: codeName };
   let worker: Worker | undefined;
+  let closed = false;
+  const refusal = () => new Error("The code survey reader is closed.");
   let next = 0;
   const waiting = new Map<number, { resolve: (survey: ProjectSurvey) => void; reject: (error: Error) => void }>();
   const failAll = (error: Error) => {
@@ -514,6 +516,7 @@ export function offThreadSurveyReader(workerFile: string | URL, options: { execA
   return {
     read(folder: string, tree: AnnotatedTree, imports?: readonly ImportedFolder[]): Promise<ProjectSurvey> {
       return new Promise((resolve, reject) => {
+        if (closed) return reject(refusal());
         const id = next++;
         waiting.set(id, { resolve, reject });
         const asking = started();
@@ -522,8 +525,9 @@ export function offThreadSurveyReader(workerFile: string | URL, options: { execA
       });
     },
     async close(): Promise<void> {
+      closed = true;
       const stopping = worker;
-      worker = undefined;
+      failAll(refusal());
       await stopping?.terminate();
     },
   };

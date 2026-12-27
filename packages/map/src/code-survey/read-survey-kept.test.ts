@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { appendFile, chmod, copyFile, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
@@ -69,6 +69,43 @@ console.log(survey["story-shop"].files.length);`;
   } finally {
     await removeTemp(folder);
   }
+});
+
+async function offThreadWatched(t: TestContext) {
+  await new Promise(setImmediate);
+  let started = 0;
+  const count = () => { started += 1; };
+  process.on("worker", count);
+  const reader = offThreadSurveyReader(new URL("./survey-worker.ts", import.meta.url), { execArgv: ["--import", "tsx"] });
+  t.after(async () => {
+    process.off("worker", count);
+    await reader.close();
+  });
+  const outcome = (read: Promise<unknown>) => {
+    let said: string | undefined;
+    read.then(() => { said = "answered"; }, (error: Error) => { said = error.message; });
+    return () => waitUntil(() => said, 2_000, "the read to be answered or refused");
+  };
+  return { reader, outcome, started: async () => (await new Promise(setImmediate), started) };
+}
+
+test("8.76 · a read still waiting when an off-thread survey reader closes is refused saying the reader is closed", async (t) => {
+  const { reader, outcome, started } = await offThreadWatched(t);
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-closed-"));
+  t.after(() => removeTemp(folder));
+  const waiting = [outcome(reader.read(path.join(folder, "one"), tree)), outcome(reader.read(path.join(folder, "two"), tree))];
+  await reader.close();
+  for (const read of waiting) assert.equal(await read(), "The code survey reader is closed.");
+  assert.equal(await started(), 1);
+});
+
+test("8.76 · a read asked after an off-thread survey reader's close is refused saying the reader is closed, and starts no worker", async (t) => {
+  const { reader, outcome, started } = await offThreadWatched(t);
+  const folder = await mkdtemp(path.join(tmpdir(), "code-survey-closed-"));
+  t.after(() => removeTemp(folder));
+  await reader.close();
+  assert.equal(await outcome(reader.read(folder, tree))(), "The code survey reader is closed.");
+  assert.equal(await started(), 0, "a worker started after the close");
 });
 
 test("8.25 a start whose fetched main is the commit last surveyed, with the same plan and survey code, answers from the kept survey without reading a file", async () => {

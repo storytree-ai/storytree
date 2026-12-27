@@ -22,6 +22,7 @@ import {
   buildLabel,
   checkoutSha,
   installedAppDir,
+  keepLaunchRecord,
   launchToRecord,
   loginItemsFor,
   noUpdates,
@@ -153,6 +154,7 @@ let signInSession: CallbackSession | undefined;
 const earlyCallbacks: string[] = [];
 
 let postgres: LocalPostgres | undefined;
+let postgresStarting: Promise<LocalPostgres> | undefined;
 let storytree: Storytree | undefined;
 let reads: PageReads | undefined;
 const LOOK_EVERY_MS = 60_000;
@@ -165,7 +167,7 @@ const stopping = appShutdown({
   journey: { held: () => journey },
   reads: { held: () => reads, letGo: () => { reads = undefined; } },
   library: { held: () => storytree, letGo: () => { storytree = undefined; } },
-  postgres: { held: () => postgres, letGo: () => { postgres = undefined; } },
+  postgres: { held: () => postgres ?? postgresStarting, letGo: () => { postgres = undefined; postgresStarting = undefined; } },
   error: (line) => verdict.error(line),
 });
 let partsOff: readonly string[] = [];
@@ -235,9 +237,10 @@ async function run(): Promise<void> {
   answerSetupAndLibrary(page, treesRead);
   if (args.startCheck) return startCheck();
   phases.phase("opening the library");
-  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), now: Date.now, sleep });
-  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
+  const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
   build = await whichBuild();
+  if ("stopped" in started || stopping.stopping()) return;
+  const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
   const { installing, canRestart, quiet, signingIn } = answerSettings(page);
   console.log(`storytree 0.3: ${build}`);
   windowQuery = problem === undefined ? {} : { problem };
@@ -339,8 +342,9 @@ async function startCheck(): Promise<void> {
 async function openLibrary(): Promise<string | undefined> {
   const opened = await openAppLibrary({
     home: home.dir,
-    startLocal: () => start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) }),
+    startLocal: () => (postgresStarting = start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) })),
     connect,
+    stopped: stopping.stopping,
   });
   ({ storytree, postgres } = opened);
   errorsOpened = errorRecords.open(opened.storytree);
@@ -479,15 +483,7 @@ function recordLaunch(): void {
     ...(app.isPackaged ? { packaged } : {}),
     installedHere: installedAppDir(home.dir) !== undefined,
   });
-  if (record === undefined) {
-    console.log(`not recording how to open the app: ${home.launchRecord} stays with the installed app`);
-    return;
-  }
-  try {
-    writeFileSync(home.launchRecord, `${JSON.stringify({ ...record, pid: process.pid }, null, 2)}\n`);
-  } catch (error) {
-    console.error(`recording how to open the app: ${messageOf(error)}`);
-  }
+  keepLaunchRecord({ record, file: home.launchRecord, pid: process.pid, log: (line) => console.log(line), error: (line) => console.error(line) });
 }
 
 async function whichBuild(): Promise<string> {

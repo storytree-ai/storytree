@@ -17,8 +17,11 @@ import { FAMILIES, familiesOff, GUESSES, NO_SUCH_JOB, pluginsBehind, POINTERS, U
 import { recordKindsMounted } from "./mount.js";
 import { commandSession, commandWriter, person } from "../writer.js";
 
-export const LIBRARY_POOL = { idleMs: 0, maxConnections: 4 };
 const DOOR_ANSWERED_LOCK_WAIT_MS = 2000;
+
+export function libraryPool(address?: string): { idleMs: number; maxConnections: number } {
+  return { idleMs: /^wss:/i.test(address ?? "") ? 10_000 : 0, maxConnections: 4 };
+}
 
 export type ClaimContext = {
   readonly log: ActivityLog;
@@ -582,7 +585,8 @@ class Opened {
   #connection(): Promise<Storytree> {
     return (this.#storytree ??= (async () => {
       const { connect } = await import("@storytree/library");
-      return connect({ ...this.#routed().library, ...LIBRARY_POOL, onWait: this.#say });
+      const { library } = this.#routed();
+      return connect({ ...library, ...libraryPool(library.address), onWait: this.#say });
     })());
   }
 

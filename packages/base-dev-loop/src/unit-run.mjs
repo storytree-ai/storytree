@@ -435,8 +435,10 @@ export function defaultUnitLimit(env = process.env) {
 }
 
 export function statedLimit(root, unit) {
+  let folder = unit;
+  while (folder !== path.dirname(folder) && !existsSync(path.join(root, folder, "package.json"))) folder = path.dirname(folder);
   try {
-    return Number(JSON.parse(readFileSync(path.join(root, unit, "package.json"), "utf8")).testLimitMs);
+    return Number(JSON.parse(readFileSync(path.join(root, folder, "package.json"), "utf8")).testLimitMs);
   } catch {
     return NaN;
   }

@@ -4246,7 +4246,7 @@ test("20.29 · the brief's mutation reports share one deadline: the second half'
 const COPY_RUN = "plugins/copy/src/limit.ts";
 const COPY_RUN_LINES = ["export const LIMIT = 10;", "export function over(n: number): boolean {", "  return n > LIMIT;", "}"];
 
-function copyRun(): Record<string, string> {
+function copyRun(prefix = "qa-copied-run-"): Record<string, string> {
   return {
     "package.json": JSON.stringify({ name: "storytree-factory", private: true, type: "module" }),
     "pnpm-workspace.yaml": "packages:\n  - \"plugins/*\"\n",
@@ -4268,7 +4268,7 @@ function copyRun(): Record<string, string> {
       "import { LIMIT } from \"./limit.js\";",
       `test("over on a worker thread, from a copy", async () => {`,
       "  assert.equal(LIMIT, 10);",
-      "  const folder = mkdtempSync(join(tmpdir(), \"qa-copied-run-\"));",
+      `  const folder = mkdtempSync(join(tmpdir(), ${JSON.stringify(prefix)}));`,
       "  try {",
       "    copyFileSync(fileURLToPath(new URL(\"./limit.ts\", import.meta.url)), join(folder, \"elsewhere.ts\"));",
       "    writeFileSync(join(folder, \"worker.mjs\"), `import { parentPort } from \"node:worker_threads\";\\nimport { over } from \"./elsewhere.ts\";\\nparentPort.postMessage([over(11), over(10)]);\\n`);",
@@ -4300,11 +4300,23 @@ test("20.36 · a break on a line a test runs only from a copy of its file at ano
   }
 });
 
+test("20.36 · a break on a line a test runs only from a copy of its file on a worker thread, in a folder whose name holds a ~, is caught by that test", { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-copied-tilde-"));
+  try {
+    write(dir, copyRun("qa-copied~run-"));
+    const report = await mutationReport(dir, copyRunDiff);
+    assert.ok(report.ran);
+    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 const ESBUILT = "plugins/bundle/src/over.ts";
 const ESBUILT_LINES = ["export const LIMIT = 10;", "export function over(n: number): boolean {", "  return n > LIMIT;", "}"];
 const ESBUILD = pathToFileURL(createRequire(createRequire(import.meta.url).resolve("tsx")).resolve("esbuild")).href;
 
-function esbuilt(): Record<string, string> {
+function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Record<string, string> {
   return {
     "package.json": JSON.stringify({ name: "storytree-factory", private: true, type: "module" }),
     "pnpm-workspace.yaml": "packages:\n  - \"plugins/*\"\n",
@@ -4320,10 +4332,10 @@ function esbuilt(): Record<string, string> {
       "import { fileURLToPath } from \"node:url\";",
       `test("over in a bundle run in a child", async () => {`,
       `  const { build } = await import(${JSON.stringify(ESBUILD)});`,
-      "  const folder = mkdtempSync(join(tmpdir(), \"qa-bundled-run-\"));",
+      `  const folder = mkdtempSync(join(tmpdir(), ${JSON.stringify(prefix)}));`,
       "  try {",
-      "    const outfile = join(folder, \"bin.mjs\");",
-      "    await build({ stdin: { contents: 'import { over } from \"./over.ts\";\\nprocess.stdout.write(String(over(Number(process.argv[2]))));\\n', resolveDir: fileURLToPath(new URL(\".\", import.meta.url)), sourcefile: \"bin.ts\", loader: \"ts\" }, outfile, bundle: true, platform: \"node\", format: \"esm\", sourcemap: true, logLevel: \"silent\" });",
+      `    const outfile = join(folder, ${JSON.stringify(format === "esm" ? "bin.mjs" : "bin.cjs")});`,
+      `    await build({ stdin: { contents: 'import { over } from \"./over.ts\";\\nprocess.stdout.write(String(over(Number(process.argv[2]))));\\n', resolveDir: fileURLToPath(new URL(\".\", import.meta.url)), sourcefile: \"bin.ts\", loader: \"ts\" }, outfile, bundle: true, platform: \"node\", format: ${JSON.stringify(format)}, sourcemap: true, logLevel: \"silent\" });`,
       "    const over = (n: number) => execFileSync(process.execPath, [outfile, String(n)], { encoding: \"utf8\" });",
       "    assert.equal(over(11), \"true\");",
       "    assert.equal(over(10), \"false\");",
@@ -4347,6 +4359,18 @@ test("20.36 · a break on a line of a file no test imports, which the only test 
     const report = await mutationReport(dir, esbuiltDiff);
     assert.ok(report.ran);
     assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.36 · a break on a line of a file no test imports, which the only test runs from a CommonJS bundle in a folder whose name holds a ~, is caught by that test, not reported untried", { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-bundled-tilde-"));
+  try {
+    write(dir, esbuilt("qa-bundled~run-", "cjs"));
+    const report = await mutationReport(dir, esbuiltDiff);
+    assert.ok(report.ran);
+    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));
   } finally {
     await removeTemp(dir);
   }

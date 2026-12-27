@@ -10,7 +10,7 @@ import { runGit } from "../activity/git.js";
 import { withDeadline } from "./deadlines.js";
 import { refusalAnswer } from "./edit-gate.js";
 import { commandAt } from "./leading-words.js";
-import { script, tokens, type Operator, type Word } from "./shell-writes.js";
+import { script, tokens, type Mode, type Operator, type Word } from "./shell-writes.js";
 import { isTestCode } from "./test-paths.js";
 
 export const LANE_INCREMENT = "STORYTREE_LANE_INCREMENT";
@@ -185,13 +185,13 @@ export type ScriptOf = (name: string, args: readonly string[]) => string | undef
 
 const shellScript: ScriptOf = (name, args) => (name === "sh" || name === "bash" ? script(args) : undefined);
 
-export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf = shellScript): SimpleCommand[] {
+export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf = shellScript, mode?: Mode): SimpleCommand[] {
   const found: SimpleCommand[] = [];
   const outer: string[] = [];
   let here = cwd;
   let words: Word[] = [];
   let before: Operator[] = [];
-  for (const token of [...tokens(command), { op: ";" }]) {
+  for (const token of [...tokens(command, mode), { op: ";" }]) {
     if ("word" in token) {
       words.push(token);
       continue;
@@ -203,7 +203,7 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
       const { at, external } = commandAt(argv);
       const name = path.basename(argv[at] ?? "");
       const nested = scriptOf(name, argv.slice(at + 1));
-      const inner = nested === undefined ? [] : simpleCommands(nested, here, scriptOf);
+      const inner = nested === undefined ? [] : simpleCommands(nested, here, scriptOf, mode);
       if (inner.length > 0) {
         inner[0]!.before.unshift({ op: "(" });
         found.push(...inner);

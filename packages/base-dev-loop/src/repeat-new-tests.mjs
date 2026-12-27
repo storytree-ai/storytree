@@ -174,14 +174,18 @@ function gitIn(cwd) {
   return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
 
-function changeTests(root, base = "origin/main") {
+export function diffTests(root, diff) {
   const git = gitIn(root);
-  const diff = git("diff", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").trim());
   const quiet = (read) => { try { return read(); } catch { return undefined; } };
   const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
   const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
   const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
   return { tests, kept: tests.filter(({ body }) => !take(listed, hashOf(body))) };
+}
+
+function changeTests(root, base = "origin/main") {
+  const git = gitIn(root);
+  return diffTests(root, git("diff", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").trim()));
 }
 
 export function changeNewTests(root, base) {

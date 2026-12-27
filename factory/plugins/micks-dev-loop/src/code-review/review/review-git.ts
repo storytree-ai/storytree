@@ -46,11 +46,12 @@ export function worktreeChange(cwd: string): WorktreeChange {
     mark = { head, from };
   } catch {
   }
+  const up = git("rev-parse", "--show-cdup").trim();
   return {
     diff: branchDiff(cwd, base?.ref),
     ...(base === undefined ? {} : { base }),
     ...(mark === undefined ? {} : { mark }),
-    root: cwd,
+    root: up === "" ? cwd : resolvePath(cwd, up),
     since: (earlier) => diffSince(git, earlier, (commit) => git("diff", commit)),
     foreign: (earlier) => foreignTo(git, mark, earlier),
   };

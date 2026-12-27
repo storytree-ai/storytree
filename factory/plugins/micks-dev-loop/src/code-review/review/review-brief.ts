@@ -200,7 +200,7 @@ async function readSince(pool: Pool, { change, read, diff, slice, project }: Cha
   const later = last === undefined ? undefined : sinceLast(last, read as WorktreeChange, diffFiles(diff), outsideCheckouts(last), outsideNow);
   const newer = later === undefined ? undefined : cut(later.diff);
   const since = later?.since;
-  const listed = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root);
+  const listed = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root, diff);
   const own = listed === undefined || listed.every(({ red }) => red) ? listed : await killedReds(pool, project, change, listed);
   const outsideListed = slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => redsOf(diff, folder).map((red) => ({ folder, ...red })));
   const outside = outsideListed.every(({ red }) => red) ? outsideListed : await killedReds(pool, project, change, outsideListed);

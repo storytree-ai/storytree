@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
+
 import type { BriefProperty, BriefRed } from "./review-types.js";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -11,8 +13,10 @@ const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
 const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
 const NUMBERED = /^(?:[\w-]+ )?\d+\.\d+(?: · )?/;
 
-export function redsOf(diff: string, root: string): BriefRed[] {
+export function redsOf(diff: string, root: string, change = diff): BriefRed[] {
   const { added, removed, gone } = scanned(diff);
+  const { tests, kept } = diffTests(root, change);
+  for (const { file, line } of tests.filter((one) => !kept.includes(one))) added.get(file)?.delete(line);
   const moved = movedTests(root, gone);
   const words = new Set([...added.keys()].flatMap((file) => testsAt(root, file).map(({ test }) => wordsOf(test))));
   const saved = savedReds(root, new Set(added.keys()), words);

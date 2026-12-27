@@ -24,7 +24,7 @@ export function patchEdits(patch: string): PatchEdit[] {
   for (const [at, written] of lines.entries()) {
     const bare = written.replace(LEADING_SPACE, "");
     const line = (updating === undefined || at === end) && bare.startsWith("***") ? bare : written;
-    if (line !== "") ended = END_OF_FILE.test(line);
+    if (bare !== "") ended = END_OF_FILE.test(line);
     if (ended) continue;
     if (line.startsWith("***")) {
       endHunk();

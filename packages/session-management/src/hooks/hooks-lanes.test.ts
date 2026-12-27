@@ -403,6 +403,8 @@ test("3.59 before a shell command in a storytree project, the shell guard refuse
       "cd /tmp && ps -ef | grep vitest | awk '{print $2}' | sudo xargs kill",
       "kill $(pgrep -f gate)",
       "pkill -f increment_d2eaa9199142",
+      "if true; then timeout 5 pkill -f increment_d2eaa9199142; fi",
+      "pgrep -f gate | env A=1 xargs kill",
     ];
     for (const harness of ["claude-code", "codex"] as const) {
       for (const command of kills) {

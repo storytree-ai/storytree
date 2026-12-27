@@ -4,8 +4,10 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
-type Token = Word | { op: string };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
+export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
+export type Mode = "whole" | "inside";
+type Token = Word | Operator;
 type Known = Map<string, string | null>;
 
 const OPS = ["&>>", "<<<", "<<-", ">>", ">|", ">&", "&>", "<<", "<>", "<&", "||", "|&", "&&", ";;", "|", "&", ";", "<", ">", "(", ")"];
@@ -16,27 +18,108 @@ const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
 
-export function tokens(command: string): Token[] {
+type Heredoc = { end: string; operator: Operator };
+
+function bodies(command: string, from: number, pending: readonly Heredoc[]): number {
+  let i = from;
+  for (const { end: last, operator } of pending) {
+    const body: string[] = [];
+    while (i < command.length) {
+      const stop = command.indexOf("\n", i) < 0 ? command.length : command.indexOf("\n", i);
+      const line = command.slice(i, stop);
+      i = stop + 1;
+      const read = operator.op === "<<-" ? line.replace(/^\t+/, "") : line;
+      if (read === last) {
+        operator.closed = true;
+        break;
+      }
+      body.push(read);
+    }
+    operator.body = body.join("\n");
+  }
+  return i;
+}
+
+function substitutionEnd(command: string, at: number): number | undefined {
+  if (command[at] === "`") {
+    const close = /(?<!\\)`/.exec(command.slice(at + 1));
+    return close === null ? undefined : at + close.index + 2;
+  }
+  if (!command.startsWith("$(", at)) return undefined;
+  const last = tokens(command.slice(at + 2), "inside").at(-1);
+  return last !== undefined && "op" in last && last.at !== undefined ? at + last.at + 3 : undefined;
+}
+
+export function substitutionText(text: string, at: number, stop?: number): string {
+  const tick = text[at] === "`";
+  const inside = text.slice(at + (tick ? 1 : 2), stop === undefined ? undefined : stop - 1);
+  return tick ? inside.replace(/\\([`$\\])/g, "$1") : inside;
+}
+
+export function substitutions(text: string): string[] {
+  const found: string[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    const stop = substitutionEnd(text, i);
+    if (stop === undefined) continue;
+    found.push(substitutionText(text, i, stop));
+    i = stop - 1;
+  }
+  return found;
+}
+
+function referenceAt(command: string, i: number, at: number, bare: boolean): Word["live"][number] {
+  const [matched = "", plain, braced] = REFERENCE.exec(command.slice(i)) ?? [];
+  return { at, name: plain ?? braced, length: matched.length, bare };
+}
+
+function doubleQuoted(command: string, from: number, offset: number, whole: boolean, live: Word["live"]): { text: string; after: number; whole: boolean } {
+  let text = "";
+  let i = from;
+  while (i < command.length && command[i] !== '"') {
+    if (command[i] === "\\" && '"\\$`'.includes(command[i + 1] ?? "")) i += 1;
+    else if ("$`".includes(command[i]!)) {
+      const reference = referenceAt(command, i, offset + text.length, false);
+      live.push(reference);
+      if (whole && (command[i] === "`" || command.startsWith("$(", i))) {
+        const stop = substitutionEnd(command, i);
+        whole = stop !== undefined;
+        if (stop !== undefined) {
+          reference.length = stop - i;
+          text += command.slice(i, stop);
+          i = stop;
+          continue;
+        }
+      }
+    }
+    text += command[i] ?? "";
+    i += 1;
+  }
+  return { text, after: i + 1, whole };
+}
+
+export function tokens(command: string, mode?: Mode): Token[] {
   const found: Token[] = [];
-  const pending: { end: string; tabs: boolean }[] = [];
+  const pending: Heredoc[] = [];
   let word: string | undefined;
   let live: Word["live"] = [];
   let quoted = false;
-  let heredoc: string | undefined;
+  let heredoc: Operator | undefined;
+  let depth = 0;
+  let whole = mode !== undefined;
   const end = () => {
     if (word === undefined) return;
     found.push({ word, live });
     live = [];
-    if (heredoc !== undefined) pending.push({ end: word, tabs: heredoc === "<<-" });
+    if (heredoc !== undefined) pending.push({ end: word, operator: Object.assign(heredoc, { quoted }) });
     word = undefined;
     quoted = false;
     heredoc = undefined;
   };
   let i = 0;
-  const reference = (at: number, bare: boolean) => {
-    const [whole = "", plain, braced] = REFERENCE.exec(command.slice(i)) ?? [];
-    live.push({ at, name: plain ?? braced, length: whole.length, bare });
-  };
   while (i < command.length) {
     const c = command[i]!;
     if (c === "\\") {
@@ -50,17 +133,11 @@ export function tokens(command: string): Token[] {
       quoted = true;
       i = stop + 1;
     } else if (c === '"') {
-      let text = "";
-      i += 1;
-      while (i < command.length && command[i] !== '"') {
-        if (command[i] === "\\" && '"\\$`'.includes(command[i + 1] ?? "")) i += 1;
-        else if ("$`".includes(command[i]!)) reference((word ?? "").length + text.length, false);
-        text += command[i] ?? "";
-        i += 1;
-      }
-      word = (word ?? "") + text;
+      const read = doubleQuoted(command, i + 1, (word ?? "").length, whole, live);
+      word = (word ?? "") + read.text;
       quoted = true;
-      i += 1;
+      i = read.after;
+      whole = read.whole;
     } else if (c === " " || c === "\t" || c === "\r") {
       end();
       i += 1;
@@ -68,25 +145,24 @@ export function tokens(command: string): Token[] {
       end();
       found.push({ op: "\n" });
       i += 1;
-      for (const { end: last, tabs } of pending.splice(0)) {
-        while (i < command.length) {
-          const stop = command.indexOf("\n", i) < 0 ? command.length : command.indexOf("\n", i);
-          const line = command.slice(i, stop);
-          i = stop + 1;
-          if ((tabs ? line.replace(/^\t+/, "") : line) === last) break;
-        }
-      }
+      i = bodies(command, i, pending.splice(0));
     } else if (c === "#" && word === undefined) {
       while (i < command.length && command[i] !== "\n") i += 1;
     } else if ("|&;<>()".includes(c)) {
       if ((c === "<" || c === ">") && !quoted && word !== undefined && /^\d+$/.test(word)) word = undefined;
       else end();
       const op = OPS.find((candidate) => command.startsWith(candidate, i))!;
-      found.push({ op });
-      if (op === "<<" || op === "<<-") heredoc = op;
+      const operator: Operator = { op };
+      found.push(operator);
+      if (op === "<<" || op === "<<-") heredoc = operator;
+      if (mode === "inside" && op === "(") depth += 1;
+      if (mode === "inside" && op === ")" && (depth -= 1) < 0) {
+        operator.at = i;
+        break;
+      }
       i += op.length;
     } else {
-      if (c === "$" || c === "`") reference((word ?? "").length, true);
+      if (c === "$" || c === "`") live.push(referenceAt(command, i, (word ?? "").length, true));
       word = (word ?? "") + c;
       i += 1;
     }

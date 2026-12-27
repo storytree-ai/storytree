@@ -159,7 +159,7 @@ function noting(cases) {
     'import { appendFileSync } from "node:fs";',
     'import { test } from "node:test";',
     'const note = (name) => appendFileSync("ran.txt", name + "\\n");',
-    ...cases.map(([title, body]) => `test("${title}", () => { note("${body}"); });`),
+    ...cases.map(([title, body, options]) => `test("${title}", ${options === undefined ? "" : `${options}, `}() => { note("${body}"); });`),
     "",
   ].join("\n");
 }
@@ -229,4 +229,28 @@ test("6.5 · --moved-from writes moved-tests.json and runs no test; committed, i
   assert.equal(edited.status, 0, edited.out);
   commit();
   assert.deepEqual(found(), [], "a list the change edits excuses again");
+});
+
+test("6.5 · a test's body is the function it runs: one the other repository holds that only gained, lost or changed its options is not new, and one whose function altered still is", (t) => {
+  const there = repository(t, { "tools/a.test.mjs": noting([["9.1 · over there", "untimed"], ["9.2 · over there", "unskipped"],
+    ["9.3 · over there", "lost", "{ timeout: 60_000 }"], ["9.4 · over there", "retimed", "{ timeout: 60_000 }"], ["9.5 · over there", "before"]]) });
+  const { dir, git } = repository(t, { "packages/base-dev-loop/package.json": "{}\n" });
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  write(dir, { "packages/thing/src/b.test.mjs": noting([
+    ["1.1 · gained a timeout", "untimed", "{ timeout: 300_000 }"],
+    ["1.2 · gained a skip", "unskipped", '{ skip: process.platform === "win32" && "platform:posix: signals, and process groups" }'],
+    ["1.3 · lost its timeout", "lost"],
+    ["1.4 · its timeout changed", "retimed", "{ timeout: 300_000 }"],
+    ["1.5 · altered under its options", "after", "{ timeout: 300_000 }"],
+  ]) });
+  commit();
+
+  const wrote = spawnSync(process.execPath, [COMMAND, "--moved-from", there.dir], { cwd: dir, encoding: "utf8", timeout: 120_000 });
+  assert.equal(wrote.status, 0, `${wrote.stdout}${wrote.stderr}`);
+  commit();
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["1.5 · altered under its options"]);
 });

@@ -343,6 +343,26 @@ test("1.42 the command line asks the arm checks its parts contribute: its own pa
   });
 });
 
+const kindsNamed = (said: string): string[] => said.split("\n").find((line) => line.includes("the record types are "))?.split("the record types are ")[1]?.trimEnd().split(", ") ?? [];
+
+test("1.36 · library kinds runs library list with the words after it: its --help answer says so, and bare it is refused with exit 2 naming every record kind", async () => {
+  await inWorld(command, async (world) => {
+    const helped = await world.run(["library", "kinds", "--help"]);
+    assert.equal(helped.code, 0, helped.stderr);
+    assert.match(helped.stdout, /storytree library kinds is storytree library list\n/);
+    assert.match(helped.stdout, /storytree library list <kind>/);
+
+    const unknown = await world.run(["library", "list", "nosuchkind"]);
+    const named = kindsNamed(unknown.stderr);
+    assert.ok(named.includes("decision") && named.includes("friction"), unknown.stderr);
+
+    const bare = await world.run(["library", "kinds"]);
+    assert.equal(bare.code, 2, bare.stderr);
+    assert.match(bare.stderr, /usage: storytree library list <kind>/);
+    assert.deepEqual(kindsNamed(bare.stderr).sort(), [...named].sort(), bare.stderr);
+  });
+});
+
 function armPlugin(home: string): Record<string, unknown> {
   const plugin = path.join(home, "factory", "plugins", "my-arms");
   mkdirSync(plugin, { recursive: true });

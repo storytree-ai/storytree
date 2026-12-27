@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -563,7 +563,7 @@ function sharingFixture(t, names) {
 
 const failedPlugins = (stderr) => [...stderr.matchAll(/^ {2}([\w-]+): /gm)].map(([, name]) => name);
 
-test("7.39 · check:factory-types reads the factory folder this computer's settings name, leaving out a plugin that also stands in the checkout's factory/plugins, and is NOT RUN with the reason when that folder holds no other plugin or is absent", (t) => {
+test("7.39 · check:factory-types reads the factory folder this computer's settings name, leaving out a plugin that also stands in the checkout's factory/plugins, and is NOT RUN with the reason when that folder holds no other plugin or is absent", async (t) => {
   const { root, factory } = sharingFixture(t, ["shared", "voice"]);
   const home = settingsNaming(t, factory);
 
@@ -576,12 +576,12 @@ test("7.39 · check:factory-types reads the factory folder this computer's setti
   assert.match(checked.stderr, /voice: src\/reached\.mjs:3 reach of @storytree\/widget\/actions/);
   assert.doesNotMatch(checked.stdout + checked.stderr, /shared/);
 
-  rmSync(path.join(factory, "plugins", "voice"), { recursive: true });
+  await removeTemp(path.join(factory, "plugins", "voice"));
   const only = decisionIn(root, home);
   assert.equal(only.run, false, JSON.stringify(only));
   assert.ok(only.reason.includes(factory), `the reason names the folder with no other plugin: ${only.reason}`);
 
-  rmSync(factory, { recursive: true });
+  await removeTemp(factory);
   const absent = decisionIn(root, home);
   assert.equal(absent.run, false, JSON.stringify(absent));
   assert.ok(absent.reason.includes(factory), `the reason names the absent folder: ${absent.reason}`);

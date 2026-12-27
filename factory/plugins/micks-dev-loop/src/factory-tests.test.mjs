@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -801,7 +801,7 @@ test("7.38 · a run that makes a worktree first removes each factory-tests folde
   assert.equal(existsSync(path.join(temp, "factory-tests-recent", "factory", "scripts", "test.mjs")), true);
 });
 
-test("7.39 · check:factory-tests picks and runs the tests of the factory folder this computer's settings name, leaving out a plugin that also stands in the checkout's factory/plugins, and is NOT RUN with the reason when that folder holds no other plugin or is absent", (t) => {
+test("7.39 · check:factory-tests picks and runs the tests of the factory folder this computer's settings name, leaving out a plugin that also stands in the checkout's factory/plugins, and is NOT RUN with the reason when that folder holds no other plugin or is absent", async (t) => {
   const temp = realpathSync(mkdtempSync(path.join(tmpdir(), "settings-temp-")));
   t.after(() => removeTemp(temp));
   const ran = path.join(temp, "ran.jsonl");
@@ -836,12 +836,12 @@ test("7.39 · check:factory-tests picks and runs the tests of the factory folder
   assert.ok(existsSync(ran), `the picked test ran\n${checked.stdout}${checked.stderr}`);
   assert.deepEqual(JSON.parse(readFileSync(ran, "utf8")), [voice]);
 
-  rmSync(path.join(factory, "plugins", "voice"), { recursive: true });
+  await removeTemp(path.join(factory, "plugins", "voice"));
   const only = decision();
   assert.equal(only.run, false, JSON.stringify(only));
   assert.ok(only.reason.includes(factory), `the reason names the folder with no other plugin: ${only.reason}`);
 
-  rmSync(factory, { recursive: true });
+  await removeTemp(factory);
   const absent = decision();
   assert.equal(absent.run, false, JSON.stringify(absent));
   assert.ok(absent.reason.includes(factory), `the reason names the absent folder: ${absent.reason}`);

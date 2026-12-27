@@ -4,6 +4,7 @@
     "index.ts": "38 · The front door",
     "knowledge/index.ts": "33 · The memory graph",
     "knowledge/kinds.ts": "33 · The memory graph",
+    "knowledge/named-library.ts": "33 · The memory graph",
     "knowledge/schema.ts": "33 · The memory graph",
     "project/index.ts": "34 · Host project libraries",
     "records/index.ts": "36 · Records",

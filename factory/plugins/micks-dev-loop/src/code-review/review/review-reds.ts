@@ -1,0 +1,303 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
+
+import type { BriefProperty, BriefRed } from "./review-types.js";
+
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
+const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|\/(?<=(?:^|[(,=:[!&|?{};+\-*%~^]|=>|\breturn|\btypeof|\bcase)[ \t]*\/)(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
+const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
+const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
+const NUMBERED = /^(?:[\w-]+ )?\d+\.\d+(?: · )?/;
+
+export function redsOf(diff: string, root: string, change = diff): BriefRed[] {
+  const { added, removed, gone } = scanned(diff);
+  const { tests, kept } = diffTests(root, change);
+  for (const { file, line } of tests.filter((one) => !kept.includes(one))) added.get(file)?.delete(line);
+  const moved = movedTests(root, gone);
+  const words = new Set([...added.keys()].flatMap((file) => testsAt(root, file).map(({ test }) => wordsOf(test))));
+  const saved = savedReds(root, new Set(added.keys()), words);
+  const earlier = new Map<string, unknown>();
+  const spent = new Set<string>();
+  return [...added].flatMap(([file, lines]) => fileReds(root, file, lines, removed, moved, saved, earlier, spent));
+}
+
+function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<string>; gone: { blob: string; lines: Set<number> }[] } {
+  const added = new Map<string, Set<number>>();
+  const removed = new Set<string>();
+  const gone: { blob: string; lines: Set<number> }[] = [];
+  let file: string | undefined;
+  let old: { blob: string; lines: Set<number> } | undefined;
+  let tested = false;
+  let line = 0;
+  let oldLine = 0;
+  for (const text of diff.split("\n")) {
+    const header = /^diff --git a\/(\S+) b\/(\S+)$/.exec(text);
+    if (header !== null) {
+      file = TEST_FILE.test(header[2]!) ? header[2] : undefined;
+      tested = TEST_FILE.test(header[1]!);
+      old = undefined;
+      continue;
+    }
+    const index = /^index ([0-9a-f]+)\.\.[0-9a-f]+/.exec(text);
+    if (index !== null && tested && !/^0+$/.test(index[1]!)) {
+      gone.push(old = { blob: index[1]!, lines: new Set() });
+      continue;
+    }
+    if (file === undefined && old === undefined) continue;
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+    if (hunk !== null) {
+      oldLine = Number(hunk[1]);
+      line = Number(hunk[2]);
+      continue;
+    }
+    if (text.startsWith("+++") || text.startsWith("---")) continue;
+    if (text.startsWith("+")) {
+      if (file !== undefined) added.set(file, (added.get(file) ?? new Set()).add(line));
+      line += 1;
+    } else if (text.startsWith("-")) {
+      if (file !== undefined) for (const title of titlesIn(text.slice(1))) removed.add(`${file}\0${title.test}`);
+      old?.lines.add(oldLine);
+      oldLine += 1;
+    } else if (text.startsWith(" ")) {
+      line += 1;
+      oldLine += 1;
+    }
+  }
+  return { added, removed, gone };
+}
+
+type Moved = { body: string; title: string; asserts: string[]; used: boolean };
+
+function movedTests(root: string, gone: readonly { blob: string; lines: Set<number> }[]): Moved[] {
+  const moved: Moved[] = [];
+  for (const { blob, lines } of gone) {
+    let text: string;
+    try {
+      text = execFileSync("git", ["cat-file", "blob", blob], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch {
+      continue;
+    }
+    for (const { line, test, body, asserts } of titlesIn(text)) if (lines.has(line)) moved.push({ body, title: test.replace(NUMBERED, ""), asserts, used: false });
+  }
+  return moved;
+}
+
+function takeMoved(moved: Moved[], match: (one: Moved) => boolean): boolean {
+  const one = moved.find((it) => !it.used && match(it));
+  if (one === undefined) return false;
+  one.used = true;
+  return true;
+}
+
+function wordsOf(title: string): string {
+  return title.split(" › ").pop()!.replace(NUMBERED, "");
+}
+
+function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
+  try {
+    return titlesIn(readFileSync(join(root, file), "utf8"));
+  } catch {
+    return [];
+  }
+}
+
+function fileReds(root: string, file: string, lines: ReadonlySet<number>, removed: ReadonlySet<string>, moved: Moved[], saved: ReturnType<typeof savedReds>, earlier: Map<string, unknown>, spent: Set<string>): BriefRed[] {
+  let text: string;
+  try {
+    text = readFileSync(join(root, file), "utf8");
+  } catch {
+    return [];
+  }
+  const now = titlesIn(text);
+  const fresh = now.filter(({ line, test }) => lines.has(line) && !removed.has(`${file}\0${test}`));
+  const bodied = fresh.filter(({ body }) => !takeMoved(moved, (one) => one.body === body));
+  const reds = bodied.filter(({ test, asserts }) => asserts.length === 0
+    || !takeMoved(moved, (one) => one.title === test.replace(NUMBERED, "") && one.asserts.join("\0") === asserts.join("\0"))).map(({ line, test, body }) => ({
+    file, line, test, body,
+    red: saved.some((row) => row.file === file && (row.test === null || names(row.test, test))),
+  }));
+  const titles = new Set(saved.flatMap(({ file: of, test }) => of === file && test !== null && !now.some((is) => names(test, is.test)) ? [test] : []));
+  const held = [...titles].flatMap((title) => {
+    const was = heldUnder(root, saved.filter((row) => row.file === file && row.test === title).map(({ head }) => head), file, title, earlier);
+    return was === undefined ? [] : [{ ...was, title }];
+  });
+  for (const own of [true, false]) {
+    for (const was of [...held]) {
+      const red = reds.find(({ red, test, body }) => !red && test.split(" · ")[0] === was.number && (!own || was.bodies.has(body)));
+      if (red === undefined) continue;
+      red.red = true;
+      spent.add(`${file}\0${was.title}`);
+      held.splice(held.indexOf(was), 1);
+    }
+  }
+  for (const red of reds) {
+    if (red.red) continue;
+    const words = wordsOf(red.test);
+    const row = saved.find(({ file: of, test }) => test !== null && !spent.has(`${of}\0${test}`) && wordsOf(test) === words
+      && !cachedTests(root, of, earlier).some((is) => names(test, is.test))
+      && heldUnder(root, saved.filter((one) => one.file === of && one.test === test).map(({ head }) => head), of, test, earlier) !== undefined);
+    if (row === undefined) continue;
+    red.red = true;
+    spent.add(`${row.file}\0${row.test}`);
+  }
+  return reds.map(({ file, line, test, red }) => ({ file, line, test, red }));
+}
+
+function cachedTests(root: string, file: string, earlier: Map<string, unknown>): ReturnType<typeof titlesIn> {
+  const key = `now\0${file}`;
+  if (!earlier.has(key)) earlier.set(key, testsAt(root, file));
+  return earlier.get(key) as ReturnType<typeof titlesIn>;
+}
+
+export function names(saved: string, title: string): boolean {
+  return saved === title || saved.endsWith(` › ${title}`);
+}
+
+function heldUnder(root: string, heads: readonly string[], file: string, title: string, earlier: Map<string, unknown>): { number: string; bodies: Set<string> } | undefined {
+  const git = (...args: string[]): string | undefined => {
+    try {
+      return execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch {
+      return undefined;
+    }
+  };
+  const cached = <T>(key: string, read: () => T): T => {
+    if (!earlier.has(key)) earlier.set(key, read());
+    return earlier.get(key) as T;
+  };
+  const was = heads
+    .filter((head) => head !== "" && cached(`carried\0${head}`, () => git("merge-base", "--is-ancestor", head, "HEAD") !== undefined))
+    .flatMap((head) => cached(`commits\0${head}\0${file}`, () => [head, ...(git("log", "--format=%H", `${head}..HEAD`, "--", file) ?? "").split("\n").filter(Boolean)]))
+    .flatMap((commit) => cached(`tests\0${commit}\0${file}`, () => titlesIn(git("show", `${commit}:${file}`) ?? "")))
+    .filter(({ test }) => names(title, test));
+  if (was.length === 0) return undefined;
+  return { number: was[0]!.test.split(" · ")[0]!, bodies: new Set(was.map(({ body }) => body)) };
+}
+
+function titlesIn(text: string): { line: number; test: string; body: string; asserts: string[] }[] {
+  const strings: { at: number; end: number; value: string; template: boolean }[] = [];
+  const code = text.replace(INERT, (token: string, quote: string | undefined, at: number) => {
+    if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
+    return token.replace(/[^\r\n]/g, " ");
+  });
+  return strings
+    .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
+    .map(({ at, end, value }) => {
+      const close = closeOf(code, end);
+      return { line: text.slice(0, at).split("\n").length, test: cooked(value), body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, end, close) };
+    });
+}
+
+function assertionsIn(text: string, code: string, from: number, to: number): string[] {
+  const calls: string[] = [];
+  const start = new RegExp(ASSERTING.source, "g");
+  start.lastIndex = from;
+  for (let found = start.exec(code); found !== null && found.index < to; found = start.exec(code)) {
+    let end = closeOf(code, found.index + found[0].length);
+    for (let link = CHAINED.exec(code.slice(end + 1)); link !== null; link = CHAINED.exec(code.slice(end + 1))) end = closeOf(code, end + 1 + link[0].length);
+    calls.push(text.slice(found.index, end + 1).replace(/\s+/g, " ").replace(/ ?([()[\]{},]) ?/g, "$1"));
+    start.lastIndex = end + 1;
+  }
+  return calls;
+}
+
+function cooked(value: string): string {
+  return value.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_, escape: string) =>
+    escape.length > 1 ? String.fromCodePoint(parseInt(escape.replace(/^[ux]\{?|\}$/g, ""), 16)) : COOKED[escape] ?? escape);
+}
+
+const COOKED: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
+
+function closeOf(code: string, from: number): number {
+  let depth = 1;
+  for (let at = from; at < code.length; at += 1) {
+    const char = code[at];
+    if (char === "(" || char === "[" || char === "{") depth += 1;
+    else if ((char === ")" || char === "]" || char === "}") && --depth === 0) return at;
+  }
+  return code.length;
+}
+
+function savedReds(root: string, files: ReadonlySet<string>, words: ReadonlySet<string>): { head: string; file: string; test: string | null }[] {
+  const git = (...args: string[]): string | undefined => {
+    try {
+      return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+    } catch {
+      return undefined;
+    }
+  };
+  const local = redRows(join(root, ".pgtest", "red-runs.jsonl"), files, words);
+  const common = files.size === 0 ? undefined : git("rev-parse", "--path-format=absolute", "--git-common-dir");
+  if (common === undefined) return local;
+  const carried = new Map<string, boolean>();
+  const shared = redRows(join(common, "storytree", "red-runs.jsonl"), files, words).filter(({ head }) => {
+    if (head === "") return false;
+    if (!carried.has(head)) carried.set(head, git("merge-base", "--is-ancestor", head, "HEAD") !== undefined);
+    return carried.get(head);
+  });
+  return [...local, ...shared];
+}
+
+export function propertiesOf(diff: string, root: string): BriefProperty[] {
+  const files = new Set([...diff.matchAll(/^diff --git a\/\S+ b\/(\S+)$/gm)].map((header) => header[1]!).filter((file) => TEST_FILE.test(file)));
+  let text: string;
+  try {
+    text = files.size === 0 ? "" : readFileSync(join(root, ".pgtest", "property-runs.jsonl"), "utf8");
+  } catch {
+    return [];
+  }
+  const carried = new Map<string, boolean>();
+  const isCarried = (head: string) => {
+    if (!carried.has(head)) {
+      try {
+        execFileSync("git", ["merge-base", "--is-ancestor", head, "HEAD"], { cwd: root, stdio: "ignore", windowsHide: true });
+        carried.set(head, true);
+      } catch {
+        carried.set(head, false);
+      }
+    }
+    return carried.get(head)!;
+  };
+  const latest = new Map<string, { at: string; check: BriefProperty }>();
+  for (const one of text.split("\n")) {
+    let row: Record<string, unknown>;
+    try {
+      row = JSON.parse(one) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const { at, head, file, test, contract, why, tier, result, seed, path } = row;
+    if (typeof at !== "string" || typeof head !== "string" || head === "" || typeof file !== "string" || !files.has(file) || typeof test !== "string"
+      || typeof contract !== "string" || typeof why !== "string" || tier !== "quick" || typeof result !== "string") continue;
+    const key = `${file}\0${test}`;
+    if ((latest.get(key)?.at ?? "") > at || !isCarried(head)) continue;
+    latest.set(key, { at, check: {
+      file, test, contract, why, result,
+      ...(result === "fail" && typeof seed === "number" ? { seed } : {}), ...(result === "fail" && typeof path === "string" ? { path } : {}),
+    } });
+  }
+  return [...latest.values()].map(({ check }) => check);
+}
+
+function redRows(path: string, files: ReadonlySet<string>, words: ReadonlySet<string>): { head: string; file: string; test: string | null }[] {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return [];
+  }
+  return text.split("\n").flatMap((one) => {
+    try {
+      const row = JSON.parse(one) as { head?: unknown; file?: unknown; test?: unknown };
+      return typeof row.file === "string" && (row.test === null || typeof row.test === "string") && (files.has(row.file) || (row.test !== null && words.has(wordsOf(row.test))))
+        ? [{ head: typeof row.head === "string" ? row.head : "", file: row.file, test: row.test }]
+        : [];
+    } catch {
+      return [];
+    }
+  });
+}

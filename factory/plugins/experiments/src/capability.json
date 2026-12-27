@@ -1,0 +1,7 @@
+{
+  "capability": "2 · Arm workspaces",
+  "exceptions": {
+    "bench-verbs.ts": "9 · Study bench sweep",
+    "benches.ts": "9 · Study bench sweep"
+  }
+}

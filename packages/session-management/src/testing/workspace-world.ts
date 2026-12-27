@@ -50,12 +50,14 @@ export async function withWorld(body: (world: World) => Promise<void>): Promise<
     git(seed, "push", "origin", "main");
     const fresh = git(seed, "rev-parse", "HEAD").trim();
 
+    const home = process.env.STORYTREE_HOME;
     const storytree = await connect({ url: testServerUrl() });
     const log = await openActivityLog(testServerUrl());
     try {
       const library = await storytree.openProject(project);
       const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
       const harnessOf = { A: "claude-code", B: "codex" } as const;
+      process.env.STORYTREE_HOME = path.join(dir, "default-settings");
       await body({
         dir,
         log,
@@ -67,6 +69,8 @@ export async function withWorld(body: (world: World) => Promise<void>): Promise<
         as: (session, folder = site) => ({ log, library, project, session, harness: harnessOf[session], folder }),
       });
     } finally {
+      if (home === undefined) delete process.env.STORYTREE_HOME;
+      else process.env.STORYTREE_HOME = home;
       try {
         await log.close();
         await storytree.close();

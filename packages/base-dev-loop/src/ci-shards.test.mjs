@@ -13,7 +13,7 @@ import { shardPlan } from "./unit-pool.mjs";
 
 const LINES = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split(/\r?\n/);
 const POSIX = process.platform === "win32" && "platform:posix: the workflow's own bash steps run here as the Linux runner runs them";
-const SHARDS = [["Linux", "1/2"], ["Linux", "2/2"], ["Windows", "1/3"], ["Windows", "2/3"], ["Windows", "3/3"]];
+const SHARDS = [["Linux", "1/2"], ["Linux", "2/2"], ["Windows", "1/4"], ["Windows", "2/4"], ["Windows", "3/4"], ["Windows", "4/4"]];
 const EVENTS = ["pull_request", "merge_group", "push"];
 
 const indentOf = (line) => line.search(/\S/);
@@ -123,7 +123,7 @@ function keptAs(entry, event) {
   return found[0].name;
 }
 
-test("4.45 · ci.yml runs the units in two Linux shards and three Windows shards, each system's shards covering every unit once, each job under its own check and artifact names", () => {
+test("4.45 · ci.yml runs the units in two Linux shards and four Windows shards, each system's shards covering every unit once, each job under its own check and artifact names", () => {
   const { matrix, fields, steps } = job("platforms");
   for (const event of EVENTS) {
     assert.deepEqual(matrix.map((entry) => [entry.system, shardOf(entry, event)]).sort(), SHARDS, event);
@@ -358,7 +358,7 @@ test("4.48 · ci.yml's Windows shards start the running-units watcher detached b
   const testStep = steps.findIndex(({ run }) => run?.startsWith("pnpm run test --shard"));
   assert.ok(testStep !== -1 && steps.indexOf(step) < testStep, "it starts before the test step");
   for (const event of EVENTS) {
-    assert.deepEqual(matrix.filter((entry) => runs(step, contextOf(entry, { event }))).map(({ system, shard }) => `${system} ${shard}`).sort(), ["Windows 1", "Windows 2", "Windows 3"], event);
+    assert.deepEqual(matrix.filter((entry) => runs(step, contextOf(entry, { event }))).map(({ system, shard }) => `${system} ${shard}`).sort(), ["Windows 1", "Windows 2", "Windows 3", "Windows 4"], event);
   }
   assert.deepEqual(fields.permissions, { contents: "read", actions: "read" });
   for (const other of steps) assert.doesNotMatch(textOf(other), /ACTIONS_RUNTIME_TOKEN/);
@@ -382,7 +382,7 @@ test("4.48 · ci.yml's Windows shards start the running-units watcher detached b
       names.push(given.RUNNING_UNITS_NAME);
     }
   }
-  assert.equal(new Set(names).size, 6, names.join(", "));
+  assert.equal(new Set(names).size, 8, names.join(", "));
 });
 
 function writtenBy(t, step, context, env = {}) {

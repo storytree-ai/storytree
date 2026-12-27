@@ -300,6 +300,38 @@ test("12.30 · Marking an FYI heard also marks heard the unheard FYIs it folds (
   });
 });
 
+test("12.30 · Marking an FYI heard marks no FYI about a research record beside it, sharing its record or its answered note, and marking one about a research record marks only it, while the other FYIs answering that note are still marked together", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const researched = async (title: string) => (await lib.writeKnowledge("research", { ...ENGINES, title })).id;
+    const [engines, mailers, hosts] = [await researched("Voice engines compared"), await researched("Mailers compared"), await researched("Hosts compared")];
+    const report = await reportOf(lib, engines);
+    const fyi = (about: string, at: string, extra: Record<string, unknown> = {}) => lib.recordFyi(untyped({ title: `About ${about} at ${at}`, what: "It happened", about, by: "watcher", at, ...extra }));
+    const before = await fyi(engines, "2000-01-01T08:00:00.000Z");
+    const after = await fyi(engines, "2099-01-01T09:00:00.000Z");
+    const heardAt = async (id: string) => ((await lib.get(id))!.fields as { heardAt?: string }).heardAt;
+
+    assert.deepEqual(await lib.markFyisHeard([report.id]), [report.id], "the report folds no older FYI about its research");
+    assert.equal(await heardAt(before.id), undefined);
+    await lib.markFyisUnheard([report.id]);
+    assert.deepEqual(await lib.markFyisHeard([after.id]), [after.id], "a newer FYI about the research folds neither");
+    for (const left of [report.id, before.id]) assert.equal(await heardAt(left), undefined, `${left} stays unheard`);
+
+    const answering = (about: string, at: string, answers: string) => fyi(about, `2026-12-01T${at}:00.000Z`, { answers });
+    const olderBuild = await answering("PR #1", "08:00", "voice.note_aaaaaaaaaaaa");
+    const between = await answering(mailers, "09:00", "voice.note_aaaaaaaaaaaa");
+    const newerBuild = await answering("PR #2", "10:00", "voice.note_aaaaaaaaaaaa");
+    assert.deepEqual((await lib.markFyisHeard([newerBuild.id])).sort(), [newerBuild.id, olderBuild.id].sort(), "the older build folds, the one about research does not");
+    assert.equal(await heardAt(between.id), undefined);
+
+    const build = await answering("PR #3", "08:00", "voice.note_bbbbbbbbbbbb");
+    const newest = await answering(hosts, "09:00", "voice.note_bbbbbbbbbbbb");
+    assert.deepEqual(await lib.markFyisHeard([newest.id]), [newest.id], "one about research folds none answering its note");
+    assert.equal(await heardAt(build.id), undefined);
+  });
+});
+
 test("12.31 · markFyisUnheard clears the heard time of the FYIs it names and no other, so unheardFyis offers them again; an FYI not heard is left unedited, and an id naming no FYI refuses with nothing cleared", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {

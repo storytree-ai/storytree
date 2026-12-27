@@ -1145,7 +1145,7 @@ test("2.21 · readWorkspace keeps the files the renderer's bundle holds as a Set
   assert.ok(!ws.bundled.has(inDesktop("capture", "index.ts")));
 });
 
-test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at the merge base runs the test reading the index whole the door test whose closure is widened to a script importing the name and, in the two plugins, tests reaching the dev loop's script that imports the index, no package whole, not packages/cli, and the scope line names the file and the name", () => {
+test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at the merge base runs the test reading the index whole the door test whose closure is widened to a script importing the name and, in the two plugins, exactly the tests whose closures hold the dev loop's script that imports the index, no package whole, not packages/cli, and the scope line names the file and the name", () => {
   const index = inDesktop("capture", "index.ts");
   const now = readFileSync(path.join(repoRoot, ...index.split("/")), "utf8");
   const then = now.split("\n").filter((line) => !line.startsWith("export { refreshSeedLayouts }")).join("\n");
@@ -1161,8 +1161,12 @@ test("2.21 · the real workspace: the capture index losing refreshSeedLayouts at
   const { [runner]: ofRunner, [devLoop]: ofDevLoop, ...packages } = decision.select;
   assert.deepEqual(packages, { "apps/desktop": [inDesktop("capture", "runner.test.ts")], "packages/forest": [door] });
   assert.deepEqual(decision.dirs, ["apps/desktop", runner, devLoop, "packages/forest"]);
-  assert.ok(ofDevLoop.includes(`${devLoop}/src/desktop-lag.test.mjs`), ofDevLoop.join(", "));
-  assert.ok(ofRunner.includes(`${runner}/src/health.test.mjs`), ofRunner.join(", "));
+  const importer = `${devLoop}/src/desktop-lag.mjs`;
+  const holding = (dir) => graph.tests.filter((test) => test.dir === dir && test.nodes.has(importer)).map((test) => test.file).sort();
+  assert.deepEqual([...ofDevLoop].sort(), holding(devLoop));
+  assert.deepEqual([...ofRunner].sort(), holding(runner));
+  assert.ok(ofDevLoop.includes(`${devLoop}/src/desktop-lag.test.mjs`) && !ofDevLoop.includes(`${devLoop}/src/repo-carry.test.mjs`), ofDevLoop.join(", "));
+  assert.ok(ofRunner.includes(`${runner}/src/health.test.mjs`) && !ofRunner.includes(`${runner}/src/sweep.test.mjs`), ofRunner.join(", "));
   assert.ok(scopeLine(decision).includes(index) && scopeLine(decision).includes("refreshSeedLayouts"), decision.reason);
 });
 

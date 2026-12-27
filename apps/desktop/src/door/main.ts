@@ -22,6 +22,7 @@ import {
   buildLabel,
   checkoutSha,
   installedAppDir,
+  keepLaunchRecord,
   launchToRecord,
   loginItemsFor,
   noUpdates,
@@ -153,6 +154,7 @@ let signInSession: CallbackSession | undefined;
 const earlyCallbacks: string[] = [];
 
 let postgres: LocalPostgres | undefined;
+let postgresStarting: Promise<LocalPostgres> | undefined;
 let storytree: Storytree | undefined;
 let reads: PageReads | undefined;
 const LOOK_EVERY_MS = 60_000;
@@ -165,7 +167,7 @@ const stopping = appShutdown({
   journey: { held: () => journey },
   reads: { held: () => reads, letGo: () => { reads = undefined; } },
   library: { held: () => storytree, letGo: () => { storytree = undefined; } },
-  postgres: { held: () => postgres, letGo: () => { postgres = undefined; } },
+  postgres: { held: () => postgres ?? postgresStarting, letGo: () => { postgres = undefined; postgresStarting = undefined; } },
   error: (line) => verdict.error(line),
 });
 let partsOff: readonly string[] = [];
@@ -340,7 +342,7 @@ async function startCheck(): Promise<void> {
 async function openLibrary(): Promise<string | undefined> {
   const opened = await openAppLibrary({
     home: home.dir,
-    startLocal: () => start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) }),
+    startLocal: () => (postgresStarting = start({ dataDir: home.pgdata, owner: APP_OWNER, bin: postgresBinaries(), log: (message) => console.log(`Postgres: ${message}`) })),
     connect,
     stopped: stopping.stopping,
   });
@@ -481,15 +483,7 @@ function recordLaunch(): void {
     ...(app.isPackaged ? { packaged } : {}),
     installedHere: installedAppDir(home.dir) !== undefined,
   });
-  if (record === undefined) {
-    console.log(`not recording how to open the app: ${home.launchRecord} stays with the installed app`);
-    return;
-  }
-  try {
-    writeFileSync(home.launchRecord, `${JSON.stringify({ ...record, pid: process.pid }, null, 2)}\n`);
-  } catch (error) {
-    console.error(`recording how to open the app: ${messageOf(error)}`);
-  }
+  keepLaunchRecord({ record, file: home.launchRecord, pid: process.pid, log: (line) => console.log(line), error: (line) => console.error(line) });
 }
 
 async function whichBuild(): Promise<string> {

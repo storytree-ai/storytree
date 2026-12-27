@@ -331,3 +331,80 @@ test("3.59 · a commit message in a quoted here-document whose body says bash, s
   ];
   assert.deepEqual(documents.flatMap((document) => messages.map(document)).filter(killsFromSearch), []);
 });
+
+const WRITTEN_AND_RUN: ((body: string) => string)[] = [
+  (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\nchmod +x stop.sh && ./stop.sh`,
+  (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\n./stop.sh`,
+  (body) => `cat <<EOF > scripts/stop.sh\n${body}\nEOF\nscripts/stop.sh --all`,
+  (body) => `cat > /tmp/stop.sh <<'EOF'\n${body}\nEOF\n/tmp/stop.sh`,
+  (body) => `tee stop.sh <<'EOF'\n${body}\nEOF\nchmod 755 stop.sh; sudo ./stop.sh`,
+  (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\nnohup ./stop.sh > stop.log 2>&1 &`,
+  (body) => `cat <<'EOF' > ./stop.sh\n${body}\nEOF\nif true; then env A=1 timeout 5 ./stop.sh; fi`,
+  (body) => `for i in 1 2; do ./stop.sh; cat <<'EOF' > stop.sh\n${body}\nEOF\ndone`,
+];
+
+test("3.59 · a script written from a here-document by cat or tee and run by its path in the same command is refused when its body kills from a search", () => {
+  assert.deepEqual(letThrough(WRITTEN_AND_RUN.flatMap((document) => BODIES.map(document))), []);
+});
+
+test("3.59 · a here-document goes ahead when the script it writes holds no kill from a search, or when no path run is one the command also names", () => {
+  const harmless = ["echo stopped", "kill $(cat app.pid)", "pkill gate", "echo 'pkill -f gate'"];
+  const written = (after: string) => `cat <<'EOF' > stop.sh\npkill -f gate\nEOF\n${after}`;
+  const commands = [
+    ...WRITTEN_AND_RUN.flatMap((document) => harmless.map(document)),
+    written("./build.sh"),
+    written("other/stop.sh"),
+    written("/usr/bin/wc -l stop.sh"),
+    written("chmod +x ./stop.sh"),
+    written("chmod +x stop.sh && git add ./stop.sh"),
+    "/usr/bin/cat <<'EOF' > notes.md\npkill -f gate\nEOF",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a here-document given to the shell sudo starts, with -s, -i, --shell or --login, is refused when it kills from a search", () => {
+  const shells = ["sudo -s", "sudo -i", "sudo --shell", "sudo --login", "sudo -u root -s", "sudo -iu postgres", "sudo -E -s", "/usr/bin/sudo -i"];
+  const documents: ((body: string) => string)[] = [
+    ...shells.map((shell) => (body: string) => `${shell} <<'EOF'\n${body}\nEOF`),
+    (body) => `sudo -i <<EOF\n${body}\nEOF`,
+    (body) => `cat <<'EOF' | sudo -s\n${body}\nEOF`,
+  ];
+  assert.deepEqual(letThrough(documents.flatMap((document) => BODIES.map(document))), []);
+});
+
+test("3.59 · a here-document goes ahead when sudo starts no shell, as sudo tee writing a file, and when the shell sudo starts is given nothing that kills from a search", () => {
+  const writers = ["sudo tee /etc/stop.sh", "sudo tee -i notes.md", "sudo -S tee notes.md", "sudo -u sam tee -a notes.md", "sudo -umysql tee notes.md", "sudo --preserve-env tee notes.md", "sudo --set-home tee notes.md"];
+  const commands = [
+    ...writers.flatMap((writer) => BODIES.map((body) => `${writer} <<'EOF'\n${body}\nEOF`)),
+    "sudo -s <<'EOF'\necho stopped\nEOF",
+    "sudo -i <<'EOF'\nkill 4242\nEOF",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a kill given a backtick search inside brackets or a substitution is refused", () => {
+  assert.deepEqual(letThrough([
+    "(kill `pgrep -f gate`)",
+    "(cd /tmp && kill -9 `pgrep -f gate`)",
+    "echo $(kill `pgrep -f gate`)",
+    'echo "$(kill `pgrep -f gate`)"',
+  ]), []);
+});
+
+test("3.59 · a substitution standing after other words in its double-quoted string runs, so a kill from a search in it is refused", () => {
+  assert.deepEqual(letThrough([
+    'echo "stopping $(pkill -f gate)"',
+    'echo "stopped: `pgrep -f gate | xargs kill`"',
+    'kill "1234 $(pgrep -f gate)"',
+    'git commit -m stop --trailer by="the run $(pkill -f gate)"',
+  ]), []);
+});
+
+test("3.59 · the text after a substitution in a double-quoted string is plain words, so a kill named there goes ahead", () => {
+  const commands = [
+    'echo "$(date); pkill -f gate"',
+    'echo "stopped at $(date); pgrep -f gate | xargs kill"',
+    'echo "`date`; pkill -f gate"',
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});

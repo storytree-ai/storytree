@@ -399,6 +399,13 @@ function writtenBy(t, step, context, env = {}) {
 
 const seconds = () => Math.floor(Date.now() / 1000);
 
+function clockAt(t, now) {
+  const bin = mkdtempSync(path.join(tmpdir(), "ci-clock-"));
+  t.after(() => removeTemp(bin));
+  writeFileSync(path.join(bin, "date"), `#!/bin/sh\n[ "$*" = "+%s" ] || exit 1\necho ${now}\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+
 test("6.6 · ci.yml sets the repeats of a pull request's new tests a deadline of their own, in a bash step after the test step and before the repeat step, run wherever the repeats run, falling in the second half of the repeat step's limit", { skip: POSIX }, (t) => {
   const { matrix, steps } = job("platforms");
   const testAt = steps.findIndex(({ run }) => run?.startsWith("pnpm run test --shard"));
@@ -431,10 +438,11 @@ test("6.6 · ci.yml's job limit leaves room for the test step's latest end and t
   const limiting = steps.find(({ id }) => id === "test-limit");
   const repeat = steps.find(({ run }) => run === "pnpm run test:repeat");
 
-  const before = seconds();
-  const deadline = Number(writtenBy(t, starting, context).env.STORYTREE_TEST_DEADLINE);
-  const toDeadline = Math.round((deadline - before) / 60);
-  const past = Number(writtenBy(t, limiting, context, { STORYTREE_TEST_DEADLINE: String(seconds() + 30) }).output.minutes);
+  const now = 1_000_000_000;
+  const clock = clockAt(t, now);
+  const deadline = Number(writtenBy(t, starting, context, clock).env.STORYTREE_TEST_DEADLINE);
+  const toDeadline = (deadline - now) / 60;
+  const past = Number(writtenBy(t, limiting, context, { ...clock, STORYTREE_TEST_DEADLINE: String(now + 30) }).output.minutes);
   assert.deepEqual([toDeadline, past], [31, 2], "the test step's deadline, and how far past it the step's own limit ends it, in minutes of the job");
 
   const needed = toDeadline + past + Number(repeat["timeout-minutes"]);

@@ -74,6 +74,10 @@ export const WORK_RECORD_SCHEMAS = {
       fixesTest: nonEmpty.optional(),
       links: ids.optional(),
       remedies: ids.optional(),
+      overtakes: z
+        .array(z.object({ increment: z.string(), extent: z.enum(["whole", "part"]), noLongerHolds: nonEmpty.refine((line) => line.trim() !== "", "what no longer holds is nonblank") }).strict())
+        .refine((list) => new Set(list.map(({ increment }) => increment)).size === list.length, "overtakes names each earlier increment once")
+        .optional(),
       waits,
       waitsFor,
       heldOn: ids.optional(),

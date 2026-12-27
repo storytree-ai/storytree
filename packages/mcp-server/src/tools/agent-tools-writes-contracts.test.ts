@@ -249,6 +249,58 @@ test("10.76 park_increment's estimate_hours stores estimateHours in the write th
   });
 });
 
+const sortedByIncrement = (list: readonly { increment: string }[] | undefined) => [...(list ?? [])].sort((a, b) => a.increment.localeCompare(b.increment));
+
+test("10.85 · queue_increment and close_increment take overtakes, each earlier increment whole or in part with what no longer holds, and record it; close_increment keeps the others already named", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const base = { arc, objective: "Grow", body: "Red then green" };
+      const queue = async (title: string, more: Record<string, unknown> = {}) => idOf(await agent.call("queue_increment", { ...base, title, ...more }));
+      const [stream, land, rain] = [await queue("Stream"), await queue("Land"), await queue("Rain")];
+      const overtakesOf = async (id: string) => sortedByIncrement(((await library.get(id))?.fields as { overtakes?: { increment: string }[] }).overtakes);
+
+      const newer = await queue("Dry bed", { overtakes: [{ increment: stream, extent: "part", no_longer_holds: "The stream no longer floods" }, { increment: land, extent: "whole", no_longer_holds: "Land is not shaped" }] });
+      assert.deepEqual(await overtakesOf(newer), sortedByIncrement([{ increment: stream, extent: "part", noLongerHolds: "The stream no longer floods" }, { increment: land, extent: "whole", noLongerHolds: "Land is not shaped" }] as never[]));
+
+      const closed = await agent.call("close_increment", { increment: newer, disposition: "landed", pr: "#12", overtakes: [{ increment: stream, extent: "whole", no_longer_holds: "There is no stream" }, { increment: rain, extent: "part", no_longer_holds: "Rain falls only near her" }] });
+      assert.equal(closed.isError, false, closed.text);
+      assert.deepEqual(await overtakesOf(newer), sortedByIncrement([
+        { increment: stream, extent: "whole", noLongerHolds: "There is no stream" },
+        { increment: land, extent: "whole", noLongerHolds: "Land is not shaped" },
+        { increment: rain, extent: "part", noLongerHolds: "Rain falls only near her" },
+      ] as never[]));
+    });
+  });
+});
+
+test("9.64 · edit_plan takes an increment's overtakes, open or closed, replacing the list, and an empty list clears it", async () => {
+  await withProject(async ({ folder, library }) => {
+    await withAgent(folder, claudeCode("claude-1"), async (agent) => {
+      const { arc } = await planned(agent);
+      const base = { arc, objective: "Grow", body: "Red then green" };
+      const queue = async (title: string, more: Record<string, unknown> = {}) => idOf(await agent.call("queue_increment", { ...base, title, ...more }));
+      const [stream, land] = [await queue("Stream"), await queue("Land")];
+      const open = await queue("Dry bed");
+      const done = await queue("Hotfix", { outcome: { disposition: "landed", pr: "#3" } });
+      const overtakesOf = async (id: string) => ((await library.get(id))?.fields as { overtakes?: unknown[] }).overtakes ?? [];
+      const edit = async (id: string, overtakes: unknown[]) => {
+        const edited = await agent.call("edit_plan", { id, overtakes });
+        assert.equal(edited.isError, false, edited.text);
+      };
+
+      for (const id of [open, done]) {
+        await edit(id, [{ increment: stream, extent: "part", no_longer_holds: "The stream no longer floods" }]);
+        assert.deepEqual(await overtakesOf(id), [{ increment: stream, extent: "part", noLongerHolds: "The stream no longer floods" }]);
+        await edit(id, [{ increment: land, extent: "whole", no_longer_holds: "Land is not shaped" }]);
+        assert.deepEqual(await overtakesOf(id), [{ increment: land, extent: "whole", noLongerHolds: "Land is not shaped" }], "the list is replaced");
+        await edit(id, []);
+        assert.deepEqual(await overtakesOf(id), []);
+      }
+    });
+  });
+});
+
 test("10.24 · park_increment takes pool \"never\" and stores it in the same write that parks the increment, any other pool value is refused with nothing parked, and an increment parked without it carries no pool", async () => {
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {

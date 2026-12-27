@@ -633,3 +633,44 @@ test("17.93 · library list with no kind is refused as misuse, saying it needs t
   assert.doesNotMatch(bare.message, /voice\.note/);
   assert.deepEqual(kindsNamed(bare.message).sort(), [...named].sort(), bare.message);
 });
+
+test("17.95 · library read of an increment landed work overtook says which increment overtook it, whole or in part, the day it landed and what no longer holds; before that work lands it says nothing of it, and --bare leaves it out", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const arc = (title: string) => library.createArc({ title, intent: "Grow the forest", endState: "It grows" });
+  const [before, after] = [await arc("Round five"), await arc("Round six")];
+  const work = { objective: "Build it", body: "Red then green" };
+  const older = (title: string) => library.addIncrement({ arc: before.id, title, ...work, outcome: { disposition: "landed", pr: "#1", date: "2026-11-01" } });
+  const [stream, land, rain] = [await older("Stream"), await older("Land shaping"), await older("Rain")];
+  const strip = await library.addIncrement({ arc: after.id, title: "Strip the stream", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "The stream no longer floods" }, { increment: land.id, extent: "whole", noLongerHolds: "Land is not shaped" }] });
+  const dry = await library.addIncrement({ arc: after.id, title: "Dry bed", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "No bed either" }] });
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const read = family.verbs.find((one) => mounted(one.command) && one.command.name === "read")! as Verb<VerbInputs, LibraryVerbContext>;
+  const readOf = async (ids: string[], bare = false) => (await read.act({ ids, linked: false, bare, field: undefined } as never, {
+    library, project, session: "curator", folder: tmpdir(), writer: { actor: "session:curator" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+  }, WORDS)).text;
+  const said = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line.startsWith("Overtaken"));
+
+  assert.deepEqual(said(await readOf([stream.id])), [], "work not landed overtakes nothing");
+  await library.closeIncrement(dry.id, { disposition: "landed", pr: "#3", date: "2026-11-09" });
+  await library.closeIncrement(strip.id, { disposition: "landed", pr: "#2", date: "2026-11-07" });
+
+  const alone = [await readOf([stream.id]), await readOf([land.id]), await readOf([rain.id])];
+  assert.deepEqual(said(alone[0]!), [
+    `Overtaken in part by ${strip.id} "Strip the stream", landed 2026-11-07: The stream no longer floods`,
+    `Overtaken in part by ${dry.id} "Dry bed", landed 2026-11-09: No bed either`,
+  ], alone[0]);
+  assert.deepEqual(said(alone[1]!), [`Overtaken whole by ${strip.id} "Strip the stream", landed 2026-11-07: Land is not shaped`], alone[1]);
+  assert.deepEqual(said(alone[2]!), [], alone[2]);
+  assert.deepEqual(said(await readOf([strip.id])), [], "the newer one is not overtaken");
+  assert.equal(await readOf([stream.id, land.id, rain.id]), alone.join("\n\n"), "each record's block reads as it does alone");
+  assert.deepEqual(said(await readOf([stream.id, land.id], true)), [], "--bare leaves it out");
+});

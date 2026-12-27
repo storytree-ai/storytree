@@ -1,5 +1,7 @@
 export { LifecycleError, WorkInFlight } from "./in-flight/work-in-flight.js";
 export type { ArcMessage } from "./in-flight/arc-messages.js";
+export { mergedOvertakes, overtakenSaid, overtakingMethods } from "./in-flight/overtaking.js";
+export type { Overtaking, OvertakingMethods } from "./in-flight/overtaking.js";
 export { BOARD_INCREMENT_FIELDS } from "./in-flight/work-in-flight.js";
 export { listedNotice, listedSaid } from "./in-flight/work-in-flight.js";
 export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, IncrementEdit, IncrementStatus, NewArc, NewIncrement, NewRecord, ParkedOn, ParkOptions, OpenListing, Pended, PendingChange, PlanChange, SurveyOptions, WorkSurvey } from "./in-flight/work-in-flight.js";

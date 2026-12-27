@@ -9,7 +9,7 @@ import { filtersOff, runGit, type Git } from "../activity/git.js";
 import type { DeclaredCapabilities, ImportedFolderPlace, ReadsCode } from "../claims/edit-gate.js";
 import { factoryAt, nestedFactoryCheckouts, sessionFolder } from "../claims/factory-checkout.js";
 import { approvedHere, importsOf, machineOf, route, type LocateOptions } from "@storytree/project-and-caller";
-import { simpleCommands } from "./cold-blind.js";
+import { simpleCommands, type ScriptOf } from "./cold-blind.js";
 import { gated, refusalAnswer } from "./edit-gate.js";
 import { handoverGuard } from "./handover.js";
 import type { HookFailure } from "./failures.js";
@@ -18,7 +18,7 @@ import { commandAt } from "./leading-words.js";
 import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
 import { enqueue } from "./queue.js";
 import { shellEdits } from "./shell-edits.js";
-import type { Word } from "./shell-writes.js";
+import { script, type Word } from "./shell-writes.js";
 
 export const SHELL_GUARD = "--shell-guard";
 
@@ -28,83 +28,106 @@ const NAMED = 20;
 
 const NESTED_BUDGET_MS = 2_000;
 
-export function killsFromSearch(command: string): boolean {
-  const outer: { held: string[]; searched: boolean; ticked: boolean }[] = [];
-  let argv: string[] = [];
-  let searched = false;
-  let piped = false;
+const SHELLS = /^(sh|bash|zsh|dash|ksh)$/;
 
-  const open = (held: string[], ticked = false): void => {
-    outer.push({ held, searched, ticked });
-    argv = [];
-  };
-  const close = (): void => {
-    const frame = outer.pop();
-    argv = frame?.held ?? [];
-    searched ||= frame?.searched === true;
-  };
-  const step = (op: string): void => {
-    if (op === "(") open(argv.at(-1)?.endsWith("$") ? argv : []);
-    else if (op === ")") close();
-    else if (op === "|" || op === "|&") {
-      argv = [];
-      piped = true;
-    } else if (!/[<>]/.test(op) && !(op === "\n" && piped)) {
-      argv = [];
-      searched = false;
-    }
-  };
-  const add = (word: string): boolean => {
-    argv.push(word);
-    piped = false;
-    const { at, wrappers } = commandAt(argv);
-    const name = path.basename(argv[at] ?? "");
-    if (name === "pkill") return argv.slice(at + 1).some((arg) => /^-[a-zA-Z]*f/.test(arg));
-    if (name === "ps" || name === "pgrep") {
-      searched = true;
-      return outer.some(({ held }) => held.includes("kill"));
-    }
-    return searched && (name === "kill" || (wrappers.includes("xargs") && argv.includes("kill")));
-  };
-  const within = (text: string, ticked: boolean): boolean => {
-    const depth = outer.length;
-    open(argv, ticked);
-    const refused = read(text, depth);
-    while (outer.length > depth) close();
-    return refused;
-  };
-  const take = ({ word, live }: Word): boolean => {
-    let ticks = 0;
-    let from = 0;
-    for (const { at, bare } of live) {
-      const tick = word[at] === "`";
-      if (!bare) {
-        const opens = tick ? ticks++ % 2 === 0 : word.startsWith("$(", at);
-        if (opens && within(word.slice(at + (tick ? 1 : 2)), tick)) return true;
-      } else if (tick) {
-        if (at > from && add(word.slice(from, at))) return true;
-        if (outer.at(-1)?.ticked) close();
-        else open(argv, true);
-        from = at + 1;
-      }
-    }
-    return (from === 0 || from < word.length) && add(word.slice(from));
-  };
-  const read = (text: string, until: number): boolean => {
-    for (const { words, before } of simpleCommands(text, "")) {
+const ranBy: ScriptOf = (name, args) => (name === "eval" ? args.join(" ") : SHELLS.test(name) ? script(args) : undefined);
+
+type Frame = { held: string[]; searched: boolean; ticked: boolean };
+
+class Reading {
+  readonly #outer: Frame[] = [];
+  #argv: string[] = [];
+  #searched = false;
+  #piped = false;
+
+  kills(text: string, until?: number): boolean {
+    for (const { words, before } of simpleCommands(text, "", ranBy)) {
       for (const { op, body } of before) {
         if (body !== undefined && killsFromSearch(body)) return true;
-        step(op);
-        if (outer.length === until) return false;
+        this.#step(op);
+        if (this.#outer.length === until) return false;
       }
       for (const word of words) {
-        if (take(word)) return true;
-        if (outer.length === until) return false;
+        if (this.#take(word)) return true;
+        if (this.#outer.length === until) return false;
       }
     }
     return false;
-  };
-  return read(command, -1);
+  }
+
+  #open(held: string[], ticked = false): void {
+    this.#outer.push({ held, searched: this.#searched, ticked });
+    this.#argv = [];
+  }
+
+  #close(): void {
+    const frame = this.#outer.pop();
+    this.#argv = frame?.held ?? [];
+    this.#searched ||= frame?.searched === true;
+  }
+
+  #step(op: string): void {
+    if (op === "(") this.#open(this.#argv.at(-1)?.endsWith("$") ? this.#argv : []);
+    else if (op === ")") this.#close();
+    else if (op === "|" || op === "|&") {
+      this.#argv = [];
+      this.#piped = true;
+    } else if (!/[<>]/.test(op) && !(op === "\n" && this.#piped)) {
+      this.#argv = [];
+      this.#searched = false;
+    }
+  }
+
+  #take({ word, live }: Word): boolean {
+    const quoted = live.filter(({ bare }) => !bare).map(({ at }) => at);
+    const backticks = live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
+    return this.#quoted(word, quoted) || this.#unquoted(word, backticks);
+  }
+
+  #quoted(word: string, marks: readonly number[]): boolean {
+    let backticks = 0;
+    return marks.some((at) => {
+      const tick = word[at] === "`";
+      const opens = tick ? backticks++ % 2 === 0 : word.startsWith("$(", at);
+      return opens && this.#within(word.slice(at + (tick ? 1 : 2)), tick);
+    });
+  }
+
+  #within(text: string, ticked: boolean): boolean {
+    const depth = this.#outer.length;
+    this.#open(this.#argv, ticked);
+    const refused = this.kills(text, depth);
+    while (this.#outer.length > depth) this.#close();
+    return refused;
+  }
+
+  #unquoted(word: string, backticks: readonly number[]): boolean {
+    let from = 0;
+    for (const at of backticks) {
+      if (at > from && this.#add(word.slice(from, at))) return true;
+      if (this.#outer.at(-1)?.ticked) this.#close();
+      else this.#open(this.#argv, true);
+      from = at + 1;
+    }
+    return (from === 0 || from < word.length) && this.#add(word.slice(from));
+  }
+
+  #add(word: string): boolean {
+    this.#argv.push(word);
+    this.#piped = false;
+    const { at, wrappers } = commandAt(this.#argv);
+    const name = path.basename(this.#argv[at] ?? "");
+    if (name === "pkill") return this.#argv.slice(at + 1).some((arg) => /^-[a-zA-Z]*f/.test(arg));
+    if (name === "ps" || name === "pgrep") {
+      this.#searched = true;
+      return this.#outer.some(({ held }) => held.includes("kill"));
+    }
+    return this.#searched && (name === "kill" || (wrappers.includes("xargs") && this.#argv.includes("kill")));
+  }
+}
+
+export function killsFromSearch(command: string): boolean {
+  return new Reading().kills(command);
 }
 
 function beforeCommand(harness: string, input: unknown, made: HookLines | undefined, locate: LocateOptions | undefined, home: string): string | undefined {

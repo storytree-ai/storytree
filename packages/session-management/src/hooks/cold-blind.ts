@@ -181,7 +181,11 @@ function oldHeld(folder: string, history: History): string | undefined {
 
 export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[] };
 
-export function simpleCommands(command: string, cwd: string): SimpleCommand[] {
+export type ScriptOf = (name: string, args: readonly string[]) => string | undefined;
+
+const shellScript: ScriptOf = (name, args) => (name === "sh" || name === "bash" ? script(args) : undefined);
+
+export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf = shellScript): SimpleCommand[] {
   const found: SimpleCommand[] = [];
   const outer: string[] = [];
   let here = cwd;
@@ -198,8 +202,8 @@ export function simpleCommands(command: string, cwd: string): SimpleCommand[] {
       before = [];
       const { at, external } = commandAt(argv);
       const name = path.basename(argv[at] ?? "");
-      const nested = name === "sh" || name === "bash" ? script(argv.slice(at + 1)) : undefined;
-      const inner = nested === undefined ? [] : simpleCommands(nested, here);
+      const nested = scriptOf(name, argv.slice(at + 1));
+      const inner = nested === undefined ? [] : simpleCommands(nested, here, scriptOf);
       if (inner.length > 0) {
         inner[0]!.before.unshift({ op: "(" });
         found.push(...inner);

@@ -190,7 +190,7 @@ test("1.50 · once the app begins to stop, its wait for the library makes no fur
     try {
       await propertyCheck(t, { why: { pattern: "escape_f07cf365f7a4" } }, fc.asyncProperty(waits, async (wait) => !happened(await waitThrough(wait))));
     } catch (error) {
-      assert.fail(`failed on ${event}\n${(error as Error).message}`);
+      throw new Error(`failed on ${event}\n${(error as Error).message}`, { cause: error });
     }
   };
 

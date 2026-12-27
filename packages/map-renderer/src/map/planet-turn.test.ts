@@ -556,6 +556,32 @@ async function showStories(page: Page, added: string[]): Promise<void> {
   await waitUntil(async () => await sheet() !== before, 20_000, `the sheet to change size as the stories become one, two, ${added.join(", ")}`);
 }
 
+async function heldClock(page: Page) {
+  await page.addScriptTag({ content: `{
+    const real = performance.now.bind(performance);
+    let held = real();
+    performance.now = () => held;
+    window.__advance = milliseconds => { held += milliseconds; };
+    window.__release = milliseconds => { const ahead = held + milliseconds - real(); performance.now = () => real() + ahead; };
+  }` });
+  return {
+    advance: (milliseconds: number) => page.evaluate(milliseconds => (window as unknown as { __advance(milliseconds: number): void }).__advance(milliseconds), milliseconds),
+    release: (milliseconds: number) => page.evaluate(milliseconds => (window as unknown as { __release(milliseconds: number): void }).__release(milliseconds), milliseconds),
+  };
+}
+
+async function heldView(page: Page, story: string, what: string): Promise<View> {
+  let last: string | undefined, now: View | undefined;
+  await waitUntil(async () => {
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    now = await viewOf(page, story);
+    const text = JSON.stringify(now), still = text === last;
+    last = text;
+    return still;
+  }, 20_000, `${what}: the view to hold while the clock is held`);
+  return now!;
+}
+
 const nearestTheMiddle = async (page: Page, stories: string[]) => {
   const off = await Promise.all(stories.map(async story => { const view = await viewOf(page, story); return { story, by: Math.hypot(view.x - 400, view.y - 300) }; }));
   return off.sort((a, b) => a.by - b.by)[0]!.story;
@@ -596,7 +622,7 @@ test("3.132 · a view the reader has dragged, wheeled, spun and tilted over an i
   }
 });
 
-test("3.132 · after a stop at the whole map, a spin key or a tilt key moves the view, so a sheet that then changes size leaves it as it is, never gliding back to the whole map", async t => {
+test("3.66 · 3.132 · after a stop at the whole map, a spin key or a tilt key moves the view, so a sheet that then changes size leaves it as it is, never gliding back to the whole map", async t => {
   const { page } = await openedMap(t);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await showStories(page, ["three"]);
@@ -621,16 +647,47 @@ test("3.132 · a glide to an island still in flight when the sheet changes size 
     (window as unknown as { __controls: Controls }).__controls.stop({ target: { kind: "story", story }, framing: 0.0005, duration }), [story, duration] as const);
   assert.ok(await stop("one", 0), "the stop at island one was taken");
   await stillView(page, "one", "at island one");
+  const clock = await heldClock(page);
+  const leaving = await viewOf(page, "two");
   assert.ok(await stop("two", 4000), "the glide to island two was taken");
-  await page.evaluate(() => new Promise(requestAnimationFrame));
-  await page.evaluate(() => new Promise(requestAnimationFrame));
-  const flying = await viewOf(page, "two");
+  await clock.advance(1000);
+  await waitUntil(async () => Math.hypot((await viewOf(page, "two")).x - leaving.x, (await viewOf(page, "two")).y - leaving.y) > 5, 20_000, "the glide to set off");
+  const flying = await heldView(page, "two", "a quarter of the way through the glide");
   await showStories(page, ["three", "four", "five"]);
+  await clock.advance(2000);
+  await heldView(page, "two", "the islands moved to their new places, the glide three quarters through");
   assert.ok(await page.evaluate(() => (window as unknown as { __controls: Controls }).__controls.moving()), "the glide was still in flight when the sheet changed");
   assert.ok(Math.hypot(flying.x - 400, flying.y - 300) > 20, `island two was not yet in the middle when the sheet changed, at ${flying.x}, ${flying.y}`);
+  await clock.release(4000);
   const landed = await stillView(page, "two", "the glide over");
   assert.ok(Math.hypot(landed.x - 400, landed.y - 300) <= 1.5, `the glide ends with island two in the middle of the view, not at ${landed.x}, ${landed.y}`);
   assert.ok(Math.abs(landed.zoom - 3) <= 0.015, `and at the zoom it was going to, 3, not ${landed.zoom}`);
+});
+
+test("3.132 · a view wheeled out as far as it goes keeps its zoom, turn, tilt and its middle island's place when stories are removed and the sheet's own limit draws in", async t => {
+  const { page } = await openedMap(t);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await showStories(page, ["three", "four", "five"]);
+  await page.mouse.move(400, 300);
+  const wheelOut = async (notches: number) => {
+    for (let notch = 0; notch < notches; notch++) {
+      await page.mouse.wheel(0, 240);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+  };
+  await wheelOut(40);
+  const furthest = await stillView(page, "one", "wheeled out");
+  await wheelOut(3);
+  const watched = await nearestTheMiddle(page, ["one", "two"]);
+  const before = await stillView(page, watched, "wheeled out further still");
+  assert.ok(Math.abs((await viewOf(page, "one")).zoom - furthest.zoom) <= furthest.zoom * 0.005, `the view is as far out as it goes, at ${furthest.zoom}`);
+  await showStories(page, []);
+  const after = await stillView(page, watched, "stories removed");
+  assert.notDeepEqual(after.sheet, before.sheet, "stories removed: the sheet changed size");
+  sameView(after, before, `stories removed, island ${watched}`);
+  await page.keyboard.press("Home");
+  const home = await stillView(page, watched, "Home");
+  assert.ok(home.zoom / 2 > before.zoom * 1.1, `the shorter sheet's furthest zoom, half of ${home.zoom}, is nearer in than the ${before.zoom} kept`);
 });
 
 test("3.132 · a view nobody has moved, and one left by a stop at the whole map, follow a sheet that changes size to its new whole", async t => {

@@ -563,3 +563,48 @@ test("3.59 · a command that kills nothing a search found goes ahead: a kill of 
 test("3.59 · a substitution after a backslash inside double quotes is plain words, so a kill given it goes ahead", () => {
   assert.deepEqual([String.raw`kill "\$(pgrep -f gate)"`, "kill \"\\`pgrep -f gate\\`\""].filter(killsFromSearch), []);
 });
+
+const KILLS = ["pkill -f gate", "pgrep -f gate | xargs kill", "kill $(pgrep -f gate)"];
+
+function scripted(shell: string): string[] {
+  return ["", "sudo ", "env ", "env A=1 ", "timeout 5 ", "sudo -u me "].flatMap((wrapper) =>
+    ["'", '"'].flatMap((quote) =>
+      ["", "echo stopping; ", "cd /tmp && ", "echo stopping\n"].flatMap((separator) =>
+        KILLS.map((kill) => `${wrapper}${shell} ${quote}${separator}${kill}${quote}`),
+      ),
+    ),
+  );
+}
+
+test("3.59 · eval's words, joined and read as a command, are refused when they kill from a search: quoted or not, with or without a separator before the kill, bare or behind a wrapper", () => {
+  const joined = [
+    "eval pkill -f gate",
+    "eval kill '$(pgrep -f gate)'",
+    "eval 'pgrep -f gate |' 'xargs kill'",
+    'eval "echo stopping;" pkill -f gate',
+    "if true; then eval pkill -f gate; fi",
+  ];
+  assert.deepEqual(letThrough([...scripted("eval"), ...joined]), []);
+});
+
+test("3.59 · a zsh, dash or ksh -c script is refused when it kills from a search: single or double quoted, with or without a separator before the kill, bare or behind a wrapper", () => {
+  const flagged = ["/bin/zsh -c 'pkill -f gate'", "zsh -lc 'pgrep -f gate | xargs kill'", "/usr/bin/dash -e -c 'kill $(pgrep -f gate)'"];
+  assert.deepEqual(letThrough([...["zsh -c", "dash -c", "ksh -c"].flatMap(scripted), ...flagged]), []);
+});
+
+test("3.59 · eval and a zsh, dash or ksh -c script that kill nothing a search found go ahead, and a search inside one is not carried into the commands after it", () => {
+  const harmless = ["kill 4242", "echo stopping; kill $(cat app.pid)", "pkill gate", "ps aux | grep node", "pgrep -f gate | wc -l", "pgrep -f gate; kill 4242"];
+  const commands = [
+    ...["eval", "zsh -c", "dash -c", "ksh -c", "sudo zsh -c", "env A=1 eval"].flatMap((shell) => ["'", '"'].flatMap((quote) => harmless.map((script) => `${shell} ${quote}${script}${quote}`))),
+    'eval "$(ssh-agent -s)"',
+    'eval "$(ssh-agent -s)"; kill 4242',
+    "eval echo pkill -f gate",
+    `zsh -c 'echo "pkill -f gate"'`,
+    "echo eval 'pkill -f gate'",
+    "echo zsh -c 'pkill -f gate'",
+    "zsh stop.zsh",
+    "eval 'pgrep -f gate'; echo 4242 | xargs kill",
+    "zsh -c 'pgrep -f gate'; echo 4242 | xargs kill",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});

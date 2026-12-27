@@ -12,7 +12,7 @@ import { readClaims } from "@storytree/session-management";
 import type { Answer, Call, Define, ToolHost } from "./server.js";
 import { anchorLine, DAY, planAnswer, type Proof } from "./plan-view.js";
 import { quoted } from "./text.js";
-import { incrementFields } from "./work-tools.js";
+import { incrementFields, overtakesGiven, overtakesInput } from "./work-tools.js";
 
 export { planAnswer, PLAN_BUDGET, type PlanReading } from "./plan-view.js";
 
@@ -308,6 +308,7 @@ function editPlanTool(define: Define): void {
       none_needed: z.string().min(1).optional().describe("An increment's explicit none-needed reason, replacing it, or \"none\" to clear it"),
       links: z.array(z.string().min(1)).optional().describe("An increment's links, replacing them: its stories, notes or decisions, and the contracts it makes true"),
       remedies: z.array(z.string().min(1)).optional().describe("The friction an increment remedies, replacing those it had; an empty list leaves it remedying nothing"),
+      overtakes: overtakesInput.optional().describe("The earlier increments an increment overtakes, replacing those it had; an empty list clears them"),
       machine: z.string().min(1).optional().describe("The one machine that can take an increment, by the short name Machines knows it by, \"cloud\" for work only a cloud container can prove (no dispatcher takes it), or \"none\" to clear it, so any machine can"),
       estimate_hours: z.union([z.number().positive(), z.literal("none")]).optional().describe("The hours an increment's claim should be held, a positive number, which the watcher's time limit uses instead of the default, or \"none\" to clear it"),
       escape: z
@@ -418,6 +419,7 @@ interface Changes {
   none_needed?: string | undefined;
   links?: string[] | undefined;
   remedies?: string[] | undefined;
+  overtakes?: z.output<typeof overtakesInput> | undefined;
   machine?: string | undefined;
   estimate_hours?: number | "none" | undefined;
   escape?: { caused_by: string; commit?: string | undefined; story: string } | "none" | undefined;
@@ -431,7 +433,7 @@ const EDITABLE = {
   contract: ["title", "description", "capability", "edge", "proved_by", "proof"],
   edge: ["description"],
   arc: ["title", "description", "stories", "intent", "end_state", "priority", "rules"],
-  increment: ["title", "objective", "body", "append_body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "machine", "estimate_hours", "escape"],
+  increment: ["title", "objective", "body", "append_body", "rules", "leaves_out", "capabilities", "none_needed", "links", "remedies", "overtakes", "machine", "estimate_hours", "escape"],
   anchor: ["what", "audience"],
 } as const;
 
@@ -454,7 +456,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     const drawn = await drawnBy(call, story);
     if (drawn !== undefined) return { text: `Not corrected: storytree draws ${drawn.said} capabilities and links from its code's imports, so only a capability's title and description, and the store links you judged, are corrected here; importing the folder again redraws the rest from the code as it stands.`, refused: true };
   }
-  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, estimate_hours: estimateHours, escape, parent, append_body: appendBody, ...rest } = changes;
+  const { depends_on: dependsOn, end_state: endState, proved_by: provedBy, store_links: storeLinks, priority, rules, leaves_out: leavesOut, capabilities, none_needed: noneNeeded, machine, estimate_hours: estimateHours, escape, parent, append_body: appendBody, overtakes, ...rest } = changes;
   const own = kind === "increment" ? await incrementFields(target, { capabilities, none_needed: noneNeeded, machine, estimate_hours: estimateHours, escape }, call) : { fields: {} };
   if ("refused" in own) return own.refused;
   const fields = {
@@ -462,6 +464,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
     ...(priority === undefined ? {} : { priority: priority === "none" ? undefined : priority }),
     ...(rules === undefined ? {} : { rules: rules === "none" ? undefined : rules }),
     ...(leavesOut === undefined ? {} : { leavesOut: leavesOut.length === 0 ? undefined : leavesOut }),
+    ...(overtakes === undefined ? {} : { overtakes: overtakesGiven(overtakes) }),
     ...(parent === undefined ? {} : { parent: parent === "none" ? undefined : parent }),
     ...own.fields,
   };

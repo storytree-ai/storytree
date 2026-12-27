@@ -12,6 +12,15 @@ const id = (what: string) => z.string().min(1).describe(`The id of the ${what}, 
 const disposition = z.enum(["landed", "failed", "withdrawn"]).describe("What the close meant: landed, failed, or withdrawn");
 const pr = z.string().min(1).optional().describe("Its pull request, such as #12");
 const note = z.string().min(1).optional().describe("Why it closed: needed when there is no pull request");
+export const overtakesInput = z.array(z.object({
+  increment: id("earlier increment it overtakes"),
+  extent: z.enum(["whole", "part"]).describe("Whether all of it no longer holds, or part"),
+  no_longer_holds: z.string().min(1).describe("What of it no longer holds, in a line"),
+}));
+
+export function overtakesGiven(given: z.output<typeof overtakesInput>) {
+  return given.map(({ increment, extent, no_longer_holds }) => ({ increment, extent, noLongerHolds: no_longer_holds }));
+}
 const releasedBy = (releaser: "owner" | "event"): string => (releaser === "owner" ? "the owner" : "an outside event");
 
 export function registerWorkTools(define: Define): void {
@@ -38,6 +47,7 @@ const queueIncrementInput = z.object({
   none_needed: z.string().min(1).optional().describe("Why the queueing session predicts no capabilities are needed"),
   links: z.array(z.string().min(1)).optional().describe("The ids of anything else it cites: its stories, notes or decisions, and the contracts it makes true"),
   remedies: z.array(z.string().min(1)).optional().describe("The ids of the live friction it remedies: it is born as the fix those friction can be routed to (route: tool), with no add_remedies call; friction that is not live is refused"),
+  overtakes: overtakesInput.optional().describe("The earlier increments this work overtakes, each once: give it when this work reverses something an earlier increment landed"),
   held_on: z.array(z.string().min(1)).optional().describe("The ids of open questions it is born held on: it waits on the owner's answer until each is settled"),
   waits_on: z.array(z.object({ increment: id("increment to close as landed, or of the capability whose claim it waits on"), reason: z.string().min(1).describe("Why it waits") })).optional().describe("What it is born waiting on: it is not ready until each increment closes as landed and no other live session holds the claim on each capability"),
   wait_for_owner: z.string().min(1).optional().describe("What the owner must do before it can start, in a line: it is born waiting for him until the wait is cleared (clear_wait)"),
@@ -70,7 +80,7 @@ function queueIncrementTools(define: Define): void {
   );
 }
 
-async function queueIncrement({ arc, title, objective, body, capabilities, none_needed, links, remedies, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }: QueueIncrementArgs, { library, storytree, writer }: Call, oldName: string): Promise<Answer> {
+async function queueIncrement({ arc, title, objective, body, capabilities, none_needed, links, remedies, overtakes, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }: QueueIncrementArgs, { library, storytree, writer }: Call, oldName: string): Promise<Answer> {
   if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
   const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
   if ("refused" in named) return named.refused;
@@ -84,6 +94,7 @@ async function queueIncrement({ arc, title, objective, body, capabilities, none_
     ...(none_needed === undefined ? {} : { noneNeeded: none_needed }),
     ...(links === undefined ? {} : { links }),
     ...(remedies === undefined ? {} : { remedies }),
+    ...(overtakes === undefined ? {} : { overtakes: overtakesGiven(overtakes) }),
     ...(held_on === undefined ? {} : { heldOn: held_on }),
     ...(named.machine === undefined ? {} : { machine: named.machine }),
     ...(estimate_hours === undefined ? {} : { estimateHours: estimate_hours }),
@@ -104,11 +115,11 @@ function closeIncrementTool(define: Define): void {
   define(
     "close_increment",
     "Close an increment with its outcome: landed, failed or withdrawn, with its pull request, or a note when there is none. Any claim on it ends; while another session holds it live, only that holder (or the owner, or the watcher) closes it.",
-    z.object({ increment: id("increment"), disposition, pr, note }),
-    async ({ increment, disposition: meant, pr: pull, note: why }, call) => {
+    z.object({ increment: id("increment"), disposition, pr, note, overtakes: overtakesInput.optional().describe("The earlier increments this work overtakes: give it when this work reverses something an earlier increment landed; those already named are kept, and an entry for one of them replaces it") }),
+    async ({ increment, disposition: meant, pr: pull, note: why, overtakes }, call) => {
       const refused = await closeRefusalText(claimContext(call), increment);
       if (refused !== undefined) return { text: refused, refused: true };
-      const done = await call.library.closeIncrement(increment, defined({ disposition: meant, pr: pull, note: why }), call.writer);
+      const done = await call.library.closeIncrement(increment, { ...defined({ disposition: meant, pr: pull, note: why }), ...(overtakes === undefined ? {} : { overtakes: overtakesGiven(overtakes) }) }, call.writer);
       if (done === null) return noIncrement(increment);
       const correction = `storytree arc increment correct-closure ${increment} --disposition ${meant}${pull === undefined ? "" : ` --pr ${JSON.stringify(pull)}`} --note … --reason "adds its note"`;
       const ask = why === undefined ? ` ${quoted(done.fields.title)} (${increment}) closed with no note, and its note is what its arc's history shows under it: say what changed in behaviour, in a sentence, with \`${correction}\` in your shell.` : "";

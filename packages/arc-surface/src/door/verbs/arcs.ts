@@ -1,6 +1,8 @@
 import { verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
 import { beforeCutover, pullSaid, type ArcMessage, type ArcView, type Holds, type NoteWait } from "@storytree/library";
 
+import { overtakenSaid } from "@storytree/library/commands";
+
 import { recentWindow, windowOf, type ClosedRange } from "../../board/closed-range.js";
 import { questionsBehind } from "../../work-states/board-states.js";
 import { oversizedSaid } from "./arc-size.js";
@@ -100,6 +102,8 @@ const show = verb({
     if (view === null) throw new VerbRefusal(`no arc "${id}" in this project`);
     const { arc, state, increments, questions } = view;
     const routed = routedMessages(messages, context.project);
+    const overtaken = await library.overtakenBy(increments.map((increment) => increment.id));
+    const overtakenLines = (increment: string): string[] => (overtaken.get(increment) ?? []).map((by) => `      ${overtakenSaid(by)}`);
     const lines = [`${arc.fields.title}  [${arc.id}]  ${stateOf(view)}`, "", `Intent: ${arc.fields.intent}`, `End state: ${arc.fields.endState}`, ...fromNotes(routed, arc.id, context.project, "  ")];
     if (arc.fields.rules !== undefined) lines.push(`Rules: ${arc.fields.rules}`);
     if (arc.fields.priority !== undefined) lines.push(`Priority: ${arc.fields.priority}`);
@@ -111,7 +115,7 @@ const show = verb({
     lines.push("", `Work (${open.length} open)`);
     if (open.length === 0) lines.push("  (none)");
     for (const increment of open) {
-      lines.push(`  - ${increment.id}  [${increment.fields.status}]  ${increment.fields.title}`);
+      lines.push(`  - ${increment.id}  [${increment.fields.status}]  ${increment.fields.title}`, ...overtakenLines(increment.id));
       lines.push(...fromNotes(routed, increment.id, context.project, "      "));
       for (const line of holdsOn(holds, increment.id)) lines.push(`      ${line}`);
       const capabilities = increment.fields.capabilities ?? [];
@@ -141,7 +145,7 @@ const show = verb({
       const outcome = increment.fields.outcome;
       const pr = outcome?.pr !== undefined && beforeCutover(cutover, outcome.date) ? pullSaid(cutover, outcome.pr, outcome.date) : outcome?.pr;
       const how = [outcome?.date, outcome?.disposition, pr].filter((part) => part !== undefined).join("  ");
-      lines.push(`  - ${how}  ${increment.id}  ${increment.fields.title}`);
+      lines.push(`  - ${how}  ${increment.id}  ${increment.fields.title}`, ...overtakenLines(increment.id));
       lines.push(...fromNotes(routed, increment.id, context.project, "      "));
       if (outcome?.note !== undefined) lines.push(`      ${outcome.note}`);
     }

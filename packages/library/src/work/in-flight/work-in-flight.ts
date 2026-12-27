@@ -16,25 +16,17 @@ import { VerdictTelling, type FlakeSeen, type ToldTurn } from "../telling/verdic
 import type { OpenIncrement, HealthEntry } from "../../map/index.js";
 import { noteWaits, onClaim, type ClaimReading, type Hold, type Holds, type NoteWait, type WaitFor } from "./waits.js";
 import { checkedWaitFor, INCREMENT_BLOCKER, type WaitWrite } from "./wait-writes.js";
-import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, outcomeOf, rank, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
+import { BOARD_INCREMENT_FIELDS, escapeAnswer, LifecycleError, outcomeOf, rank, refuseUneditable, SURVEY_INCREMENT_FIELDS, type ArcEdit, type ArcView, type BoardArcView, type CloseInput, type DayWindow, type Escape, type IncrementEdit, type NewArc, type NewIncrement, type OpenListing, type Overtake, type ParkedOn, type ParkOptions, type SettledQuestion, type SurveyArc, type SurveyIncrement, type SurveyOptions, type WorkSurvey } from "./work-in-flight-types.js";
+import { checkOvertakes, overtakingAtClose } from "./overtaking.js";
 import { arcState, arcViewOf, asleepUntil, FACT_FIELDS, holdsIn, isParked, Snapshot, type IncrementField } from "./work-snapshot.js";
 
 export { BOARD_INCREMENT_FIELDS, LifecycleError, listedNotice, listedSaid, SURVEY_INCREMENT_FIELDS } from "./work-in-flight-types.js";
-export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
+export type { ArcEdit, ArcState, ArcView, BoardArcView, BoardIncrement, CloseInput, DayWindow, Disposition, Escape, IncrementEdit, IncrementStatus, NewArc, NewIncrement, OpenListing, Overtake, ParkedOn, ParkOptions, SettledQuestion, SurveyArc, SurveyIncrement, SurveyOptions, WorkSurvey } from "./work-in-flight-types.js";
 export type { AppliedPending, NewRecord, Pended, PendingChange, PlanChange, SettledPending, StalePending, UnappliedPending } from "./pending-changes.js";
 
 const FROM_HIS_ANSWER = /\b(?:voice\.note|question)_[0-9a-f]{12}\b/;
 const QUESTION = /\bquestion_[0-9a-f]{12}\b/g;
 const RESEARCH = /\bresearch_[0-9a-f]{12}\b/g;
-
-const EDITABLE: ReadonlySet<string> = new Set(["title", "objective", "body", "appendBody", "rules", "leavesOut", "capabilities", "noneNeeded", "links", "remedies", "heldOn", "machine", "estimateHours", "escape"]);
-
-function refuseUneditable(fields: IncrementEdit): void {
-  const other = Object.keys(fields).find((key) => !EDITABLE.has(key));
-  if (other !== undefined) {
-    throw new RangeError(`editIncrement changes ${[...EDITABLE].join(", ")}, not ${JSON.stringify(other)}: an increment's arc, status and outcome move through their own verbs`);
-  }
-}
 
 export class WorkInFlight {
   readonly #records: SchemaRecords;
@@ -76,6 +68,7 @@ export class WorkInFlight {
       }
       await checkReference(this.#records, "arc", fields.arc, "arc");
       await this.#checkNames(fields);
+      await checkOvertakes(this.#records, fields.overtakes);
       await this.#checkLeftOut(fields.leavesOut, fields.arc);
       await checkReadOnlyListing(this.#records, fields.arc, fields);
       for (const { on } of fields.waits ?? []) await checkReference(this.#records, "on", on, INCREMENT_BLOCKER);
@@ -116,7 +109,7 @@ export class WorkInFlight {
     });
   }
 
-  closeIncrement(id: string, close: CloseInput, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
+  closeIncrement(id: string, close: CloseInput & { readonly overtakes?: Overtake[] }, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null> {
     return this.#serially(async () => {
       const written = await this.#writeClosed(id, close, options);
       if (written === null) return null;
@@ -131,15 +124,16 @@ export class WorkInFlight {
     });
   }
 
-  async #writeClosed(id: string, close: CloseInput, options?: WriteOptions): Promise<{ increment: SchemaRecord<"increment">; closed: SchemaRecord<"increment"> | null } | null> {
+  async #writeClosed(id: string, close: CloseInput & { readonly overtakes?: Overtake[] }, options?: WriteOptions): Promise<{ increment: SchemaRecord<"increment">; closed: SchemaRecord<"increment"> | null } | null> {
     for (;;) {
       const step = await this.#records.inOneWrite<{ increment: SchemaRecord<"increment">; closed?: SchemaRecord<"increment"> | null } | null>(async () => {
         const increment = await liveRecord(this.#records, id, ["increment"]);
         if (increment === null) return null;
         if (increment.fields.status === "closed") throw new LifecycleError(id, "closed", "closed");
+        const overtaking = await overtakingAtClose(this.#records, increment, close.overtakes);
         if (close.disposition === "landed" && (increment.fields.pending ?? []).length > 0) return { increment };
         const dropped = increment.fields.pending?.length ?? 0;
-        const fields = { status: "closed" as const, outcome: outcomeOf(close), ...escapeAnswer(increment.fields.escape, close), ...(dropped === 0 ? {} : { pending: undefined }) };
+        const fields = { status: "closed" as const, outcome: outcomeOf(close), ...escapeAnswer(increment.fields.escape, close), ...overtaking, ...(dropped === 0 ? {} : { pending: undefined }) };
         const write = dropped === 0 ? options : { ...options, reason: pending.droppedReason(dropped, close.disposition) };
         return { increment, closed: (await this.#records.edit(id, fields, write)) as SchemaRecord<"increment"> | null };
       }, options?.signal);
@@ -225,6 +219,7 @@ export class WorkInFlight {
       const edit = appendBody === undefined ? rest : { ...rest, body: `${increment.fields.body}\n\n${appendBody}` };
       const recorded = increment.fields.escape === "none" ? undefined : increment.fields.escape?.story;
       await this.#checkNames(edit, recorded);
+      await checkOvertakes(this.#records, edit.overtakes, id);
       await this.#checkLeftOut(edit.leavesOut, increment.fields.arc);
       await checkReadOnlyListing(this.#records, increment.fields.arc, { ...increment.fields, ...edit });
       return (await this.#records.edit(id, edit, options)) as SchemaRecord<"increment"> | null;

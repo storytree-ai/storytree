@@ -1,7 +1,16 @@
+import type { NewIncrement } from "@storytree/library";
 import { VerbRefusal } from "@storytree/library/verbs";
 
 import { listOf, type ArcVerbContext } from "./context.js";
 import { fieldsOf, rulesOf } from "./verb-fields.js";
+
+export type Overtake = NonNullable<NewIncrement["overtakes"]>[number];
+
+export const OVERTAKE_INPUTS = {
+  overtakes: { kind: "text", optional: true, describe: "an earlier increment this work overtakes, given when it reverses something that one landed; with --extent and --no-longer-holds" },
+  extent: { kind: "text", optional: true, describe: "with --overtakes: whole or part" },
+  "no-longer-holds": { kind: "text", optional: true, describe: "with --overtakes: what of it no longer holds, in a line" },
+} as const;
 
 export const PLAN_INPUTS = {
   arc: { kind: "text", optional: true, describe: "the arc it is on" },
@@ -22,11 +31,22 @@ export const PLAN_INPUTS = {
   "escape-commit": { kind: "text", optional: true, describe: "the merge commit of the pull request --escape-of names (numbers restarted at #2 on 2026-10-26)" },
   "escape-story": { kind: "text", optional: true, describe: "the story that escape hit, with --escape-of" },
   touches: { kind: "text", optional: true, describe: "retired: --capabilities and --links" },
+  ...OVERTAKE_INPUTS,
 } as const;
 
 export type PlanGiven = { readonly [K in keyof typeof PLAN_INPUTS]?: string | undefined };
 
-export function incrementOf({ capabilities, "none-needed": noneNeeded, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, "estimate-hours": estimateHours, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, ...rest }: PlanGiven): Record<string, unknown> {
+export type OvertakeGiven = { readonly [K in keyof typeof OVERTAKE_INPUTS]?: string | undefined };
+
+export function overtakesOf({ overtakes, extent, "no-longer-holds": noLongerHolds }: OvertakeGiven): Overtake[] | undefined {
+  if (overtakes === undefined && extent === undefined && noLongerHolds === undefined) return undefined;
+  if (overtakes === undefined || noLongerHolds === undefined || (extent !== "whole" && extent !== "part")) {
+    throw new VerbRefusal("--overtakes, --extent and --no-longer-holds go together: the earlier increment, whole or part, and what no longer holds", { misuse: true });
+  }
+  return [{ increment: overtakes, extent, noLongerHolds }];
+}
+
+export function incrementOf({ capabilities, "none-needed": noneNeeded, links, remedies, rules, "leaves-out": leavesOut, "held-on": heldOn, machine: _machine, "estimate-hours": estimateHours, pool, "escape-of": escapeOf, "escape-commit": escapeCommit, "escape-story": escapeStory, touches, overtakes, extent, "no-longer-holds": noLongerHolds, ...rest }: PlanGiven, clearable = false): Record<string, unknown> {
   if (touches !== undefined) {
     throw new VerbRefusal("--touches is retired (ADR-1528 D2): name the capabilities it changes with --capabilities, and cite its stories or anything else with --links", { misuse: true });
   }
@@ -34,6 +54,9 @@ export function incrementOf({ capabilities, "none-needed": noneNeeded, links, re
     throw new VerbRefusal(`--pool is never, or left off: not "${pool}"`, { misuse: true });
   }
   const fields: Record<string, unknown> = { ...fieldsOf(rest), ...rulesOf(rules), ...(pool === undefined ? {} : { pool }) };
+  const clears = clearable && overtakes === "none" && extent === undefined && noLongerHolds === undefined;
+  const overtaking = clears ? [] : overtakesOf({ overtakes, extent, "no-longer-holds": noLongerHolds });
+  if (overtaking !== undefined) fields.overtakes = overtaking;
   if (estimateHours !== undefined) fields.estimateHours = estimateHoursOf(estimateHours);
   if (noneNeeded !== undefined) fields.noneNeeded = noneNeeded === "none" ? undefined : noneNeeded;
   if (leavesOut !== undefined) fields.leavesOut = leavesOut === "none" ? undefined : listOf(leavesOut, "leaves-out");
@@ -72,7 +95,7 @@ export async function machineGiven(name: string | undefined, context: ArcVerbCon
   return { machine: named.machine };
 }
 
-export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--none-needed <reason|none>] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--estimate-hours <n>] [--pool never] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>]";
+export const INCREMENT_USAGE = "--arc <arc> --title <t> --objective <o> --body <text|@file> [--rules <text|@file>] [--leaves-out a,b] [--capabilities a,b] [--none-needed <reason|none>] [--links a,b] [--remedies a,b] [--held-on q] [--machine <name>] [--estimate-hours <n>] [--pool never] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>] [--overtakes <increment> --extent <whole|part> --no-longer-holds <text|@file>]";
 
 export const CLOSE_INPUTS = {
   disposition: { kind: "text", optional: true, describe: "landed, failed or withdrawn" },

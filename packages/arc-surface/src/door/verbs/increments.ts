@@ -1,10 +1,15 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
-import { listedNotice } from "@storytree/library";
-import { refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseSharedCapability } from "@storytree/library/commands";
+import { listedNotice, MissingReferenceError, SchemaError } from "@storytree/library";
+import { mergedOvertakes, refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseSharedCapability } from "@storytree/library/commands";
 
 import { listOf, type ArcVerbContext } from "./context.js";
-import { CLOSE_INPUTS, INCREMENT_USAGE, PLAN_INPUTS, closeOf, incrementOf, machineGiven, poolOnlyOnNew } from "./increment-plan.js";
+import { CLOSE_INPUTS, INCREMENT_USAGE, OVERTAKE_INPUTS, PLAN_INPUTS, closeOf, incrementOf, machineGiven, overtakesOf, poolOnlyOnNew, type Overtake } from "./increment-plan.js";
 import { NO_TOOL, actionRankOf, fieldsOf } from "./verb-fields.js";
+
+function refusing(error: unknown): never {
+  if (error instanceof RangeError || error instanceof SchemaError || error instanceof MissingReferenceError) throw new VerbRefusal(error.message);
+  throw error;
+}
 
 export const incrementNew = verb({
   baseSet: "process_49535f785dc6 · Routing feedback notes",
@@ -32,9 +37,7 @@ export const incrementNew = verb({
     if (waitNote === undefined && (waitWhy !== undefined || waitRank !== undefined)) throw new VerbRefusal("--wait-why and --wait-rank go with --wait-for owner --wait-note", { misuse: true });
     const owner = { releaser: "owner" as const, note: waitNote!, ...fieldsOf({ why: waitWhy }), ...actionRankOf("wait-rank", waitRank) };
     const waitsFor = waitNote === undefined ? {} : { waitsFor: [owner] };
-    const increment = await context.library.addIncrement({ ...incrementOf(given), ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch((error: unknown) => {
-      throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
-    });
+    const increment = await context.library.addIncrement({ ...incrementOf(given), ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch(refusing);
     return { text: `Queued increment ${increment.id} on ${increment.fields.arc}.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see the arc whole" }] };
   },
 });
@@ -51,7 +54,7 @@ export const incrementAdd = verb({
   writes: true,
   async act({ disposition, pr, note, date, ...given }, context: ArcVerbContext) {
     poolOnlyOnNew(given.pool);
-    const increment = await context.library.addIncrement({ ...incrementOf(given), ...(await machineGiven(given.machine, context)), outcome: closeOf({ disposition, pr, note, date }) } as never, context.writer);
+    const increment = await context.library.addIncrement({ ...incrementOf(given), ...(await machineGiven(given.machine, context)), outcome: closeOf({ disposition, pr, note, date }) } as never, context.writer).catch(refusing);
     return { text: `Recorded increment ${increment.id} on ${increment.fields.arc}, closed.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see its log" }] };
   },
 });
@@ -62,16 +65,17 @@ export const incrementClose = verb({
     family: "arc increment",
     name: "close",
     summary: "close an increment with its outcome and end any claim on it",
-    usage: "arc increment close <increment> --disposition <landed|failed|withdrawn> [--pr <ref>] [--note <why>]",
+    usage: "arc increment close <increment> --disposition <landed|failed|withdrawn> [--pr <ref>] [--note <why>] [--overtakes <increment> --extent <whole|part> --no-longer-holds <text|@file>]",
   },
   tool: { absent: "the MCP server's own close_increment closes an increment" },
-  inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...CLOSE_INPUTS },
+  inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...CLOSE_INPUTS, ...OVERTAKE_INPUTS },
   writes: true,
-  async act({ increment: id, ...given }, context: ArcVerbContext) {
+  async act({ increment: id, overtakes, extent, "no-longer-holds": noLongerHolds, ...given }, context: ArcVerbContext) {
     const outcome = closeOf(given);
+    const overtaking = overtakesOf({ overtakes, extent, "no-longer-holds": noLongerHolds });
     const refused = await context.sessions.closeRefusal(context, id);
     if (refused !== undefined) throw new VerbRefusal(refused);
-    const done = await context.library.closeIncrement(id, outcome, context.writer);
+    const done = await context.library.closeIncrement(id, { ...outcome, ...(overtaking === undefined ? {} : { overtakes: overtaking }) }, context.writer).catch(refusing);
     if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
     await context.sessions.closed(context, id, outcome.disposition);
     await context.journey?.().then((journey) => journey.incrementClosed(done.fields.outcome?.disposition)).catch(() => {});
@@ -102,8 +106,8 @@ export const incrementEdit = verb({
   command: {
     family: "arc increment",
     name: "edit",
-    summary: "change only the named fields; --append-body adds to the stored body, --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --estimate-hours the hours its claim should be held (or none to clear), --escape-of, --escape-commit and --escape-story the escape it fixes",
-    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--none-needed <reason>, or none to clear] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--estimate-hours <n>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear]",
+    summary: "change only the named fields; --append-body adds to the stored body, --capabilities and --links replace the lists, --remedies adds friction to those it already remedies, or none to clear, --machine names the one machine that can take it, --estimate-hours the hours its claim should be held (or none to clear), --escape-of, --escape-commit and --escape-story the escape it fixes, --overtakes with --extent and --no-longer-holds adds or replaces one earlier increment it overtakes (or none to clear them all)",
+    usage: "arc increment edit <increment> [--title …] [--objective …] [--body …] [--append-body <text|@file>] [--rules <text|@file>, or none to clear] [--leaves-out a,b, or none to clear] [--capabilities a,b, or none to empty] [--none-needed <reason>, or none to clear] [--links a,b] [--remedies f,g, or none to clear] [--held-on q, or none to clear] [--machine <name>, or none to clear] [--estimate-hours <n>, or none to clear] [--escape-of <pr|increment> [--escape-commit <sha>] --escape-story <story>, or --escape-of none to clear] [--overtakes <increment> --extent <whole|part> --no-longer-holds <text|@file>, or --overtakes none to clear]",
   },
   tool: { absent: "the MCP server's own edit_plan edits an increment" },
   inputs: { increment: { kind: "text", word: 0, describe: "the increment's id" }, ...PLAN_INPUTS, "append-body": { kind: "text", optional: true, describe: "text added after its stored body" } },
@@ -111,7 +115,7 @@ export const incrementEdit = verb({
   async act({ increment: id, "append-body": appendBody, ...given }, context: ArcVerbContext) {
     poolOnlyOnNew(given.pool);
     const { library } = context;
-    const fields: Record<string, unknown> = { ...incrementOf(given), ...(await machineGiven(given.machine, context)), ...(appendBody === undefined ? {} : { appendBody }) };
+    const fields: Record<string, unknown> = { ...incrementOf(given, true), ...(await machineGiven(given.machine, context)), ...(appendBody === undefined ? {} : { appendBody }) };
     const remedies = (fields.remedies as string[] | undefined) ?? [];
     const stored = fields.capabilities === undefined ? undefined : ((await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string } | undefined);
     const kept = refuseNoneNeededOverwrite(id, stored?.noneNeeded, fields.capabilities as string[] | undefined, given["none-needed"] !== undefined);
@@ -124,10 +128,13 @@ export const incrementEdit = verb({
     const shared = await refuseSharedCapability(library, claims, context.session, id, added);
     if (shared !== undefined) throw new VerbRefusal(shared);
     const cited = fields.links === undefined ? [] : ((await library.get(id))?.fields as { links?: string[] } | undefined)?.links ?? [];
-    const change = remedies.length === 0 ? fields : (stored: { readonly remedies?: string[] | undefined }) => ({ ...fields, remedies: [...new Set([...(stored.remedies ?? []), ...remedies])] });
-    const edited = await library.editIncrement(id, change as never, context.writer).catch((error: unknown) => {
-      throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
+    const overtakes = (fields.overtakes as Overtake[] | undefined) ?? [];
+    const change = remedies.length === 0 && overtakes.length === 0 ? fields : (stored: { readonly remedies?: string[] | undefined; readonly overtakes?: Overtake[] | undefined }) => ({
+      ...fields,
+      ...(remedies.length === 0 ? {} : { remedies: [...new Set([...(stored.remedies ?? []), ...remedies])] }),
+      ...(overtakes.length === 0 ? {} : { overtakes: mergedOvertakes(stored.overtakes, overtakes) }),
     });
+    const edited = await library.editIncrement(id, change as never, context.writer).catch(refusing);
     if (edited === null) throw new VerbRefusal(`no increment "${id}" in this project`);
     const listing = await library.openListing(added, id);
     const dropped = cited.filter((link) => !(edited.fields as { links?: string[] }).links?.includes(link));

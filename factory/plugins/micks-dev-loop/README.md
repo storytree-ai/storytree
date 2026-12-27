@@ -55,7 +55,7 @@ from the library, which storytree's CI cannot:
   `storytree gate-checks plan-edges` (contract 7.36), which storytree's `pnpm check:plan-edges` runs, runs it alone.
 - `check:guidance-refs` (7.29): a note, never a failure, for each path, pnpm script, storytree command or flag the generated guidance names that the checkout lacks.
 - `check:owner-applies` (7.17): a branch changing a folder the owner applies by hand needs an owner wait naming it.
-- `check:factory-types` and `check:factory-tests` (7.25-7.33, 7.38, 7.39, 7.41): a branch changing storytree's packages
+- `check:factory-types` and `check:factory-tests` (7.25, 7.26, 7.28, 7.30-7.33, 7.37-7.39, 7.41): a branch changing storytree's packages
   is typechecked against, and tested by, the plugins that are still only in the old factory clone, which is voice. They
   read this computer's factory folder (`STORYTREE_FACTORY`, else the folder its settings name) and leave out every plugin
   that also stands in the checkout's `factory/plugins`; with no clone, or no such plugin, they are NOT RUN with the reason.

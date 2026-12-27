@@ -1,4 +1,4 @@
-import { VerbRefusal, type VerbContext } from "./verb.js";
+import { VerbRefusal, type VerbContext } from "../verbs/verb.js";
 
 export interface Reachable<L> {
   readonly name: string;

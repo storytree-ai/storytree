@@ -1,4 +1,4 @@
-import { libraryNamed, type Reachable } from "../../verbs/named-library.js";
+import { libraryNamed, type Reachable } from "../named-library.js";
 
 export type Reach<L> = { readonly project: string; readonly opened: L; readonly unopened?: undefined } | { readonly project: string; readonly opened?: undefined; readonly unopened: string };
 

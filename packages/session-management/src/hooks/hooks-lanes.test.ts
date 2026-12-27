@@ -478,24 +478,33 @@ test("3.59 · kill given a search as $(…) or backticks, bare or inside double 
   assert.deepEqual(letThrough([...commands, ...inside]), []);
 });
 
-test("3.59 · a here-document's body that kills from a search is refused, bare or behind a keyword, NAME=value word or wrapper inside the body", () => {
-  const bodies = [
-    "pkill -f gate",
-    "pgrep -f gate | xargs kill",
-    "kill $(pgrep -f gate)",
-    "timeout 5 pkill -f gate",
-    "if true; then pkill -f gate; fi",
-    "A=1 pgrep -f gate | xargs kill",
-    "pgrep -f gate | env A=1 xargs kill",
-    "nohup kill $(timeout 5 pgrep -f gate)",
-  ];
+const BODIES = [
+  "pkill -f gate",
+  "pgrep -f gate | xargs kill",
+  "kill $(pgrep -f gate)",
+  "timeout 5 pkill -f gate",
+  "if true; then pkill -f gate; fi",
+  "A=1 pgrep -f gate | xargs kill",
+  "pgrep -f gate | env A=1 xargs kill",
+  "nohup kill $(timeout 5 pgrep -f gate)",
+];
+
+test("3.59 · a here-document's body that a shell reads is refused when it kills from a search: given to a shell, piped to one, or written by cat and run by a shell, source or . later in the same command", () => {
   const documents: ((body: string) => string)[] = [
     (body) => `bash <<EOF\n${body}\nEOF`,
     (body) => `bash <<'EOF'\necho stopping\n${body}\nEOF\necho done`,
-    (body) => `cat <<-EOF > stop.sh\n\t${body}\n\tEOF`,
     (body) => `cat <<'EOF' | bash\n${body}\nEOF`,
+    (body) => `doas bash <<'EOF'\n${body}\nEOF`,
+    (body) => `/bin/bash <<'EOF'\n${body}\nEOF`,
+    (body) => `/usr/bin/zsh <<'EOF'\n${body}\nEOF`,
+    (body) => `dash <<'EOF'\n${body}\nEOF`,
+    (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\nbash stop.sh`,
+    (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\nchmod +x stop.sh && sh stop.sh`,
+    (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\nsource stop.sh`,
+    (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF\n. ./stop.sh`,
+    (body) => `eval "$(cat <<'EOF'\n${body}\nEOF\n)"`,
   ];
-  assert.deepEqual(letThrough(documents.flatMap((document) => bodies.map(document))), []);
+  assert.deepEqual(letThrough(documents.flatMap((document) => BODIES.map(document))), []);
 });
 
 test("3.59 · a kill from a search stays refused behind a wrapper the reader does not know, and across redirections, line breaks, groups, substitutions and here-strings", () => {
@@ -521,6 +530,9 @@ test("3.59 · a kill from a search stays refused behind a wrapper the reader doe
     "kill $(\n  pgrep -f gate\n)",
     "pkill -u me -9 -f gate",
     "pkill gate -f",
+    "cat <<'EOF' > notes.txt\nstopping\nEOF\npkill -f gate",
+    "git commit -m \"$(cat <<'EOF'\nstop\nEOF\n)\" && pkill -f gate",
+    "cat <<EOF > notes.txt\nstopping\nEOF\npgrep -f gate | xargs kill",
   ]), []);
 });
 
@@ -556,6 +568,12 @@ test("3.59 · a command that kills nothing a search found goes ahead: a kill of 
     "pgrep -f gate\necho 4242 | xargs kill",
     "pgrep -f gate | wc -l; cat app.pid | xargs kill",
     "kill $(cat app.pid); pgrep -f gate",
+    "/bin/kill $(cat app.pid)",
+    "/bin/kill 4242; pgrep -f gate",
+    "xargs kill < <(cat app.pid)",
+    "xargs echo < <(pgrep -f gate)",
+    "grep 4242 < <(pgrep -f gate); echo 4242 | xargs kill",
+    "diff <(pgrep -f gate) <(pgrep -f web)",
   ];
   assert.deepEqual(commands.filter(killsFromSearch), []);
 });
@@ -607,4 +625,86 @@ test("3.59 · eval and a zsh, dash or ksh -c script that kill nothing a search f
     "zsh -c 'pgrep -f gate'; echo 4242 | xargs kill",
   ];
   assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a kill named by its path and given a search as $(…) or backticks, bare or inside double quotes, is refused", () => {
+  const named = ["/bin/kill", "/usr/bin/kill -9", "sudo /bin/kill", "env A=1 /usr/bin/kill -TERM"];
+  const searches = ["$(pgrep -f gate)", '"$(pgrep -f gate)"', "`pgrep -f gate`", '"`pgrep -f gate`"', "$(ps aux | grep vitest | awk '{print $2}')", "$(timeout 5 pgrep -f gate)"];
+  const commands = [
+    ...named.flatMap((kill) => searches.map((search) => `${kill} ${search}`)),
+    "if true; then /bin/kill $(pgrep -f gate); fi",
+    'xargs /bin/kill <<< "$(pgrep -f gate)"',
+  ];
+  assert.deepEqual(letThrough(commands), []);
+});
+
+test("3.59 · xargs kill reading a process substitution of a search is refused, behind any keyword, NAME=value word or wrapper before the kill or before the search", () => {
+  const commands = [
+    "xargs kill < <(pgrep -f gate)",
+    ...led("@xargs -r kill -9 < <(pgrep -f gate)"),
+    ...LEADS.map((lead) => `xargs kill < <(${lead} pgrep -f gate)`),
+    "xargs kill < <(ps aux | grep vitest | awk '{print $2}')",
+    "xargs -I{} kill {} < <(pgrep -f gate)",
+    "xargs /bin/kill < <(pgrep -f gate)",
+    "xargs -a <(pgrep -f gate) kill",
+  ];
+  assert.deepEqual(letThrough(commands), []);
+});
+
+const NAMING = 'The guard refuses `pkill -f gate` and a "hard stop" of the agent\'s run.\n\nBefore this; pkill -f gate ended the agent; kill $(pgrep -f gate) did too; pgrep -f gate | xargs kill as well.';
+
+test("3.59 · a here-document no shell reads goes ahead when its delimiter is quoted: a commit message or pull request body naming the commands, and a file written by cat or tee", () => {
+  const documents: ((body: string) => string)[] = [
+    (body) => `git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`,
+    (body) => `git add . && git commit -m "$(cat <<'EOF'\n${body}\nEOF\n)"`,
+    (body) => `gh pr create --title guard --body "$(cat <<'EOF'\n${body}\nEOF\n)"`,
+    (body) => `cat <<'EOF' > stop.sh\n${body}\nEOF`,
+    (body) => `cat <<-'EOF' > stop.sh\n\t${body}\n\tEOF`,
+    (body) => `cat > notes.md <<"EOF"\n${body}\nEOF`,
+    (body) => `cat <<\\EOF > notes.md\n${body}\nEOF`,
+    (body) => `tee -a notes.md <<'EOF'\n${body}\nEOF\necho written`,
+  ];
+  const bodies = [NAMING, "stopped `pkill -f gate`", "stopped $(pkill -f gate)", ...BODIES];
+  assert.deepEqual(documents.flatMap((document) => bodies.map(document)).filter(killsFromSearch), []);
+});
+
+test("3.59 · a here-document with an unquoted delimiter and no shell to read it goes ahead on its plain lines, and on a substitution escaped with a backslash", () => {
+  const documents: ((body: string) => string)[] = [
+    (body) => `cat <<EOF > stop.sh\n${body}\nEOF`,
+    (body) => `cat <<-EOF > stop.sh\n\t${body}\n\tEOF`,
+    (body) => `tee notes.txt <<EOF\n${body}\nEOF`,
+    (body) => `git commit -m "$(cat <<EOF\n${body}\nEOF\n)"`,
+  ];
+  const bodies = [
+    ...BODIES,
+    "Stop it by its record; pkill -f gate would end the agent",
+    "\\$(pkill -f gate)",
+    "\\`pkill -f gate\\`",
+    "\\$(pgrep -f gate | xargs kill)",
+    "run \\$(kill \\$(pgrep -f gate)) later",
+  ];
+  assert.deepEqual(documents.flatMap((document) => bodies.map(document)).filter(killsFromSearch), []);
+});
+
+test("3.59 · a live $(…) or backtick substitution in an unquoted here-document that kills from a search is refused, since the shell runs it whatever reads the body", () => {
+  const documents: ((body: string) => string)[] = [
+    (body) => `cat <<EOF > notes.txt\n${body}\nEOF`,
+    (body) => `cat <<-EOF\n\t${body}\n\tEOF`,
+    (body) => `git commit -m "$(cat <<EOF\n${body}\nEOF\n)"`,
+  ];
+  const bodies = [
+    "stopped $(pkill -f gate)",
+    "stopped `pkill -f gate`",
+    "$(timeout 5 pkill -f gate)",
+    "$(pgrep -f gate | xargs kill)",
+    "`pgrep -f gate | env A=1 xargs kill`",
+    "$(kill $(pgrep -f gate))",
+    "'$(pkill -f gate)'",
+    "it's $(pkill -f gate)",
+    "# $(pkill -f gate)",
+    "a backslash \\\\$(pkill -f gate)",
+    "$(\n  pkill -f gate\n)",
+    "$(date) then $(pkill -f gate)",
+  ];
+  assert.deepEqual(letThrough(documents.flatMap((document) => bodies.map(document))), []);
 });

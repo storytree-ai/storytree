@@ -15,6 +15,7 @@ export { narrowedSaid, rankedSearch } from "./notes/ranked.js";
 export { treeLines, treeSearch } from "./notes/tree.js";
 export type { TreeHit } from "./notes/tree.js";
 export { refuseStaleEdit } from "./notes/stale-edit.js";
-export { contextIn, libraryNamed, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "./notes/elsewhere.js";
+export { librariesNamed, PROJECTS_INPUT, unopenedSaid } from "./notes/elsewhere.js";
+export { contextIn, libraryNamed, PROJECT_INPUT } from "./named-library.js";
 export { ADR_FAMILY, annotate, correct, DecisionRefusal, editDecision, idList, justificationSaid, namesAPlace, recordDecision, shelfOfHeld, supersede, supersededLines } from "./decisions/index.js";
 export type { Annotation, Correction, DecisionLibrary, DecisionStatus, DecisionView, NewDecision, Successor } from "./decisions/index.js";

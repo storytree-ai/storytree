@@ -935,6 +935,38 @@ test("17.57 · library retire of a project's own record that shares a factory re
   assert.deepEqual([last?.action, last?.reason, last?.actor], ["retired", "The factory's says it", "session:lane"]);
 });
 
+test("17.94 · library retire of an id under which no live record reads in the project, one never written or one already retired, is refused as no live record of that id, never answered Retired, and nothing is written", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const retire = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "retire")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const answerTo = (id: string) => retire.act({ id, reason: "Overtaken" } as never, context, WORDS).then(
+    (answer) => ["answered", answer.text],
+    (error: unknown) => [error instanceof VerbRefusal ? "refused" : "failed", (error as Error).message],
+  );
+  const gone = await library.defineTerm({ term: "Gone", meaning: "Retired once" });
+  assert.deepEqual(await answerTo(gone.id), ["answered", `Retired ${gone.id}.`], "a live record is retired");
+  const never = "definition_000000000000";
+  const history = await library.history();
+
+  assert.deepEqual(
+    { neverWritten: await answerTo(never), alreadyRetired: await answerTo(gone.id) },
+    {
+      neverWritten: ["refused", `no live record "${never}" in this project`],
+      alreadyRetired: ["refused", `no live record "${gone.id}" in this project`],
+    },
+  );
+  assert.deepEqual(await library.history(), history, "nothing was written");
+});
+
 test("31.34 · library edit --frontCoverOf given one id stores a one-id list and given a comma list stores each id in order; a decision's shelves move with the edit", async (t) => {
   const storytree = await connect({ url: testServerUrl() });
   const project = uniqueProjectName();

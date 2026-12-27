@@ -123,6 +123,7 @@ jobs:
       Windows-shard-1: ${{ steps.pick.outputs.Windows-shard-1 }}
       Windows-shard-2: ${{ steps.pick.outputs.Windows-shard-2 }}
       Windows-shard-3: ${{ steps.pick.outputs.Windows-shard-3 }}
+      Windows-shard-4: ${{ steps.pick.outputs.Windows-shard-4 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -135,7 +136,7 @@ jobs:
         with:
           script: |
             const { mainTimingHistory } = await import(`${process.env.GITHUB_WORKSPACE}/packages/base-dev-loop/src/timing-history.mjs`);
-            const shards = ['Linux-shard-1', 'Linux-shard-2', 'Windows-shard-1', 'Windows-shard-2', 'Windows-shard-3'];
+            const shards = ['Linux-shard-1', 'Linux-shard-2', 'Windows-shard-1', 'Windows-shard-2', 'Windows-shard-3', 'Windows-shard-4'];
             for (const output of shards) {
               const { runId, reason } = await mainTimingHistory({ github, repo: context.repo, name: `test-timings-history-${output}` });
               core.notice(reason);
@@ -145,7 +146,7 @@ jobs:
   # Each system's jobs install, typecheck and test: Linux and Windows, never macOS, which
   # macos-nightly.yml tests on main each night (ADR-1303 D1). A failure in one job leaves the
   # others running (fail-fast: false), so a failure on one system alone shows as that system's.
-  # Linux is two jobs and Windows, every run's slowest, three, each testing its share of the units
+  # Linux is two jobs and Windows, every run's slowest, four, each testing its share of the units
   # by recent pass time (`pnpm test --shard`, increment_6163234e706b): a job's test step is paced by
   # the sum of its units' times, not its slowest. Raising its units at once instead trades minutes
   # for reds on a loaded runner.
@@ -166,15 +167,19 @@ jobs:
           - system: Windows
             runner: windows-latest
             shard: 1
-            shards: 3
+            shards: 4
           - system: Windows
             runner: windows-latest
             shard: 2
-            shards: 3
+            shards: 4
           - system: Windows
             runner: windows-latest
             shard: 3
-            shards: 3
+            shards: 4
+          - system: Windows
+            runner: windows-latest
+            shard: 4
+            shards: 4
     runs-on: ${{ matrix.runner }}
     # Skipped on a push the merge queue's run already verified; on a pull request or the queue's
     # own run, `queue-verdict` is skipped and this runs.
@@ -279,6 +284,16 @@ jobs:
           github-token: ${{ github.token }}
       - shell: bash
         run: mv ~/.storytree/0.3/test-timings.jsonl ~/.storytree/0.3/shard-3-timings.jsonl 2>/dev/null || true
+      - name: Restore main's test timing history, shard 4's
+        if: ${{ needs.timing-history.outputs[format('{0}-shard-4', runner.os)] }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-timings-history-${{ runner.os }}-shard-4
+          path: ~/.storytree/0.3
+          run-id: ${{ needs.timing-history.outputs[format('{0}-shard-4', runner.os)] }}
+          github-token: ${{ github.token }}
+      - shell: bash
+        run: mv ~/.storytree/0.3/test-timings.jsonl ~/.storytree/0.3/shard-4-timings.jsonl 2>/dev/null || true
       - name: Merge the shards' timing histories
         shell: bash
         run: |
@@ -460,15 +475,19 @@ jobs:
           - system: Windows
             runner: windows-latest
             shard: 1
-            shards: 3
+            shards: 4
           - system: Windows
             runner: windows-latest
             shard: 2
-            shards: 3
+            shards: 4
           - system: Windows
             runner: windows-latest
             shard: 3
-            shards: 3
+            shards: 4
+          - system: Windows
+            runner: windows-latest
+            shard: 4
+            shards: 4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     continue-on-error: true
@@ -628,7 +647,7 @@ jobs:
 
   # The check branch protection on main requires, and the one `automerge` waits for; it reports on
   # the merge queue's runs too, so the queue can merge on it. It passes only
-  # if every run in `platforms` (both Linux shards and all three Windows shards) passed, `secret-check` passed, and the Windows installer passed or, for a change that
+  # if every run in `platforms` (both Linux shards and all four Windows shards) passed, `secret-check` passed, and the Windows installer passed or, for a change that
   # does not reach it, was skipped; or, on a push to main, if the merge queue's run of the same commit
   # passed it (`queue-verdict`). It runs whatever they did (always()), so a run that failed
   # or was cancelled fails it: were it skipped instead, GitHub would count the skipped check as
@@ -685,7 +704,7 @@ jobs:
             done
           }
           alike Linux 1 2
-          alike Windows 1 2 3
+          alike Windows 1 2 3 4
 
   # Lands the pull request once `verify` passed, through land.yml, which reads whether it is held
   # (a draft, or the `hold` label) when it runs, not from this run's event (see the header).

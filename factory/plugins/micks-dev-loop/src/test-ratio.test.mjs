@@ -7,16 +7,33 @@ import { ratioRows } from "./test-ratio.mjs";
 import { checkout } from "./testing.mjs";
 
 test("13.3 the report gives test and implementation code lines per package and overall, counting no blank or comment line and no // inside a string, template or regular expression", () => {
+  const boil = [
+    "// heats",
+    "",
+    'const url = "https://x"; /* why',
+    "   still why */",
+    "const one = '//'; /* why",
+    "   still why */",
+    "const t = `a // ${url}",
+    "// inside the template",
+    "${url}",
+    "// inside it again, after a substitution",
+    "`;",
+    "/* off",
+    "   still off */ const re = /\\/\\//; /* why",
+    "   still why */",
+    "",
+  ].join("\n");
   const rows = ratioRows([
-    { path: "packages/kettle/src/boil.ts", text: '// heats\n\nconst url = "https://x";\nconst t = `a // ${url}`;\n/* off\n   still off */ const re = /\\/\\//;\n' },
+    { path: "packages/kettle/src/boil.ts", text: boil },
     { path: "packages/kettle/src/boil.test.ts", text: 'import { test } from "node:test";\ntest("boils", () => {});\n' },
     { path: "apps/desk/src/main.ts", text: "export const x = 1;\n" },
   ]);
   assert.deepEqual(rows, [
     ["", "test", "implementation", "ratio"],
     ["apps/desk", "0", "1", "0.00"],
-    ["packages/kettle", "2", "3", "0.67"],
-    ["all", "2", "4", "0.50"],
+    ["packages/kettle", "2", "8", "0.25"],
+    ["all", "2", "9", "0.22"],
   ]);
 });
 

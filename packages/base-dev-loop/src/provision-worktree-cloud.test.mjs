@@ -478,6 +478,17 @@ test("3.18 · a plugin that stands in the checkout stays named, and is named onc
   }
 });
 
+test("3.18 · when naming the plugin that stands in the checkout fails, the step is logged, the result is that failure and no clone is attempted, with the clone's token set or unset", (t) => {
+  for (const env of [{ CLAUDE_CODE_REMOTE: "true" }, { CLAUDE_CODE_REMOTE: "true", FACTORY_READ_TOKEN: FACTORY_TOKEN }]) {
+    const f = ownPlugin(factory(t, { runOk: false }));
+    const result = cloudFactory({ ...f.options, env });
+    assert.deepEqual(result, { ok: false, done: false }, JSON.stringify(env));
+    assert.deepEqual(f.steps.map((s) => [s.step, s.args]), [["run", PLUGIN_NAMED]]);
+    assert.equal(existsSync(f.folder), false);
+    assert.ok(f.lines.some((line) => /settings set module micks-dev-loop plugin micks-dev-loop.*fail/i.test(line)), f.lines.join(" | "));
+  }
+});
+
 test("3.12 as a cloud session-start hook given --factory, --factory-token and --factory-plugin with that token variable unset, it exits 0 and tells the session that the factory at that address was not loaded because that variable is not set", async (t) => {
   const root = worktree(t, "current");
   const home = mkdtempSync(path.join(tmpdir(), "cloud-factory-home-"));

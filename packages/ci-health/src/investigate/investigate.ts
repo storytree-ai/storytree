@@ -1,7 +1,7 @@
 import type { FlakeSeen, Library, WriteOptions } from "@storytree/library";
 import { packageFolders } from "@storytree/map/package-of";
 
-import type { PlanTree } from "../verdicts/verdicts.js";
+import { countingName, type PlanTree } from "../verdicts/verdicts.js";
 
 export type FlakyTest = Omit<FlakeSeen, "story" | "of" | "contract"> & { readonly unit?: string };
 
@@ -10,7 +10,7 @@ export function placeOf(tree: PlanTree, { unit }: Pick<FlakyTest, "unit">, test:
   const story = folder === undefined ? undefined : tree.stories.find((one) => packageFolders(one).includes(folder)
     || (one.mapped?.folders ?? []).some((mapped) => mapped.replace(/^\.\/?|\/$/g, "") === folder));
   if (story === undefined) return { of: folder ?? "unplaced" };
-  const number = /(?:^|\s)(\d+\.\d+)(?:\s|$)/.exec(test)?.[1];
+  const number = countingName(test.split(" › "))?.number ?? /(?:^|\s)(\d+\.\d+)(?:\s|$)/.exec(test)?.[1];
   const contract = number === undefined ? undefined
     : [...story.capabilities, ...(story.edges ?? [])].flatMap((part) => part.contracts).find(({ title }) => title.startsWith(`${number} · `));
   return { story: story.id, ...(contract === undefined ? {} : { contract: contract.id }) };

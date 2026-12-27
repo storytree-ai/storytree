@@ -40,7 +40,7 @@ const queued = (t, increment) => inCi(t, "merge_group", { merge_group: { head_co
 const pullRequest = (t, increment) => ({ ...inCi(t, "pull_request", { pull_request: { user: { login: "a-person" } } }), GITHUB_HEAD_REF: branchOf(increment) });
 const textOf = (lines) => lines.join("\n");
 
-async function stallingLibrary(t, url, stalls = Infinity) {
+async function stallingLibrary(t, url, stalls = Infinity, onStalledQuery) {
   const upstream = new URL(url);
   const sockets = new Set();
   let accepted = 0;
@@ -59,6 +59,12 @@ async function stallingLibrary(t, url, stalls = Infinity) {
     }
     let opened = false;
     let pending = Buffer.alloc(0);
+    let told = false;
+    client.on("data", () => {
+      if (!opened || told) return;
+      told = true;
+      onStalledQuery?.();
+    });
     server.on("data", (chunk) => {
       if (opened) return;
       pending = Buffer.concat([pending, chunk]);
@@ -83,24 +89,28 @@ async function stallingLibrary(t, url, stalls = Infinity) {
   return { address: address.href, password: decodeURIComponent(upstream.password), connections: () => accepted };
 }
 
-async function runQueuedCheck(t, { stalls, settings = {} } = {}) {
+async function runQueuedCheck(t, { stalls, settings = {}, firstDeadlinePassesOnStall = false } = {}) {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
-  const library = await stallingLibrary(t, url, stalls);
+  let child;
+  const library = await stallingLibrary(t, url, stalls, firstDeadlinePassesOnStall ? () => child.send("the first read stalled") : undefined);
   const home = temporary(t);
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address }, ...settings }));
 
   const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
-  const child = spawn(process.execPath, ["--import", "tsx", script], {
+  const clock = firstDeadlinePassesOnStall
+    ? { imports: ["--import", new URL("./testing/held-deadline.mjs", import.meta.url).href], channel: ["ipc"], deadlineMs: "987654" }
+    : { imports: [], channel: [], deadlineMs: "5000" };
+  child = spawn(process.execPath, ["--import", "tsx", ...clock.imports, script], {
     cwd: path.resolve(path.dirname(script), "../../../.."),
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", ...clock.channel],
     env: {
       ...process.env,
       ...queued(t, RETAKEN),
       GITHUB_HEAD_REF: branchOf(RETAKEN),
       STORYTREE_HOME: home,
       PGPASSWORD: library.password,
-      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "5000",
+      STORYTREE_CAPABILITY_LIST_DEADLINE_MS: clock.deadlineMs,
     },
   });
   t.after(() => child.kill("SIGKILL"));
@@ -127,7 +137,7 @@ test("4.52 · run as a script against a library that accepts each connection and
 
 test("4.53 · run as a script against a library whose first connection stops answering and whose second answers that it holds no such project, the check prints that second answer's lines and exits 1 by itself, though the first connection is still open, with nothing saying the library stopped answering", async (t) => {
   const experiment = `t-${randomBytes(4).toString("hex")}`;
-  const ran = await runQueuedCheck(t, { stalls: 1, settings: { experiment: { name: experiment, arm: "map-off" } } });
+  const ran = await runQueuedCheck(t, { stalls: 1, firstDeadlinePassesOnStall: true, settings: { experiment: { name: experiment, arm: "map-off" } } });
 
   assert.deepEqual(ran, {
     code: 1,
@@ -232,6 +242,38 @@ test("4.53 · a pull request's check whose first read passes 60 seconds unanswer
     stalled: true,
     out: [],
     err: [`This branch names ${WHOLE_TAKEN}, which is not an increment in the library.`],
+  });
+});
+
+test("4.53 · a merge queue check whose first read passes 60 seconds unanswered and whose second answers undefined fails, code 1, with the not-checked line and no error line, marked stalled so the script still ends", async (t) => {
+  await assertJudgedBySecondAnswer(t, queued(t, RETAKEN), undefined, { code: 1, stalled: true, out: [QUEUE_NOT_CHECKED], err: [] });
+});
+
+test("4.53 · a pull request's check whose first read passes 60 seconds unanswered and whose second answers undefined fails, code 1, with no lines of its own, marked stalled so the script still ends", async (t) => {
+  await assertJudgedBySecondAnswer(t, pullRequest(t, WHOLE_TAKEN), undefined, { code: 1, stalled: true, out: [], err: [] });
+});
+
+async function assertReachedOnce(t, env, answer, expected) {
+  const root = repo(t);
+  let asked = 0;
+  const reach = async () => {
+    asked += 1;
+    return answer;
+  };
+  const result = await capabilityList.checkBranch({ root, env, reach, changedFiles: () => [] });
+  assert.deepEqual({ asked, result }, { asked: 1, result: expected });
+}
+
+test("4.53 · a merge queue check whose library answers the first time reaches it once and answers that verdict's lines, code 0, with no stalled mark", async (t) => {
+  await assertReachedOnce(t, queued(t, RETAKEN), [], { code: 0, out: [QUEUE_NOT_CHECKED, `${RETAKEN} has no review finding standing`], err: [] });
+});
+
+test("4.53 · a pull request's check whose library answers the first time reaches it once and answers that verdict's lines, code 0, with no stalled mark", async (t) => {
+  const clear = { unlisted: [], checked: 0, stale: [], staleTitles: [], review: [] };
+  await assertReachedOnce(t, pullRequest(t, WHOLE_TAKEN), clear, {
+    code: 0,
+    out: [`every capability this branch changes (0 files placed) is on ${WHOLE_TAKEN}'s list`, `${WHOLE_TAKEN} has no review finding standing`],
+    err: [],
   });
 });
 

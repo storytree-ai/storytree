@@ -12,6 +12,7 @@ import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./te
 import { refuseStaleFactory } from "./verbs.mjs";
 
 const FORCE_EXIT_AFTER_MS = 5000;
+process.env.CAPTURE_CHANNEL ??= "chrome";
 after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const { CATALOGUE } = await reach(checkout, "@storytree/map-renderer/actions");
@@ -940,13 +941,16 @@ test("8.52 pnpm lag:desktop --chromium --against 06ce3f09 reaches both sides' qu
   const temp = mkdtempSync(path.join(tmpdir(), "lag-schema-comparison-temp-"));
   t.after(() => removeTemp(out));
   t.after(() => removeTemp(temp));
+  const home = mkdtempSync(path.join(tmpdir(), "lag-schema-comparison-home-"));
+  t.after(() => removeTemp(home));
+  const credentials = configureLeaseHome(home);
   const child = spawn(process.execPath, [
     "--import", "tsx", fileURLToPath(new URL("./desktop-lag.mjs", import.meta.url)),
     "--chromium", "--against", "06ce3f09", "--sizes", "standard", "--action", "open-contract",
     "--rounds", "1", "--recorder", "off", "--out", out,
   ], {
     cwd: checkout,
-    env: { ...process.env, TMPDIR: temp },
+    env: { ...process.env, TMPDIR: temp, STORYTREE_HOME: home, ...credentials },
     stdio: ["ignore", "pipe", "pipe"],
   });
   t.after(() => child.kill("SIGKILL"));

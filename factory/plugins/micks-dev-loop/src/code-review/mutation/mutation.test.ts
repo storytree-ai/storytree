@@ -1377,9 +1377,9 @@ const ASKS_GIT: Record<string, string> = {
     "import { test } from \"node:test\";",
     "import { on } from \"./on.mjs\";",
     "const git = (...args) => execFileSync(\"git\", args, { cwd: import.meta.dirname, encoding: \"utf8\" }).trim();",
-    "const top = realpathSync(git(\"rev-parse\", \"--show-toplevel\"));",
+    "const top = realpathSync.native(git(\"rev-parse\", \"--show-toplevel\"));",
     "const head = git(\"rev-parse\", \"HEAD\");",
-    "test(\"on\", () => { assert.equal(top, realpathSync(resolve(import.meta.dirname, \"../../..\"))); assert.match(head, /^[0-9a-f]{40}$/); assert.equal(on(1), true); });",
+    "test(\"on\", () => { assert.equal(top, realpathSync.native(resolve(import.meta.dirname, \"../../..\"))); assert.match(head, /^[0-9a-f]{40}$/); assert.equal(on(1), true); });",
   ].join("\n") + "\n",
 };
 
@@ -1434,6 +1434,7 @@ function checkout(): string {
   const dir = mkdtempSync(join(tmpdir(), "qa-mutation-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
   git("init", "-q");
+  git("config", "core.autocrlf", "false");
   writeFileSync(join(dir, "README.md"), "demo\n");
   git("add", ".");
   git("commit", "-qm", "base");

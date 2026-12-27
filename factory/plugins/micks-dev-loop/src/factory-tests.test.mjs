@@ -787,7 +787,7 @@ test("7.38 · a run that makes a worktree first removes each factory-tests folde
   leftOver("factory-testsuite", 25, { registered: false });
   setEnv(t, { TMPDIR: temp, TEMP: temp, TMP: temp });
   const folders = () => readdirSync(temp).filter((name) => name.startsWith("factory-test")).sort();
-  const trees = () => worktrees(git).slice(1).map((line) => path.relative(temp, line.slice("worktree ".length)).split(path.sep).join("/")).sort();
+  const trees = () => worktrees(git).slice(1).map((line) => path.relative(realpathSync.native(temp), line.slice("worktree ".length)).split(path.sep).join("/")).sort();
   const kept = { folders: ["factory-tests-recent", "factory-testsuite"], worktrees: ["factory-tests-recent/factory"] };
   const installs = [];
   const verdict = await check(root, factory, (folder) => {

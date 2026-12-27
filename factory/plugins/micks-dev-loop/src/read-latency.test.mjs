@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { reach } from "./reach.mjs";
+import { leaseHome } from "./testing/lease-home.mjs";
 import { storytree as checkout } from "./testing.mjs";
 import { seedLagProject } from "./lag-seed.mjs";
 import { measureReads } from "./read-latency.mjs";
@@ -39,10 +40,10 @@ test("8.1 every query is counted and delayed, seeding is neither, and the report
   }
 });
 
-test("8.1 pnpm lag:reads reports the same query count with and without added latency", () => {
-  assert.ok(process.env.STORYTREE_TEST_PG_URL, "run the tests via `pnpm test`");
+test("8.1 pnpm lag:reads reports the same query count with and without added latency", (t) => {
+  const env = { ...process.env, ...leaseHome(t) };
   const run = (delay) => execFileSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./read-latency.mjs", import.meta.url)), "--delay", String(delay), "--rounds", "3", "--reads", "arcViews"], {
-    cwd: checkout, encoding: "utf8", timeout: 30_000,
+    cwd: checkout, env, encoding: "utf8", timeout: 30_000,
   });
   const reports = [run(0), run(40)];
   const rows = reports.map((report, i) => {

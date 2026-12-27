@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { reach } from "./reach.mjs";
 import { checkout, removeTemp, storytree } from "./testing.mjs";
+import { leaseHome } from "./testing/lease-home.mjs";
 import { coverageOf, packagesNamed } from "./survey-coverage.mjs";
 
 const { executedFiles, recordBrowserCoverage } = await reach(storytree, "@storytree/repo-checks/coverage-map");
@@ -181,6 +182,14 @@ test("13.6 · storytree's command line mounts this plugin's coverage survey and 
   const family = composition.parts.flat().find(({ name }) => name === "coverage");
   assert.deepEqual(family.verbs.map(({ command }) => command.name), ["survey", "ratio"]);
   const [survey, ratio] = family.verbs;
+  for (const [name, value] of Object.entries(leaseHome(t))) {
+    const before = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    });
+  }
   const { root } = checkout(t, {
     "packages/keys/src/work.mjs": "export function work() {\n  return 1;\n}\n",
     "packages/keys/src/work.test.mjs": 'import { test } from "node:test";\nimport { work } from "./work.mjs";\ntest("3.1 works", () => { if (work() !== 1) throw Error("no"); });\n',
@@ -202,7 +211,8 @@ test("13.9 the coverage survey takes a package as packages/<name> or <name> and 
   });
   const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
-  const survey = (...names) => spawnSync(process.execPath, ["--import", tsx, script, "--", ...names], { cwd: root, env: { ...process.env, STORYTREE_CHECKOUT: storytree }, encoding: "utf8" });
+  const lease = leaseHome(t);
+  const survey = (...names) => spawnSync(process.execPath, ["--import", tsx, script, "--", ...names], { cwd: root, env: { ...process.env, ...lease, STORYTREE_CHECKOUT: storytree }, encoding: "utf8" });
   assert.deepEqual(packagesNamed(root, ["packages/keys/", "keys//", "packages\\keys\\"]), Array(3).fill(path.join(root, "packages", "keys")));
   const pathForm = survey("packages\\keys");
   assert.equal(pathForm.status, 0, pathForm.stderr);
@@ -234,7 +244,8 @@ test("13.25 · storytree coverage survey with no package named surveys the check
   };
   const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
-  const survey = (root) => spawnSync(process.execPath, ["--import", tsx, script], { cwd: root, env: { ...process.env, STORYTREE_CHECKOUT: storytree }, encoding: "utf8" });
+  const lease = leaseHome(t);
+  const survey = (root) => spawnSync(process.execPath, ["--import", tsx, script], { cwd: root, env: { ...process.env, ...lease, STORYTREE_CHECKOUT: storytree }, encoding: "utf8" });
   const map = (root, folder) => JSON.parse(readFileSync(path.join(root, folder, "survey-coverage.json"), "utf8"));
 
   const { root } = checkout(t, { ...work, ...BREW });

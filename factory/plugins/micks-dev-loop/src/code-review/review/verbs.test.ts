@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { test } from "node:test";
@@ -539,7 +539,8 @@ test("15.58 · `quality take` of a code slice from a checkout with no test run k
     const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim();
 
     await assert.rejects(act("take", { return: returnFor(briefed.held) }, sessions[0], main), (error: Error) => {
-      assert.ok(error.message.includes(worktree), `the refusal names the folder ${worktree}: ${error.message}`);
+      const named = /No test run is kept for (.+?) at commit /.exec(error.message)?.[1];
+      assert.ok(named !== undefined && realpathSync.native(named) === realpathSync.native(worktree), `the refusal names the folder ${worktree}: ${error.message}`);
       assert.ok(error.message.includes(head.slice(0, 12)), `the refusal names the commit ${head}: ${error.message}`);
       assert.ok(error.message.includes("pnpm test"), `the refusal names the command: ${error.message}`);
       return true;

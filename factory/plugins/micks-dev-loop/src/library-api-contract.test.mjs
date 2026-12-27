@@ -101,6 +101,9 @@ test("7.27 · malformed syntax, missing or duplicate declarations and assertions
 });
 
 test("7.27 · the changed-test check reads contract 7.3 through the branch increment's projectTree, fails before and passes after its queued edit names the missing method; unchanged it reads no library", async (t) => {
+  const headRef = process.env.GITHUB_HEAD_REF;
+  delete process.env.GITHUB_HEAD_REF;
+  t.after(() => { if (headRef !== undefined) process.env.GITHUB_HEAD_REF = headRef; });
   const { checkLibraryApiContract } = await subject();
   const source = apiSource();
   const { root, write } = checkout(t, { [API_TEST]: source }, BRANCH);

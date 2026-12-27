@@ -880,7 +880,51 @@ for (const backend of [memory, postgres]) {
     }
   });
 
-  contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
+  contract("10.98", "a move onto a capability with no number pended over a pending move onto a numbered one takes no number from it: the contract has its live number or none, with any pended words, and lands with that title", async (library) => {
+    const { work, flight } = library;
+    const { story, retrieval, notes, ranks, cites, logs, active } = await numberedPlan(library);
+    const archive = await work.addCapability({ title: "Archive", story: story.id });
+    await work.editCapability(archive.id, { title: "Archive" });
+    const increment = await active();
+    const pend = (record: string, fields: Record<string, unknown>) => flight.pendChange(increment, { record, fields });
+
+    for (const record of [ranks, cites, logs]) await pend(record, { capability: retrieval.id });
+    await pend(cites, { title: "3.3 · Cites every source" });
+    await pend(ranks, { capability: notes.id });
+    await pend(cites, { capability: notes.id });
+    await pend(logs, { capability: archive.id });
+    const after = async (record: string, live: string) => {
+      const change = (await changeOf(library, increment, record)).after;
+      return [change["capability"], change["title"] ?? live];
+    };
+    assert.deepEqual(
+      { ranks: await after(ranks, "5.1 · Ranks by recency"), cites: await after(cites, "5.2 · Cites its sources"), logs: await after(logs, "Logs each read") },
+      { ranks: [notes.id, "5.1 · Ranks by recency"], cites: [notes.id, "5.2 · Cites every source"], logs: [archive.id, "Logs each read"] },
+    );
+
+    assert.deepEqual(await flight.applyPending(increment, "#909"), { applied: [ranks, cites, logs] });
+    assert.deepEqual(await placed(library, ranks), { capability: notes.id, edge: undefined, title: "5.1 · Ranks by recency" });
+    assert.deepEqual(await placed(library, cites), { capability: notes.id, edge: undefined, title: "5.2 · Cites every source" });
+    assert.deepEqual(await placed(library, logs), { capability: archive.id, edge: undefined, title: "Logs each read" });
+  });
+
+  contract("10.98", "a move onto an edge pended over a pending move onto an edge out of another capability takes the number one move from the live place would give, and lands with it", async (library) => {
+    const { work, flight } = library;
+    const { story, retrieval, api, logs, active } = await numberedPlan(library);
+    const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
+    const link = await work.addEdge({ from: retrieval.id, to: api.id });
+    const reported = await work.addEdge({ from: reports.id, to: api.id });
+    const increment = await active();
+
+    await flight.pendChange(increment, { record: logs, fields: { edge: link.id } });
+    await flight.pendChange(increment, { record: logs, fields: { edge: reported.id } });
+    assert.deepEqual((await changeOf(library, increment, logs)).after, { edge: reported.id, title: "7.1 · Logs each read" });
+
+    assert.deepEqual(await flight.applyPending(increment, "#910"), { applied: [logs] });
+    assert.deepEqual(await placed(library, logs), { capability: undefined, edge: reported.id, title: "7.1 · Logs each read" });
+  });
+
+  contract("10.58","settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });

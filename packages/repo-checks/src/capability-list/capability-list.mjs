@@ -255,6 +255,12 @@ async function beforeDeadline(ms, work) {
   }
 }
 
+async function reachTwice(ms, read) {
+  const first = await beforeDeadline(ms, read);
+  if (first !== STALLED) return { answer: first };
+  return { answer: await beforeDeadline(ms, read), stalled: true };
+}
+
 export async function endStalled(code, { stop, exit }) {
   await beforeDeadline(3_000, () => stop().catch(() => {}));
   exit(code);
@@ -293,12 +299,12 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const queued = inCi ? incrementOfMergeGroup(env) : undefined;
   const deadline = deadlineOf(env);
   if (queued !== undefined) {
-    const problems = await beforeDeadline(deadline, () => reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND));
+    const { answer: problems, stalled } = await reachTwice(deadline, () => reach((library, { ownDatabase }) => reviewOf(library, ownDatabase, queued, []), COMMAND));
     const notChecked = "not checked: the capability list is checked on the pull request, not in the merge queue";
     if (problems === STALLED) return stalledAnswer([notChecked]);
-    if (problems === undefined) return { code: 1, out: [notChecked], err: [] };
+    if (problems === undefined) return { code: 1, out: [notChecked], err: [], ...(stalled && { stalled }) };
     const review = reviewLines(queued, problems);
-    return { ...review, out: [notChecked, ...review.out] };
+    return { ...review, out: [notChecked, ...review.out], ...(stalled && { stalled }) };
   }
   const decision = await branchDecision({ root, env, reach });
   if (!decision.run) {
@@ -315,14 +321,14 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
   const err = [];
   let code = 0;
   if (rewrites.size > 0) out.push(`${rewrites.size} file${rewrites.size === 1 ? "" : "s"} only rewrite an import to follow a package or file this branch renames or moves, so change no capability`);
-  const verdict = await beforeDeadline(deadline, () => reach(async (library, { ownDatabase }) => {
+  const { answer: verdict, stalled } = await reachTwice(deadline, () => reach(async (library, { ownDatabase }) => {
     const found = await branchVerdict(library, root, branch, changed, options, env);
     if (found.missing || !inCi) return found;
     return { ...found, review: await reviewOf(library, ownDatabase, increment, touchedSlices(changed)) };
   }, COMMAND));
   if (verdict === STALLED) return stalledAnswer(out);
-  if (verdict === undefined) return { code: 1, out, err };
-  if (verdict.missing) return { code: 1, out, err: [`This branch names ${increment}, which is not an increment in the library.`] };
+  if (verdict === undefined) return { code: 1, out, err, ...(stalled && { stalled }) };
+  if (verdict.missing) return { code: 1, out, err: [`This branch names ${increment}, which is not an increment in the library.`], ...(stalled && { stalled }) };
   if (verdict.stale.length > 0) {
     err.push(`This branch's pending plan changes were written against records that have changed since:\n${verdict.stale.map((problem) => `  ${problem}`).join("\n")}`);
     code = 1;
@@ -344,5 +350,5 @@ export async function checkBranch({ root, env, reach, changedFiles, options }) {
     err.push(...review.err);
     if (review.code === 1) code = 1;
   }
-  return { code, out, err };
+  return { code, out, err, ...(stalled && { stalled }) };
 }

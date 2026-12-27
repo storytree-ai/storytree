@@ -451,9 +451,9 @@ test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take -
       assert.equal(ran.code, 0, ran.stderr);
       return /increment_[0-9a-f]+/.exec(ran.stdout)![0];
     };
-    const queued = ["--arc", arc, "--title", "Dry bed", "--objective", "Dry", "--body", "Build it"];
+    const queued = ["--title", "Dry bed", "--objective", "Dry", "--body", "Build it"];
 
-    const id = await made(["arc", "increment", "new", ...queued, ...flags(stream!.id, "part", "The stream no longer floods")]);
+    const id = await made(["arc", "increment", "new", "--arc", arc, ...queued, ...flags(stream!.id, "part", "The stream no longer floods")]);
     assert.deepEqual(await overtakesOf(id), [entry(stream!.id, "part", "The stream no longer floods")]);
 
     writeFileSync(path.join(world.folder, "line.txt"), "Land is not shaped");
@@ -462,7 +462,7 @@ test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take -
     await made(["arc", "increment", "edit", id, ...flags(stream!.id, "whole", "There is no stream")]);
     assert.deepEqual(await overtakesOf(id), sorted([entry(stream!.id, "whole", "There is no stream"), entry(land!.id, "whole", "Land is not shaped")]), "that increment's entry replaced, the other kept");
 
-    const born = await made(["arc", "increment", "add", ...queued, "--disposition", "landed", "--pr", "#3", ...flags(rain!.id, "whole", "No rain")]);
+    const born = await made(["arc", "increment", "add", "--arc", arc, ...queued, "--disposition", "landed", "--pr", "#3", ...flags(rain!.id, "whole", "No rain")]);
     assert.deepEqual(await overtakesOf(born), [entry(rain!.id, "whole", "No rain")]);
 
     const before = (await library.changesSince(0)).cursor;
@@ -471,8 +471,8 @@ test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take -
     const wrong = [which, extent, line, [...which, ...extent], [...which, ...line], [...extent, ...line], flags(rain!.id, "some", "Gone")];
     for (const words of [
       ...wrong.map((given) => ["edit", id, ...given]),
-      ["new", ...queued, ...which],
-      ["add", ...queued, "--disposition", "landed", "--pr", "#4", ...which, ...extent],
+      ["new", "--arc", arc, ...queued, ...which],
+      ["add", "--arc", arc, ...queued, "--disposition", "landed", "--pr", "#4", ...which, ...extent],
       ["close", id, "--disposition", "landed", "--pr", "#2", ...which, ...line],
     ]) {
       const refused = await world.run(["arc", "increment", ...words]);

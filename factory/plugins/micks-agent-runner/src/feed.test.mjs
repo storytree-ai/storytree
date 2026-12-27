@@ -443,7 +443,7 @@ test("2.28 · one lane-reoffered line offers a tripped increment to the pool aga
     workSurvey: async () => ({ arcs: [{ id: "arc_a", state: "active", openQuestions: 0 }], increments: ["increment_abc", "increment_other"].map((id) => ({ id, fields: { arc: "arc_a", title: id, status: "proposal", parked: "2026-10-06T00:00:00Z" } })),
       holds: () => ({ waits: {}, heldOn: {} }) }) }, claims: async () => [], failures: laneFailures(log, project) }), { max: 2, now });
   assert.deepEqual((await work()).picks.map((one) => one.id), ["increment_other"], "tripped, it is not offered");
-  assert.match((await work()).skipped[0].why, /\(node --import tsx \/\S+\/feed\.mjs reoffer increment_abc --reason/, "the skip names the verb as a command that runs");
+  assert.match((await work()).skipped[0].why, /\(node --import tsx (?:[A-Za-z]:)?\/\S+\/feed\.mjs reoffer increment_abc --reason/, "the skip names the verb as a command that runs");
 
   assert.equal(await reoffer({ log, project, increment: "increment_abc", why: "the brief is fixed", by: "s1" }), LANE_FAILURES);
   assert.deepEqual(lines.filter((line) => line.kind === "lane-reoffered").map((line) => [line.session, line.harness, line.source, line.increment, line.why, line.by]),

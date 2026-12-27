@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
@@ -627,9 +627,9 @@ test("13.3 · the stop question after the fix sessions carries what failed, each
     const paths = [];
     const start = b.options.startFix;
     b.options.startFix = async (fix) => {
-      const path = /`(\/[^\s`]+-findings\.json)`/.exec(fix.brief)?.[1];
+      const path = /`([^`\n]+-findings\.json)`/.exec(fix.brief)?.[1];
       assert.ok(path, `session ${fix.n}'s brief names a findings file`);
-      assert.ok(path.startsWith(`${b.dir}/`), path);
+      assert.ok(isAbsolute(path) && path.startsWith(`${b.dir}${sep}`), path);
       assert.match(fix.brief, /\bfailed\b.*\btried\b.*\bfound\b.*\bleft\b.*\bnext\b/s);
       paths.push(path);
       if (leaves[fix.n - 1]) await writeFile(path, JSON.stringify(findings(fix.n)));

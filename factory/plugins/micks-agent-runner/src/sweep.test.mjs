@@ -33,7 +33,7 @@ async function listing(dir) {
   for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
     if (entry.isFile()) {
       const path = join(entry.parentPath, entry.name);
-      names.push(`${path.slice(dir.length + 1)} ${(await stat(path)).mtimeMs} ${await readFile(path, "utf8")}`);
+      names.push(`${path.slice(dir.length + 1).replaceAll("\\", "/")} ${(await stat(path)).mtimeMs} ${await readFile(path, "utf8")}`);
     }
   }
   return names.sort();

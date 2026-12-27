@@ -15,7 +15,7 @@ const LAUNCH = own("./launch.mjs");
 const skip = process.platform !== "win32" && "platform:win32: the laptop's scripts run only in Windows PowerShell";
 
 function temp(t) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "laptop-pool-")));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "laptop-pool-")));
   t.after(() => removeTemp(dir));
   return dir;
 }

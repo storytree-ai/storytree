@@ -73,7 +73,7 @@ const briefVerb = verb({
     const halves = named.map((other) => worktreeChange(other));
     const writers = context.log === undefined ? [] : await claimingWriters(context.log as Parameters<typeof claimingWriters>[0], context.project, increment);
     const change = drill ? drillChange(increment, checkout === undefined ? undefined : folder) : increment;
-    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), diff ?? worktreeChange(folder), undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers);
+    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), diff ?? worktreeChange(folder), undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers, drill ? undefined : folder);
     const { text } = await briefWithReports(server(context), brief, diff === undefined ? folder : undefined);
     const files = reviewFiles(change, slice, context, folder);
     return {

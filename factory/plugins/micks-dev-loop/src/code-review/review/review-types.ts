@@ -235,7 +235,7 @@ export interface Taken {
 }
 
 export interface Reviews extends Panels {
-  brief(library: Library, change: string, diff: string | WorktreeChange, base?: Base, plugins?: PluginReader, also?: readonly WorktreeChange[], writers?: readonly Writer[]): Promise<Brief>;
+  brief(library: Library, change: string, diff: string | WorktreeChange, base?: Base, plugins?: PluginReader, also?: readonly WorktreeChange[], writers?: readonly Writer[], checkout?: string): Promise<Brief>;
   take(project: string, change: string, review: ReviewReturn, graduated?: GraduatedFindings, evidence?: readonly TestEvidence[]): Promise<Taken>;
   awaiting(project: string, change: string): Promise<Brief | undefined>;
   standing(project: string, change: string): Promise<HitRow[]>;

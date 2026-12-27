@@ -72,10 +72,10 @@ class PgReviews implements Reviews {
     this.#pool = pool;
   }
 
-  async brief(library: Library, change: string, read: string | WorktreeChange, given?: Base, plugins?: PluginReader, also: readonly WorktreeChange[] = [], writers: readonly Writer[] = []): Promise<Brief> {
+  async brief(library: Library, change: string, read: string | WorktreeChange, given?: Base, plugins?: PluginReader, also: readonly WorktreeChange[] = [], writers: readonly Writer[] = [], checkout?: string): Promise<Brief> {
     const source = { pool: this.#pool, reviewsTaken: (project: string, change: string) => this.#reviewsTaken(project, change), unmet: (library: Library, change: string) => this.unmet(library, change) };
     if (sliceOf(change) === "plan") return issuePlanBrief(source, library, change, typeof read === "string" ? read : "");
-    return issueBrief(source, library, change, read, given, plugins, also, writers);
+    return issueBrief(source, library, change, read, given, plugins, also, writers, checkout);
   }
 
   async awaiting(project: string, change: string): Promise<Brief | undefined> {

@@ -41,8 +41,8 @@ const BILLED = /Subscription-billed/;
 
 const title = (record: Awaited<ReturnType<Library["get"]>>): string | undefined => (record?.fields as { title?: string } | undefined)?.title;
 
-export async function issueBrief(source: BriefSource, library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[]): Promise<Brief> {
-  const state = await readChange(library, change, read, given, plugins, also, writers);
+export async function issueBrief(source: BriefSource, library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined): Promise<Brief> {
+  const state = await readChange(library, change, read, given, plugins, also, writers, checkout);
   const bound = await boundOf(source, library, state);
   const listing = await listContracts(library, state, bound);
   const digest = nothingNew(state, bound, listing);
@@ -51,7 +51,7 @@ export async function issueBrief(source: BriefSource, library: Library, change: 
   return assemble(source.pool, library, state, bound, listing, rest, since, digest);
 }
 
-async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[]) {
+async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined) {
   const diff = typeof read === "string" ? read : read.diff;
   const base = typeof read === "string" ? given : read.base;
   const slice = sliceOf(change);
@@ -72,7 +72,7 @@ async function readChange(library: Library, change: string, read: string | Workt
   const records = writtenRecords(entries, id, pendingChanges);
   const under = async (fields: unknown) => {
     const pluginOf = await pluginCapabilities(library, fields);
-    const factory = factoryRead([...new Set([...pluginOf.values()].map(({ plugin }) => plugin))].sort(), plugins, typeof read === "string" ? undefined : read.root, also.flatMap(({ root }) => (root === undefined ? [] : [root])));
+    const factory = factoryRead([...new Set([...pluginOf.values()].map(({ plugin }) => plugin))].sort(), plugins, typeof read === "string" ? checkout : read.root, also.flatMap(({ root }) => (root === undefined ? [] : [root])));
     const planEdits = factory?.diff === undefined ? worktreeEdits : [...worktreeEdits, ...planChanges({ diff: factory.diff, root: factory.brief!.folder!, ...(factory.brief!.mark === undefined ? {} : { mark: factory.brief!.mark }) })];
     const changed = [...new Set([...diffPackages(diff), ...diffPackages(factory?.diff ?? ""), ...halves.flatMap((half) => diffPackages(half.diff)), ...(pendingChanges.length === 0 ? [] : [PLAN_PACKAGE]), ...(records.length === 0 ? [] : [LIBRARY_PACKAGE])])].sort();
     return { fields, pluginOf, factory, planEdits, changed };

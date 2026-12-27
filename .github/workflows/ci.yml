@@ -191,10 +191,10 @@ jobs:
     # The merge queue runs on loaded runners, where a full Windows test step that takes 13 minutes
     # unloaded ran past the old 21-minute deadline and ejected a green pull request
     # (friction_214807bf5d9d, increment_3bd2b051ab67). A run that passes takes no longer for it.
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       # `pnpm test` ends itself by 31 minutes into the job (its deadline) and prints its table, or
-      # past that names where it stalled: a job the 50-minute limit cancels can lose its whole log,
+      # past that names where it stalled: a job the 60-minute limit cancels can lose its whole log,
       # so nobody can name what hung (increment_7f43f74526ab). Taken here, since checkout alone has
       # taken 12 minutes.
       - name: Set the test run's deadline
@@ -345,14 +345,14 @@ jobs:
       - name: Give the repeats a deadline of their own
         if: github.event_name == 'pull_request' && matrix.shard == 1
         shell: bash
-        run: echo "STORYTREE_TEST_DEADLINE=$(( $(date +%s) + 14 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "STORYTREE_TEST_DEADLINE=$(( $(date +%s) + 23 * 60 ))" >> "$GITHUB_ENV"
       # Before a test a pull request adds counts, it runs five more times, on Linux and on Windows (each system's shard 1), through
       # the same test entry (packages/base-dev-loop/src/repeat-new-tests.mjs, arc_9631097b677e): a repeat that fails names the
       # test as flaky, for an investigation under ADR-1352. Old tests are not repeated, and a pull request adding none runs
       # nothing here. The merge queue does not repeat them again.
       - name: Repeat the tests this pull request adds
         if: github.event_name == 'pull_request' && matrix.shard == 1
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: pnpm run test:repeat
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000

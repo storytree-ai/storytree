@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn as spawnChild } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -1270,12 +1271,14 @@ test("4.24 · a hand-over from another machine runs on the configured machine, i
   assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
 });
 
-test("14.20 · a hand-over from another machine, on Mick's box configuration, runs the box's watcher from its storytree checkout at factory/plugins/micks-agent-runner/src/watch.mjs, where this checkout holds the watcher", () => {
+test("14.20 · a hand-over from another machine, on Mick's box configuration, runs the box's watcher from its storytree checkout at factory/plugins/micks-agent-runner/src/watch.mjs, where this checkout holds the watcher", async () => {
   const config = poolConfig({ home: "/home/u", env: { AGENT_POOL_CONFIG: MICKS_CONFIG } });
-  assert.deepEqual(remoteCommand(config, ["hand", "41", "increment_one", "--session", SESSION]),
+  const command = remoteCommand(config, ["hand", "41", "increment_one", "--session", SESSION]);
+  const named = fileURLToPath(new URL(`../../../../${/ && node (\S+) hand /.exec(command[1].at(-1))?.[1]}`, import.meta.url));
+  assert.ok(existsSync(named), `the hand-over command names ${named}, which this checkout does not hold`);
+  assert.equal((await import(pathToFileURL(named).href)).remoteCommand, remoteCommand, `${named} is not this checkout's watcher`);
+  assert.deepEqual(command,
     ["ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "mint", `cd ~/code/storytree03 && node factory/plugins/micks-agent-runner/src/watch.mjs hand 41 increment_one --session ${SESSION}`]]);
-  const checkout = fileURLToPath(new URL("../../../../", import.meta.url));
-  assert.equal(join(checkout, "factory/plugins/micks-agent-runner/src/watch.mjs"), fileURLToPath(new URL("./watch.mjs", import.meta.url)));
 });
 
 test("4.30 · a hand-over that finds no machine names the file to set it in, and on Windows its library fallback starts storytree through node, not pnpm", async (t) => {

@@ -129,7 +129,7 @@ async function recoveryDetail({ failure, started, why, logs, increment, git, roo
 }
 
 function noMoreResidue({ failures, increment, project, day }) {
-  return `Residue (lane runner, ${day}): this increment's pool lanes failed ${failures.length} times, so the pool offers it no more (Agent runner 2.27) until a session that fixed the cause offers it again, from the storytree checkout: node --import tsx ${join(LOCAL_RUNNER, "feed.mjs")} reoffer ${increment}${project === "storytree" ? "" : ` --project ${project}`} --reason "what was fixed" (2.28).`
+  return `Residue (lane runner, ${day}): this increment's pool lanes failed ${failures.length} times, so the pool offers it no more (Agent runner 2.27) until a session that fixed the cause offers it again, from the storytree checkout: node --import tsx ${LOCAL_RUNNER}/feed.mjs reoffer ${increment}${project === "storytree" ? "" : ` --project ${project}`} --reason "what was fixed" (2.28).`
     + ` Each failure: ${failures.map((one, n) => `${n + 1}. ${one.at}: ${one.why}${one.logs?.length ? ` (${one.logs.join(", ")})` : ""}`).join("; ")}.`
     + " Read those logs and any worktree they left before starting again.";
 }

@@ -14,7 +14,7 @@ export function asked(script, root, ...flags) {
     const decision = JSON.parse(run.stdout.trim().split("\n").at(-1));
     if (typeof decision?.run === "boolean") return decision;
   } catch {}
-  return { run: true, reason: `${script} could not say whether it applies (${(run.stderr || run.error?.message || `exit ${run.status}`).trim().split("\n")[0]}); checking conservatively` };
+  return { run: true, reason: `${script} could not say whether it applies (${(run.stderr || run.error?.message || `exit ${run.status}`).trim().split(/\r?\n/)[0]}); checking conservatively` };
 }
 
 export const gateSteps = [

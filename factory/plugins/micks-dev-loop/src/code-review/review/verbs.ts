@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -14,7 +14,8 @@ function reviewPrefix(change: string, slice: string | undefined): string {
 }
 
 function reviewFiles(change: string, slice: string | undefined, context: QualityVerbContext, folder: string): { brief: string; back: string } {
-  const key = createHash("sha256").update(JSON.stringify([context.session ?? "", folder])).digest("hex").slice(0, 12);
+  const real = existsSync(folder) ? realpathSync.native(folder) : folder;
+  const key = createHash("sha256").update(JSON.stringify([context.session ?? "", real])).digest("hex").slice(0, 12);
   const stem = join(tmpdir(), `${reviewPrefix(change, slice)}${key}`);
   return { brief: `${stem}-brief.txt`, back: `${stem}-return.json` };
 }

@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const REOFFER = `node --import tsx ${fileURLToPath(import.meta.url)} reoffer`;
+const REOFFER = `node --import tsx ${fileURLToPath(import.meta.url).replaceAll("\\", "/")} reoffer`;
 
 function needs(body) {
   return body.match(/\bneeds:(?:[^\n.]|\.(?!\s|$))*/i)?.[0] ?? "";

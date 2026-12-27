@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 export const FACTORY = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
 export const RUNNER = "plugins/micks-agent-runner/src";
 export const BOX_RUNNER = `factory/${RUNNER}`;
-export const LOCAL_RUNNER = join(FACTORY, RUNNER);
+export const LOCAL_RUNNER = join(FACTORY, RUNNER).replaceAll("\\", "/");
 const HERE = existsSync(join(FACTORY, "storytree")) ? realpathSync(join(FACTORY, "storytree")) : resolve(FACTORY, "..");
 export const MICKS_CONFIG = fileURLToPath(new URL("../box/agent-pool.json", import.meta.url));
 export const configFile = (home = homedir()) => join(home, ".storytree", "agent-pool.json");

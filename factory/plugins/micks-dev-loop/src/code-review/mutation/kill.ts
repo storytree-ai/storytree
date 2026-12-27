@@ -71,7 +71,7 @@ function rootedTest(test: string, checkout: string, defaultCheckout: boolean): s
   }
   const named = path.posix.normalize(test.replaceAll("\\", "/"));
   if (defaultCheckout && !inChange(named, checkout)) throw new Error(`The change in the checkout ${checkout} does not hold the test file ${named}, so nothing was run or saved: pass --checkout <folder> naming the checkout that holds the change's tests. A test file the change leaves alone can be run by naming its checkout.`);
-  return test;
+  return named;
 }
 
 function specified(subject: string, given: SpecifiedBreak, test: string, root: string, fallback: string | undefined, defaultCheckout: boolean): { checkout: string; test: string; planting: Planting } {

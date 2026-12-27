@@ -149,7 +149,7 @@ export async function main(args, box = {}) {
     // eslint-disable-next-line storytree/posix-commands -- a re-clone is the Mint box's, whose pool it pauses.
     const beside = await (box.lanesBeside ?? (async () => lanesBeside((await run("ps", ["-eo", "pid=,ppid=,args="], { maxBuffer: 64 * 1024 * 1024 })).stdout)))();
     if (!existsSync(join(lanes, "pool-stop")) || beside.length) {
-      say(`refused: pause the pool first (node --import tsx ${join(LOCAL_RUNNER, "pause.mjs")} pause): ${existsSync(join(lanes, "pool-stop")) ? `${beside.length} other lane${beside.length === 1 ? " is" : "s are"} still running` : `no stop file in ${lanes}`}`);
+      say(`refused: pause the pool first (node --import tsx ${LOCAL_RUNNER}/pause.mjs pause): ${existsSync(join(lanes, "pool-stop")) ? `${beside.length} other lane${beside.length === 1 ? " is" : "s are"} still running` : `no stop file in ${lanes}`}`);
       return 1;
     }
     const loops = (box.loopsInside ?? loopsInside)(resolve(checkout));

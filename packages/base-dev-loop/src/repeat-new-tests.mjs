@@ -52,6 +52,11 @@ function split(code, from, to) {
   return [...pieces, [start, to]];
 }
 
+function bodyOf(text, code, from, to) {
+  const [start, end] = split(code, from, to).findLast(([start, end]) => code.slice(start, end).trim() !== "") ?? [to, to];
+  return text.slice(start, end).replace(/\s+/g, " ").trim();
+}
+
 function wrapped(text, code, strings) {
   const wrappers = [];
   for (const match of code.matchAll(WRAPPER)) {
@@ -84,7 +89,7 @@ function wrapped(text, code, strings) {
         test += value ?? `\${${part}}`;
         pattern += value === undefined ? ".*" : escaped(value);
       });
-      return { line: text.slice(0, index).split("\n").length, test, pattern, body: text.slice(args[0][1], close).replace(/\s+/g, " ").trim() };
+      return { line: text.slice(0, index).split("\n").length, test, pattern, body: bodyOf(text, code, args[0][1], close) };
     }));
 }
 
@@ -96,7 +101,7 @@ function titlesIn(text) {
   });
   return [...strings
     .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
-    .map(({ at, end, value }) => ({ line: text.slice(0, at).split("\n").length, test: cooked(value), pattern: escaped(cooked(value)), body: text.slice(end, closeOf(code, end)).replace(/\s+/g, " ").trim() })),
+    .map(({ at, end, value }) => ({ line: text.slice(0, at).split("\n").length, test: cooked(value), pattern: escaped(cooked(value)), body: bodyOf(text, code, end, closeOf(code, end)) })),
   ...wrapped(text, code, strings)];
 }
 

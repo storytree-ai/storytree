@@ -304,6 +304,15 @@ test("4.37 · files named on the command line with nothing learned keep the defa
   assert.equal(unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env: { STORYTREE_UNIT_LIMIT_MS: "360000" } }).unit.ms, 360_000);
 });
 
+test("4.37 · in a cloud container, files named on the command line with nothing learned have a row that names the cloud container and says STORYTREE_UNIT_LIMIT_MS raises it", (t) => {
+  const home = namedHistory(t, []);
+  for (const env of [cloud, { ...cloud, STORYTREE_UNIT_LIMIT_MS: "360000" }]) {
+    const { source } = unitRun.namedFilesLimit(["packages/cli/src/run.test.ts"], { home, ...machine, env }).unit;
+    assert.match(source, /cloud container/);
+    assert.match(source, /STORYTREE_UNIT_LIMIT_MS raises it/);
+  }
+});
+
 test("4.24 · a run records the tests that could need more than 60 s, and every run of a test it already holds, kept per test; units' own rows are unchanged", (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "unit-run-tests-"));
   t.after(() => removeTemp(home));

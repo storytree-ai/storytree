@@ -924,7 +924,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await placed(library, logs), { capability: undefined, edge: reported.id, title: "7.1 · Logs each read" });
   });
 
-  contract("10.58","settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
+  contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });

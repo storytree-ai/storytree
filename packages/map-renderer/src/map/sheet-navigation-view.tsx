@@ -6,7 +6,7 @@ import { PLATE_CLEARANCE, SHEET_RADIUS, sheetEyeZoom, type SheetExtent } from "@
 import { createGlobeGuide, type GlobePose, type PlacedGlobeControls } from "./globe-guide.js";
 import { createGlobeAside, framedOnResize, islandCanvasX, type AsidePose } from "./globe-aside.js";
 import { focusRotation, markersApart, markerSpot, type ForestMode, type PickedGate } from "./planet-navigation.js";
-import { compassNorth, libraryTilt, opensBare, seesUnderside, sheetHome, sheetKey, sheetKeyPan, sheetMarkers, sheetOpening, sheetPan, sheetPanUnder, sheetSpin, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetUnder, SHEET_OPENING_TILT, TILT_STEP } from "./sheet-navigation.js";
+import { compassNorth, libraryTilt, opensBare, seesUnderside, sheetHome, sheetKept, sheetKey, sheetKeyPan, sheetMarkers, sheetOpening, sheetPan, sheetPanUnder, sheetSpin, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetUnder, SHEET_OPENING_TILT, TILT_STEP } from "./sheet-navigation.js";
 import { NavigationOverlay, type Compass, type ScreenMarker } from "./sheet-overlay.js";
 import { bindPointer, type GlobeGuide, type Hover, type Point, type PointerEnv } from "./sheet-pointer.js";
 import { reducedMotion } from "./island-overlays.js";
@@ -27,6 +27,7 @@ type Tilting = { tilting: RefObject<{ frame: number; to: number }>; tiltTo: (to:
 type Spinning = { spinning: RefObject<{ frame: number; to: number }>; spinTo: (to: number, seconds: number) => void; spinTiltBy: (drag: Point) => void; spinBy: (clockwise: number) => void };
 type Guiding = { read: () => GlobePose; guide: RefObject<GlobeGuide | undefined>; controls: RefObject<PlacedGlobeControls | undefined>; guideFrameAt: RefObject<number>; placedAside: RefObject<number> };
 type Aside = RefObject<ReturnType<typeof createGlobeAside> | undefined>;
+type Spots = ReadonlyMap<string, FacingIsland["spot"]>;
 
 type NavigationProps = {
   arcSelected?: boolean;
@@ -41,6 +42,7 @@ type NavigationProps = {
   mode: ForestMode;
   radius: number;
   islands: readonly FacingIsland[];
+  spots: Spots;
   titles: ReadonlyMap<string, string>;
   rotation: Quaternion;
   onRotate: (rotation: Quaternion, offset?: [number, number, number]) => void;
@@ -49,7 +51,7 @@ type NavigationProps = {
   onStore: (address: string) => void;
 };
 
-export function Navigation({ islands, radius, titles, rotation, onRotate, onPose, onControls, onPick, onGate, onNote, onStore, mode, showFailures, sideOffset, aside, selected, sheet, arcSelected = false }: NavigationProps) {
+export function Navigation({ islands, spots, radius, titles, rotation, onRotate, onPose, onControls, onPick, onGate, onNote, onStore, mode, showFailures, sideOffset, aside, selected, sheet, arcSelected = false }: NavigationProps) {
   const { camera, gl, scene, size, invalidate } = useThree();
   const rotate = useCallback((next: Quaternion, at?: [number, number, number]) => { onRotate(next, at); invalidate(); }, [onRotate, invalidate]);
   (globalThis as { [NAVIGATION_SEAM]?: (navigation: CapturedNavigation) => void })[NAVIGATION_SEAM]?.({ rotation, onRotate: rotate });
@@ -73,6 +75,7 @@ export function Navigation({ islands, radius, titles, rotation, onRotate, onPose
   besideAside.current ??= createGlobeAside(() => host.current.opening, { fit: false });
   useOpeningSheet({ host, turning, touched, opened, islands, mode, besideAside });
   useResizedSheet({ host, turning, guiding, touched, besideAside, aside, selected });
+  useKeptPlace(turning, guiding, touched, spots);
   const { goHome, panBy, middleOfView } = usePanning({ host, turning, spinning, tilting, guiding, touch, besideAside });
   useSheetKeys({ host, turning, spinning, tilting, guiding, touch, goHome, panBy, middleOfView });
   useEffect(() => {
@@ -246,6 +249,18 @@ function useResizedSheet({ host, turning, guiding, touched, besideAside, aside, 
   }, [aside, size.width, size.height]);
 }
 
+function useKeptPlace({ turn, turnTo }: Turning, { guide }: Guiding, touched: RefObject<boolean>, spots: Spots): void {
+  const drawn = useRef(spots);
+  useLayoutEffect(() => {
+    const from = drawn.current;
+    drawn.current = spots;
+    const move = (at: GlobeTurn): GlobeTurn => sheetKept(at, from, spots);
+    if (!touched.current || !guide.current!.carry(move)) return;
+    const next = move(turn.current);
+    if (next !== turn.current) turnTo(next);
+  }, [spots]);
+}
+
 type Panning = { goHome: RefObject<(() => void) | undefined>; panBy: (drag: Point, from: Point) => GlobeTurn; middleOfView: () => Point };
 
 function usePanning({ host, turning, spinning, tilting, guiding, touch, besideAside }: { host: RefObject<Host>; turning: Turning; spinning: Spinning; tilting: Tilting; guiding: Guiding; touch: (moved: boolean) => void; besideAside: Aside }): Panning {
@@ -298,8 +313,8 @@ function useSheetKeys({ host, turning, spinning, tilting, guiding, touch, goHome
       if (key === undefined) return;
       event.preventDefault();
       if (key.kind === "home") goHome.current!();
-      else if (key.kind === "spin") { if (!event.repeat) host.current.spinTo(sheetSpin(spinning.spinning.current.to, key.by * Math.PI / 2, seesUnderside(tilt.current)), 0.35); }
-      else if (key.kind === "tilt") { touch(true); host.current.tiltTo(sheetTiltBy(tilting.tilting.current.to, key.by * TILT_STEP), 0.25); }
+      else if (key.kind === "spin") { if (!event.repeat) { guide.current!.cancel(); host.current.spinTo(sheetSpin(spinning.spinning.current.to, key.by * Math.PI / 2, seesUnderside(tilt.current)), 0.35); } }
+      else if (key.kind === "tilt") { guide.current!.cancel(); touch(true); host.current.tiltTo(sheetTiltBy(tilting.tilting.current.to, key.by * TILT_STEP), 0.25); }
       else {
         touch(true);
         keys.held.add(key.key);

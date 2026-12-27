@@ -12,7 +12,7 @@ const nearestYaw = (from: number, to: number) => from + Math.atan2(Math.sin(to -
 export interface GlobeHost { world(): Object3D; camera(): Camera; size(): { width: number; height: number }; read(): GlobePose; write(pose: GlobePose): void; invalidate(): void;
   opening(framing?: number): GlobePose }
 export type Guide = GlobeControls & { frame(milliseconds: number): boolean; home(pose: GlobePose, duration?: number): boolean; slide(to: Omit<GlobePose, "turn">, duration?: number): boolean;
-  heading(): GlobePose; reframe(): boolean };
+  heading(): GlobePose; reframe(): boolean; carry(move: (turn: GlobeTurn) => GlobeTurn): boolean };
 type Motion = { from: GlobePose; to: GlobePose; elapsed: number; duration: number; slide?: boolean };
 export function createGlobeGuide(host: GlobeHost): Guide {
   let motion: Motion | undefined;
@@ -90,6 +90,11 @@ export function createGlobeGuide(host: GlobeHost): Guide {
     notes: () => knowledgeNotes(host),
     islands: () => islandBoxes(host),
     reframe: () => whole !== undefined && toWhole(whole),
+    carry(move) {
+      if (whole !== undefined) return false;
+      if (motion !== undefined) motion = { ...motion, from: { ...motion.from, turn: move(motion.from.turn) }, to: { ...motion.to, turn: move(motion.to.turn) } };
+      return true;
+    },
     frame,
   };
 }

@@ -158,7 +158,7 @@ function Framing({ radius, framing, sideOffset, sheet }: { radius: number; frami
     const { size } = store.getState();
     applySheetEye(camera as PerspectiveCamera, reach, orthographicZoomFor(radius * framing, Math.min(size.width, size.height)), size);
     invalidate();
-  }, [camera, radius, framing, invalidate, reach, store]);
+  }, [camera, radius, framing, invalidate, store]);
   useLayoutEffect(() => {
     applyPlanetSideOffset(camera as PerspectiveCamera, store.getState().size, sideOffset);
     invalidate();

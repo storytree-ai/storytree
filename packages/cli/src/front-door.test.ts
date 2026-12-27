@@ -267,8 +267,22 @@ test("1.15 a command kept waiting on the library, here for another session's wri
   });
 });
 
-test("1.53 · a command's library connection lets an idle database connection go at once, holds at most four per pool, and so leaves none idle on the server while the command waits on another session's write", async () => {
-  assert.deepEqual((door as unknown as { LIBRARY_POOL?: unknown }).LIBRARY_POOL, { idleMs: 0, maxConnections: 4 });
+test("1.53 · a command's pool bounds let an idle database connection go at once, or after 10 seconds when the library's address is wss://, and hold at most four per pool; over the local library a command leaves none idle on the server while it waits on another session's write", async () => {
+  const { libraryPool } = door as unknown as { libraryPool?: (address?: string) => unknown };
+  assert.equal(typeof libraryPool, "function", "door.ts exports no libraryPool(address?) to choose the bounds by the library's address");
+  const kept = { idleMs: 10_000, maxConnections: 4 };
+  const atOnce = { idleMs: 0, maxConnections: 4 };
+  for (const [address, bounds] of [
+    ["wss://storytree_library@library.example.com/postgres", kept],
+    ["wss://storytree_library@127.0.0.1:8443/postgres", kept],
+    ["WSS://storytree_library@library.example.com/postgres", kept],
+    ["postgres://storytree_library@library.example.com:5432/postgres", atOnce],
+    ["postgresql://storytree_library@library.example.com/postgres", atOnce],
+    ["postgres://wss@wss.example.com/wss?application_name=wss://", atOnce],
+    [undefined, atOnce],
+  ] as const) {
+    assert.deepEqual(libraryPool!(address), bounds, `the pool bounds for ${address ?? "no address"}`);
+  }
   await inWorld(command, async (world) => {
     const database = `storytree_${world.project}`;
     const inProject = new URL(testServerUrl());

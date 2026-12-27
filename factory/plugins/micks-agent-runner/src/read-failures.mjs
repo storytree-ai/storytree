@@ -10,6 +10,12 @@ export function reachOf(files) {
 
 const PACKAGE = new RegExp(`^((?:${WORKSPACE_ROOTS.join("|")})/[^/]+)`);
 
+function between(line, opening, end) {
+  const part = line.slice(Math.max(line.lastIndexOf("\r"), 0), end);
+  const found = opening.exec(part);
+  return found ? part.slice(found.index + found[0].length) || undefined : undefined;
+}
+
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
   let outside = true;
@@ -17,8 +23,9 @@ export function readFailures(runs, reach) {
     const failed = new Set(), killed = new Map(), found = [];
     let heading, raw, listed;
     for (const line of (job.log ?? "").split("\n")) {
-      const head = /\s=== (.+?) ===\s*$/.exec(line);
-      if (head) [raw, heading] = [head[1], PACKAGE.exec(head[1])?.[1]];
+      const ended = line.trimEnd();
+      const head = ended.endsWith(" ===") ? between(ended, /\s=== /, ended.length - 4) : undefined;
+      if (head) [raw, heading] = [head, PACKAGE.exec(head)?.[1]];
       const repeat = /\brepeat: \d+ new tests?, \d+ times each: (.+)$/.exec(line)?.[1];
       if (repeat) {
         raw = heading = undefined;
@@ -33,7 +40,8 @@ export function readFailures(runs, reach) {
           .map((part) => part.slice(0, part.indexOf(": its last reported test ended")).split(" ").pop());
         if (files.length) killed.set(unit, files);
       }
-      const test = /✖ (.+?) \(\d+(?:\.\d+)?ms\)\s*$/.exec(line)?.[1];
+      const timed = / \(\d+(?:\.\d+)?ms\)$/.exec(ended);
+      const test = timed ? between(ended, /✖ /, timed.index) : undefined;
       if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
     }
     if (!failed.size) outside = false;

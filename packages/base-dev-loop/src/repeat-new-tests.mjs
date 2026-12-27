@@ -10,7 +10,14 @@ const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const NUMBERED = /^\d+\.\d+/;
-const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|(?=\/)(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*)\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const OPENER = /\/\/[^\r\n]*|\/\*|["'`]|\/(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*\/)/gm;
+const LITERAL = {
+  "/*": /\/\*(?:[\s\S]*?(\*\/)|[\s\S]*)/y,
+  '"': /"(?:\\.|[^"\\])*("?)/y,
+  "'": /'(?:\\.|[^'\\])*('?)/y,
+  "`": /`(?:\\.|[^`\\])*(`?)/y,
+  "/": /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]?|[^/\\\r\n[])*(\/[a-z]*)?/y,
+};
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*)\(/g;
 const BODY = /^\s*(?::[^={]*)?(?:=>\s*)?\{/;
@@ -93,12 +100,35 @@ function wrapped(text, code, strings) {
     }));
 }
 
-function titlesIn(text) {
+function inert(text) {
   const strings = [];
-  const code = text.replace(INERT, (token, quote, at) => {
-    if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
-    return token.replace(/[^\r\n]/g, " ");
-  });
+  const unclosed = {};
+  let code = "";
+  let kept = 0;
+  OPENER.lastIndex = 0;
+  for (let found = OPENER.exec(text); found !== null; found = OPENER.exec(text)) {
+    let [token] = found;
+    const at = found.index;
+    const literal = LITERAL[token];
+    if (literal !== undefined) {
+      if (at < unclosed[token]) continue;
+      literal.lastIndex = at;
+      const [whole, closed] = literal.exec(text);
+      if (!closed) {
+        unclosed[token] = at + whole.length;
+        continue;
+      }
+      if (token !== "/*" && token !== "/") strings.push({ at, end: at + whole.length, value: whole.slice(1, -1), template: token === "`" });
+      token = whole;
+    }
+    code += text.slice(kept, at) + token.replace(/[^\r\n]/g, " ");
+    kept = OPENER.lastIndex = at + token.length;
+  }
+  return { code: code + text.slice(kept), strings };
+}
+
+function titlesIn(text) {
+  const { code, strings } = inert(text);
   return [...strings
     .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
     .map(({ at, end, value }) => ({ line: text.slice(0, at).split("\n").length, test: cooked(value), pattern: escaped(cooked(value)), body: bodyOf(text, code, end, closeOf(code, end)) })),

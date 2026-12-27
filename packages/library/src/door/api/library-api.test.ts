@@ -77,6 +77,7 @@ const LIBRARY_API = [
   "trimPending",
   "settleClosedPending",
   "openListing",
+  "overtakenBy",
   "parkArc",
   "unparkArc",
   "arcView",

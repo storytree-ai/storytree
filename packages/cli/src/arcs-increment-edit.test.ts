@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { after, before, test } from "node:test";
 import pg from "pg";
 
@@ -431,6 +433,60 @@ test("arc-surface 3.91 `arc increment edit --capabilities` lets the session hold
     } finally {
       await log.close();
     }
+  });
+});
+
+
+test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take --overtakes, --extent and --no-longer-holds together and record it; edit and close keep the other increments named, edit --overtakes none clears them, and one without the others or a wrong extent is refused as misuse with nothing written", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const arc = await anArc(world);
+    const [stream, land, rain] = await Promise.all(["Stream", "Land", "Rain"].map((title) => library.addIncrement({ arc, title, objective: "Grow", body: "…" })));
+    const sorted = (list: readonly { increment: string }[]) => [...list].sort((a, b) => a.increment.localeCompare(b.increment));
+    const overtakesOf = async (id: string) => sorted(((await library.get(id))?.fields as { overtakes?: { increment: string }[] }).overtakes ?? []);
+    const flags = (increment: string, extent: string, line: string) => ["--overtakes", increment, "--extent", extent, "--no-longer-holds", line];
+    const entry = (increment: string, extent: "whole" | "part", noLongerHolds: string) => ({ increment, extent, noLongerHolds });
+    const made = async (words: readonly string[]): Promise<string> => {
+      const ran = await world.run([...words]);
+      assert.equal(ran.code, 0, ran.stderr);
+      return /increment_[0-9a-f]+/.exec(ran.stdout)![0];
+    };
+    const queued = ["--arc", arc, "--title", "Dry bed", "--objective", "Dry", "--body", "Build it"];
+
+    const id = await made(["arc", "increment", "new", ...queued, ...flags(stream!.id, "part", "The stream no longer floods")]);
+    assert.deepEqual(await overtakesOf(id), [entry(stream!.id, "part", "The stream no longer floods")]);
+
+    writeFileSync(path.join(world.folder, "line.txt"), "Land is not shaped");
+    await made(["arc", "increment", "edit", id, ...flags(land!.id, "whole", "@line.txt")]);
+    assert.deepEqual(await overtakesOf(id), sorted([entry(stream!.id, "part", "The stream no longer floods"), entry(land!.id, "whole", "Land is not shaped")]));
+    await made(["arc", "increment", "edit", id, ...flags(stream!.id, "whole", "There is no stream")]);
+    assert.deepEqual(await overtakesOf(id), sorted([entry(stream!.id, "whole", "There is no stream"), entry(land!.id, "whole", "Land is not shaped")]), "that increment's entry replaced, the other kept");
+
+    const born = await made(["arc", "increment", "add", ...queued, "--disposition", "landed", "--pr", "#3", ...flags(rain!.id, "whole", "No rain")]);
+    assert.deepEqual(await overtakesOf(born), [entry(rain!.id, "whole", "No rain")]);
+
+    const before = (await library.changesSince(0)).cursor;
+    const whole = flags(rain!.id, "part", "Rain falls only near her");
+    const [which, extent, line] = [whole.slice(0, 2), whole.slice(2, 4), whole.slice(4)];
+    const wrong = [which, extent, line, [...which, ...extent], [...which, ...line], [...extent, ...line], flags(rain!.id, "some", "Gone")];
+    for (const words of [
+      ...wrong.map((given) => ["edit", id, ...given]),
+      ["new", ...queued, ...which],
+      ["add", ...queued, "--disposition", "landed", "--pr", "#4", ...which, ...extent],
+      ["close", id, "--disposition", "landed", "--pr", "#2", ...which, ...line],
+    ]) {
+      const refused = await world.run(["arc", "increment", ...words]);
+      assert.equal(refused.code, 2, `refused as a misuse: ${words.join(" ")}: ${refused.stdout}${refused.stderr}`);
+      assert.match(refused.stderr, /--overtakes|--extent|--no-longer-holds/);
+    }
+    assert.deepEqual((await library.changesSince(before)).changes, [], "nothing was written");
+
+    await made(["arc", "increment", "close", id, "--disposition", "landed", "--pr", "#2", ...whole]);
+    assert.deepEqual(await overtakesOf(id), sorted([entry(stream!.id, "whole", "There is no stream"), entry(land!.id, "whole", "Land is not shaped"), entry(rain!.id, "part", "Rain falls only near her")]), "the close keeps the others named");
+
+    const cleared = await world.run(["arc", "increment", "edit", id, "--overtakes", "none"]);
+    assert.equal(cleared.code, 0, cleared.stderr);
+    assert.deepEqual(await overtakesOf(id), []);
   });
 });
 

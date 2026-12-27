@@ -131,6 +131,48 @@ test("arc-surface 3.76 `arc show` reads the arc's view once and every hold in on
   });
 });
 
+test("arc-surface 3.116 · `arc show` says under each increment which landed increment, on any arc, overtook it, whole or in part, the day it landed and what no longer holds, from one ask however many increments the arc has", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    const [arc, other] = [await anArc(world), await anArc(world)];
+    const work = { objective: "Grow", body: "…" };
+    const landed = (title: string) => library.addIncrement({ arc, title, ...work, outcome: { disposition: "landed", pr: "#1", date: "2026-11-01" } });
+    const [stream, desert] = [await landed("Stream"), await landed("Desert")];
+    const [land, rain] = [await library.addIncrement({ arc, title: "Land", ...work }), await library.addIncrement({ arc, title: "Rain", ...work })];
+    const strip = await library.addIncrement({ arc: other, title: "Strip the stream", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "The stream no longer floods" }, { increment: land.id, extent: "whole", noLongerHolds: "Land is not shaped" }] });
+    const dry = await library.addIncrement({ arc: other, title: "Dry bed", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "No bed either" }] });
+    await library.addIncrement({ arc: other, title: "Still open", ...work, overtakes: [{ increment: rain.id, extent: "whole", noLongerHolds: "Not yet" }] });
+    await library.closeIncrement(strip.id, { disposition: "landed", pr: "#2", date: "2026-11-07" });
+    await library.closeIncrement(dry.id, { disposition: "landed", pr: "#3", date: "2026-11-05" });
+
+    const asked = { arcView: 0, overtakenBy: 0 };
+    const counted = new Proxy(library, {
+      get(target, key) {
+        if (typeof key === "string" && key in asked) asked[key as keyof typeof asked]++;
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const show = arcs.verbs.find((verb) => verb.name === "show")!;
+    const answer = await show.act(parseArgs([arc], [], world.folder), { cwd: world.folder, activityContext: async () => ({ library: counted }) } as unknown as Context);
+    const lines = answer.text.split("\n");
+    const under = (id: string): string[] => {
+      const start = lines.findIndex((line) => line.startsWith("  - ") && line.includes(`${id}  `));
+      assert.ok(start >= 0, answer.text);
+      const end = lines.findIndex((line, index) => index > start && (line.startsWith("  - ") || line === ""));
+      return lines.slice(start + 1, end < 0 ? undefined : end).map((line) => line.trim()).filter((line) => line.startsWith("Overtaken"));
+    };
+    assert.deepEqual(under(stream.id), [
+      `Overtaken in part by ${dry.id} "Dry bed", landed 2026-11-05: No bed either`,
+      `Overtaken in part by ${strip.id} "Strip the stream", landed 2026-11-07: The stream no longer floods`,
+    ], answer.text);
+    assert.deepEqual(under(land.id), [`Overtaken whole by ${strip.id} "Strip the stream", landed 2026-11-07: Land is not shaped`], answer.text);
+    assert.deepEqual([under(rain.id), under(desert.id)], [[], []], answer.text);
+    assert.equal(lines.filter((line) => line.trim().startsWith("Overtaken")).length, 3, answer.text);
+    assert.deepEqual(asked, { arcView: 1, overtakenBy: 1 });
+  });
+});
+
 test("arc-surface 3.77 `arc increment wait --for` makes an increment wait for you, or for an outside event until a check-back day, with a note, and `unwait --for` clears it; a wrong wait is refused readably, with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();

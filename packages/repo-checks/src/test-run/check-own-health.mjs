@@ -8,7 +8,6 @@ import { readLibrary } from "@storytree/project-and-caller";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
 import { recordFactory } from "./factory-run.mjs";
-import { HELD_STORY_TESTS } from "./held-story-tests.mjs";
 import { jobProofsFrom } from "./job-proofs.mjs";
 import { checkStory } from "./record-run.mjs";
 import { markPending, parseJunit, readCiEvidence, recordingTarget } from "./test-run.mjs";
@@ -82,7 +81,7 @@ export async function main({ factory, loadedFrom } = {}) {
 export async function runStoryTests(globs, root) {
   const work = mkdtempSync(path.join(tmpdir(), "storytree-health-"));
   const report = path.join(work, "tests.xml");
-  const entry = process.env.STORYTREE_HEAVY_LOCK_HOLDER ? HELD_STORY_TESTS : ["door", "test.mjs"];
+  const entry = process.env.STORYTREE_HEAVY_LOCK_HOLDER ? ["door", "held-story-tests.mjs"] : ["door", "test.mjs"];
   try {
     const code = await new Promise((resolve, reject) => {
       const child = spawn(

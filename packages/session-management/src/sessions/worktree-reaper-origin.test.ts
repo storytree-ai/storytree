@@ -97,7 +97,7 @@ test("4.18 after git gc, a clean worktree idle 8 days, or 100 days with its HEAD
       dateReflog(fresh, 8, 1);
       dateReflog(emptied, 100);
       for (const folder of [emptied, unlogged]) ageHeadFile(folder, 100);
-      git(repo, "gc", "-q");
+      git(repo, "-c", "gc.reflogExpire=90.days", "-c", "gc.reflogExpireUnreachable=30.days", "gc", "-q");
       assert.equal(readFileSync(headReflog(emptied), "utf8"), "", "git gc emptied the 100-day-old reflog");
       ageFile(headReflog(fresh), 8);
       rmSync(headReflog(unlogged));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -110,6 +110,13 @@ function ageFile(file: string, days: number): void {
   utimesSync(file, then, then);
 }
 
+function writeAged(folder: string, file: string, days: number): void {
+  const target = path.join(folder, file);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, `${file}\n`);
+  ageFile(target, days);
+}
+
 function ageHeadFile(folder: string, days: number): void {
   ageFile(path.resolve(folder, git(folder, "rev-parse", "--git-path", "HEAD").trim()), days);
 }
@@ -122,7 +129,7 @@ function commitDated(folder: string, message: string, days: number): void {
   });
 }
 
-test("11.9 · `storytree machine health` lists each worktree under the main checkout's .claude/worktrees idle 7 days that has commits on no origin branch or uncommitted or untracked files, with its path, branch, unpushed commit count, uncommitted file count and idle days, still after git gc has rewritten or emptied its HEAD reflog, and the listing alone does not refuse", async () => {
+test("11.9 · `storytree machine health` lists each worktree under the main checkout's .claude/worktrees idle 7 days that has commits on no origin branch or uncommitted or untracked files, with its path, branch, unpushed commit count, uncommitted file count and idle days, counting each file in a wholly untracked folder and leaving out a worktree where one of those was edited 1 day ago, still after git gc has rewritten or emptied its HEAD reflog, and the listing alone does not refuse", async () => {
   await withTempDir(async (dir) => {
     const repo = path.join(dir, "site");
     const origin = path.join(dir, "origin.git");
@@ -151,6 +158,12 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     writeFileSync(path.join(dirty, "a.txt"), "changed\n");
     writeFileSync(path.join(dirty, "one.txt"), "1\n");
     writeFileSync(path.join(dirty, "two.txt"), "2\n");
+    for (const file of ["notes/one.txt", "notes/two.txt", "notes/deeper/three.txt"]) writeAged(dirty, file, 9);
+    for (const folder of ["notes/deeper", "notes"]) ageFile(path.join(dirty, folder), 9);
+    const edited = tree(trees, "edited");
+    writeAged(edited, "draft/old.txt", 10);
+    writeAged(edited, "draft/deeper/fresh.txt", 1);
+    for (const folder of ["draft/deeper", "draft"]) ageFile(path.join(edited, folder), 10);
     const deleted = tree(trees, "deleted");
     commit(deleted, 1);
     git(deleted, "push", "-q", "origin", "HEAD:refs/heads/claude/deleted");
@@ -173,6 +186,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     ageFile(path.join(dirty, "a.txt"), 9);
     ageFile(path.join(dirty, "one.txt"), 8 + 2 / 24);
     ageFile(path.join(dirty, "two.txt"), 11);
+    dateReflog(edited, 10);
     dateReflog(deleted, 10);
     dateReflog(pushed, 8);
     dateReflog(recent, 30, 1);
@@ -181,7 +195,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
     ageHeadFile(oldHead, 100);
     dateReflog(oldCommit, 100);
     ageHeadFile(oldCommit, 120);
-    git(repo, "gc", "-q");
+    git(repo, "-c", "gc.reflogExpire=90.days", "-c", "gc.reflogExpireUnreachable=30.days", "gc", "-q");
     for (const folder of [oldHead, oldCommit]) assert.equal(readFileSync(headReflog(folder), "utf8"), "", "git gc emptied the reflog");
 
     const answer = await healthVerb(() => linuxReadings(linux(20, 3, 40))).act({}, { folder: pushed, home: dir }, WORDS);
@@ -194,7 +208,7 @@ test("11.9 · `storytree machine health` lists each worktree under the main chec
       [
         [ahead, "claude/ahead", "2 unpushed", "0 uncommitted", "idle 9 days"],
         [deleted, "claude/deleted", "0 unpushed", "1 uncommitted", "idle 10 days"],
-        [dirty, "claude/dirty", "0 unpushed", "3 uncommitted", "idle 8 days"],
+        [dirty, "claude/dirty", "0 unpushed", "6 uncommitted", "idle 8 days"],
         [oldCommit, "claude/old-commit", "1 unpushed", "0 uncommitted", "idle 100 days"],
         [oldHead, "claude/old-head", "1 unpushed", "0 uncommitted", "idle 100 days"],
       ],

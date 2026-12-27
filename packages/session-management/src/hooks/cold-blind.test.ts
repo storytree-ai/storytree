@@ -212,6 +212,79 @@ test("3.68 a cwd-relative git history pathspec from a checkout subdirectory reac
   });
 });
 
+function oldAndRebuild(dir: string): { rebuild: string; old: string; oldSha: string; base: string; fence: Fence } {
+  const rebuild = path.join(dir, "rebuild");
+  const old = path.join(dir, "old");
+  mkdirSync(rebuild);
+  git(rebuild, "init", "-q", "-b", "polish");
+  write(rebuild, "packages/library/src/store.ts", "export const store = 'old';\n");
+  const oldSha = commitAll(rebuild, "old library");
+  git(rebuild, "branch", "main");
+  write(rebuild, "packages/library/src/store.ts", "export const store = 'rebuilt';\n");
+  const base = commitAll(rebuild, "rebuild's search-fix green");
+  git(rebuild, "worktree", "add", "-q", old, "main");
+  return { rebuild, old, oldSha, base, fence: { base, pilot: path.join(dir, "pilot"), records: [] } };
+}
+
+test("3.68 a git history read of old library source, and a cd to the old checkout before a relative read, are refused with a redirect before the command, after a keyword or wrapper, or between its words", async () => {
+  await withTempDir((dir) => {
+    const { rebuild, old, oldSha, fence } = oldAndRebuild(dir);
+    const rest = `show ${oldSha}:packages/library/src/store.ts`;
+    const oldShow = `git ${rest}`;
+    const historyRead = /reads the library's old source from git history/;
+    const namesOld = new RegExp(`names ${path.join(old, "packages/library/src/store.ts").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+    const relativeRead = "cat packages/library/src/store.ts";
+    const wrong: string[] = [];
+    for (const [command, expected] of [
+      ...["2>/dev/null", "2>&1", "&>show.log", ">>show.log", "</dev/null", "<<<y"].map((redirect) => [`${redirect} ${oldShow}`, historyRead] as const),
+      [`<<EOF ${oldShow}\ny\nEOF`, historyRead],
+      [`sudo 2>/dev/null ${oldShow}`, historyRead],
+      [`if true; then 2>/dev/null ${oldShow}; fi`, historyRead],
+      [`time 2>/dev/null ${oldShow}`, historyRead],
+      [`env A=1 2>/dev/null ${oldShow}`, historyRead],
+      [`timeout 2>/dev/null 5 ${oldShow}`, historyRead],
+      [`git 2>/dev/null ${rest}`, historyRead],
+      [`git show 2>/dev/null ${oldSha}:packages/library/src/store.ts`, historyRead],
+      ["git 2>/dev/null diff main", historyRead],
+      ["git diff 2>/dev/null main", historyRead],
+      ["git log 2>/dev/null -p", historyRead],
+      [`2>/dev/null timeout 5 sh -c "${oldShow}"`, historyRead],
+      [`sh 2>/dev/null -c "${oldShow}"`, historyRead],
+      [`2>/dev/null cd "${old}" && ${relativeRead}`, namesOld],
+      [`command 2>/dev/null cd "${old}" && ${relativeRead}`, namesOld],
+      [`cd 2>/dev/null "${old}" && ${relativeRead}`, namesOld],
+    ] as const) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      const reason = answer === undefined ? "it went through" : refusedWith(answer, command);
+      if (!expected.test(reason)) wrong.push(`${command} should be refused matching ${expected.source}, but: ${reason}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
+test("3.68 a redirect's target naming old library source is refused, and reads of the rebuild behind or before a redirect pass, a target not being read as git's revision", async () => {
+  await withTempDir((dir) => {
+    const { rebuild, old, base, fence } = oldAndRebuild(dir);
+    const file = path.join(old, "packages/library/src/store.ts");
+    for (const command of ["cat < packages/library/src/store.ts", "< packages/library/src/store.ts cat"]) {
+      assert.ok(refusedWith(coldBlindRefusal("claude-code", call(old, "Bash", { command }), fence), command).includes(file), `${command}: the reason names ${file}`);
+    }
+    const wrong: string[] = [];
+    for (const command of [
+      `2>/dev/null git diff ${base}`,
+      "2>/dev/null git log --oneline",
+      "2>/dev/null cat packages/library/src/store.ts",
+      "git diff > main",
+      `git diff ${base} 2>main`,
+      ">main git diff",
+    ]) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      if (answer !== undefined) wrong.push(`${command} should go through, but: ${refusedWith(answer, command)}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
 function piloted(dir: string): { fence: Fence; read: string } {
   const fence: Fence = { base: POLISH_FENCE.base, pilot: path.join(dir, "storytree-experiments", "library-rebuild-pilot"), records: [...RECORDS] };
   return { fence, read: JSON.stringify(call(dir, "Read", { file_path: path.join(fence.pilot, "analysis.json") })) };

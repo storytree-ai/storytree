@@ -408,3 +408,65 @@ test("3.59 · the text after a substitution in a double-quoted string is plain w
   ];
   assert.deepEqual(commands.filter(killsFromSearch), []);
 });
+
+const LEADING_REDIRECTS = ["2>/dev/null", "2> /dev/null", "2>&1", "&>gate.log", ">>gate.log", "</dev/null", "<<<y", "2>/dev/null >gate.log"];
+
+test("3.59 · a kill from a search is refused with a redirect before the command, after a keyword or wrapper, or between its words", () => {
+  const commands = [
+    ...LEADING_REDIRECTS.map((redirect) => `${redirect} pkill -f gate`),
+    "<<EOF pkill -f gate\ny\nEOF",
+    "sudo 2>/dev/null pkill -f gate",
+    "if true; then 2>/dev/null pkill -f gate; fi",
+    "time 2>/dev/null pkill -f gate",
+    "timeout 2>/dev/null 5 pkill -f gate",
+    "sudo -u 2>/dev/null me pkill -f gate",
+    "pkill 2>/dev/null -f gate",
+    "2>/dev/null pgrep -f gate | xargs kill",
+    "2>/dev/null ps aux | xargs kill",
+    "pgrep -f gate | 2>/dev/null xargs kill",
+    "pgrep -f gate | sudo 2>&1 xargs -r kill -9",
+    "pgrep -f gate | xargs 2>/dev/null kill",
+    "2>/dev/null xargs kill < <(pgrep -f gate)",
+    "2>/dev/null bash -c 'pkill -f gate'",
+    "bash 2>/dev/null -c 'pkill -f gate'",
+    "bash -c 2>/dev/null 'pkill -f gate'",
+    "2>/dev/null eval pkill -f gate",
+  ];
+  assert.deepEqual(letThrough(commands), []);
+});
+
+test("3.59 · a script written from a here-document and run or sourced behind a redirect, and a here-document given to the shell sudo starts with a redirect among its words, are refused when the body kills from a search", () => {
+  const written = (run: string) => `cat <<'EOF' > stop.sh\npkill -f gate\nEOF\n${run}`;
+  assert.deepEqual(letThrough([
+    written("2>/dev/null ./stop.sh"),
+    written("nohup 2>&1 ./stop.sh"),
+    written("2>/dev/null source stop.sh"),
+    "2>/dev/null sudo -s <<'EOF'\npkill -f gate\nEOF",
+    "sudo 2>/dev/null -s <<'EOF'\npkill -f gate\nEOF",
+  ]), []);
+});
+
+test("3.59 · a redirect's target is not the command's name, so a command that only writes to or reads from a file named kill or pkill, and a harmless command behind a redirect, go ahead", () => {
+  const commands = [
+    "> pkill echo -f",
+    ">pkill cat -f",
+    "pgrep -f gate | > kill cat",
+    "pgrep -f gate | < kill cat",
+    "pgrep -f gate > kill",
+    "echo > pkill -f",
+    "2>/dev/null echo pkill -f gate",
+    "2>/dev/null kill 4242",
+    "2>/dev/null pgrep -f gate | wc -l",
+    "2>&1 pkill gate",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a kill from a search stays refused when a redirect's target is a substitution, or holds or feeds what kills", () => {
+  assert.deepEqual(letThrough([
+    "kill > $(mktemp) $(pgrep -f gate)",
+    "> $(mktemp) kill $(pgrep -f gate)",
+    '> "$(pkill -f gate)" echo stopping',
+    "<<'EOF' bash\npkill -f gate\nEOF",
+  ]), []);
+});

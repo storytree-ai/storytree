@@ -354,7 +354,7 @@ test("2.1 the real workspace: a story whose captures reach desktop's capture kit
   for (const file of ["apps/desktop/src/capture/index.ts", "packages/forest/testing/view/code-rows/seed.json.gz"]) {
     for (const dir of users) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
-  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "packages/forest-world", "packages/knowledge-core", "packages/map-renderer"]);
+  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "factory/plugins/micks-agent-runner", "factory/plugins/micks-dev-loop", "packages/cli", "packages/forest-world", "packages/knowledge-core", "packages/map-renderer"]);
   for (const dir of users) assert.ok(scope("apps/desktop/src/renderer/road-worker.ts").includes(dir), dir);
 });
 

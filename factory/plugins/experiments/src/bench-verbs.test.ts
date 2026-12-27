@@ -23,7 +23,7 @@ test("9.2 · Experiments declares `experiment bench sweep`, a dry run unless giv
   assert.equal((sweepVerb.command as { family: string }).family, "experiment bench");
   assert.equal(sweepVerb.inputs.apply?.kind, "switch", "--apply is a switch");
 
-  const before = process.env.HOME;
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   await withTempDir(async (home) => {
     await withLibrary(async (library) => {
       const arc = await library.createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
@@ -45,6 +45,7 @@ test("9.2 · Experiments declares `experiment bench sweep`, a dry run unless giv
       await writeFile(path.join(freshFolder, "fresh-clone.bin"), Buffer.alloc(77));
       const context: VerbContext = { library, project: "storytree", session: "s", folder: home };
       process.env.HOME = home;
+      process.env.USERPROFILE = home;
       try {
         const answer = await sweepVerb.act({ apply: false }, context, WORDS);
 
@@ -56,8 +57,10 @@ test("9.2 · Experiments declares `experiment bench sweep`, a dry run unless giv
         assert.ok(!answer.text.includes("fresh-clone.bin"), `a bench not yet due would delete nothing: ${answer.text}`);
         assert.ok(!answer.text.includes("design.md"), "an unlisted name is not in what would go");
       } finally {
-        if (before === undefined) delete process.env.HOME;
-        else process.env.HOME = before;
+        for (const [name, value] of Object.entries(before)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
       }
     });
   });

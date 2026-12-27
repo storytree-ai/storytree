@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 import { gcloudToken, readSpendRows, spendQuery, spendReport } from "./bigquery.js";
 
@@ -55,10 +56,11 @@ function fakeMachine(files: Record<string, string>, env: Record<string, string> 
 }
 
 test("3.11 · on the Mint box the token comes from the SDK's own gcloud, signed in with the box's service-account key", () => {
-  const key = "/home/m/.config/gcloud/application_default_credentials.json";
-  const { machine, ran } = fakeMachine({ "/home/m/google-cloud-sdk/bin/gcloud": "", [key]: JSON.stringify({ type: "service_account" }) });
+  const key = path.join("/home/m", ".config", "gcloud", "application_default_credentials.json");
+  const sdkCopy = path.join("/home/m", "google-cloud-sdk", "bin", "gcloud");
+  const { machine, ran } = fakeMachine({ [sdkCopy]: "", [key]: JSON.stringify({ type: "service_account" }) });
   assert.equal(gcloudToken(machine), "the-token");
-  assert.deepEqual(ran, [{ command: "/home/m/google-cloud-sdk/bin/gcloud", args: ["auth", "print-access-token", `--credential-file-override=${key}`] }]);
+  assert.deepEqual(ran, [{ command: sdkCopy, args: ["auth", "print-access-token", `--credential-file-override=${key}`] }]);
 });
 
 test("3.12 · a key named by GOOGLE_APPLICATION_CREDENTIALS is the one used", () => {
@@ -68,7 +70,7 @@ test("3.12 · a key named by GOOGLE_APPLICATION_CREDENTIALS is the one used", ()
 });
 
 test("3.13 · with no service-account key (none, a person's sign-in, or a file that is not a key) it asks plain gcloud for the signed-in account's token", () => {
-  const key = "/home/m/.config/gcloud/application_default_credentials.json";
+  const key = path.join("/home/m", ".config", "gcloud", "application_default_credentials.json");
   for (const files of [{}, { [key]: JSON.stringify({ type: "authorized_user" }) }, { [key]: "not json" }]) {
     const { machine, ran } = fakeMachine(files);
     gcloudToken(machine);

@@ -259,3 +259,36 @@ test("3.51 each drawn island's screen box follows actual transforms and zoom; is
   f.globe.quaternion.copy(new Quaternion()); f.story.visible = false;
   assert.deepEqual(f.guide.islands(), [], "hidden");
 });
+
+test("3.132 · carrying a glide in flight moves both its ends, and a stop at the whole map is not carried until something else moves the view", () => {
+  type Move = (turn: GlobePose["turn"]) => GlobePose["turn"];
+  const move: Move = turn => ({ yaw: turn.yaw + 0.2, pitch: turn.pitch - 0.1 });
+  const carried = (f: ReturnType<typeof fixture>) => {
+    const guide = f.guide as unknown as { carry?: (move: Move) => boolean };
+    assert.equal(typeof guide.carry, "function", "the guide has carry(move)");
+    return guide.carry!(move);
+  };
+  const near = (actual: GlobePose, expected: GlobePose["turn"], what: string) =>
+    assert.ok(Math.abs(actual.turn.yaw - expected.yaw) < 1e-9 && Math.abs(actual.turn.pitch - expected.pitch) < 1e-9, `${what}: ${JSON.stringify(expected)}, not ${JSON.stringify(actual.turn)}`);
+  const glide = { target: { kind: "story", story: "shop" }, framing: 1, duration: 1000 } as const;
+  const f = fixture(), plain = fixture();
+  for (const each of [f, plain]) { each.guide.stop(glide); each.guide.frame(250); }
+  assert.equal(carried(f), true);
+  for (const at of [250, 500]) {
+    f.guide.frame(at); plain.guide.frame(at);
+    near(f.pose(), move(plain.pose().turn), `${250 + at} ms into the carried glide, moved as far from where it would have been`);
+    assert.equal(f.pose().framing, plain.pose().framing, "its zoom is as it was");
+  }
+  assert.equal(f.guide.frame(1000), false);
+
+  const whole = fixture(), glass = new Group();
+  glass.name = "sheet:glass"; whole.world.add(glass);
+  assert.equal(whole.guide.stop({ target: { kind: "core" }, framing: 2, duration: 1000 }), true);
+  whole.guide.frame(500);
+  assert.equal(carried(whole), false, "a stop at the whole map in flight");
+  whole.guide.frame(500);
+  near(whole.pose(), { yaw: 0, pitch: 0 }, "it ends where the stop aimed, not carried");
+  assert.equal(carried(whole), false, "and once it has landed");
+  whole.guide.cancel();
+  assert.equal(carried(whole), true, "until something else moves the view");
+});

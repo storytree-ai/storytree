@@ -10,6 +10,7 @@ import { focusRotation, markersApart, markerSpot } from "./planet-navigation.js"
 import { compassNorth, headingHome, libraryTilt, opensBare, seesUnderside, sheetCentre, sheetDrag, sheetHome, sheetKey, sheetKeyPan, sheetLayout, sheetMarkers, sheetOpening, sheetPan, sheetSpin, sheetPanUnder, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetTwist, sheetUnder, SHEET_OPENING_TILT, TILT_STEP, withDocks } from "./sheet-navigation.js";
 import { sheetPoint } from "@storytree/forest-world/planet";
 import { STORY_PLATE_WIDTH } from "./nameplates.js";
+import * as navigation from "./sheet-navigation.js";
 import { islandCoastReach } from "@storytree/forest-world/geometry";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
@@ -505,4 +506,28 @@ test("3.109 each shared store its capabilities link is placed beside the islands
   }
   const [a, b] = layout.stores.map(box);
   assert.ok(a!.east <= b!.west || b!.east <= a!.west || a!.north <= b!.south || b!.north <= a!.south, "the stores lie apart");
+});
+
+test("3.132 · as the sheet's islands move, the view moves with the island nearest its middle of those on both sheets, and with no island on both its turn is left as it was", () => {
+  type Turn = GlobePose["turn"];
+  type Spots = ReadonlyMap<string, ReturnType<typeof sheetSpot>>;
+  const { sheetKept } = navigation as unknown as { sheetKept?: (turn: Turn, from: Spots, to: Spots) => Turn };
+  assert.equal(typeof sheetKept, "function", "sheet-navigation exports sheetKept(turn, from, to)");
+  const spots = (at: Record<string, SheetPoint>): Spots => new Map(Object.entries(at).map(([story, point]) => [story, sheetSpot(point)]));
+  const over = (point: SheetPoint): Turn => {
+    const spot = sheetSpot(point);
+    return { yaw: -Math.atan2(spot.x, spot.z), pitch: Math.asin(spot.y) };
+  };
+  const from = spots({ a: { x: 0, y: 0 }, b: { x: 300, y: 150 }, gone: { x: 12, y: 21 } });
+  const to = spots({ new: { x: 10, y: 20 }, a: { x: -40, y: 5 }, b: { x: 300, y: 230 } });
+  for (const [middle, expected, what] of [
+    [{ x: 10, y: 20 }, { x: -30, y: 25 }, "near island a, past one that left and one that arrived"],
+    [{ x: 290, y: 140 }, { x: 290, y: 220 }, "near island b"],
+  ] as const) {
+    const kept = sheetCentre(sheetKept!(over(middle), from, to));
+    assert.ok(Math.hypot(kept.x - expected.x, kept.y - expected.y) < 0.01, `${what}: the middle of the view is at ${expected.x}, ${expected.y}, not ${kept.x}, ${kept.y}`);
+  }
+  const turn = over({ x: 10, y: 20 });
+  assert.deepEqual(sheetKept!(turn, from, spots({ new: { x: 500, y: 500 } })), turn, "no island on both");
+  assert.deepEqual(sheetKept!(turn, new Map(), to), turn, "no island before");
 });

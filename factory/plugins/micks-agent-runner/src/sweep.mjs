@@ -13,6 +13,11 @@ const LANES = path.join(homedir(), "storytree-lanes");
 const DAY = 24 * 60 * 60 * 1000;
 const LANE_LOG = /^(pool|night|mintlib|gate)-.*\.(log|log\.gz|err|session)$/;
 const TIMER_LOG = path.join("factory-health", "timer.log");
+const USAGE = [
+  "usage: node sweep.mjs [--dry-run] [--lanes <dir>]   sweep the lanes folder",
+  "       node sweep.mjs install [--dry-run]           make its daily timer",
+  "       node sweep.mjs --help                        print this",
+].join("\n");
 
 async function tailStart(file, size, limit) {
   const handle = await open(file, "r");
@@ -110,7 +115,18 @@ function install(args) {
   }
 }
 
+const refused = (args) => args.find((arg, at) => {
+  const installing = args[0] === "install";
+  if (arg === "--dry-run" || (installing && at === 0)) return false;
+  if (installing) return true;
+  if (arg === "--lanes") return !args[at + 1] || args[at + 1].startsWith("--");
+  return args[at - 1] !== "--lanes";
+});
+
 async function main(args) {
+  if (args.includes("--help")) return console.log(USAGE);
+  const bad = refused(args);
+  if (bad !== undefined) throw new Error(`bad argument: ${bad}\n${USAGE}`);
   if (args[0] === "install") return install(args.slice(1));
   await sweep({ lanesDir: option(args, "lanes") ?? LANES, dryRun: args.includes("--dry-run") });
 }

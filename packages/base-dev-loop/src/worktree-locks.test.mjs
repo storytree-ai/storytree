@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -7,14 +7,14 @@ import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { removeTemp } from "@storytree/test-waits";
 
-import { run } from "./testing/provision-worktree-fixtures.mjs";
 import { withInstallLock } from "./worktree-locks.mjs";
 
 const LOCK = "storytree-install.lock";
 const DEAD = 111_111;
 const OTHER = 222_222;
+const DEAD_TAKER = 333_333;
 const record = (pid) => JSON.stringify({ pid });
 
 function gitDirIn(t) {
@@ -26,8 +26,9 @@ function gitDirIn(t) {
 function attempt(gitDir) {
   let ran = 0;
   const done = { ok: true, code: 0, done: true };
-  const result = withInstallLock("/a/worktree", () => (ran++, done), { gitDir, waitMs: 100, pollMs: 5, log: () => {} });
-  return { ran, result, done };
+  const lines = [];
+  const result = withInstallLock("/a/worktree", () => (ran++, done), { gitDir, waitMs: 100, pollMs: 5, log: (line) => lines.push(line) });
+  return { ran, result, done, lines };
 }
 
 function answering(t, codeFor) {
@@ -58,9 +59,7 @@ test("3.19 · a waiter taking over a dead holder's lock leaves alone the lock a 
   assert.deepEqual(readdirSync(gitDir), [LOCK], "no claim or scratch file is left");
 });
 
-test("3.19 · while another live process is taking over a dead holder's lock, a waiter neither removes that lock nor runs its work", (t) => {
-  const { gitDir, lock } = gitDirIn(t);
-  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+function claimOnDeadLock(t, gitDir, lock) {
   const claims = [];
   const remove = fs.rmSync;
   const watching = t.mock.method(fs, "rmSync", (target, options) => {
@@ -76,7 +75,13 @@ test("3.19 · while another live process is taking over a dead holder's lock, a 
     syncBuiltinESMExports();
   }
   assert.equal(claims.length, 1, `the takeover is claimed beside the lock: ${claims.join(", ")}`);
-  const claim = path.join(gitDir, claims[0]);
+  return path.join(gitDir, claims[0]);
+}
+
+test("3.19 · while another live process is taking over a dead holder's lock, a waiter neither removes that lock nor runs its work", (t) => {
+  const { gitDir, lock } = gitDirIn(t);
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  const claim = claimOnDeadLock(t, gitDir, lock);
 
   writeFileSync(lock, record(DEAD));
   writeFileSync(claim, record(OTHER));
@@ -88,36 +93,54 @@ test("3.19 · while another live process is taking over a dead holder's lock, a 
   assert.equal(readFileSync(claim, "utf8"), record(OTHER), "the claim is left as it was");
 });
 
+test("3.19 · a takeover claim left by a process that has since died does not block: the next waiter takes the dead holder's lock at once and leaves no file", (t) => {
+  const { gitDir, lock } = gitDirIn(t);
+  answering(t, (pid) => (pid === DEAD || pid === DEAD_TAKER ? "ESRCH" : undefined));
+  const claim = claimOnDeadLock(t, gitDir, lock);
+
+  writeFileSync(lock, record(DEAD));
+  writeFileSync(claim, record(DEAD_TAKER));
+  const { ran, result, lines } = attempt(gitDir);
+  assert.equal(ran, 1, `the work runs: ${result.message}`);
+  assert.equal(result.ok, true);
+  assert.deepEqual(lines, [], "nothing is waited for");
+  assert.deepEqual(readdirSync(gitDir), [], "neither the lock nor the dead claim is left");
+});
+
 test("3.19 · several processes that meet one dead holder's lock at once each run their work, one at a time", async (t) => {
   const { gitDir, lock } = gitDirIn(t);
-  const report = gitDirIn(t).gitDir;
-  const [ready, go, events] = ["ready", "go", "events"].map((name) => path.join(report, name));
+  const events = path.join(gitDirIn(t).gitDir, "events");
   writeFileSync(lock, record(spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid));
   const script = `
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { withInstallLock } from ${JSON.stringify(new URL("./worktree-locks.mjs", import.meta.url).href)};
-const [gitDir, ready, go, events] = process.argv.slice(1);
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const [gitDir, events] = process.argv.slice(1);
 const work = () => {
   appendFileSync(events, "in " + process.pid + "\\n");
-  sleep(50);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   appendFileSync(events, "out " + process.pid + "\\n");
   return { ok: true };
 };
-appendFileSync(ready, "x");
-for (const until = Date.now() + 60000; !existsSync(go) && Date.now() < until;) sleep(2);
-process.exitCode = withInstallLock(gitDir, work, { gitDir, waitMs: 60000, pollMs: 5, log: () => {} }).ok ? 0 : 1;
+const limit = setTimeout(() => process.exit(2), 60000);
+process.stdin.on("end", () => {
+  clearTimeout(limit);
+  process.exitCode = withInstallLock(gitDir, work, { gitDir, waitMs: 60000, pollMs: 5, log: () => {} }).ok ? 0 : 1;
+});
+process.stdin.resume();
+process.stdout.write("ready");
 `;
   const count = 4;
-  const runs = Array.from({ length: count }, () =>
-    run(process.execPath, ["--input-type=module", "-e", script, gitDir, ready, go, events], { timeout: 90_000 }),
-  );
-  try {
-    await waitUntil(() => existsSync(ready) && readFileSync(ready, "utf8").length === count, 30_000, "every process to be ready");
-  } finally {
-    writeFileSync(go, "");
-  }
-  for (const ended of await Promise.all(runs)) assert.equal(ended.status, 0, ended.stderr);
+  const children = Array.from({ length: count }, () => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script, gitDir, events], { timeout: 90_000, windowsHide: true });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const ended = new Promise((resolve) => child.on("close", (status, signal) => resolve({ status, signal, stderr })));
+    const ready = Promise.race([new Promise((resolve) => child.stdout.once("data", resolve)), ended]);
+    return { child, ready, ended };
+  });
+  await Promise.all(children.map(({ ready }) => ready));
+  for (const { child } of children) child.stdin.end();
+  for (const ended of await Promise.all(children.map((child) => child.ended))) assert.equal(ended.status, 0, `${ended.signal ?? ""} ${ended.stderr}`);
   const lines = readFileSync(events, "utf8").trim().split("\n");
   const pids = lines.filter((line) => line.startsWith("in ")).map((line) => line.slice(3));
   assert.equal(new Set(pids).size, count, lines.join(", "));

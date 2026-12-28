@@ -2813,6 +2813,14 @@
             "by": "test-criterion",
             "reason": "A test can plant a plugin whose test catches a break in its source and read the break killed, not unreached."
           }
+        },
+        {
+          "title": "20.66 · A test the change moves, its title unchanged, out of a test file it edits into a test file it adds is paired with its moved self, as 20.43 pairs one, though another test under the same contract number stays in the edited file, so a break the moved test catches is no weakening of the edited file; a test retitled in place under its number is not paired by that number with an added file's test",
+          "description": "Splitting capability-list.test.mjs, which held many tests numbered 4.1, moved some to a new file and kept others; the moved ones were never run, and the split was called a weakening (friction_578ac9cc4f19).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can move one of two tests sharing a number into an added file in a small repository and read the edited file's breaks caught with none weakened, and can retitle a test in place and read that an added file's test under its number is not paired with it."
+          }
         }
       ]
     },

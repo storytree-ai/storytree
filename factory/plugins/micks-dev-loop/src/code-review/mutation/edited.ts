@@ -91,9 +91,9 @@ export function movedInto(file: string, old: string, text: string, added: Readon
   const now = titlesOf(file, text);
   const held = new Set(now);
   const numbers = new Set(now.flatMap((title) => NUMBER.exec(title)?.[0] ?? []));
-  const lost = titlesOf(file, old).filter((title) => !held.has(title) && !numbers.has(NUMBER.exec(title)?.[0] ?? ""));
+  const lost = titlesOf(file, old).filter((title) => !held.has(title));
   const titles = new Set(lost);
-  const lostNumbers = new Set(lost.flatMap((title) => NUMBER.exec(title)?.[0] ?? []));
+  const lostNumbers = new Set(lost.flatMap((title) => NUMBER.exec(title)?.[0] ?? []).filter((number) => !numbers.has(number)));
   const lostWords = new Set(lost.map(wordsOf).filter(Boolean));
   return [...added].filter(([name, body]) => titlesOf(name, body).some((title) => titles.has(title) || lostNumbers.has(NUMBER.exec(title)?.[0] ?? "") || lostWords.has(wordsOf(title)))).map(([name]) => name).sort();
 }

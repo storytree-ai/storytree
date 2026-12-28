@@ -55,6 +55,7 @@ export function bindPointer(env: PointerEnv): () => void {
   const onMove = (event: PointerEvent): void => {
     if (session.fingers.size > 1 && session.fingers.has(event.pointerId)) { twoFingers(env, session, event, dragTo); return; }
     if (session.fingers.has(event.pointerId)) session.fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if ((event.buttons & 4) !== 0) { env.guide.current!.cancel(); env.touch(true); }
     if (session.down !== undefined) { dragging(env, session, element, event, dragTo, hover.clear); return; }
     hover.at({ event, at: session.cleared });
   };

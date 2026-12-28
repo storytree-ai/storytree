@@ -145,6 +145,18 @@ export function sheetCentre(turn: GlobeTurn): SheetPoint {
   return sheetPoint(facing);
 }
 
+export function sheetKept(turn: GlobeTurn, from: ReadonlyMap<string, FacingIsland["spot"]>, to: ReadonlyMap<string, FacingIsland["spot"]>): GlobeTurn {
+  const centre = sheetCentre(turn);
+  let nearest = Infinity, moved = { x: 0, y: 0 };
+  for (const [story, spot] of from) {
+    const next = to.get(story);
+    if (next === undefined) continue;
+    const was = sheetPoint(spot), is = sheetPoint(next), away = Math.hypot(was.x - centre.x, was.y - centre.y);
+    if (away < nearest) { nearest = away; moved = { x: is.x - was.x, y: is.y - was.y }; }
+  }
+  return moved.x === 0 && moved.y === 0 ? turn : turnToIsland(sheetSpot({ x: centre.x + moved.x, y: centre.y + moved.y }));
+}
+
 export function sheetPan(turn: GlobeTurn, drag: { x: number; y: number }, zoom: number, extent: SheetExtent, tilt = SHEET_TILT, heading = 0): GlobeTurn {
   const centre = sheetCentre(turn);
   const flat = { x: drag.x / zoom, y: -drag.y / (zoom * foreshortened(tilt)) };

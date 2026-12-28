@@ -1836,6 +1836,44 @@ test("20.43 · a test the change moves, unchanged, out of an edited test file in
   }
 });
 
+test("20.66 · a test the change moves, unchanged, into an added test file while another test under its contract number stays is judged against its moved self: the edited file reports its breaks caught, none weakened and none not run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-moved-shared-number-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const head = [
+      "import assert from \"node:assert/strict\";",
+      "import { test } from \"node:test\";",
+      "import { grade } from \"./grade.mjs\";",
+    ];
+    const stays = ["test(\"20.1 · grades big\", () => {", "  assert.equal(grade(11), \"big\");", "});"];
+    const moves = ["test(\"20.1 · grades small and negative\", () => {", "  assert.equal(grade(5), \"small\");", "  assert.equal(grade(-1), \"negative\");", "});"];
+    git("init", "-q");
+    write(dir, { ...WEAKENED, "packages/demo/src/grade.test.mjs": [...head, ...stays, ...moves].join("\n") + "\n" });
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, {
+      "packages/demo/src/grade.test.mjs": [...head, ...stays].join("\n") + "\n",
+      "packages/demo/src/grade-small.test.mjs": [...head, ...moves].join("\n") + "\n",
+    });
+    git("add", ".");
+    git("commit", "-qm", "move one of the two tests into its own file");
+    const diff = git("diff", from, "HEAD");
+    const report = await mutationReport(dir, diff, [], { from });
+    assert.ok(report.ran);
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, notRun, weakened, why }) => ({ test, planted, caught, notRun, weakened: weakened.length, why })), [
+      { test: "packages/demo/src/grade.test.mjs", planted: 3, caught: 3, notRun: 0, weakened: 0, why: undefined },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.66 · a test retitled in place under its number is not paired by that number with an added file's differently worded test", () => {
+  const titled = (title: string) => `test("${title}", () => {});`;
+  assert.deepEqual(movedInto("old.test.mjs", titled("20.1 · grades small"), titled("20.1 · grades little numbers"), new Map([["added.test.mjs", titled("20.1 · reads a negative")]])), []);
+});
+
 async function helperMoved(retainedSameWords: boolean): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "qa-helper-moved-"));
   const edited = "packages/demo/src/grade.test.mjs";

@@ -179,7 +179,7 @@ function oldHeld(folder: string, history: History): string | undefined {
   return undefined;
 }
 
-export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[]; target?: true };
+export type SimpleCommand = { argv: string[]; words: Word[]; folder: string; before: Operator[]; target?: boolean };
 
 export type ScriptOf = (name: string, args: readonly string[]) => string | undefined;
 
@@ -192,14 +192,19 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
   let words: Word[] = [];
   let targets: SimpleCommand[] = [];
   let redirects: Operator[] = [];
+  let ticked = false;
+  let spaced = false;
   let before: Operator[] = [];
   for (const token of [...tokens(command, mode), { op: ";" }]) {
     if ("word" in token) {
-      if (redirects.length > 0 && ticks(token).length % 2 === 0) targets.push({ argv: [token.word], words: [token], folder: here, before: redirects, target: true });
+      const turns = ticks(token).length % 2 === 1;
+      if (spaced || (redirects.length > 0 && !(turns && ticked))) targets.push({ argv: [token.word], words: [token], folder: here, before: redirects, target: !spaced });
       else {
         words.push(token);
         before.push(...redirects);
       }
+      if (turns) ticked = !ticked;
+      spaced = ticked && (spaced || (turns && redirects.length > 0));
       redirects = [];
       continue;
     }
@@ -234,6 +239,7 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
     words = [];
     targets = [];
     redirects = [];
+    spaced = false;
   }
   return found;
 }

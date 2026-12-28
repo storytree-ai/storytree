@@ -59,7 +59,7 @@ class Reading {
         if (operator.body !== undefined) this.#documents.push(operator);
         this.#step(operator.op, before[index - 1]?.op);
       }
-      if (words.some((word) => this.#take(word, target))) return true;
+      if (words.some((word) => this.#take(word, target === true))) return true;
     }
     return false;
   }
@@ -95,9 +95,8 @@ class Reading {
     }
   }
 
-  #take(one: Word, target: boolean | undefined): boolean {
-    const backticks = ticks(one);
-    return this.#quoted(one.word, one.live) || (target && backticks.length === 0 ? this.#aim(one.word) : this.#unquoted(one.word, backticks));
+  #take(one: Word, target: boolean): boolean {
+    return this.#quoted(one.word, one.live) || this.#unquoted(one.word, ticks(one), target);
   }
 
   #aim(word: string): boolean {
@@ -123,15 +122,16 @@ class Reading {
     return refused;
   }
 
-  #unquoted(word: string, backticks: readonly number[]): boolean {
+  #unquoted(word: string, backticks: readonly number[], target: boolean): boolean {
+    const piece = (text: string, ticksBefore: number) => (target && ticksBefore % 2 === 0 ? this.#aim(text) : this.#add(text));
     let from = 0;
-    for (const at of backticks) {
-      if (at > from && this.#add(word.slice(from, at))) return true;
+    for (const [before, at] of backticks.entries()) {
+      if (at > from && piece(word.slice(from, at), before)) return true;
       if (this.#outer.at(-1)?.ticked) this.#close();
       else this.#open(this.#argv, killIn(this.#argv), true);
       from = at + 1;
     }
-    return (from === 0 || from < word.length) && this.#add(word.slice(from));
+    return (from === 0 || from < word.length) && piece(word.slice(from), backticks.length);
   }
 
   #add(word: string): boolean {

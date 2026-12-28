@@ -1,0 +1,1315 @@
+{
+  "story": {
+    "title": "Mick's agent runner",
+    "description": "What Mick's agent runner adds to storytree's base runner: his laptop's dispatcher loop, the Mint box's git ssh that rides out a deploy key's refusal, a watch on storytree's pinned Node.js, and the watcher's answer to a red macOS nightly.\n\nIts code lives in the owner's factory repo (HuaMick/storytree-factory, plugins/micks-agent-runner), standing in for storytree's agent-pool part; the rest of the plugin copies the base's packages/agent-pool, whose promises stay the base story's, so this story holds only the plugin's own. Its capabilities start at 10, past every number the copied base tests name (1 to 4, 8 and 9), so a copy's test never credits this story unless it is retitled onto one of this story's capabilities, as the copied tests of 12, 13, 16 and 23 to 25 were. Tested in the factory, not storytree's CI; no story depends on it. (ADR-1174, ADR-1216)"
+  },
+  "capabilities": [
+    {
+      "title": "10 · Mick's laptop runs his dispatcher",
+      "description": "Mick's Windows laptop runs his dispatcher loop, registered to start at logon, and it runs this plugin's own pool, never storytree's.\n\nIn plugins/micks-agent-runner/windows: the loop (laptop-pool.ps1) and its logon registration (register-laptop-pool.ps1), in Windows PowerShell 5.1, running this plugin's own launch.mjs pool. Moved here from the base Agent runner's 3.40 and 3.41. Its tests run only on Windows. (ADR-1179, ADR-1216 D4)",
+      "proposed": false,
+      "dependsOn": [
+        "capability_1ff838825ebe"
+      ],
+      "contracts": [
+        {
+          "title": "10.1 · Mick's laptop dispatcher loop runs micks-agent-runner's own launch.mjs pool in the storytree checkout",
+          "description": "plugins/micks-agent-runner/windows/laptop-pool.ps1 (Windows PowerShell 5.1), given -Checkout, -Config and -Node, runs `node --import tsx <its plugin>/src/launch.mjs pool` with the storytree checkout as its working directory and AGENT_POOL_CONFIG set to the machine file, logging each run and its exit to pool-loop.log in the machine file's lanes folder; it starts again after an exit, and pauses while pool-stop exists there. It never runs storytree's packages/agent-pool/src/launch.mjs (increment_67030b3fcef6, ADR-1216 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can check the laptop loop's command runs launch.mjs pool in the storytree checkout."
+          }
+        },
+        {
+          "title": "10.2 · Registering Mick's laptop dispatcher names micks-agent-runner's loop and refuses a checkout it cannot run from",
+          "description": "plugins/micks-agent-runner/windows/register-laptop-pool.ps1 (Windows PowerShell 5.1) refuses, dry run included, a storytree checkout with no install, and one from which the plugin's own `launch.mjs probe` refuses; otherwise its dry run writes nothing and says it would write the machine file and register the logon task running this plugin's windows/laptop-pool.ps1 against that checkout (increment_67030b3fcef6, ADR-1179, ADR-1216 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can register with good and bad checkouts and check the loop named or the refusal."
+          }
+        }
+      ]
+    },
+    {
+      "title": "11 · The Mint box's git rides out a deploy key's refusal",
+      "description": "plugins/micks-agent-runner/box/ssh-retry.sh, git's ssh on the Mint box, and box/setup-git-ssh.sh, which makes it so (increment_7cbf16c7fd61, friction_89df858d7b57). Moved here from the base Agent runner's 3.42 and 3.43.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "11.1 · The box's git retries a deploy key's transient publickey refusal, and passes every other host and failure through",
+          "description": "plugins/micks-agent-runner/box/ssh-retry.sh, git's ssh on the Mint box: a Permission denied (publickey) for a deploy-key alias (github.com-*) is tried again, up to SSH_RETRY_TRIES (10) tries SSH_RETRY_PAUSE (15) seconds apart, each retry said on an ssh-retry: line; the try that gets in has git's stdin and gives ssh's exit code; the last refusal, any other host and any other failure end at once with ssh's exit code (increment_7cbf16c7fd61, friction_89df858d7b57).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can fake a transient publickey refusal and check retries, and other hosts and failures pass through."
+          }
+        },
+        {
+          "title": "11.2 · The box's setup makes the ssh retry git's ssh, and running it again changes nothing",
+          "description": "plugins/micks-agent-runner/box/setup-git-ssh.sh sets core.sshCommand in the box user's global git config to the ssh-retry.sh beside it, one value however often it runs; run from the factory's shared clone, the wrapper's updates reach git with main (increment_7cbf16c7fd61).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run setup twice and check git's ssh is set to the retry and the second run changes nothing."
+          }
+        }
+      ]
+    },
+    {
+      "title": "12 · The watcher keeps storytree's pinned Node.js from hiding a security fix",
+      "description": "Watches storytree's pinned Node.js: a security release queues its bump, another newer release becomes an FYI, and an ending line asks the owner.\n\nsrc/node-watch.mjs runs from the watcher's look loop (watch.mjs) every six hours on the Mint box, reads main's .node-version, nodejs.org/dist/index.json and nodejs/Release's schedule.json, and writes to storytree's hardening arc through storytree's command line. It is this plugin's alone, not the base Agent runner's; its contracts were the base's 4.53 to 4.55 until increment_edf1733b9594. (ADR-1216 D1)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "12.1 · A Node.js security release on the line storytree pins queues the increment that bumps .node-version for the pool, once",
+          "description": "Every few hours the box's watcher reads main's .node-version and nodejs.org/dist/index.json. When a release newer than the pin on its major line carries security: true, it queues one increment on the hardening arc that moves the pin (and the shipped runtime) to the newest release of that line, naming the security releases, so a pool lane opens the bump's pull request within a day. A re-run queues none again.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed a security release on the pinned line and check one increment is queued for the pool."
+          }
+        },
+        {
+          "title": "12.2 · A newer Node.js on the pinned line with no security fix is only recorded as an FYI with no reason (ADR-1622), once",
+          "description": "A release newer than the pin on its major line, none of them marked security, queues nothing: the watcher records one FYI about the newest such release and none again.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed a non-security release and check one FYI and no increment."
+          }
+        },
+        {
+          "title": "12.3 · The pinned Node.js line nearing its end of life raises an owner question, once",
+          "description": "From 180 days before the end date nodejs/Release's schedule.json gives the pinned major line, the watcher raises one question on the hardening arc asking which line to move to, since moving majors is the owner's call.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the end-of-life date near and check one owner question is raised."
+          }
+        }
+      ]
+    },
+    {
+      "title": "13 · The watcher answers a red macOS nightly on main",
+      "description": "Reads main's macOS nightly runs and answers a red one as a red run of main's CI: rerun on a runner fault, else fix sessions, then the owner on its arc; a green one ends it; one that has not run in 26 hours is started.\n\nsrc/release-watch.mjs (judgeNightly) and watch.mjs's release look on the Mint box (ADR-1303 D2, ADR-1032 D2). It is this plugin's alone, not the base Agent runner's, whose copy reads no nightly; its contract was the base's 4.57 until increment_182357225699. (ADR-1216 D4)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "13.1 · A red macOS nightly on main is rerun on a runner fault, else fixed, then put to the owner on its arc",
+          "description": "The watcher also reads main's \"macOS nightly\" runs (ADR-1303 D2: a red nightly run is a red on main). While the newest is still running nothing is judged. A newest run ended failure, timed_out or startup_failure that only the runner failed (no runner took a job, or the browser crashed at launch) is rerun, bounded as main's CI is (4.29); any other red is never rerun and is an alarm naming the run, its failed job and its commit. The red nightly is its own stop, kept apart from any release stop, so a release publishing does not end it or reset its count: it starts one fix session at a time, with an engine slot free, whose brief names the run, the job, the commit and arc_cc24a908a339 and names its row \"macOS nightly red, <time>\"; none starts while that session lives, while the pull request or question it records with `release-fix … --nightly` is open; past the fix limit the watcher asks the owner on arc_cc24a908a339. A green newest nightly ends the stop and forgets it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a red nightly and check a runner fault is rerun and any other red starts one fix session."
+          }
+        },
+        {
+          "title": "13.2 · A macOS nightly that has not run on main in 26 hours is said and started by the watcher",
+          "description": "The watcher's release look also notices a nightly that never ran (ADR-1303 D2: a schedule GitHub never fires leaves macOS untested and the stable pin waiting, with no red to see). When main's newest \"macOS nightly\" run, whatever its state, was created more than 26 hours ago (a night's 03:17 UTC cron plus GitHub's schedule delay), or main has none at all, the watcher says so in its log, naming the newest run and when it started, and starts one on main itself (`gh workflow run macos-nightly.yml --ref main`), as ADR-1303 D3 lets anyone. The run it starts is then main's newest, so it starts no second one for another 26 hours; a start GitHub refuses is said, and tried again at the next look. A missing nightly is no red: it starts no fix session and asks no one.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher nightly runs older than 26 hours, or none, and check it says so and starts one, once."
+          }
+        },
+        {
+          "title": "13.3 · A stop question the watcher raises after its fix sessions says what failed, what each session found, and recommends a next step",
+          "description": "Each release or nightly fix session's brief names a findings file beside the stop's record and ends by writing it, as JSON: what failed (the job, the step, the error or failing tests), what the session tried, what it found, the pull request or branch it left (or the claim it backed off from), and what it would do next and why. When the watcher raises the stop's owner question after the fix limit, its context carries what failed (from the latest findings that name it, else the failing run's job and the last lines of its log), one paragraph per fix session on what it tried and found and what it left, or that it left no findings, and the sessions' log paths as references; its recommendation is the latest named next step, marked non-binding, and says none was named only when no session named one. (increment_0c4f8bc98327, from question_ce85679d7ab3 reaching the owner with only log paths)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run two fix sessions that leave findings files and check the question the watcher raises carries each one and the last next step as its recommendation."
+          }
+        }
+      ]
+    },
+    {
+      "title": "14 · A pool lane starts claimed, in its worktree, named and briefed",
+      "description": "The runner, not the agent, takes a pool lane's mechanical start: before the engine starts it claims the increment and its listed capabilities, makes the worktree, installs it, names the session and puts the increment, its arc and the load-bearing decisions into the brief, the same way every time.\n\nsrc/runner.mjs (openLane, moveClaims, runLane's lane option), src/launch.mjs (the pool's launch) and src/feed.mjs (readLaneContext, contextBrief); the watcher's fix and review sessions are named through runner.mjs run --name (watch.mjs). Read-only and blind lanes are claimed without a worktree and named, their briefs carrying no arc (ADR-0950); planning lanes are named after their arc. (ADR-1511 D8, ADR-1314 D2)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "14.1 · A pool lane's engine starts as the session that holds its increment and listed capabilities, with its worktree made",
+          "description": "Before a build lane's engine starts, its runner runs storytree's `workspace <increment>` from the main checkout as the session the engine will be: a Claude engine is started with `--session-id` set to the id the runner claimed as; Codex, which picks its own id, has the claims the runner's stand-in took moved to it (released by the stand-in, claimed by Codex's session from the worktree) the moment its log first names its id. A session carrying the lane on (Codex handed to Claude) has the claims moved to it before it starts. The engine still starts in the main checkout (ADR-1229), and its brief names the worktree and branch to switch into.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner a fake storytree and fake engines, and check which session claimed, with which arguments, and which session the engine ran as."
+          }
+        },
+        {
+          "title": "14.2 · A capability refused at a pool lane's start starts no engine and leaves its increment waiting on that capability",
+          "description": "When `workspace <increment>` is refused because a capability on the increment's list is held by another live session, the runner sets the increment waiting on that capability's claim (`arc increment wait <increment> --on <capability>`, ADR-1526 D6), starts no engine and ends CLAIM_REFUSED, which the dispatcher reads as not started: the increment is offered again once the claim clears, with no failure recorded.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can make the fake storytree refuse a listed capability and check no engine ran, the wait was set and the dispatcher counts no failure."
+          }
+        },
+        {
+          "title": "14.3 · A pool lane's session, and a watcher's fix session, is named before its engine starts",
+          "description": "The runner names a build lane's session after its increment's title, cut to 40 characters, and a fix or review session the watcher starts (`runner.mjs run --name`), as that engine's session: a Claude one before it starts, a Codex one at its first event.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can check the `session name` call and the session it ran as, for a pool lane and for a run started with --name."
+          }
+        },
+        {
+          "title": "14.4 · A pool lane's brief carries its increment's body, its arc's intent and end state, its rules, the load-bearing decisions, and its queue-time capability prediction labelled as a prediction",
+          "description": "The dispatcher reads a build lane's increment (title, body, rules, capabilities and any none-needed reason), its arc (title, intent, end state, rules) and the project's accepted load-bearing decisions (number, title and the first sentence of each) from the library, and puts them into the lane's brief, the arc's rules and then the increment's under their own heading (ADR-1414 D1), so the lane reads none of them first. Listed capabilities are labelled the queue-time prediction, or the kept none-needed reason is shown; either says the taking session claims what it actually needs, including capabilities discovered mid-work. The pool brief no longer asks it to claim the increment, make its worktree, name itself or read the increment, arc and decisions first (ADR-1492).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can stub the library's reading and check the brief the lane runner receives."
+          }
+        },
+        {
+          "title": "14.5 · A read-only, blind or planning pool lane starts named, a read-only or blind one holding its increment's claim without a worktree",
+          "description": "Before a read-only or blind lane's engine starts, its runner claims the increment with storytree's `workspace claim <increment>` from the main checkout, making no worktree, and names the session after the increment's title, as the engine's own session (Codex's moved to it at its first event, as 14.1); a refused claim starts no engine. A planning lane's session is named `Plan <arc title>`, cut to 40 characters, claiming nothing. The dispatcher puts no arc or increment context into a read-only or blind lane's brief (ADR-0950), and neither those briefs nor the planning briefs ask the lane to claim or name itself.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner a fake storytree and a fake engine and check the claim, the name and the session they ran as, and give the dispatcher read-only, blind and planning work and check the lane option and brief each runner receives."
+          }
+        },
+        {
+          "title": "14.6 · A build lane's worktree made by its runner is installed before its engine starts; a failed install is said in its brief, and the lane still starts",
+          "description": "Once the runner has made a build lane's worktree (14.1), and before the engine starts, it runs `pnpm install --frozen-lockfile` in that worktree when it holds a pnpm lockfile, so the lane's first test, typecheck or push (its pre-push hook) does not meet a worktree with no node_modules (friction_e849c152aa74). The brief says the packages are installed; an install that fails is said in the brief with what pnpm said and the command to run, and in the runner's log, and the engine still starts. A lane with no worktree (14.5) installs nothing.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner a fake install and check it ran on the worktree before the engine, and the brief the engine received for an install that passed and one that failed; and give installWorktree a fake pnpm on its path."
+          }
+        },
+        {
+          "title": "14.7 · The brief of an increment that leaves default rules out lists, under its Rules heading, the session-orchestrator role's rules without them, and names each rule it leaves out, by title, id and the roles whose rules name it; an increment that leaves none out gets the brief it had (ADR-1414 D2, D3)",
+          "description": "A planner may leave any of an agent's default rules (the rules an agent role in the library names) out of an increment (storytree contract 32.3). The role's rules reach a session in its committed role file, which the launcher cannot change per increment, so the lane's brief, assembled at its start, carries the role's rules for this work, left-out ones omitted, and says which were left out, so the lane keeps the brief's list, not the role file's.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can stub the library's records (the increment's leavesOut, the agent roles and their rule notes) and read the brief the lane would receive."
+          }
+        },
+        {
+          "title": "14.8 · A pool lane's engine carries its increment in STORYTREE_LANE_INCREMENT, every engine it runs on included",
+          "description": "When the runner runs a lane for an increment, every engine it starts for it (the first, a Claude one a Codex lane hands over to, a resumed or restarted one) has STORYTREE_LANE_INCREMENT set to that increment's id in its environment, which the engine's hooks and subagents inherit; storytree's cold-and-blind fence reads it to know the lane's rules (contracts 3.67-3.70 of storytree's Session management, increment_18862daba5d7, ADR-1411 D2). A run with no increment (a watcher's fix or review session, a planning lane) sets none, and an inherited one is dropped.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner a fake engine and read the environment each engine run received, with an increment and without."
+          }
+        },
+        {
+          "title": "14.9 · A pnpm install in a factory worktree that must remove and reinstall its modules directories proceeds without asking, as a headless lane needs",
+          "description": "When `pnpm install` in a factory worktree finds modules directories it must remove and reinstall from scratch (a changed layout setting, or modules made by another pnpm), it removes and reinstalls them and finishes, instead of asking `Proceed? (Y/n)` and waiting on a lane's open, unanswered input until its tool's timeout (friction_63864e3bf8c9, increment_24b3ee700698). The factory pins a pnpm that honours its `confirmModulesPurge` setting (pnpm 10; 9.15 reads it from `.npmrc` or the environment as the string \"false\" and asks anyway, and with its input closed exits 0 having installed nothing) and sets it false in pnpm-workspace.yaml, with esbuild still running its install script as it did under pnpm 9. Ordinary install output and failures are pnpm's own, unchanged. The settings are the old factory repository's, held as a test fixture since the plugin left it; the contract is retired by decision once voice has left too (increment_cc08beb37a64).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the factory's pinned pnpm with the factory's own workspace settings on a scratch workspace whose modules directory needs a purge, with its input an open pipe nothing writes to, and check it finishes promptly with the dependency reinstalled."
+          }
+        },
+        {
+          "title": "14.10 · The watcher keys each red it starts a fix session for, and hands that key to the fix session's runner",
+          "description": "When the watcher starts fix session n on pull request #pr, its `workspace red <pr> --increment <id> …` call carries `--fix fix-<pr>-<n>`, the file base of that session's brief and logs, and it starts runner.mjs with `--fix <pr>:<increment>:fix-<pr>-<n>` beside `--name`; a review session's red and runner carry no fix key (increment_9e1ea2a74ca7, contracts 5.84 and 20.10 of storytree's own plan, ADR-1216 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the watcher's look on a red pull request and read its `workspace red` arguments and the fix session's start arguments, for a fix and for a review."
+          }
+        },
+        {
+          "title": "14.11 · A fix session's runner records it as the fix for its key, as the engine's session, once that session is known",
+          "description": "A runner started with `--fix <pr>:<increment>:<key>` runs `workspace fix-started <pr> --increment <increment> --fix <key>` as the engine's session (a Claude one before it starts, a Codex one at its first event), once per lane; a runner started without `--fix` records none, and a malformed `--fix` is refused with the usage line (increment_9e1ea2a74ca7).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the runner with --fix on a stand-in engine and read the storytree calls it made and the session each ran as."
+          }
+        },
+        {
+          "title": "14.12 · Every engine a lane runs is told the model it runs in STORYTREE_MODEL, and an engine whose configuration names no model gets none",
+          "description": "Every engine the runner starts (the first run, the Claude a Codex lane hands over to, the Kimi a Claude lane hands over to, a resumed one and a fresh restart) has STORYTREE_MODEL set to the model the pool configuration names for that engine (settings.models: engines.codex.model, engines.claude.model, engines.kimi.model, by default k3.1-pro), the model it is also given by --model, so its session-started line records it and the Sessions tab labels the lane with it (storytree contracts 3.78, 7.36, 4.60 and 1.12, increment_f69f9a239742; Claude Code's headless SessionStart input carries no model). An engine whose configuration names no model runs with no STORYTREE_MODEL, an inherited one dropped (increment_295fa02c4d24).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner fake engines that print their STORYTREE_MODEL and read it for each engine and hand-over, with a model configured and without."
+          }
+        },
+        {
+          "title": "14.13 · A pool lane resuming its increment's existing worktree claims the increment from that worktree, on its branch, never on main",
+          "description": "When storytree's workspace is refused because the increment already has local work checked out in a worktree (\"…, checked out at <folder>\"), the runner claims the increment, as the lane's session, from that folder, so the claim names that worktree's branch; it never claims from the main checkout first, so no main-branch claim exists to be released and reclaimed (friction_fef5f31e4ede, increment_19880501e67c). The lane starts in that worktree, named with its branch, and its brief says it resumes earlier work there rather than a worktree cut from origin/main. A claim refused there (another session holds the increment) starts no engine, as any refused start does. The runner commits, pushes and discards nothing of the stranded work. A refusal naming no checked-out folder (an open pull request, a branch with no worktree) claims where the lane starts, as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give openLane a fake storytree whose workspace refusal names a checked-out folder and read where the claim ran, what the lane is told, and that a held increment refuses the start."
+          }
+        },
+        {
+          "title": "14.14 · A pool lane's brief carries its arc's live messages, newest first: every live voice and feedback note, and at most ten FYIs and questions, with a count of the older ones it leaves out (ADR-1494 D1)",
+          "description": "The dispatcher reads a build lane's arc's live messages from the library (its arcMessages: the voice and feedback notes placed on the arc, its FYIs and its questions, a message another names as replaced already left out), leaves out a retired question too, and puts every live voice and feedback note and the newest ten of its FYIs and questions into the lane's brief, newest first, under their own heading after the arc's end state: each by id, kind, date and its words (an FYI's title and what; a question's title, state, statement and any answer; a note's text, naming the question it replies to), so the lane reads the owner's words, not only the increment they became. More than ten FYIs and questions says how many older ones it leaves out and where to read them (`pnpm storytree arc show <arc>`); an arc with none says so; an increment on no arc carries no messages heading. Notes are never capped: settled questions and the notes that answered them stay live, so a cap over every kind left live notes out of 365 of 1,095 replayed lanes' briefs (research_bea5caf5484b, criterion 4); the FYIs and questions stay capped, so the brief stays bounded.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can stub the library's arcMessages and read the lane's context and the brief it makes."
+          }
+        },
+        {
+          "title": "14.15 · A pool lane's brief lists the contracts its increment already links, by id and title, so the lane plans none of them again",
+          "description": "The dispatcher reads the contracts among a build lane's increment's links from the library (a retired one, which the library no longer holds, is left out) and puts each, by id and title, into the lane's brief under their own heading after the queue-time prediction, saying to change one of them rather than plan a duplicate; an increment linking no live contract carries no such heading. Lanes planned duplicates of contracts already linked to their increment because the brief carried its body but not its links (friction_765d106bad3a: 2.73 and 8.75 planned and retired).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can stub the library's get with an increment linking contracts, one retired, and read the lane's context and the brief it makes."
+          }
+        },
+        {
+          "title": "14.16 · A pool lane's brief makes the plan review its first step after start, before the test writer: the lane writes into its increment what it will build, each function or job it adds or changes and where (story node, package, capability); spawns a fresh plan reviewer on `quality brief --slice plan`; answers each plan hit by fixing the plan (edit_plan) or rejecting it with a reason, or by raising the owner's question when the hit is his call; reviews the plan again while `quality standing` lists a plan finding; and only then spawns the test writer, going past the plan slice's bound by the panel or the owner as for any slice",
+          "description": "ADR-1594 D1, D3 and D4 (decision_181eb2645edf, owner-directed 2026-12-19: \"Bounce back to the planner. Go back and forth. And then only move to the other stage.\") and ADR-1595 (decision_c4a28fa7e81e). Planned by storytree increment_0bcc272c04e7 (arc_33a6c0151f8b).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads the brief the runner builds and finds the plan steps before the test writer's."
+          }
+        },
+        {
+          "title": "14.17 · Every Claude Code engine a lane runs lets a background command run for up to 12 hours, and the build lane's brief says so",
+          "description": "Every claude and kimi engine the runner starts has BASH_MAX_TIMEOUT_MS set to 43200000 (12 h), whatever the runner's own environment says. Unset, Claude Code cuts a background command's time limit to 2 h, so a gate queued behind a deep heavy-run queue was stopped still waiting (friction_2f5bc13e8160). 12 h is twice the 6 h that 15 queued runs of 24 minutes take, and half the 24 h hold at which the session manager is woken (35.1). src/pool-brief.md gives the figure where it says to start a long run in the background. The heavy-run queue's own give-up is separate (micks-dev-loop 13.18). (increment_c49a98644344)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner fake claude and kimi engines that print their BASH_MAX_TIMEOUT_MS, and read the brief for the same figure."
+          }
+        },
+        {
+          "title": "14.18 · A pool lane's brief names the home folder of the machine it runs on, and the rules versioned in the plugin hold no home folder",
+          "description": "src/pool-brief.md writes the home folder as {home}, and the storytree checkout as {checkout}; localBrief (src/queue.mjs) fills {home} with the home folder of the machine it runs on, beside {checkout} and {lanes}, so each git command the factory-lane rule tells a lane to run names a literal path, with no ~, variable or placeholder where the path stands. The home folder is one of the values ADR-1623 D1 has taken out before the rules are published. (ADR-1623, increment_3a9bece224c2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test fills the rules with a made-up home folder, sees each git command name it and no placeholder left, and sees no home path in the versioned file."
+          }
+        },
+        {
+          "title": "14.19 · With no checkout configured, the pool's checkout is the storytree repository the plugin stands in, or, in a factory clone, the one its storytree link names",
+          "description": "The plugin stands two folders deeper than the repository's top, where the old fallback answered the factory folder itself. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the pool's configuration with no checkout configured from a plugin standing in a repository and from one in a linked factory."
+          }
+        },
+        {
+          "title": "14.20 · A hand-over from another machine runs the box's watcher from the box's storytree checkout, at factory/plugins/micks-agent-runner/src/watch.mjs",
+          "description": "It named the old factory clone. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the ssh command a hand-over from another machine runs."
+          }
+        },
+        {
+          "title": "14.21 · The pool's briefs tell a lane that a change to a plugin in factory/plugins lands as any storytree pull request, and keep the factory-clone rule for voice alone",
+          "description": "A lane that followed the old rule for a moved plugin would land its change where nothing runs it. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read, in the brief a lane is given, the pull-request rule for factory/plugins and voice alone under the clone rule."
+          }
+        }
+      ]
+    },
+    {
+      "title": "15 · A pool lane's runner closes it out and hands over a forgotten pull request",
+      "description": "The runner, not the agent, takes a pool build lane's mechanical end: when its engine exits for good, it hands the watcher a non-draft pull request the lane left un-handed and records the lane's close-out from its own reading of the branch, the pull request and the lane's runs, the same way every time, Claude or Codex.\n\nsrc/runner.mjs (endLane, runLane's wrapper over driveLane); the pool briefs (pool-brief.md, pool-brief-project.md) no longer ask a build lane to close out or list its runs. A lane requeued (signalled, failing at once, offline) or refused its claim is not ended. Interactive sessions, fix sessions and read-only, blind and planning lanes keep closing out themselves. (ADR-1511 D11)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "15.1 · At a pool lane's final exit its runner records the close-out as the lane's session, from its own reading",
+          "description": "When a build lane's engine exits for good (not requeued, not refused its claim), the runner runs storytree's `session close-out` as the session the engine last ran as: `--safe yes` when every pull request on the lane's branch is merged or with the watcher, its worktree has no uncommitted change and no unpushed commit, and no run of its own is recorded once its gone runs are cleared; else `--safe no`. Its why names what it read, each thing standing against a yes first. On a final no-report, no-push failure, the recovery residue required by 1.17 is appended before this close-out and before the runner returns the increment to the pool. It never takes the agent's word for it (ADR-1511 D11, ADR-0758 D3).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the runner a fake storytree, GitHub and git, and check the close-out's session, safe answer and why for each reading."
+          }
+        },
+        {
+          "title": "15.2 · A non-draft pull request a pool lane left un-handed is handed to the watcher at its end",
+          "description": "Before closing a build lane out, its runner hands the watcher (`watch.mjs handover <pr> <increment>`, as the lane's session) each open, non-draft pull request on the lane's branch whose head is on this repository, that carries no `hold` label and that the increment's waits do not already show handed over (an increment with no `waitsFor` field, which the library reads as an error naming the missing field, has no waits); a draft, a held one, a fork's and one already handed over are left alone, and a hand-over that fails counts against a yes (ADR-1511 D11).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can list pull requests of each kind on the lane's branch and check which ones the runner hands over."
+          }
+        },
+        {
+          "title": "15.3 · Claims a hand-over moved to a pull request stay held through the runner's close-out",
+          "description": "The runner hands over before it closes out and releases no claim itself, so the claims a hand-over moved to the pull request's holder (ADR-1037 D1) stay held until it merges, and the close-out releases only what the lane's session itself still holds.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can model the hand-over's hold and the close-out's release in a fake storytree and check what stays held."
+          }
+        },
+        {
+          "title": "15.4 · A lane started by hand through box/run-lane.sh runs this plugin's runner with the run arguments, no parent lane's mark, and storytree's TypeScript loader",
+          "description": "box/run-lane.sh, the session manager's way to start a lane by hand on the Mint box, starts src/runner.mjs in the caller's folder with `run` and its own arguments (or `status`), with STORYTREE_LANE_RUN removed from the environment, so a lane started from inside another lane is not read as that lane's nested run, and under tsx's loader, so the exit recorder loads storytree's TypeScript session-management and the lane's close-out is recorded (15.1), as the watcher's starts already do. Storytree's own shim is contract 1.32 (increment_d85b175a906a).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a copy of box/run-lane.sh beside a fake runner that reports its arguments, its STORYTREE_LANE_RUN and whether session-management loads, with the mark set in the caller's environment."
+          }
+        }
+      ]
+    },
+    {
+      "title": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+      "description": "A handed-over pull request whose head GitHub started no Actions job for is flipped to draft and back by the watcher, once on that head, and pool health names one still jobless after the flip stuck; one on a repository with no workflow goes to the owner.\n\nsrc/watch.mjs (readPull's jobless reading, the look loop's flip, retrigger) and src/health.mjs (the stuck concern) on the Mint box. It is this plugin's alone, not the base Agent runner's, whose copy has no jobless reading; its contracts were the base's 4.58 and 8.10 until increment_5a08aa465865. (ADR-1216 D4)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "16.1 · A handed-over pull request with no CI job on its head for 30 minutes is flipped to draft and back by the watcher, once",
+          "description": "A handed-over pull request that is open, not a draft, without the hold label and out of the merge queue, is jobless when its head has no check run, or has an Actions workflow run whose check suite is queued with no check run, whatever jobs other workflows ran on that head: GitHub has started no job for that run (a run queued with zero jobs never gets one, and can be neither cancelled nor rerun). A queued check suite of an app with no workflow run (an installed app that runs no check) is no such run. Once the watcher has seen one head jobless for 30 minutes it flips the pull request to draft and back (gh pr ready --undo, then gh pr ready), which starts its ready_for_review runs afresh, once on that head; a refused flip is said once and not tried again. A job starting ends the watch for one. Remedies friction_f05886275fef (PRs #790 and #791 queued with no jobs for about 1h50m) and the recurrence on PR #1621, whose CI run 47900813863 sat queued with zero jobs for over eight hours beside the Capability list workflow's finished job, so its head never read as jobless (increment_a982b6dd6884).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the watcher a jobless hand-off over time and check it flips it once."
+          }
+        },
+        {
+          "title": "16.2 · A hand-off still with no CI job 10 minutes after the watcher's draft-and-back flip is a stuck concern",
+          "description": "Pool health reads the watcher's record of a jobless head (16.1): when its pull request is still jobless on that head more than 10 minutes after the watcher flipped it to draft and back, it is a concern naming it stuck, how long its head has gone with no CI job and when the flip was, instead of reading it as merely pending. Health reads jobless as 16.1 does, from the head's check runs and check suites, so a head whose runs the flip started sit queued with no job too, beside another workflow's finished job, is named stuck. One not yet flipped, or flipped within 10 minutes, is no concern. Remedies friction_f05886275fef.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health a hand-off record flipped by the watcher and a pull request still without a check run."
+          }
+        },
+        {
+          "title": "16.3 · A hand-off still with no CI job 10 minutes after the flip, on a repository with no workflow, puts its increment on an owner wait, never back on its arc",
+          "description": "When a handed-over pull request is still jobless on the head the watcher flipped (16.1) more than 10 minutes after the flip, the watcher reads its repository's .github/workflows on the default branch, once on that head. With no workflow file there, no CI job will ever start, so it puts the hand-off's increment on an owner wait whose note says to wire CI into the repository or merge the pull request himself, said once; while that wait stands the hand-off is never given up to its arc as ready work at HELD_DAYS (4.23), and the watcher goes on watching it, so its merge still closes the increment. A job starting on it later clears the owner wait. Past HELD_DAYS the wait is read again, at most once an hour: when the increment no longer waits on the owner (the wait was cleared or moved onto other work) or its repository now has a workflow, it no longer holds the hand-off, which is given up to its arc as 4.23 says, its owner wait cleared and its claims let go, so nothing kept for its expired event wait holds the increment from the pool (ADR-1478 D1; docflow's PR #2, whose wait moved onto the increment that wired CI while its old head never ran a job). A repository with a workflow is 16.7's; one whose workflows could not be read is left to 16.2's stuck concern. Remedies friction_8ba33f26d311 (storytree-ai/docflow PR #1).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the watcher a flipped hand-off still jobless with a fake reading of its repository's workflows, and check the owner wait, that it stays watched past HELD_DAYS while the wait stands and the repository has no workflow, that it is given up once either ends, and the clear when a job starts."
+          }
+        },
+        {
+          "title": "16.4 · A pull-request fix session's claim refusal records the contested capability beside its holder",
+          "description": "A fix session handed back with `watch.mjs hand <pr> <increment> --refused --capability <capability> --holder <session>` records the contested capability on its latest fix beside the holder and refusal time, so the back-off names what it yielded to as ADR-1443 D3 requires. The fix-session brief names both options; the existing refusal path without a capability remains accepted.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand back a refused fix and inspect the capability and holder kept on its fix record."
+          }
+        },
+        {
+          "title": "16.5 · The watcher's red line names a review session and the pull-request head",
+          "description": "Every `workspace red` call the watcher makes carries `--head <pull.head>`; one written as it starts a review session also carries `--review`, while a fix session's line carries no review flag and keeps its fix key (14.10). This lets Lane measures count a red once per pull request at one head and keep review sessions apart from fixes (storytree contracts 5.88 and 20.11, increment_e09cd8c16c8f).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A watcher look at fixed red heads can inspect the arguments written for consecutive fix and review sessions."
+          }
+        },
+        {
+          "title": "16.6 · A fix session refused by its own pull request's hold is retried after the back-off; one refused by any other holder waits on it",
+          "description": "A fix session handed back refused with `--holder pull-request-<pr>`, the watcher's own hand-over hold on that same pull request, which never lets go while the pull request is watched, is retried as a refusal naming no holder is: once the ordinary back-off has passed and no other fix session runs, not held until that holder's claim clears. A refusal naming any other holder, another pull request's hold included, still waits until that holder holds no claim (4.14). Found on PR #1475, held three days by its own hold (arc_deffe904c44c, increment_d75329393b07).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand back a refused fix naming its own pull request's hold, and another's, with the noticeboard showing both held, and see which is retried after the back-off."
+          }
+        },
+        {
+          "title": "16.7 · A hand-off still with no CI job 10 minutes after the flip, on a repository whose workflows never run, puts its increment on an owner wait, never back on its arc",
+          "description": "When the watcher's one read of a still-jobless flipped hand-off's repository (16.3) finds one or more workflow files, the repository has workflows that started no run on the pull request, most likely because Actions is off or not permitted in its settings (which the bot cannot read). It puts the hand-off's increment on an owner wait as 16.3 does, said once, its note saying the repository has workflows that started no run on the pull request, to check that Actions is enabled and allowed in the repository's settings or merge the pull request himself, and its why naming the increment it holds. While that wait stands the hand-off is never given up to its arc at HELD_DAYS and stays watched, so its merge still closes the increment; a job starting on it clears the wait, as 16.3's does. Past HELD_DAYS the wait is read again at most once an hour and holds the hand-off while the increment still waits on the owner: the repository's workflow count, already above zero, never clears it. A refused wait is said once and not tried again on that head. Remedies friction_b56a44a1a5d1 (storytree-ai/little-forest PR #3, whose two workflow files never ran, increment_7474372c4bb5).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the watcher a flipped hand-off still jobless with a fake count of two workflows, and check the owner wait and its note, that it stays held past HELD_DAYS while the wait stands, and the clear when a job starts."
+          }
+        },
+        {
+          "title": "16.8 · The watcher's FYI that the secret-check exemptions list changed names the reason asked, and the security fix brief has the session's alert FYI name the reason broken, so both reach the owner",
+          "description": "ADR-1622 (increment_104d04fc1fef): he asked for the exemptions change by name (ADR-1184 D3), and an alert is something broken. The factory's twin of storytree's 4.71.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads the FYI the watch records and the command the brief gives."
+          }
+        },
+        {
+          "title": "16.9 · A plugin under factory/plugins is a unit of its own to the watcher: a red in one a pull request does not change reads as outside its reach, its failing tests are placed in it, and the review brief names it as factory/plugins/<name>",
+          "description": "The factory's twin of storytree's agent-pool contract 4.34. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the watcher a red naming a plugin the pull request changes and one it does not, and read the reach, the test's place and the brief."
+          }
+        }
+      ]
+    },
+    {
+      "title": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+      "description": "Pool health's sessions line and its --all detail count every lane whose engine is running on the box, the lanes a previous dispatcher started included, so the stuck-lane check reads their logs after the service host restarts the dispatcher.\n\nsrc/health.mjs (poolHealth's running set, read through queue.mjs's runningLanes from the process table) on the Mint box. It is this plugin's alone: the base Agent runner's pool health reads only the status lines' running set. Remedies friction_7d7749f0e356. (ADR-1216 D4)\n\nIt also sees past the engine's heartbeat lines, which keep a log growing while a command hangs: a lane, or a hand-off's fix session, silent but for them is named with the command it is in, unless that command waits for the heavy-run lock (friction_72b21a462fb3).",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "17.1 · A lane whose engine runs is listed and judged stuck by its logs, though an earlier dispatcher started it",
+          "description": "Pool health adds to the status lines' running set every lane whose engine the process table shows running, with its start from the status lines when they hold one, so a lane an earlier dispatcher started is a session line, or a stuck concern when its log has not grown in 90 minutes, like any other. With the dispatcher down, a lane whose engine still runs is still counted among the sessions running.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health status lines with an earlier dispatcher's start, a process table with that lane's engine and its log's age, and check its session line, its concern and the sessions count."
+          }
+        },
+        {
+          "title": "17.2 · A running lane whose log has grown only by the engine's heartbeat lines for 90 minutes is a concern naming the command it is in and for how long",
+          "description": "The engine writes a tool_progress line with heartbeat true every 30 seconds while a command runs. Pool health reads a lane's log as last grown by its newest line that is not one. Once that is over 90 minutes ago and heartbeats have followed it, the lane is a hung concern naming the tool, its command and how long it has been in it, and main exits 1; under 90 minutes it is a session detail line. A log that ends in no heartbeat is read by when it last grew, as 17.1 says.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health a running lane's log whose last real line is over 90 minutes old with heartbeat lines up to now, and read the concern, the command and the time."
+          }
+        },
+        {
+          "title": "17.3 · A hand-off's running fix session is judged by its log as a lane is: hung in one command, or stuck",
+          "description": "While a hand-off's fix or review session runs, pool health reads that session's log: silent but for heartbeats for over 90 minutes it is a hung concern as 17.2 says, and not grown at all in 90 minutes a stuck one, named by its pull request, increment and session number. A hand-off whose session's process is gone gets neither.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health a hand-off with a fix session running, or gone, and its log, and read the concern."
+          }
+        },
+        {
+          "title": "17.4 · A session queued for the machine's heavy-run lock is not hung, and one whose run holds the lock is judged from when it took it",
+          "description": "Before calling a session hung, pool health reads this machine's heavy-run queue and matches a run to the session whose engine or runner its process descends from. While that run waits for the lock, the session is a detail line saying it is queued and since when; while it holds the lock, the 90 minutes count from when it took it. Another session's run excuses nothing. When the queue cannot be read the session is still a concern, which says the queue was not read.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health a silent session, a process table and a heavy-run queue whose run waits, has just taken the lock, has held it over 90 minutes, or is another session's, or a queue that fails, and read the concern or detail line."
+          }
+        }
+      ]
+    },
+    {
+      "title": "18 · Pool health reads a failing lag-box tick and a lag window that ended NOT RUN",
+      "description": "Pool health reads the Mint box's lag-box unit (storytree-lag-box.service, which micks-dev-loop's lag-box.mjs installs) as systemd last left it, so a tick that failed at any step, the runner checkout's fetch, checkout or install before lag-box.mjs runs included, is a concern until a tick succeeds; lag-box.mjs records only the failures it lives to see. A tick that ends well can still leave a window that ended NOT RUN, so pool health also asks lag-box.mjs how its last window ended.\n\nsrc/health.mjs (poolHealth's lag-box reading, through systemctl --user show) on the Mint box. Remedies friction_7ddc6998031b (arc_7df8360486d3) and friction_ad6958c393ea.",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "18.1 · A lag-box tick that failed, at any step, is a concern until a tick succeeds",
+          "description": "When systemd reads storytree-lag-box.service failed, pool health prints a concern naming how long ago the tick ended, its result and the journalctl command that names the failing step, and exits non-zero; a unit that last ended well is a detail line under --all, and a box with no lag-box unit loaded reads no line about one.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health systemd's reading of the unit (failed, succeeded, not loaded) and check its concern, its detail line and its exit."
+          }
+        },
+        {
+          "title": "18.2 · A lag window that ended NOT RUN is a concern naming its reason until a window measures, though its tick succeeded",
+          "description": "Where the lag-box unit is loaded and its last tick did not fail (18.1), pool health reads the last ended run of the lag box's history (`lag-box.mjs last-window`, a run still going and a re-baseline left out). While it ended NOT RUN, whether the window got no quiet box or its comparison failed, pool health prints a concern naming how long ago it ended and its reason, and exits non-zero; once a later run measures, the concern is gone. A tick still running does not clear it. A history that cannot be read, or gives no answer in 20 seconds, is a detail line under --all saying so, never a concern: an unreachable library has its own. A failed tick keeps 18.1's one concern.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record windows that measured and that ended NOT RUN, and read pool health's concern, its detail line and its exit after each."
+          }
+        }
+      ]
+    },
+    {
+      "title": "19 · The watcher reruns a release red only the runner caused on a growing schedule",
+      "description": "A release run that went red only because GitHub's hosted runner failed it (no runner took a job, or the browser crashed at launch, as runnerFault reads main's CI, 4.29) is rerun again and again with growing gaps, rather than once as the base watcher's 4.16 does, and alarms only past the release limit; any other release red keeps 4.16's rerun once, then the alarm.\n\nsrc/release-watch.mjs (judgeReleases) and watch.mjs's release look (releasesOnGitHub) on the Mint box. The owner chose the spaced retry for question_fd59ccb32223 (voice.note_60e84ca6c639, 2026-11-18). It is this plugin's alone: the base Agent runner's copy still reruns every release red once (4.16). Remedies friction_91fcb9047166 (arc_3b4906d311df). (ADR-1032 D2, ADR-1216 D4)",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "19.1 · A release red only the runner caused is rerun on a growing schedule, and alarms only past the release limit",
+          "description": "The watcher reads the newest release attempt's jobs and, when one that ran failed, its failed steps' log, and judges with runnerFault whether every failed job is the runner's. Its first red attempt is rerun at once, as any is (4.16). A later red attempt that only the runner failed is rerun again once a gap has passed since it ended, the gap doubling with each attempt from 15 minutes (15 after the second attempt, 30 after the third, 60 after the fourth, one named value), and while that rerun waits or runs no release alarm is raised. Past the release limit (a commit green on main for 2 hours in no published release, or, when none waits, the red run begun 2 hours ago) it is rerun no more and alarms as 4.16 says. Any other release red keeps 4.16's rule: one rerun, then the alarm. Main's own CI keeps 4.29's bound.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a release attempt red on the runner at successive attempts and times, and a code red, and check what is rerun and when the alarm is raised; and feed releasesOnGitHub a red release run's jobs and log and check the fault it reads."
+          }
+        },
+        {
+          "title": "19.2 · A release or nightly fix session's claim back-off counts nothing and retries after the holder releases the capability",
+          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly]`. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Tests can record release and nightly back-offs, vary the noticeboard, and check the retry, counted limit and owner question."
+          }
+        },
+        {
+          "title": "19.3 · A release red only from GitHub's macOS runner shortage, while Linux and Windows publish, starts no fix session and asks no question",
+          "description": "Once the newest release attempt would alarm (its growing-schedule reruns spent past the release limit, or any alarm 4.16 names), when every red job in it is a macOS job (its name says mac) that no runner took, or that failed only to download the artifact of one no runner took, and that attempt published the latest release (so Linux and Windows did), and no commit green on main has waited past the release limit for a release, the watcher raises no release alarm: it starts no fix session, raises no question, and logs that the stop is GitHub's Mac runner shortage. A release red with any other cause (a code failure, a red job that is not macOS's, an attempt that published nothing, a green commit left unreleased past the limit) still alarms and gets a fix session. The owner settled this case in question_0428a44ba8e1 (2026-12-01): wait out GitHub's Mac runner shortage, with no more questions on it (increment_8ce44945a05a).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed judgeReleases and releasesOnGitHub a release attempt red only on macOS jobs no runner took, published or not, beside a code red and a non-mac runner red, and check the alarm, and feed watchReleases the shortage and check it starts no fix, raises nothing and logs it."
+          }
+        }
+      ]
+    },
+    {
+      "title": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+      "description": "Who the Mint box acts as on GitHub: automation's GitHub App (storytree-automation), with no setting to act as the owner and no fallback to his gh login (increment_331543417334, the plan's retirement step). Every gh call of the watcher, the dispatcher, the runner and a lane carries a one-hour installation token made on the box from the App's key, git's https credential for github.com is that token, and a lane's commits are by the App's bot; with the App's files missing it refuses rather than act as anyone else. Pushes stay on the deploy keys. Only a machine-only pool (the owner's own laptop, ADR-1179's machineOnly) runs as whoever is signed in on that machine, since the App's key lives on the box alone.\n\nsrc/github-app.mjs (the token command, its cache and the credential helper), box/gh/gh (the gh wrapper), the services' and the runner's environments, box/run-lane.sh. The App's files: ~/.storytree/github-app/automation.json (appId, installationId, name) and automation.pem (0600, folder 0700); the key never reaches an agent's text, a log, a pull request or the library. Steps 1 and 5 of the plan research_3e2413cf2e8e (arc_b76a6e9e295d, increment_5668a5b39767, increment_331543417334; ADR-1177, ADR-1336). It is this plugin's alone.",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "20.1 · The token command makes a one-hour installation token from the App's key, keeps it in a 0600 cache and makes a new one only with under ten minutes left",
+          "description": "src/github-app.mjs's installationToken reads the App's id and installation id from ~/.storytree/github-app/automation.json and its key from automation.pem; signs a JWT (RS256, iss the App's id, iat a minute before now, exp ten minutes after iat) with Node's crypto; POSTs it as a Bearer to GitHub's /app/installations/<installation id>/access_tokens; and writes the token and its expiry to automation.token.json, mode 0600. While the cached token has ten minutes or more left it is handed back with no call to GitHub. It refuses, with no call, when automation.json or automation.pem is missing, the key is not 0600 or its folder not 0700, and no refusal or error it gives holds the key. `node src/github-app.mjs token` prints the token alone.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can make a key pair in a temporary home, fake GitHub's answer, and check the JWT's claims and signature, the cache file and its mode, reuse and renewal around the ten-minute mark, and each refusal."
+          }
+        },
+        {
+          "title": "20.2 · The gh wrapper runs the real gh with the installation token as GH_TOKEN, and refuses rather than fall back to the owner's login",
+          "description": "box/gh/gh, first on PATH, runs the next gh on PATH after its own folder with every argument, stdin and exit code passed through, always with GH_TOKEN set to what `node src/github-app.mjs token` prints, whatever its environment says (STORYTREE_GITHUB_AS is not read); when that command fails it exits non-zero without running gh.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put the wrapper before a fake gh that reports its arguments and GH_TOKEN, and run it with a cached token, with STORYTREE_GITHUB_AS unset or set to owner, and with no App files."
+          }
+        },
+        {
+          "title": "20.3 · The services' and a lane's environments carry the wrapper, the credential helper and the App's bot as author, whatever the configuration's github field says; a machine-only pool's are left as they were",
+          "description": "For a pool that is not machine-only, whatever the configuration's github field or STORYTREE_GITHUB_AS says (neither is read, and poolConfig names no github setting), the environment the services start the dispatcher and the watcher in (laneEnv) and the one the runner starts a lane's engine in put box/gh first on PATH and point git's credential helper for https://github.com at `src/github-app.mjs git-credential` (through GIT_CONFIG_COUNT, clearing any helper before it); the engine's environment also names the App's bot, <name>[bot] with the noreply address <bot user id>+<name>[bot]@users.noreply.github.com from GitHub's user record, as git author and committer over the configured identity, and with the App's files missing the runner starts no lane. For a machine-only pool each environment is what it was given. box/run-lane.sh puts box/gh first on PATH.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can build the environments for a shared pool with the github field at owner, at app and left out (GitHub's user record faked), and for a machine-only pool, and compare them, and read run-lane.sh's PATH."
+          }
+        },
+        {
+          "title": "20.4 · The credential helper answers git with the installation token for https://github.com, and nothing for any other host",
+          "description": "`node src/github-app.mjs git-credential get`, given git's credential request on stdin, answers username=x-access-token and password=<the installation token> when its protocol is https and its host github.com, and answers nothing for any other host or for store and erase. git may leave the pipe open: after 2 seconds it stops reading and answers from what arrived.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the helper a github.com request and another host's, with a cached token, and check its answers, and leave its pipe open and check it still answers and exits."
+          }
+        },
+        {
+          "title": "20.5 · Pool health reads each hand-off's pull request through the gh wrapper with the App's installation token, from a shell with no owner gh login, as the watcher does",
+          "description": "In a pool that is not machine-only, src/health.mjs reads each hand-off's pull request with gh run in the services' environment (servicePath: box/gh first on PATH), so the read carries the App's installation token even when pool health is started from a plain shell whose PATH lacks the wrapper and whose gh holds no login; a machine-only pool runs gh in its environment as given. Remedies friction_5ed153ee005a (increment_8908d1a1397a).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health an App home with a cached token, a shared pool's configuration, a fake gh that answers the pull request only with the App's token and holds no login, a plain PATH, and a hand-off, and check the hand-off reads healthy rather than as a concern."
+          }
+        },
+        {
+          "title": "20.6 · The watcher run from its command line on the box acts through the gh wrapper itself, so a hand-over run there over ssh from a shell with no gh login reads its pull request as the App",
+          "description": "On the box (its lanes folder holds run-lane.sh) in a pool that is not machine-only, src/watch.mjs started from its command line (main given no env of its own) puts box/gh first on its own PATH and the App's credential helper on its own git config (servicePath), whatever environment it was started in, so `hand`, which a laptop's `handover` runs on the box over ssh from a non-interactive shell whose PATH lacks the wrapper and whose gh holds no login, reads its pull request with the App's installation token and is accepted, not refused with \"GitHub could not be asked\". Off the box, or for a machine-only pool, its environment is left as it was. Found by the laptop hand-over of PR #1236 on 2026-12-01 (increment_dc568f03034f).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run main([\"hand\", ...]) with no env of its own on a box-shaped home (a lanes folder holding run-lane.sh, a shared pool's configuration, an App home with a cached token) from a plain PATH whose only gh is a fake that answers the pull request only with the App's token, and check the hand-over is accepted; and that a machine-only pool's or an off-box run's environment is unchanged."
+          }
+        }
+      ]
+    },
+    {
+      "title": "21 · Pool health warns 30 days before a box credential lapses",
+      "description": "Pool health names each credential the Mint box's automation runs on that has an end date: the lanes' Claude token (CLAUDE_CODE_OAUTH_TOKEN, a `claude setup-token` token of about a year) and the Cloudflare Access service token cloud sessions reach the library with (about 2027-10-20, infra/library-host/README.md), each read from the pool configuration's credentialEnds record (~/.storytree/agent-pool.json). The App's key has no end date, and the box holds no gh token of the owner's to name (increment_331543417334). So no lane stops silently on an expired token.\n\nsrc/health.mjs (poolHealth's credential reading) and src/pool-config.mjs (the credentialEnds field) on the Mint box. Plan: research_3e2413cf2e8e section 4 (R4); increment_414d91ffc184 on arc_b76a6e9e295d.",
+      "proposed": false,
+      "contracts": [
+        {
+          "title": "21.1 · A box credential 30 days or less from its end date, or past it, is a concern naming it and that date",
+          "description": "For each box credential with a known end date, pool health prints a concern naming the credential, its end date and the days left (or that it has lapsed) once 30 days or fewer remain, and exits non-zero; further off, it is a detail line under --all naming its end date.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give pool health credentials with end dates at, inside and beyond 30 days of a fixed now, and past it, and check its concerns, detail lines and exit."
+          }
+        },
+        {
+          "title": "21.2 · Every box credential's end date is read, and one that cannot be read is a concern naming it as unknown",
+          "description": "Pool health reads the lanes' Claude token's and the Cloudflare Access service token's end dates from the pool configuration's credentialEnds record, and names no gh token: it runs no gh to read one, whoever gh is signed in as, and a gh date in the record is not named. A credential whose end date the record does not give is a concern naming it as unknown and where to record it, never passed over.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the reading a pool configuration with and without records (a gh date among them) and a gh that fails if it is run, and check which credentials it names with which end dates or as unknown."
+          }
+        }
+      ]
+    },
+    {
+      "title": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+      "description": "While the owner has no Anthropic subscription (from 2026-12-03, two weeks in China), the Mint box's lanes, fix sessions and release fix sessions run Claude Code against Kimi Code's Anthropic-compatible endpoint, chosen by `kimi` in the pool file's engines.override (the compiled pool policy, ADR-1455). The endpoint, model and back-off are the pool configuration's `engines.kimi` ({ baseUrl, model, backoffMinutes }; by default https://api.kimi.ai/coding/, k3.1-pro and 60), the key is KIMI_API_KEY in ~/.storytree/secrets.json (never written to the repository, a log or the library). Per Kimi Code's Claude Code guide (https://www.kimi.com/code/docs/en/third-party-tools/claude-code) and its error reference. src/engine.mjs, src/runner.mjs, src/pool-config.mjs and src/launch.mjs (increment_d343f95cc020 on arc_63b737ce3f8f); src/claude-kimi.mjs and box/claude-kimi for the owner's hand-started sessions (increment_062894c00c82).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "22.1 · An engine-override of kimi picks the kimi engine, with no Codex reading, probe or hand-over, and status names it",
+          "description": "pickEngine and pickFresh return engine kimi (basis override) when the pool file's engines.override reads kimi (any case), whatever the Codex allowance reading or exhausted marker says, and take no fresh Codex reading; a kimi lane is never handed to Claude on Codex's usage limit (detectLimitHit is not read for it). `runner.mjs status` prints `next lane: kimi (…)`, and, while a Kimi back-off stands, its end.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the override to kimi beside a spent reading and a marker, and check the pick, that no refresh ran, and the status lines."
+          }
+        },
+        {
+          "title": "22.2 · A kimi lane runs the claude command with Claude's arguments and an environment pointed at Kimi",
+          "description": "The kimi engine runs `commands.kimi` (by default the `claude` command) with the same arguments a claude lane has (the mod's plugin dir, bypassPermissions, stream-json) and the mod's variables, under harness claude-code. Its environment: ANTHROPIC_BASE_URL the configured baseUrl (by default https://api.kimi.ai/coding/; https://api.moonshot.ai/anthropic by configuration); ANTHROPIC_API_KEY the KIMI_API_KEY, with ANTHROPIC_AUTH_TOKEN and CLAUDE_CODE_OAUTH_TOKEN absent; ANTHROPIC_MODEL, ANTHROPIC_DEFAULT_FABLE_MODEL, ANTHROPIC_DEFAULT_OPUS_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL and CLAUDE_CODE_SUBAGENT_MODEL all the configured model (by default k3.1-pro); CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_MAX_CONTEXT_TOKENS 1048576 for a model ending [1m], else 262144; CLAUDE_CODE_EFFORT_LEVEL high; CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 1; and no KIMI_API_KEY, which Claude Code does not need, so no test or tool in a kimi lane can read the Moonshot key from its environment. A claude or codex lane's environment is unchanged and carries no KIMI_API_KEY. Before the initial kimi engine starts, after any Kimi back-off check and before a lane claim or worktree install, the runner GETs the configured baseUrl with its path preserved, a trailing slash ensured and `v1/models?limit=1000` appended, using only `x-api-key: <KIMI_API_KEY>` authentication (never Authorization) and a bounded timeout. A successful understandable response has a top-level data array of model objects with string ids; it must advertise the exact configured model or, for one terminal [1m], the base id with only that suffix removed, while the original configured model is kept in every argument and environment slot and the context-window rule above is unchanged. Under the kimi override, a well-formed list omitting it writes a dated visible `configuration error` naming `engine kimi` and the configured model and exits 78 before a log or engine is created, without writing a 429 back-off or asking a token question; if the request throws, the response is non-OK, JSON parsing fails or the model list is not understandable, the runner writes a dated `model validation could not run` line and continues the launch unchanged, never treating an unavailable check as an unsupported verdict. Under kimi-first either outcome falls back to claude instead, as 22.7 says. Request headers, raw thrown errors and response bodies are never logged, so the key is not disclosed. Claude and Codex launches make no model-list request and are unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a lane with a fake engine command under override kimi and read the arguments and environment it was given."
+          }
+        },
+        {
+          "title": "22.3 · Under the kimi override the lane-token gate needs KIMI_API_KEY, not the Claude lane token, and asks the owner for the Kimi key",
+          "description": "With engine-override kimi, a lane starts with no CLAUDE_CODE_OAUTH_TOKEN so long as KIMI_API_KEY is in its environment or ~/.storytree/secrets.json; with none, or an empty one, it starts no engine, exits 75 and asks the owner once (the ADR-1175 D2 question, through the same lane-token.question file) naming KIMI_API_KEY and Kimi Code's console, never the Claude token.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a kimi lane with and without the key in a fake secrets.json and read whether its engine ran and the question it raised."
+          }
+        },
+        {
+          "title": "22.4 · A kimi lane Kimi refuses for its usage or rate limit is requeued, and no kimi lane starts until the back-off passes",
+          "description": "A kimi engine that exits non-zero with a Kimi Code 429 refusal in its log's last error or its err (the 5-hour, weekly or monthly usage limit, insufficient credit, the concurrent request limit, too many requests, an overloaded engine) writes kimi-backoff-until (epoch seconds, now plus engines.kimi.backoffMinutes) in the lanes folder, releases its session's claims, says so, and exits 79 (RATE_LIMITED): never recorded as a failed lane. While that marker is in the future, a kimi lane starts no engine and exits 79. The dispatcher treats 79 as not started (requeued, no attempt kept, the pool not stopped), and while the override is kimi and the marker stands its pace holds dispatch back, naming the back-off's end.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a kimi lane whose fake engine prints a 429 refusal and read the marker, the exit and that no failure was recorded; and run the dispatcher's pace and requeue with the marker set."
+          }
+        },
+        {
+          "title": "22.5 · A kimi lane says in its log whether ~/.claude/settings.json's env holds a key the kimi engine sets",
+          "description": "Before a kimi engine starts, the runner reads the env block of ~/.claude/settings.json under its home, which Claude Code lets override the process environment, and says in its lane log either that it holds none of the kimi engine's keys or which ones it holds (names only, never values).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give a home whose settings.json env holds ANTHROPIC_BASE_URL and one that holds none, and read the lane log's line."
+          }
+        },
+        {
+          "title": "22.6 · claude-kimi starts Claude Code with the kimi engine's environment, the key read from secrets.json",
+          "description": "The box's `claude-kimi` command (box/claude-kimi, which ~/.local/bin/claude-kimi links to, running src/claude-kimi.mjs; usage `claude-kimi [claude arguments ...]`) is how the owner starts Claude Code by hand on the Mint box on Kimi Code: it runs the `claude` command with the arguments it was given, the terminal's own input and output, and its caller's environment with the kimi engine's variables set exactly as a kimi lane's are (22.2's kimiVariables, from the same pool configuration's engines.kimi) and ANTHROPIC_AUTH_TOKEN and CLAUDE_CODE_OAUTH_TOKEN absent. The key is KIMI_API_KEY from its environment, else ~/.storytree/secrets.json, never written to a file; with none, or an empty one, it starts nothing, says where to put the key (naming KIMI_API_KEY, never a value) and exits non-zero. It exits with claude's own exit code. ~/.claude/settings.json's env is left alone, so lanes keep their own environment (increment_062894c00c82).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run it with a fake claude command, a fake home's secrets.json and pool configuration, and read the arguments and environment the fake was given, its exit code, and the refusal with no key."
+          }
+        },
+        {
+          "title": "22.7 · Under an engine-override of kimi-first, lanes run on kimi, and on claude while a Kimi Code back-off stands or Kimi's model validation rejects the configured model or cannot run",
+          "description": "pickEngine and pickFresh return engine kimi (basis override) when the pool file's engines.override reads kimi-first (any case) and no kimi-backoff-until stands at now, and engine claude (basis override) while it stands, the reason naming the back-off's end; neither takes a Codex reading or probe. The lane-token gate follows that pick: a lane picked kimi needs KIMI_API_KEY and asks for it as 22.3 does; one picked claude needs the Claude lane token (ADR-1175) and asks for that, never the Kimi key, and runs with no KIMI_API_KEY. A kimi lane Kimi refuses with a 429 writes the back-off, releases its claims and exits 79 as 22.4 says, and the dispatcher's pace never holds dispatch under kimi-first, so the requeued lane starts again at once and runs on claude; once the back-off passes, lanes run on kimi again. `runner.mjs status` prints `next lane: kimi (…)` with no back-off standing, and `next lane: claude (…)` naming the back-off's end while it stands. A kimi-first lane picked kimi whose model validation (22.2) finds a well-formed list omitting the configured model, or cannot run or cannot understand the answer, starts no kimi engine: it runs that attempt once on commands.claude with Claude's arguments and model, the Claude lane token and its gate (asking for that token, never the Kimi key, when it has none) and no KIMI_API_KEY or kimi variable, exits as that run does, and writes a dated line naming engine claude, kimi-first, the configured Kimi model and why (not advertised by its endpoint, or validation could not run), never a key, request header or response body; it writes no back-off and exits neither 78 nor 79. A supported model starts kimi unchanged, and Claude Code's `unrecognized_model` warning in a kimi run's output is no fallback. The codex, claude and kimi overrides behave as before (increment_e66a718a139e, owner-directed 2026-12-03).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the override to kimi-first with and without a future kimi-backoff-until and read the pick, the engine a lane runs and its token gate, the pool's pace and the status line. A test can also give a kimi-first lane a model list that omits the model, and one that fails, and read the engine that ran, its environment, the exit and the log line."
+          }
+        },
+        {
+          "title": "22.8 · The engine override is read from the pool file's engines.override (the compiled pool policy), which status names; a bare engine-override file in the lanes folder forces nothing",
+          "description": "pickEngine, pickFresh and the lane's start take the override (codex, claude, kimi or kimi-first, any case) from the pool configuration's engines.override (~/.storytree/agent-pool.json, or the file AGENT_POOL_CONFIG names), where the pool-policy record compiles (ADR-1455 D1, ADR-1456 D3); `runner.mjs status` prints the override with the pool file it comes from, or none (automatic). A lanes folder file named engine-override is read by nothing. increment_7b7338d97b2e."
+        },
+        {
+          "title": "22.9 · With ready work the dispatcher keeps engines.alwaysOn.lanes lanes on the always-on engine and starts the rest on the usual pick; status names each engine's running lanes",
+          "description": "The pool configuration's engines.alwaysOn ({ engine, lanes }, compiled from the pool-policy record, ADR-1456 D1, D3) makes the dispatcher start each new lane on that engine while fewer than `lanes` of its running lanes run on it, and every other lane with no engine named, so the runner's usual pick (the override, else the Codex allowance) decides it: a fixed split, not alternation. A lane counts on the engine its runner last said it runs (`engine <name> …`), so a lane that falls back off the always-on engine frees its place and the next lane started is offered it again. The runner runs a lane the dispatcher names an engine for on that engine (basis always-on), with that engine's token gate, and takes no Codex reading or probe for it. With no alwaysOn, or one naming an inactive engine (22.12), every lane starts as before. `runner.mjs status` (run-lane.sh status) names the engine set's always-on lanes and fallback order and how many lanes run now on each engine (codex, claude, kimi), a claude engine run with Kimi's configured model counted as kimi.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the dispatcher with a fake survey, launch and alwaysOn of one kimi lane, and read which engine each started lane was named; run a lane named kimi and read the engine it ran; and read the status lines from a fake process table."
+          }
+        },
+        {
+          "title": "22.10 · A lane on Kimi that Kimi cannot take runs on Claude when the fallback order names both, under Claude's token gate, and says why",
+          "description": "When engines.fallback names kimi and an active claude, a lane picked kimi (always-on, or the kimi override) whose Kimi Code back-off stands at its start, or whose model validation (22.2) rejects the configured model or cannot run, starts no kimi engine and runs that attempt on claude, as 22.7's kimi-first fallback does: Claude's command, arguments and model, the Claude lane token and its gate (asking for that token, never the Kimi key, when it has none: it fails closed and starts no engine), no KIMI_API_KEY or kimi variable, and a dated line naming engine claude, falling back from kimi and why, never a key, request header or response body. A kimi run Kimi refuses with a 429 writes its back-off and exits 79 as 22.4 says, so the lane is started again and falls back here. With no fallback naming both, kimi behaves as 22.1 to 22.7 say.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a lane named kimi with fallback [kimi, claude] beside a standing back-off and beside a model list that omits the model, and read the engine that ran, its environment, the token question and the log line."
+          }
+        },
+        {
+          "title": "22.11 · A Claude run that fails on a recognised usage limit retries on Kimi when the fallback order names both, under Kimi's token gate, and says why",
+          "description": "When engines.fallback names claude and an active kimi, a claude run that exits non-zero, not by a signal, with Claude Code's usage-limit words in its log's last result or its err (a usage limit reached, you've hit your limit) is handed over once to a kimi run, on a brief that carries the original and points at the claude log, as the Codex hand-over to Claude does: the kimi engine's command, arguments, environment and model, needing KIMI_API_KEY (no Kimi key, a standing Kimi back-off or a model validation that rejects the model starts no kimi run: it fails closed and the lane ends as the claude run did). Each hand-over writes a dated line naming engine kimi, the Claude usage limit and the new log, never a key or response body. A claude run that fails for any other reason, or with no fallback naming both, behaves as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a lane on claude with fallback [claude, kimi] whose fake claude prints a usage-limit result and exits 1, and read that a kimi run followed with Kimi's environment, the log line, and that with no Kimi key none did."
+          }
+        },
+        {
+          "title": "22.12 · An engine the engine set marks inactive or leaves out is never picked: not for the always-on lane, not by the override or the allowance, not as a fallback",
+          "description": "An engine is inactive when the pool configuration's engines entry for it says `active: false`, or when engines names an engine set (an entry with a model, active flag or other engine settings) that leaves it out (ADR-1456 D3). The dispatcher names no lane for an inactive always-on engine; an override naming an inactive engine forces nothing, and the pick goes on as if none were set; the allowance's pick never starts an inactive codex, picking claude instead, with no Codex reading or probe, its reason naming codex inactive; and neither fallback (22.10, 22.11) runs an inactive engine. A configuration that names no engine set keeps every engine active, so the codex, claude, kimi and kimi-first behaviours (22.1 to 22.8) are unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give configurations marking kimi, claude or codex inactive, or leaving one out, and read the dispatcher's naming, the pick, and that no fallback ran."
+          }
+        }
+      ]
+    },
+    {
+      "title": "23 · storytree loads this plugin in agent-pool's place, through its declared interface",
+      "description": "Storytree's part switch loads this plugin standing in for agent-pool: its two services under the base's names, and its ./launch and ./runner as the declared interface's entries, which a dependent reaches whichever runner is on.\n\nsrc/interface.mjs and src/interface.d.mts, with the manifest in package.json. Copied from the base Agent runner (ADR-1216 D4); its contracts were the base's 3.33 and 3.34 until increment_865e96ec7c3d gave the copied files a home on this plugin's own plan.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "23.1 · storytree loads Mick's agent runner in agent-pool's place: the base's two services under their names, and its ./launch and ./runner as the interface's entries",
+          "description": "With agent-pool switched off and micks-agent-runner named as its stand-in, storytree's plugin loader reads this plugin's manifest: the dispatcher and watcher services under the base's names, and ./launch and ./runner as the declared interface's entries (ADR-1216 D3, D4). Was the base's 3.33 in this plugin's copy.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can load the plugin as the part's stand-in and check its services and interface entries."
+          }
+        },
+        {
+          "title": "23.2 · A dependent reaches the lane runner and the ready pool through the agent runner's declared interface: the base's own while the part is on, the stand-in's while it is off, and nothing, said with why, with no stand-in",
+          "description": "src/interface.mjs's agentRunnerEntry resolves an entry (./launch, ./runner) to the base's own while agent-pool is on, to the stand-in plugin's export of the same name while it is off and a plugin stands in, and to nothing, with the reason, while it is off with none. Was the base's 3.34 in this plugin's copy.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can switch the part on, off with a stand-in and off with none, and check the entry each time."
+          }
+        }
+      ]
+    },
+    {
+      "title": "24 · The pool pauses for a drain and resumes",
+      "description": "`pause.mjs pause` stops the pool taking new work and waits until no other lane runs and the merge queue is empty; `resume` lets it take work again; `status` says where it stands. A cut-over to a new repository drains and resumes the pool with it, and reclone.mjs refuses while the pool is not paused.\n\nsrc/pause.mjs on the Mint box. Copied from the base Agent runner (ADR-1216 D4); its contract was the base's 3.23 until increment_865e96ec7c3d.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "24.1 · pause stops the pool taking new work and waits until no other lane runs and the merge queue is empty, saying what is still open; resume lets it take work again, starting no process itself; status says where it stands",
+          "description": "`pause` writes the lanes folder's pool-stop file and waits until no other lane runs and no pull request is in the merge queue, then says what is still open; `resume` removes the stop file and starts no loop, saying whether the dispatcher's service will start it; `status` says whether the pool is paused, what runs beside it, the merge queue and what is still open. Was the base's 3.23 in this plugin's copy.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can pause, resume and read status against a fake lanes folder, process list and merge queue."
+          }
+        }
+      ]
+    },
+    {
+      "title": "25 · A machine moves onto a fresh clone of the repository, keeping its old checkout",
+      "description": "`reclone.mjs` moves the old checkout and its follow-main worktrees aside, clones, installs, makes the follow-main worktrees and lane root again and checks the library is reached; dry by default, and on the box refused while the pool is not paused (24).\n\nsrc/reclone.mjs. Copied from the base Agent runner (ADR-1216 D4); its contract was the base's 9.1 until increment_865e96ec7c3d.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "25.1 · The re-clone moves the old checkout and its follow-main worktrees aside, clones, installs, makes them again and checks the library is reached; dry by default",
+          "description": "Without --apply it only says what it would do. With it, the old checkout and the follow-main worktrees inside it (found through any path naming the same folder) are moved aside and repaired, the repository is cloned (from GitHub over the SSH host the old checkout pushed through, so a deploy key's alias survives), installed, the follow-main worktrees and lane root made again and the library checked; it says what still runs from the moved-aside checkout, finding the dispatcher's loops by their folder and command line. Was the base's 9.1 in this plugin's copy.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can re-clone a scratch repository dry and applied and check what moved, what was made and what it said."
+          }
+        }
+      ]
+    },
+    {
+      "title": "26 · The box's engine slots queue first-come, first-served on the shared lease core",
+      "description": "Every starter that takes one of the box's engine slots (the dispatcher's laneOnce, and reserveCap for the command-line starters: question prep, the watcher's fix and review sessions; a session manager run, `run-lane.sh --manager`, takes none, 26.7) takes a ticket on the lease key engine-slots through storytree's lease core (story Leases, capability_b409395e6b39), so the oldest waiting starter is let in first and the dispatcher never starts one ahead of it. Since ADR-1463 D4 a waiter is let in on the box's measured headroom (capability 30), not a count: the room is read on every look, the users counted outside any lease are the engines the process table shows (countEngines), and liveness is the starter's process. Replaces the lock-file count polled every 60 seconds with no order (the incident of 2026-12-04, prep-2026-12-03-20-1). src/queue.mjs reserveSlot, src/launch.mjs laneOnce, src/runner.mjs reserveCap (increment_8cc951aac1ae, ADR-1450, ADR-1463 D4).",
+      "proposed": false,
+      "dependsOn": [
+        "capability_b409395e6b39"
+      ],
+      "contracts": [
+        {
+          "title": "26.1 · The oldest waiting starter is let in first when room opens; a later starter, the dispatcher's lane included, never is while it waits, unless the order was changed through the reorder door",
+          "description": "With no room and starters waiting, the first room that opens goes to the starter that asked first, whichever kind it is; a starter that asked later is not let in while an older live one waits, unless the session manager moved it ahead through storytree's reorder door (`storytree leases move`, Leases 1.6). The waiting line is said once per wait, as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can queue starters behind a box with no room, open room for one and see which one starts."
+          }
+        },
+        {
+          "title": "26.2 · A dead starter's ticket is dropped and frees its place",
+          "description": "A starter whose process has died, waiting or holding a slot it never released, holds no slot and holds no later starter back.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can leave a ticket from a dead process and see the next starter take the slot."
+          }
+        },
+        {
+          "title": "26.3 · Two starters racing for room for one more engine start one engine between them",
+          "description": "Each starter let in and not yet counted by the process table takes one engine's share of the measured room (capability 30): of two starters looking at once when there is room for one, one is let in and the other waits until room opens again. A reservation is released once its engine is up, when the process table counts it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can race two starters for room for one engine and count the engines started."
+          }
+        },
+        {
+          "title": "26.4 · A library outage refuses the slot with a reason naming it, starting no engine",
+          "description": "When the shared library cannot be reached, a command-line starter starts no engine and exits 75 saying the library cannot be reached, and the dispatcher starts no lane, saying so on its line, and keeps running; never a silent wait, never an engine started outside the count.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can point the slots at an unreachable library and read the refusal and the engines started."
+          }
+        },
+        {
+          "title": "26.5 · Room that opens frees a waiting starter without a lane ending",
+          "description": "The room is read on every look, so the box's headroom growing (load falling, memory freed) or a hand pin being raised lets a waiting starter start though no engine ended, as waitForSlot did for a raised cap.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can open room while a starter waits and see it start."
+          }
+        },
+        {
+          "title": "26.7 · A session manager run takes no engine slot: `run --manager` starts its engine at once while other starters are held, taking no ticket",
+          "description": "The runner started with `--manager` before its brief (run-lane.sh passes it through) is a session manager run, a supervisor and not a lane (ADR-1457 D1): it reserves no slot and takes no ticket on engine-slots, says no waiting line, and starts its engine though the box has no room for another lane and other starters wait. Every other command-line starter (question prep, the watcher's fix and review sessions) still reserves.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can leave no room, start a run with --manager and see its engine start with no ticket and no waiting line, while a run without it still waits."
+          }
+        },
+        {
+          "title": "26.6 · A command-line starter's ticket names the brief it starts",
+          "description": "A lane started from the command line (question prep, the session manager's run, a voice-started run, the watcher's fix and review sessions) takes its slot ticket with a reason naming its brief file, so `storytree leases engine-slots` shows what each waiter is and the session manager can judge which to move ahead; the dispatcher's lanes keep naming their increment.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start a command-line lane with no room and read its ticket's reason."
+          }
+        }
+      ]
+    },
+    {
+      "title": "27 · The lanes folder sheds finished lanes' logs and caps the factory-health log",
+      "description": "`sweep.mjs`, run daily on the Mint box by a systemd user timer it installs (`install`), keeps ~/storytree-lanes from growing without end (increment_fe340b1d28cd, arc_119c31674f52): a lane's logs (top-level files named pool-, night-, mintlib- or gate-, ending .log, .log.gz, .err or .session) are gzipped once they have not grown for a day and deleted once they have not changed for 30 days, when their lane has long ended; its briefs, reports and every other file and folder are kept. factory-health/timer.log, which factory-health.service appends to and nothing reads, keeps its last 10 MB. Nothing reads a finished lane's log; its transcript is kept, scrubbed, in the activity log for 180 days (ADR-0749 D4).\n\nsrc/sweep.mjs.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "27.1 · The sweep deletes a lane's .log, .log.gz, .err and .session files unchanged for 30 days, and keeps newer ones, its briefs and reports, other files and folders",
+          "description": "In the lanes folder's top level, a file named pool-, night-, mintlib- or gate- and ending .log, .log.gz, .err or .session whose last change is 30 days or more before the sweep is deleted; the same file changed more recently, any -brief.md or .report.md however old, any other file however old, and anything in a subfolder are kept. It prints each file it deleted with its bytes, and the files and bytes in total.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can sweep a fixture folder of files with set modification times and list what is left and what it printed."
+          }
+        },
+        {
+          "title": "27.2 · The sweep gzips a lane's .log that has not grown for a day, and leaves one that has",
+          "description": "A lane log ending .log (named as in 27.1) whose last change is a day or more before the sweep, and less than 30 days, is replaced by its .log.gz holding the same text, keeping its modification time, so its age still counts toward 27.1; a .log changed within the day, a running lane's, is left as it is.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can sweep a fixture folder and read the gzipped log back and its time."
+          }
+        },
+        {
+          "title": "27.3 · The sweep keeps the last 10 MB of factory-health/timer.log, starting at a whole line, and leaves a smaller one alone",
+          "description": "A factory-health/timer.log over 10 MB is cut to its tail of at most 10 MB, from the first whole line in it, and the bytes cut are printed; one of 10 MB or less is left unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can sweep a fixture folder holding a large timer.log, with a small limit, and read what is left."
+          }
+        },
+        {
+          "title": "27.4 · A dry run prints what the sweep would delete, gzip and cut, with their bytes, and changes nothing",
+          "description": "With --dry-run the sweep prints each file it would delete or gzip and the timer.log bytes it would cut, with the totals, and every file is left as it was.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can dry-run the sweep on a fixture folder and compare the folder before and after."
+          }
+        }
+      ]
+    },
+    {
+      "title": "28 · The Mint pool follows the library's pool policy",
+      "description": "The dispatcher actually running on the Mint box uses base storytree's pool-policy step before each survey, its pool health reads the same outage marker, and the stand-in mounts the base pool verbs while agent-pool is switched off. src/launch.mjs, src/health.mjs, src/policy-verbs.mjs and package.json (increment_c2f9b01a2419, ADR-1455 D1, D2; ADR-1216 D4).",
+      "proposed": false,
+      "dependsOn": [
+        "capability_1ff838825ebe",
+        "capability_7aecfc858e32"
+      ],
+      "contracts": [
+        {
+          "title": "28.1 · The Mint dispatcher compiles the pool policy before each survey, and dispatches nothing while the library cannot be reached",
+          "description": "The factory dispatcher awaits base storytree's policyStep before every survey, reading the Mint record from storytree's own library and compiling it into the configured machine file. On a library failure it starts no machine or cloud lane, writes the base outage marker, logs the stop once per outage with its reason and ADR-1455 D2, and resumes when the library answers.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Dispatcher tests can make the policy step fail and recover, and check survey, launch, cloud, log and marker behaviour."
+          }
+        },
+        {
+          "title": "28.2 · Mint pool health reports the library outage marker as a concern with its time and reason",
+          "description": "While the base pool-library-unreachable marker stands in the lanes folder, factory pool health exits non-zero on a concern that the pool is stopped because the library cannot be reached, naming since when and the marker's reason; with no marker it raises no such concern.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A health test can write and remove the marker and read the concern and exit code."
+          }
+        },
+        {
+          "title": "28.3 · With agent-pool switched off, the stand-in mounts the pool policy verbs",
+          "description": "The micks-agent-runner manifest mounts base storytree's POOL_FAMILIES and poolGuidance through its own policy-verbs export, so `storytree pool show|set|seed|compile` remains available on the Mint box with agent-pool switched off and this plugin standing in for it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A stand-in test can resolve the declared verb and guidance exports and check the four command verbs they mount."
+          }
+        }
+      ]
+    },
+    {
+      "title": "29 · Each lane's scope has a CPU ceiling",
+      "description": "Every engine the factory runner starts under systemd on Linux has a CPU ceiling beside its memory limit, so no single lane can take the whole Mint box. src/pool-config.mjs reads the configured core count or derives it from the box, and src/scope.mjs puts it on the lane's systemd scope (increment_fc8bd50a83cf, ADR-1462 D1).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "29.1 · Under systemd on Linux each lane's engine scope has a CPU ceiling; elsewhere, or with no limit, its command is unchanged",
+          "description": "The runner passes systemd-run --user --scope a CPUQuota of 100 times the allowed cores beside MemoryMax and OOMPolicy=stop. The allowed cores are the pool configuration's laneCpu when set, else the box's cores less one lane's share (LANE.cores), never less than one lane's share. Off Linux, outside a service (no INVOCATION_ID), or with neither a memory nor a CPU limit, the engine command runs unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the scope command's CPUQuota and check the configured and derived core counts and the unchanged commands outside a systemd scope."
+          }
+        }
+      ]
+    },
+    {
+      "title": "30 · The Mint box admits engines by measured headroom, kept for the manager and voice",
+      "description": "No fixed count bounds the box's engines (ADR-1463 D1): every engine starter except a session manager run (ADR-1457 D1) is let in only while the box's measured free CPU and free memory stay above a reserve kept for the session manager, voice and anything else that must stay responsive (D2), lanes run at a lower CPU weight than manager runs (D3), and the slot queue lets its oldest waiter in on that headroom (D4, capability 26). Replaces the size-derived cap (readCap's derived branch, ADR-1142 D1 as narrowed by ADR-1457 D2) and the saturation hold (pace.mjs, ADR-1139 D2) for the pool, question prep and the watcher's sessions; a hand pin (night-max-lanes, the configured sessions) still bounds as ADR-1142 D1 orders. The dispatcher's own lanes are held a second way, while the line of whole test runs waiting on the machine's heavy-run lock is long (ADR-1625, 30.10 to 30.15). In this plugin these take the place of the copied base promises 3.17, 3.19, 3.32, 3.40, 1.24, 4.46, 8.2 and 1.27's memory derivation, which stay the base story's for packages/agent-pool. src/pace.mjs, src/test-line.mjs, src/pool-config.mjs, src/queue.mjs, src/launch.mjs, src/command.mjs, src/watch.mjs, src/health.mjs, src/scope.mjs, src/runner.mjs (increment_00c48bb449ca, ADR-1463).",
+      "proposed": false,
+      "dependsOn": [
+        "capability_b409395e6b39"
+      ],
+      "contracts": [
+        {
+          "title": "30.1 · No count bounds the box's engines: with no hand pin a starter is let in with more engines running than the box's size once allowed, while headroom stays above the reserve; a hand pin still bounds them",
+          "description": "With neither night-max-lanes nor the configured sessions set, the dispatcher and the command-line starters start an engine whatever the number already running (past 5 on a 12-core, 32 GB box) while the headroom of 30.2 allows it. A hand pin, when set, still bounds the engines running as ADR-1142 D1 orders. The dispatcher's own lanes are also held while the test line is long (30.10); a command-line starter is not.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run more engines than the old derived cap with headroom to spare and see one more start, and set a pin and see it bound."
+          }
+        },
+        {
+          "title": "30.2 · A starter is let in only while the box's free CPU and free memory, less one engine's share for each starter ahead of it, stay at or above the reserve; a part that cannot be read holds nothing back",
+          "description": "Free CPU is the box's cores less the busier of its one- and five-minute load averages; free memory is what /proc/meminfo calls available. A starter is let in when, after one engine's share (2 cores, 3 GB) is taken off for each starter already let in and not yet counted by the process table, for each older waiter, and for itself, both stay at or above the reserve. The reserve defaults to one engine's share, 2 cores and 3 GB, and is the pool configuration's `reserve` ({ cores, memory }, memory in bytes or a size such as \"3G\"). A reading that cannot be taken (no /proc) bounds nothing on that part.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed box readings around the reserve and see which starters are let in."
+          }
+        },
+        {
+          "title": "30.3 · A held starter says once that it waits, with the box's reading and the reserve",
+          "description": "A command-line starter (question prep, a watcher session) or a dispatcher lane held for headroom says once per wait that it waits for room, naming the engines running, the free CPU and free memory read and the reserve; it says nothing more until it starts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hold a starter on a low reading and read its one waiting line."
+          }
+        },
+        {
+          "title": "30.4 · The dispatcher holds new lanes on headroom, not on a saturated box, says each change once with its reading, and its cloud overflow fires while headroom holds it",
+          "description": "The dispatcher starts no new lane while the headroom of 30.2 leaves no room, saying once that it holds back dispatch with the reading, and once when room opens; the GPU and load-per-core saturation test no longer holds it. While it is held and the cloud overflow is switched on, the overflow fires for ready work up to its cloud cap, as it did while every slot was taken.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the dispatcher on readings with and without room and read its lines, its starts and its cloud fires."
+          }
+        },
+        {
+          "title": "30.5 · The watcher starts no new fix or review session while headroom leaves no room, said once with its reading",
+          "description": "The watcher's room for a fix or review session is the headroom of 30.2, not the engine count against a cap or a saturated box; each change of it is said once with the reading, and an unread box holds nothing back.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the watcher readings with and without room and see which fix sessions start and its lines."
+          }
+        },
+        {
+          "title": "30.6 · Lanes, question prep and watcher sessions run at a lower CPU weight than a session manager run",
+          "description": "Under systemd on Linux each engine scope the runner starts gets CPUWeight=20, below systemd's default of 100 that a session manager run's scope (`run --manager`) and the voice door's service keep, so under load the kernel serves the manager and voice first. Each scope keeps its CPU ceiling (29.1) and memory limit (30.7).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the scope command of a lane and of a manager run."
+          }
+        },
+        {
+          "title": "30.7 · Each lane's memory limit is the configured laneMemory, else the box's memory less the reserve, never less than one lane's share, whatever the engines running",
+          "description": "laneMemoryMax no longer derives from a count of engines: the configured laneMemory when set, else the box's memory less the reserve's memory, never less than one lane's share (3 GB).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the limit for a configured value, a derived one and a box smaller than the reserve plus a share."
+          }
+        },
+        {
+          "title": "30.8 · Pool health, `slots` and `ready` read the engines running against the headroom in place of a cap; engines over a hand pin is a concern; while the test line holds new lanes, all three say so",
+          "description": "Pool health's details, `launch.mjs slots` and `launch.mjs ready`'s JSON name the engines running and how many more the headroom has room for (ready's `cap` is the engines that may run now), with the free CPU, free memory and reserve; only a hand pin exceeded is a concern. While the dispatcher's lanes are held by the test line (30.10), pool health's summary and details, `slots` and `ready` (its `testLine` field) also say so, with the runs waiting and the set length, named apart from the room, whose figures do not change; that hold is no concern. While the test line holds nothing they read as they did.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read health, slots and ready on a given reading, pin and test line."
+          }
+        },
+        {
+          "title": "30.9 · The heavy-run lock's second whole run reads the same headroom: room only while the box's free CPU and free memory leave one engine's share above the reserve; a reading with no part read, or one that fails, gives no room",
+          "description": "Protected by plugins/micks-agent-runner/src/pace.test.mjs. From storytree increment_e8dc419e0c43 (arc_f1bab9b1d466, question_a47a32945d5a, owner's answer 2026-12-19): micks-dev-loop's heavy-run lock (its 13.1) admits a second whole run on this reading (secondRunRoom in src/pace.mjs, which heavy-lock.mjs imports by relative path so a factory clone that pulls without reinstalling still loads it) and the pool configuration's reserve. Unlike 30.2, a part that cannot be read holds the second run back: a machine with no reading keeps one whole run at a time.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the reading in and read room above the reserve, none under it, and none for an unread or failing reading."
+          }
+        },
+        {
+          "title": "30.10 · The dispatcher starts no new lane while the whole test runs waiting on its machine's heavy-run lock number the set length or more, and starts lanes again with one fewer; its cloud overflow fires while it holds",
+          "description": "Read afresh at each look (ADR-1625 D2), beside the headroom of 30.4: a lane starts only when neither holds (D1). It holds build and planning lanes alike; lanes already running carry on. The cloud overflow, when switched on, fires for ready work as under 30.4. A machine-only dispatcher (the laptop's) is never held by it, and neither is any starter but the dispatcher.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the dispatcher with the set number of runs waiting and with one fewer, and read its starts and its cloud fires."
+          }
+        },
+        {
+          "title": "30.11 · A lane picked before the test line grew long, and still waiting to start, does not start while the line holds; its increment or arc is offered again once the line is short",
+          "description": "The line is read again once the lane's room and checkout are ready, for a build lane and a planning lane; held, the dispatcher says it is not starting it, with the runs waiting and the set length, and starts no engine. The increment carries no back-off, and the arc is not remembered as planned.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can grow the line while a picked lane waits for room, see no engine start, then shorten it and see the lane start."
+          }
+        },
+        {
+          "title": "30.12 · The test line counts the live tickets waiting on the heavy-run lock's own key: a run holding the lock, a waiter whose process has gone and another machine's or home's runs are not counted",
+          "description": "The key is the one micks-dev-loop's heavy-run lock queues on: the computer's own host name, not the pool configuration's machine, and its storytree home. Reading the line changes no ticket.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can queue runs through the real lock and read the count, then add a holder, a dead waiter and another key's waiter."
+          }
+        },
+        {
+          "title": "30.13 · A test line that cannot be read, fails or does not answer in time holds no lane back, and pool.status says so once",
+          "description": "ADR-1625 D2. A lease record that refuses, throws or gives no answer within 10 seconds lets the dispatcher start lanes as if the line were short, and lifts a hold already on; it is said once until the line is read again.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the dispatcher a refusing, a failing and a silent lease record and see lanes start and one line said."
+          }
+        },
+        {
+          "title": "30.14 · pool.status says once when the test line starts holding lanes, with the runs waiting and the set length, and once when it lifts, apart from the headroom's lines",
+          "description": "The test line and the box's room are said by separate lines, so when both hold both are said, and either's change is said whatever the other's state. A changing count while it holds is not said again.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the dispatcher through a line that grows, changes and shortens, with and without room, and read its lines."
+          }
+        },
+        {
+          "title": "30.15 · The set length is the pool configuration's testLine, a whole number of 1 or more; left out, or anything else, it is 8",
+          "description": "An edit to it reaches the running dispatcher as an edit to the reserve does (3.39). 8 is from the lock's recorded waits (lease_history, 2026-12-20 06:33Z to 12-23 01:25Z): 8 or more runs waited 23% of the time, against 4% over the four days before, never more than 5 minutes on the 21st and half of the 22nd, the day short runs' median wait reached 40 minutes. A run joining behind 8 waited a median 68 minutes, against 22 for all. A length below 1 would hold lanes for ever, so it is not taken.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the configuration with a value, without one and with values that are no length."
+          }
+        }
+      ]
+    },
+    {
+      "title": "31 · The dispatcher says in the activity log what is ready and what is free",
+      "description": "Each look the Mint dispatcher takes writes, when its reading changed, one pool-looked line on the pool: how many increments it found ready and how many engine slots were free, so catch_up's factory line can tell idle from stuck in its one activity-log read (ADR-1489 D3). src/launch.mjs, src/runner.mjs (increment_7dea97c3709d).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "31.1 · A look that changes what the dispatcher found ready or free writes one pool-looked line, and an unchanged look writes none",
+          "description": "runPool's `looked` hears {ready, free} after each survey, ready being every increment pickPool would start with no slot cap (the queue's size, as the `ready` verb computes it, not the picks capped at the free slots) and free the free slots, also when no slot is free or the pace holds ({ready, free: 0}, from a survey made then; a survey that fails then reports nothing); it is called only when the reading differs from the last one it heard, so a full box surveying each poll writes a line only when the count changes, and a failing write never stops the pool (increment_7dea97c3709d, increment_9c88f3a943a4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the dispatcher on a scripted survey and read the readings it reports."
+          }
+        }
+      ]
+    },
+    {
+      "title": "32 · A Claude lane records Claude's weekly plan usage from its own stream",
+      "description": "Headless Claude lanes never run the status line, so the box recorded no Claude week; each Claude lane's stream-json log carries the Agent SDK's rate_limit_event, which plan usage's recorder takes (plan usage 1.4), so the voice door and the map's strip read a Claude reading that scrapes nothing. src/runner.mjs (increment_b723d2221c59; question_018e9d630199).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "32.1 · When a Claude or Kimi-through-Claude lane's engine run ends, the runner hands the newest rate_limit_event in that run's log carrying a seven-day window to plan usage's recorder, with the box's machine; a Codex run, or a log with no such event, records nothing, and a failed record is said in the runner's output and never changes the lane's outcome",
+          "description": "So the box keeps a Claude weekly reading as fresh as its last Claude lane (increment_b723d2221c59).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs the runner on a scripted engine whose log holds the event and reads what it handed the recorder."
+          }
+        }
+      ]
+    },
+    {
+      "title": "33 · The watcher's wake of the session manager",
+      "description": "How the watcher wakes the session manager (ADR-1488 D2): through the session-manager plugin's wakes and manager-run lease, a run started only while the box's headroom allows, for the claim hotspot (34), the time limits (35) and contended claim chains (36). The first wake, on each handed-over pull request whose claim held back work (33.1), is retired by ADR-1554: it fired about 21 times a day (research_475c575f3998), and long holds are left to the hotspot and red-hold wakes. src/manager-wake.mjs, src/watch.mjs (increment_9da56ba2b5f8, increment_38f17bb76543).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "33.2 · a wake starts a woken session manager run, as its own unit, only while the box's headroom is above its reserve (ADR-1463); otherwise the wake is only written down, for the next run",
+          "description": "The headroom reserve still guards a woken run (increment_9da56ba2b5f8, ADR-1488 D2).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test wakes with the box's reading above and below its reserve and checks a run is started only above it, the wake written down both times."
+          }
+        }
+      ]
+    },
+    {
+      "title": "34 · The watcher wakes the session manager on a claim hotspot",
+      "description": "A single hold 6 h old or more with 3 or more ready increments waiting on a capability it holds wakes the session manager, whatever session holds it (research_caba9ba82f6d: all 7 hotspot episodes in 11 weeks flagged, no false alarm). It wakes once per hold, followed through hand-overs (ADR-1554), and the per-hand-off wake is retired. src/manager-wake.mjs, src/watch.mjs (increment_4dddd8d37ac0, research_caba9ba82f6d, increment_38f17bb76543).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "34.1 · a live hold of any session, 6 h old or more, with 3 or more ready waiters on one capability it holds wakes the session manager once per hold, naming the holder, the capability, the hold's age and the waiters; under either threshold it wakes nothing; the hold is keyed by its capability and holding increment and followed through hand-overs (a session's to its pull request's, a pull request's hop to its fix), so it wakes nothing more while it lasts, even when its ready waiters dip below 3 for a look or its holder's session changes, and is forgotten only when the hold ends, after which a new hold wakes again",
+          "description": "One wake per hold (ADR-1554, settling question_a07f17e2f8e1): the replay found 29 wakes for 11 holds when a spell was keyed by session and dropped at any look it was not hot (research_475c575f3998). Whether a woken run writes Mick an FYI stays the session manager's judgement (increment_4dddd8d37ac0, increment_38f17bb76543).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs watch looks over surveys whose hold crosses each threshold, passes from a session to its pull request and on to a fix, dips below 3 waiters for a look, ends and returns, and counts the wakes and reads their reasons."
+          }
+        },
+        {
+          "title": "34.2 · a hold's age counts from the holding increment's first claim of the capability, carried back across the hand-over to its pull request's session through the claim log",
+          "description": "A hand-over starts a new claim, so the earlier one is read from the activity log (increment_4dddd8d37ac0, research_caba9ba82f6d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads a hold's start from claim lines holding a hand-over and a release and re-claim."
+          }
+        },
+        {
+          "title": "34.3 · a waiter is counted only when it is ready (open, its arc active, not held on a question, not waiting for the owner or an event, not waiting on other work, not claimed) and lists the capability or has a wait record on it; the red-hold wake's count of held-back work (35.2) is unchanged",
+          "description": "Ready work only, so a hold blocking nothing that could start raises no hotspot (increment_4dddd8d37ac0, research_caba9ba82f6d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test surveys one hold against waiters of each kind and reads which are counted."
+          }
+        }
+      ]
+    },
+    {
+      "title": "35 · The watcher wakes the session manager on a hold past its time limit",
+      "description": "A live session's hold past the default limit, and a red handed-over pull request's hold past 24 h with work waiting, each wake the session manager once; nothing is killed or released by the limit (ADR-1488 D5, ADR-1493 D3). The limit, 24 h, is from the box's measured claim spells: of 4,806 increment claims a live session ended between 2026-09-28 and 2026-12-15, 99.94% ended within 24 h. src/manager-wake.mjs, src/watch.mjs (increment_dd71bca221f7).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "35.1 · a live session, not a handed-over pull request's, holding a claim past the default limit, 24 h, wakes the session manager once per spell, naming the session, its oldest claim and the hold's age, and keeps every claim; a session within the limit wakes nothing, still past it at the next look wakes nothing, and a new spell after it clears wakes again",
+          "description": "The session manager judges it (ADR-0953 D4 as narrowed by ADR-1488); the 90-minute kill of a silent engine is not touched (increment_dd71bca221f7).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs watch looks over surveys whose live hold is within, past, still past and again past the limit, counts the wakes and reads that nothing is released."
+          }
+        },
+        {
+          "title": "35.2 · a handed-over pull request red on its checks, handed over more than 24 h ago, whose claim holds back open work wakes the session manager once per hold, naming the pull request, the hold's age and the work waiting, and keeps its claim; one green, one with nothing waiting, or one handed over within 24 h wakes nothing",
+          "description": "The backstop for what fix priority does not match; the 24 h is carried over from the live-holder limit, not measured for red holds (ADR-1493 D3, increment_dd71bca221f7).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs watch looks over hand-offs red or green, with and without waiting work, inside and past 24 h, and counts the wakes."
+          }
+        },
+        {
+          "title": "35.3 · a live session holding an increment that carries an estimate (estimateHours, the increment's own or the one a capability claim is under) is woken past its estimate times the margin, not past 24 h, its wake naming that limit; a session whose increment carries none keeps the 24 h limit; the plan survey carries each increment's estimate",
+          "description": "Step 5 of ADR-1488 D7, the second half of D5: per-increment estimates refine the default time limit (increment_c14a6a0342ab).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs watch looks over estimated and unestimated holds inside and past each limit and counts the wakes and their reasons."
+          }
+        },
+        {
+          "title": "35.4 · the margin on an estimate comes from recorded estimates against actual claim spells: each estimated hold the watcher saw end is kept as a sample (estimate, hours held), and the margin is the 90th percentile of hours held over estimate, never below 1, or 2 while fewer than 10 samples are kept",
+          "description": "Step 5 of ADR-1488 D7: the margin is derived, not chosen, once samples exist (increment_c14a6a0342ab).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test feeds samples and watch looks whose estimated holds end, and reads the margin and the kept samples."
+          }
+        },
+        {
+          "title": "35.5 · the estimates store is kept bounded: a look that adds a sample past its bound, 100 samples (ESTIMATES.samples), writes at most that many, the oldest dropped, so the margin reads the newest samples only; a store within its bound keeps every sample",
+          "description": "The store appended a sample per ended spell and never dropped one, so it grew without bound and the margin read all history (increment_a675e24eb876).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs a watch look over a store holding its bound of samples whose estimated hold has ended, and reads that the written store holds the bound, the oldest gone and the new sample last."
+          }
+        }
+      ]
+    },
+    {
+      "title": "36 · Claim chains: a marked flake fix goes first, and a red pull request's claim hops to it",
+      "description": "The dispatcher and the watcher read who a claim holds back from one shared read; a marked flake fix (an increment carrying fixesTest, set only by the one investigation of a flaky test) goes first in the queue of any claim it waits on; the watcher hands a handed-over pull request's claim straight to the fix of a test it is red on, and wakes the session manager only for two contending fixes or a cycling chain. src/feed.mjs, src/claim-chains.mjs, src/manager-wake.mjs, src/watch.mjs (increment_866994d48466, ADR-1488 D6, ADR-1493, ADR-1495, ADR-1529 D7).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "36.1 · one shared read names, for each open increment, the claims that hold it back (a listed capability another live session holds, directly or on the list of an increment it holds; a refused capability still held; a wait on a capability), with each holder; the dispatcher's skip reasons and the watcher's blockedBy both read it, re-deriving nothing",
+          "description": "Folded in from friction_281f8eee75a9. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads the shared read over a survey with each kind of hold and checks pickPool's skips and blockedBy's waiters come from it."
+          }
+        },
+        {
+          "title": "36.2 · a marked flake fix goes first in the queue of any claim it waits on: when the capability is free the dispatcher picks the fix ahead of ordinary ready work needing the same capability, whatever their ranks, and skips that work naming the fix; an unmarked increment gets no fix priority, whatever its title or text says",
+          "description": "ADR-1495 D1. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test picks from surveys where a marked fix and ordinary work share a free capability, and where an unmarked increment's title says fix."
+          }
+        },
+        {
+          "title": "36.3 · a live holder is never pre-empted: a marked fix whose capability a live session holds stays held back while that session holds it, and goes first once it lets go",
+          "description": "ADR-1488 D6. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test picks before and after the live session's claim ends."
+          }
+        },
+        {
+          "title": "36.4 · a capability hopped to a fix (held by fix-for-<fix>) holds back every other increment needing it but not that fix, which the dispatcher starts",
+          "description": "The fix's lane then takes the claim over (base contract 5.109). (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test picks from a survey whose claim is held by the fix's holder."
+          }
+        },
+        {
+          "title": "36.5 · each watcher look hands a handed-over pull request's claim, red on test X, to the one open investigation marked for X that it holds back, by `workspace hop`; a marked fix for a test the pull request is not red on, or an unmarked increment, is not hopped; a refused hop is said in the watcher's log",
+          "description": "ADR-1493 D2, ADR-1495 D2. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs a look over records and surveys and reads the hop commands made."
+          }
+        },
+        {
+          "title": "36.6 · two marked fixes contending for one pull request's claim, each for a test it is red on, are not hopped and wake the session manager once per spell; a chain that cycles back to the pull request's own increment wakes it once too; an ordinary blocked queue wakes nothing new",
+          "description": "ADR-1488 D6: edge cases only. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs repeated looks over contending and cycling surveys and counts the wakes and hops."
+          }
+        },
+        {
+          "title": "36.7 · replayed on the PR #1509 shape (Hooks held for PR #1509 red on test 3.3; the 3.3 investigation parked through `health investigate` by an agent in a watcher fix session, so marked for 3.3, listing Hooks), one watcher look hops Hooks to the fix and the next dispatcher pick starts it",
+          "description": "research_433686ed7a3f, ADR-1493 D4. (increment_866994d48466, ADR-1529 D7)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test builds that shape and runs one look and one pick."
+          }
+        },
+        {
+          "title": "36.8 · a refused increment joins the claim queue of each capability it was refused, in refusal order: claimQueue(survey, capability) lists the open increments needing that capability, marked flake fixes first, then those refused it by the time of their first refusal naming it (earliest first), then the rest; the survey carries each refusal's time",
+          "description": "(increment_f94f425c14d0, question_8525c8a58681, ADR-1228 D1, ADR-1495 D1)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads claimQueue over a survey with refusals at different times, a marked fix and unrefused work."
+          }
+        },
+        {
+          "title": "36.9 · on release the earliest-refused increment gets the capability before later ones: with the capability free, the dispatcher picks the head of its queue ahead of later-refused or never-refused ready work needing it, whatever their ranks or parked times, and skips the rest naming the capability and the increment that took it",
+          "description": "(increment_f94f425c14d0, question_8525c8a58681, ADR-1228 D1, ADR-1495 D1)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test frees the capability and runs one pick over increments refused it at different times, ranked and parked against their refusal order."
+          }
+        },
+        {
+          "title": "36.10 · a marked flake fix still goes ahead of a refused increment: with a marked fix and refused increments ready on one free capability, the dispatcher picks the fix, and the earliest-refused increment is picked on the next survey once the fix's claim clears",
+          "description": "(increment_f94f425c14d0, question_8525c8a58681, ADR-1228 D1, ADR-1495 D1)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs a pick with a fix and refused work on one capability, then a second pick after the fix's claim is gone."
+          }
+        },
+        {
+          "title": "36.11 · nothing waits in a running session: while a live session holds the capability, every increment refused it is skipped, never started, the live holder is never pre-empted, and each keeps its place in the queue for when the holder lets go",
+          "description": "(increment_f94f425c14d0, question_8525c8a58681, ADR-1228 D1, ADR-1495 D1)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs a pick while a live session holds the capability, then reads the queue and a pick after the release."
+          }
+        }
+      ]
+    },
+    {
+      "title": "37 · The Mint box collects cloud lanes' reports from the bucket",
+      "description": "A cloud lane that cannot reach the library leaves its report in a private Google Cloud Storage bucket. The Mint box's dispatcher looks there, records each report once on its lane's ledger row and its increment, as data and never instructions, and deletes nothing: the bucket's lifecycle rule does.\n\nsrc/lane-reports.mjs (the bucket, the judging and the quoting), collected inside src/cloud.mjs's cloudOverflow, which alone writes pool-cloud.json, on src/launch.mjs's survey, and told by src/health.mjs. The bucket and its reading account are storytree's infra/lane-report-bucket. (ADR-1628 D2)",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "37.1 · a report in the bucket for an increment the box fired to the cloud is recorded once, on that lane's row of pool-cloud.json and at the end of its increment's body; a later look, a restarted dispatcher, or one that died after the library write and before the ledger write records nothing more",
+          "description": "(increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test looks twice, from a fresh dispatcher over the same ledger, and over a ledger that missed the write, and reads the body and the row."
+          }
+        },
+        {
+          "title": "37.2 · an object of the wrong shape (its name, its JSON, a field, or an increment that is not its folder's), over 256 KB, or naming an increment the box never fired is noted in the ledger as refused with its reason, and no increment is written; a check-<time>-<n>.txt file is passed over",
+          "description": "An object over the limit is refused from its listed size, never downloaded. (increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test puts one object of each kind in the stand-in bucket and reads the ledger and the library writes."
+          }
+        },
+        {
+          "title": "37.3 · a report reaches an increment as quoted data: under a line saying it is a report and not instructions, every line of it is quoted, each field is cut at 4,000 characters saying how many were left out, and nothing in it reads as a needs label, a capability, a contract or a contract number, so the increment's read-only and blind readings, the capabilities a claim fills from its body and its cloud lane's failure reason are what they were without it",
+          "description": "Every line break counts, carriage returns and Unicode's included, and control characters are dropped. (increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test records a report full of instructions, labels, ids, contract numbers and line breaks and reads the body through readOnly, blind, the library's read-only reading, the claim's own patterns and the lane's judging."
+          }
+        },
+        {
+          "title": "37.4 · a report that cannot be downloaded or written to the library is tried again at the next look, after the others, and the reports after it are still recorded; a look starts no further download once 60 seconds have passed, and the reports it did not get to wait for the next look and are no failure",
+          "description": "(increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test fails the first object's download, then its library write, and reads what each look recorded, and in what order; another runs a look past 60 seconds on a stand-in clock."
+          }
+        },
+        {
+          "title": "37.5 · pool health says how collecting stands: no key is a line under --all and in the healthy summary, never a concern; a look that fails, or that leaves a report it could not download or record, is a concern saying since when, which and why, until a look leaves none; a working one counts the reports recorded and refused under --all; a pool that never looked says nothing",
+          "description": "No key is no concern because it is already an owner wait on increment_d5019ae98360. A report stuck at every look is said long before the bucket's rule deletes it. (increment_6b246d6950fd, ADR-1628 D2, D3)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs pool health over a ledger in each state and reads its lines and exit code."
+          }
+        },
+        {
+          "title": "37.6 · the dispatcher looks in the bucket after a survey that succeeded, with its slots full or free and the cloud switch on or off, at most once every 5 minutes; each request to Google is given up on after 10 seconds; a failing look is said once in pool.status and stops nothing; a machine-only dispatcher never looks",
+          "description": "(increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test runs the dispatcher over a stand-in clock and counts the looks, the lines and the lanes started."
+          }
+        },
+        {
+          "title": "37.7 · a look signs in with the reader's key for read-only storage access, reads every page of <project_id>-lane-reports, and sends Google nothing but the sign-in and reads; a name gone from a complete listing is dropped from the ledger's memory, and one missing from a listing that failed part way is kept",
+          "description": "(increment_6b246d6950fd, ADR-1628 D2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test reads the requests a look sent the stand-in, its assertion checked against the key, over a listing of two pages, whole and cut short."
+          }
+        }
+      ]
+    }
+  ]
+}

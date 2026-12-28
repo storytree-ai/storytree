@@ -137,7 +137,7 @@ export const DOCTOR = verb({
     const [{ readStandIns }, { unnamedPlugins }] = await Promise.all([import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
     const report = await runSetupCheck({
       folder: context.folder,
-      unnamedPlugins: () => unnamedPlugins(readStandIns()),
+      unnamedPlugins: () => { const { folder, plugins } = readStandIns(); return unnamedPlugins({ folder, plugins }); },
       look: input.repair !== true,
       ...(process.env.CLAUDECODE === "1" ? { asking: "claude" as const, calling: "claude-code" as const } : {}),
       ...(hook === undefined ? {} : { hook: { node: process.execPath, script: hook }, command: { path: process.env.PATH ?? process.env.Path ?? "", home: homedir() } }),

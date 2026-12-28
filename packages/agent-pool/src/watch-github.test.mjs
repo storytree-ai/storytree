@@ -276,6 +276,23 @@ test("4.65 · a unit killed for a hung file reads as that file's failure and its
   assert.deepEqual(named.tests, ["guidance/src/a.test.ts"], "a file-level failure printed under the killed unit's own heading is the kill's cut-short file, though two units failed");
 });
 
+const PASSED_WITH_MARK = "✔ 4.65 · a unit killed for a hung file reads as that file's failure alone: a file the kill cut short, whose ✖ line has no failed subtest of its own, is no failing test, and a failed subtest's ✖ line is still read (0.4427ms)";
+
+test("4.34 · only a line that starts with the failure mark is a failed test: a passing title or printed output holding the mark is not one, and an indented failure or one behind gh's job and step columns still is", () => {
+  const read = (log) => readFailures([ci([job("verify on Linux", log)])], reachOf([]));
+  const red = read(logged("=== packages/agent-pool ===", PASSED_WITH_MARK, "the watcher printed ✖ 9.9 · a quoted line (1ms)", "✖ 3.5 · a lane launches (9ms)", "  FAIL    packages/agent-pool — 3 s"));
+  assert.deepEqual(red.tests, ["3.5 · a lane launches"]);
+  assert.deepEqual(red.where, { "3.5 · a lane launches": "packages/agent-pool" });
+  assert.deepEqual(read(logged("    ✖ 3.6 · a nested test fails (4ms)")).tests, ["3.6 · a nested test fails"], "an indented failure");
+  assert.deepEqual(read(`verify on Linux\tRun the gate\t${logged("✖ 3.7 · a column test fails (5ms)")}`).tests, ["3.7 · a column test fails"], "a failure behind the job and step columns");
+});
+
+test("4.65 · a unit killed for a hung file reads as that file's failure alone when its log holds a passing test whose title holds the failure mark", () => {
+  const killed = "killed; packages/agent-pool/src/watch.test.mjs: its last reported test ended, and its process sat idle without exiting";
+  const read = readFailures([ci([job("verify on Linux", logged("=== packages/agent-pool ===", PASSED_WITH_MARK, `  FAIL    packages/agent-pool — failed after 9 s, ${killed}`))])], reachOf([]));
+  assert.deepEqual(read.tests, ["packages/agent-pool/src/watch.test.mjs"]);
+});
+
 test("4.41 · a failed code-scanning or secret check is a security red, whatever else failed or conflicts, naming only those checks and no log; any other failure stays an ordinary red", () => {
   const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
   const scan = (name) => ({ ...failed, name, detailsUrl: "https://ci/scan/1" });

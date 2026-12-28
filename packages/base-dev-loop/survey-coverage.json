@@ -87,6 +87,9 @@
  "src/timing-history.mjs": {
   "4": 9
  },
+ "src/unit-limit.mjs": {
+  "4": 1
+ },
  "src/unit-pool.mjs": {
   "1": 6,
   "2": 27,

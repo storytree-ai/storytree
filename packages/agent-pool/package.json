@@ -19,6 +19,7 @@
     "./interface": "./src/interface.mjs",
     "./kinds": "./src/policy.mjs",
     "./launch": "./src/launch.mjs",
+    "./pool-config": "./src/pool-config.mjs",
     "./runner": "./src/runner.mjs",
     "./services": "./src/services.mjs",
     "./verbs": "./src/policy-verbs.mjs",

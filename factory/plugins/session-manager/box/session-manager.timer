@@ -1,0 +1,12 @@
+# The session manager's schedule on the Mint box: twice a day, at 09:15 and 21:15 box time (Sydney)
+# (ADR-1610). Enable it only once the laptop's task is off (README.md, "Cut-over").
+[Unit]
+Description=storytree: a session manager run twice a day, at 09:15 and 21:15
+
+[Timer]
+OnCalendar=*-*-* 09,21:15:00
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -17,7 +17,7 @@ import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
 import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
-import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
+import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, statedLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
 
 let root;
 let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
@@ -156,7 +156,7 @@ async function main() {
     selection = plan.decision.select;
     if (shard !== undefined) {
       const passTimes = recentPassTimes();
-      plannedShards = shardUnits(units, shard.count, { history: (unit) => passTimes.get(unit) });
+      plannedShards = shardUnits(units, shard.count, { history: (unit) => passTimes.get(unit), stated: (unit) => statedLimit(root, unit) });
       units = plannedShards[shard.index - 1];
       process.stdout.write(`shards, split by this machine's recent pass times:\n${shardPlan(plannedShards)}`);
       console.log(`this run is shard ${shard.index}/${shard.count}: ${units.join(", ") || "none"}`);

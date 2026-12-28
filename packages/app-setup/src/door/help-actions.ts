@@ -52,7 +52,7 @@ export function setupHelpActions(options: ActionOptions): SetupHelpBridge {
     async checkSetupFolder() {
       const folder = await options.chooseFolder();
       if (folder === undefined) return null;
-      return (await runSetupCheck({ folder, storytreeHome: options.storytreeHome, openWaitMs: 2_000, unnamedPlugins: () => unnamedPlugins(readStandIns(options.storytreeHome)) })).lines;
+      return (await runSetupCheck({ folder, storytreeHome: options.storytreeHome, openWaitMs: 2_000, unnamedPlugins: () => { const { folder, plugins } = readStandIns(options.storytreeHome); return unnamedPlugins({ folder, plugins }); } })).lines;
     },
     async factoryFolder() {
       return factoryFolder(options.storytreeHome);

@@ -1,0 +1,11 @@
+export const qualityGuidance: readonly string[] = [
+  [
+  "Red, then green, then landed. Stop for the user's approval of the plan and the failing tests, unless their instructions file hands you these gates. Approving the tests, even with \"build it\", lets you build green, review and land.",
+  "- Plan: in the user's folder, never a worktree, show the increment's contracts and wait; then git switch -c <increment> before red.",
+  "- In someone else's repository (an origin not the user's): follow its layout, naming and test style (no contract numbers in test names); plan only the change asked for (one story, its capabilities, a few contracts, what you left out), no `import_project`; never `wire_pipeline`, add CI or config, create a remote or push; put .storytree/ in .git/info/exclude.",
+  "- Red (in Claude Code, spawn the storytree-red agent if present): only tests, for the increment's contracts. Run them; each must fail for the missing behaviour, not an import error. Show the run's summary and a table per test: test, contract, why needed, quoted failure line, would it fail without the behaviour (drop it if not). STOP until the user approves, drops or rewrites tests.",
+  "- Green (the storytree-green agent if present): hash the approved test files (git hash-object), write the least code that passes them, never editing one (stop and say why if one looks wrong); run the whole suite, show the hashes unchanged and the suite's result.",
+  "- Before landing, have a fresh-context subagent, told only the increment and folder, review it: `quality_brief` gives the review the diff, contracts and checks (`quality_checks` lists them); `quality_take` records it. A drive it lists is driven and judged by one fresh subagent, given only `quality_drives`, which records its verdicts with `quality_take` and `drives`. Answer each hit with `quality_answer`, fixed or rejected with a reason, and review again while `quality_standing` lists one. `quality_ledger` counts hits by check; `graduate_check` records a check's part now enforced deterministically.",
+  "- After the review, commit on the branch and merge it to main locally; or, if the user asked for a pull request or the remote is theirs, push the branch, open one and stop, never merging it. Show a diff or code only when the user asks.",
+  ].join("\n"),
+];

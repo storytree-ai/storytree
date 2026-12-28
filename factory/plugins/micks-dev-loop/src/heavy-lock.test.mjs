@@ -807,7 +807,9 @@ test("13.12 a test run naming a folder and a test file outside it takes the whol
 });
 
 test("13.19 a factory test run that starts its own test Postgres takes its worktree's run slot, so a second waits naming the first's pid and what it runs and starts once the first ends, and a run given a server's url takes none", { timeout: 240_000 }, async (t) => {
-  const { dir, start } = commandMachine(t);
+  const machine = commandMachine(t);
+  const { start } = machine;
+  const dir = realpathSync(machine.dir);
   oldFactory(dir);
   mkdirSync(path.join(dir, "tests"));
   const started = path.join(dir, "started");

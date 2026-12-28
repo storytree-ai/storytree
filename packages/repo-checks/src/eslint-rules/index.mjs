@@ -19,6 +19,7 @@ import noPolynomialPrefixRegex from "./no-polynomial-prefix-regex.mjs";
 import noSentenceReadback from "./no-sentence-readback.mjs";
 import noSilentDerivedFolder from "./no-silent-derived-folder.mjs";
 import noSingleTryRename from "./no-single-try-rename.mjs";
+import noStoredListSpread from "./no-stored-list-spread.mjs";
 import noSwallowedAssert from "./no-swallowed-assert.mjs";
 import noTagStrip from "./no-tag-strip.mjs";
 import noUnboundedStdinRead from "./no-unbounded-stdin-read.mjs";
@@ -80,5 +81,6 @@ export default {
     "no-en-dash-only-range": noEnDashOnlyRange,
     "no-unguarded-list-extend": noUnguardedListExtend,
     "no-single-try-rename": noSingleTryRename,
+    "no-stored-list-spread": noStoredListSpread,
   },
 };

@@ -1,17 +1,11 @@
 import { FUNCTIONS, some, TEST_FILE } from "./assertions.mjs";
-import { literal, methodOf } from "./nodes.mjs";
+import { bare, literal, methodOf, variableOf, WRAPPERS } from "./nodes.mjs";
 
 const TAKES = new Set(["takeLease", "holdLease"]);
 const RELEASES = new Set(["release", "releaseLease", "expireLease"]);
 const HOOKS = new Set(["after", "afterEach"]);
-const WRAPPERS = new Set(["ChainExpression", "TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "TSTypeAssertion"]);
 const SUITE = /\b(?:describe|suite)\b/;
 const DELETE = /\bdelete\s+from\s+lease_tickets\b/i;
-
-function bare(node) {
-  while (WRAPPERS.has(node?.type)) node = node.expression;
-  return node;
-}
 
 function nameOf(call) {
   const callee = bare(call.callee);
@@ -41,18 +35,10 @@ export default {
     const { sourceCode } = context;
     const calls = [];
 
-    function variableOf(identifier) {
-      for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
-        const found = scope.set.get(identifier.name);
-        if (found) return found;
-      }
-      return undefined;
-    }
-
     function constant(node, seen = new Set()) {
       const value = bare(node);
       if (value?.type === "Identifier") {
-        const variable = variableOf(value);
+        const variable = variableOf(sourceCode, value);
         const definition = variable?.defs[0];
         if (definition?.parent?.kind !== "const" || definition.node.id.type !== "Identifier" || !definition.node.init || seen.has(variable)) return undefined;
         return constant(definition.node.init, new Set(seen).add(variable));
@@ -91,7 +77,7 @@ export default {
       while (node.parent.type === "AwaitExpression" || WRAPPERS.has(node.parent.type)) node = node.parent;
       const { parent } = node;
       const target = parent.type === "VariableDeclarator" ? parent.id : parent.type === "AssignmentExpression" ? parent.left : undefined;
-      return target?.type === "Identifier" ? variableOf(target) : undefined;
+      return target?.type === "Identifier" ? variableOf(sourceCode, target) : undefined;
     }
 
     function names(call, lease, key) {

@@ -48,6 +48,8 @@ function* returned(node) {
   else if (!FUNCTIONS.has(node.type)) for (const child of children(node)) yield* returned(child);
 }
 
+const results = (fn) => fn.body.type === "BlockStatement" ? [...returned(fn.body)] : [fn.body];
+
 function readsGiven(sourceCode, fn, field) {
   const [param] = fn.params;
   const given = param?.left ?? param;
@@ -84,12 +86,41 @@ function follower(sourceCode) {
 
   const reads = (node, field) => [...reach(node, field, new Set())];
 
-  function fromLoop(node, field, seen) {
-    const variable = node.type === "Identifier" && isReference(node) ? unseen(node, seen) : undefined;
-    const list = loopedOver(variable);
-    if (list) return reads(list, field).length > 0;
-    const source = sourceOf(variable);
-    return (source ? [source] : children(node)).some((one) => fromLoop(one, field, seen));
+  function taken(part, field) {
+    const lists = new Set();
+    const items = new Set();
+    const either = (...nodes) => nodes.some(from);
+    const one = (node) => node.type === "SpreadElement" ? from(node.argument) : item(node);
+
+    function from(node) {
+      const value = bare(node);
+      switch (value?.type) {
+        case "AwaitExpression":
+        case "SpreadElement": return from(value.argument);
+        case "MemberExpression": return value.property.name === field || from(value.object);
+        case "ConditionalExpression": return either(value.consequent, value.alternate);
+        case "LogicalExpression": return FALLBACKS.has(value.operator) ? either(value.left, value.right) : from(value.right);
+        case "ArrayExpression": return value.elements.some((element) => element && one(element));
+        case "NewExpression": return either(...value.arguments);
+        case "CallExpression": return LIST_METHODS.has(methodOf(value)) ? from(value.callee) : either(value.callee, ...value.arguments);
+        case "Identifier": {
+          const variable = unseen(value, lists);
+          const source = sourceOf(variable);
+          return (source && keyOf(variable.defs[0].name) === field) || from(source) || fillsOf(variable).some(one);
+        }
+        default: return FUNCTIONS.has(value?.type) && either(...results(value));
+      }
+    }
+
+    function item(node) {
+      const variable = node.type === "Identifier" && isReference(node) ? unseen(node, items) : undefined;
+      const list = loopedOver(variable);
+      if (list) return from(list);
+      const source = sourceOf(variable);
+      return (source ? [source] : children(node)).some(item);
+    }
+
+    return one(part);
   }
 
   function* record(read) {
@@ -102,11 +133,11 @@ function follower(sourceCode) {
     }
   }
 
-  return { unseen, reads, fromLoop, record };
+  return { unseen, reads, taken, record };
 }
 
 function tracer(sourceCode) {
-  const { unseen, reads, fromLoop, record } = follower(sourceCode);
+  const { unseen, reads, taken, record } = follower(sourceCode);
 
   function extended(node, field, seen) {
     const list = bare(node);
@@ -117,8 +148,8 @@ function tracer(sourceCode) {
       const added = fillsOf(variable);
       const keyed = source && keyOf(variable.defs[0].name) === field;
       const parts = [...(keyed ? [] : startingEntries(source)), ...added];
-      const taken = (part) => part.type === "SpreadElement" ? reads(part.argument, field).length > 0 : fromLoop(part, field, new Set());
-      return (added.length > 0 && (keyed || parts.some(taken)) && !parts.every(taken))
+      const fromRead = (part) => taken(part, field);
+      return (added.length > 0 && (keyed || parts.some(fromRead)) && !parts.every(fromRead))
         || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
     }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);
@@ -140,7 +171,7 @@ function tracer(sourceCode) {
     if (object?.type === "ConditionalExpression") for (const branch of [object.consequent, object.alternate]) yield* entries(branch, seen);
     if (object?.type === "LogicalExpression") yield* entries(object.right, seen);
     if (FUNCTIONS.has(object?.type)) {
-      for (const result of object.body.type === "BlockStatement" ? returned(object.body) : [object.body]) {
+      for (const result of results(object)) {
         for (const [field, value] of entries(result, seen)) if (!readsGiven(sourceCode, object, field)) yield [field, value, "ignored"];
       }
     }

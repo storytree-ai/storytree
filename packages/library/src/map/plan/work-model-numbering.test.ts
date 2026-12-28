@@ -255,10 +255,10 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.setAnchor({ what: "" }), schemaError("anchor", ["what"]));
     assert.deepEqual(await transactions.history(), [], "nothing was written");
     const first = await work.setAnchor({ what: "a software factory" });
-    assert.equal(first.id, ANCHOR_ID);
+    assert.equal(first?.id, ANCHOR_ID);
     assert.deepEqual(await work.anchor(), { what: "a software factory" });
     const second = await work.setAnchor({ audience: "people building software with coding agents" });
-    assert.equal(second.id, ANCHOR_ID, "the second half is written to the same anchor");
+    assert.equal(second?.id, ANCHOR_ID, "the second half is written to the same anchor");
     const both = { what: "a software factory", audience: "people building software with coding agents" };
     assert.deepEqual(await work.anchor(), both);
     assert.deepEqual((await work.projectTree()).anchor, both);

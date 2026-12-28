@@ -2883,7 +2883,7 @@ test("25.28 · one added exact comparison replaces every includes check whose te
   });
 });
 
-test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated or is not that some line of the list includes the text", () => {
+test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated, is not that some line of the list includes the text, gives includes a second argument or the some callback a second parameter, or is list.includes of a value that is not a string or template", () => {
   const unchanged: Record<string, readonly [string, readonly string[]]> = {
     "a comparison the test already made": [DISK_FULL, [WHOLE_LOG]],
   };
@@ -2898,6 +2898,10 @@ test("25.28 · an includes check is still listed as removed where the only compa
     "a negated check": ["assert.ok(!log.some((line) => line.includes(\"disk full\")))", WHOLE_LOG],
     "every line": ["assert.ok(log.every((line) => line.includes(\"disk full\")))", WHOLE_LOG],
     "another value includes the text": ["assert.ok(log.some((line) => other.includes(\"disk full\")))", WHOLE_LOG],
+    "list.includes from a position": ["assert.ok(log.includes(\"error: disk full\", 1))", WHOLE_LOG],
+    "a line's includes from a position": ["assert.ok(log.some((line) => line.includes(\"disk full\", 7)))", WHOLE_LOG],
+    "a callback reading the line's index": ["assert.ok(log.some((line, at) => line.includes(`step ${at}`)))", "assert.deepEqual(log, [`step ${at}`])"],
+    "list.includes of a value": ["assert.ok(log.includes(first))", "assert.deepEqual(log, [first])"],
   };
   const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
     ...Object.fromEntries(Object.entries(unchanged).map(([change, [lost, kept]]) => [change, [[lost, ...kept], kept] as const])),

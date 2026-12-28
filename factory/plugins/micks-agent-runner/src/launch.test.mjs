@@ -1924,7 +1924,7 @@ test("3.50 · the dispatcher judges its cloud lanes by the claim history and bod
   picks.secretsFile = join(picks.lanesDir, "secrets.json");
   await writeFile(picks.secretsFile, JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x", CLOUD_TRIGGER_ID: "trig_01abc" }));
   const looked = [];
-  picks.plugins = async (one) => { looked.push(one.id); return ["micks-dev-loop"]; };
+  picks.plugins = async (one) => { looked.push(one.id); return ["voice"]; };
   assert.equal(await main(["pool"], picks), 0);
   assert.deepEqual(looked.slice(0, 1), ["y"], "the given plugins reader answers for the pick");
   assert.deepEqual(fetches, [], "a pick naming a factory plugin is never fired");

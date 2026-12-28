@@ -31,3 +31,18 @@ test("4.35 · the hook times read back for each harness, event and machine: coun
     await dropTestProjects([project]);
   }
 });
+
+test("4.35 · a group of 200,000 readings, more than one call can take as arguments, is answered with its count, median, 75th percentile, worst total and each part's median", async () => {
+  const at = ago(1);
+  const reading = (total: number, startup: number) => ({ at, harness: "codex", event: "PostToolUse", total, parts: { startup, connect: 5, write: 7, handoff: 3 } });
+  const lines = [40, 10, 20, 30].map((startup, line) => ({
+    seq: line + 1, project: "large", at, session: "uploader", source: "hook" as const, machine: "mint", kind: "hook-times" as const,
+    readings: Array.from({ length: 50_000 }, (_, n) => reading(line === 2 && n === 25_000 ? 90_000 : 100, startup)),
+  }));
+
+  const rows = JSON.parse(await hookTimes({ lines: async () => lines }, "large", { json: true, now: NOW }));
+
+  assert.deepEqual(rows, [
+    { harness: "codex", event: "PostToolUse", machine: "mint", count: 200_000, median: 100, p75: 100, worst: 90_000, parts: { startup: 20, connect: 5, write: 7, handoff: 3 } },
+  ]);
+});

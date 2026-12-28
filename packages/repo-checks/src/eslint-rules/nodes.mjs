@@ -8,6 +8,21 @@ export function repoFile(context) {
 
 export const unchained = (node) => node?.type === "ChainExpression" ? node.expression : node;
 
+export const WRAPPERS = new Set(["ChainExpression", "TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "TSTypeAssertion"]);
+
+export function bare(node) {
+  while (WRAPPERS.has(node?.type)) node = node.expression;
+  return node;
+}
+
+export function variableOf(sourceCode, identifier) {
+  for (let scope = sourceCode.getScope(identifier); scope; scope = scope.upper) {
+    const variable = scope.set.get(identifier.name);
+    if (variable) return variable;
+  }
+  return undefined;
+}
+
 function calleeName(node) {
   const callee = unchained(node);
   if (callee.type === "Identifier") return callee.name;

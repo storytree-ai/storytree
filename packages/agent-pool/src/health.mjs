@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -9,10 +9,11 @@ import { importFile } from "@storytree/plugin-loader";
 import { storytreeHome } from "@storytree/project-and-caller";
 
 import { agentRunnerEntry } from "./interface.mjs";
+import { readGrowth } from "./log-growth.mjs";
 import { POLICY_MARKER } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
 import { countEngines, readProcesses } from "./queue.mjs";
-import { readPull, repoOf } from "./watch.mjs";
+import { isFixSession, readPull, repoOf } from "./watch.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 
 const run = promisify(execFile);
@@ -52,9 +53,28 @@ export function readSessions(text) {
   return { running: [...running].map(([id, at]) => ({ id, at })), ended };
 }
 
-async function logGrew(lanesDir, names, id) {
-  const times = await Promise.all(names.filter((name) => name.startsWith(`pool-${id}-`) && name.endsWith(".log")).map((name) => mtime(join(lanesDir, name))));
-  return Math.max(...times.filter(Number.isFinite), -Infinity);
+async function logGrew(dir, prefix) {
+  const names = (await readdir(dir).catch(() => [])).filter((name) => name.startsWith(prefix) && name.endsWith(".log") && !name.endsWith(".runner.log"));
+  const read = (await Promise.all(names.map((name) => readGrowth(join(dir, name))))).filter(Boolean).sort((a, b) => b.modified - a.modified);
+  return { grew: Math.max(-Infinity, ...read.map((one) => one.grew)), command: read[0]?.command };
+}
+
+function judge({ now, concerns, details }, { name, line = name, at, log, awaitsLog }) {
+  const started = Date.parse(at);
+  const age = `running ${ago(now - started)}`;
+  if (awaitsLog && log.grew === -Infinity) return details.push(`${line}: ${age}, no log yet`);
+  const grew = Math.max(log.grew, started);
+  if (now - grew <= STUCK_MS) return details.push(`${line}: ${age}, its log grew ${ago(now - grew)} ago`);
+  const command = log.grew >= started ? log.command : undefined;
+  if (!command) return concerns.push(`${name} stuck: ${age}, its log last grew ${ago(now - grew)} ago`);
+  return concerns.push(`${name} hung: ${age}, in one command for ${ago(now - command.began)}, its log grown only by heartbeats: ${command.text}`);
+}
+
+async function judgeFix(judging, argsOf, record) {
+  const fix = record.fixes?.at(-1), pid = record.fixing?.pid;
+  if (!fix?.log || !pid || !isFixSession(await argsOf(pid))) return;
+  const log = await logGrew(dirname(fix.log), `${basename(fix.log, ".log")}.`);
+  judge(judging, { name: `PR #${record.pr} ${record.increment} fix session ${record.fixes.length}`, at: fix.at, log, awaitsLog: true });
 }
 
 async function handOffs(dir) {
@@ -91,6 +111,7 @@ function stalledGreen(raw) {
 export async function poolHealth(b) {
   const L = b.lanesDir, now = b.now();
   const concerns = [], details = [];
+  const judging = { now, concerns, details };
   const alive = async (file, mark) => {
     const pid = (await readFile(file, "utf8").catch(() => "")).trim();
     return pid && mark.test(await b.argsOf(pid)) ? pid : undefined;
@@ -113,13 +134,9 @@ export async function poolHealth(b) {
   details.push(`slots: ${engines} of ${cap} in use`);
 
   const sessions = readSessions(await readFile(join(L, "pool.status"), "utf8").catch(() => ""));
-  const names = await readdir(L).catch(() => []);
   const running = dispatcher ? sessions.running : [];
   for (const { id, at } of running) {
-    const grew = Math.max(await logGrew(L, names, id), Date.parse(at));
-    const age = `running ${ago(now - Date.parse(at))}`;
-    if (now - grew > STUCK_MS) concerns.push(`${id} stuck: ${age}, its log last grew ${ago(now - grew)} ago`);
-    else details.push(`session ${id}: ${age}, its log grew ${ago(now - grew)} ago`);
+    judge(judging, { name: id, line: `session ${id}`, at, log: await logGrew(L, `pool-${id}-`) });
   }
   for (const { id, at, endedAt, code } of sessions.ended) {
     if (now - Date.parse(endedAt) > ENDED_MS || code === CLAIM_REFUSED) continue;
@@ -148,6 +165,7 @@ export async function poolHealth(b) {
   for (const record of handed) {
     const name = `PR #${record.pr} ${record.increment}`;
     const repo = repoOf(record);
+    await judgeFix(judging, b.argsOf, record);
     let raw;
     try { raw = await b.pull(record.pr, repo); }
     catch (error) { concerns.push(`${name}: could not read it on GitHub (${String(error.message).split("\n")[0]})`); continue; }

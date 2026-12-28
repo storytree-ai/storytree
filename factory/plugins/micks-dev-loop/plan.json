@@ -1526,8 +1526,8 @@
           }
         },
         {
-          "title": "15.47 · A test that moved or was renumbered with its setup reworked but its assertions unchanged is not a new test; one whose assertions changed, or that holds none, still is",
-          "description": "The red-run scan matches a test the change adds to one whose title line it removes, in any test file, when their titles agree after the number (the leading story or package name and N.M, with any ' · ') and their assertions agree: every assert or expect call in the body, in order, whitespace aside, read from the removed file's old blob. A decomposition that moves a test's setup into helpers, to another file or package, raises no red-run hit (friction_3f5ad4f9d14f: increment_e393a3d9ca88's hits 5833-5835). Each removed test stands for one added test only, as in 15.21; a changed, added or dropped assertion, a test with no assertion in its body, a changed title, or a copy whose original stays, still asks for its red run.",
+          "title": "15.47 · A test that moved or was renumbered with its setup reworked but its assertions unchanged, save for contract numbers cited in their messages (15.85), is not a new test; one whose assertions changed, or that holds none, still is",
+          "description": "The red-run scan matches a test the change adds to one whose title line it removes, in any test file, when their titles agree after the number (the leading story or package name and N.M, with any ' · ') and their assertions agree: every assert or expect call in the body, in order, whitespace and the contract numbers cited in assertion messages (15.85) aside, read from the removed file's old blob. A decomposition that moves a test's setup into helpers, to another file or package, raises no red-run hit (friction_3f5ad4f9d14f: increment_e393a3d9ca88's hits 5833-5835). Each removed test stands for one added test only, as in 15.21; a changed, added or dropped assertion, a test with no assertion in its body, a changed title, or a copy whose original stays, still asks for its red run.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can move a test to another file, rework its setup and renumber it, and read that it is not listed; then change one assertion and read that it is."
@@ -1827,6 +1827,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can commit a moved test, an altered one and the list, and read which of them the brief's new tests hold."
+          }
+        },
+        {
+          "title": "15.85 · A test that moved or was renumbered, with or without a package name before its number, is not a new test when its assertions differ only in contract numbers cited in their messages; one whose assertion checks something else, an expected string holding another number included, still is",
+          "description": "storytree increment_bfbe2c859f9f (arc_800ebdb0e23d, friction_53ac6e9e1137): increment_c195e497c518's hit 9159 asked for the red run of a test renumbered in place from '11.5' to 'session-management 5.125', because one assertion's message changed its cited number from '(11.11)' to '(5.130)' to match and 15.47 compared the whole assertion text. A message is a string literal in the message position of a Node assert call or of expect; a contract number in it (N.M, with the test's own package name before it if given) is set aside when the assertions are compared. The message's other words, every other argument and the calls themselves are compared as in 15.47.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can renumber tests in place with a package name added, change only the number a message cites in one, and an expected value, an expected string's number or a message's words in others, and read that only the first is not listed."
           }
         }
       ]

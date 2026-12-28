@@ -447,7 +447,7 @@ test("8.50 on the heavy-run lock, a run that held it or waited for it when the w
     }
   });
   const { db, key } = await leaseReader(t, made.box);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   const ask = async (pid, since, heldAt) => (await db.query("INSERT INTO lease_tickets (key, reason, machine, pid, since, held_at) VALUES ($1, 'a lane', $2, $3, $4, $5) RETURNING ticket", [key, hostname(), pid, new Date(since), heldAt === undefined ? null : new Date(heldAt)])).rows[0].ticket;
   const release = (ticket) => db.query("DELETE FROM lease_tickets WHERE ticket = $1", [ticket]);
   const args = ["--quiet-minutes", "30"];

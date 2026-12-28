@@ -57,7 +57,28 @@ function liveHolder(record) {
   return pid;
 }
 
-function takeLock(file, scratch) {
+const PASSING = new Set(["EPERM", "EACCES", "EBUSY"]);
+
+function patiently(step, { boundMs, pollMs }) {
+  for (let since; ; sleepSync(pollMs)) {
+    try {
+      return step();
+    } catch (error) {
+      since ??= Date.now();
+      if (!PASSING.has(error.code) || Date.now() - since >= boundMs) throw error;
+    }
+  }
+}
+
+function tidy(step, patience) {
+  try {
+    patiently(step, patience);
+  } catch (error) {
+    if (!PASSING.has(error.code)) throw error;
+  }
+}
+
+function takeLock(file, scratch, record, patience) {
   for (;;) {
     try {
       linkSync(scratch, file);
@@ -66,27 +87,28 @@ function takeLock(file, scratch) {
       if (error.code !== "EEXIST") throw error;
     }
     const dead = recordAt(file);
+    if (dead === record) return undefined;
     if (dead === undefined) continue;
     const holder = liveHolder(dead);
     if (holder !== undefined) return holder;
     const claim = `${file}.${createHash("sha256").update(dead).digest("hex").slice(0, 16)}`;
-    const rival = takeLock(claim, scratch);
+    const rival = takeLock(claim, scratch, record, patience);
     if (rival !== undefined) return rival;
     try {
       if (recordAt(file) === dead) rmSync(file, { force: true });
     } finally {
-      rmSync(claim, { force: true });
+      tidy(() => rmSync(claim, { force: true }), patience);
     }
   }
 }
 
-function waitForLock(file, record, { waitMs, pollMs, log }) {
+function waitForLock(file, record, patience, { waitMs, pollMs, log }) {
   const scratch = `${file}.${process.pid}.${randomUUID()}`;
   const until = Date.now() + waitMs;
   try {
     writeFileSync(scratch, record);
     for (let said = false; ; sleepSync(pollMs)) {
-      const holder = takeLock(file, scratch);
+      const holder = patiently(() => takeLock(file, scratch, record, patience), patience);
       if (holder === undefined) return { held: true };
       if (Date.now() >= until) return { holder };
       if (!said) log(`provision-worktree: waiting for process ${holder}, which is installing this worktree (${file})`);
@@ -95,7 +117,7 @@ function waitForLock(file, record, { waitMs, pollMs, log }) {
   } catch {
     return {};
   } finally {
-    rmSync(scratch, { force: true });
+    tidy(() => rmSync(scratch, { force: true }), patience);
   }
 }
 
@@ -103,7 +125,8 @@ export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs =
   if (!gitDir) return work();
   const file = path.join(gitDir, "storytree-install.lock");
   const record = JSON.stringify({ pid: process.pid, token: randomUUID(), startedAt: new Date().toISOString() });
-  const { held, holder } = waitForLock(file, record, { waitMs, pollMs, log });
+  const patience = { boundMs: Math.min(waitMs, 5_000), pollMs };
+  const { held, holder } = waitForLock(file, record, patience, { waitMs, pollMs, log });
   if (holder !== undefined) {
     const message =
       `This worktree (${root}) was not installed: process ${holder} still holds its install lock ${file} after ` +
@@ -114,6 +137,10 @@ export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs =
   try {
     return work();
   } finally {
-    if (held && recordAt(file) === record) rmSync(file, { force: true });
+    if (held) {
+      tidy(() => {
+        if (recordAt(file) === record) rmSync(file, { force: true });
+      }, patience);
+    }
   }
 }

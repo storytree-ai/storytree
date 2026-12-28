@@ -5,6 +5,7 @@ const EDIT = /^edit(?:[A-Z]\w*)?$/;
 const TAKES_STORED = /^edit(?:Increment|Arc|Question)$/;
 const LIST_METHODS = new Set(["filter", "flatMap", "map", "reverse", "slice", "sort", "toReversed", "toSorted"]);
 const GROWS = new Set(["add", "push", "unshift"]);
+const FALLBACKS = new Set(["??", "||"]);
 
 const isReference = (id) => id.parent.computed || (id.parent.property !== id && id.parent.key !== id);
 
@@ -27,6 +28,12 @@ function keyOf(binding) {
 
 const fillsOf = (variable) => variable?.references.flatMap(({ identifier: id }) => id.parent.object === id && GROWS.has(id.parent.property.name) && id.parent.parent.callee === id.parent ? id.parent.parent.arguments : []) ?? [];
 
+function startingEntries(source) {
+  const value = bare(source);
+  const start = value?.type === "NewExpression" ? bare(value.arguments[0]) : value;
+  return (start?.type === "ArrayExpression" ? start.elements : [start]).filter(Boolean);
+}
+
 const picks = (pattern, field) => pattern.properties.some((property) => property.type === "RestElement" || property.key.name === field);
 
 function* returned(node) {
@@ -39,7 +46,9 @@ function readsGiven(sourceCode, fn, field) {
   const given = param?.left ?? param;
   if (given?.type === "ObjectPattern") return picks(given, field);
   if (given?.type !== "Identifier") return false;
-  return variableOf(sourceCode, given).references.some(({ identifier: id }) => {
+  return variableOf(sourceCode, given).references.some(({ identifier }) => {
+    let id = identifier;
+    while (FALLBACKS.has(id.parent.operator)) id = id.parent;
     const { parent } = id;
     if (parent.left === id) return false;
     if (parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern") return picks(parent.id, field);
@@ -91,9 +100,10 @@ function tracer(sourceCode) {
       const variable = unseen(list, seen);
       const source = sourceOf(variable);
       const added = fillsOf(variable);
-      const fills = added.length;
-      return (source && fills > 0 && (keyOf(variable.defs[0].name) === field || reads(source, field).length > 0))
-        || ((fills > 1 || (fills && source?.elements?.length)) && reads(list, field).length > 0)
+      const keyed = source && keyOf(variable.defs[0].name) === field;
+      const parts = [...(keyed ? [] : startingEntries(source)), ...added];
+      const held = (part) => reads(part, field).length > 0;
+      return (added.length > 0 && (keyed || parts.some(held)) && !parts.every(held))
         || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
     }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);

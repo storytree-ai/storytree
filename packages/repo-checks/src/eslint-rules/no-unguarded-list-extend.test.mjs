@@ -581,17 +581,19 @@ const EACH_FRESH = `for (const m of fresh) next.push(m);`;
 const PUSH_READ = `next.push(...note.fields.links);`;
 const SIZED_FRESH = [`const fresh = [];`, `for (const m of to) fresh.push({ m, at: note.fields.links.length });`];
 
-test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a list that holds the record's list and is also given new entries, by a spread or a for-of, from an expression that only mentions the read (filtered by what the read lacks, mapped or sliced by its length, chosen by a test on it, a literal or a list filled with its length), and passes an empty list filled only by a spread of the read or of a copy of it (mapped, chosen by a condition, with a ?? fallback, through a function or Object.values)", () => {
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a list that holds the record's list and is also given new entries, by a spread or a for-of, from an expression that only mentions the read (filtered by what the read lacks, mapped or sliced by its length, chosen by a test on it, a literal or a list filled with its length), and passes an empty list, or a copy of the read, given only a spread of the read or of a copy of it (mapped, chosen by a condition, with a ?? fallback, through a function or Object.values)", () => {
   const copied = (entries) => inFile(act(READ, EMPTY, `next.push(...${entries});`, WRITE_NEXT));
+  const appended = (entries) => inFile(act(READ, COPIED, `next.push(...${entries});`, WRITE_NEXT));
   const added = (...body) => grown(COPIED, ...body, WRITE_NEXT);
+  const copies = [
+    `note.fields.links.map((o) => ({ ...o }))`,
+    `(to ? note.fields.links : [])`,
+    `(note.fields.links ?? [])`,
+    `clean(note.fields.links)`,
+    `Object.values(note.fields.links)`,
+  ];
   lint({
-    valid: [
-      copied(`note.fields.links.map((o) => ({ ...o }))`),
-      copied(`(to ? note.fields.links : [])`),
-      copied(`(note.fields.links ?? [])`),
-      copied(`clean(note.fields.links)`),
-      copied(`Object.values(note.fields.links)`),
-    ],
+    valid: [...copies.map(copied), ...copies.map(appended)],
     invalid: [
       added(FRESH, PUSH_FRESH),
       added(`next.push(...${NOT_HAD});`),

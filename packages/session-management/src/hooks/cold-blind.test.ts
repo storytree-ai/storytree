@@ -304,7 +304,7 @@ test("3.68 a git history read of old library source, and a cd to the old checkou
   });
 });
 
-test("3.68 a git history read of old library source is refused after a redirect target that is a backtick substitution or several joined, and inside a substitution after a separator or a redirect", async () => {
+test("3.68 a git history read of old library source is refused after a redirect target that is a backtick substitution, quoted or not, or several joined, and inside a substitution after a separator or a redirect", async () => {
   await withTempDir((dir) => {
     const { rebuild, oldSha, fence } = oldAndRebuild(dir);
     const rest = `show ${oldSha}:packages/library/src/store.ts`;
@@ -312,6 +312,7 @@ test("3.68 a git history read of old library source is refused after a redirect 
     const wrong: string[] = [];
     for (const command of [
       `> \`mktemp\` ${oldShow}`,
+      `> "\`mktemp\`" ${oldShow}`,
       `> \`date\`-\`mktemp -u\` ${oldShow}`,
       `> \`true; ${oldShow}\``,
       `2>\`true && ${oldShow}\``,

@@ -549,3 +549,7 @@ test("3.59 · no part of a redirect's target written with a backtick substitutio
 test("3.59 · an earlier redirect to a $(…) target changes nothing later: a kill given no search, writing to a process substitution, goes ahead", () => {
   assert.deepEqual(["> $(mktemp) true; kill 4242 > >(pgrep -f gate)"].filter(killsFromSearch), []);
 });
+
+test("3.59 · a redirect's target that also closes the backtick substitution it opens in is not read as the command's name, so a read or write of a file named kill goes ahead", () => {
+  assert.deepEqual(["pgrep -f gate | echo `> kill`", "pgrep -f gate | cat `< kill`"].filter(killsFromSearch), []);
+});

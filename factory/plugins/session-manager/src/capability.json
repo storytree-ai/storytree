@@ -1,0 +1,7 @@
+{
+  "capability": "1 · One scheduled run",
+  "exceptions": {
+    "box-run.ts": "2 · One manager-run lease for the timer and the watcher's wakes",
+    "wakes.mjs": "2 · One manager-run lease for the timer and the watcher's wakes"
+  }
+}

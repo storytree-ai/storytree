@@ -1,0 +1,90 @@
+// The factory's tests: every plugin's *.test.ts and *.test.mjs (or those under the folders named, or each test file named,
+// alone; a folder holding a test file also named is that file's scope and not a run of its own), against a throwaway local Postgres started from storytree's local-postgres, as storytree's own `pnpm test` hands its tests one.
+// With STORYTREE_TEST_PG_URL set, the tests use that server and nothing is started. Each test that fails is kept in
+// .pgtest/red-runs.jsonl by storytree's red-run reporter (its base dev loop's export, found through the `storytree` link's
+// own resolution), where `storytree quality brief
+// --checkout` reads it. The run holds the machine's heavy-run lock (micks-dev-loop's heavy-lock.mjs), as storytree's
+// `pnpm test` does (a run of test files named alone taking a light slot instead, storytree increment_c51fddf9e4f7; waiting behind another heavy run, or taking nothing under a holder's own run, `pnpm gate`'s), and a script a test starts runs under that hold: lag:reads, which takes the
+// lock itself, would otherwise wait behind whichever run holds it past its test's 30 s timeout.
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { start } from "@storytree/local-postgres";
+
+import { acquireHeavyLock } from "../plugins/micks-dev-loop/src/heavy-lock.mjs";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const storytree = createRequire(path.join(root, "storytree", "package.json"));
+
+function refuse(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function locate(arg) {
+  return [process.cwd(), root].map((folder) => path.resolve(folder, arg)).find((at) => existsSync(at))
+    ?? refuse(`${arg} is no file or folder in ${process.cwd()} or in ${path.resolve(root)}`);
+}
+
+const args = process.argv.slice(2).filter((arg) => arg !== "--");
+if (args.includes("--against-main")) refuse("The factory's test run does not take --against-main. To save a regression test's red here before any review, run storytree quality kill <increment> <test file> --file <path> --from <text> --to <text>; once a review raises the test's red-run hit, the hit's number takes the increment's place.");
+const patterns = args.filter((arg) => arg.startsWith("--test-name-pattern="));
+const paths = args.filter((arg) => !patterns.includes(arg));
+const option = paths.find((arg) => arg.startsWith("-"));
+if (option) refuse(`The factory's test run does not take ${option}: it takes test files, folders and --test-name-pattern=<pattern>.`);
+const given = paths.length ? paths : ["plugins"];
+const found = paths.length ? paths.map(locate) : [path.join(root, "plugins")];
+const givenFile = found.map((at) => statSync(at).isFile());
+const under = found.filter((arg, index) => givenFile[index] || !found.some((other, at) => givenFile[at] && !path.relative(arg, other).startsWith("..")));
+const named = under.map((at) => statSync(at).isFile());
+const files = under.flatMap((arg, index) => named[index] ? [arg] : readdirSync(arg, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && (entry.name.endsWith(".test.ts") || entry.name.endsWith(".test.mjs")) && !entry.parentPath.includes("node_modules"))
+  .map((entry) => path.join(entry.parentPath, entry.name)));
+
+const { runWhat, takeWorktreeRun } = await import(pathToFileURL(storytree.resolve("@storytree/base-dev-loop/worktree-run")).href);
+
+const reporters = ["--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${pathToFileURL(storytree.resolve("@storytree/base-dev-loop/red-run-reporter")).href}`, "--test-reporter-destination=stderr"];
+
+const ghWrapper = /(^|[\\/])plugins[\\/]micks-agent-runner[\\/]box[\\/]gh[\\/]?$/;
+const laneVariables = new Set(["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "STORYTREE_GITHUB_AS", "STORYTREE_LANE_RUN", "STORYTREE_LANE_INCREMENT",
+  "STORYTREE_SESSION_FILE", "STORYTREE_SESSION_ID", "STORYTREE_FACTORY", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "ENABLE_CLAUDEAI_MCP_SERVERS", "AI_AGENT"]);
+
+function testEnv(env) {
+  return Object.fromEntries(Object.entries(env)
+    .filter(([name]) => !laneVariables.has(name) && !/^(GIT_CONFIG_|CLAUDE|CODEX_|KIMI_|ANTHROPIC_)/.test(name))
+    .map(([name, value]) => [name, name.toUpperCase() === "PATH" ? value.split(path.delimiter).filter((dir) => !ghWrapper.test(dir)).join(path.delimiter) : value]));
+}
+
+function run(env) {
+  return spawnSync(process.execPath, ["--import", "tsx", "--test", ...reporters, ...patterns, ...files], { cwd: root, env: testEnv(env), stdio: "inherit" }).status ?? 1;
+}
+
+// Test files named alone are a light run, which takes a light slot beside the lock and starts while a lag measure holds it.
+const release = await acquireHeavyLock({ root, what: "the factory's tests", ...(named.every(Boolean) ? { scope: "files" } : {}) });
+if (process.env.STORYTREE_TEST_PG_URL) {
+  process.exitCode = run({ ...process.env, STORYTREE_TEST_PG_ADMIN_URL: process.env.STORYTREE_TEST_PG_ADMIN_URL || process.env.STORYTREE_TEST_PG_URL });
+} else {
+  const worktreeRun = await takeWorktreeRun(path.join(root, ".pgtest"), {
+    what: runWhat({ root, files: named.every(Boolean) ? files : [], units: given.filter((arg, index) => !givenFile[index]) }),
+    log: (line) => console.log(`test harness: ${line}`),
+  });
+  const dataDir = path.join(root, ".pgtest", "data");
+  const server = await start({
+    dataDir,
+    owner: "the factory's tests",
+    signIn: "client",
+    superuserUrl: true,
+    settings: { fsync: "off", synchronous_commit: "off", full_page_writes: "off", max_connections: "300" },
+    log: (message) => console.log(`test Postgres: ${message}`),
+  });
+  try {
+    process.exitCode = run({ ...process.env, STORYTREE_TEST_PG_URL: server.url, STORYTREE_TEST_PG_ADMIN_URL: server.superuserUrl, STORYTREE_TEST_PG_DATA: server.dataDir });
+  } finally {
+    await server.stop();
+    worktreeRun.release();
+  }
+}
+release();

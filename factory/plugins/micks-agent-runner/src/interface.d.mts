@@ -1,0 +1,5 @@
+export declare const PART: "agent-pool";
+
+export declare const DECLARED: readonly string[];
+
+export declare function agentRunnerEntry(from: "./launch" | "./runner", home?: string): string;

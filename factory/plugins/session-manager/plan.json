@@ -1,0 +1,378 @@
+{
+  "story": {
+    "title": "The session manager's scheduled runs on the Mint box",
+    "description": "The owner's session manager runs on the Mint box by itself twice a day, at 09:15 and 21:15 Sydney time, leaving each run's brief, log, error output and end mark together.\n\nA systemd timer starts one run, which briefs the manager from SKILL.md and runs it to its end through run-lane.sh, the box's only way to start an engine, keeping its files under ~/storytree-lanes/manager-runs. Its code lives in the owner's factory repo (HuaMick/storytree-factory, plugins/session-manager); it stands in for no storytree part, reaches storytree only through the linked checkout, and is tested in the factory, not storytree's CI. No story depends on it. (ADR-1174)"
+  },
+  "capabilities": [
+    {
+      "title": "1 · One scheduled run",
+      "description": "One scheduled session-manager run on the Mint box: the run, the pool configuration it reads, the manager's instructions and the timer that starts it.\n\nEverything in plugins/session-manager: the run (src/run.ts and its launcher src/bins/session-manager-run.ts), the pool configuration (src/pool-config.mjs), the instructions (SKILL.md) and the box's systemd service and timer (box/). A change to any of them claims this capability.",
+      "proposed": false,
+      "dependsOn": [
+        "capability_1ff838825ebe"
+      ],
+      "contracts": [
+        {
+          "title": "1.1 · a scheduled run hands run-lane.sh its brief, log and error files from the storytree checkout, and marks its end",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run a scheduled run and check the files handed to run-lane.sh and the end mark."
+          }
+        },
+        {
+          "title": "1.2 · a run whose engine fails still marks its end, with the failing code, and returns it",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can make the engine fail and check the end mark carries the code and it is returned."
+          }
+        },
+        {
+          "title": "1.3 · a run whose runner cannot start at all (run-lane.sh missing) reads as failed, code 1, and still marks its end",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can remove run-lane.sh and check the run reads failed with code 1 and still marks its end."
+          }
+        },
+        {
+          "title": "1.4 · the engine is found on a bare PATH: the run's node and ~/.local/bin (claude's home) go first on run-lane.sh's PATH",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run with a bare PATH and check node and ~/.local/bin lead run-lane.sh's PATH."
+          }
+        },
+        {
+          "title": "1.5 · an engine run-lane.sh cannot find is said plainly in the run's log and told to the owner once, until an engine starts again",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hide the engine and check the log message and one owner FYI until an engine starts again."
+          }
+        },
+        {
+          "title": "1.6 · the owner is told through storytree's FYIs from the checkout, a missing engine with the reason broken (ADR-1622), and a telling that fails is said, not the run's failure",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can make the FYI fail and check the failure is said separately from the run's outcome."
+          }
+        },
+        {
+          "title": "1.7 · a box whose pool names other projects briefs its run with each one's checkout, to read and act in from there; storytree alone, as before",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can configure extra projects and check the brief names each checkout, and storytree alone otherwise."
+          }
+        },
+        {
+          "title": "1.8 · the projects come from the machine's pool configuration, storytree's checkout being the run's own",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the machine's pool configuration and check the projects listed and storytree's checkout used."
+          }
+        },
+        {
+          "title": "1.9 · the normal manager brief deterministically reads attempt journals from the owner's home: an unsurfaced failure is a Concern and a surfaced unresolved one is Standing, each with run, session and diagnostic, while resolved and successful attempts are absent",
+          "description": "Catches a manager briefing that loses an unresolved no-report prep failure, misclassifies an unsurfaced one, or repeats resolved and successful attempts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can write current, standing, resolved and successful attempt journals and check the deterministic manager brief's Concerns and Standing sections."
+          }
+        },
+        {
+          "title": "1.10 · the scheduled run starts run-lane.sh as a session manager run (`--manager`), so it takes no engine slot",
+          "description": "The scheduled session manager's run passes --manager to run-lane.sh before its brief, so the runner starts it without reserving an engine slot whatever the lanes hold (ADR-1457 D1; micks-agent-runner 26.7).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the run-lane command the scheduled run starts and the arguments it gives it."
+          }
+        },
+        {
+          "title": "1.11 · the manager's brief drives every subagent and command to its end inside the run's turn: each started with run_in_background false, none left running when the turn ends, and a subagent that fails is recorded failed with the run's paragraph still written",
+          "description": "Catches a brief that lets the manager start its process subagents in the background and end its turn waiting, so print mode cuts them at 600 s and the run writes no paragraph to overnight-log.md (the 2026-11-25 12:15Z and 2026-12-04 22:15Z runs; increment_5f4e29a5522c).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can build the brief from the plugin's own SKILL.md and check it carries the foreground rule where subagents are started and for the process subagents of its RUN WHAT IS DUE duty."
+          }
+        },
+        {
+          "title": "1.12 · the run's engine waits up to an hour for background work it left (CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS), inside the service's bound, unless the environment already sets that ceiling",
+          "description": "Catches a run whose stray background subagent is cut at print mode's default 600 s ceiling, while keeping a hung one inside the service's three-hour bound so the launcher still ends the run and writes its end mark.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the environment run-lane.sh is started with, with and without the ceiling already set."
+          }
+        },
+        {
+          "title": "1.13 · a run that ends without adding its paragraph to overnight-log.md gets one from the launcher, naming the run's start, its exit code and its log and error files; a run that wrote its own gets none",
+          "description": "Catches a run cut short (or ending early) that leaves no trace in the session manager's log, so the next run cannot see it happened (increment_5f4e29a5522c).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run with an engine that writes or does not write to the log and check what the launcher appends."
+          }
+        },
+        {
+          "title": "1.14 · the manager's brief opens with its core role, keeping the factory running, and treats an expired event wait that is still held as a factory fault to put right or route, never as an overdue item for the owner",
+          "description": "Catches a brief that sends an event wait past its check-back day to the owner as an OWNER: line (the docflow PR #2 case, logged 'past check-back' for days while the watcher kept its claim), against ADR-1478 (decision_594065e4445a), and one that loses its core role among its duties (owner, 2026-12-06, voice.note_3de378eb8975; increment_e213b03e4fcb).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can build the brief from the plugin's own SKILL.md and read its opening and its rule for event waits past their check-back day."
+          }
+        },
+        {
+          "title": "1.15 · every session manager run's brief ends with the factory-health step: before ending, run this plugin's factory-health writer, named by its path in the factory, with the factory's state (running, idle or stuck, defined as voice 2.2 defines them: running when sessions are working or work is in flight, that is a claim held by a live session, a pull request with the watcher or in the merge queue, or a cloud lane before its deadline; idle when nothing is working or in flight and nothing needs to be; stuck when nothing is working or in flight and ready work does not move), why (for example \"nothing ready to work on\", or \"4 ready but the dispatcher stopped on exit 75\") and what this run did about it; SKILL.md's log and report duties say what they said before",
+          "description": "ADR-1489 D1 (increment_190aa44077b0, from Mick by voice, 2026-12-09, voice.note_93bd830aa1d1: \"we make the session manager put a note on factory health, so at least you could tell what the last report from the session manager was\"). Scheduled and by-hand runs take this brief (session-manager-run.ts); a voice-started run's brief carries the same step (voice 5.38). Amended for ADR-1547 D1 (increment_f9dd80be676e): the step's state definitions count work in flight as running, as catch_up's factory line does.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can build a run's brief and check it ends with the step naming the writer's path and the three things it writes."
+          }
+        },
+        {
+          "title": "1.16 · the factory-health writer appends one manager-reported line to storytree's activity log with the state, why and what the run did, and refuses, writing nothing, a state other than running, idle or stuck or an empty why or did",
+          "description": "ADR-1489 D1, D2 (increment_190aa44077b0): the line is written where the voice door's role can already read it in its first round (box/activity-grants.sql grants it SELECT on the activity log), so catch_up reads it in its one factory query with no new process start (ADR-1401 D2) and no new grant. The line is storytree's manager-reported kind (storytree contract 4.38).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the writer with good and bad arguments and check the line it appends, or that it appends none."
+          }
+        },
+        {
+          "title": "1.17 · the manager's brief has its health duty triage, in the run that finds it, every red on the health worklist that no open increment covers: it investigates the red's cause, tells the owner by FYI about the contract what it found, and either names it a one-off with the evidence or parks the work on the arc that owns it, or on a fresh bounded arc when none does",
+          "description": "Mick, by voice, 2026-12-15 (voice.note_e2b8bd62d70b; arc_8b9483e21715, increment_d46baea28fb0): \"Just because there isn't a current open increment on it doesn't mean nothing should pick it up ... I would have expected investigation to, to happen.\" Duty 3 (YOU OWN HEALTH, ADR-1293 D2) said only to own any red code did not catch, so contract 6.8's red (fyi_4f8c86795967) sat unrouted until run 413 triaged it by hand. storytree's red FYI with no open increment covering it now says the session manager triages it on its next run (storytree increment_9ce1ddb1e470).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can build the brief from the plugin's own SKILL.md and read its health duty for a red no open increment covers: triaged in the run that finds it, investigated, told by FYI, and either named a one-off with evidence or parked on its owning arc or a fresh bounded arc."
+          }
+        }
+      ]
+    },
+    {
+      "title": "2 · One manager-run lease for the timer and the watcher's wakes",
+      "description": "The scheduled run and a run the watcher wakes hold one manager-run lease on storytree's lease core (packages/leases, ADR-1450), capacity 1, so the two never run at once; a wake is written down under ~/storytree-lanes/manager-runs/wakes before any run is tried, and whichever run next takes the lease carries it into its brief. A voice-started run takes no lease (ADR-1167 D1). src/run.ts, src/wakes.mjs and the launcher src/bins/session-manager-run.ts (increment_9da56ba2b5f8, ADR-1488 D2).",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "2.1 · a scheduled run and a woken run take one manager-run lease: while one holds it a second taker is refused and starts no engine, and the lease is let go when the run ends",
+          "description": "One unscheduled run never stacks on another (increment_9da56ba2b5f8, ADR-1488 D2).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test holds the lease on the real lease core, starts a second run and checks it is refused with no engine started, then that a run that ended has let the lease go."
+          }
+        },
+        {
+          "title": "2.2 · a wake is written down before any run is tried, and the next run to take the lease carries every wake written down since the last run into its brief, each with its reason, so a wake refused the lease is never dropped and never carried twice",
+          "description": "A wake that finds the lease held goes into the next run's brief (increment_9da56ba2b5f8, ADR-1488 D2).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test writes a wake while the lease is held, then starts the next run and reads its brief for the wake, and a run after that for its absence."
+          }
+        },
+        {
+          "title": "2.3 · a woken run's brief opens saying the watcher woke it, where a scheduled run's says it is scheduled",
+          "description": "So a woken run is told apart in the session manager's runs (increment_9da56ba2b5f8, ADR-1488 D2).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test starts a woken run and a scheduled run and reads each brief's heading."
+          }
+        },
+        {
+          "title": "2.4 · a scheduled run whose lease core cannot be reached still runs, saying so in its log; a woken run then starts nothing, its wake left for the next run",
+          "description": "The scheduled run keeps the factory running when the library is down; a wake adds no unguarded run.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test makes the lease core unreachable and checks a scheduled run starts and says so, and a woken run starts no engine and leaves its wake written down."
+          }
+        }
+      ]
+    },
+    {
+      "dependsOn": [],
+      "proposed": false,
+      "title": "3 · Google Cloud spend reading",
+      "description": "The month's Google Cloud spend, read from the billing export, projected to the month's end and checked for a spike, for the process record that reads it twice a day (process_8811951480c4).\n\nEverything in src/spend: the config read from the home folder's factory.json (config.ts), the billing export's listing and query (bigquery.ts), the reading and its report (reading.ts) and the command (bins/gcp-spend.ts). It was the factory's plugin gcp-spend, which had no plan; its one caller is the session manager's scheduled run (research_ecf7d71fe7e5).",
+      "contracts": [
+        {
+          "title": "3.1 · The month is projected from the last 3 complete days, not the month's average",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.2 · A spike is the newest complete day over 2x the mean of the 7 days before it and over AUD 10",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.3 · The reading names the top 3 services with their shares and the daily costs, counting the configured project only",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.4 · Last month's rows count toward the daily costs, never toward month-to-date",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.5 · An empty export reads as empty, with nothing projected",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.6 · BigQuery's query reply becomes rows, its numbers read as numbers",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.7 · An invoice adjustment or tax (a goodwill credit, say) is listed apart, never in month-to-date, the projection or a spike",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.8 · An export with no standard table reads as null, and no query is sent",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.9 · The table listing is a plain GET, and the one query is a POST of standard SQL in the export's region",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.10 · The command's report is the empty reason for a missing export, and the reading for rows",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.11 · On the Mint box the token comes from the SDK's own gcloud, signed in with the box's service-account key",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.12 · A key named by GOOGLE_APPLICATION_CREDENTIALS is the one used",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.13 · With no service-account key (none, a person's sign-in, or a file that is not a key) it asks plain gcloud for the signed-in account's token",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.14 · Another project's usage changes none of the figures: month-to-date, projection, services, daily, mean, spike, budget",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.15 · A month with usage rows of another project only reads as zero spend, not as an empty export",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.16 · The export's freshness comes from every project's rows: a quiet day of the configured project reads as cost 0, not as an older day",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.17 · The config is the gcpSpend object of .storytree/factory.json in the home given, which is the user's home by default",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.18 · A missing config file is refused naming factory.json, and one that is not JSON is refused saying so, echoing none of its text",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.19 · A config with no gcpSpend object, or a missing or wrong-typed field, is refused naming factory.json and the field at fault, never a value",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.20 · The query reads the configured project's configured billing table",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.21 · The listing and the query are asked of the configured project, the query is that config's own, and only the configured table counts as the export",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.22 · The reading counts the configured project's usage only, gives the configured budget, and is over it only when the projection is higher",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        },
+        {
+          "title": "3.23 · The command run on a home with no config file exits 1, saying the read failed and naming factory.json, and prints no reading",
+          "description": "Protected by factory/plugins/session-manager/src/spend/. It had this test before it had a plan (increment_e78d35dcab75).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "Its test reads the answer from made-up billing rows, replies or files."
+          }
+        }
+      ]
+    }
+  ]
+}

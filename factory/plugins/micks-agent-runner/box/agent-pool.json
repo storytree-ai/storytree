@@ -1,0 +1,23 @@
+{
+  "about": "Mick's configuration of his agent runner (ADR-1216 D4): the Mint box runs the pool. A machine of his runs on it when it names no configuration of its own (no AGENT_POOL_CONFIG, no ~/.storytree/agent-pool.json); the plugin's README.md says what each field means. ~ is the home folder of the machine reading it; checkout, left out, is the storytree checkout this factory's storytree link names.",
+  "machine": "mint",
+  "machineCheckout": "~/code/storytree03",
+  "lanes": "~/storytree-lanes",
+  "addDirs": [
+    "~/code/storytree03-wt"
+  ],
+  "engines": {
+    "codex": {
+      "model": "gpt-6-astra"
+    },
+    "claude": {
+      "model": "claude-opus-5-6"
+    },
+    "switchAt": 95
+  },
+  "watcher": {
+    "fixesPerRed": 2,
+    "fixesPerPullRequest": 6,
+    "intervalSeconds": 60
+  }
+}

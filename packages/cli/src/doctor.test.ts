@@ -5,13 +5,16 @@ import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { probeProcess, readProcess, type ProcessIdentity } from "@storytree/session-management/processes";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { BuiltCommand, dropTestProjects, inWorld, placeHandoff, placeTestServer, storytree, testServerDataDir, uniqueProjectName, type World } from "./testing/cli.js";
 
 const STUB_APP = fileURLToPath(new URL("./testing/stub-app.mjs", import.meta.url));
+const FROM_CHECKOUT = fileURLToPath(new URL("./bins/storytree.ts", import.meta.url));
+const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 const command = new BuiltCommand();
 let ghFolder: string;
@@ -274,6 +277,14 @@ test("app-setup 8.45 the doctor names each plugin in this computer's factory tha
     assert.match(ran.stdout, /micks-dev-loop.*`storytree settings set module micks-dev-loop plugin micks-dev-loop`/);
     assert.match(ran.stdout, /my-runner.*`storytree settings set module agent-pool plugin my-runner`/);
     assert.doesNotMatch(ran.stdout, /ci-health/);
+    const fromCheckout = await storytree(FROM_CHECKOUT, ["doctor"], { cwd: world.folder, home: world.home, env: { ...user.env, NODE_OPTIONS: `--import ${TSX}` } });
+    assert.equal(fromCheckout.code, 0, fromCheckout.stderr);
+    for (const told of [ran, fromCheckout]) {
+      assert.deepEqual(told.stdout.match(/`storytree settings set module \S+ plugin \S+`/g), [
+        "`storytree settings set module micks-dev-loop plugin micks-dev-loop`",
+        "`storytree settings set module agent-pool plugin my-runner`",
+      ], told.stdout);
+    }
   });
 });
 

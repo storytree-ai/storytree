@@ -9,13 +9,16 @@ import { filtersOff, runGit, type Git } from "../activity/git.js";
 import type { DeclaredCapabilities, ImportedFolderPlace, ReadsCode } from "../claims/edit-gate.js";
 import { factoryAt, nestedFactoryCheckouts, sessionFolder } from "../claims/factory-checkout.js";
 import { approvedHere, importsOf, machineOf, route, type LocateOptions } from "@storytree/project-and-caller";
+import { simpleCommands, type ScriptOf } from "./cold-blind.js";
 import { gated, refusalAnswer } from "./edit-gate.js";
 import { handoverGuard } from "./handover.js";
 import type { HookFailure } from "./failures.js";
 import type { HookLines } from "./hooks.js";
+import { commandAt } from "./leading-words.js";
 import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
 import { enqueue } from "./queue.js";
 import { shellEdits } from "./shell-edits.js";
+import { script, substitutions, substitutionText, type Operator, type Word } from "./shell-writes.js";
 
 export const SHELL_GUARD = "--shell-guard";
 
@@ -25,15 +28,124 @@ const NAMED = 20;
 
 const NESTED_BUDGET_MS = 2_000;
 
-const KILL_FROM_SEARCH = [
-  /(?:(?:^|[|;&(]|\$\()\s*|\n[^\S\n]*)(?:sudo\s+)?(?:ps|pgrep)\b(?:(?!&&)[^;\n])*\|\s*(?:sudo\s+)?(?:xargs\b[^|;&\n]*?\s)?kill\b/,
-  /(?:^|[|;&(\s])kill\b[^|;&\n]*(?:\$\(|`)\s*(?:sudo\s+)?(?:ps|pgrep)\b/,
-  /(?:(?:^|[|;&(])\s*|\n[^\S\n]*)(?:sudo\s+)?pkill\b[^|;&\n]*\s-[a-zA-Z]*f/,
-];
+const SHELLS = /^(sh|bash|zsh|dash|ksh|su)$/;
+
+const SOURCERS = /^(eval|source|\.)$/;
+
+const SUDO_SHELL = /^(-[^-ugpCDRThrtU]*[si]|--(shell|login)$)/;
+
+const ranBy: ScriptOf = (name, args) => (name === "eval" ? args.join(" ") : SHELLS.test(name) ? script(args) : undefined);
+
+const killIn = (words: readonly string[]): boolean => words.some((word) => path.basename(word) === "kill");
+
+const xargsKill = (words: readonly string[]): boolean => commandAt(words).wrappers.includes("xargs") && killIn(words);
+
+type Frame = { held: string[]; fed: boolean; searched: boolean; ticked: boolean };
+
+class Reading {
+  readonly #outer: Frame[] = [];
+  readonly #documents: Operator[] = [];
+  readonly #run = new Set<string>();
+  readonly #named = new Set<string>();
+  #argv: string[] = [];
+  #searched = false;
+  #piped = false;
+  #shelled = false;
+
+  kills(text: string): boolean {
+    for (const { words, before } of simpleCommands(text, "", ranBy, "whole")) {
+      for (const [index, operator] of before.entries()) {
+        if (operator.body !== undefined) this.#documents.push(operator);
+        this.#step(operator.op, before[index - 1]?.op);
+      }
+      if (words.some((word) => this.#take(word))) return true;
+    }
+    return false;
+  }
+
+  documentsKill(): boolean {
+    const shelled = this.#shelled || [...this.#run].some((program) => this.#named.has(program));
+    return this.#documents.some(({ body = "", quoted, closed }) => ((shelled || !closed) && killsFromSearch(body)) || (!quoted && substitutions(body).some(killsFromSearch)));
+  }
+
+  #open(held: string[], fed: boolean, ticked = false): void {
+    this.#outer.push({ held, fed, searched: this.#searched, ticked });
+    this.#argv = [];
+  }
+
+  #close(): void {
+    const frame = this.#outer.pop();
+    this.#argv = frame?.held ?? [];
+    this.#searched ||= frame?.searched === true;
+  }
+
+  #step(op: string, after: string | undefined): void {
+    if (op === "(") {
+      if (after === "<") this.#open(this.#argv, xargsKill(this.#argv));
+      else if (this.#argv.at(-1)?.endsWith("$")) this.#open(this.#argv, killIn(this.#argv));
+      else this.#open([], false);
+    } else if (op === ")") this.#close();
+    else if (op === "|" || op === "|&") {
+      this.#argv = [];
+      this.#piped = true;
+    } else if (!/[<>]/.test(op) && !(op === "\n" && this.#piped)) {
+      this.#argv = [];
+      this.#searched = false;
+    }
+  }
+
+  #take({ word, live }: Word): boolean {
+    const backticks = live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
+    return this.#quoted(word, live) || this.#unquoted(word, backticks);
+  }
+
+  #quoted(word: string, live: Word["live"]): boolean {
+    return live.some(({ at, length, bare }) => {
+      const tick = word[at] === "`";
+      if (bare || !(tick || word.startsWith("$(", at))) return false;
+      return this.#within(substitutionText(word, at, length > 0 ? at + length : undefined));
+    });
+  }
+
+  #within(text: string): boolean {
+    const depth = this.#outer.length;
+    this.#open(this.#argv, killIn(this.#argv));
+    const refused = this.kills(text);
+    while (this.#outer.length > depth) this.#close();
+    return refused;
+  }
+
+  #unquoted(word: string, backticks: readonly number[]): boolean {
+    let from = 0;
+    for (const at of backticks) {
+      if (at > from && this.#add(word.slice(from, at))) return true;
+      if (this.#outer.at(-1)?.ticked) this.#close();
+      else this.#open(this.#argv, killIn(this.#argv), true);
+      from = at + 1;
+    }
+    return (from === 0 || from < word.length) && this.#add(word.slice(from));
+  }
+
+  #add(word: string): boolean {
+    this.#argv.push(word);
+    this.#piped = false;
+    const { at, wrappers } = commandAt(this.#argv);
+    const name = path.basename(this.#argv[at] ?? "");
+    const sudoShell = at === this.#argv.length && wrappers.at(-1) === "sudo" && SUDO_SHELL.test(word);
+    this.#shelled ||= sudoShell || SHELLS.test(path.basename(word)) || SOURCERS.test(name);
+    (at === this.#argv.length - 1 && word.includes("/") ? this.#run : this.#named).add(path.normalize(word));
+    if (name === "pkill") return this.#argv.slice(at + 1).some((arg) => /^-[a-zA-Z]*f/.test(arg));
+    if (name === "ps" || name === "pgrep") {
+      this.#searched = true;
+      return this.#outer.some(({ fed }) => fed);
+    }
+    return this.#searched && (name === "kill" || xargsKill(this.#argv));
+  }
+}
 
 export function killsFromSearch(command: string): boolean {
-  const unquoted = command.replace(/'[^']*'/g, "''");
-  return KILL_FROM_SEARCH.some((shape) => shape.test(unquoted));
+  const reading = new Reading();
+  return reading.kills(command) || reading.documentsKill();
 }
 
 function beforeCommand(harness: string, input: unknown, made: HookLines | undefined, locate: LocateOptions | undefined, home: string): string | undefined {

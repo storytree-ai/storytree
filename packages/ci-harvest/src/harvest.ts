@@ -69,6 +69,7 @@ function fixtureOf(jobs: readonly RunJob[], test: string): Fixture | null | unde
       const path = fixture.file.replaceAll("\\", "/");
       const unit = REPO_FILE.exec(path)?.[1];
       if (unit === undefined) return undefined;
+      if (unit === "packages/test-waits") return null;
       return { key: `${path.slice(path.indexOf(unit))} › ${fixture.name}`, unit };
     }
   }

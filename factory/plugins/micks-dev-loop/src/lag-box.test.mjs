@@ -481,11 +481,11 @@ test("8.50 replaying the logged windows of 16, 22 and 23 December, whose earlier
   assert.deepEqual(started, [[208], [196], [230]]);
 });
 
-const VENV = "/home/mickh/storytree-experiments/slopcodebench/full-run/adapter/slop-code-bench/.venv/bin";
+const VENV = "/home/u/storytree-experiments/slopcodebench/full-run/adapter/slop-code-bench/.venv/bin";
 const BENCHMARK = `1287686 ${VENV}/python .venv/bin/slop-code run --agent ../harness/agent.yaml --environment configs/environments/docker.yaml`;
 const LANES = [
-  "    201 /home/mickh/.local/bin/claude -p Write the red tests: a benchmark's processes run as slop-code run from ~/storytree-experiments/slopcodebench",
-  `    203 /usr/bin/node /home/mickh/.npm-global/bin/claude -p confirm ${VENV}/python .venv/bin/slop-code run with ps`,
+  "    201 /home/u/.local/bin/claude -p Write the red tests: a benchmark's processes run as slop-code run from ~/storytree-experiments/slopcodebench",
+  `    203 /usr/bin/node /home/u/.npm-global/bin/claude -p confirm ${VENV}/python .venv/bin/slop-code run with ps`,
   "    205 /usr/bin/codex exec slop-code run",
   "    207 claude -p uv run slop-code run",
 ];
@@ -496,10 +496,10 @@ test("8.59 a benchmark is SlopCodeBench's slop-code run, run directly, by its Py
     [1287686, BENCHMARK],
     [4101, `   4101 ${VENV}/slop-code run --agent agent.yaml`],
     [4103, "   4103 slop-code run"],
-    [4105, "   4105 /usr/bin/python3.12 /home/mickh/bench/.venv/bin/slop-code run --model x"],
+    [4105, "   4105 /usr/bin/python3.12 /home/u/bench/.venv/bin/slop-code run --model x"],
     [4107, "   4107 python3 .venv/bin/slop-code run"],
     [4109, "   4109 uv run slop-code run --agent agent.yaml"],
-    [4111, "   4111 /home/mickh/.local/bin/uv run slop-code run"],
+    [4111, "   4111 /home/u/.local/bin/uv run slop-code run"],
   ];
   for (const [pid, row] of forms) {
     const found = await lagBox.benchmarkRunning({ processes: listing([...LANES, row]) });
@@ -516,12 +516,12 @@ test("8.59 a benchmark is SlopCodeBench's slop-code run, run directly, by its Py
 test("8.59 an agent engine whose prompt names the command, and a program that only holds its words or is another slop-code command, are no benchmark", async () => {
   const rows = [
     ...LANES,
-    "    209 grep -r slop-code run /home/mickh/storytree-experiments",
+    "    209 grep -r slop-code run /home/u/storytree-experiments",
     `    211 ${VENV}/python .venv/bin/slop-code metrics outputs/run-1`,
     "    213 uv run pytest tests/slop-code",
     "    215 /usr/bin/python3 notes.py slop-code run",
     "    217 /usr/bin/slop-code-report run",
-    "    219 vim /home/mickh/notes/slop-code run",
+    "    219 vim /home/u/notes/slop-code run",
   ];
   for (const row of rows) assert.equal(await lagBox.benchmarkRunning({ processes: listing([row]) }), undefined, row.trim());
   assert.equal(await lagBox.benchmarkRunning({ processes: listing(rows) }), undefined, "all of them together");

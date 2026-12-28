@@ -448,3 +448,19 @@ test("8.16 · a running fix session whose engine has written no log yet, its run
   assert.equal(await main(["--all"], b), 0, lines.join("\n"));
   assert.ok(lines.some((line) => /^(?!hand-off).*PR #41 increment_a fix session 1\b.*no log/.test(line)), lines.join("\n"));
 });
+
+test("8.15 · a hung command whose heartbeat lines carry no written_at is timed back from when the lane's log was last modified", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { status: [`${stamp(200)} start increment_g`] });
+  const untimed = beats("toolu_1", "Bash", 162).map(({ written_at, ...beat }) => beat);
+  await touch(join(lanesDir, "pool-increment_g-20261021T084000.log"), 5, ndjson(gateCall(167), untimed));
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.deepEqual(lines, [`concern: increment_g hung: running 3h20m, in one command for 2h47m, its log grown only by heartbeats: Bash: ${GATE}`]);
+});
+
+test("8.15 · a restarted lane whose only log is an earlier run's, ending in heartbeats and last written before this start, is stuck in 8.3's words and does not name the old command", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { status: [`${stamp(95)} start increment_h`] });
+  await touch(join(lanesDir, "pool-increment_h-20261021T064000.log"), 290,
+    ndjson(call("toolu_0", "Bash", { command: "echo an-earlier-run" }, 300), beats("toolu_0", "Bash", 300).slice(0, 20)));
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.deepEqual(lines, ["concern: increment_h stuck: running 1h35m, its log last grew 1h35m ago"]);
+});

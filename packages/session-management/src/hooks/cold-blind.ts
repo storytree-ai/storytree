@@ -200,7 +200,7 @@ export function simpleCommands(command: string, cwd: string, scriptOf: ScriptOf 
       const turns = ticks(token).length % 2 === 1;
       if (spaced || (redirects.length > 0 && !(turns && ticked))) targets.push({ argv: [token.word], words: [token], folder: here, before: redirects, target: redirects.length > 0 });
       else {
-        words.push(token);
+        words.push({ ...token, target: redirects.length > 0 });
         before.push(...redirects);
       }
       if (turns) ticked = !ticked;

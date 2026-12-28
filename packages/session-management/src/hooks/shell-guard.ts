@@ -59,7 +59,7 @@ class Reading {
         if (operator.body !== undefined) this.#documents.push(operator);
         this.#step(operator.op, before[index - 1]?.op);
       }
-      if (words.some((word) => this.#take(word, target))) return true;
+      if (words.some((word) => this.#take(word, word.target || target))) return true;
     }
     return false;
   }

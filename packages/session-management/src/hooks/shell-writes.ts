@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[]; target?: boolean };
 export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
 export type Mode = "whole" | "inside";
 type Token = Word | Operator;

@@ -25,7 +25,7 @@ function keyOf(binding) {
   return property.type === "Property" ? property.key.name : undefined;
 }
 
-const grown = (variable) => variable?.references.some(({ identifier: id }) => id.parent.object === id && GROWS.has(id.parent.property.name) && id.parent.parent.callee === id.parent);
+const fillsOf = (variable) => variable?.references.flatMap(({ identifier: id }) => id.parent.object === id && GROWS.has(id.parent.property.name) && id.parent.parent.callee === id.parent ? id.parent.parent.arguments : []) ?? [];
 
 const picks = (pattern, field) => pattern.properties.some((property) => property.type === "RestElement" || property.key.name === field);
 
@@ -35,11 +35,13 @@ function* returned(node) {
 }
 
 function readsGiven(sourceCode, fn, field) {
-  const [given] = fn.params;
+  const [param] = fn.params;
+  const given = param?.left ?? param;
   if (given?.type === "ObjectPattern") return picks(given, field);
   if (given?.type !== "Identifier") return false;
   return variableOf(sourceCode, given).references.some(({ identifier: id }) => {
     const { parent } = id;
+    if (parent.left === id) return false;
     if (parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern") return picks(parent.id, field);
     return parent.type !== "MemberExpression" || parent.object !== id || parent.computed || parent.property.name === field;
   });
@@ -59,7 +61,7 @@ function follower(sourceCode) {
     const source = sourceOf(variable);
     if (source) {
       if (keyOf(variable.defs[0].name) === field) yield source;
-      yield* reach(source, field, seen);
+      for (const from of [source, ...fillsOf(variable)]) yield* reach(from, field, seen);
     }
     for (const child of children(node)) yield* reach(child, field, seen);
   }
@@ -88,14 +90,17 @@ function tracer(sourceCode) {
     if (list?.type === "Identifier") {
       const variable = unseen(list, seen);
       const source = sourceOf(variable);
-      return (source && grown(variable) && (keyOf(variable.defs[0].name) === field || reads(source, field).length > 0)) || either(source);
+      const fills = fillsOf(variable).length;
+      return (source && fills > 0 && (keyOf(variable.defs[0].name) === field || reads(source, field).length > 0))
+        || (fills > 1 && reads(list, field).length > 0)
+        || either(source);
     }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);
     if (list?.type === "NewExpression") return either(...list.arguments);
     if (list?.type === "CallExpression") {
       const method = methodOf(list);
       const object = bare(unchained(list.callee).object);
-      if (method === "add") return object.type === "NewExpression" && reads(object, field).length > 0;
+      if (method === "add") return either(object) || (object.type === "NewExpression" && reads(object, field).length > 0);
       if (method === "from" && object.name === "Array") return either(list.arguments[0]);
       return LIST_METHODS.has(method) && either(object);
     }

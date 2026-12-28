@@ -2837,6 +2837,14 @@
             "by": "test-criterion",
             "reason": "A test can move one of two tests sharing a number into an added file in a small repository and read the edited file's breaks caught with none weakened, and can retitle a test in place and read that an added file's test under its number is not paired with it."
           }
+        },
+        {
+          "title": "20.67 · An old version's test counts as catching a break, where the new version's tests that ran with it all pass, only when it fails again in a second run of the old version with the same break planted, naming the same tests of that version as the first; a break none of its tests fails on twice is neither caught nor weakened, and a weakening names only the tests that failed both times",
+          "description": "One unrelated failure of an unreliable test in the old version's planted run read as a catch, and no run of the new version could clear it: the report called voice's door.test.ts weakened on a break at plugins/voice/src/host.ts:404, a line neither version runs, because its unreliable 1.25 test happened to fail (hit 8868, friction_78ed225306f0, increment_d9382ddce626). The second run is made before the new version's confirming runs (20.45, 20.59), which a break it clears never needs. It is judged as the first is: one that times out within the report's time leaves the break caught and not weakened, and one the report's time runs out before or during leaves the break not run.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report an edited test file whose old version fails on a break in its first planted run only, one whose old version fails on it both times, and one where one test fails twice and another once, and read no catch and no weakening, a weakening, and a weakening naming the first test alone."
+          }
         }
       ]
     },

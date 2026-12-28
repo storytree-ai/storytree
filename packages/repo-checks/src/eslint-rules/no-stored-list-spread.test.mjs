@@ -105,6 +105,10 @@ const VALID = {
   "another function's lines under the same name": inFile(code(`export function hear(lines: readonly Line[]) {`, `  for (const line of lines) keep(line);`, `}`, `export function widest(lines: string[]) {`, `  return Math.max(...lines.map((line) => line.length));`, `}`)),
   "a query's own rows": inFile(code(`export async function last(db) {`, `  const { rows } = await db.query("SELECT seq FROM line");`, `  return Math.max(...rows.map(({ seq }) => seq));`, `}`)),
   "a Map's set in a loop over stored lines": inFile(code(`export function last(lines: readonly Line[]) {`, `  const latest = new Map<string, number>();`, `  for (const line of lines) latest.set(line.session, line.seq);`, `  return Math.max(...latest.values());`, `}`)),
+  "another list's element by number, after a fill under a computed key": inFile(code(`export function byKind(lines: readonly Line[], groups: Record<string, Line[]>, table: number[][]) {`, `  for (const line of lines) groups[line.kind].push(line);`, `  return Math.max(...table[0]);`, `}`)),
+  "another list's element by string, after a fill under a computed key": inFile(code(`export function byKind(lines: readonly Line[], groups: Record<string, Line[]>, table: Record<string, number[]>) {`, `  for (const line of lines) groups[line.kind].push(line);`, `  return Math.max(...table["k"]);`, `}`)),
+  "a field named as the variable a list was filled under": inFile(code(`export function ofKind(lines: readonly Line[], groups: Record<string, Line[]>, kind: string, box: { kind: number[] }) {`, `  for (const line of lines) groups[kind].push(line);`, `  return Math.max(...box.kind);`, `}`)),
+  "an element under a variable named as a filled field": inFile(code(`export function row(lines: readonly Line[], group: Group, table: Record<string, number[]>, totals: string) {`, `  for (const line of lines) group.totals.push(line.seq);`, `  return Math.max(...table[totals]);`, `}`)),
   "a test file": inFile(CATCH_UP, "packages/x/src/case.test.ts"),
 };
 

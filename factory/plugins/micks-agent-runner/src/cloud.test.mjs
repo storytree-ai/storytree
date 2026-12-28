@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -909,7 +910,7 @@ test("3.68 · a look that fires something, whose fire fails, or that finds the c
 });
 
 const stays = (plugins) => `factory work: its code lives in the factory's ${plugins} plugin, which a cloud lane cannot fetch or push`;
-const askCloud = ({ title = "Sort arcs", body = "Make the CLI's arc list sort by priority.", plugins = [], ...rest }) => whyNotCloud({ id: "x", capabilities: LISTED, title, body, plugins, ...rest });
+const askCloud = ({ title = "Sort arcs", body = "Make the CLI's arc list sort by priority.", plugins = [], ...rest }, ask = whyNotCloud) => ask({ id: "x", capabilities: LISTED, title, body, plugins, ...rest });
 const HELD_PLUGINS = ["experiments", "micks-agent-runner", "micks-dev-loop", "session-manager"];
 
 test("14.22 · an increment whose code lives in a plugin that stands in the checkout's own factory/plugins is not kept off a cloud lane for that plugin, whether its stories or its text name it, and every other reason stands", () => {
@@ -939,12 +940,21 @@ test("14.22 · an increment whose code lives in a plugin that does not stand in 
 test("14.22 · the plugins that keep no increment off a cloud lane are those of the checkout the runner stands in, not of the folder it is run from", async (t) => {
   const elsewhere = await mkdtemp(join(tmpdir(), "cloud-elsewhere-"));
   await mkdir(join(elsewhere, "factory", "plugins", "voice"), { recursive: true });
+  const standing = await mkdtemp(join(tmpdir(), "cloud-standing-"));
+  const plugins = join(standing, "factory", "plugins");
+  const runner = join(plugins, "micks-agent-runner", "src");
+  await mkdir(join(plugins, "made-up-plugin"), { recursive: true });
+  await cp(new URL(".", import.meta.url), runner, { recursive: true });
+  const copy = await import(pathToFileURL(join(runner, "cloud.mjs")).href);
   const from = process.cwd();
   t.after(() => removeTemp(elsewhere));
+  t.after(() => removeTemp(standing));
   try {
     process.chdir(elsewhere);
     assert.equal(askCloud({ plugins: ["micks-dev-loop"] }), undefined);
     assert.equal(askCloud({ plugins: ["voice"] }), stays("voice"));
+    assert.equal(askCloud({ plugins: ["made-up-plugin"] }, copy.whyNotCloud), undefined, "a plugin that stands beside the copied runner");
+    assert.equal(askCloud({ plugins: ["micks-dev-loop"] }, copy.whyNotCloud), stays("micks-dev-loop"), "a plugin the copied runner's factory/plugins lacks");
   } finally {
     process.chdir(from);
   }

@@ -130,7 +130,7 @@ export const LAG_FAMILIES = [
     verbs: [
       lagVerb("reads", "time the page's reads over a seeded library with latency added to every query", "read-latency.mjs", "pnpm lag:reads"),
       lagVerb("desktop", "perform the catalogue's named actions on the desktop app or page and print each against its budget", "desktop-lag.mjs", "pnpm lag:desktop", (args) => refuseStaleFactory(here, args)),
-      lagVerb("box", "the Mint box's lag runs after merges: their status, a tick, a re-baseline, or its timer's install", "lag-box.mjs", "pnpm lag:box"),
+      lagVerb("box", "the Mint box's lag runs after merges: their status, a window started now, a tick, a re-baseline, or its timer's install", "lag-box.mjs", "pnpm lag:box"),
       lagVerb("tailscale", "the Mint box's bytes per Tailscale peer: a UTC day's reading, a sample, or its timer's install", "tailscale-bytes.mjs", "tailscale-bytes.mjs"),
     ],
   },

@@ -1173,16 +1173,17 @@ test("17.26 · every refusal of an owner's grant names the command that puts it 
     const linksNone = await ask("Links nothing?");
     await library.settleQuestion(linksNone, { answer: "Yes" });
     const noLinks = await refusalOf(reviews.grant(library, codeChange, linksNone));
+    const newestEntry = async (id: string) => (await library.history({ id })).at(-1)!.seq;
 
     const named: [string, string][] = [
       [noQuestion, `storytree question list --arc ${arc}`],
-      [notSettled, `storytree question settle ${open} --answer`],
+      [notSettled, `storytree question settle ${open} --answer "<his answer>" --project ${library.name}`],
       [noReview, `storytree quality brief ${increment}`],
       [noSliceReview, `storytree quality brief ${increment} --slice code`],
       [tooEarly, `storytree question new --arc ${arc} `],
       [tooEarly, `--hold ${increment}`],
-      [notLinked, `storytree library edit ${linksOthers} --links ${second},${third},${increment} --project ${library.name}`],
-      [noLinks, `storytree library edit ${linksNone} --links ${increment} --project ${library.name}`],
+      [notLinked, `storytree library edit ${linksOthers} --links ${second},${third},${increment} --project ${library.name} --read ${await newestEntry(linksOthers)}`],
+      [noLinks, `storytree library edit ${linksNone} --links ${increment} --project ${library.name} --read ${await newestEntry(linksNone)}`],
     ];
     assert.deepEqual(named.filter(([refusal, command]) => !refusal.includes(command)), []);
     assert.doesNotMatch(noReview, /--slice/);

@@ -12,7 +12,7 @@ The map is a 3D view that turns, tilts and zooms, so a picture of it is evidence
 
 ## When to use
 
-You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, or a drive agent's drive of a map guardrail or contract, which it judges itself from its own pictures (ADR-1431). Not for flat screens with no map in them, though steps 3 and 6 hold there too.
+You build, drive or read a change drawn on the map or its panels: a frontend-builder's look, or a drive agent's drive of a map guardrail or contract, which it judges itself from its own pictures (ADR-1573 D3). Not for flat screens with no map in them, though steps 3 and 6 hold there too.
 
 
 ## Steps

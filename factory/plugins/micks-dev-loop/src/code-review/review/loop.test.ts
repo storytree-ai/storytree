@@ -1616,7 +1616,7 @@ test("17.27 · the `quality panel` verb and the quality_panel tool both carry ea
     for (const { ground } of members) assert.ok(byVerb.includes(ground!.gap) && byVerb.includes(ground!.test), byVerb);
 
     const grounded = onMainsGap(other.contracts[0]!);
-    const mixed = [...grounded.slice(0, 2), { ...grounded[2]!, ground: { ...grounded[2]!.ground!, contract: other.contracts[1]! } }];
+    const mixed = [grounded[0]!, { ...grounded[1]!, ground: { ...grounded[1]!.ground!, test: "" } }, { ...grounded[2]!, ground: { ...grounded[2]!.ground!, contract: other.contracts[1]! } }];
     const byTool = await tools.quality_panel!(inputs.quality_panel!.parse({ increment: other.change, members: mixed }), call);
     const escalated: PanelVerdict = { verdict: "escalate", after: REVIEW_LIMIT, findings: [`contract ${other.contracts[0]}`], members: mixed };
     assert.deepEqual(await reviews.panels(library.name, other.change), [escalated], byTool.text);

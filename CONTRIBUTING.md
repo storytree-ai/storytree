@@ -60,12 +60,15 @@ protected, so nothing merges without that check. A draft pull request is never m
 a draft to hold it. Storytree ships for Windows first; the macOS run keeps the code working on a Mac
 as it is written, so Mac support later is packaging, not porting.
 
-Each story keeps its code in its own package, `packages/<story>`. `packages/app` and
-`apps/desktop` are the frame, and `packages/cli` is the front door; both stay thin. `pnpm test`
-fails a change that adds a story with no package, puts story code in the frame or the front door,
-or reaches into another story's package files, and no package belongs to no story. The rules and
+Each story keeps its code in its own package, `packages/<story>`. The Desktop app (`packages/app`
+and `apps/desktop`) composes the stories' parts into one experience for the user, and the command
+line (`packages/cli`) lets users and agents work with the system. Their parts are placed by that
+purpose, like any other story's (ADR-1642): a test fixture for the app stays in the app, and a part
+that does another story's job moves to that story. `pnpm test` fails a change that adds a story with
+no package, puts another story's code in the app or the command line, or reaches into another
+story's package files, and no package belongs to no story. The rules and
 the declared stories are in [`packages/repo-checks/src/package-boundaries/package-boundaries.mjs`](packages/repo-checks/src/package-boundaries/package-boundaries.mjs)
-(ADR-0649 D1-D3, in 0.2's decision log, narrowed by ADR-0805: no shared engines).
+(ADR-0649 D1 and D3, in 0.2's decision log, narrowed by ADR-0805: no shared engines).
 
 `pnpm test` runs only what a change can reach, locally and in CI alike: the packages holding a file
 changed since the branch left `main`, plus every package that depends on them. A change it cannot

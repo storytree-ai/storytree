@@ -522,3 +522,15 @@ test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a 
     invalid: [grown(...STARTED_IN_SET, WRITE_NEXT_SPREAD)],
   });
 });
+
+const COPIED = `const next = [...note.fields.links];`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a copy of the record's list with a new object or template literal pushed that only mentions the read (its length), and passes an empty list filled in a for-of over the read with a changed copy of each entry", () => {
+  lint({
+    valid: [inFile(act(READ, EMPTY, `for (const one of note.fields.links) next.push({ ...one, seen: true });`, WRITE_NEXT))],
+    invalid: [
+      grown(COPIED, `next.push({ id: to, at: note.fields.links.length });`, WRITE_NEXT),
+      grown(COPIED, `next.push(\`\${to} \${note.fields.links.length}\`);`, WRITE_NEXT),
+    ],
+  });
+});

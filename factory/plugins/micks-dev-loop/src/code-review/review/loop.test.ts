@@ -1043,7 +1043,8 @@ test("17.13 · an owner's settled answer granting one more review lets the cappe
       await reviews.brief(library, increment, DIFF);
       await reviews.take(library.name, increment, notMet(iteration));
     }
-    await assert.rejects(reviews.brief(library, increment, DIFF), /Raise an open question/);
+    const toPanel = (error: Error) => error.message.includes(arc) && error.message.includes(`contract ${contracts[0]} not met`) && error.message.includes(`quality panel ${increment}`) && !/Raise an open question/.test(error.message);
+    await assert.rejects(reviews.brief(library, increment, DIFF), toPanel);
 
     const question = await library.raiseQuestion({ arc, title: "One more review?", stakes: "The form is capped", statement: "Let it run one more review?", context: "The finding came from a stale branch", options: "A. One more review. B. Start over.", links: [increment] });
     const elsewhere = await library.raiseQuestion({ arc, title: "Another thing?", stakes: "s", statement: "s", context: "c", options: "A. B." });
@@ -1059,7 +1060,7 @@ test("17.13 · an owner's settled answer granting one more review lets the cappe
     assert.deepEqual(granted.grant, grant);
     assert.match(briefText(granted), new RegExp(`${question.id}.*Yeah, sure: option A`));
     await reviews.take(library.name, increment, notMet(REVIEW_LIMIT + 1));
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes(arc) && /Raise an open question/.test(error.message));
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => toPanel(error) && /reviews 1, 2, 3, 4 counted/.test(error.message));
     await assert.rejects(reviews.grant(library, increment, question.id), /settled before review 4/);
   });
 });

@@ -59,7 +59,7 @@ Run from the repository's root; those that read the library or storytree's TypeS
 - `launch.mjs cloud`: the cloud overflow trial's switch, counts and lanes (ADR-1264).
 - `runner.mjs run <brief-file> <log> <err> [add-dir ...]`, `runner.mjs status`: one lane, and the engine reading.
 - `feed.mjs reoffer <increment> [--project <name>] --reason "…"`: offer an increment the pool gave up on to it again.
-- `health.mjs [--all]`: concerns, then with `--all` what is healthy too; exits 1 on a concern. It changes nothing.
+- `health.mjs [--all]`: concerns, then with `--all` what is healthy too; exits 1 on a concern. It changes nothing. A lane or fix session silent but for the engine's heartbeat lines for 90 minutes is a concern naming the command it is hung in.
 - `lane-report.mjs --increment <id> --cause <text> --error <text> --doing <text>`: what a cloud lane runs once its hour of
   waiting for the library is over (ADR-1628): one report to the private bucket, without the library; each text may be
   `@<file>`. It reads `STORYTREE_LANE_REPORT_BUCKET` and `STORYTREE_LANE_REPORT_SECRET`

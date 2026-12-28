@@ -285,6 +285,25 @@ test("3.68 a redirect's target naming old library source is refused, and reads o
   });
 });
 
+test("3.68 a git history read of old library source, and a cd to the old checkout before a relative read, are refused behind a redirect whose target is written with a backtick substitution holding spaces", async () => {
+  await withTempDir((dir) => {
+    const { rebuild, old, oldSha, fence } = oldAndRebuild(dir);
+    const oldShow = `git show ${oldSha}:packages/library/src/store.ts`;
+    const wrong: string[] = [];
+    for (const command of [
+      `> \`mktemp -u\` ${oldShow}`,
+      `2>log.\`date +%F\` ${oldShow}`,
+      "> `mktemp -u` git diff main",
+      `> \`mktemp -u\` cd "${old}" && cat packages/library/src/store.ts`,
+    ]) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      if (answer === undefined) wrong.push(`${command} should be refused, but it went through`);
+      else refusedWith(answer, command);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
 function piloted(dir: string): { fence: Fence; read: string } {
   const fence: Fence = { base: POLISH_FENCE.base, pilot: path.join(dir, "storytree-experiments", "library-rebuild-pilot"), records: [...RECORDS] };
   return { fence, read: JSON.stringify(call(dir, "Read", { file_path: path.join(fence.pilot, "analysis.json") })) };

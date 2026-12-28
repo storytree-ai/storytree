@@ -470,3 +470,39 @@ test("3.59 · a kill from a search stays refused when a redirect's target is a s
     "<<'EOF' bash\npkill -f gate\nEOF",
   ]), []);
 });
+
+test("3.59 · a kill from a search is refused when a redirect's target opens a backtick substitution holding spaces, before the kill or holding the pkill itself", () => {
+  assert.deepEqual(letThrough([
+    "> `mktemp -u` kill `pgrep -f gate`",
+    "kill > `mktemp -u` `pgrep -f gate`",
+    "echo stopping > `pkill -f gate`",
+    "> `pkill -f gate` echo stopping",
+  ]), []);
+});
+
+test("3.59 · a script written from a here-document and run by a redirect's target that is a backtick substitution is refused when its body kills from a search", () => {
+  const written = (run: string) => `cat <<'EOF' > stop.sh\npkill -f gate\nEOF\n${run}`;
+  assert.deepEqual(letThrough([
+    written("echo stopping > `./stop.sh`"),
+    written("echo stopping 2>`./stop.sh`"),
+    written("> `./stop.sh` echo stopping"),
+  ]), []);
+});
+
+test("3.59 · around a command holding only a redirect the separators, pipes and brackets still hold: a search after it inside a substitution is fed to the kill, and a search ended before it is not carried into the pipe after it", () => {
+  const killing = ["kill $(> gate.log; pgrep -f gate)", "xargs kill < <(> gate.log; pgrep -f gate)"];
+  const harmless = ["pgrep -f gate; > gate.log | xargs kill", "pgrep -f gate\n> gate.log | xargs kill"];
+  assert.deepEqual({ letThrough: letThrough(killing), refused: harmless.filter(killsFromSearch) }, { letThrough: [], refused: [] });
+});
+
+test("3.59 · a kill from a search is refused behind a redirect whose target is written with a backtick substitution holding spaces", () => {
+  assert.deepEqual(letThrough([
+    "2>log.`date +%F` pkill -f gate",
+    ">>gate.`date +%s`.log pkill -f gate",
+    "sudo 2>log.`date +%F` pkill -f gate",
+    "2>log.`date +%F` pgrep -f gate | xargs kill",
+    "pgrep -f gate | 2>log.`date +%F` xargs kill",
+    "> `mktemp -u` bash -c 'pkill -f gate'",
+    "> `mktemp -u` eval pkill -f gate",
+  ]), []);
+});

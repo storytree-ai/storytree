@@ -1,15 +1,9 @@
 import { FUNCTIONS, TEST_FILE } from "./assertions.mjs";
-import { children, methodOf, repoFile, unchained } from "./nodes.mjs";
+import { bare, children, methodOf, repoFile, unchained, variableOf } from "./nodes.mjs";
 
 const EDIT = /^edit(?:[A-Z]\w*)?$/;
 const TAKES_STORED = /^edit(?:Increment|Arc|Question)$/;
-const TYPED = new Set(["TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression"]);
 const LIST_METHODS = new Set(["filter", "flatMap", "map", "reverse", "slice", "sort", "toReversed", "toSorted"]);
-
-function bare(node) {
-  const inner = unchained(node);
-  return TYPED.has(inner?.type) ? bare(inner.expression) : inner;
-}
 
 const isReference = (id) => id.parent.computed || (id.parent.property !== id && id.parent.key !== id);
 
@@ -31,16 +25,8 @@ function keyOf(binding) {
 }
 
 function follower(sourceCode) {
-  function variableOf(id) {
-    for (let scope = sourceCode.getScope(id); scope; scope = scope.upper) {
-      const variable = scope.set.get(id.name);
-      if (variable) return variable;
-    }
-    return undefined;
-  }
-
   function unseen(id, seen) {
-    const variable = variableOf(id);
+    const variable = variableOf(sourceCode, id);
     if (seen.has(variable)) return undefined;
     seen.add(variable);
     return variable;
@@ -69,11 +55,11 @@ function follower(sourceCode) {
     }
   }
 
-  return { variableOf, unseen, reads, record };
+  return { unseen, reads, record };
 }
 
 function tracer(sourceCode) {
-  const { variableOf, unseen, reads, record } = follower(sourceCode);
+  const { unseen, reads, record } = follower(sourceCode);
 
   function extended(node, field, seen) {
     const list = bare(node);
@@ -109,7 +95,7 @@ function tracer(sourceCode) {
   function oneWrite(fn, seen) {
     if (fn.parent.type === "CallExpression" && methodOf(fn.parent) === "inOneWrite") return true;
     if (fn.type !== "FunctionDeclaration" || fn.parent.type.startsWith("Export") || seen.has(fn)) return false;
-    const uses = variableOf(fn.id).references.map(({ identifier }) => identifier).filter((id) => !within(id, fn));
+    const uses = variableOf(sourceCode, fn.id).references.map(({ identifier }) => identifier).filter((id) => !within(id, fn));
     return uses.length > 0 && uses.every((id) => id.parent.callee === id && inOneWrite(id, [], new Set([...seen, fn])));
   }
 

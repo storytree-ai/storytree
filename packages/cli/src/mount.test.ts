@@ -222,4 +222,8 @@ test("1.54 · The command door hands a verb the agent runner's watcher, read thr
     assert.equal(typeof runner[name], "function", `the agent runner's watch interface declares ${name}`);
     assert.equal(got![name], runner[name], `the watcher handed carries the agent runner's ${name}`);
   }
+  for (const job of ["verify", "automerge"]) {
+    assert.equal((got!.FOLLOWERS as ReadonlySet<string> | undefined)?.has(job), true, `the watcher handed carries FOLLOWERS holding ${job}, a job that only reports on the others`);
+  }
+  assert.equal(got!.FOLLOWERS, runner.FOLLOWERS, "the FOLLOWERS handed are the agent runner's own");
 });

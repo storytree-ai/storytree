@@ -2896,7 +2896,8 @@ test("4.60 · a check cancelled because a newer run of its concurrency group too
   assert.deepEqual(read.checks, ["verify on Windows"], "only the cancel no newer run explains");
 });
 
-test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's", () => {
+test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's; ./watch hands those follower jobs as FOLLOWERS, verify and automerge", () => {
+  assert.deepEqual(watching.FOLLOWERS, new Set(["verify", "automerge"]), "the follower jobs ./watch hands");
   const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
   const check = (name, run, conclusion, ...messages) => ({ __typename: "CheckRun", name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion,
     detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/9${run}${name.length}`, annotations: { nodes: messages.map((message) => ({ message })) } });

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -u
+command -v node >/dev/null 2>&1 || PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -n1):$PATH"
+P="$HOME/code/storytree03/factory/plugins/micks-agent-runner"
+T="$(cd "$P" && node --input-type=module -e 'process.stdout.write(import.meta.resolve("tsx"))')" || exit 1
+exec node --import "$T" "$P/src/claude-kimi.mjs" "$@"

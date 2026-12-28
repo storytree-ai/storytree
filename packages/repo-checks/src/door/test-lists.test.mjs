@@ -37,6 +37,16 @@ test("13.2 · packages/sessions-list/src/view/row-detail-smoke.test.ts is an ALO
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
+test("13.2 · factory/plugins/micks-dev-loop/src/code-review/review/review.test.ts is an ALONE unit", () => {
+  const proof = "factory/plugins/micks-dev-loop/src/code-review/review/review.test.ts";
+  assert.ok(ALONE.includes(proof), ALONE.join(", "));
+});
+
+test("13.2 · factory/plugins/micks-dev-loop/src/code-review/mutation/mutation.test.ts is an ALONE unit", () => {
+  const proof = "factory/plugins/micks-dev-loop/src/code-review/mutation/mutation.test.ts";
+  assert.ok(ALONE.includes(proof), ALONE.join(", "));
+});
+
 test("13.3 storytree's pnpm test takes the run hold a plugin this computer names contributes, past its scope decision, and lets it go once its run has ended", (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "test-hold-"));
   t.after(() => removeTemp(dir));

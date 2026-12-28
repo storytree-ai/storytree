@@ -1,0 +1,28 @@
+{
+  "capability": "14 · A pool lane starts claimed, in its worktree, named and briefed",
+  "exceptions": {
+    "claude-kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+    "engine.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+    "exemptions-watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "github-app.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "health.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+    "interface.d.mts": "23 · storytree loads this plugin in agent-pool's place, through its declared interface",
+    "interface.mjs": "23 · storytree loads this plugin in agent-pool's place, through its declared interface",
+    "kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+    "lane-reports.mjs": "37 · The Mint box collects cloud lanes' reports from the bucket",
+    "log-growth.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+    "node-watch.mjs": "12 · The watcher keeps storytree's pinned Node.js from hiding a security fix",
+    "pause.mjs": "24 · The pool pauses for a drain and resumes",
+    "policy-verbs.mjs": "28 · The Mint pool follows the library's pool policy",
+    "pool-config.mjs": "21 · Pool health warns 30 days before a box credential lapses",
+    "queue.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+    "reclone.mjs": "25 · A machine moves onto a fresh clone of the repository, keeping its old checkout",
+    "read-failures.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "release-watch.mjs": "19 · The watcher reruns a release red only the runner caused on a growing schedule",
+    "sweep.mjs": "27 · The lanes folder sheds finished lanes' logs and caps the factory-health log",
+    "test-line.mjs": "30 · The Mint box admits engines by measured headroom, kept for the manager and voice",
+    "security-brief.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "services.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for"
+  }
+}

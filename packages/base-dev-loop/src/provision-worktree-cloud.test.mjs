@@ -446,6 +446,49 @@ test("3.12 a failed step is logged naming it and stops the rest, never failing t
   }
 });
 
+function ownPlugin(f, name = "micks-dev-loop") {
+  mkdirSync(path.join(f.root, "factory", "plugins", name), { recursive: true });
+  writeFileSync(path.join(f.root, "factory", "plugins", name, "package.json"), JSON.stringify({ name }));
+  return f;
+}
+const namings = (f) => f.steps.filter((s) => s.step === "run").map((s) => s.args);
+
+test("3.18 · a cloud session names a plugin that stands in the checkout's own factory/plugins with no token and no clone", (t) => {
+  for (const env of [{ CLAUDE_CODE_REMOTE: "true" }, { CLAUDE_CODE_REMOTE: "true", FACTORY_READ_TOKEN: "" }]) {
+    const f = ownPlugin(factory(t));
+    const result = cloudFactory({ ...f.options, env });
+    assert.equal(result.ok, true, result.message);
+    assert.deepEqual(f.steps.map((s) => [s.step, s.args]), [["run", PLUGIN_NAMED]]);
+    assert.equal(existsSync(f.folder), false);
+  }
+  const other = ownPlugin(factory(t), "another-plugin");
+  cloudFactory({ ...other.options, env: { CLAUDE_CODE_REMOTE: "true" } });
+  assert.deepEqual(other.steps, [], "another plugin in the checkout does not stand for the one the hook names");
+  const local = ownPlugin(factory(t));
+  cloudFactory({ ...local.options, env: {} });
+  assert.deepEqual(local.steps, [], "outside a cloud container nothing is named");
+});
+
+test("3.18 · a plugin that stands in the checkout stays named, and is named once, when the clone the hook also names fails or cannot be installed, and the clone is still made when its token is set", (t) => {
+  for (const [options, ran] of [[{}, ["git", "install"]], [{ gitStatus: 128 }, ["git"]], [{ installOk: false }, ["git", "install"]]]) {
+    const f = ownPlugin(factory(t, options));
+    cloudFactory(f.options);
+    assert.deepEqual(namings(f), [PLUGIN_NAMED], JSON.stringify(options));
+    assert.deepEqual(f.steps.filter((s) => s.step !== "run").map((s) => s.step), ran, JSON.stringify(options));
+  }
+});
+
+test("3.18 · when naming the plugin that stands in the checkout fails, the step is logged, the result is that failure and no clone is attempted, with the clone's token set or unset", (t) => {
+  for (const env of [{ CLAUDE_CODE_REMOTE: "true" }, { CLAUDE_CODE_REMOTE: "true", FACTORY_READ_TOKEN: FACTORY_TOKEN }]) {
+    const f = ownPlugin(factory(t, { runOk: false }));
+    const result = cloudFactory({ ...f.options, env });
+    assert.deepEqual(result, { ok: false, done: false }, JSON.stringify(env));
+    assert.deepEqual(f.steps.map((s) => [s.step, s.args]), [["run", PLUGIN_NAMED]]);
+    assert.equal(existsSync(f.folder), false);
+    assert.ok(f.lines.some((line) => /settings set module micks-dev-loop plugin micks-dev-loop.*fail/i.test(line)), f.lines.join(" | "));
+  }
+});
+
 test("3.12 as a cloud session-start hook given --factory, --factory-token and --factory-plugin with that token variable unset, it exits 0 and tells the session that the factory at that address was not loaded because that variable is not set", async (t) => {
   const root = worktree(t, "current");
   const home = mkdtempSync(path.join(tmpdir(), "cloud-factory-home-"));

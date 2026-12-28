@@ -1,0 +1,39 @@
+{
+  "name": "experiments",
+  "story": "story_c2dbcf855db2",
+  "private": true,
+  "type": "module",
+  "description": "Experiments (storytree's story_c2dbcf855db2, ADR-1064): an experiment written down before it runs, and its arms given throwaway libraries; cut back to what the library rebuild pilot used (ADR-1474); moved here from storytree's packages/experiments (increment_abda8ab91e3c), standing in for storytree's built-in experiments",
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./verbs": "./src/record/verbs.ts",
+    "./record": "./src/record/record.ts"
+  },
+  "dependencies": {
+    "@storytree/keys": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/project-and-caller": "workspace:*",
+    "pg": "^8.23.0",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "workspace:*",
+    "@types/node": "^24.13.6",
+    "@types/pg": "^8.23.1",
+    "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "interface": 1,
+    "plan": "./plan.json",
+    "verbs": [
+      {
+        "from": "./verbs",
+        "export": "EXPERIMENT_FAMILIES"
+      }
+    ]
+  }
+}

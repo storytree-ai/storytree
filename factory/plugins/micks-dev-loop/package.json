@@ -1,0 +1,122 @@
+{
+  "name": "micks-dev-loop",
+  "story": "story_95ed402f9bd3",
+  "testLimitMs": 900000,
+  "private": true,
+  "type": "module",
+  "description": "Mick's dev loop (storytree's story_95ed402f9bd3, ADR-1192 D2): the personal checks storytree's pnpm gate runs in his checkouts, the guidance build storytree's pnpm build:guidance runs, the library tools its pnpm library:export, library:restore and record:acceptance run, the lag instruments its pnpm lag:reads, lag:desktop and lag:box run, the scripts that carry its repository to a new one, the evidence sweep its pnpm evidence:sweep runs, and the coverage survey and test ratio its pnpm survey:coverage and test-ratio run, the heavy-run lock its pnpm test and pnpm gate hold, and code review (the change-reviewer's quality checks, QA ledger and mutation report, moved here from storytree's packages/quality-assurance, ADR-1209), and Architecture checks' check command, claim check, placement report and graduated checks (moved from storytree's packages/guardrails, increment_9a2329880e8b; the package and allocation rules they run stay storytree's repo-checks', ADR-1199 D5), added as a part of its own, standing in for none of storytree's",
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "exports": {
+    "./gate-steps": "./src/gate-steps.mjs",
+    "./verbs": "./src/verbs.mjs",
+    "./holds": "./src/holds.mjs",
+    "./code-review": "./src/code-review/index.ts",
+    "./code-review/verbs": "./src/code-review/verbs.ts",
+    "./code-review/project-records": "./src/code-review/ledger/project-records.ts",
+    "./architecture/verbs": "./src/architecture/verbs.ts",
+    "./architecture/claim-checks": "./src/architecture/claim-checks.ts",
+    "./heavy-lock": "./src/heavy-lock.mjs"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.9",
+    "@storytree/base-dev-loop": "workspace:*",
+    "@storytree/ci-health": "workspace:*",
+    "@storytree/leases": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/map": "workspace:*",
+    "@storytree/plugin-loader": "workspace:*",
+    "@storytree/project-and-caller": "workspace:*",
+    "@storytree/repo-checks": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "micks-agent-runner": "workspace:*",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "interface": 1,
+    "plan": "./plan.json",
+    "verbs": [
+      {
+        "from": "./verbs",
+        "export": "GUIDANCE_FAMILIES"
+      },
+      {
+        "from": "./verbs",
+        "export": "LIBRARY_TOOLS_FAMILIES"
+      },
+      {
+        "from": "./verbs",
+        "export": "LAG_FAMILIES"
+      },
+      {
+        "from": "./verbs",
+        "export": "REPO_CARRY_FAMILIES"
+      },
+      {
+        "from": "./verbs",
+        "export": "EVIDENCE_FAMILIES"
+      },
+      {
+        "from": "./verbs",
+        "export": "COVERAGE_FAMILIES"
+      },
+      {
+        "from": "./code-review/verbs",
+        "export": "QUALITY_FAMILIES"
+      },
+      {
+        "from": "./architecture/verbs",
+        "export": "CHECK_FAMILIES"
+      },
+      {
+        "from": "./gate-steps",
+        "export": "GATE_CHECK_FAMILIES"
+      }
+    ],
+    "gateSteps": [
+      {
+        "from": "./gate-steps",
+        "export": "gateSteps"
+      }
+    ],
+    "runHolds": [
+      {
+        "from": "./holds",
+        "export": "runHolds"
+      }
+    ],
+    "tools": [
+      {
+        "from": "./code-review",
+        "export": "qualityToolParts"
+      }
+    ],
+    "guidance": [
+      {
+        "from": "./code-review",
+        "export": "qualityGuidance"
+      }
+    ],
+    "projectRecords": [
+      {
+        "from": "./code-review/project-records",
+        "export": "projectRecords"
+      }
+    ],
+    "claimChecks": [
+      {
+        "from": "./architecture/claim-checks",
+        "export": "claimChecks"
+      }
+    ]
+  }
+}

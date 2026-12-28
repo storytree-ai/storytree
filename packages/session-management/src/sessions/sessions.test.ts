@@ -53,14 +53,15 @@ test('4.1 a start line makes a live session labelled "Claude Code", with its fol
 
 test("4.2 with no line for longer than the quiet time the session reads as idle, and after its end line it reads as ended", async () => {
   await withProject(async (log, project) => {
+    const quietMs = QUIET_MS;
     const start = await log.append(project, { ...CLAUDE, kind: "session-started", how: "startup" });
-    const [atQuietTime] = await readSessions(log, project, { now: after(start, QUIET_MS) });
+    const [atQuietTime] = await readSessions(log, project, { now: after(start, QUIET_MS), quietMs });
     assert.equal(atQuietTime?.state, "working", "still live at the end of the quiet time");
-    const [pastQuietTime] = await readSessions(log, project, { now: after(start, QUIET_MS + 1) });
+    const [pastQuietTime] = await readSessions(log, project, { now: after(start, QUIET_MS + 1), quietMs });
     assert.equal(pastQuietTime?.state, "waiting", "idle once the quiet time has passed");
 
     const end = await log.append(project, { ...CLAUDE, kind: "session-ended", reason: "other" });
-    const [ended] = await readSessions(log, project, { now: after(end, 1_000) });
+    const [ended] = await readSessions(log, project, { now: after(end, 1_000), quietMs });
     assert.equal(ended?.state, "ended", "ended by its end line, however recent");
     assert.equal(ended?.lastSeenAt, end.at);
   });
@@ -85,7 +86,7 @@ test('4.4 a Codex session whose hooks never ran, but which calls a storytree too
     await log.append(project, { ...CLAUDE, kind: "session-started", how: "startup" });
     const codex = { session: "codex-1", harness: "codex", source: "tool", folder: "/work/site" } satisfies Partial<NewLine>;
     const called = await log.append(project, { ...codex, kind: "tool-called", tool: "show_plan" });
-    const sessions = await readSessions(log, project, { now: after(called, 1_000) });
+    const sessions = await readSessions(log, project, { now: after(called, 1_000), quietMs: QUIET_MS });
     assert.deepEqual(
       sessions.map(({ session, label, state, hooksRunning }) => ({ session, label, state, hooksRunning })),
       [

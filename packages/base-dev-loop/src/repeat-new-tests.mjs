@@ -1,20 +1,35 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startedDirectly } from "./started-directly.mjs";
 
 export const TIMES = 5;
+const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const NUMBERED = /^\d+\.\d+/;
-const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|(?=\/)(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*)\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const OPENER = /\/\/[^\r\n]*|\/\*|["'`]|\/(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*\/)/gm;
+const LITERAL = {
+  "/*": /\/\*(?:[\s\S]*?(\*\/)|[\s\S]*)/y,
+  '"': /"(?:\\.|[^"\\])*("?)/y,
+  "'": /'(?:\\.|[^'\\])*('?)/y,
+  "`": /`(?:\\.|[^`\\])*(`?)/y,
+  "/": /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]?|[^/\\\r\n[])*(\/[a-z]*)?/y,
+};
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*)\(/g;
 const BODY = /^\s*(?::[^={]*)?(?:=>\s*)?\{/;
 const COOKED = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
 const escaped = (value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+const hashOf = (body) => createHash("sha256").update(body).digest("hex").slice(0, 16);
+
+function take(list, item) {
+  const at = list.indexOf(item);
+  return at >= 0 && list.splice(at, 1).length > 0;
+}
 
 function cooked(value) {
   return value.replace(/\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_, escape) =>
@@ -42,6 +57,11 @@ function split(code, from, to) {
     }
   }
   return [...pieces, [start, to]];
+}
+
+function bodyOf(text, code, from, to) {
+  const [start, end] = split(code, from, to).findLast(([start, end]) => code.slice(start, end).trim() !== "") ?? [to, to];
+  return text.slice(start, end).replace(/\s+/g, " ").trim();
 }
 
 function wrapped(text, code, strings) {
@@ -76,19 +96,42 @@ function wrapped(text, code, strings) {
         test += value ?? `\${${part}}`;
         pattern += value === undefined ? ".*" : escaped(value);
       });
-      return { line: text.slice(0, index).split("\n").length, test, pattern, body: text.slice(args[0][1], close).replace(/\s+/g, " ").trim() };
+      return { line: text.slice(0, index).split("\n").length, test, pattern, body: bodyOf(text, code, args[0][1], close) };
     }));
 }
 
-function titlesIn(text) {
+function inert(text) {
   const strings = [];
-  const code = text.replace(INERT, (token, quote, at) => {
-    if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
-    return token.replace(/[^\r\n]/g, " ");
-  });
+  const unclosed = {};
+  let code = "";
+  let kept = 0;
+  OPENER.lastIndex = 0;
+  for (let found = OPENER.exec(text); found !== null; found = OPENER.exec(text)) {
+    let [token] = found;
+    const at = found.index;
+    const literal = LITERAL[token];
+    if (literal !== undefined) {
+      if (at < unclosed[token]) continue;
+      literal.lastIndex = at;
+      const [whole, closed] = literal.exec(text);
+      if (!closed) {
+        unclosed[token] = at + whole.length;
+        continue;
+      }
+      if (token !== "/*" && token !== "/") strings.push({ at, end: at + whole.length, value: whole.slice(1, -1), template: token === "`" });
+      token = whole;
+    }
+    code += text.slice(kept, at) + token.replace(/[^\r\n]/g, " ");
+    kept = OPENER.lastIndex = at + token.length;
+  }
+  return { code: code + text.slice(kept), strings };
+}
+
+function titlesIn(text) {
+  const { code, strings } = inert(text);
   return [...strings
     .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
-    .map(({ at, end, value }) => ({ line: text.slice(0, at).split("\n").length, test: cooked(value), pattern: escaped(cooked(value)), body: text.slice(end, closeOf(code, end)).replace(/\s+/g, " ").trim() })),
+    .map(({ at, end, value }) => ({ line: text.slice(0, at).split("\n").length, test: cooked(value), pattern: escaped(cooked(value)), body: bodyOf(text, code, end, closeOf(code, end)) })),
   ...wrapped(text, code, strings)];
 }
 
@@ -149,7 +192,7 @@ export function newTests(diff, { readFile, readBlob }) {
       if (left === 0) return true;
       moved.set(body, left - 1);
       return false;
-    }).map(({ line, test, pattern }) => ({ file, line, test, pattern }));
+    }).map(({ line, test, pattern, body }) => ({ file, line, test, pattern, body }));
   });
 }
 
@@ -157,11 +200,36 @@ export function namePattern(tests) {
   return `^(?:${[...new Set(tests.map(({ test, pattern }) => pattern ?? escaped(test)))].join("|")})$`;
 }
 
-export function changeNewTests(root, base = "origin/main") {
-  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  const diff = git("diff", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").trim());
+function gitIn(cwd) {
+  return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+}
+
+export function diffTests(root, diff) {
+  const git = gitIn(root);
   const quiet = (read) => { try { return read(); } catch { return undefined; } };
-  return newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
+  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
+  const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
+  const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
+  return { tests, kept: tests.filter(({ body }) => !take(listed, hashOf(body))) };
+}
+
+function changeTests(root, base = "origin/main") {
+  const git = gitIn(root);
+  return diffTests(root, git("diff", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").trim()));
+}
+
+export function changeNewTests(root, base) {
+  return changeTests(root, base).kept;
+}
+
+function writeMoved(root, folder) {
+  const git = gitIn(path.resolve(folder));
+  const theirs = git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0").filter((file) => TEST_FILE.test(file))
+    .flatMap((file) => titlesIn(git("cat-file", "blob", `HEAD:./${file}`)).map(({ body }) => hashOf(body)));
+  const { tests } = changeTests(root);
+  const held = tests.map(({ body }) => hashOf(body)).filter((hash) => take(theirs, hash));
+  writeFileSync(path.join(root, MOVED), `${JSON.stringify(held, null, 2)}\n`);
+  console.log(`repeat: listed ${held.length} of ${tests.length} new tests as moved in ${MOVED}`);
 }
 
 function reds(root) {
@@ -205,8 +273,14 @@ export function repeatTests({ root, tests, times = TIMES, entry, env = process.e
 
 if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
-  const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
   const root = process.cwd();
-  const entry = args.find((arg) => !arg.startsWith("--")) ?? path.relative(root, fileURLToPath(new URL("./test.mjs", import.meta.url)));
-  process.exitCode = repeatTests({ root, tests: changeNewTests(root), times, entry: ["--import", "tsx", entry] });
+  const movedFrom = args.indexOf("--moved-from");
+  if (movedFrom >= 0) writeMoved(root, args[movedFrom + 1]);
+  else {
+    const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
+    const entry = args.find((arg) => !arg.startsWith("--")) ?? path.relative(root, fileURLToPath(new URL("./test.mjs", import.meta.url)));
+    const { tests, kept } = changeTests(root);
+    if (kept.length < tests.length) console.log(`repeat: ${tests.length - kept.length} counted as moved, listed in ${MOVED}`);
+    process.exitCode = repeatTests({ root, tests: kept, times, entry: ["--import", "tsx", entry] });
+  }
 }

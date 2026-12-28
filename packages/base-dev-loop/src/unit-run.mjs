@@ -11,25 +11,32 @@ import { parseJunit } from "./junit.mjs";
 import { removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
+import { defaultUnitLimit, LEARN_FROM_PASSES, readJsonLines, RECENT_PASSES, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_MS, unitLimit } from "./unit-limit.mjs";
 
-const SESSION_VARIABLES = [...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV];
+const LANE_VARIABLES = new Set([
+  ...WATCHED_HARNESSES.flatMap((harness) => (harness.shellSession === undefined ? [] : [harness.shellSession])), SESSION_ENV,
+  "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "STORYTREE_GITHUB_AS", "STORYTREE_LANE_RUN", "STORYTREE_LANE_INCREMENT",
+  "STORYTREE_SESSION_FILE", "STORYTREE_FACTORY", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "ENABLE_CLAUDEAI_MCP_SERVERS", "AI_AGENT",
+]);
+const LANE_FAMILIES = /^(?:GIT_CONFIG_|CLAUDE|CODEX_|KIMI_|ANTHROPIC_)/;
+const GH_WRAPPER = /(?:^|[\\/])plugins[\\/]micks-agent-runner[\\/]box[\\/]gh[\\/]?$/;
+
+export function laneFreeEnv(env) {
+  return Object.fromEntries(Object.entries(env)
+    .filter(([name]) => !LANE_VARIABLES.has(name) && !LANE_FAMILIES.test(name))
+    .map(([name, value]) => [name, name.toUpperCase() === "PATH" ? value?.split(path.delimiter).filter((folder) => !GH_WRAPPER.test(folder)).join(path.delimiter) : value]));
+}
 
 export const TEST_LIMIT_MS = 60_000;
-export const UNIT_LIMIT_MS = 180_000;
-const CLOUD_UNIT_LIMIT_MS = 810_000;
 export const EXIT_GRACE_MS = 20_000;
 export const CAPTURE_LIMIT_MS = 10_000;
 export { windowsProcesses, windowsThreads };
-export const UNIT_LIMIT_FLOOR_MS = 60_000;
-export const UNIT_LIMIT_CEILING_MS = 900_000;
+export { clearUnitLimit, defaultUnitLimit, setUnitLimit, statedLimit, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_FLOOR_MS, UNIT_LIMIT_MS, unitLimit } from "./unit-limit.mjs";
 const BUSY_SHARE = 0.25;
 export const DEADLINE_GRACE_MS = 30_000;
-const LEARN_FROM_PASSES = 5;
-const RECENT_PASSES = 20;
 export const TIMING_ROWS_KEPT = 2 * RECENT_PASSES;
 const TEST_LIMIT_FACTOR = 3;
 const TRIM_TIMINGS_AT = 5_000;
-const limitsFile = (home) => path.join(home, "test-limits.json");
 
 const tsx = import.meta.resolve("tsx");
 const reporter = fileURLToPath(new URL("./test-running-reporter.mjs", import.meta.url));
@@ -66,9 +73,7 @@ function prepareEvidence({ evidence, root, platform, env }) {
 
 function childEnv(env) {
   const { NODE_TEST_CONTEXT: _, STORYTREE_TEST_EVIDENCE: _evidence, ...own } = env;
-  for (const name of SESSION_VARIABLES) delete own[name];
-  delete own.STORYTREE_FACTORY;
-  return own;
+  return laneFreeEnv(own);
 }
 
 function makeUnitTemp() {
@@ -416,35 +421,6 @@ function stillRunning(runningFile) {
   return result;
 }
 
-export function defaultUnitLimit(env = process.env) {
-  const ms = Number(env.STORYTREE_UNIT_LIMIT_MS);
-  const given = env.STORYTREE_UNIT_LIMIT_MS && Number.isFinite(ms) && ms > 0;
-  if (env.CLAUDE_CODE_REMOTE === "true" && !(given && ms > CLOUD_UNIT_LIMIT_MS)) return { ms: CLOUD_UNIT_LIMIT_MS, source: "cloud container" };
-  return given ? { ms, source: "STORYTREE_UNIT_LIMIT_MS" } : { ms: UNIT_LIMIT_MS, source: "default" };
-}
-
-export function unitLimit(unit, { home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
-  const here = readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit === unit && row.platform === platform && row.arch === arch);
-  const rows = here.filter((row) => (row.jobs ?? 1) === jobs);
-  const set = readLimits(home)[unit];
-  const recent = (all) => all.filter((row) => row.result === "pass").slice(-RECENT_PASSES);
-  const twiceSlowest = (passes) => Math.ceil((2 * Math.max(...passes.map((row) => row.ms))) / 1000) * 1000;
-  const passes = recent(rows);
-  const anyPasses = recent(here);
-  let { ms, source } = defaultUnitLimit(env);
-  if (set) [ms, source] = [set.ms, `set: ${set.reason}`];
-  else if (passes.length >= LEARN_FROM_PASSES) {
-    const learned = Math.max(UNIT_LIMIT_FLOOR_MS, twiceSlowest(passes));
-    if (source !== "default" && learned < ms) source = `${source}, above its learned ${learned / 1000} s`;
-    else [ms, source] = [learned, "learned"];
-  }
-  else if (anyPasses.length > 0 && twiceSlowest(anyPasses) > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, twiceSlowest(anyPasses)), "twice its slowest pass, too few to learn from"];
-  const lastPass = rows.findLastIndex((row) => row.result === "pass");
-  const kills = rows.slice(lastPass + 1).filter((row) => row.timedOut).length;
-  if (kills === 0) return { ms, source };
-  return { ms: Math.min(UNIT_LIMIT_CEILING_MS, ms * 2 ** kills), source: `${source}, grown after ${kills} kill${kills === 1 ? "" : "s"}` };
-}
-
 export function testLimit(file, name, { home = defaultHome(), platform = process.platform, arch = process.arch, moves } = {}) {
   return limitFrom(testRows(home, platform, arch, moves).filter((row) => row.file === file && row.test === name));
 }
@@ -517,46 +493,6 @@ export function runDeadline(env) {
 export function withinDeadline(limit, deadline, now = Date.now()) {
   if (deadline === undefined || deadline - now >= limit.ms) return limit;
   return { ms: Math.max(0, deadline - now), source: "cut to the run's deadline", cut: true };
-}
-
-export function setUnitLimit(unit, ms, { reason, home = defaultHome() }) {
-  if (!reason?.trim()) throw new Error("a unit's deadline is set with a reason, shown on every run it applies to");
-  if (!(ms > 0)) throw new Error(`a deadline is a positive time, not ${ms}`);
-  writeLimits(home, { ...readLimits(home), [unit]: { ms, reason: reason.trim(), at: new Date().toISOString() } });
-}
-
-export function clearUnitLimit(unit, { home = defaultHome() } = {}) {
-  const { [unit]: _, ...rest } = readLimits(home);
-  writeLimits(home, rest);
-}
-
-function readLimits(home) {
-  try {
-    return JSON.parse(readFileSync(limitsFile(home), "utf8"));
-  } catch {
-    return {};
-  }
-}
-
-function writeLimits(home, limits) {
-  mkdirSync(home, { recursive: true });
-  writeFileSync(limitsFile(home), `${JSON.stringify(limits, null, 2)}\n`);
-}
-
-function readJsonLines(file) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return [];
-  }
-  return text.split("\n").flatMap((line) => {
-    try {
-      return line.trim() ? [JSON.parse(line)] : [];
-    } catch {
-      return [];
-    }
-  });
 }
 
 export async function withMacRetry(runOnce, { platform = process.platform, timeLeft = () => true } = {}) {

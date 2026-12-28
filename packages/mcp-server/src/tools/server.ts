@@ -262,7 +262,7 @@ function registerAllTools(served: Served, { off, standIns }: Parts, card: string
   registerSetupTools({
     server,
     folder: options.folder,
-    setup: { ...(options.dataDir === undefined ? {} : { storytreeHome: path.dirname(options.dataDir) }), unnamedPlugins: () => unnamedPlugins(standIns), ...options.setup },
+    setup: { ...(options.dataDir === undefined ? {} : { storytreeHome: path.dirname(options.dataDir) }), unnamedPlugins: () => unnamedPlugins({ folder: standIns.folder, plugins: standIns.plugins }), ...options.setup },
     connections,
     callerOf,
     card,

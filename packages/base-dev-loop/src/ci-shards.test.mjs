@@ -13,7 +13,7 @@ import { shardPlan } from "./unit-pool.mjs";
 
 const LINES = readFileSync(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8").split(/\r?\n/);
 const POSIX = process.platform === "win32" && "platform:posix: the workflow's own bash steps run here as the Linux runner runs them";
-const SHARDS = [["Linux", "1/2"], ["Linux", "2/2"], ["Windows", "1/3"], ["Windows", "2/3"], ["Windows", "3/3"]];
+const SHARDS = [["Linux", "1/2"], ["Linux", "2/2"], ["Windows", "1/4"], ["Windows", "2/4"], ["Windows", "3/4"], ["Windows", "4/4"]];
 const EVENTS = ["pull_request", "merge_group", "push"];
 
 const indentOf = (line) => line.search(/\S/);
@@ -123,7 +123,7 @@ function keptAs(entry, event) {
   return found[0].name;
 }
 
-test("4.45 · ci.yml runs the units in two Linux shards and three Windows shards, each system's shards covering every unit once, each job under its own check and artifact names", () => {
+test("4.45 · ci.yml runs the units in two Linux shards and four Windows shards, each system's shards covering every unit once, each job under its own check and artifact names", () => {
   const { matrix, fields, steps } = job("platforms");
   for (const event of EVENTS) {
     assert.deepEqual(matrix.map((entry) => [entry.system, shardOf(entry, event)]).sort(), SHARDS, event);
@@ -358,7 +358,7 @@ test("4.48 · ci.yml's Windows shards start the running-units watcher detached b
   const testStep = steps.findIndex(({ run }) => run?.startsWith("pnpm run test --shard"));
   assert.ok(testStep !== -1 && steps.indexOf(step) < testStep, "it starts before the test step");
   for (const event of EVENTS) {
-    assert.deepEqual(matrix.filter((entry) => runs(step, contextOf(entry, { event }))).map(({ system, shard }) => `${system} ${shard}`).sort(), ["Windows 1", "Windows 2", "Windows 3"], event);
+    assert.deepEqual(matrix.filter((entry) => runs(step, contextOf(entry, { event }))).map(({ system, shard }) => `${system} ${shard}`).sort(), ["Windows 1", "Windows 2", "Windows 3", "Windows 4"], event);
   }
   assert.deepEqual(fields.permissions, { contents: "read", actions: "read" });
   for (const other of steps) assert.doesNotMatch(textOf(other), /ACTIONS_RUNTIME_TOKEN/);
@@ -382,5 +382,69 @@ test("4.48 · ci.yml's Windows shards start the running-units watcher detached b
       names.push(given.RUNNING_UNITS_NAME);
     }
   }
-  assert.equal(new Set(names).size, 6, names.join(", "));
+  assert.equal(new Set(names).size, 8, names.join(", "));
+});
+
+function writtenBy(t, step, context, env = {}) {
+  const at = mkdtempSync(path.join(tmpdir(), "ci-deadline-"));
+  t.after(() => removeTemp(at));
+  const [envFile, outputFile] = ["env", "output"].map((name) => path.join(at, name));
+  writeFileSync(envFile, "");
+  writeFileSync(outputFile, "");
+  const ran = spawnSync("bash", ["-eo", "pipefail", "-c", filled(step.run, context)], { cwd: at, env: { ...process.env, ...env, GITHUB_ENV: envFile, GITHUB_OUTPUT: outputFile }, encoding: "utf8" });
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  const read = (file) => Object.fromEntries(readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+  return { env: read(envFile), output: read(outputFile) };
+}
+
+const seconds = () => Math.floor(Date.now() / 1000);
+
+function clockAt(t, now) {
+  const bin = mkdtempSync(path.join(tmpdir(), "ci-clock-"));
+  t.after(() => removeTemp(bin));
+  writeFileSync(path.join(bin, "date"), `#!/bin/sh\n[ "$*" = "+%s" ] || exit 1\necho ${now}\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+
+test("6.6 · ci.yml sets the repeats of a pull request's new tests a deadline of their own, in a bash step after the test step and before the repeat step, run wherever the repeats run, falling in the second half of the repeat step's limit", { skip: POSIX }, (t) => {
+  const { matrix, steps } = job("platforms");
+  const testAt = steps.findIndex(({ run }) => run?.startsWith("pnpm run test --shard"));
+  const repeatAt = steps.findIndex(({ run }) => run === "pnpm run test:repeat");
+  assert.ok(testAt !== -1 && repeatAt > testAt, "the repeats run after the test step");
+  const repeat = steps[repeatAt];
+  const limit = Number(repeat["timeout-minutes"]) * 60;
+  assert.ok(limit > 0, `the repeat step has a limit of its own: ${repeat["timeout-minutes"]}`);
+  assert.equal(repeat.env?.STORYTREE_TEST_DEADLINE, undefined, "the repeat step does not override the deadline set for it");
+
+  const setting = steps.slice(testAt + 1, repeatAt).filter(({ run }) => run?.includes("STORYTREE_TEST_DEADLINE"));
+  assert.equal(setting.length, 1, "one step between the test step and the repeat step sets the deadline");
+  const repeating = matrix.filter((entry) => runs(repeat, contextOf(entry)));
+  assert.deepEqual(repeating.map(({ system }) => system).sort(), ["Linux", "Windows"]);
+  for (const entry of repeating) {
+    const context = contextOf(entry);
+    assert.equal(runs(setting[0], context), true, `${entry.system} ${entry.shard} repeats, so it sets the deadline`);
+    assert.equal(setting[0].shell, "bash", "the step runs in bash on Windows too, whose default shell reads no $(( ))");
+    const before = seconds();
+    const deadline = Number(writtenBy(t, setting[0], context, { STORYTREE_TEST_DEADLINE: String(before - 60) }).env.STORYTREE_TEST_DEADLINE);
+    const after = seconds();
+    assert.ok(deadline >= before + limit / 2 && deadline < after + limit, `a fresh deadline ${deadline - before} s ahead, inside the repeat step's ${limit} s`);
+  }
+});
+
+test("6.6 · ci.yml's job limit leaves room for the test step's latest end and then the repeat step's whole limit", { skip: POSIX }, (t) => {
+  const { matrix, fields, steps } = job("platforms");
+  const context = contextOf(matrix[0]);
+  const starting = steps.find(({ run }) => run?.includes("STORYTREE_TEST_DEADLINE=$(("));
+  const limiting = steps.find(({ id }) => id === "test-limit");
+  const repeat = steps.find(({ run }) => run === "pnpm run test:repeat");
+
+  const now = 1_000_000_000;
+  const clock = clockAt(t, now);
+  const deadline = Number(writtenBy(t, starting, context, clock).env.STORYTREE_TEST_DEADLINE);
+  const toDeadline = (deadline - now) / 60;
+  const past = Number(writtenBy(t, limiting, context, { ...clock, STORYTREE_TEST_DEADLINE: String(now + 30) }).output.minutes);
+  assert.deepEqual([toDeadline, past], [31, 2], "the test step's deadline, and how far past it the step's own limit ends it, in minutes of the job");
+
+  const needed = toDeadline + past + Number(repeat["timeout-minutes"]);
+  assert.ok(Number(fields["timeout-minutes"]) >= needed, `the job's ${fields["timeout-minutes"]} minutes hold the test step's ${toDeadline + past} and the repeats' ${repeat["timeout-minutes"]}, ${needed} in all`);
 });

@@ -337,13 +337,21 @@ export function cloudFactory({
   log = () => {},
 } = {}) {
   if (!inCloud(env) || !factory) return { ok: true, done: false };
-  const token = env[tokenVar];
-  if (!token) return { ok: true, done: false, message: `The factory ${factory} was not loaded: its token variable ${tokenVar} is not set in this cloud session.` };
-  const folder = factoryFolder(env, home);
+  const own = existsSync(path.join(root, "factory", "plugins", String(plugin), "package.json"));
   const failed = (step, code) => {
-    log(`provision-worktree: cloud container; loading the factory: ${step} failed (${code}), so its plugin is not named`);
+    log(`provision-worktree: cloud container; loading the factory: ${step} failed (${code})${own ? "" : ", so its plugin is not named"}`);
     return { ok: false, done: false };
   };
+  const name = () => {
+    const args = ["settings", "set", "module", plugin, "plugin", plugin];
+    const named = run(args);
+    return named.ok ? { ok: true, done: true } : failed(`storytree ${args.join(" ")}`, `exit ${named.code}`);
+  };
+  const standing = own ? name() : undefined;
+  if (standing && !standing.ok) return standing;
+  const token = env[tokenVar];
+  if (!token) return { ok: true, done: own, message: `The factory ${factory} was not loaded: its token variable ${tokenVar} is not set in this cloud session.` };
+  const folder = factoryFolder(env, home);
   log(`provision-worktree: cloud container; loading the factory ${factory} into ${folder}`);
   const header = `Authorization: Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
   const gitEnv = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_0: header };
@@ -359,10 +367,7 @@ export function cloudFactory({
   }
   const installed = install(folder);
   if (!installed.ok) return failed(`pnpm install in ${folder}`, `exit ${installed.code}`);
-  const args = ["settings", "set", "module", plugin, "plugin", plugin];
-  const named = run(args);
-  if (!named.ok) return failed(`storytree ${args.join(" ")}`, `exit ${named.code}`);
-  return { ok: true, done: true };
+  return standing ?? name();
 }
 
 export function pnpmInstall(root, { spawn = spawnSync, platform = process.platform } = {}) {

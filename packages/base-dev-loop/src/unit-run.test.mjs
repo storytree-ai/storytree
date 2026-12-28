@@ -84,6 +84,33 @@ test("sees no factory", () => assert.equal(process.env.STORYTREE_FACTORY, undefi
   assert.equal(run.code, 0, "the unit's test saw STORYTREE_FACTORY set");
 });
 
+test("4.53 · a unit's tests start with none of the variables a lane runner puts in its engine's shell and without the agent runner's gh wrapper folder on PATH, the rest of the environment kept and the runner's own left as it was", async (t) => {
+  const root = fixture(t, {
+    "lane.test.mjs": `import { writeFileSync } from "node:fs"; import { test } from "node:test";
+test("records its environment", () => writeFileSync("SEEN", JSON.stringify({ env: { ...process.env }, path: process.env.PATH })));`,
+  });
+  const lane = Object.fromEntries(["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "STORYTREE_GITHUB_AS", "STORYTREE_LANE_RUN", "STORYTREE_LANE_INCREMENT",
+    "STORYTREE_SESSION_FILE", "STORYTREE_SESSION_ID", "STORYTREE_FACTORY", "CLAUDECODE", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME", "CODEX_THREAD_ID", "KIMI_API_KEY", "ANTHROPIC_API_KEY", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "ENABLE_CLAUDEAI_MCP_SERVERS", "AI_AGENT"]
+    .map((name) => [name, name === "GIT_CONFIG_COUNT" ? "0" : "from-the-lane"]));
+  const kept = { STORYTREE_HOME: path.join(root, "home"), STORYTREE_TEST_PG_URL: "postgres://kept", GIT_CEILING_DIRECTORIES: root,
+    NOT_CLAUDE_CODE: "kept", MY_ANTHROPIC_KEY: "kept", UNRELATED: "kept" };
+  const wrapper = path.join(root, "storytree", "factory", "plugins", "micks-agent-runner", "box", "gh");
+  const installed = path.join(root, ".storytree", "your-factory", "plugins", "micks-agent-runner", "box", "gh") + path.sep;
+  const others = [path.join(root, "first"), path.join(root, "plugins", "micks-agent-runner", "box", "gh-tools"), path.join(root, "box", "gh")];
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PATH"));
+  const env = { ...inherited, ...lane, ...kept, [process.platform === "win32" ? "Path" : "PATH"]: [others[0], wrapper, others[1], installed, others[2]].join(path.delimiter) };
+  const given = { ...env };
+  const run = await runUnit({ root, files: ["lane.test.mjs"], env, stdio: "ignore" });
+  assert.equal(run.code, 0);
+  const seen = JSON.parse(readFileSync(path.join(root, "SEEN"), "utf8"));
+  assert.deepEqual(Object.keys(seen.env).filter((name) => name in lane || /^(GIT_CONFIG_|CLAUDE|CODEX_|KIMI_|ANTHROPIC_)/.test(name)), [], "the lane's variables the unit's test saw");
+  assert.deepEqual(Object.fromEntries(Object.keys(kept).map((name) => [name, seen.env[name]])), kept);
+  assert.equal(seen.path, others.join(path.delimiter));
+  assert.deepEqual(env, given);
+});
+
 test("4.6 file failures name the file, exit status and its own stderr under concurrent execution", async (t) => {
   const files = {
     "exit.test.mjs": `import { writeSync } from "node:fs";

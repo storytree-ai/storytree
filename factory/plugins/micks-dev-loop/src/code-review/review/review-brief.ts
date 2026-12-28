@@ -1,0 +1,283 @@
+import { createHash } from "node:crypto";
+
+import type { Library, PendingChange } from "@storytree/library";
+
+import { checks as liveChecks } from "../checks/checks.js";
+import { stillAsked } from "../graduation/graduation.js";
+import { incrementOf, inTransaction, isDrill, sliceOf, unsliced, type ledgerDatabase } from "../ledger/ledger.js";
+import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Unmet } from "./loop.js";
+import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords } from "./review-contracts.js";
+import { AGENTIC, driveStates, failedIn, unread } from "./review-drives.js";
+import { names, propertiesOf, redsOf } from "./review-reds.js";
+import { ORDINARY, UNREACHABLE } from "./review-reach.js";
+import { unkeptRuns } from "./review-evidence.js";
+import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
+import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
+import { planChanges } from "./review-git.js";
+import { briefText } from "./review-text.js";
+import type { Base, Brief, BriefRed, PlanEntry, PluginReader, TakenRow, WorktreeChange, Writer } from "./review-types.js";
+
+export type Pool = Awaited<ReturnType<typeof ledgerDatabase>>;
+
+const reported = new WeakMap<Brief, Brief>();
+
+export function reportedOf(brief: Brief): Brief {
+  return reported.get(brief) ?? brief;
+}
+
+export interface BriefSource {
+  readonly pool: Pool;
+  reviewsTaken(project: string, change: string): Promise<TakenRow[]>;
+  unmet(library: Library, change: string): Promise<Unmet[]>;
+}
+
+type Change = Awaited<ReturnType<typeof readChange>>;
+type Bound = Awaited<ReturnType<typeof boundOf>>;
+type Listing = Awaited<ReturnType<typeof listContracts>>;
+type Rest = Awaited<ReturnType<typeof listRest>>;
+type Since = Awaited<ReturnType<typeof readSince>>;
+
+const BILLED = /Subscription-billed/;
+
+const title = (record: Awaited<ReturnType<Library["get"]>>): string | undefined => (record?.fields as { title?: string } | undefined)?.title;
+
+export async function issueBrief(source: BriefSource, library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined): Promise<Brief> {
+  const state = await readChange(library, change, read, given, plugins, also, writers, checkout);
+  const bound = await boundOf(source, library, state);
+  const listing = await listContracts(library, state, bound);
+  const digest = nothingNew(state, bound, listing);
+  const rest = await listRest(library, state, bound, listing);
+  const since = await readSince(source.pool, state, bound, listing);
+  return assemble(source.pool, library, state, bound, listing, rest, since, digest);
+}
+
+async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined) {
+  const diff = typeof read === "string" ? read : read.diff;
+  const base = typeof read === "string" ? given : read.base;
+  const slice = sliceOf(change);
+  const id = incrementOf(change);
+  const increment = await library.get(id);
+  if (increment === null || increment.type !== "increment") throw new Error(`${id} is not an increment in project "${library.name}": a change is reviewed by its increment.`);
+  const pendingChanges = (increment.fields as { pending?: PendingChange[] }).pending ?? [];
+  const arcRules = ((await library.get((increment.fields as { arc: string }).arc))?.fields as { rules?: string } | undefined)?.rules;
+  const incrementRules = (increment.fields as { rules?: string }).rules;
+  const rules = { ...(arcRules === undefined ? {} : { arc: arcRules }), ...(incrementRules === undefined ? {} : { increment: incrementRules }), ...(await leftOutRules(library, (increment.fields as { leavesOut?: string[] }).leavesOut ?? [], slice)) };
+  const listedFields = await linkedFields(library, increment.fields);
+  const worktrees = [...(typeof read === "string" ? [] : [read]), ...also];
+  const crossedReads = worktrees.flatMap((change) => (change.root === undefined ? [] : [{ root: change.root, files: diffFiles(change.diff) }]));
+  const worktreeEdits = worktrees.flatMap(planChanges);
+  const crossedOver = isDrill(change) && typeof read !== "string" && read.root !== undefined ? await crossedFields(library, listedFields, read.root, diffFiles(diff)) : await crossedPluginFields(library, listedFields, crossedReads, worktreeEdits);
+  const halves = also.map((other) => ({ folder: other.root ?? "", diff: other.diff, ...(other.mark === undefined ? {} : { mark: other.mark }) }));
+  const entries = await writtenEntries(library, writers);
+  const records = writtenRecords(entries, id, pendingChanges);
+  const under = async (fields: unknown) => {
+    const pluginOf = await pluginCapabilities(library, fields);
+    const factory = factoryRead([...new Set([...pluginOf.values()].map(({ plugin }) => plugin))].sort(), plugins, typeof read === "string" ? checkout : read.root, also.flatMap(({ root }) => (root === undefined ? [] : [root])));
+    const planEdits = factory?.diff === undefined ? worktreeEdits : [...worktreeEdits, ...planChanges({ diff: factory.diff, root: factory.brief!.folder!, ...(factory.brief!.mark === undefined ? {} : { mark: factory.brief!.mark }) })];
+    const changed = [...new Set([...diffPackages(diff), ...diffPackages(factory?.diff ?? ""), ...halves.flatMap((half) => diffPackages(half.diff)), ...(pendingChanges.length === 0 ? [] : [PLAN_PACKAGE]), ...(records.length === 0 ? [] : [LIBRARY_PACKAGE])])].sort();
+    return { fields, pluginOf, factory, planEdits, changed };
+  };
+  const crossed = await under(crossedOver);
+  const judged = slice !== undefined && !isDrill(change) && ((listedFields as { capabilities?: string[] }).capabilities ?? []).length > 0 && crossed.changed.length > 0;
+  const promised = judged ? await plannedContracts(library, increment, entries) : new Map<string, string>();
+  const widened = plannedFields(crossedOver, promised);
+  const { fields, pluginOf, factory, planEdits, changed } = widened === crossedOver ? crossed : await under(widened);
+  const named = await namedContracts(library, fields);
+  const links = new Set((increment.fields as { links?: string[] }).links ?? []);
+  const readings = changed.length > 0 ? [] : named.filter(({ contract, fields }) => links.has(contract.id) && (fields["proof"] as { by?: string } | undefined)?.by === AGENTIC).map(({ contract }) => contract.id).sort();
+  const packages = readings.length === 0 ? changed : [READING_PACKAGE];
+  if (packages.length === 0) throw new Error("The diff touches no file, the increment changes nothing in the plan, and its sessions wrote no library record: commit the change, then review it.");
+  const project = library.name;
+  return { change, read, also, diff, base, slice, id, increment, pendingChanges, rules, fields, pluginOf, factory, planEdits, halves, records, named, readings, packages, project, promised };
+}
+
+async function boundOf(source: BriefSource, library: Library, { change, read, also, diff, id, increment, factory, halves, project }: Change) {
+  const { all, branch: branchAll, apart } = await takenCount(source.pool, project, change, typeof read === "string" ? undefined : read, also);
+  const earlier = (await earlierHits(source.pool, project, change)).filter((hit) => !madeApart(change, apart, hit));
+  const diffs = [diff, factory?.diff ?? "", ...halves.map((half) => half.diff)];
+  const everyRow = await source.reviewsTaken(project, change);
+  const rows = everyRow.filter(({ iteration }) => !apart.includes(iteration));
+  const { failed } = driveStates(rows, change, true);
+  const handedTo = await handedContracts(library, id, increment.fields);
+  const standing = earlier.filter((hit) => (hit.answer === "unanswered" || (hit.answer === "rejected" && !hit.accepted)) && !handedHit(handedTo, hit));
+  const unanswered = unansweredRefusal(change, standing, rows.at(-1)?.iteration);
+  if (unanswered !== undefined) throw new Error(unanswered);
+  const unmet = apart.includes(everyRow.at(-1)?.iteration ?? 0) ? [] : await source.unmet(library, change);
+  const last = everyRow.at(-1);
+  const unverified = last === undefined || apart.includes(last.iteration) ? [] : unverifiedIn(last.taken, last.brief);
+  const answered = failed.filter(({ guardrail }) => unread(rows, guardrail) !== undefined).map(({ guardrail }) => guardrail);
+  const bounded = (after: number) => {
+    const branch = branchAll.filter((iteration) => iteration > after);
+    const rounds = countedRounds(change, rows.filter(({ iteration }) => branch.includes(iteration)).map((row) => ({
+      iteration: row.iteration,
+      hits: earlier.filter((hit) => hit.review === `${change}#${row.iteration}`),
+      failed: failedIn(row),
+      unmet: unmetIn(row.taken, row.brief.slice).length,
+    })), diffs);
+    return { branch, rounds, taken: branch.length };
+  };
+  let reset = rows.reduce<Brief["reset"]>((last, row) => row.brief.reset ?? last, undefined);
+  let { branch, rounds, taken } = bounded(reset?.after ?? 0);
+  const waits = await fixWaits(library, id, rows.at(-1)?.taken_at ?? undefined);
+  const at = { change, arc: (increment.fields as { arc: string }).arc, branch: typeof read !== "string", standing, unmet, failed, answered, waitsOn: waits.waitsOn, diffs, ...panelState(rows) };
+  let refused = boundRefusal({ ...at, taken, rounds });
+  if (refused !== undefined && mainsOwn(at) && waits.landed !== undefined) {
+    reset = { after: rows.at(-1)!.iteration, fix: waits.landed };
+    ({ branch, rounds, taken } = bounded(reset.after));
+    refused = boundRefusal({ ...at, taken, rounds });
+  }
+  const grant = refused === undefined ? undefined : rows.at(-1)?.granted ?? undefined;
+  if (refused !== undefined && grant === undefined) throw new Error(refused);
+  return { all, branchAll, apart, earlier, rows, failed, handedTo, standing, unmet, unverified, rounds, reset, taken, grant };
+}
+
+async function listContracts(library: Library, { slice, read, diff, fields, pluginOf, factory, halves, pendingChanges, named, readings }: Change, { handedTo }: Bound) {
+  const cut = slice === undefined ? (text: string) => text : await slicer(slice);
+  const ownFactory = factory?.brief === undefined ? undefined : { ...factory.brief, ...(factory.brief.diff === undefined ? {} : { diff: cut(factory.brief.diff) }) };
+  const ownHalves = halves.map((half) => ({ ...half, diff: cut(half.diff) }));
+  const capabilities = new Set((fields as { capabilities?: string[] }).capabilities ?? []);
+  const pending = new Map(pendingChanges.map((change) => [change.record, change]));
+  const listed = await listCapabilities(library, capabilities);
+  const reads = [
+    { diff, root: typeof read === "string" ? undefined : read.root },
+    ...(factory?.diff === undefined ? [] : [{ diff: factory.diff, root: factory.brief!.folder }]),
+    ...halves.map((half) => ({ diff: half.diff, root: half.folder })),
+  ];
+  const touched = readings.length > 0 ? undefined : await touchedCapabilities(library, reads, new Map(listed.map(({ id, story }) => [id, story.id])));
+  const crossesNoCapability = capabilities.size === 0 && await diffCrossesNoCapability(library, reads);
+  const reached = (id: string) => (touched === undefined ? ORDINARY : touched.get(id) ?? UNREACHABLE);
+  const storyReached = (storyId: string) => Math.max(UNREACHABLE, ...listed.filter(({ story }) => story.id === storyId).map(({ id }) => reached(id)));
+  const carriers = [...new Map(listed.flatMap(({ id, title, story }) => [[story.id, [story.title, storyReached(story.id)]], [id, [title, reached(id)]]] as const).filter(([id, [, level]]) => id !== "" && level > UNREACHABLE)).entries()];
+  const guardrails = (await Promise.all(carriers.map(async ([id, [carrierTitle, level]]) => {
+    const change = pending.get(id);
+    const fields = { ...((await library.get(id))?.fields ?? {}), ...(change !== undefined && "after" in change ? change.after : {}) } as { guardrails?: { check: string; trigger: string }[] };
+    return (fields.guardrails ?? []).flatMap(({ check, trigger }, index) => (trigger === "change" && (level === ORDINARY || !BILLED.test(check)) ? [{ id: `${id}#${index + 1}`, on: { id, title: carrierTitle }, check, needs: picturesFor(check) }] : []));
+  }))).flat();
+  const marked = new Set(named.filter(({ fields }) => (fields["proof"] as { by?: string } | undefined)?.by === AGENTIC).map(({ contract }) => contract.id));
+  const order = new Map(listed.map(({ id }, index) => [id, index]));
+  const planned = pluginContracts(named, pluginOf, factory?.plans ?? new Map(), factory?.held);
+  const briefed = [...named
+    .filter(({ contract, change }) => !planned.covered.has(contract.fields.capability as string) && (change === undefined || !("retire" in change)))
+    .map((entry) => ({
+      ...briefedContract(entry),
+      ...(pluginOf.has(entry.fields["capability"] as string) ? { plugin: pluginOf.get(entry.fields["capability"] as string)!.plugin } : {}),
+    })), ...planned.contracts]
+    .sort((a, b) => order.get(a.capability)! - order.get(b.capability)! || byTitle(a, b));
+  const contracts = briefed.filter(({ id }) => !handedTo.has(id));
+  return { cut, ownFactory, ownHalves, listed, guardrails, marked, reached, crossesNoCapability, planned, briefed, contracts };
+}
+
+function nothingNew({ change, diff, slice, factory, halves, pendingChanges, records }: Change, { rows, standing, unmet, unverified, failed }: Bound, { cut, ownFactory, ownHalves, contracts }: Listing): string | undefined {
+  const ids = contracts.map(({ id }) => id).sort();
+  const digest = slice === undefined ? undefined : createHash("sha256").update(JSON.stringify(isDrill(change)
+    ? [diff, factory?.diff ?? "", halves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids]
+    : [cut(diff), ownFactory?.diff ?? "", ownHalves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids])).digest("hex");
+  const latest = rows.at(-1);
+  if (digest !== undefined && latest?.digest === digest && standing.length + unmet.length + failed.length + unverified.length === 0) {
+    throw new Error(`The ${slice} slice of ${unsliced(change)} has nothing new to review: its change is as review ${latest.iteration}, the last taken, read it, and no finding stands in it.`);
+  }
+  return digest;
+}
+
+async function listRest(library: Library, { pendingChanges, named }: Change, { handedTo }: Bound, { listed, guardrails, marked, reached, planned, briefed, contracts }: Listing) {
+  const capabilityTitle = new Map(listed.map(({ id, title }) => [id, title]));
+  guardrails.push(...contracts.filter(({ id, title: check, capability }) => marked.has(id) && (reached(capability) === ORDINARY || (reached(capability) > UNREACHABLE && !BILLED.test(check)))).map(({ id, title: check, capability }) => ({ id, on: { id: capability, title: capabilityTitle.get(capability) ?? capability }, check, needs: picturesFor(check) })));
+  const handed = briefed.flatMap(({ id, title }) => (handedTo.has(id) ? [{ id, title, to: handedTo.get(id)! }] : []));
+  const retired = [...named
+    .flatMap(({ contract, change }) => (!planned.covered.has(contract.fields.capability as string) && change !== undefined && "retire" in change ? [{ id: contract.id, title: contract.fields.title, reason: change.retire, capability: contract.fields.capability as string }] : [])), ...planned.retired]
+    .sort(byTitle);
+  const plan = await Promise.all(pendingChanges.map(async (change): Promise<PlanEntry> => {
+    const head = { record: change.record, type: change.type, title: title(await library.get(change.record)) ?? change.record };
+    return "retire" in change ? { ...head, retire: change.retire } : { ...head, after: change.after };
+  }));
+  return { handed, retired, plan };
+}
+
+async function readSince(pool: Pool, { change, read, diff, slice, project }: Change, { taken }: Bound, { cut, ownFactory, ownHalves }: Listing) {
+  const mark = typeof read === "string" ? undefined : read.mark;
+  const last = mark === undefined || taken === 0 ? undefined : await lastTaken(pool, project, change);
+  const outsideNow = outsideCheckouts({ ...(ownFactory === undefined ? {} : { factory: ownFactory }), also: ownHalves });
+  const later = last === undefined ? undefined : sinceLast(last, read as WorktreeChange, diffFiles(diff), outsideCheckouts(last), outsideNow);
+  const newer = later === undefined ? undefined : cut(later.diff);
+  const since = later?.since;
+  const listed = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root, diff);
+  const own = listed === undefined || listed.every(({ red }) => red) ? listed : await killedReds(pool, project, change, listed);
+  const outsideListed = slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => redsOf(diff, folder).map((red) => ({ folder, ...red })));
+  const outside = outsideListed.every(({ red }) => red) ? outsideListed : await killedReds(pool, project, change, outsideListed);
+  const reds = own === undefined && outside.length === 0 ? undefined : [...(own ?? []), ...outside];
+  const properties = [
+    ...(typeof read === "string" || read.root === undefined || slice === "code" ? [] : propertiesOf(newer ?? cut(diff), read.root)),
+    ...(slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => propertiesOf(diff, folder).map((check) => ({ folder, ...check })))),
+  ];
+  return { mark, later, newer, since, reds, properties };
+}
+
+async function killedReds<T extends BriefRed>(pool: Pool, project: string, change: string, reds: readonly T[]): Promise<T[]> {
+  const { rows } = await pool.query<{ test: string; red: boolean; failing: string[] }>(
+    "SELECT DISTINCT ON (hit, test, file, what) test, red, failing FROM quality_kills WHERE project = $1 AND change = $2 ORDER BY hit, test, file, what, id DESC",
+    [project, unsliced(change)],
+  );
+  const killed = rows.filter(({ red }) => red);
+  const failing = (file: string) => killed.filter(({ test }) => test === file).flatMap((row) => row.failing.filter((entry) => entry.startsWith(`${file}:`)).map((entry) => entry.replace(/^\S+ /, "")));
+  return reds.map((one) => (one.red ? one : { ...one, red: failing(one.file).some((name) => names(name, one.test)) }));
+}
+
+async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, planEdits, halves, records, readings, promised }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, digest: string | undefined): Promise<Brief> {
+  const coded = slice !== "test";
+  const empty = slice !== undefined && diffFiles(cut(diff)).length === 0 && diffFiles(ownFactory?.diff ?? "").length === 0 && ownHalves.every((half) => diffFiles(half.diff).length === 0)
+    && (!coded || (plan.length === 0 && records.length === 0 && readings.length === 0));
+  const diffs = [cut(diff), ownFactory?.diff ?? "", ...ownHalves.map((half) => half.diff)];
+  const touched = touchedContracts(diffs, contracts, (await library.projectTree()).stories, planEdits, promised);
+  const answer = !empty && (slice === "test" || slice === "code") && ownFactory?.unread === undefined && (slice === "code" || ownFactory?.crossed === undefined)
+    ? touched
+    : undefined;
+  const files = [...new Set([diff, factory?.diff ?? "", ...halves.map((half) => half.diff)].flatMap(diffFiles))].sort();
+  const { addedByPlan } = fields as { addedByPlan?: string[] };
+  const { noneNeeded } = increment.fields as { noneNeeded?: string };
+  const brief: Brief = {
+    project, change, iteration: all + 1, diff: newer ?? cut(diff), ...(slice === undefined ? {} : { files }), ...(isDrill(change) ? { drill: true as const } : {}), ...(typeof read === "string" ? { given: true as const } : {}), ...(slice === undefined ? {} : { slice }), ...(base === undefined ? {} : { base }),
+    ...(mark === undefined ? {} : { mark }), ...(since === undefined ? {} : { since }),
+    ...(Object.keys(rules).length === 0 ? {} : { rules }),
+    pass: "full", packages, capabilities: listed, contracts, touched, retired,
+    ...(addedByPlan === undefined ? {} : { addedByPlan }),
+    ...(crossesNoCapability ? { crossesNoCapability: true as const } : {}),
+    ...(noneNeeded === undefined ? {} : { noneNeeded }),
+    ...(empty ? { empty: true as const } : {}),
+    ...(answer === undefined ? {} : { answer }),
+    ...(handed.length === 0 ? {} : { handed }),
+    ...(ownFactory === undefined ? {} : { factory: ownFactory }),
+    ...(ownHalves.length === 0 ? {} : { also: ownHalves }),
+    ...(plan.length === 0 || !coded ? {} : { plan }),
+    ...(records.length === 0 || !coded ? {} : { records }),
+    ...(readings.length === 0 || !coded ? {} : { readings }),
+    ...(guardrails.length === 0 || !coded ? {} : { guardrails }),
+    ...(reds === undefined ? {} : { reds }),
+    ...(properties.length === 0 ? {} : { properties }),
+    checks: [...stillAsked(await liveChecks(library))
+      .filter(({ projects, slice: of }) => (projects === undefined || projects.includes(project)) && (slice === undefined ? of !== "plan" : of === slice))
+      .map(({ id, title, question, graduated }) => ({ id, title, question, ...(graduated === undefined ? {} : { graduated }) })), ...(slice === undefined ? [] : [OUT_OF_KIND_CHECK]), ...rulesCheck(rules, slice)],
+    ...(apart.length === 0 ? {} : { apart }),
+    ...(branchAll.length === 0 ? {} : { rounds }),
+    ...(reset === undefined ? {} : { reset }),
+    ...(grant === undefined ? {} : { grant }),
+    ...(unverified.length === 0 ? {} : { unverified }),
+    earlier,
+    judge: toJudge(earlier),
+  };
+  if (slice === "test") reported.set(brief, { ...brief, diff: later?.diff ?? diff, ...(factory === undefined ? {} : { factory: factory.brief }), ...(halves.length === 0 ? {} : { also: halves }) });
+  const unkept = slice === "code" ? unkeptRuns(brief, typeof read === "string" ? undefined : read.root) : [];
+  const issued = unkept.length === 0 ? brief : { ...brief, unkept };
+  await saveBrief(pool, issued, digest);
+  return issued;
+}
+
+export async function saveBrief(pool: Pool, brief: Brief, digest?: string): Promise<void> {
+  await inTransaction(pool, async (client) => {
+    await client.query(
+      `INSERT INTO quality_briefs (project, change, iteration, brief, drill, slice, size, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (project, change, iteration) DO UPDATE SET brief = EXCLUDED.brief, at = now(), size = EXCLUDED.size, digest = EXCLUDED.digest`,
+      [brief.project, brief.change, brief.iteration, JSON.stringify(brief), isDrill(brief.change), brief.slice ?? "whole", briefText(brief).length, digest ?? null],
+    );
+    await fileApart(client, brief.project, brief.change, brief.apart ?? []);
+  });
+}

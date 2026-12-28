@@ -1,0 +1,8 @@
+{
+  "capability": "15 · Change review",
+  "exceptions": {
+    "review/loop-tools.ts": "17 · Review loop bound",
+    "review/loop-verbs.ts": "17 · Review loop bound",
+    "review/loop.ts": "17 · Review loop bound"
+  }
+}

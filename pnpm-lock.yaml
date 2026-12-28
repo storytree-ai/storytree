@@ -176,7 +176,133 @@ importers:
         specifier: 17.10.0-beta.17
         version: 17.10.0-beta.17
 
-  factory/plugins/ci-fixture:
+  factory/plugins/experiments:
+    dependencies:
+      '@storytree/keys':
+        specifier: workspace:*
+        version: link:../../../packages/keys
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../../../packages/library
+      '@storytree/project-and-caller':
+        specifier: workspace:*
+        version: link:../../../packages/project-and-caller
+      pg:
+        specifier: ^8.23.0
+        version: 8.23.0
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@storytree/local-postgres':
+        specifier: workspace:*
+        version: link:../../../packages/local-postgres
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  factory/plugins/micks-agent-runner:
+    dependencies:
+      '@storytree/agent-pool':
+        specifier: workspace:*
+        version: link:../../../packages/agent-pool
+      '@storytree/arc-surface':
+        specifier: workspace:*
+        version: link:../../../packages/arc-surface
+      '@storytree/base-dev-loop':
+        specifier: workspace:*
+        version: link:../../../packages/base-dev-loop
+      '@storytree/claude-code-mod':
+        specifier: workspace:*
+        version: link:../../../packages/claude-code-mod
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../../../packages/file-replacement
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../../../packages/leases
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../../../packages/library
+      '@storytree/plan-usage':
+        specifier: workspace:*
+        version: link:../../../packages/plan-usage
+      '@storytree/plugin-loader':
+        specifier: workspace:*
+        version: link:../../../packages/plugin-loader
+      '@storytree/project-and-caller':
+        specifier: workspace:*
+        version: link:../../../packages/project-and-caller
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../../../packages/session-management
+      session-manager:
+        specifier: workspace:*
+        version: link:../session-manager
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@storytree/property-checks':
+        specifier: workspace:*
+        version: link:../../../packages/property-checks
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../../../packages/test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  factory/plugins/micks-dev-loop:
+    dependencies:
+      '@babel/parser':
+        specifier: ^7.29.9
+        version: 7.29.9
+      '@storytree/base-dev-loop':
+        specifier: workspace:*
+        version: link:../../../packages/base-dev-loop
+      '@storytree/ci-health':
+        specifier: workspace:*
+        version: link:../../../packages/ci-health
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../../../packages/leases
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../../../packages/library
+      '@storytree/local-postgres':
+        specifier: workspace:*
+        version: link:../../../packages/local-postgres
+      '@storytree/map':
+        specifier: workspace:*
+        version: link:../../../packages/map
+      '@storytree/plugin-loader':
+        specifier: workspace:*
+        version: link:../../../packages/plugin-loader
+      '@storytree/project-and-caller':
+        specifier: workspace:*
+        version: link:../../../packages/project-and-caller
+      '@storytree/repo-checks':
+        specifier: workspace:*
+        version: link:../../../packages/repo-checks
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../../../packages/session-management
+      micks-agent-runner:
+        specifier: workspace:*
+        version: link:../micks-agent-runner
+      zod:
+        specifier: ^4.6.5
+        version: 4.6.5
     devDependencies:
       '@storytree/test-waits':
         specifier: workspace:*
@@ -187,6 +313,40 @@ importers:
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  factory/plugins/session-manager:
+    dependencies:
+      '@storytree/agent-pool':
+        specifier: workspace:*
+        version: link:../../../packages/agent-pool
+      '@storytree/file-replacement':
+        specifier: workspace:*
+        version: link:../../../packages/file-replacement
+      '@storytree/leases':
+        specifier: workspace:*
+        version: link:../../../packages/leases
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../../../packages/library
+      '@storytree/project-and-caller':
+        specifier: workspace:*
+        version: link:../../../packages/project-and-caller
+      '@storytree/session-management':
+        specifier: workspace:*
+        version: link:../../../packages/session-management
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+    devDependencies:
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../../../packages/test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
       typescript:
         specifier: ~7.0.2
         version: 7.0.2

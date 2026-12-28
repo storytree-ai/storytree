@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -u
+self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+real=""
+after=0
+IFS=: read -ra dirs <<< "${PATH:-}"
+for dir in "${dirs[@]}"; do
+  [ -n "$dir" ] || continue
+  if [ "$(cd "$dir" 2>/dev/null && pwd -P)" = "$self" ]; then after=1; continue; fi
+  if [ "$after" = 1 ] && [ -x "$dir/gh" ] && [ ! -d "$dir/gh" ]; then real="$dir/gh"; break; fi
+done
+[ -n "$real" ] || { echo "gh: no gh on PATH after $self" >&2; exit 127; }
+token="$(node "$self/../../src/github-app.mjs" token)" || { echo "gh: no installation token for automation's App: gh not run" >&2; exit 1; }
+export GH_TOKEN="$token"
+exec "$real" "$@"

@@ -8,7 +8,9 @@ import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
 import type { BriefProperty, BriefRed } from "./review-types.js";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|\/(?<=(?:^|[(,=:[!&|?{};+\-*%~^]|=>|\breturn|\btypeof|\bcase)[ \t]*\/)(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\.|(?!\1)[^\\])*\1|`|\/(?<=(?:^|[(,=:[!&|?{};+\-*%~^]|=>|\breturn|\btypeof|\bcase)[ \t]*\/)(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const IN_EXPRESSION = new RegExp(`[{}]|${INERT.source}`, "gm");
+const IN_TEMPLATE = /\\.|\$\{|`/g;
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
 const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
@@ -174,20 +176,15 @@ function names(saved: string, { test, parts }: Title): boolean {
   if (parts.length === 1) return saved === test || saved.endsWith(` › ${test}`);
   const [first, ...between] = parts as [string, ...string[]];
   const last = between.pop()!;
-  if (!LETTERED.test(parts.join("")) || !saved.endsWith(last)) return false;
-  let at = 0;
-  while (!saved.startsWith(first, at)) {
-    const suite = saved.indexOf(" › ", at);
-    if (suite === -1) return false;
-    at = suite + " › ".length;
-  }
-  at += first.length;
+  const own = saved.split(" › ").slice(-parts.join("\0").split(" › ").length).join(" › ");
+  if (!LETTERED.test(parts.join("")) || !own.startsWith(first) || !own.endsWith(last)) return false;
+  let at = first.length;
   for (const part of between) {
-    const found = saved.indexOf(part, at);
+    const found = own.indexOf(part, at);
     if (found === -1) return false;
     at = found + part.length;
   }
-  return at <= saved.length - last.length;
+  return at <= own.length - last.length;
 }
 
 function heldUnder(root: string, heads: readonly string[], file: string, title: string, earlier: Map<string, unknown>): { number: string; bodies: Set<string> } | undefined {
@@ -215,10 +212,17 @@ type Quoted = { at: number; end: number; value: string; template: boolean };
 
 function titlesIn(text: string): (Title & { line: number; body: string; asserts: string[] })[] {
   const strings: Quoted[] = [];
-  const code = text.replace(INERT, (token: string, quote: string | undefined, at: number) => {
-    if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
-    return token.replace(/[^\r\n]/g, " ");
-  });
+  let code = "";
+  for (let found = INERT.exec(text); found !== null; found = INERT.exec(text)) {
+    const at = found.index;
+    const template = found[0] === "`";
+    const end = template ? templateEnd(text, at) : INERT.lastIndex;
+    if (end === undefined) continue;
+    INERT.lastIndex = end;
+    if (template || found[1] !== undefined) strings.push({ at, end, value: text.slice(at + 1, end - 1), template });
+    code += text.slice(code.length, at) + text.slice(at, end).replace(/[^\r\n]/g, " ");
+  }
+  code += text.slice(code.length);
   return strings
     .filter(({ at }) => CALLED.test(code.slice(Math.max(0, at - 40), at)))
     .flatMap(({ at, end, value, template }) => {
@@ -227,6 +231,22 @@ function titlesIn(text: string): (Title & { line: number; body: string; asserts:
       const close = closeOf(code, end);
       return [{ line: text.slice(0, at).split("\n").length, ...title, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, title.test, end, close) }];
     });
+}
+
+function templateEnd(text: string, at: number): number | undefined {
+  const open = [true];
+  let from = at + 1;
+  while (open.length > 0) {
+    const inText = open.at(-1)!;
+    const reader = inText ? IN_TEMPLATE : IN_EXPRESSION;
+    reader.lastIndex = from;
+    const token = reader.exec(text)?.[0];
+    if (token === undefined) return undefined;
+    from = reader.lastIndex;
+    if (token === "}" || (token === "`" && inText)) open.pop();
+    else if (token === "{" || token === "${" || token === "`") open.push(token === "`");
+  }
+  return from;
 }
 
 function titleOf(value: string, template: boolean): Title | undefined {

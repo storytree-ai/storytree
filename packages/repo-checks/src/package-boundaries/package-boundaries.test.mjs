@@ -12,7 +12,7 @@ import { boundaryProblems, STORIES } from "./package-boundaries.mjs";
 
 const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
-test("5.1 · this repo keeps every story in its own package, behind a thin frame and front door", () => {
+test("5.1 · this repository keeps the package rule with storytree's own declarations of its stories, frame, front door and the owner's edge list", () => {
   assert.deepEqual(boundaryProblems(root), []);
 });
 

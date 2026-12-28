@@ -192,9 +192,13 @@ async function chooseForCloud(found, options, room, reads) {
   const passed = new Set(), left = new Map();
   for (;;) {
     const increments = found.increments.filter((one) => !left.has(one.id));
-    const picks = pickPool({ ...found, increments }, options).picks.slice(0, room);
+    const pool = pickPool({ ...found, increments }, options);
+    const picks = pool.picks.slice(0, room);
     const next = picks.find((one) => !passed.has(one.id));
-    if (!next) return { picks, reasons: [...left.values()] };
+    if (!next) {
+      const shared = pool.skipped.filter((one) => one.why.startsWith("shares ")).map(() => "it shares a capability with a running lane");
+      return { picks, reasons: [...left.values(), ...shared] };
+    }
     const why = await whyLeftOut(next, reads);
     if (why) left.set(next.id, why);
     else passed.add(next.id);

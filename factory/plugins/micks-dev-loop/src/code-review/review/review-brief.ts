@@ -8,14 +8,14 @@ import { incrementOf, inTransaction, isDrill, sliceOf, unsliced, type ledgerData
 import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Unmet } from "./loop.js";
 import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords } from "./review-contracts.js";
 import { AGENTIC, driveStates, failedIn, unread } from "./review-drives.js";
-import { names, propertiesOf, redsOf } from "./review-reds.js";
+import { propertiesOf, redsOf } from "./review-reds.js";
 import { ORDINARY, UNREACHABLE } from "./review-reach.js";
 import { unkeptRuns } from "./review-evidence.js";
 import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
 import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
 import { planChanges } from "./review-git.js";
 import { briefText } from "./review-text.js";
-import type { Base, Brief, BriefRed, PlanEntry, PluginReader, TakenRow, WorktreeChange, Writer } from "./review-types.js";
+import type { Base, Brief, PlanEntry, PluginReader, TakenRow, WorktreeChange, Writer } from "./review-types.js";
 
 export type Pool = Awaited<ReturnType<typeof ledgerDatabase>>;
 
@@ -200,10 +200,9 @@ async function readSince(pool: Pool, { change, read, diff, slice, project }: Cha
   const later = last === undefined ? undefined : sinceLast(last, read as WorktreeChange, diffFiles(diff), outsideCheckouts(last), outsideNow);
   const newer = later === undefined ? undefined : cut(later.diff);
   const since = later?.since;
-  const listed = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root, diff);
-  const own = listed === undefined || listed.every(({ red }) => red) ? listed : await killedReds(pool, project, change, listed);
-  const outsideListed = slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => redsOf(diff, folder).map((red) => ({ folder, ...red })));
-  const outside = outsideListed.every(({ red }) => red) ? outsideListed : await killedReds(pool, project, change, outsideListed);
+  const kills = await killedReds(pool, project, change);
+  const own = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root, diff, kills);
+  const outside = slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => redsOf(diff, folder, diff, kills).map((red) => ({ folder, ...red })));
   const reds = own === undefined && outside.length === 0 ? undefined : [...(own ?? []), ...outside];
   const properties = [
     ...(typeof read === "string" || read.root === undefined || slice === "code" ? [] : propertiesOf(newer ?? cut(diff), read.root)),
@@ -212,14 +211,17 @@ async function readSince(pool: Pool, { change, read, diff, slice, project }: Cha
   return { mark, later, newer, since, reds, properties };
 }
 
-async function killedReds<T extends BriefRed>(pool: Pool, project: string, change: string, reds: readonly T[]): Promise<T[]> {
+async function killedReds(pool: Pool, project: string, change: string): Promise<Map<string, string[]>> {
   const { rows } = await pool.query<{ test: string; red: boolean; failing: string[] }>(
     "SELECT DISTINCT ON (hit, test, file, what) test, red, failing FROM quality_kills WHERE project = $1 AND change = $2 ORDER BY hit, test, file, what, id DESC",
     [project, unsliced(change)],
   );
-  const killed = rows.filter(({ red }) => red);
-  const failing = (file: string) => killed.filter(({ test }) => test === file).flatMap((row) => row.failing.filter((entry) => entry.startsWith(`${file}:`)).map((entry) => entry.replace(/^\S+ /, "")));
-  return reds.map((one) => (one.red ? one : { ...one, red: failing(one.file).some((name) => names(name, one.test)) }));
+  const killed = new Map<string, string[]>();
+  for (const { test: file, failing } of rows.filter(({ red }) => red)) {
+    const named = failing.filter((entry) => entry.startsWith(`${file}:`)).map((entry) => entry.replace(/^\S+ /, ""));
+    killed.set(file, [...(killed.get(file) ?? []), ...named]);
+  }
+  return killed;
 }
 
 async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, planEdits, halves, records, readings, promised }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, digest: string | undefined): Promise<Brief> {

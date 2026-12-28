@@ -8,7 +8,9 @@ import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
 import type { BriefProperty, BriefRed } from "./review-types.js";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
-const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'`])(?:\\.|(?!\1)[^\\])*\1|\/(?<=(?:^|[(,=:[!&|?{};+\-*%~^]|=>|\breturn|\btypeof|\bcase)[ \t]*\/)(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const INERT = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|(["'])(?:\\.|(?!\1)[^\\])*\1|`|\/(?<=(?:^|[(,=:[!&|?{};+\-*%~^]|=>|\breturn|\btypeof|\bcase)[ \t]*\/)(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\\r\n[])+\/[a-z]*/gm;
+const IN_EXPRESSION = new RegExp(`[{}]|${INERT.source}`, "gm");
+const IN_TEMPLATE = /\\.|\$\{|`/g;
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
 const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
@@ -17,17 +19,24 @@ const SAID_SECOND = /^(?:expect|assert(?:\.strict)?(?:\.ok)?)\s*\($/;
 const SAID_THIRD = /^assert(?:\.strict)?\.(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual|notEqual|notStrictEqual|notDeepEqual|notDeepStrictEqual|match|doesNotMatch)\s*\($/;
 const SAID_AFTER_BLOCK = /^assert(?:\.strict)?\.(?:throws|rejects|doesNotThrow|doesNotReject)\s*\($/;
 const SAID_FIRST = /^assert(?:\.strict)?\.fail\s*\($/;
+const LETTERED = /[\p{L}\p{N}]/u;
 
-export function redsOf(diff: string, root: string, change = diff): BriefRed[] {
+type Title = { test: string; parts: readonly string[] };
+
+export function redsOf(diff: string, root: string, change = diff, kills: ReadonlyMap<string, readonly string[]> = new Map()): BriefRed[] {
   const { added, removed, gone } = scanned(diff);
   const { tests, kept } = diffTests(root, change);
   for (const { file, line } of tests.filter((one) => !kept.includes(one))) added.get(file)?.delete(line);
   const moved = movedTests(root, gone);
-  const words = new Set([...added.keys()].flatMap((file) => testsAt(root, file).map(({ test }) => wordsOf(test))));
-  const saved = savedReds(root, new Set(added.keys()), words);
+  const sought = [...added.keys()].flatMap((file) => testsAt(root, file).map(worded));
+  const literal = new Set(sought.filter(({ parts }) => parts.length === 1).map(({ test }) => test));
+  const templates = sought.filter(({ parts }) => parts.length > 1);
+  const saved = savedReds(root, new Set(added.keys()), (name) => {
+    return literal.has(wordsOf(name)) || templates.some((title) => names(wordsOf(name, title.parts), title));
+  });
   const earlier = new Map<string, unknown>();
   const spent = new Set<string>();
-  return [...added].flatMap(([file, lines]) => fileReds(root, file, lines, removed, moved, saved, earlier, spent));
+  return [...added].flatMap(([file, lines]) => fileReds(root, file, lines, removed, moved, saved, kills.get(file) ?? [], earlier, spent));
 }
 
 function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<string>; gone: { blob: string; lines: Set<number> }[] } {
@@ -98,8 +107,17 @@ function takeMoved(moved: Moved[], match: (one: Moved) => boolean): boolean {
   return true;
 }
 
-function wordsOf(title: string): string {
-  return title.split(" › ").pop()!.replace(NUMBERED, "");
+function ownOf(name: string, parts: readonly string[]): string {
+  return name.split(" › ").slice(-parts.join("\0").split(" › ").length).join(" › ");
+}
+
+function wordsOf(name: string, parts: readonly string[] = []): string {
+  return ownOf(name, parts.length > 1 ? parts : []).replace(NUMBERED, "");
+}
+
+function worded({ test, parts }: Title): Title {
+  const [first, ...rest] = parts as [string, ...string[]];
+  return { test: wordsOf(test, parts), parts: [wordsOf(first, parts), ...rest] };
 }
 
 function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
@@ -110,7 +128,7 @@ function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
   }
 }
 
-function fileReds(root: string, file: string, lines: ReadonlySet<number>, removed: ReadonlySet<string>, moved: Moved[], saved: ReturnType<typeof savedReds>, earlier: Map<string, unknown>, spent: Set<string>): BriefRed[] {
+function fileReds(root: string, file: string, lines: ReadonlySet<number>, removed: ReadonlySet<string>, moved: Moved[], saved: ReturnType<typeof savedReds>, kills: readonly string[], earlier: Map<string, unknown>, spent: Set<string>): BriefRed[] {
   let text: string;
   try {
     text = readFileSync(join(root, file), "utf8");
@@ -120,12 +138,12 @@ function fileReds(root: string, file: string, lines: ReadonlySet<number>, remove
   const now = titlesIn(text);
   const fresh = now.filter(({ line, test }) => lines.has(line) && !removed.has(`${file}\0${test}`));
   const bodied = fresh.filter(({ body }) => !takeMoved(moved, (one) => one.body === body));
+  const literals = now.filter(({ parts }) => parts.length === 1);
+  const credits = (name: string, title: Title) => names(name, title) && (title.parts.length === 1 || !literals.some((is) => names(name, is)));
+  const failed = [...saved.filter((row) => row.file === file).map(({ test }) => test), ...kills];
   const reds = bodied.filter(({ test, asserts }) => asserts.length === 0
-    || !takeMoved(moved, (one) => one.title === test.replace(NUMBERED, "") && one.asserts.join("\0") === asserts.join("\0"))).map(({ line, test, body }) => ({
-    file, line, test, body,
-    red: saved.some((row) => row.file === file && (row.test === null || names(row.test, test))),
-  }));
-  const titles = new Set(saved.flatMap(({ file: of, test }) => of === file && test !== null && !now.some((is) => names(test, is.test)) ? [test] : []));
+    || !takeMoved(moved, (one) => one.title === test.replace(NUMBERED, "") && one.asserts.join("\0") === asserts.join("\0"))).map((one) => ({ ...one, file, red: failed.some((name) => name === null || credits(name, one)) }));
+  const titles = new Set(saved.flatMap(({ file: of, test }) => of === file && test !== null && !now.some((is) => names(test, is)) ? [test] : []));
   const held = [...titles].flatMap((title) => {
     const was = heldUnder(root, saved.filter((row) => row.file === file && row.test === title).map(({ head }) => head), file, title, earlier);
     return was === undefined ? [] : [{ ...was, title }];
@@ -141,9 +159,9 @@ function fileReds(root: string, file: string, lines: ReadonlySet<number>, remove
   }
   for (const red of reds) {
     if (red.red) continue;
-    const words = wordsOf(red.test);
-    const row = saved.find(({ file: of, test }) => test !== null && !spent.has(`${of}\0${test}`) && wordsOf(test) === words
-      && !cachedTests(root, of, earlier).some((is) => names(test, is.test))
+    const words = worded(red);
+    const row = saved.find(({ file: of, test }) => test !== null && !spent.has(`${of}\0${test}`) && names(wordsOf(test, words.parts), words)
+      && !cachedTests(root, of, earlier).some((is) => names(test, is))
       && heldUnder(root, saved.filter((one) => one.file === of && one.test === test).map(({ head }) => head), of, test, earlier) !== undefined);
     if (row === undefined) continue;
     red.red = true;
@@ -158,8 +176,19 @@ function cachedTests(root: string, file: string, earlier: Map<string, unknown>):
   return earlier.get(key) as ReturnType<typeof titlesIn>;
 }
 
-export function names(saved: string, title: string): boolean {
-  return saved === title || saved.endsWith(` › ${title}`);
+function names(saved: string, { test, parts }: Title): boolean {
+  if (parts.length === 1) return saved === test || saved.endsWith(` › ${test}`);
+  const [first, ...between] = parts as [string, ...string[]];
+  const last = between.pop()!;
+  const own = ownOf(saved, parts);
+  if (!LETTERED.test(parts.join("")) || !own.startsWith(first) || !own.endsWith(last)) return false;
+  let at = first.length;
+  for (const part of between) {
+    const found = own.indexOf(part, at);
+    if (found === -1) return false;
+    at = found + part.length;
+  }
+  return at <= own.length - last.length;
 }
 
 function heldUnder(root: string, heads: readonly string[], file: string, title: string, earlier: Map<string, unknown>): { number: string; bodies: Set<string> } | undefined {
@@ -178,26 +207,68 @@ function heldUnder(root: string, heads: readonly string[], file: string, title: 
     .filter((head) => head !== "" && cached(`carried\0${head}`, () => git("merge-base", "--is-ancestor", head, "HEAD") !== undefined))
     .flatMap((head) => cached(`commits\0${head}\0${file}`, () => [head, ...(git("log", "--format=%H", `${head}..HEAD`, "--", file) ?? "").split("\n").filter(Boolean)]))
     .flatMap((commit) => cached(`tests\0${commit}\0${file}`, () => titlesIn(git("show", `${commit}:${file}`) ?? "")))
-    .filter(({ test }) => names(title, test));
+    .filter((one) => names(title, one));
   if (was.length === 0) return undefined;
   return { number: was[0]!.test.split(" · ")[0]!, bodies: new Set(was.map(({ body }) => body)) };
 }
 
 type Quoted = { at: number; end: number; value: string; template: boolean };
 
-function titlesIn(text: string): { line: number; test: string; body: string; asserts: string[] }[] {
+function titlesIn(text: string): (Title & { line: number; body: string; asserts: string[] })[] {
   const strings: Quoted[] = [];
-  const code = text.replace(INERT, (token: string, quote: string | undefined, at: number) => {
-    if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
-    return token.replace(/[^\r\n]/g, " ");
-  });
+  let code = "";
+  for (let found = INERT.exec(text); found !== null; found = INERT.exec(text)) {
+    const at = found.index;
+    const template = found[0] === "`";
+    const end = template ? templateEnd(text, at) : INERT.lastIndex;
+    if (end === undefined) continue;
+    INERT.lastIndex = end;
+    if (template || found[1] !== undefined) strings.push({ at, end, value: text.slice(at + 1, end - 1), template });
+    code += text.slice(code.length, at) + text.slice(at, end).replace(/[^\r\n]/g, " ");
+  }
+  code += text.slice(code.length);
   return strings
-    .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
-    .map(({ at, end, value }) => {
+    .filter(({ at }) => CALLED.test(code.slice(Math.max(0, at - 40), at)))
+    .flatMap(({ at, end, value, template }) => {
+      const title = titleOf(value, template);
+      if (title === undefined) return [];
       const close = closeOf(code, end);
-      const test = cooked(value);
-      return { line: text.slice(0, at).split("\n").length, test, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, test, end, close) };
+      return [{ line: text.slice(0, at).split("\n").length, ...title, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, title.test, end, close) }];
     });
+}
+
+function templateEnd(text: string, at: number): number | undefined {
+  const open = [true];
+  let from = at + 1;
+  while (open.length > 0) {
+    const inText = open.at(-1)!;
+    const reader = inText ? IN_TEMPLATE : IN_EXPRESSION;
+    reader.lastIndex = from;
+    const token = reader.exec(text)?.[0];
+    if (token === undefined) return undefined;
+    from = reader.lastIndex;
+    if (token === "}" || (token === "`" && inText)) open.pop();
+    else if (token === "{" || token === "${" || token === "`") open.push(token === "`");
+  }
+  return from;
+}
+
+function titleOf(value: string, template: boolean): Title | undefined {
+  if (template && value.includes("${")) {
+    const parsed = expressionOf(`\`${value}\``);
+    if (parsed?.type !== "TemplateLiteral") return undefined;
+    if (parsed.expressions.length > 0) return { test: value, parts: parsed.quasis.map((quasi) => quasi.value.cooked!) };
+  }
+  const test = cooked(value);
+  return { test, parts: [test] };
+}
+
+function expressionOf(source: string): ReturnType<typeof parseExpression> | undefined {
+  try {
+    return parseExpression(source, { plugins: ["typescript", "jsx"], allowAwaitOutsideFunction: true });
+  } catch {
+    return undefined;
+  }
 }
 
 function assertionsIn(text: string, code: string, test: string, from: number, to: number): string[] {
@@ -218,13 +289,8 @@ function assertionsIn(text: string, code: string, test: string, from: number, to
 }
 
 function messageOf(opening: string, call: string, from: number): { at: number; end: number } | undefined {
-  let parsed: ReturnType<typeof parseExpression>;
-  try {
-    parsed = parseExpression(call, { plugins: ["typescript", "jsx"], allowAwaitOutsideFunction: true });
-  } catch {
-    return undefined;
-  }
-  if (parsed.type !== "CallExpression") return undefined;
+  const parsed = expressionOf(call);
+  if (parsed?.type !== "CallExpression") return undefined;
   const args = parsed.arguments;
   const said = (place: number) => {
     const one = args[place];
@@ -253,7 +319,7 @@ function closeOf(code: string, from: number): number {
   return code.length;
 }
 
-function savedReds(root: string, files: ReadonlySet<string>, words: ReadonlySet<string>): { head: string; file: string; test: string | null }[] {
+function savedReds(root: string, files: ReadonlySet<string>, sought: (name: string) => boolean): { head: string; file: string; test: string | null }[] {
   const git = (...args: string[]): string | undefined => {
     try {
       return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
@@ -261,11 +327,11 @@ function savedReds(root: string, files: ReadonlySet<string>, words: ReadonlySet<
       return undefined;
     }
   };
-  const local = redRows(join(root, ".pgtest", "red-runs.jsonl"), files, words);
+  const local = redRows(join(root, ".pgtest", "red-runs.jsonl"), files, sought);
   const common = files.size === 0 ? undefined : git("rev-parse", "--path-format=absolute", "--git-common-dir");
   if (common === undefined) return local;
   const carried = new Map<string, boolean>();
-  const shared = redRows(join(common, "storytree", "red-runs.jsonl"), files, words).filter(({ head }) => {
+  const shared = redRows(join(common, "storytree", "red-runs.jsonl"), files, sought).filter(({ head }) => {
     if (head === "") return false;
     if (!carried.has(head)) carried.set(head, git("merge-base", "--is-ancestor", head, "HEAD") !== undefined);
     return carried.get(head);
@@ -314,7 +380,7 @@ export function propertiesOf(diff: string, root: string): BriefProperty[] {
   return [...latest.values()].map(({ check }) => check);
 }
 
-function redRows(path: string, files: ReadonlySet<string>, words: ReadonlySet<string>): { head: string; file: string; test: string | null }[] {
+function redRows(path: string, files: ReadonlySet<string>, sought: (name: string) => boolean): { head: string; file: string; test: string | null }[] {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -324,7 +390,7 @@ function redRows(path: string, files: ReadonlySet<string>, words: ReadonlySet<st
   return text.split("\n").flatMap((one) => {
     try {
       const row = JSON.parse(one) as { head?: unknown; file?: unknown; test?: unknown };
-      return typeof row.file === "string" && (row.test === null || typeof row.test === "string") && (files.has(row.file) || (row.test !== null && words.has(wordsOf(row.test))))
+      return typeof row.file === "string" && (row.test === null || typeof row.test === "string") && (files.has(row.file) || (row.test !== null && sought(row.test)))
         ? [{ head: typeof row.head === "string" ? row.head : "", file: row.file, test: row.test }]
         : [];
     } catch {

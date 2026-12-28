@@ -1,13 +1,13 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { withInstallLock } from "./install-lock.mjs";
 import { floorRefusal } from "./node-runtime.mjs";
 import { recordSession } from "./session-outcome.mjs";
+import { withInstallLock, withLock } from "./worktree-locks.mjs";
 
 if (process.platform === "win32") process.env.NoDefaultCurrentDirectoryInExePath ??= "1";
 
@@ -32,35 +32,6 @@ function gitIn(root, args) {
 
 function superproject(root) {
   return gitIn(root, ["rev-parse", "--show-superproject-working-tree"]);
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-function withLock(gitDir, update, lockMs) {
-  const lock = path.join(gitDir, "storytree-fast-forward.lock");
-  for (let held = false; !held;) {
-    try {
-      mkdirSync(lock);
-      held = true;
-    } catch (error) {
-      if (error.code !== "EEXIST") return update();
-      let age;
-      try {
-        age = Date.now() - statSync(lock).mtimeMs;
-      } catch {
-        continue;
-      }
-      if (age > lockMs) rmSync(lock, { recursive: true, force: true });
-      else sleepSync(200);
-    }
-  }
-  try {
-    return update();
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
 }
 
 function updateCheckout(root, { fastForward = true, fetchMs = 20_000, lockMs = 120_000, log = () => {} } = {}) {
@@ -480,7 +451,7 @@ export function provision({ root = repoRoot, install = pnpmInstall, retries = 1,
   }
   if (conditionOf(root) === undefined && !lacksElectron(root)) return { ok: true, code: 0 };
   const gitDir = gitIn(root, ["rev-parse", "--absolute-git-dir"]);
-  return withInstallLock(root, () => installWorktree(root, { install, retries, log }), { ...lock, gitDir, sleep: sleepSync, log });
+  return withInstallLock(root, () => installWorktree(root, { install, retries, log }), { ...lock, gitDir, log });
 }
 
 function installWorktree(root, { install, retries, log }) {

@@ -1,7 +1,36 @@
 import { createHash, randomUUID } from "node:crypto";
-import { linkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function withLock(gitDir, update, lockMs) {
+  const lock = path.join(gitDir, "storytree-fast-forward.lock");
+  for (let held = false; !held;) {
+    try {
+      mkdirSync(lock);
+      held = true;
+    } catch (error) {
+      if (error.code !== "EEXIST") return update();
+      let age;
+      try {
+        age = Date.now() - statSync(lock).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (age > lockMs) rmSync(lock, { recursive: true, force: true });
+      else sleepSync(200);
+    }
+  }
+  try {
+    return update();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
 
 function recordAt(file) {
   try {
@@ -51,12 +80,12 @@ function takeLock(file, scratch) {
   }
 }
 
-function waitForLock(file, record, { waitMs, pollMs, sleep, log }) {
+function waitForLock(file, record, { waitMs, pollMs, log }) {
   const scratch = `${file}.${process.pid}.${randomUUID()}`;
   const until = Date.now() + waitMs;
   try {
     writeFileSync(scratch, record);
-    for (let said = false; ; sleep(pollMs)) {
+    for (let said = false; ; sleepSync(pollMs)) {
       const holder = takeLock(file, scratch);
       if (holder === undefined) return { held: true };
       if (Date.now() >= until) return { holder };
@@ -70,11 +99,11 @@ function waitForLock(file, record, { waitMs, pollMs, sleep, log }) {
   }
 }
 
-export function withInstallLock(root, work, { gitDir, sleep, waitMs = 540_000, pollMs = 500, log }) {
+export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs = 500, log }) {
   if (!gitDir) return work();
   const file = path.join(gitDir, "storytree-install.lock");
   const record = JSON.stringify({ pid: process.pid, token: randomUUID(), startedAt: new Date().toISOString() });
-  const { held, holder } = waitForLock(file, record, { waitMs, pollMs, sleep, log });
+  const { held, holder } = waitForLock(file, record, { waitMs, pollMs, log });
   if (holder !== undefined) {
     const message =
       `This worktree (${root}) was not installed: process ${holder} still holds its install lock ${file} after ` +

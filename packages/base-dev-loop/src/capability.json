@@ -3,7 +3,6 @@
   "exceptions": {
     "gate.mjs": "1 · The gate runner",
     "import-graph.mjs": "2 · Test scoping",
-    "install-lock.mjs": "3 · Worktree setup",
     "land-enqueue.mjs": "5 · The merge queue's CI scripts",
     "provision-worktree.mjs": "3 · Worktree setup",
     "queue-verdict.mjs": "5 · The merge queue's CI scripts",
@@ -12,6 +11,7 @@
     "source-text.mjs": "2 · Test scoping",
     "test-scope.mjs": "2 · Test scoping",
     "whole-run-measures.mjs": "7 · Whole-run times measured",
-    "whole-runs.mjs": "7 · Whole-run times measured"
+    "whole-runs.mjs": "7 · Whole-run times measured",
+    "worktree-locks.mjs": "3 · Worktree setup"
   }
 }

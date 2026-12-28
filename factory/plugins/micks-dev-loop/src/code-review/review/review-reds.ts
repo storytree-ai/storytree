@@ -32,8 +32,7 @@ export function redsOf(diff: string, root: string, change = diff, kills: Readonl
   const literal = new Set(sought.filter(({ parts }) => parts.length === 1).map(({ test }) => test));
   const templates = sought.filter(({ parts }) => parts.length > 1);
   const saved = savedReds(root, new Set(added.keys()), (name) => {
-    const words = wordsOf(name);
-    return literal.has(words) || templates.some((title) => names(words, title));
+    return literal.has(wordsOf(name)) || templates.some((title) => names(wordsOf(name, title.parts), title));
   });
   const earlier = new Map<string, unknown>();
   const spent = new Set<string>();
@@ -108,12 +107,17 @@ function takeMoved(moved: Moved[], match: (one: Moved) => boolean): boolean {
   return true;
 }
 
-function wordsOf(title: string): string {
-  return title.split(" › ").pop()!.replace(NUMBERED, "");
+function ownOf(name: string, parts: readonly string[]): string {
+  return name.split(" › ").slice(-parts.join("\0").split(" › ").length).join(" › ");
 }
 
-function worded({ test, parts: [first, ...rest] }: Title): Title {
-  return { test: wordsOf(test), parts: [wordsOf(first!), ...rest] };
+function wordsOf(name: string, parts: readonly string[] = []): string {
+  return ownOf(name, parts.length > 1 ? parts : []).replace(NUMBERED, "");
+}
+
+function worded({ test, parts }: Title): Title {
+  const [first, ...rest] = parts as [string, ...string[]];
+  return { test: wordsOf(test, parts), parts: [wordsOf(first, parts), ...rest] };
 }
 
 function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
@@ -156,7 +160,7 @@ function fileReds(root: string, file: string, lines: ReadonlySet<number>, remove
   for (const red of reds) {
     if (red.red) continue;
     const words = worded(red);
-    const row = saved.find(({ file: of, test }) => test !== null && !spent.has(`${of}\0${test}`) && names(wordsOf(test), words)
+    const row = saved.find(({ file: of, test }) => test !== null && !spent.has(`${of}\0${test}`) && names(wordsOf(test, words.parts), words)
       && !cachedTests(root, of, earlier).some((is) => names(test, is))
       && heldUnder(root, saved.filter((one) => one.file === of && one.test === test).map(({ head }) => head), of, test, earlier) !== undefined);
     if (row === undefined) continue;
@@ -176,7 +180,7 @@ function names(saved: string, { test, parts }: Title): boolean {
   if (parts.length === 1) return saved === test || saved.endsWith(` › ${test}`);
   const [first, ...between] = parts as [string, ...string[]];
   const last = between.pop()!;
-  const own = saved.split(" › ").slice(-parts.join("\0").split(" › ").length).join(" › ");
+  const own = ownOf(saved, parts);
   if (!LETTERED.test(parts.join("")) || !own.startsWith(first) || !own.endsWith(last)) return false;
   let at = first.length;
   for (const part of between) {

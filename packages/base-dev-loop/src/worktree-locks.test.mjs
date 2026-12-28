@@ -4,6 +4,7 @@ import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync }
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { test } from "node:test";
 
@@ -15,7 +16,10 @@ const LOCK = "storytree-install.lock";
 const DEAD = 111_111;
 const OTHER = 222_222;
 const DEAD_TAKER = 333_333;
+const PASSING = ["EPERM", "EACCES", "EBUSY"];
 const record = (pid) => JSON.stringify({ pid });
+const readUnfailed = fs.readFileSync;
+const passing = (calls) => calls <= 3;
 
 function gitDirIn(t) {
   const gitDir = mkdtempSync(path.join(tmpdir(), "worktree-locks-"));
@@ -37,6 +41,44 @@ function answering(t, codeFor) {
     if (code) throw Object.assign(new Error(`kill ${code}`), { code });
     return true;
   });
+}
+
+function failing(t, name, lock, code, fails) {
+  const real = fs[name];
+  let calls = 0;
+  const mock = t.mock.method(fs, name, (...args) => {
+    if (args[name === "linkSync" ? 1 : 0] === lock && fails(++calls)) throw Object.assign(new Error(`${name} ${code}`), { code });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  return () => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  };
+}
+
+function install(lock, { waitMs = 10_000, log = () => {}, fault, faultAtRelease } = {}) {
+  const heldBy = [];
+  let restore = fault?.() ?? (() => {});
+  const work = () => {
+    heldBy.push(existsSync(lock) ? JSON.parse(readUnfailed(lock, "utf8")).pid : "no lock");
+    if (faultAtRelease) restore = faultAtRelease();
+    return "done";
+  };
+  try {
+    return { heldBy, result: withInstallLock("/a/worktree", work, { gitDir: path.dirname(lock), waitMs, pollMs: 5, log }) };
+  } finally {
+    restore();
+  }
+}
+
+function skewedClock(t) {
+  let skew = 0;
+  for (const clock of [Date, performance]) {
+    const now = clock.now.bind(clock);
+    t.mock.method(clock, "now", () => now() + skew);
+  }
+  return (ms) => (skew += ms);
 }
 
 function assertLeftToHolder({ ran, result }, pid) {
@@ -189,4 +231,125 @@ test("3.19 · a lock replaced by another's record while the work runs is left in
   assert.equal(heldBy, process.pid, "the work ran holding the lock");
   assert.ok(existsSync(lock), "another's lock is not removed");
   assert.equal(readFileSync(lock, "utf8"), record(OTHER));
+});
+
+test("3.19 · a passing EPERM, EACCES or EBUSY from linking or reading a live holder's lock does not overtake it: the waiter gives up naming the holder, or takes the lock once it is let go", (t) => {
+  answering(t, () => undefined);
+  for (const name of ["linkSync", "readFileSync"]) {
+    for (const code of PASSING) {
+      const what = `${name} ${code}`;
+      const kept = gitDirIn(t);
+      writeFileSync(kept.lock, record(OTHER));
+      const gaveUp = install(kept.lock, { waitMs: 250, fault: () => failing(t, name, kept.lock, code, passing) });
+      assert.deepEqual(gaveUp.heldBy, [], `${what}: the work does not run under another's lock`);
+      assert.equal(gaveUp.result.ok, false, what);
+      assert.equal(gaveUp.result.code, 1, what);
+      assert.match(gaveUp.result.message, new RegExp(`\\b${OTHER}\\b`), what);
+      assert.equal(readFileSync(kept.lock, "utf8"), record(OTHER), `${what}: the holder's lock is left as it was`);
+
+      const freed = gitDirIn(t);
+      writeFileSync(freed.lock, record(OTHER));
+      const lines = [];
+      const letGo = (line) => {
+        lines.push(line);
+        fs.rmSync(freed.lock);
+      };
+      const took = install(freed.lock, { log: letGo, fault: () => failing(t, name, freed.lock, code, passing) });
+      assert.deepEqual(took.heldBy, [process.pid], `${what}: the work runs once, holding its own lock`);
+      assert.equal(took.result, "done", what);
+      assert.equal(lines.length, 1, `${what}: ${lines.join(" | ")}`);
+      assert.match(lines[0], new RegExp(`waiting for process ${OTHER}\\b`), what);
+      assert.deepEqual(readdirSync(freed.gitDir), [], `${what}: released`);
+    }
+  }
+
+  const advance = skewedClock(t);
+  const apart = gitDirIn(t);
+  writeFileSync(apart.lock, record(OTHER));
+  const twice = (calls) => {
+    if (calls === 3) advance(6_000);
+    if (calls === 4) fs.rmSync(apart.lock);
+    return calls === 1 || calls === 3;
+  };
+  const { heldBy } = install(apart.lock, { waitMs: 60_000, fault: () => failing(t, "linkSync", apart.lock, "EPERM", twice) });
+  assert.deepEqual(heldBy, [process.pid], "two passing errors further apart than the bound, the holder seen alive between them, do not add up");
+});
+
+test("3.19 · a passing EPERM, EACCES or EBUSY removing a dead holder's lock is tried again: the work runs holding the lock, and no file is left", (t) => {
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  for (const code of PASSING) {
+    const { gitDir, lock } = gitDirIn(t);
+    writeFileSync(lock, record(DEAD));
+    const { heldBy, result } = install(lock, { fault: () => failing(t, "rmSync", lock, code, passing) });
+    assert.deepEqual(heldBy, [process.pid], `${code}: the work runs once, holding its own lock`);
+    assert.equal(result, "done", code);
+    assert.deepEqual(readdirSync(gitDir), [], `${code}: released`);
+  }
+});
+
+test("3.19 · a passing EPERM, EACCES or EBUSY reading or removing the lock at release is tried again: the work's result is returned, its own lock removed and another's left", (t) => {
+  answering(t, () => undefined);
+  for (const code of PASSING) {
+    for (const name of ["readFileSync", "rmSync"]) {
+      const what = `${name} ${code}`;
+      const { gitDir, lock } = gitDirIn(t);
+      const { heldBy, result } = install(lock, { faultAtRelease: () => failing(t, name, lock, code, passing) });
+      assert.deepEqual(heldBy, [process.pid], what);
+      assert.equal(result, "done", what);
+      assert.deepEqual(readdirSync(gitDir), [], `${what}: released`);
+    }
+
+    const replaced = gitDirIn(t);
+    const takenByAnother = () => {
+      writeFileSync(replaced.lock, record(OTHER));
+      return failing(t, "readFileSync", replaced.lock, code, passing);
+    };
+    assert.equal(install(replaced.lock, { faultAtRelease: takenByAnother }).result, "done", code);
+    assert.equal(readFileSync(replaced.lock, "utf8"), record(OTHER), `${code}: another's lock is left as it was`);
+  }
+});
+
+test("3.19 · an EPERM, EACCES or EBUSY that never goes away ends within seconds: the work runs without a lock, or its result is returned with the lock left", (t) => {
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  const advance = skewedClock(t);
+  const lasting = (calls) => calls <= 2_000;
+  const aSecondEach = (calls) => (advance(1_000), lasting(calls));
+  const noWaitLimit = 1_000_000_000;
+
+  const acquiring = (name, code, holder, waitMs, fails) => {
+    const what = `${name} ${code}, waitMs ${waitMs}`;
+    const { gitDir, lock } = gitDirIn(t);
+    if (holder) writeFileSync(lock, record(holder));
+    const { heldBy, result } = install(lock, { waitMs, fault: () => failing(t, name, lock, code, fails) });
+    assert.deepEqual(heldBy, [holder ?? "no lock"], `${what}: the work runs once, without a lock of its own`);
+    assert.equal(result, "done", what);
+    assert.deepEqual(readdirSync(gitDir), holder ? [LOCK] : [], what);
+    if (holder) assert.equal(readFileSync(lock, "utf8"), record(holder), what);
+  };
+  const releasing = (name, code, waitMs, fails) => {
+    const what = `${name} ${code} at release, waitMs ${waitMs}`;
+    const { lock } = gitDirIn(t);
+    const { result } = install(lock, { waitMs, faultAtRelease: () => failing(t, name, lock, code, fails) });
+    assert.equal(result, "done", what);
+    assert.ok(existsSync(lock), `${what}: the lock that cannot be removed is left`);
+    assert.equal(JSON.parse(readFileSync(lock, "utf8")).pid, process.pid, what);
+  };
+
+  for (const code of PASSING) {
+    acquiring("linkSync", code, undefined, 100, lasting);
+    acquiring("readFileSync", code, OTHER, 100, lasting);
+    acquiring("rmSync", code, DEAD, 100, lasting);
+    releasing("readFileSync", code, 100, lasting);
+    releasing("rmSync", code, 100, lasting);
+  }
+  acquiring("linkSync", "EBUSY", undefined, noWaitLimit, aSecondEach);
+  releasing("rmSync", "EBUSY", noWaitLimit, aSecondEach);
+});
+
+test("3.19 · an ENOTSUP from linking the lock is not tried again: the work runs at once without a lock", (t) => {
+  const { gitDir, lock } = gitDirIn(t);
+  const { heldBy, result } = install(lock, { fault: () => failing(t, "linkSync", lock, "ENOTSUP", (calls) => calls === 1) });
+  assert.deepEqual(heldBy, ["no lock"]);
+  assert.equal(result, "done");
+  assert.deepEqual(readdirSync(gitDir), []);
 });

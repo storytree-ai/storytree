@@ -20,6 +20,27 @@ function headlessEngine(args) {
 // eslint-disable-next-line storytree/posix-commands -- only the Mint box runs lag:box, which alone lists processes here
 const listProcesses = async () => (await promisify(execFile)("ps", ["-eo", "pid=,args="], { maxBuffer: 16 * 1024 * 1024 })).stdout;
 
+const runningProcesses = async (processes) => (await processes()).split("\n").map((line) => line.trim().split(/\s+/)).filter(([pid]) => /^\d+$/.test(pid ?? ""));
+const namedPids = (pids) => `${pids.length === 1 ? "pid" : "pids"} ${pids.join(", ")}`;
+
+const BENCHMARKS = [{ name: "SlopCodeBench", runs: ([program, verb]) => path.basename(program ?? "") === "slop-code" && verb === "run" }];
+
+function launched(args) {
+  const name = path.basename(args[0] ?? "");
+  if (/^python[\d.]*$/.test(name)) return args.slice(1);
+  if (name === "uv" && args[1] === "run") return args.slice(2);
+  return args;
+}
+
+export async function benchmarkRunning({ processes = listProcesses } = {}) {
+  const running = await runningProcesses(processes);
+  for (const { name, runs } of BENCHMARKS) {
+    const pids = running.filter(([, ...args]) => runs(launched(args))).map(([pid]) => pid);
+    if (pids.length > 0) return `${name}, ${namedPids(pids)}`;
+  }
+  return undefined;
+}
+
 async function readLoad() {
   const text = await readFile("/proc/loadavg", "utf8").catch(() => "");
   return { cores: availableParallelism(), load1: Number(text.split(/\s+/)[0]) };
@@ -28,8 +49,8 @@ async function readLoad() {
 export async function boxBusy({ home, processes = listProcesses, load = readLoad } = {}) {
   const locked = await heavyLockBusy(home);
   if (locked !== undefined) return locked;
-  const engines = (await processes()).split("\n").map((line) => line.trim().split(/\s+/)).filter(([pid, ...args]) => /^\d+$/.test(pid ?? "") && headlessEngine(args)).map(([pid]) => pid);
-  if (engines.length > 0) return `${engines.length} headless agent ${engines.length === 1 ? "engine" : "engines"} running: ${engines.length === 1 ? "pid" : "pids"} ${engines.join(", ")}`;
+  const engines = (await runningProcesses(processes)).filter(([, ...args]) => headlessEngine(args)).map(([pid]) => pid);
+  if (engines.length > 0) return `${engines.length} headless agent ${engines.length === 1 ? "engine" : "engines"} running: ${namedPids(engines)}`;
   const { cores, load1 } = await load();
   if (cores && Number.isFinite(load1) && load1 >= cores / 4) return `the box's 1-minute load ${load1.toFixed(2)} on ${cores} cores is a quarter of them or more`;
   return undefined;

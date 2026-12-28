@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import childProcess, { spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -120,6 +119,15 @@ async function untilRecord(root, run) {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
+async function untilStopped(t, stopped, what, logged) {
+  try {
+    await waitUntil(stopped, 10_000, what);
+  } catch (error) {
+    t.diagnostic(`the sweep's log when the wait gave up:\n${logged.join("\n")}`);
+    throw error;
+  }
+}
+
 async function untilGone(at, what) {
   await waitUntil(() => !existsSync(at), 120_000, what);
 }
@@ -153,38 +161,192 @@ test("4.20 · a unit's end stops every Postgres server running on a data folder 
   }
 });
 
-test("4.20 · stopping a leftover Windows Postgres gives taskkill a three-second timeout", (t) => {
-  const steps = cleanups(t);
-  const root = folder(steps, "leftovers-windows-");
-  const dataDir = path.join(root, "db");
-  mkdirSync(dataDir);
+const SERVER = 999_999_999;
+const OWNER = 999_999_998;
+const NO_TASK = "INFO: No tasks are running which match the specified criteria.\r\n";
+
+const failed = (message, code) => {
+  throw Object.assign(new Error(message), { code });
+};
+const timedOut = (command) => failed(`spawnSync ${command} ETIMEDOUT`, "ETIMEDOUT");
+
+function leftServer(dataDir) {
+  mkdirSync(dataDir, { recursive: true });
   writeFileSync(path.join(dataDir, "PG_VERSION"), "17\n");
-  writeFileSync(path.join(dataDir, "postmaster.pid"), `42\n${dataDir}\n`);
-  const platform = Object.getOwnPropertyDescriptor(process, "platform");
-  Object.defineProperty(process, "platform", { value: "win32" });
-  t.after(() => Object.defineProperty(process, "platform", platform));
-  let living = true;
-  t.mock.method(process, "kill", (pid, signal) => {
-    if (pid === 42 && signal === 0 && !living) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
-    return true;
-  });
-  const calls = [];
-  const original = childProcess.execFileSync;
-  const mock = t.mock.method(childProcess, "execFileSync", (command, args, options) => {
-    if (command === "tasklist") return '"postgres.exe","42"';
-    if (command === "powershell.exe") return '"C:\\postgres\\bin\\postgres.exe"';
-    if (command !== "taskkill") return original(command, args, options);
-    calls.push({ command, args, options });
-    living = false;
-    return Buffer.alloc(0);
-  });
-  syncBuiltinESMExports();
-  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  writeFileSync(path.join(dataDir, "postmaster.pid"), `${SERVER}\n${dataDir}\n`);
+}
 
-  const stopped = stopServersUnder(root);
+function windowsHost({ tasklist = (at, answer) => answer(), powershell = (at, answer) => answer(), taskkill, signal, goneAt = Infinity } = {}) {
+  const fake = { living: true, clock: 0, calls: [], signals: [], reads: { tasklist: 0, "powershell.exe": 0 } };
+  const there = (pid) => pid === SERVER && fake.living;
+  const asked = (args, before) => Number(new RegExp(`${before}(\\d+)`).exec(args.join(" "))?.[1]);
+  fake.host = {
+    platform: "win32",
+    now: () => fake.clock,
+    pause: (ms) => {
+      fake.clock += ms;
+      if (fake.clock >= goneAt) fake.living = false;
+    },
+    kill: (pid, sent) => {
+      if (pid === OWNER && sent === 0) return true;
+      if (!there(pid)) failed("kill ESRCH", "ESRCH");
+      if (sent === 0) return true;
+      fake.signals.push(sent);
+      if (signal !== undefined) return signal();
+      fake.living = false;
+      return true;
+    },
+    run: (command, args, options) => {
+      if (command === "tasklist") {
+        const pid = asked(args, "PID eq ");
+        return tasklist(++fake.reads.tasklist, () => (there(pid) ? `"postgres.exe","${pid}"` : NO_TASK));
+      }
+      if (command === "powershell.exe") {
+        const pid = asked(args, "ProcessId=");
+        return powershell(++fake.reads["powershell.exe"], () => (there(pid) ? '"C:\\postgres\\bin\\postgres.exe"' : ""));
+      }
+      if (command !== "taskkill") failed(`spawnSync ${command} ENOENT`, "ENOENT");
+      fake.calls.push({ command, args, options });
+      if (taskkill !== undefined) return taskkill();
+      if (!there(asked(args, "/pid "))) failed("Command failed: taskkill", undefined);
+      fake.living = false;
+      return Buffer.alloc(0);
+    },
+  };
+  return fake;
+}
 
-  assert.deepEqual(stopped, [{ dataDir, pid: 42 }]);
-  assert.deepEqual(calls, [{ command: "taskkill", args: ["/pid", "42", "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
+function windowsPostgres(t, answers) {
+  const root = folder(cleanups(t), "leftovers-windows-");
+  const dataDir = path.join(root, "db");
+  leftServer(dataDir);
+  return Object.assign(windowsHost(answers), { root, dataDir });
+}
+
+function stopLogged(fake) {
+  const logged = [];
+  const stopped = stopServersUnder(fake.root, { log: (message) => logged.push(message), host: fake.host });
+  return { stopped, logged };
+}
+
+const namesServer = (line, dataDir) => line.includes(dataDir) || line.includes(String(SERVER));
+
+test("4.20 · stopping a leftover Windows Postgres gives taskkill a three-second timeout", (t) => {
+  const fake = windowsPostgres(t);
+
+  const { stopped } = stopLogged(fake);
+
+  assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }]);
+  assert.deepEqual(fake.calls, [{ command: "taskkill", args: ["/pid", String(SERVER), "/t", "/f"], options: { stdio: "ignore", timeout: 3_000 } }]);
+});
+
+test("4.20 · 4.21 · a leftover Windows Postgres still running after its taskkill timed out is killed by its pid, and is not logged as one that could not be stopped", (t) => {
+  const fake = windowsPostgres(t, { taskkill: () => timedOut("taskkill") });
+
+  const { stopped, logged } = stopLogged(fake);
+
+  assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }]);
+  assert.equal(fake.calls.length, 1, "taskkill is tried first, once");
+  assert.deepEqual(fake.signals, ["SIGKILL"], `the server taskkill did not stop is killed by its pid:\n${logged.join("\n")}`);
+  assert.equal(fake.living, false, "and is stopped");
+  assert.deepEqual(logged.filter((line) => /could not stop/i.test(line)), [], "a server that is stopped is not said to be unstoppable");
+});
+
+for (const [how, answers, reason] of [
+  ["its taskkill returned", { taskkill: () => Buffer.alloc(0) }, ""],
+  ["its taskkill and its kill by pid both threw", { taskkill: () => timedOut("taskkill"), signal: () => failed("kill EPERM", "EPERM") }, ": kill EPERM"],
+]) {
+  test(`4.20 · 4.21 · a leftover Windows Postgres still running ten seconds after ${how} is logged as one that could not be stopped, with its pid and folder`, (t) => {
+    const fake = windowsPostgres(t, answers);
+
+    const { stopped, logged } = stopLogged(fake);
+
+    assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }]);
+    assert.deepEqual(logged, [`could not stop the Postgres (pid ${SERVER}) on ${fake.dataDir}${reason}`]);
+    assert.ok(fake.clock >= 10_000, `said only after waiting ten seconds, not ${fake.clock} ms`);
+  });
+}
+
+test("4.20 · 4.21 · a leftover Windows Postgres that goes five seconds after its taskkill returned is not logged as one that could not be stopped", (t) => {
+  const fake = windowsPostgres(t, { taskkill: () => Buffer.alloc(0), goneAt: 5_000 });
+
+  const { stopped, logged } = stopLogged(fake);
+
+  assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }]);
+  assert.equal(fake.living, false, "the sweep waits until it has gone");
+  assert.deepEqual(logged, []);
+});
+
+for (const [unread, command, answer] of [
+  ["PowerShell answers empty", "powershell.exe", () => ""],
+  ["the PowerShell call fails", "powershell.exe", () => failed("Command failed: powershell.exe")],
+  ["tasklist answers empty", "tasklist", () => ""],
+  ["the tasklist call fails", "tasklist", () => failed("Command failed: tasklist")],
+]) {
+  test(`4.20 · 4.21 · a leftover Windows Postgres is still stopped when ${unread} once before it is read, and the unread try is logged`, (t) => {
+    const read = (at, honest) => (at === 1 ? answer() : honest());
+    const fake = windowsPostgres(t, command === "tasklist" ? { tasklist: read } : { powershell: read });
+
+    const { stopped, logged } = stopLogged(fake);
+
+    assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }], `the server read on the second try is stopped:\n${logged.join("\n")}`);
+    assert.equal(fake.living, false, "and no longer runs");
+    assert.equal(fake.reads[command], 2, "read once more, and no more once it answers");
+    assert.equal(logged.length, 1, `the one unread try is logged:\n${logged.join("\n")}`);
+    assert.ok(namesServer(logged[0], fake.dataDir) && /read/i.test(logged[0]), `the line names the server and says it was not read: ${logged[0]}`);
+  });
+}
+
+test("4.20 · 4.21 · a leftover Windows process whose command line is never read is tried three times, never signalled, and logged as not stopped for that reason", (t) => {
+  const fake = windowsPostgres(t, { powershell: () => "" });
+
+  const { stopped, logged } = stopLogged(fake);
+
+  assert.deepEqual(stopped, []);
+  assert.deepEqual(fake.calls, [], "no taskkill on a pid whose command line was not read");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  assert.equal(fake.reads["powershell.exe"], 3, "its command line is tried three times in all");
+  assert.equal(logged.length, 4, `each unread try is logged, then that it was not stopped:\n${logged.join("\n")}`);
+  for (const line of logged) assert.ok(namesServer(line, fake.dataDir) && /read/i.test(line), `each line names the server and the read: ${line}`);
+  assert.match(logged.at(-1), /stop/i, "the last line says it was not stopped");
+});
+
+test("4.20 · 4.21 · a leftover Windows process that goes between the tasklist read and the command-line read is not stopped, not signalled and not logged", (t) => {
+  const fake = windowsPostgres(t, {
+    powershell: (at, honest) => {
+      fake.living = false;
+      return honest();
+    },
+  });
+
+  const { stopped, logged } = stopLogged(fake);
+
+  assert.deepEqual(fake.reads, { tasklist: 1, "powershell.exe": 1 }, "read once each, and not again once it has gone");
+  assert.deepEqual(stopped, []);
+  assert.deepEqual(fake.calls, [], "no taskkill on a pid that has gone");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  assert.deepEqual(logged, [], "nothing is said of it, least of all that it was not stopped");
+});
+
+test("4.22 · a run's start keeps an old scratch folder whose live server's owner is alive when the server's command line is not read on the first try", (t) => {
+  const temp = folder(cleanups(t), "leftovers-temp-");
+  const used = path.join(temp, "storytree-local-postgres-FFFFFF");
+  const dataDir = path.join(used, "db");
+  leftServer(dataDir);
+  writeFileSync(`${dataDir}.owner.json`, JSON.stringify({ pid: OWNER }));
+  const idle = path.join(temp, "storytree-cli-GGGGGG");
+  mkdirSync(idle);
+  const old = new Date(Date.now() - 4 * DAY);
+  for (const at of [used, idle]) utimesSync(at, old, old);
+  const fake = windowsHost({ powershell: (at, honest) => (at % 2 === 1 ? "" : honest()) });
+  const logged = [];
+
+  const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+
+  assert.equal(existsSync(used), true, `the folder the live server uses is kept:\n${logged.join("\n")}`);
+  assert.deepEqual(swept, { stopped: [], removed: [idle] }, "while the old folder with no server is removed");
+  assert.deepEqual(fake.calls, [], "the server whose owner lives gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
 });
 
 test("4.21 · a run's start stops any Postgres server in Temp left by a run that has gone, and removes that run's temp folders", { timeout: 300_000 }, async (t) => {
@@ -206,7 +368,7 @@ test("4.21 · a run's start stops any Postgres server in Temp left by a run that
   const logged = [];
   const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message) });
 
-  await waitUntil(orphanStopped, 10_000, "the server in a gone run's unit folder to be stopped");
+  await untilStopped(t, orphanStopped, "the server in a gone run's unit folder to be stopped", logged);
   const removed = !existsSync(deadRun);
   if (!removed && process.platform === "win32") {
     showWindowsPostgres(t, deadRun);
@@ -215,7 +377,7 @@ test("4.21 · a run's start stops any Postgres server in Temp left by a run that
     assert.equal(removed, true, "the gone run's unit folder is removed when the sweep returns");
     assert.ok(swept.removed.includes(deadRun), "the sweep says it removed the gone run's unit folder");
   }
-  await waitUntil(staleStopped, 10_000, "a server in a storytree scratch folder whose owner has gone to be stopped");
+  await untilStopped(t, staleStopped, "a server in a storytree scratch folder whose owner has gone to be stopped", logged);
   assert.equal(alive(postmaster(owned.dataDir)), true, "a server whose owner lives is left running");
   assert.equal(existsSync(liveRun), true, "a live run's unit folder is left alone");
 });

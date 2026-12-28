@@ -8,8 +8,10 @@ export const SWEEP_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 const UNIT_TEMP = /^st-unit-(\d+)-/;
 const SCRATCH = /^(?:storytree|st-unit)-(?:.*-)?[A-Za-z0-9]{6}$/;
 const DEPTH = 4;
+const READ_TRIES = 3;
 
-export function serversUnder(folder, depth = DEPTH) {
+export function serversUnder(folder, log = () => {}, host) {
+  const on = hostWith(host);
   const found = [];
   const walk = (dir, left) => {
     let entries;
@@ -20,33 +22,46 @@ export function serversUnder(folder, depth = DEPTH) {
     }
     if (entries.some((entry) => entry.name === "PG_VERSION")) {
       const pid = postmasterPid(dir);
-      if (pid !== undefined && isPostmaster(pid)) found.push({ dataDir: dir, pid });
+      if (pid !== undefined && isPostmaster(pid, dir, log, on)) found.push({ dataDir: dir, pid });
       return;
     }
     if (left === 0) return;
     for (const entry of entries) if (entry.isDirectory() && !entry.isSymbolicLink()) walk(path.join(dir, entry.name), left - 1);
   };
-  walk(folder, depth);
+  walk(folder, DEPTH);
   return found;
 }
 
-export function stopServersUnder(folder, { keep = () => false, log = () => {} } = {}) {
+export function killWindowsTree(pid, host) {
+  const { run, kill } = hostWith(host);
+  try {
+    run("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
+  } catch {
+    kill(pid, "SIGKILL");
+  }
+}
+
+export function stopServersUnder(folder, { keep = () => false, log = () => {}, host } = {}) {
+  const on = hostWith(host);
   const stopped = [];
-  for (const server of serversUnder(folder)) {
+  for (const server of serversUnder(folder, log, on)) {
     if (keep(server)) continue;
+    let failure = "";
     try {
-      if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
-      else process.kill(server.pid, "SIGQUIT");
+      if (on.platform === "win32") killWindowsTree(server.pid, on);
+      else on.kill(server.pid, "SIGQUIT");
     } catch (error) {
-      if (isAlive(server.pid)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}: ${error.message}`);
+      failure = `: ${error.message}`;
     }
-    for (const until = Date.now() + 10_000; isAlive(server.pid) && Date.now() < until; ) sleep(50);
+    for (const until = on.now() + 10_000; isAlive(server.pid, on) && on.now() < until; ) on.pause(50);
+    if (isAlive(server.pid, on)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}${failure}`);
     stopped.push(server);
   }
   return stopped;
 }
 
-export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {} } = {}) {
+export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {}, host } = {}) {
+  const on = hostWith(host);
   const swept = { stopped: [], removed: [] };
   let entries;
   try {
@@ -58,10 +73,10 @@ export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {
     if (!entry.isDirectory() || !SCRATCH.test(entry.name)) continue;
     const at = path.join(tmp, entry.name);
     const run = UNIT_TEMP.exec(entry.name);
-    if (run !== null && isAlive(Number(run[1]))) continue;
+    if (run !== null && isAlive(Number(run[1]), on)) continue;
     const goneRun = run !== null;
-    swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir), log }));
-    if (!goneRun && (serversUnder(at).length > 0 || now - modified(at) < SWEEP_AGE_MS)) continue;
+    swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir, on), log, host: on }));
+    if (!goneRun && (serversUnder(at, log, on).length > 0 || now - modified(at) < SWEEP_AGE_MS)) continue;
     void removeWhenFree(at, { log });
     if (!existsSync(at)) swept.removed.push(at);
   }
@@ -123,43 +138,71 @@ function postmasterPid(dataDir) {
   }
 }
 
-function ownerAlive(dataDir) {
+function ownerAlive(dataDir, on) {
   const owner = `${dataDir}.owner.json`;
   if (!existsSync(owner)) return false;
   try {
-    return isAlive(JSON.parse(readFileSync(owner, "utf8")).pid);
+    return isAlive(JSON.parse(readFileSync(owner, "utf8")).pid, on);
   } catch {
     return false;
   }
 }
 
-function isPostmaster(pid) {
-  if (!isAlive(pid)) return false;
-  const read = (command, args) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+function isPostmaster(pid, dataDir, log, on) {
+  if (!isAlive(pid, on)) return false;
+  if (on.platform === "win32") return isWindowsPostmaster(pid, dataDir, log, on);
   try {
-    if (process.platform === "win32") {
-      if (!/postgres/i.test(read("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]))) return false;
-      const line = read("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]);
-      return /postgres/i.test(line) && !/--fork/i.test(line);
-    }
-    if (process.platform === "linux") {
+    if (on.platform === "linux") {
       const comm = (of) => readFileSync(`/proc/${of}/comm`, "utf8");
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
       const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-      return comm(pid).includes("postgres") && !(parent > 1 && isAlive(parent) && comm(parent).includes("postgres"));
+      return comm(pid).includes("postgres") && !(parent > 1 && isAlive(parent, on) && comm(parent).includes("postgres"));
     }
-    const [parent, ...name] = read("ps", ["-p", String(pid), "-o", "ppid=,comm="]).trim().split(/\s+/);
+    const [parent, ...name] = read(on, "ps", ["-p", String(pid), "-o", "ppid=,comm="]).trim().split(/\s+/);
     if (!/postgres/.test(name.join(" "))) return false;
-    return !(Number(parent) > 1 && /postgres/.test(read("ps", ["-p", parent, "-o", "comm="])));
+    return !(Number(parent) > 1 && /postgres/.test(read(on, "ps", ["-p", parent, "-o", "comm="])));
   } catch {
     return false;
   }
 }
 
-function isAlive(pid) {
+function isWindowsPostmaster(pid, dataDir, log, on) {
+  const server = `the Postgres (pid ${pid}) on ${dataDir}`;
+  for (let at = 1; at <= READ_TRIES; at++) {
+    if (at > 1) on.pause(200);
+    const answer = readWindowsPostmaster(pid, on);
+    if (answer !== undefined) return answer;
+    if (!isAlive(pid, on)) return false;
+    log(`could not read the command line of ${server}, try ${at} of ${READ_TRIES}`);
+  }
+  log(`did not stop ${server}: its command line could not be read`);
+  return false;
+}
+
+function readWindowsPostmaster(pid, on) {
+  try {
+    const listed = read(on, "tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]);
+    if (listed.trim() === "") return undefined;
+    if (!/postgres/i.test(listed)) return false;
+    const line = read(on, "powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]);
+    return line.trim() === "" ? undefined : /postgres/i.test(line) && !/--fork/i.test(line);
+  } catch {
+    return undefined;
+  }
+}
+
+function hostWith({ platform = process.platform, run = execFileSync, kill = (pid, signal) => process.kill(pid, signal), now = Date.now, pause = sleep } = {}) {
+  return { platform, run, kill, now, pause };
+}
+
+function read(on, command, args) {
+  return on.run(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+}
+
+function isAlive(pid, on) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
-    process.kill(pid, 0);
+    on.kill(pid, 0);
     return true;
   } catch (error) {
     return error.code === "EPERM";

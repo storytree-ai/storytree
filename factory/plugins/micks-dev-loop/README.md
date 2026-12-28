@@ -23,7 +23,7 @@ from the library, which storytree's CI cannot:
   `pnpm lag:desktop` and `pnpm lag:box` run: the page's reads timed over a seeded library, the catalogue's named actions
   performed on the desktop app or page against their budgets, and the Mint box's lag runs after merges, whose systemd
   timer starts `src/lag-box.mjs tick` from this folder in its runner checkout (`src/verbs.mjs`, `src/read-latency.mjs`,
-  `src/desktop-lag.mjs`, `src/lag-box.mjs`, `src/lag-seed.mjs`). They queue behind the heavy-run lock
+  `src/desktop-lag.mjs`, `src/lag-box.mjs`, `src/lag-service.mjs`, `src/lag-seed.mjs`). They queue behind the heavy-run lock
   (`src/heavy-lock.mjs`).
 - `storytree lag-instruments tailscale -- day|sample|install` (contracts 8.37-8.38): the Mint box's bytes per Tailscale
   peer, sampled every 5 minutes by a systemd user timer into `~/storytree-lanes/tailscale-bytes/samples.jsonl`, and a
@@ -132,6 +132,13 @@ Lag instruments
   bridge under `--chromium`, so its own reading of the change can come late.
 - Event Timing entries arrive after the paint, so a round waits two more frames before reading them. A round with inputs
   and no entry was faster than the browser's 16 ms reporting threshold: it counts as 0, not as missing.
+- Lag windows run on Sunday and Wednesday at 04:00 box time, from the timer `lag:box install` writes.
+  `pnpm lag:box start` starts one now through the installed service, so it fetches, installs and releases its pauses as
+  on the timer.
+- A window with work due that opens beside a running benchmark records NOT RUN and ends without holding the box. A
+  benchmark is recognised by the program a process runs, straight, through a Python interpreter or through `uv run`:
+  today SlopCodeBench's `slop-code run`. An agent engine whose prompt names it is not one. Add a new benchmark to the
+  `BENCHMARKS` list in `src/lag-quiet.mjs`.
 - `lag:box install` writes the installing shell's PATH into the systemd unit without its `node_modules` and corepack
   folders, which belong to whichever worktree ran the install.
 - On Windows a timed-out run is killed at once, so its lock wrapper cannot release the heavy-run lock; `runBounded` clears

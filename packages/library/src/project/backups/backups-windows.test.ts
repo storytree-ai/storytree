@@ -5,6 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { removeTemp } from "@storytree/test-waits";
 import type { ProjectSnapshot, SnapshotPage } from "../../index.js";
 import { backUp } from "./index.js";
 
@@ -30,7 +31,7 @@ const windowsOnly = { skip: process.platform !== "win32" ? "platform:win32: Wind
 for (const existing of [false, true]) {
   test(`39.5 · Windows excludes an unrelated user before the first snapshot byte with ${existing ? "existing" : "new"} backup folders`, windowsOnly, async (t) => {
     const home = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-['é] $-"));
-    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    t.after(() => removeTemp(home));
     const dir = path.join(home, "backups"), folder = path.join(dir, "synthetic");
     const outside = path.join(home, "unrelated.txt");
     fs.writeFileSync(outside, "unrelated home data");
@@ -81,7 +82,7 @@ for (const existing of [false, true]) {
 
 test("39.5 · a Windows permission failure prevents snapshot bytes", async (t) => {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-failure-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
   Object.defineProperty(process, "platform", { value: "win32" });
   t.after(() => Object.defineProperty(process, "platform", platform));
@@ -116,7 +117,7 @@ const createEmpty = ({ entries }: PowerShellCall): void => {
 
 test("39.5 · the PowerShell a backup runs on Windows never compiles a type with Add-Type", async (t) => {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-script-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   fs.mkdirSync(path.join(dir, "synthetic"));
   fs.writeFileSync(path.join(dir, "synthetic", "2026-10-07T00-00-00-000Z.json"), "{}\n");
   const calls: PowerShellCall[] = [];
@@ -133,7 +134,7 @@ test("39.5 · the PowerShell a backup runs on Windows never compiles a type with
 
 test("39.5 · the Windows script's file-exists exit (status 73) is refused as EEXIST, with no snapshot bytes written", async (t) => {
   const dir = fs.mkdtempSync(path.join(tmpdir(), "storytree-backup-acl-exists-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   standInForWindows(t, ({ entries }) => {
     if (entries.some(({ kind }) => kind === "create")) throw Object.assign(new Error("Command failed: powershell.exe"), { status: 73 });
   });

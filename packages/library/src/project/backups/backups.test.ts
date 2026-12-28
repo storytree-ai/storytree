@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { connect, type ProjectSnapshot, type SnapshotPage } from "../../index.js";
 
-import { BACKUPS_KEPT, backUp, newestSnapshot, readBackup } from "./index.js";
+import { backUp, newestSnapshot, readBackup } from "./index.js";
 
 function pagesOf(snapshot: ProjectSnapshot, pageSize = 2): () => AsyncGenerator<SnapshotPage> {
   return async function* () {
@@ -49,9 +49,10 @@ test("39.4 · a backup writes a snapshot of each project to backups/<project>/, 
     assert.deepEqual(written.map((file) => path.relative(dir, file)), [path.join(site, stamp), path.join(app, stamp)]);
     assert.deepEqual(
       readdirSync(path.join(dir, site)).sort(),
-      [...older.slice(-(BACKUPS_KEPT - 1)), stamp, "notes.txt"].sort(),
+      [...older.slice(-13), stamp, "notes.txt"].sort(),
       "the newest 14 snapshots of the project are kept, and its other files are left alone",
     );
+    assert.equal(readdirSync(path.join(dir, site)).filter((entry) => entry.endsWith(".json")).length, 14);
     assert.deepEqual(readdirSync(path.join(dir, app)), [stamp]);
 
     const snapshot = await readBackup(path.join(dir, site, stamp));
@@ -61,14 +62,14 @@ test("39.4 · a backup writes a snapshot of each project to backups/<project>/, 
     await restored.close();
   } finally {
     await storytree.close();
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
     await dropTestDatabases([site, app, copy].map((name) => `storytree_${name}`));
   }
 });
 
 test("39.4 · a snapshot past the longest string JavaScript can build is written whole, in pieces, and reads back", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-large-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const snapshot: ProjectSnapshot = {
     format: "storytree-project-snapshot", version: 1, project: "large", takenAt: "2026-10-26T00:00:00.000Z",
     records: Array.from({ length: 50 }, (_, i) => ({ id: `term_${i}`, type: "term", version: 1, fields: { meaning: `meaning ${i}\n"quoted"` }, createdAt: "now", updatedAt: "now" })),
@@ -142,7 +143,7 @@ test("39.1 · a daily snapshot carries the project's media, a line per file afte
     await restored.close();
   } finally {
     await storytree.close();
-    rmSync(dir, { recursive: true, force: true });
+    await removeTemp(dir);
     await dropTestDatabases([site, copy].map((name) => `storytree_${name}`));
   }
 });

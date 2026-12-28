@@ -89,6 +89,8 @@ const INVALID = {
   "through the second branch of a conditional": refused(code(`export function copy(lines: readonly Line[], empty: boolean, into: unknown[]) {`, `  into.push(...(empty ? [] : lines));`, `}`), "into.push("),
   "through ??": refused(code(`export function copy(lines: readonly Line[], given: unknown[] | undefined, into: unknown[]) {`, `  into.push(...(given ?? lines));`, `}`), "into.push("),
   "through filter and toSorted": refused(code(`export function last(lines: readonly Line[]) {`, `  const merged = lines.filter(({ kind }) => kind === "merged").toSorted((a, b) => a.seq - b.seq);`, `  keep(...merged);`, `}`), "keep("),
+  "cut by slice with one argument, or none": refused(code(`export function copy(lines: readonly Line[], into: Line[]) {`, `  into.push(...lines.slice(1));`, `  into.unshift(...lines.slice());`, `}`), "into.push(", "into.unshift("),
+  "a list filled in a loop over one that a later loop fills from stored lines, beside a field": refused(code(`export function heard(into: Held) {`, `  const kept: number[] = [];`, `  const seqs: number[] = [];`, `  return {`, `    newest() {`, `      for (const seq of kept) seqs.push(seq);`, `      return Math.max(...seqs);`, `    },`, `    hear(lines: readonly Line[]) {`, `      for (const line of lines) {`, `        kept.push(line.seq);`, `        into.sessions.push(line.session);`, `      }`, `    },`, `  };`, `}`), "Math.max("),
   "in a factory plugin's source": { ...refused(CATCH_UP, "Math.min("), file: "factory/plugins/voice/src/case.ts" },
 };
 

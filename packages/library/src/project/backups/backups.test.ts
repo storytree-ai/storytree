@@ -374,6 +374,31 @@ test("39.6 · a snapshot already at the name is refused with EEXIST and left as 
   assert.deepEqual(events, ["opened", "ended"]);
 });
 
+test("39.6 · a snapshot that appears at the name while the pages are read is refused with EEXIST and left as it was, and no partial stays behind", { timeout: 300_000 }, async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-appeared-"));
+  t.after(() => removeTemp(dir));
+  const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "appeared", takenAt: "2026-12-08T00:00:00.000Z" };
+  const folder = path.join(dir, "appeared");
+  const taken = stampOf(new Date(head.takenAt));
+  const events: string[] = [];
+  async function* pages(): AsyncGenerator<SnapshotPage> {
+    try {
+      yield { head };
+      writeFileSync(path.join(folder, taken), "another writer's snapshot");
+      events.push("appeared");
+      yield { records: [] };
+    } finally {
+      events.push("ended");
+    }
+  }
+
+  await assert.rejects(backUp({ storytree: { snapshotPages: () => pages() }, projects: ["appeared"], dir, now: new Date(head.takenAt) }), { code: "EEXIST" });
+
+  assert.equal(readFileSync(path.join(folder, taken), "utf8"), "another writer's snapshot");
+  assert.deepEqual(readdirSync(folder), [taken], "no partial stays behind");
+  assert.deepEqual(events, ["appeared", "ended"]);
+});
+
 test("39.6 · a cut-short or partial file is not counted: the newest snapshot is the newest whole one", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-cut-"));
   t.after(() => removeTemp(dir));

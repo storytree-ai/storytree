@@ -328,6 +328,39 @@ test("3.106 · the Whole map button shows once the view is moved, returns it to 
   await button.waitFor({ state: "detached", timeout: 5_000 });
 });
 
+test("3.106 · a pointer passing and a middle press with no movement show no Whole map button; a middle-button drag shows it, and a click on it returns the view to its opening and it goes", async t => {
+  const { page } = await openedMap(t);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addStyleTag({ path: path.join(import.meta.dirname, "styles.css") });
+  const button = page.locator("button.whole-map");
+  const view = () => page.evaluate(() => {
+    type Plate = { position: { constructor: new () => unknown }; getWorldPosition(into: unknown): { project(camera: unknown): { x: number; y: number } } };
+    const { __globe: globe, __zoom: zoom } = window as unknown as { __globe: { scene: { getObjectByName(name: string): Plate }; camera: unknown; size: { width: number; height: number } }; __zoom(): number };
+    const plate = globe.scene.getObjectByName("planet:one");
+    const at = plate.getWorldPosition(new plate.position.constructor()).project(globe.camera);
+    return { zoom: zoom(), x: (at.x + 1) / 2 * globe.size.width, y: (1 - at.y) / 2 * globe.size.height };
+  });
+  const opening = await settled(page, view, "the opening view to stand still");
+  await page.mouse.move(400, 300);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.up({ button: "middle" });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await button.count(), 0, "no button after a middle press that did not move");
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(400, 150, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  const moved = await settled(page, view, "the view zoomed by the middle-button drag to stand still");
+  assert.ok(Math.abs(moved.zoom - opening.zoom) > opening.zoom * 0.2, `the middle-button drag changed the zoom, from ${opening.zoom} to ${moved.zoom}`);
+  await button.waitFor({ state: "visible", timeout: 5_000 });
+  await button.click();
+  let now = moved;
+  await waitUntil(async () => {
+    now = await view();
+    return Math.abs(now.zoom - opening.zoom) <= opening.zoom * 0.005 && Math.hypot(now.x - opening.x, now.y - opening.y) <= 1.5;
+  }, 10_000, "the view back at its opening");
+  await button.waitFor({ state: "detached", timeout: 5_000 });
+});
+
 test("3.105 · while an arc is selected, a click on island land that is no part picks nothing, and on a part still picks it; with no arc, bare land picks its story", async t => {
   const { page } = await openedMap(t, false, undefined, { unclaimed: true });
   const show = (arc: boolean) => page.evaluate(`globalThis.__showNow(["one", "two"], undefined, { ${arc ? "circled: [], " : ""}onPick: globalThis.__pick });`);

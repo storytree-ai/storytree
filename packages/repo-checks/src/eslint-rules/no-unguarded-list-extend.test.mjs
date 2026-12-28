@@ -510,3 +510,15 @@ test("8.67 · storytree/no-unguarded-list-extend passes, outside inOneWrite, a p
     ],
   });
 });
+
+const STARTED_IN_SET = [`const next = new Set([to]);`, `for (const one of note.fields.links) next.add(one);`];
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a Set that starts with a new entry and is then filled from the record's list, written back spread, and passes it read, filled and written inside one inOneWrite, or filled from another field", () => {
+  lint({
+    valid: [
+      inFile(inside(READ, ...STARTED_IN_SET, WRITE_NEXT_SPREAD)),
+      inFile(act(READ, `const next = new Set([to]);`, `for (const one of note.fields.remedies) next.add(one);`, WRITE_NEXT_SPREAD)),
+    ],
+    invalid: [grown(...STARTED_IN_SET, WRITE_NEXT_SPREAD)],
+  });
+});

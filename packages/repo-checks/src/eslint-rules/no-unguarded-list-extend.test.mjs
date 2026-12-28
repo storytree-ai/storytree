@@ -427,3 +427,40 @@ test("8.67 · storytree/no-unguarded-list-extend passes a function whose whole p
     ],
   });
 });
+
+const writesOutsideList = (...fns) => fns.map((fn) => inFile(act(READ, LINKS, `await library.editIncrement(id, ${fn}, writer);`)));
+
+test("8.67 · storytree/no-unguarded-list-extend passes fields given as a function that takes a rest of what it is given, in its parameter or in a destructure in its body, though the list it writes is the outside read's", () => {
+  lint({
+    valid: writesOutsideList(
+      `({ ...rest }) => ({ links: [...links, to] })`,
+      `({ body, ...rest }) => ({ body, links: [...links, to] })`,
+      `(stored) => { const { body, ...rest } = stored; return { body, links: [...links, to] }; }`,
+    ),
+    invalid: [],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses fields given as a function that destructures only other fields from its parameter in its body and writes the outside list, and passes one that destructures the list there under another name", () => {
+  lint({
+    valid: writesOutsideList(`(stored) => { const { links: had } = stored; return { links: [...had, ...links, to] }; }`),
+    invalid: [given("editIncrement", `(stored) => { const { body } = stored; return { body, links: ${OUTSIDE} }; }`, fromStored("editIncrement", "links"))],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes fields given as a function that reads what it is given by a computed key", () => {
+  lint({
+    valid: writesOutsideList(`(stored) => { const key = "links"; return { links: [...(stored[key] ?? []), ...links, to] }; }`),
+    invalid: [],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes fields given as a block-bodied function that returns no list itself, though a function nested in it returns the extended outside list", () => {
+  lint({
+    valid: writesOutsideList(
+      `(stored) => { function preview() { return { links: [...links, to] }; } return { body: describe(stored.body, preview()) }; }`,
+      `(stored) => { const preview = () => { return { links: [...links, to] }; }; return { body: describe(stored.body, preview()) }; }`,
+    ),
+    invalid: [],
+  });
+});

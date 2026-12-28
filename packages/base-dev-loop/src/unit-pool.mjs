@@ -38,10 +38,10 @@ export function takeShard(argv) {
   return { shard, argv: rest, refusal };
 }
 
-export function shardUnits(units, count, { history = () => undefined } = {}) {
+export function shardUnits(units, count, { history = () => undefined, stated = () => undefined } = {}) {
   const known = units.map(history).filter((ms) => ms !== undefined).sort((a, b) => a - b);
   const median = known.length === 0 ? 1 : known[Math.floor((known.length - 1) / 2)];
-  const weighed = units.map((unit, index) => ({ unit, index, ms: history(unit) ?? median }));
+  const weighed = units.map((unit, index) => ({ unit, index, ms: history(unit) ?? (stated(unit) || median) }));
   weighed.sort((a, b) => b.ms - a.ms || a.index - b.index);
   const shards = Array.from({ length: count }, () => ({ ms: 0, units: [] }));
   for (const { unit, ms } of weighed) {

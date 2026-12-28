@@ -1,0 +1,35 @@
+{
+  "name": "session-manager",
+  "story": "story_5ea1a4b3918c",
+  "private": true,
+  "type": "module",
+  "description": "The session manager's scheduled runs on the Mint box: its instructions, the launcher and the systemd timer",
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/agent-pool": "workspace:*",
+    "@storytree/file-replacement": "workspace:*",
+    "@storytree/leases": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/project-and-caller": "workspace:*",
+    "@storytree/session-management": "workspace:*",
+    "tsx": "^4.23.15"
+  },
+  "exports": {
+    "./wakes": {
+      "types": "./src/wakes.d.mts",
+      "default": "./src/wakes.mjs"
+    }
+  },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "typescript": "~7.0.2"
+  },
+  "storytree": {
+    "interface": 1,
+    "plan": "./plan.json"
+  }
+}

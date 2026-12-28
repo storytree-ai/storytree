@@ -4,7 +4,7 @@ import { type NewLine } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import { openActivityLog, type LockedLog } from "../activity/index.js";
 import { lineText, readClaims } from "../index.js";
-import { claimsFrom, LONGEST_COMMAND_MS, STOPPED_MS } from "../fold/readings.js";
+import { claimsFrom, LONGEST_COMMAND_MS, QUIET_MS, STOPPED_MS } from "../fold/readings.js";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";
@@ -171,14 +171,15 @@ test("5.34 a takeover's claimed line names the holder, when it was last seen and
 
 test("5.51 a holder whose heartbeat stopped a minute ago, or whose session ended, reads idle (stopped) and is taken over at once; one still beating, one with no beats, or one that wrote after its beats stopped keeps the quiet-time rule (ADR-1056 D3)", async () => {
   await withWorld(async ({ log, project, emailForm, passwordReset, as }) => {
-    assert.ok((await claim(as("A"), emailForm, "building the email form")).ok);
-    assert.ok((await claim(as("B"), passwordReset, "password reset")).ok);
+    const quietMs = QUIET_MS;
+    assert.ok((await claim(as("A", { quietMs }), emailForm, "building the email form")).ok);
+    assert.ok((await claim(as("B", { quietMs }), passwordReset, "password reset")).ok);
     await log.beats.beat(project, "A");
     const beat = (await log.beats.of(project, ["A", "B"])).get("A");
     assert.ok(beat !== undefined && beat.ended === undefined);
     assert.deepEqual([...(await log.beats.of(project, ["A", "B"])).keys()], ["A"], "a session that never beat has none");
     const at = (ms: number) => new Date(Date.parse(beat.at) + ms);
-    const holders = async (now: Date) => new Map((await readClaims(log, project, { now })).map((one) => [one.session, one]));
+    const holders = async (now: Date) => new Map((await readClaims(log, project, { now, quietMs })).map((one) => [one.session, one]));
 
     assert.equal((await holders(at(30_000))).get("A")?.holder, "live");
     const stopped = await holders(at(STOPPED_MS + 5_000));
@@ -190,7 +191,7 @@ test("5.51 a holder whose heartbeat stopped a minute ago, or whose session ended
 
     await log.beats.beat(project, "B", { ended: true });
     assert.ok((await log.beats.of(project, ["B"])).get("B")?.ended);
-    const taken = await claim(as("C"), passwordReset, "B ended; taking over");
+    const taken = await claim(as("C", { quietMs }), passwordReset, "B ended; taking over");
     assert.ok(taken.ok && taken.takenOverFrom?.session === "B");
     const line = (await log.since(project, 0)).lines.findLast((one) => one.kind === "claimed");
     assert.ok(line?.kind === "claimed" && line.takenBecause === "stopped");

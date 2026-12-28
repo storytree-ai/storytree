@@ -207,9 +207,12 @@ export function readFailures(runs, reach) {
 }
 
 function failedTest(line) {
-  const mark = line.indexOf("✖ ");
-  if (mark < 0) return undefined;
-  const rest = line.slice(mark + 2).trimEnd();
+  const stamp = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
+  const cells = line.split("\t");
+  const printed = stamp.test(cells[2]?.trimStart()) ? cells.slice(2).join("\t") : line;
+  const said = printed.trimStart().replace(stamp, "").trimStart();
+  if (!said.startsWith("✖ ")) return undefined;
+  const rest = said.slice(2).trimEnd();
   const open = rest.lastIndexOf(" (");
   if (open < 1 || !rest.endsWith("ms)") || !/^\d+(?:\.\d+)?$/.test(rest.slice(open + 2, -3))) return undefined;
   return rest.slice(0, open);

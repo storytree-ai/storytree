@@ -2342,6 +2342,9 @@ test("15.85 · a test renumbered with a package name added whose assertions diff
       ["message words", 'assert.equal(claim.state, "released", "kept 11.24");', 'assert.equal(claim.state, "released", "dropped 5.124");'],
       ["helper on assert", 'assert.row(claim, 1, "1.5");', 'assert.row(claim, 1, "1.6");'],
       ["helper of its own", 'assertRow(claim, 1, "1.5");', 'assertRow(claim, 1, "1.6");'],
+      ["substituted template", 'assert.equal(claim.state, "released", `${claim.by} kept (11.25)`);', 'assert.equal(claim.state, "released", `${claim.by} kept (5.125)`);'],
+      ["value given to fail", 'assert.fail("v 1.2", claim.version);', 'assert.fail("v 9.9", claim.version);'],
+      ["expected string after an angle cast", 'assert.equal(<string>claim.version, "v 1.2");', 'assert.equal(<string>claim.version, "v 9.9");'],
     ];
     const tests = (title: (at: number) => string, side: 1 | 2) => ['import assert from "node:assert/strict";', 'import { test } from "node:test";', ...cases.map((one, at) => `test("${title(at)} · ${one[0]}", () => {\n  ${one[side]}\n});`), ""].join("\n");
     mkdirSync(join(dir, "packages/session-management/src"), { recursive: true });
@@ -2359,6 +2362,9 @@ test("15.85 · a test renumbered with a package name added whose assertions diff
       "session-management 5.111 · message words",
       "session-management 5.112 · helper on assert",
       "session-management 5.113 · helper of its own",
+      "session-management 5.114 · substituted template",
+      "session-management 5.115 · value given to fail",
+      "session-management 5.116 · expected string after an angle cast",
     ]);
   } finally {
     await removeTemp(dir);
@@ -2409,6 +2415,7 @@ test("15.85 · a test renumbered in place whose only change is the number cited 
     ["doesNotReject, second", 'await assert.doesNotReject(release, "late (11.11)");', 'await assert.doesNotReject(release, "late (5.111)");'],
     ["doesNotThrow, third", 'assert.doesNotThrow(release, TypeError, "late (11.11)");', 'assert.doesNotThrow(release, TypeError, "late (5.111)");'],
     ["doesNotReject, third", 'await assert.doesNotReject(release, TypeError, "late (11.11)");', 'await assert.doesNotReject(release, TypeError, "late (5.111)");'],
+    ["throws, a template with no substitution", 'assert.throws(release, `late (11.11)`);', 'assert.throws(release, `late (5.111)`);'],
   ]), []);
 });
 

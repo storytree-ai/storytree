@@ -102,7 +102,7 @@ function follower(sourceCode) {
         case "LogicalExpression": return FALLBACKS.has(value.operator) ? either(value.left, value.right) : from(value.right);
         case "ArrayExpression": return value.elements.some((element) => element && one(element));
         case "NewExpression": return either(...value.arguments);
-        case "CallExpression": return LIST_METHODS.has(methodOf(value)) ? from(value.callee) : either(value.callee, ...value.arguments);
+        case "CallExpression": return LIST_METHODS.has(methodOf(value)) && methodOf(value) !== "flatMap" ? from(value.callee) : either(value.callee, ...value.arguments);
         case "Identifier": {
           const variable = unseen(value, lists);
           const source = sourceOf(variable);

@@ -73,8 +73,8 @@ function patiently(step, { boundMs, pollMs }) {
 function tidy(step, patience) {
   try {
     patiently(step, patience);
-  } catch (error) {
-    if (!PASSING.has(error.code)) throw error;
+  } catch {
+    return;
   }
 }
 

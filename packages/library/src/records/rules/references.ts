@@ -7,11 +7,11 @@ export class MissingReferenceError extends Error {
   readonly expected: string;
   readonly found: string | undefined;
 
-  constructor(field: string, id: string, expected: string, found?: string, why?: string) {
+  constructor(field: string, id: string, expected: string, found?: string, why?: string, project?: string) {
     const named = `field ${JSON.stringify(field)} names ${JSON.stringify(id)}`;
     const problem =
       found === undefined
-        ? `there is no ${expected} with that id (it is missing or retired)`
+        ? `there is no ${expected} with that id${project === undefined ? "" : ` in project ${JSON.stringify(project)}`} (it is missing or retired)`
         : `that is ${article(found)} ${found} record, not ${article(expected)} ${expected}`;
     super(`${named}: ${problem}${why === undefined ? "" : ` (${why})`}`);
     this.name = "MissingReferenceError";
@@ -66,13 +66,13 @@ export async function checkReference(
   if (!couldBeId(value)) return;
   const target = await records.get(value);
   if (typeof expected !== "string") {
-    if (target === null) throw new MissingReferenceError(field, value, expected.name);
+    if (target === null) throw new MissingReferenceError(field, value, expected.name, undefined, undefined, records.project);
     if (!expected.types.includes(target.type)) {
       throw new MissingReferenceError(field, value, expected.name, target.type, expected.why);
     }
     return;
   }
-  if (target === null) throw new MissingReferenceError(field, value, expected);
+  if (target === null) throw new MissingReferenceError(field, value, expected, undefined, undefined, records.project);
   if (expected !== "record" && target.type !== expected) {
     throw new MissingReferenceError(field, value, expected, target.type);
   }

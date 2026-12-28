@@ -30,7 +30,7 @@ export class SwitchedRecords extends SchemaRecords {
   readonly #switches: SystemSwitches;
 
   constructor(transactions: Transactions, records: SchemaRecords, switches: SystemSwitches, schema: LibrarySchema) {
-    super(transactions, schema);
+    super(transactions, schema, records.project);
     this.#records = records;
     this.#switches = switches;
   }

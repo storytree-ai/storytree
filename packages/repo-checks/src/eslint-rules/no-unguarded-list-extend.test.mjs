@@ -339,3 +339,91 @@ test("8.67 · storytree/no-unguarded-list-extend passes fields given as a functi
     invalid: [],
   });
 });
+
+const ADD_CHAIN = `new Set(note.fields.links).add(to).add(id)`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a Set of the record's list grown by a chain of adds in one expression and written back spread or through Array.from, also when only the edit is inside inOneWrite", () => {
+  lint({
+    valid: [],
+    invalid: [
+      grown(`await library.editNote(id, { links: [...${ADD_CHAIN}] });`),
+      grown(`await library.editNote(id, { links: Array.from(${ADD_CHAIN}) });`),
+      grown(`await library.inOneWrite(() => library.editNote(id, { links: [...${ADD_CHAIN}] }));`),
+    ],
+  });
+});
+
+const EMPTY = `const next = [];`;
+const EMPTY_SET = `const next = new Set();`;
+const WRITE_NEXT = `await library.editNote(id, { links: next });`;
+const WRITE_NEXT_SPREAD = `await library.editNote(id, { links: [...next] });`;
+const PUSHED_WITH_MORE = [EMPTY, `next.push(...note.fields.links, to);`];
+const ADDED_WITH_MORE = [EMPTY_SET, `for (const one of note.fields.links) next.add(one);`, `next.add(to);`];
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, an array or Set declared empty, filled from the record's list and grown with more (one push, two pushes, a for-of of adds then another add), and passes one filled with only that list, with new entries only, from another field, or by a loop that leaves an entry out", () => {
+  lint({
+    valid: [
+      inFile(act(READ, EMPTY, `next.push(...note.fields.links);`, WRITE_NEXT)),
+      inFile(act(READ, EMPTY_SET, `for (const one of note.fields.links) next.add(one);`, WRITE_NEXT_SPREAD)),
+      inFile(act(READ, EMPTY, `next.push(to, id);`, WRITE_NEXT)),
+      inFile(act(READ, EMPTY_SET, `for (const one of to.frictions) next.add(one);`, `next.add(id);`, WRITE_NEXT_SPREAD)),
+      inFile(act(READ, EMPTY, `next.push(...note.fields.cites, to);`, WRITE_NEXT)),
+      inFile(act(READ, EMPTY, `for (const one of note.fields.links) if (one !== to) next.push(one);`, WRITE_NEXT)),
+    ],
+    invalid: [
+      grown(...PUSHED_WITH_MORE, WRITE_NEXT),
+      grown(EMPTY, `next.push(...note.fields.links);`, `next.push(to);`, WRITE_NEXT),
+      grown(...ADDED_WITH_MORE, WRITE_NEXT_SPREAD),
+      refused(act(READ, ...PUSHED_WITH_MORE, `await library.editIncrement(id, { links: next }, writer);`), asFunction("editIncrement", "links")),
+    ],
+  });
+});
+
+const onlyEditInside = (body, write) => act(READ, ...body, `await library.inOneWrite(() => ${write.slice("await ".length, -1)});`);
+const onlyReadOutside = (body, write) => act(READ, `await library.inOneWrite(async () => {`, ...body, write, `});`);
+
+test("8.67 · storytree/no-unguarded-list-extend refuses a list declared empty, filled from a record read outside inOneWrite and grown with more, when only the edit is inside, or the fill and the edit are, and passes the read, the fill and the edit inside one inOneWrite", () => {
+  lint({
+    valid: [
+      inFile(inside(READ, ...PUSHED_WITH_MORE, WRITE_NEXT)),
+      inFile(inside(READ, ...ADDED_WITH_MORE, WRITE_NEXT_SPREAD)),
+    ],
+    invalid: [
+      refused(onlyEditInside(PUSHED_WITH_MORE, WRITE_NEXT), inOneWrite("editNote", "links")),
+      refused(onlyEditInside(ADDED_WITH_MORE, WRITE_NEXT_SPREAD), inOneWrite("editNote", "links")),
+      refused(onlyReadOutside(PUSHED_WITH_MORE, WRITE_NEXT), inOneWrite("editNote", "links")),
+      refused(onlyReadOutside(ADDED_WITH_MORE, WRITE_NEXT_SPREAD), inOneWrite("editNote", "links")),
+    ],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, saying to build it from the stored fields, a list declared empty, filled from the outside read and grown with more, written by a function that never reads it from what it is given, and passes a function that fills an empty list from the stored one and adds more", () => {
+  const set = (body, fn) => act(READ, ...body, `await library.editIncrement(id, ${fn}, writer);`);
+  lint({
+    valid: [
+      inFile(set([], `(stored) => { const next = []; next.push(...(stored.links ?? []), to); return { links: next }; }`)),
+      inFile(set([], `(stored) => { const next = new Set(); for (const one of stored.links ?? []) next.add(one); next.add(to); return { links: [...next] }; }`)),
+    ],
+    invalid: [
+      refused(set(PUSHED_WITH_MORE, `(stored) => ({ body: stored.body, links: next })`), fromStored("editIncrement", "links")),
+      refused(set(ADDED_WITH_MORE, `(stored) => ({ body: stored.body, links: [...next] })`), fromStored("editIncrement", "links")),
+      refused(set([], `(stored) => { const next = []; next.push(...note.fields.links, to); return { body: stored.body, links: next }; }`), fromStored("editIncrement", "links")),
+    ],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes a function whose whole parameter has a default and reads the list from it (by member or destructured), and still refuses one with a default that does not read it", () => {
+  const set = (fn) => act(READ, LINKS, `await library.editIncrement(id, ${fn}, writer);`);
+  lint({
+    valid: [
+      inFile(set(`(stored = {}) => ({ links: [...(stored.links ?? []), to] })`)),
+      inFile(set(`(stored = {}) => ({ links: [...new Set([...(stored.links ?? []), ...links, to])] })`)),
+      inFile(set(`({ links } = {}) => ({ links: [...(links ?? []), to] })`)),
+      inFile(set(`({ links: had = [] } = {}) => ({ links: [...had, ...links, to] })`)),
+    ],
+    invalid: [
+      refused(set(`(stored = {}) => ({ body: stored.body, links: ${OUTSIDE} })`), fromStored("editIncrement", "links")),
+      refused(set(`({ body } = {}) => ({ body, links: ${OUTSIDE} })`), fromStored("editIncrement", "links")),
+    ],
+  });
+});

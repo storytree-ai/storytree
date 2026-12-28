@@ -2113,11 +2113,11 @@
           }
         },
         {
-          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, not linking the change, or settled before the latest review was taken",
-          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top.",
+          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change or holding it when he settled it (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, neither linking the change nor holding it when settled, or settled before the latest review was taken",
+          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top. Settling a question takes it off the increments it held, so the hold is read from the increment's history as it stood just before the question was settled (friction_067a9d7526a1: a grant was refused though the question was raised holding the increment, as the bound's own refusal says to raise it).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can cap a change, refuse a grant from an open question, one not linking it and one settled before the latest review, record the grant from his settled answer, read the next brief issued naming it, and the brief after refused with a finding still standing."
+            "reason": "A test can cap a change, refuse a grant from an open question, one neither linking nor holding it and one settled before the latest review, record the grant from his settled answer to one linking it and to one only holding it, read the next brief issued naming it, and the brief after refused with a finding still standing."
           }
         },
         {
@@ -2214,6 +2214,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the panel's brief and see it carry the rule in those terms, citing ADR-1630 D1, with 17.21's 7.3 rule deferring to it."
+          }
+        },
+        {
+          "title": "17.26 · Every refusal of an owner's grant (quality grant) names the command that puts it right: a record that is no question, the command listing the arc's questions; a question not settled, the command settling it with the owner's answer; one neither linking the capped change nor holding it when settled, the command linking it, keeping the links it has; no review taken, the command issuing the review's brief; one settled before the latest review, the command raising a new question holding the increment",
+          "description": "From friction_067a9d7526a1 (increment_dad206be13ed, 2026-12-27): the refusal said the question did not link the increment and not how to link it, so the lane had to find the link step itself before the owner's yes could count.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask for a grant each refusal turns away and read the command its message names, and run the link the refusal names to see the same grant recorded."
           }
         }
       ]

@@ -2671,12 +2671,16 @@ test("15.86 · a template title whose fixed text holds \" › \", renumbered in 
     writeFileSync(join(dir, renumbered), tests(
       ["2.1 · opens ${what} › shuts ${how}", "check(1, 1);"],
       ["2.3 · lifts ${what} › drops ${how}", "check(2, 2);"],
+      ["2.5 · tray › ${item} folds", "check(7, 7);"],
     ));
     writeFileSync(join(dir, from), tests(
       ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
       ["website 3.2 · packs ${what} › ships ${how}", "check(4, 4);"],
       ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
       ["3.4 · unwinds ${what} › rests ${how}", "check(6, 6);"],
+      ["3.5 · tabs › ${item} closes", "check(8, 8);"],
+      ["3.6 · menu › ${item} opens", "check(9, 9);"],
+      ["3.7 · page › ${item} opens", "check(10, 10);"],
     ));
     git("add", "-A");
     git("commit", "-q", "-m", "tests");
@@ -2688,17 +2692,23 @@ test("15.86 · a template title whose fixed text holds \" › \", renumbered in 
       { file: from, test: "3.1 · fills a cup › drains it" },
       { file: from, test: "outer › inner › website 3.2 · packs a box › ships it" },
       { file: from, test: "3.4 · unwinds a spring › rests it" },
+      { file: renumbered, test: "2.5 · tray › File folds" },
+      { file: from, test: "outer › 3.5 · tabs › File closes" },
+      { file: from, test: "3.7 · page › File opens" },
     ].map((row) => JSON.stringify({ head: seen, ...row })).join("\n") + "\n");
 
     git("mv", from, to);
     writeFileSync(join(dir, renumbered), tests(
       ["2.2 · opens ${what} › shuts ${how}", "check(1, 1);"],
       ["2.4 · lifts ${what} › drops ${how}", "check(2, 2);"],
+      ["2.6 · tray › ${item} folds", "check(7, 7);"],
     ));
     writeFileSync(join(dir, to), tests(
       ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
       ["teaching-cards 1.2 · packs ${what} › ships ${how}", "check(4, 4);"],
       ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
+      ["teaching-cards 1.3 · tabs › ${item} closes", "check(8, 8);"],
+      ["3.6 · menu › ${item} opens", "check(9, 9);"],
     ));
     git("add", "-A");
     git("commit", "-q", "-m", "move and renumber");
@@ -2706,9 +2716,12 @@ test("15.86 · a template title whose fixed text holds \" › \", renumbered in 
     assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => a.test.localeCompare(b.test)), [
       { file: renumbered, test: "2.2 · opens ${what} › shuts ${how}", red: true },
       { file: renumbered, test: "2.4 · lifts ${what} › drops ${how}", red: true },
+      { file: renumbered, test: "2.6 · tray › ${item} folds", red: true },
       { file: to, test: "3.1 · fills ${what} › drains ${how}", red: true },
       { file: to, test: "3.3 · winds ${what} › rests ${how}", red: false },
+      { file: to, test: "3.6 · menu › ${item} opens", red: false },
       { file: to, test: "teaching-cards 1.2 · packs ${what} › ships ${how}", red: true },
+      { file: to, test: "teaching-cards 1.3 · tabs › ${item} closes", red: true },
     ]);
   } finally {
     await removeTemp(dir);

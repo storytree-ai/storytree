@@ -59,6 +59,6 @@ export function patchEdits(patch: string, folder = ""): PatchEdit[] {
   return edits;
 }
 
-export function patchFiles(patch: string): string[] {
-  return patchEdits(patch).map((edit) => edit.path);
+export function patchFiles(patch: string, folder = ""): string[] {
+  return patchEdits(patch, folder).map((edit) => edit.path);
 }

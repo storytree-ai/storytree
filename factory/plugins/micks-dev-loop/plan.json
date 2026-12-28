@@ -365,7 +365,7 @@
     },
     {
       "title": "8 · Lag instruments",
-      "description": "Kept instruments that measure the app's lag the same way every time, so any change's before and after compare fairly against each action's budget.\n\n`pnpm lag:reads` times page reads under added query latency; `pnpm lag:desktop` performs named actions through real input, or compares two builds with `--against`. On the Mint box a daily systemd timer starts the plugin's lag-box.mjs in its runner checkout at 04:00, a reserved window that holds the pool and the experiments' trials, waits for a quiet box and measures the newest main, confirming and bisecting a slowdown in the same window (ADR-1425); a 5-minute timer samples the box's bytes per Tailscale peer, so a day of library reads can be checked against the wire. Never a gate; runs only where micks-dev-loop is named. (ADR-0848, ADR-1001)",
+      "description": "Kept instruments that measure the app's lag the same way every time, so any change's before and after compare fairly against each action's budget.\n\n`pnpm lag:reads` times page reads under added query latency; `pnpm lag:desktop` performs named actions through real input, or compares two builds with `--against`. On the Mint box a systemd timer starts the plugin's lag-box.mjs in its runner checkout on Sunday and Wednesday at 04:00, and `pnpm lag:box start` starts it on demand: a reserved window that holds the pool and the experiments' trials, waits for a quiet box and measures the newest main, confirming and bisecting a slowdown in the same window, and that ends at once, holding nothing, beside a running benchmark (ADR-1425, ADR-1635); a 5-minute timer samples the box's bytes per Tailscale peer, so a day of library reads can be checked against the wire. Never a gate; runs only where micks-dev-loop is named. (ADR-0848, ADR-1001)",
       "proposed": false,
       "contracts": [
         {
@@ -441,8 +441,8 @@
           }
         },
         {
-          "title": "8.11 · The box measures the newest main once a day in its window, one run at a time, the merges between skipped",
-          "description": "From ADR-1425: pnpm lag:box decides from its recorded history, and its timer starts it once a day (8.48), never at every merge, so the day's merges are skipped and one run measures the newest main against each action's baseline. Nothing starts while a run is going. A measure that ended NOT RUN (it passed its limit, or could not start) does not count as main measured: the next window measures main again, until three measures of the same main in a row have ended NOT RUN, after which it waits for main to move rather than loop.\n",
+          "title": "8.11 · The box measures the newest main in its window, one run at a time, the merges between windows skipped",
+          "description": "From ADR-1425 and ADR-1635: pnpm lag:box decides from its recorded history, and its timer starts it twice a week (8.48) or a session starts it on demand (8.58), never at every merge, so the merges between windows are skipped and one run measures the newest main against each action's baseline. Nothing starts while a run is going. A measure that ended NOT RUN (it passed its limit, or could not start) does not count as main measured: the next window measures main again, until three measures of the same main in a row have ended NOT RUN, after which it waits for main to move rather than loop.\n",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a moving main and read that only the newest commit is measured, one run at a time."
@@ -505,11 +505,11 @@
           }
         },
         {
-          "title": "8.19 · A lag verdict the box has not renewed for two days reads not re-run: a tick that cannot measure, two days after the last measuring run, marks every budget contract it owns not re-run, once",
-          "description": "Follows 8.16 and 8.14 (increment_bd5e984d58b1): from 2026-10-12 to 2026-10-24 the box's ticks failed before measuring, and every lag budget contract kept its last passing verdict, so health read them verified on readings that kept getting older. A failing tick within two days of the last measuring run leaves the verdicts standing, so one passing hiccup does not flicker a territory; past that, the verdict it can no longer renew reads not re-run with the failure as its reason, and reaches the health worklist. A timer that does not run at all writes nothing: health has no clock of its own.",
+          "title": "8.19 · A lag verdict the box has not renewed for six days reads not re-run: a tick that cannot measure, six days after the last measuring run, marks every budget contract it owns not re-run, once",
+          "description": "Follows 8.16 and 8.14 (increment_bd5e984d58b1): from 2026-10-12 to 2026-10-24 the box's ticks failed before measuring, and every lag budget contract kept its last passing verdict, so health read them verified on readings that kept getting older. A failing tick within six days of the last measuring run leaves the verdicts standing, so one passing hiccup does not flicker a territory; past that, the verdict it can no longer renew reads not re-run with the failure as its reason, and reaches the health worklist. Six days, not two, since the windows come three and four days apart (ADR-1635 D3): one missed window leaves a verdict standing and a second marks it. A timer that does not run at all writes nothing: health has no clock of its own.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can age the last measuring run past two days and read every owned budget contract marked not re-run once."
+            "reason": "A test can age the last measuring run past six days and read every owned budget contract marked not re-run once."
           }
         },
         {
@@ -538,7 +538,7 @@
         },
         {
           "title": "8.24 · A lag window measures only on a quiet box: the heavy-run lock free with no run waiting on it, no agent engine running, and the box's load low",
-          "description": "From friction_4db33143b6b9 and ADR-1425: the window takes the whole box, so before each comparison it reads the box and starts none until the box is quiet: no live run holds the heavy-run lock (13 · Heavy runs, heavy-lock.mjs) or waits in its queue, no headless agent engine (a lane's or a trial's `claude -p` or `codex exec`) is running, and the box's 1-minute load is under a quarter of its cores. While it is not, the window waits, reading again every minute, saying once in tick.log what keeps the box busy. A holder or waiter whose process has gone holds nothing back.",
+          "description": "From friction_4db33143b6b9 and ADR-1425: the window takes the whole box, so before each comparison it reads the box and starts none until the box is quiet: no live run holds the heavy-run lock (13 · Heavy runs, heavy-lock.mjs) or waits in its queue, no headless agent engine (a lane's or a trial's `claude -p` or `codex exec`) is running, and the box's 1-minute load is under a quarter of its cores. A benchmark run already going when the window opens is not waited for (8.59). While the box is not quiet, the window waits, reading again every minute, saying once in tick.log what keeps the box busy. A holder or waiter whose process has gone holds nothing back.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can hold the heavy-run lock, queue a waiter, run an engine or load the box and see the window start no run until each is gone."
@@ -561,8 +561,8 @@
           }
         },
         {
-          "title": "8.28 · A lag verdict no run renewed for two days reads not re-run when the windows could not get a quiet box, as when they failed",
-          "description": "From storytree increment_35ddcb2cb3d4: from 2026-11-05 to 2026-11-07, 48 lag runs in a row gave way to the pool and main, last measured 2026-11-04, kept its old verdicts looking current, because only a tick that failed before measuring marked them stale (8.19). A window that measures nothing because it could not get a quiet box (8.50), two days after the last measuring run, marks every budget contract it owns not re-run, once, with that reason; within two days the verdict stands.",
+          "title": "8.28 · A lag verdict no run renewed for six days reads not re-run when the windows could not get a quiet box, as when they failed",
+          "description": "From storytree increment_35ddcb2cb3d4: from 2026-11-05 to 2026-11-07, 48 lag runs in a row gave way to the pool and main, last measured 2026-11-04, kept its old verdicts looking current, because only a tick that failed before measuring marked them stale (8.19). A window that measures nothing because it could not get a quiet box (8.50), or because a benchmark was running (8.59), six days after the last measuring run, marks every budget contract it owns not re-run, once, with that reason; within six days the verdict stands.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can age verdicts where windows got no quiet box and read them marked not re-run."
@@ -705,16 +705,16 @@
           }
         },
         {
-          "title": "8.48 · The lag box runs once a day in a reserved 04:00 window that measures, confirms and bisects until nothing is due, a run ends NOT RUN, or its six hours pass",
-          "description": "From ADR-1425 (the owner, 2026-11-30: \"Do one reserve run per day, and measurements, and it should take over the whole box\"). `pnpm lag:box install` writes a timer that starts the window once a day at 04:00 box time (OnCalendar=*-*-* 04:00:00, in place of the 15-minute OnCalendar=*:0/15), the hour before the box's quietest stretch (on 2026-11-17 to 2026-12-01 the pool started fewest lanes from 05:00 to 08:00 Sydney time, 18:00 to 21:00 UTC), so the lanes it holds back drain into it and the measure ends before the owner's day. A window that finds nothing due holds nothing. Otherwise it measures the newest main, gives a slower verdict its second run and halves a reproduced slowdown (8.12, 8.13) in the same window, deciding again after each comparison, until nothing is due, a comparison ends NOT RUN, or six hours from its start have passed; each run keeps 8.15's bound, and what is left is due the next day. It gives way to nothing: no run of it yields to the lanes' load or to a run queued on the heavy-run lock.",
+          "title": "8.48 · The lag box's window opens at 04:00 on Sunday and Wednesday, and measures, confirms and bisects until nothing is due, a run ends NOT RUN, or its six hours pass",
+          "description": "From ADR-1425 (the owner, 2026-11-30: \"Do one reserve run per day, and measurements, and it should take over the whole box\"), its days from ADR-1635 D1 (the owner, 2026-12-25: \"Do we need to do the speed measurement window daily seems like we pause the factory every day for it\"). `pnpm lag:box install` writes a timer that starts the window on Sunday and Wednesday at 04:00 box time (OnCalendar=Sun,Wed *-*-* 04:00:00), the hour before the box's quietest stretch (on 2026-11-17 to 2026-12-01 the pool started fewest lanes from 05:00 to 08:00 Sydney time, 18:00 to 21:00 UTC), so the lanes it holds back drain into it and the measure ends before the owner's day. A window that finds nothing due holds nothing. Otherwise it measures the newest main, gives a slower verdict its second run and halves a reproduced slowdown (8.12, 8.13) in the same window, deciding again after each comparison, until nothing is due, a comparison ends NOT RUN, or six hours from its start have passed; each run keeps 8.15's bound, and what is left is due at the next window. It gives way only to a benchmark running when it opens (8.59): no run of it yields to the lanes' load or to a run queued on the heavy-run lock.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can read the installed timer's daily calendar and see one window run a measure, its confirm and the bisect steps after it, stopping at its bound."
+            "reason": "A test can read the installed timer's Sunday and Wednesday calendar and see one window run a measure, its confirm and the bisect steps after it, stopping at its bound."
           }
         },
         {
           "title": "8.49 · A lag window holds the pool and the experiments' new trials while it measures, then releases only the pauses it wrote",
-          "description": "From ADR-1425. At its start a window with work due writes the pool's stop file (pool-stop in the lanes folder, the file storytree's agent-pool pause.mjs writes: no new lane starts, the running ones finish) and each experiment runner's pause file that its folder holds (today the rebuild pilot's PAUSE2, which run-all3.mjs reads and starts no new trial while it exists), each marked as the lag window's, and leaves one already there untouched. When the window ends, by finishing, failing, or no quiet box, it removes each file still marked as its own and no other, so the owner's or another session's pause stands. `pnpm lag:box release`, which the service runs after the window however it ended (ExecStopPost), removes them too, so a window killed mid-run leaves the pool held no longer than it.",
+          "description": "From ADR-1425. At its start a window with work due, and no benchmark running (8.59), writes the pool's stop file (pool-stop in the lanes folder, the file storytree's agent-pool pause.mjs writes: no new lane starts, the running ones finish) and each experiment runner's pause file that its folder holds (today the rebuild pilot's PAUSE2, which run-all3.mjs reads and starts no new trial while it exists), each marked as the lag window's, and leaves one already there untouched. When the window ends, by finishing, failing, or no quiet box, it removes each file still marked as its own and no other, so the owner's or another session's pause stands. `pnpm lag:box release`, which the service runs after the window however it ended (ExecStopPost), removes them too, so a window killed mid-run leaves the pool held no longer than it.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run a window with no pause, with the owner's pause already written, and killed before its end, and read which pause files are there during and after it."
@@ -722,7 +722,7 @@
         },
         {
           "title": "8.50 · A lag window that cannot get a quiet box within three hours, counted from when the last heavy run asked for before it opened has gone, or within its six hours, records NOT RUN with the reason and measures nothing",
-          "description": "From ADR-1425: never a verdict from a loaded box. A window waits for a quiet box (8.24) at most three hours before its first comparison (lanes already running finish in that time). Heavy runs that already held the heavy-run lock or waited in its queue when the window opened do not use up that wait: the three hours count from the last reading that still found one of them, and never run past the window's six hours. A heavy run asked for after the window opened moves nothing. The window takes no place in the lock's queue: holding it would make the running lanes' own runs wait for the measure, and their engines, waiting, would keep the box busy (8.24). After its first comparison it waits until its six hours end. One that cannot get a quiet box records the window NOT RUN in the history with what kept the box busy, as a tick that cannot measure is (8.14), starts no comparison, mints no verdict, and releases its pauses (8.49). Two days after the last measuring run it marks the budget contracts not re-run (8.28).",
+          "description": "From ADR-1425: never a verdict from a loaded box. A benchmark running when the window opens ends it at once (8.59); any other busy box is waited for. A window waits for a quiet box (8.24) at most three hours before its first comparison (lanes already running finish in that time). Heavy runs that already held the heavy-run lock or waited in its queue when the window opened do not use up that wait: the three hours count from the last reading that still found one of them, and never run past the window's six hours. A heavy run asked for after the window opened moves nothing. The window takes no place in the lock's queue: holding it would make the running lanes' own runs wait for the measure, and their engines, waiting, would keep the box busy (8.24). After its first comparison it waits until its six hours end. One that cannot get a quiet box records the window NOT RUN in the history with what kept the box busy, as a tick that cannot measure is (8.14), starts no comparison, mints no verdict, and releases its pauses (8.49). Six days after the last measuring run it marks the budget contracts not re-run (8.28).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can queue heavy runs before and after the window opens, keep the box busy, and read when the window gave up or measured, its NOT RUN with the reason, no run started and no verdict minted."
@@ -782,6 +782,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can write runs, a re-baseline and a NOT RUN into the lag history on the test Postgres and read what last-window and pool health say."
+          }
+        },
+        {
+          "title": "8.58 · pnpm lag:box start starts a lag window now through the installed service and returns without waiting for it, saying where to follow it, or that a window is already going",
+          "description": "From ADR-1635 D2: a session can start a window by hand when a stable pin needs a build measured, under the same rules as the timer's. It asks systemd to start storytree-lag-box.service, never runs the tick itself, so the service's fetch, install and release steps run as they do on the timer. A window already going is left alone and said to be going. A box where the service cannot be started, as when it is not installed, is refused with systemd's reason and the install command.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can answer for systemctl, idle, already going and with no such unit, and read what was started and what was said."
+          }
+        },
+        {
+          "title": "8.59 · A lag window with work due that opens beside a running benchmark records NOT RUN naming the benchmark and ends at once, writing no pause",
+          "description": "From ADR-1635 D4: a long benchmark keeps the box busy past any wait, so the window looks for one before it writes a pause (8.49) or waits for a quiet box (8.50), and the pool keeps starting lanes. A benchmark is known by the program its process runs, today SlopCodeBench's `slop-code run`, run directly, by its Python or through uv; an agent engine alone is not one, even when its prompt names the command, since a lane's looks the same. Only the opening looks: a benchmark that starts later is an ordinary busy box. The window mints no verdict; six days after the last measuring run it marks the budget contracts not re-run (8.28).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can list a benchmark's processes, or only lanes' engines, as a window opens and read whether a pause was ever written, the NOT RUN reason, and that lanes alone are still waited for."
           }
         }
       ]

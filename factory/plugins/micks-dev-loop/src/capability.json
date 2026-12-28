@@ -18,6 +18,7 @@
     "lag-quiet.mjs": "8 · Lag instruments",
     "lag-readings.mjs": "8 · Lag instruments",
     "lag-seed.mjs": "8 · Lag instruments",
+    "lag-service.mjs": "8 · Lag instruments",
     "library-api-contract.mjs": "7 · The gate",
     "owner-applies.mjs": "7 · The gate",
     "page-reads.mjs": "8 · Lag instruments",

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { heavyLockOf, reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import * as lagBox from "./lag-box.mjs";
-import { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText, tick as runTick } from "./lag-box.mjs";
+import { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText } from "./lag-box.mjs";
 
 const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 const { connect } = await reach(checkout, "@storytree/library");
@@ -19,6 +19,7 @@ const { dropTestDatabases } = await reach(checkout, "@storytree/local-postgres/t
 const { leasesPool, queueOf } = await reach(checkout, "@storytree/leases", ["@storytree/session-management"]);
 
 const leaseKey = (home) => `heavy-runs:${hostname()}:${home}`;
+const runTick = (args, options) => lagBox.tick(args, { benchmark: async () => undefined, ...options });
 
 function configureLeaseHome(home) {
   assert.ok(process.env.STORYTREE_TEST_PG_URL, "run through `pnpm test`, which provides the test Postgres");
@@ -284,10 +285,10 @@ test("8.48 a lag window starts no comparison once six hours from its start have 
   assert.deepEqual(await window(["--window-minutes", "500"]), ["measure", "confirm", "bisect"], "a 500-minute window starts one at 400 too");
 });
 
-test("8.48 pnpm lag:box install's timer starts the window once a day at 04:00, and its service releases the window's pauses however it ends and gives the window time to finish", () => {
+test("8.48 pnpm lag:box install's timer starts the window on Sunday and Wednesday at 04:00, and its service releases the window's pauses however it ends and gives the window time to finish", () => {
   const script = "/home/u/factory/plugins/micks-dev-loop/src/lag-box.mjs";
   const { service, timer } = lagBox.units({ runner: "/home/u/storytree-lanes/lag-box/runner", box: "/home/u/storytree-lanes/lag-box", pnpm: "/usr/bin/pnpm", path: "/usr/local/bin:/usr/bin:/bin", execPath: "/usr/bin/node", script });
-  assert.deepEqual(timer.split("\n").filter((line) => line.startsWith("OnCalendar=")), ["OnCalendar=*-*-* 04:00:00"]);
+  assert.deepEqual(timer.split("\n").filter((line) => line.startsWith("OnCalendar=")), ["OnCalendar=Sun,Wed *-*-* 04:00:00"]);
   const stopPost = service.split("\n").filter((line) => line.startsWith("ExecStopPost="));
   assert.equal(stopPost.length, 1, service);
   assert.ok(stopPost[0].includes("/usr/bin/node") && stopPost[0].endsWith(`${script} release`), stopPost[0]);
@@ -478,6 +479,200 @@ test("8.50 replaying the logged windows of 16, 22 and 23 December, whose earlier
     started.push((await waitFrom({ ...made, ...await dueWindow(t, made) }, { clearedAt, quietAt })).started);
   }
   assert.deepEqual(started, [[208], [196], [230]]);
+});
+
+const VENV = "/home/u/storytree-experiments/slopcodebench/full-run/adapter/slop-code-bench/.venv/bin";
+const BENCHMARK = `1287686 ${VENV}/python .venv/bin/slop-code run --agent ../harness/agent.yaml --environment configs/environments/docker.yaml`;
+const LANES = [
+  "    201 /home/u/.local/bin/claude -p Write the red tests: a benchmark's processes run as slop-code run from ~/storytree-experiments/slopcodebench",
+  `    203 /usr/bin/node /home/u/.npm-global/bin/claude -p confirm ${VENV}/python .venv/bin/slop-code run with ps`,
+  "    205 /usr/bin/codex exec slop-code run",
+  "    207 claude -p uv run slop-code run",
+];
+const listing = (rows) => async () => `${rows.join("\n")}\n`;
+
+test("8.59 a benchmark is SlopCodeBench's slop-code run, run directly, by its Python or through uv, and is named with its processes' pids, alone or among lanes", async () => {
+  const forms = [
+    [1287686, BENCHMARK],
+    [4101, `   4101 ${VENV}/slop-code run --agent agent.yaml`],
+    [4103, "   4103 slop-code run"],
+    [4105, "   4105 /usr/bin/python3.12 /home/u/bench/.venv/bin/slop-code run --model x"],
+    [4107, "   4107 python3 .venv/bin/slop-code run"],
+    [4109, "   4109 uv run slop-code run --agent agent.yaml"],
+    [4111, "   4111 /home/u/.local/bin/uv run slop-code run"],
+  ];
+  for (const [pid, row] of forms) {
+    const found = await lagBox.benchmarkRunning({ processes: listing([...LANES, row]) });
+    assert.match(found ?? "", /SlopCodeBench/, `${row.trim()}: a benchmark, named`);
+    assert.equal(found, `SlopCodeBench, pid ${pid}`, `${row.trim()}: the one process, named`);
+    assert.match(found, new RegExp(`\\b${pid}\\b`), `${row.trim()}: naming its pid`);
+    for (const lane of [201, 203, 205, 207]) assert.doesNotMatch(found, new RegExp(`\\b${lane}\\b`), `pid ${lane} is a lane's engine, not the benchmark`);
+  }
+  const all = await lagBox.benchmarkRunning({ processes: listing(forms.map(([, row]) => row)) });
+  for (const [pid] of forms) assert.match(all ?? "", new RegExp(`\\b${pid}\\b`), `of several processes, pid ${pid} is named too`);
+  assert.equal(all, "SlopCodeBench, pids 1287686, 4101, 4103, 4105, 4107, 4109, 4111");
+});
+
+test("8.59 an agent engine whose prompt names the command, and a program that only holds its words or is another slop-code command, are no benchmark", async () => {
+  const rows = [
+    ...LANES,
+    "    209 grep -r slop-code run /home/u/storytree-experiments",
+    `    211 ${VENV}/python .venv/bin/slop-code metrics outputs/run-1`,
+    "    213 uv run pytest tests/slop-code",
+    "    215 /usr/bin/python3 notes.py slop-code run",
+    "    217 /usr/bin/slop-code-report run",
+    "    219 vim /home/u/notes/slop-code run",
+  ];
+  for (const row of rows) assert.equal(await lagBox.benchmarkRunning({ processes: listing([row]) }), undefined, row.trim());
+  assert.equal(await lagBox.benchmarkRunning({ processes: listing(rows) }), undefined, "all of them together");
+  assert.equal(await lagBox.benchmarkRunning({ processes: listing([]) }), undefined, "no processes");
+});
+
+const unwritable = (box) => pausesIn(path.join(box, "no-such-folder"));
+const ended = (ticking) => ticking.then(() => "ended", (error) => error.message);
+
+test("8.59, 8.49 a lag window with work due that opens beside a running benchmark records NOT RUN naming it and ends at once, writing no pause, reading no quiet and starting no comparison; one with nothing due records nothing", async (t) => {
+  const { commits, box } = windowBox(t, 2);
+  const { history } = await lagHistory(t);
+  await measured(history, commits[1], commits[0]);
+  const events = [];
+  const opened = [];
+  const said = [];
+  const window = () => ended(runTick([], { box, home: box, open: (use) => use(history, noLibrary(opened)), log: (line) => said.push(line), owners: Object.fromEntries(NAMES.map((action) => [action, "contract_test"])), benchmark: async () => "SlopCodeBench, pid 1287686", quiet: async () => void events.push("quiet"), sleep: async () => void events.push("sleep"), pauses: unwritable(box), run: async () => (events.push("run"), { state: "not-run", reason: "a test's run" }) }));
+  assert.equal(await window(), "ended", "no pause is written at any moment: the pause files' folder is missing, so writing one would fail the window");
+  assert.deepEqual({ events, opened }, { events: [], opened: [] }, "no quiet read, no wait, no comparison, no verdict minted");
+  const last = (await history.read()).at(-1);
+  assert.deepEqual([last.purpose, last.state, last.reason], ["tick", "not-run", "a benchmark is running: SlopCodeBench, pid 1287686"]);
+  assert.equal(said.at(-1), "lag:box: a benchmark is running: SlopCodeBench, pid 1287686", "tick.log says why the window ended");
+
+  await measured(history, commits[2], commits[1]);
+  const before = await history.read();
+  assert.equal(await window(), "ended");
+  assert.deepEqual(await history.read(), before, "main is measured: a benchmark beside a window with nothing due records nothing");
+});
+
+test("8.59 a lag window given no benchmark of its own looks at the box's processes, as ps lists them, and ends beside SlopCodeBench", { skip: process.platform === "win32" ? "platform:posix: the fake ps is a shell script, and only the Mint box lists processes" : false }, async (t) => {
+  const { commits, box } = windowBox(t, 2);
+  const { history } = await lagHistory(t);
+  await measured(history, commits[1], commits[0]);
+  const bin = mkdtempSync(path.join(tmpdir(), "lag-box-bin-"));
+  writeFileSync(path.join(bin, "ps"), `#!/bin/sh\ncat <<'ROWS'\n${[...LANES, BENCHMARK].join("\n")}\nROWS\n`);
+  chmodSync(path.join(bin, "ps"), 0o755);
+  const previous = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${previous}`;
+  t.after(async () => {
+    process.env.PATH = previous;
+    await removeTemp(bin);
+  });
+  const asked = [];
+  const outcome = await ended(lagBox.tick([], { box, home: box, open: (use) => use(history, noLibrary()), log: () => {}, owners: {}, quiet: async () => undefined, sleep: async () => {}, pauses: unwritable(box), run: async (comparison) => (asked.push(comparison), { state: "not-run", reason: "a test's run" }) }));
+  assert.equal(outcome, "ended", "no pause is written");
+  assert.deepEqual(asked, []);
+  const last = (await history.read()).at(-1);
+  assert.deepEqual([last.purpose, last.state], ["tick", "not-run"]);
+  assert.match(last.reason, /^a benchmark is running: .*SlopCodeBench.*\b1287686\b/);
+});
+
+test("8.59, 8.50 a lag window beside only lanes, one naming slop-code run in its prompt, finds no benchmark: it holds the box, waits for quiet and measures", async (t) => {
+  const { commits, box, pauses } = windowBox(t, 2);
+  const { history } = await lagHistory(t);
+  await measured(history, commits[1], commits[0]);
+  let rows = LANES;
+  const processes = async () => listing(rows)();
+  const looked = [];
+  const held = [];
+  const asked = [];
+  await runTick([], { box, home: box, open: (use) => use(history, noLibrary()), log: () => {}, owners: {}, benchmark: async () => {
+    const found = await lagBox.benchmarkRunning({ processes });
+    looked.push(found);
+    return found;
+  }, quiet: () => lagBox.boxBusy({ home: box, processes, load: async () => ({ cores: 12, load1: 0 }) }), sleep: async () => { held.push(existsSync(pauses[0])); rows = []; }, pauses, run: async (comparison) => (asked.push(comparison.purpose), { state: "not-run", reason: "a test's run" }) });
+  assert.deepEqual({ looked, held, asked }, { looked: [undefined], held: [true], asked: ["measure"] });
+});
+
+test("8.59 only a lag window's opening looks for a benchmark: one that starts after it does not end the window", async (t) => {
+  const { commits, box, pauses } = windowBox(t, 3);
+  const { history } = await lagHistory(t);
+  await measured(history, commits[1], commits[0]);
+  let looks = 0;
+  const asked = [];
+  await runTick([], { box, home: box, open: (use) => use(history, noLibrary()), log: () => {}, owners: {}, benchmark: async () => ((looks += 1) === 1 ? undefined : "SlopCodeBench, pid 1287686"), quiet: async () => undefined, sleep: async () => {}, pauses, run: async (comparison) => (asked.push(comparison.purpose), asked.length === 1 ? { state: "done", rows: catalogueRows(NAMES) } : { state: "not-run", reason: "the test's own stop" }) });
+  assert.deepEqual({ looks, asked }, { looks: 1, asked: ["measure", "confirm"] });
+});
+
+const UNIT = "storytree-lag-box.service";
+const START = ["--user", "start", "--no-block", UNIT];
+const fakeSystemd = ({ state = "inactive", load = "loaded", refuses = {} } = {}) => {
+  const calls = [];
+  const systemctl = async (args) => {
+    calls.push(args);
+    const verb = args.find((arg) => !arg.startsWith("-"));
+    if (refuses[verb] !== undefined) throw Object.assign(new Error(`Command failed: systemctl ${args.join(" ")}`), { stderr: `${refuses[verb]}\n` });
+    if (verb === "start") return "";
+    if (verb !== "show") throw new Error(`the test's systemd knows no ${args.join(" ")}`);
+    const ours = args.includes("--user") && args.includes(UNIT);
+    const all = { ActiveState: ours ? state : "inactive", LoadState: load };
+    const wanted = args.flatMap((arg, at) => (arg === "-p" || arg === "--property" ? args[at + 1].split(",") : /^(-p|--property=)./.test(arg) ? arg.replace(/^(-p|--property=)/, "").split(",") : []));
+    const shown = Object.entries(all).filter(([key]) => wanted.length === 0 || wanted.includes(key));
+    return shown.map(([key, value]) => (args.includes("--value") ? `${value}\n` : `${key}=${value}\n`)).join("");
+  };
+  return { systemctl, calls, starts: () => calls.filter((args) => args.includes("start")) };
+};
+
+test("8.58 pnpm lag:box start asks systemd to start the lag window's service without waiting for it and says where to follow it, a window that failed before being no hindrance", async () => {
+  for (const state of ["inactive", "failed"]) {
+    const systemd = fakeSystemd({ state });
+    const said = [];
+    await lagBox.startWindow({ systemctl: systemd.systemctl, say: (line) => said.push(line) });
+    assert.deepEqual(systemd.starts(), [START], `${state}: started once, not waited for`);
+    assert.match(said.join("\n"), /lag-box[\\/]tick\.log/, `${state}: says where to follow it`);
+  }
+});
+
+test("8.58 pnpm lag:box start leaves a window already going alone and says it is already going", async () => {
+  const systemd = fakeSystemd({ state: "activating" });
+  const said = [];
+  await lagBox.startWindow({ systemctl: systemd.systemctl, say: (line) => said.push(line) });
+  assert.deepEqual(systemd.starts(), []);
+  assert.match(said.join("\n"), /already going/);
+});
+
+test("8.58 pnpm lag:box start on a box where the service cannot be started is refused with systemd's reason and the install command", async () => {
+  const missing = `Failed to start ${UNIT}: Unit ${UNIT} not found.`;
+  const noBus = "Failed to connect to bus: No medium found";
+  for (const [reason, box] of [[missing, { load: "not-found", refuses: { start: missing } }], [noBus, { refuses: { show: noBus, start: noBus } }]]) {
+    const said = [];
+    await assert.rejects(async () => lagBox.startWindow({ systemctl: fakeSystemd(box).systemctl, say: (line) => said.push(line) }), (error) => {
+      assert.ok(error.message.includes(reason), `${error.message}\nshould carry: ${reason}`);
+      assert.match(error.message, /pnpm lag:box install/);
+      return true;
+    });
+    assert.doesNotMatch(said.join("\n"), /tick\.log/, "nothing to follow is named for a window that did not start");
+  }
+});
+
+test("8.58 the command pnpm lag:box start runs systemctl to start the service and prints where to follow it, and exits failing with systemd's reason and the install command when it cannot", { skip: process.platform === "win32" ? "platform:posix: the fake systemctl is a shell script, and only the Mint box has systemd" : false }, async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "lag-box-systemd-"));
+  t.after(() => removeTemp(dir));
+  const calls = path.join(dir, "calls");
+  const run = (start) => {
+    writeFileSync(calls, "");
+    writeFileSync(path.join(dir, "systemctl"), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$*" in\n  *show*--value*|*--value*show*) echo inactive ;;\n  *show*) echo ActiveState=inactive ;;\n  *) ${start} ;;\nesac\n`);
+    chmodSync(path.join(dir, "systemctl"), 0o755);
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, XDG_RUNTIME_DIR: dir, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(dir, "no-bus")}` };
+    const ran = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("lag-box.mjs", import.meta.url)), "start"], { cwd: fileURLToPath(new URL("..", import.meta.url)), env, encoding: "utf8", timeout: 60_000 });
+    return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
+  };
+
+  const started = run("exit 0");
+  assert.equal(started.status, 0, started.stderr);
+  assert.deepEqual(started.calls.filter((line) => line.split(" ").includes("start")), [START.join(" ")]);
+  assert.match(started.stdout, /lag-box\/tick\.log/);
+
+  const refused = run(`echo 'Failed to start ${UNIT}: Unit ${UNIT} not found.' >&2; exit 5`);
+  assert.equal(refused.status, 1, refused.stdout);
+  assert.ok(refused.stderr.includes(`Unit ${UNIT} not found.`), refused.stderr);
+  assert.match(refused.stderr, /pnpm lag:box install/);
 });
 
 test("8.12 pnpm lag:box keeps each action's baseline at the last commit it was within the margin: a slowdown counts once a second run agrees, the baseline does not move over it, and a re-baseline moves it with its reason", () => {
@@ -749,7 +944,7 @@ test("8.14 a lag-box tick that cannot measure records itself NOT RUN with its ca
   }
 });
 
-test("8.19 a lag-box tick that cannot measure, two days after the last measuring run, marks each budget contract it owns not re-run, once; within two days its verdict stands", async () => {
+test("8.19 a lag-box tick that cannot measure, six days after the last measuring run, marks each budget contract it owns not re-run, once; within six days its verdict stands", async () => {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (!url) throw new Error("STORYTREE_TEST_PG_URL is not set; run through pnpm test");
   const name = `t-${randomBytes(4).toString("hex")}`;
@@ -771,17 +966,19 @@ test("8.19 a lag-box tick that cannot measure, two days after the last measuring
       const failingAt = (ms) => assert.rejects(runTick([], { box, home: box, open: (use) => use(history, storytree), log: (line) => said.push(line), now: () => new Date(measured + ms), project: name, owners, ...quietBox(box) }), /no measuring checkout at /);
       const marked = () => said.filter((line) => line.includes("marked not re-run"));
 
-      await failingAt(86_400_000);
-      assert.equal((await lib.health(contract.id)).verified.state, "passing", "a tick that fails within two days of the last measuring run leaves its verdict standing");
+      await failingAt(5 * 86_400_000);
+      assert.equal((await lib.health(contract.id)).verified.state, "passing", "a tick that fails five days after the last measuring run leaves its verdict standing");
+      await failingAt(6 * 86_400_000 - 60_000);
+      assert.equal((await lib.health(contract.id)).verified.state, "passing", "and one a minute short of six days");
 
-      await failingAt(2 * 86_400_000 + 3_600_000);
+      await failingAt(6 * 86_400_000);
       const stale = (await lib.health(contract.id)).verified;
       assert.deepEqual({ state: stale.state, by: stale.by, was: stale.was?.state }, { state: "not-checked", by: "lag run", was: "passing" });
-      assert.match(stale.note, /not re-run at commit m8: NOT RUN: not measured since .* \(2 days\): no measuring checkout at /);
+      assert.match(stale.note, /not re-run at commit m8: NOT RUN: not measured since .* \(6 days\): no measuring checkout at /);
       assert.equal((await lib.projectTree()).stories[0].capabilities[0].why?.reason, "not re-run", "the capability reaches the health worklist as not re-run");
-      assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for two days, marked not re-run"], "tick.log says what it marked");
+      assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for six days, marked not re-run"], "tick.log says what it marked");
 
-      await failingAt(3 * 86_400_000);
+      await failingAt(7 * 86_400_000);
       assert.equal((await lib.health(contract.id)).verified.at, stale.at, "a later failing tick does not write it again");
       assert.equal(marked().length, 1, "nor says it again");
     } finally {
@@ -795,7 +992,7 @@ test("8.19 a lag-box tick that cannot measure, two days after the last measuring
   }
 });
 
-test("8.28 a lag window that got no quiet box, two days after the last measuring run, marks each budget contract it owns not re-run with that reason, once; within two days its verdict stands", async (t) => {
+async function staleByWindows(t, { window: blocked, reason, opening = [] }) {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (!url) throw new Error("STORYTREE_TEST_PG_URL is not set; run through pnpm test");
   const name = `t-${randomBytes(4).toString("hex")}`;
@@ -813,26 +1010,28 @@ test("8.28 a lag window that got no quiet box, two days after the last measuring
       await history.finish(await history.start({ purpose: "measure", head: m1, against: m0, actions: null }), { state: "done", rows: verdicts() });
       await recordLagVerdicts(lib, new Map([[contract.id, { state: "passing", note: "within the margin of its baseline" }]]), { commit: m1, evidence: "pnpm lag:box, run 1" });
       const measuredAt = Date.parse((await history.read())[0].ended);
-      const busy = "1 headless agent engine running, pid 4141";
       const said = [];
       let started = 0;
       const windowAt = async (ms) => {
         let clock = measuredAt + ms;
-        await runTick([], { box, home: box, open: (use) => use(history, storytree), log: (line) => said.push(line), now: () => new Date(clock), project: name, owners: Object.fromEntries(ACTIONS.map((action) => [action, contract.id])), quiet: async () => busy, sleep: async (wait) => { clock += wait; }, pauses, run: async () => ((started += 1), { state: "not-run", reason: "a test's run" }) });
+        await runTick([], { box, home: box, open: (use) => use(history, storytree), log: (line) => said.push(line), now: () => new Date(clock), project: name, owners: Object.fromEntries(ACTIONS.map((action) => [action, contract.id])), sleep: async (wait) => { clock += wait; }, pauses, run: async () => ((started += 1), { state: "not-run", reason: "a test's run" }), ...blocked });
       };
       const marked = () => said.filter((line) => line.includes("marked not re-run"));
+      const day = 86_400_000;
 
-      await windowAt(86_400_000);
-      assert.equal((await lib.health(contract.id)).verified.state, "passing", "a window with no quiet box within two days of the last measuring run leaves its verdict standing");
+      for (const ms of [5 * day, ...opening]) {
+        await windowAt(ms);
+        assert.equal((await lib.health(contract.id)).verified.state, "passing", `a window that records its reason ${ms / day} days after the last measuring run opens leaves its verdict standing`);
+      }
 
-      await windowAt(2 * 86_400_000 + 3_600_000);
+      await windowAt(6 * day);
       const stale = (await lib.health(contract.id)).verified;
       assert.deepEqual({ state: stale.state, by: stale.by, was: stale.was?.state }, { state: "not-checked", by: "lag run", was: "passing" });
-      assert.match(stale.note, new RegExp(`not re-run at commit ${m1}: NOT RUN: not measured since .* \\(2 days\\): no quiet box: ${busy}`));
-      assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for two days, marked not re-run"], "tick.log says what it marked");
+      assert.match(stale.note, new RegExp(`not re-run at commit ${m1}: NOT RUN: not measured since .* \\(6 days\\): ${reason}`));
+      assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for six days, marked not re-run"], "tick.log says what it marked");
 
-      await windowAt(3 * 86_400_000);
-      assert.equal((await lib.health(contract.id)).verified.at, stale.at, "a later window with no quiet box does not write it again");
+      await windowAt(7 * day);
+      assert.equal((await lib.health(contract.id)).verified.at, stale.at, "a later such window does not write it again");
       assert.equal(marked().length, 1, "nor says it again");
       assert.equal(started, 0, "no window started a comparison");
     } finally {
@@ -843,6 +1042,16 @@ test("8.28 a lag window that got no quiet box, two days after the last measuring
     await storytree.close();
     await dropTestDatabases([`storytree_${name}`]);
   }
+}
+
+test("8.28 a lag window that got no quiet box, six days after the last measuring run, marks each budget contract it owns not re-run with that reason, once; within six days its verdict stands", async (t) => {
+  const busy = "1 headless agent engine running, pid 4141";
+  await staleByWindows(t, { window: { quiet: async () => busy }, reason: `no quiet box: ${busy}`, opening: [6 * 86_400_000 - 181 * 60_000] });
+});
+
+test("8.28, 8.59 a lag window ended by a running benchmark, six days after the last measuring run, marks each budget contract it owns not re-run with that reason, once; within six days its verdict stands", async (t) => {
+  const running = "SlopCodeBench, pid 1287686";
+  await staleByWindows(t, { window: { quiet: async () => undefined, benchmark: async () => running }, reason: `a benchmark is running: ${running}`, opening: [6 * 86_400_000 - 60_000] });
 });
 
 test("8.31 the bisect run that names the pull request behind a slowdown mints its contract failing again, the note naming that pull request; a bisect step that names nothing mints nothing", () => {

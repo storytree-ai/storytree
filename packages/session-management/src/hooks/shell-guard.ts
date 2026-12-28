@@ -59,7 +59,7 @@ class Reading {
         if (operator.body !== undefined) this.#documents.push(operator);
         this.#step(operator.op, before[index - 1]?.op);
       }
-      if (words.some((word) => this.#take(word, target === true))) return true;
+      if (words.some((word) => this.#take(word, target))) return true;
     }
     return false;
   }
@@ -95,7 +95,7 @@ class Reading {
     }
   }
 
-  #take(one: Word, target: boolean): boolean {
+  #take(one: Word, target: boolean | undefined): boolean {
     return this.#quoted(one.word, one.live) || this.#unquoted(one.word, ticks(one), target);
   }
 
@@ -122,21 +122,22 @@ class Reading {
     return refused;
   }
 
-  #unquoted(word: string, backticks: readonly number[], target: boolean): boolean {
-    const piece = (text: string, ticksBefore: number) => (target && ticksBefore % 2 === 0 ? this.#aim(text) : this.#add(text));
+  #unquoted(word: string, backticks: readonly number[], target: boolean | undefined): boolean {
     let from = 0;
-    for (const [before, at] of backticks.entries()) {
-      if (at > from && piece(word.slice(from, at), before)) return true;
+    const piece = (text: string) => (target !== undefined && ((target && from === 0) || !this.#outer.at(-1)?.ticked) ? this.#aim(text) : this.#add(text));
+    for (const at of backticks) {
+      if (at > from && piece(word.slice(from, at))) return true;
       if (this.#outer.at(-1)?.ticked) this.#close();
       else this.#open(this.#argv, killIn(this.#argv), true);
       from = at + 1;
     }
-    return (from === 0 || from < word.length) && piece(word.slice(from), backticks.length);
+    return (from === 0 || from < word.length) && piece(word.slice(from));
   }
 
   #add(word: string): boolean {
     this.#argv.push(word);
     this.#piped = false;
+    this.#opening = false;
     const { at, wrappers } = commandAt(this.#argv);
     const name = path.basename(this.#argv[at] ?? "");
     const sudoShell = at === this.#argv.length && wrappers.at(-1) === "sudo" && SUDO_SHELL.test(word);

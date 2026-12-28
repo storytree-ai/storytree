@@ -28,7 +28,7 @@ export function whyNotCloud(one) {
   if (readOnly(one.body ?? "") || blind(one.body ?? "")) return "read-only or blind work: the cloud task briefs builds only";
   if (!one.capabilities?.length) return "its capabilities list is empty: nothing tells what it writes";
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
-  const held = new Set(readdirSync(HELD_PLUGINS, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name));
+  const held = new Set(readdirSync(HELD_PLUGINS, { withFileTypes: true }).filter((entry) => !entry.isFile()).map((entry) => entry.name));
   const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])].filter((name) => !held.has(name));
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
   const box = text.match(Array.isArray(one.plugins) ? BOX_NEEDS : BOX_ONLY);

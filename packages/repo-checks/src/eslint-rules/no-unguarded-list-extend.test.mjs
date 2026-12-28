@@ -572,3 +572,41 @@ test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, an
     invalid: [grown(EMPTY, COPY_EACH, `next.push(to);`, WRITE_NEXT)],
   });
 });
+
+const NOT_HAD = `to.filter((m) => !note.fields.links.includes(m))`;
+const FRESH = `const fresh = ${NOT_HAD};`;
+const KNOWN = [`const known = new Set(note.fields.links);`, `const fresh = to.filter((m) => !known.has(m));`];
+const PUSH_FRESH = `next.push(...fresh);`;
+const EACH_FRESH = `for (const m of fresh) next.push(m);`;
+const PUSH_READ = `next.push(...note.fields.links);`;
+const SIZED_FRESH = [`const fresh = [];`, `for (const m of to) fresh.push({ m, at: note.fields.links.length });`];
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a list that holds the record's list and is also given new entries, by a spread or a for-of, from an expression that only mentions the read (filtered by what the read lacks, mapped or sliced by its length, chosen by a test on it, a literal or a list filled with its length), and passes an empty list filled only by a spread of the read or of a copy of it (mapped, chosen by a condition, with a ?? fallback, through a function or Object.values)", () => {
+  const copied = (entries) => inFile(act(READ, EMPTY, `next.push(...${entries});`, WRITE_NEXT));
+  const added = (...body) => grown(COPIED, ...body, WRITE_NEXT);
+  lint({
+    valid: [
+      copied(`note.fields.links.map((o) => ({ ...o }))`),
+      copied(`(to ? note.fields.links : [])`),
+      copied(`(note.fields.links ?? [])`),
+      copied(`clean(note.fields.links)`),
+      copied(`Object.values(note.fields.links)`),
+    ],
+    invalid: [
+      added(FRESH, PUSH_FRESH),
+      added(`next.push(...${NOT_HAD});`),
+      added(FRESH, EACH_FRESH),
+      added(`for (const m of ${NOT_HAD}) next.push(m);`),
+      grown(`const next = new Set(note.fields.links);`, FRESH, `for (const m of fresh) next.add(m);`, WRITE_NEXT_SPREAD),
+      added(...KNOWN, PUSH_FRESH),
+      grown(EMPTY, FRESH, PUSH_READ, PUSH_FRESH, WRITE_NEXT),
+      grown(`const next = ${NOT_HAD};`, PUSH_READ, WRITE_NEXT),
+      added(`next.push(...to.map((m) => ({ id: m, at: note.fields.links.length })));`),
+      added(`next.push(...to.slice(note.fields.links.length));`),
+      added(`next.push(...(note.fields.links.includes(to) ? [] : [to]));`),
+      added(`next.push(...((!note.fields.links.includes(to) && [to]) || []));`),
+      added(`next.push(...[{ id: to, at: note.fields.links.length }]);`),
+      added(...SIZED_FRESH, PUSH_FRESH),
+    ],
+  });
+});

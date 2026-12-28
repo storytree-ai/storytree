@@ -4,6 +4,8 @@ import { bare, children, methodOf, repoFile, unchained, variableOf } from "./nod
 const EDIT = /^edit(?:[A-Z]\w*)?$/;
 const TAKES_STORED = /^edit(?:Increment|Arc|Question)$/;
 const LIST_METHODS = new Set(["filter", "flatMap", "map", "reverse", "slice", "sort", "toReversed", "toSorted"]);
+const GROWS = new Set(["add", "push", "unshift"]);
+const FALLBACKS = new Set(["??", "||"]);
 
 const isReference = (id) => id.parent.computed || (id.parent.property !== id && id.parent.key !== id);
 
@@ -19,9 +21,46 @@ function sourceOf(variable) {
   return definition?.type === "Variable" ? definition.node.init ?? definition.node.parent.parent.right : undefined;
 }
 
+function loopedOver(variable) {
+  const definition = variable?.defs[0];
+  const loop = definition?.type === "Variable" ? definition.node.parent.parent : undefined;
+  return loop?.type === "ForOfStatement" ? loop.right : undefined;
+}
+
 function keyOf(binding) {
   const property = binding.parent.type === "AssignmentPattern" ? binding.parent.parent : binding.parent;
   return property.type === "Property" ? property.key.name : undefined;
+}
+
+const fillsOf = (variable) => variable?.references.flatMap(({ identifier: id }) => id.parent.object === id && GROWS.has(id.parent.property.name) && id.parent.parent.callee === id.parent ? id.parent.parent.arguments : []) ?? [];
+
+function startingEntries(source) {
+  const value = bare(source);
+  const start = value?.type === "NewExpression" ? bare(value.arguments[0]) : value;
+  if (start?.type === "ArrayExpression") return start.elements.filter(Boolean);
+  return start ? [{ type: "SpreadElement", argument: start }] : [];
+}
+
+const picks = (pattern, field) => pattern.properties.some((property) => property.type === "RestElement" || property.key.name === field);
+
+function* returned(node) {
+  if (node.type === "ReturnStatement") yield node.argument;
+  else if (!FUNCTIONS.has(node.type)) for (const child of children(node)) yield* returned(child);
+}
+
+function readsGiven(sourceCode, fn, field) {
+  const [param] = fn.params;
+  const given = param?.left ?? param;
+  if (given?.type === "ObjectPattern") return picks(given, field);
+  if (given?.type !== "Identifier") return false;
+  return variableOf(sourceCode, given).references.some(({ identifier }) => {
+    let id = identifier;
+    while (FALLBACKS.has(id.parent.operator)) id = id.parent;
+    const { parent } = id;
+    if (parent.left === id) return false;
+    if (parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern") return picks(parent.id, field);
+    return parent.type !== "MemberExpression" || parent.object !== id || parent.computed || parent.property.name === field;
+  });
 }
 
 function follower(sourceCode) {
@@ -38,12 +77,20 @@ function follower(sourceCode) {
     const source = sourceOf(variable);
     if (source) {
       if (keyOf(variable.defs[0].name) === field) yield source;
-      yield* reach(source, field, seen);
+      for (const from of [source, ...fillsOf(variable)]) yield* reach(from, field, seen);
     }
     for (const child of children(node)) yield* reach(child, field, seen);
   }
 
   const reads = (node, field) => [...reach(node, field, new Set())];
+
+  function fromLoop(node, field, seen) {
+    const variable = node.type === "Identifier" && isReference(node) ? unseen(node, seen) : undefined;
+    const list = loopedOver(variable);
+    if (list) return reads(list, field).length > 0;
+    const source = sourceOf(variable);
+    return (source ? [source] : children(node)).some((one) => fromLoop(one, field, seen));
+  }
 
   function* record(read) {
     const seen = new Set();
@@ -55,19 +102,34 @@ function follower(sourceCode) {
     }
   }
 
-  return { unseen, reads, record };
+  return { unseen, reads, fromLoop, record };
 }
 
 function tracer(sourceCode) {
-  const { unseen, reads, record } = follower(sourceCode);
+  const { unseen, reads, fromLoop, record } = follower(sourceCode);
 
   function extended(node, field, seen) {
     const list = bare(node);
     const either = (...nodes) => nodes.some((one) => extended(one, field, seen));
-    if (list?.type === "Identifier") return either(sourceOf(unseen(list, seen)));
+    if (list?.type === "Identifier") {
+      const variable = unseen(list, seen);
+      const source = sourceOf(variable);
+      const added = fillsOf(variable);
+      const keyed = source && keyOf(variable.defs[0].name) === field;
+      const parts = [...(keyed ? [] : startingEntries(source)), ...added];
+      const taken = (part) => part.type === "SpreadElement" ? reads(part.argument, field).length > 0 : fromLoop(part, field, new Set());
+      return (added.length > 0 && (keyed || parts.some(taken)) && !parts.every(taken))
+        || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
+    }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);
     if (list?.type === "NewExpression") return either(...list.arguments);
-    if (list?.type === "CallExpression") return LIST_METHODS.has(methodOf(list)) && either(unchained(list.callee).object);
+    if (list?.type === "CallExpression") {
+      const method = methodOf(list);
+      const object = bare(unchained(list.callee).object);
+      if (method === "add") return either(object) || (object.type === "NewExpression" && reads(object, field).length > 0);
+      if (method === "from" && object.name === "Array") return either(list.arguments[0]);
+      return LIST_METHODS.has(method) && either(object);
+    }
     if (list?.type !== "ArrayExpression") return false;
     return list.elements.some((element) => element?.type === "SpreadElement"
       && (either(element.argument) || (list.elements.length > 1 && reads(element.argument, field).length > 0)));
@@ -77,6 +139,11 @@ function tracer(sourceCode) {
     const object = bare(node);
     if (object?.type === "ConditionalExpression") for (const branch of [object.consequent, object.alternate]) yield* entries(branch, seen);
     if (object?.type === "LogicalExpression") yield* entries(object.right, seen);
+    if (FUNCTIONS.has(object?.type)) {
+      for (const result of object.body.type === "BlockStatement" ? returned(object.body) : [object.body]) {
+        for (const [field, value] of entries(result, seen)) if (!readsGiven(sourceCode, object, field)) yield [field, value, "ignored"];
+      }
+    }
     if (object?.type === "ObjectExpression") {
       for (const property of object.properties) {
         if (property.type === "SpreadElement") yield* entries(property.argument, seen);
@@ -107,9 +174,9 @@ function tracer(sourceCode) {
   function lost(call) {
     const [, fields, options] = call.arguments;
     const checked = (field) => [...entries(options, new Set())].some(([key, value]) => key === "checkCurrent" && reads(value, field).length > 0);
-    const found = new Set();
-    for (const [field, value] of entries(fields, new Set())) {
-      if (extended(value, field, new Set()) && !inOneWrite(call, reads(value, field).flatMap((read) => [...record(read)]), new Set()) && !checked(field)) found.add(field);
+    const found = new Map();
+    for (const [field, value, ignored] of entries(fields, new Set())) {
+      if (extended(value, field, new Set()) && !inOneWrite(call, reads(value, field).flatMap((read) => [...record(read)]), new Set()) && !checked(field)) found.set(field, ignored);
     }
     return found;
   }
@@ -125,6 +192,7 @@ export default {
     schema: [],
     messages: {
       stored: `${LOST}give {{method}} a function of the stored fields, (stored) => ({ {{field}}: [...] }), which runs inside the write`,
+      ignored: `${LOST}build it from the stored fields the function is given, (stored) => ({ {{field}}: [...(stored.{{field}} ?? []), ...] }), not from the read outside it`,
       oneWrite: `${LOST}read the record and edit it inside one inOneWrite`,
     },
   },
@@ -136,7 +204,7 @@ export default {
         const method = methodOf(node);
         if (!EDIT.test(method)) return;
         const messageId = TAKES_STORED.test(method) ? "stored" : "oneWrite";
-        for (const field of lost(node)) context.report({ node, messageId, data: { method, field } });
+        for (const [field, ignored] of lost(node)) context.report({ node, messageId: ignored ?? messageId, data: { method, field } });
       },
     };
   },

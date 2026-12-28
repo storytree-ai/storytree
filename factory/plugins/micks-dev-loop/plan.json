@@ -3008,7 +3008,7 @@
           }
         },
         {
-          "title": "23.6 · `storytree check` reads the sanctioned edges a checkout declares in its storytree.check.json: a sanctioned story-to-frame edge passes the package rule, an unsanctioned one fails it",
+          "title": "23.6 · `storytree check` reads the sanctioned edges a checkout declares in its storytree.check.json: a sanctioned edge from a story to a front door passes the package rule, an unsanctioned one fails it",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read a sanctioned edge pass and an unsanctioned one fail."

@@ -2537,6 +2537,59 @@ test("15.86 · a template title is not red on a saved name that is another test'
   ]);
 });
 
+test("15.86 · a template title whose expression holds a nested template string, braces or quotes is listed by its source title at its line, red when a saved name fits its fixed parts and not when none does, and tests declared after it keep their lines", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test(`9.1 · adds ${n > 1 ? `${n} items` : "one"} to it`, () => {});',
+    'test(`9.2 · drops ${n > 1 ? `${n} items` : "one"} from it`, () => {});',
+    'test(`9.3 · says ${ok ? `it\'s {${n}` : "}"} aloud`, () => {});',
+    'test(`9.4 · quotes ${how === "}" ? `"${ok ? `{` : ""}` : \'`\'} back`, () => {});',
+    'test("9.5 · comes after them", () => {',
+    "  check(1);",
+    "});",
+    'test(`9.6 · ends ${how} too`, () => {});',
+  ], [
+    "9.1 · adds 2 items to it",
+    "9.2 · drops 2 items from them",
+    "suite › 9.3 · says it's {2 aloud",
+    '9.4 · quotes "{ back',
+    "9.5 · comes after them",
+    "9.6 · ends this too",
+  ]), [
+    { line: 2, test: '9.1 · adds ${n > 1 ? `${n} items` : "one"} to it', red: true },
+    { line: 3, test: '9.2 · drops ${n > 1 ? `${n} items` : "one"} from it', red: false },
+    { line: 4, test: '9.3 · says ${ok ? `it\'s {${n}` : "}"} aloud', red: true },
+    { line: 5, test: '9.4 · quotes ${how === "}" ? `"${ok ? `{` : ""}` : \'`\'} back', red: true },
+    { line: 6, test: "9.5 · comes after them", red: true },
+    { line: 9, test: "9.6 · ends ${how} too", red: true },
+  ]);
+});
+
+test("15.86 · a suite's name never supplies part of a template title, whose expressions cross no suite separator, while its test's own name under a suite counts, as does a title whose own fixed text holds that separator", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test(`reads ${what} twice`, () => {});',
+    'test(`${what} loads ${how} fast`, () => {});',
+    'test(`sorts ${up ? "a › z" : "z › a"} rows`, () => {});',
+    'test(`go ${where} › then ${how} rests`, () => {});',
+    'test(`menu › ${item} opens`, () => {});',
+    'test(`opens ${what} › shuts ${how}`, () => {});',
+  ], [
+    "reads a file › writes nothing twice",
+    "a page loads › saves fast",
+    "sorts › by name rows",
+    "go home › away › then it rests",
+    "menu › File opens",
+    "outer › inner › opens a door › shuts it",
+  ]), [
+    { line: 2, test: "reads ${what} twice", red: false },
+    { line: 3, test: "${what} loads ${how} fast", red: false },
+    { line: 4, test: 'sorts ${up ? "a › z" : "z › a"} rows', red: false },
+    { line: 5, test: "go ${where} › then ${how} rests", red: false },
+    { line: 6, test: "menu › ${item} opens", red: true },
+    { line: 7, test: "opens ${what} › shuts ${how}", red: true },
+  ]);
+  assert.deepEqual(await listedTemplates(['test(`reads ${what} twice`, () => {});'], ["suite › reads a file twice"]), [{ line: 2, test: "reads ${what} twice", red: true }]);
+});
+
 test("15.86 · a template title renumbered, reworded or moved after its red run keeps that run, while a copy or a new test beside a template still holding its number or words does not", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-template-moved-"));
   try {

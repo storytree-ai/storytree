@@ -5,7 +5,7 @@ import { isTestCode } from "@storytree/session-management";
 import { graduatedNotRun, graduatedRan, type GraduatedFindings } from "../graduation/graduation.js";
 import { incrementOf, inTransaction, isDrill, ledgerDatabase, sliceChange, sliceOf, writeReview, type Agent, type HitRow } from "../ledger/ledger.js";
 import {
-  acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
+  acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, heldWhenSettled, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
   type GraduatedMark, type OwnerGrant, type PanelBrief, type PanelMember, type PanelVerdict, type Unmet, type Unverified,
 } from "./loop.js";
 import { issueBrief, type Pool } from "./review-brief.js";
@@ -193,19 +193,22 @@ class PgReviews implements Reviews {
   }
 
   async grant(library: Library, change: string, question: string): Promise<OwnerGrant> {
+    const increment = incrementOf(change);
+    const { arc } = ((await library.get(increment))?.fields ?? { arc: "<arc>" }) as { arc: string };
     const record = await library.get(question);
-    if (record === null || record.type !== "question") throw new Error(`${question} is not a question in project "${library.name}": an owner's grant is his settled answer to one.`);
+    if (record === null || record.type !== "question") throw new Error(`${question} is not a question in project "${library.name}": an owner's grant is his settled answer to one. Find his question: storytree question list --arc ${arc}`);
     const fields = record.fields as { lifecycle: string; answer?: string; settledAt?: string; links?: string[] };
-    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review.`);
-    if (!(fields.links ?? []).includes(incrementOf(change))) throw new Error(`${question} does not link ${incrementOf(change)}, so its answer grants ${change} nothing.`);
+    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review. Once he has answered: storytree question settle ${question} --answer "<his answer>"`);
+    const links = fields.links ?? [];
+    if (!links.includes(increment) && !(await heldWhenSettled(library, increment, question))) throw new Error(`${question} does not link ${increment} and did not hold it when he settled it, so its answer grants ${change} nothing. If he was asked about this increment, link it: storytree library edit ${question} --links ${[...links, increment].join(",")} --project ${library.name}`);
     return inTransaction(this.#pool, async (client) => {
       const { rows } = await client.query<{ iteration: number; taken_at: Date }>(
         "SELECT iteration, taken_at FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC LIMIT 1 FOR UPDATE",
         [library.name, change],
       );
       const latest = rows[0];
-      if (latest === undefined) throw new Error(`No review of ${change} has been taken: a grant follows a capped review.`);
-      if (new Date(fields.settledAt!) <= latest.taken_at) throw new Error(`${question} was settled before review ${latest.iteration} of ${change} was taken, so it grants no further review.`);
+      if (latest === undefined) throw new Error(`No review of ${change} has been taken: a grant follows a capped review. Brief and run one first: storytree quality brief ${increment}${sliceOf(change) === undefined ? "" : ` --slice ${sliceOf(change)}`}`);
+      if (new Date(fields.settledAt!) <= latest.taken_at) throw new Error(`${question} was settled before review ${latest.iteration} of ${change} was taken, so it grants no further review. Ask him again: storytree question new --arc ${arc} --title … --stakes … --statement … --context … --options … --hold ${increment}`);
       const grant: OwnerGrant = { question, answer: fields.answer!, after: latest.iteration };
       await client.query("UPDATE quality_briefs SET granted = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [library.name, change, latest.iteration, JSON.stringify(grant)]);
       return grant;

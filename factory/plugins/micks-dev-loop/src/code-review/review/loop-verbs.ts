@@ -50,7 +50,7 @@ const grantVerb = verb({
   writes: true,
   inputs: {
     increment: { kind: "text", word: 0, describe: "the increment whose change is capped" },
-    question: { kind: "text", word: 1, describe: "the question the owner settled granting one more review, linking the increment" },
+    question: { kind: "text", word: 1, describe: "the question the owner settled granting one more review, linking or holding the increment" },
     slice: SLICE_INPUT,
   },
   async act({ increment, question, slice: word }, context: QualityVerbContext) {

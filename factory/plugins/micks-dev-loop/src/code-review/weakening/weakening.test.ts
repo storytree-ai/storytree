@@ -2834,3 +2834,77 @@ test("25.25 · a test brief's weakened-test report that gives up waiting for a s
     await removeTemp(dir);
   }
 });
+
+const logging = (assertions: readonly string[]): string => ["test(\"3.1 · logs\", () => {", ...assertions.map((assertion) => `  ${assertion};`), "});"].join("\n") + "\n";
+const listedFor = (before: readonly string[], after: readonly string[]): string[] => scanWeakenings({ [FILE]: logging(before) }, { [FILE]: logging(after) }).map(({ what }) => what);
+const listedForEach = (changes: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, listedFor(before, after)]));
+const someLine = (text: string, list = "log"): string => `assert.ok(${list}.some((line) => line.includes(${text})))`;
+const goneUnreplaced = (assertion: string): string => `\`${assertion}\` is gone, and no assertion on \`${assertion.slice(assertion.indexOf("(") + 1, assertion.lastIndexOf(")"))}\` replaces it`;
+const DISK_FULL = someLine("\"disk full\"");
+const WHOLE_LOG = "assert.deepEqual(log, [\"started\", \"error: disk full\"])";
+
+test("25.28 · an includes check on a list, replaced by an added deepEqual, deepStrictEqual, toEqual or toStrictEqual of that list with an array one item of which holds the text, or for list.includes(text) is the text, is not listed as removed", () => {
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    "some, deepEqual": [[DISK_FULL], [WHOLE_LOG]],
+    "bare assert, deepStrictEqual": [["assert(log.some((entry) => entry.includes(\"disk full\")))"], ["assert.deepStrictEqual(log, [\"error: disk full\", \"stopped\"])"]],
+    "some with a message, expect toEqual": [["assert.ok(log.some((line) => line.includes(\"disk full\")), \"the error is logged\")"], ["expect(log).toEqual([\"error: disk full\"])"]],
+    "toStrictEqual on a property": [[someLine("\"disk full\"", "run.log")], ["expect(run.log).toStrictEqual([\"error: disk full\"])"]],
+    "the text written with other quotes": [[someLine("'no \"tmp\" folder'")], ["assert.deepEqual(log, [\"error: no \\\"tmp\\\" folder\"])"]],
+    "a text within a template item's own words": [[DISK_FULL], ["assert.deepEqual(log, [`${level}: disk full`])"]],
+    "a template with the same expression": [[someLine("`took ${ms} ms`")], ["assert.deepEqual(log, [`job took ${ms} ms in all`])"]],
+    "list.includes, the text an item": [["assert.ok(log.includes(\"a\"))"], ["assert.deepEqual(log, [\"b\", \"a\"])"]],
+    "list.includes of a template, the template an item": [["assert(log.includes(`took ${ms} ms`))"], ["assert.deepEqual(log, [`took ${ms} ms`])"]],
+  };
+  assert.deepEqual(listedForEach(changes), Object.fromEntries(Object.keys(changes).map((change) => [change, []])));
+});
+
+test("25.28 · one added exact comparison replaces every includes check whose text one of its items holds, even where it also re-pins an older comparison, and each check it does not answer is still listed as removed", () => {
+  const started = someLine("\"started\"");
+  const stopped = someLine("\"stopped\"");
+  const other = someLine("\"disk full\"", "seen");
+  const split = someLine("\"started error\"");
+  const contained = "assert.ok(log.includes(\"disk full\"))";
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    "two checks": [[started, DISK_FULL], [WHOLE_LOG]],
+    "a text no item holds": [[started, stopped, DISK_FULL], [WHOLE_LOG]],
+    "a text spread over two items": [[DISK_FULL, split], ["assert.deepEqual(log, [\"started\", \"error: disk full\"])"]],
+    "a check on another list": [[DISK_FULL, other], [WHOLE_LOG]],
+    "list.includes of a text an item only contains": [[DISK_FULL, contained], [WHOLE_LOG]],
+    "a re-pinned comparison": [["assert.deepEqual(log, [\"disk full\"])", DISK_FULL], [WHOLE_LOG]],
+  };
+  assert.deepEqual(listedForEach(changes), {
+    "two checks": [],
+    "a text no item holds": [goneUnreplaced(stopped)],
+    "a text spread over two items": [goneUnreplaced(split)],
+    "a check on another list": [goneUnreplaced(other)],
+    "list.includes of a text an item only contains": [goneUnreplaced(contained)],
+    "a re-pinned comparison": ["`assert.deepEqual(log, [\"started\", \"error: disk full\"])` expects `[\"started\", \"error: disk full\"]` where it expected `[\"disk full\"]`"],
+  });
+});
+
+test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated or is not that some line of the list includes the text", () => {
+  const unchanged: Record<string, readonly [string, readonly string[]]> = {
+    "a comparison the test already made": [DISK_FULL, [WHOLE_LOG]],
+  };
+  const replacing: Record<string, readonly [string, string]> = {
+    "another list": [DISK_FULL, "assert.deepEqual(run.log, [\"error: disk full\"])"],
+    "a partial comparison": [DISK_FULL, "assert.partialDeepStrictEqual(log, [\"error: disk full\"])"],
+    "a negated comparison": [DISK_FULL, "expect(log).not.toEqual([\"error: disk full\"])"],
+    "an array named elsewhere": [DISK_FULL, "assert.deepEqual(log, DISK_FULL_LOG)"],
+    "the text only in a call's argument": [DISK_FULL, "assert.deepEqual(log, [render(\"disk full\")])"],
+    "the text only in a template's expression": [DISK_FULL, "assert.deepEqual(log, [`error: ${reason(\"disk full\")}`])"],
+    "a template with another expression": [someLine("`took ${ms} ms`"), "assert.deepEqual(log, [`took ${ms + 1} ms`])"],
+    "a negated check": ["assert.ok(!log.some((line) => line.includes(\"disk full\")))", WHOLE_LOG],
+    "every line": ["assert.ok(log.every((line) => line.includes(\"disk full\")))", WHOLE_LOG],
+    "another value includes the text": ["assert.ok(log.some((line) => other.includes(\"disk full\")))", WHOLE_LOG],
+  };
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    ...Object.fromEntries(Object.entries(unchanged).map(([change, [lost, kept]]) => [change, [[lost, ...kept], kept] as const])),
+    ...Object.fromEntries(Object.entries(replacing).map(([change, [lost, added]]) => [change, [[lost], [added]] as const])),
+  };
+  const lost = Object.entries({ ...unchanged, ...replacing }).map(([change, [assertion]]) => [change, [goneUnreplaced(assertion)]]);
+  assert.deepEqual(listedForEach(changes), Object.fromEntries(lost));
+  const elsewhere = (first: readonly string[], second: readonly string[]): string => logging(first) + logging(second).replace("3.1 · logs", "3.2 · other logs");
+  assert.deepEqual(scanWeakenings({ [FILE]: elsewhere([DISK_FULL], []) }, { [FILE]: elsewhere([], [WHOLE_LOG]) }).map(({ test: title, what }) => ({ title, what })), [{ title: "3.1 · logs", what: goneUnreplaced(DISK_FULL) }]);
+});

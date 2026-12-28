@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { contributedHold, runGate } from "./gate.mjs";
+import { git, workspace, write } from "./testing/test-scope-fixtures.mjs";
 
 const command = () => ({ command: process.execPath, args: [], shell: false });
 const composition = { parts: [{ name: "check:lint", command }, { name: "check:spelling", command }], owners: ["linter", "linter"], graph: { linter: [] } };
@@ -252,6 +253,155 @@ test("1.6 · an interruption while waiting for the hold exits 130 with typecheck
   const released = [];
   await interrupted(async (controller) => (controller.abort(), () => released.push("release")));
   assert.deepEqual(released, ["release"]);
+});
+
+const tested = { "packages/a": { name: "@x/a", files: { "src/a.mjs": "export const a = 1;\n", "src/a.test.mjs": 'import "./a.mjs";\n' } } };
+const untested = { "packages/tool": { name: "@x/tool", files: { "src/run.mjs": 'import "./held.mjs";\n', "src/held.mjs": "export const held = 1;\n" } } };
+const dependedOn = { ...untested, "packages/user": { name: "@x/user", deps: ["@x/tool"], files: { "src/user.test.mjs": "" } } };
+const changeTested = (root) => write(root, "packages/a/src/a.mjs", "export const a = 2;\n");
+const changeUntested = (root) => write(root, "packages/tool/src/held.mjs", "export const held = 2;\n");
+const NO_HOLD = /\bno (run )?hold\b/i;
+const SURROUNDING = ["STORYTREE_TEST_SCOPE", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"];
+
+function branch(t, packages) {
+  const before = SURROUNDING.map((name) => [name, process.env[name]]);
+  for (const name of SURROUNDING) delete process.env[name];
+  t.after(() => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  const root = workspace(t, { packages });
+  git(root, "init", "-q", "-b", "main");
+  git(root, "add", "-A");
+  git(root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base");
+  git(root, "update-ref", "refs/remotes/origin/main", "HEAD");
+  return root;
+}
+
+async function scoped(root, { scope = () => ({}), failing = [], ...options } = {}) {
+  const calls = [];
+  const output = [];
+  const code = await gate({
+    root,
+    scope: () => (calls.push("scope"), scope()),
+    hold: async () => (calls.push("take"), () => calls.push("release")),
+    log: (line) => {
+      output.push(line);
+      if (NO_HOLD.test(line)) calls.push("said no hold");
+    },
+    run: async (step) => (calls.push(step), failing.includes(step) ? 1 : 0),
+    ...options,
+  });
+  return { code, calls, said: output.join("\n"), table: output.at(-1) };
+}
+
+const unheld = ["check:lint", "check:spelling", "scope", "said no hold", "typecheck", "test"];
+const held = ["check:lint", "check:spelling", "scope", "take", "typecheck", "test", "release"];
+
+test("1.6 · on a branch with no change against origin/main the gate asks for no hold, says so in one line, and still runs typecheck and test and judges them", async (t) => {
+  const root = branch(t, tested);
+
+  const green = await scoped(root);
+  assert.deepEqual(green.calls, unheld, green.said);
+  assert.equal(green.code, 0, green.said);
+  assert.match(green.table, /PASS\s+typecheck/);
+  assert.match(green.table, /PASS\s+test/);
+
+  const red = await scoped(root, { failing: ["typecheck"] });
+  assert.deepEqual(red.calls, unheld, red.said);
+  assert.equal(red.code, 1, red.said);
+  assert.match(red.table, /FAIL\s+typecheck — exit 1/);
+  assert.match(red.table, /PASS\s+test/);
+
+  const stopped = await scoped(root, { failing: ["check:lint"] });
+  assert.equal(stopped.code, 1, stopped.said);
+  assert.ok(!stopped.calls.some((call) => ["take", "typecheck", "test"].includes(call)), stopped.said);
+  assert.match(stopped.table, /NOT RUN\s+typecheck — .*check:lint/);
+  assert.match(stopped.table, /NOT RUN\s+test — .*check:lint/);
+});
+
+test("1.6 · a change that selects a unit takes the hold, after the contributed steps and the scope are done, and no line says none is taken", async (t) => {
+  const root = branch(t, tested);
+  changeTested(root);
+
+  const run = await scoped(root);
+
+  assert.deepEqual(run.calls, held, run.said);
+  assert.equal(run.code, 0, run.said);
+});
+
+test("1.6 · a scope that runs everything, as with an unreadable origin/main, takes the hold even where it finds no unit", async (t) => {
+  const root = branch(t, untested);
+  const readable = await scoped(root);
+  assert.deepEqual(readable.calls, unheld, readable.said);
+
+  git(root, "update-ref", "-d", "refs/remotes/origin/main");
+  const unreadable = await scoped(root);
+
+  assert.deepEqual(unreadable.calls, held, unreadable.said);
+  assert.equal(unreadable.code, 0, unreadable.said);
+});
+
+test("1.6 · a scope that cannot be read, thrown or rejected, is said with its message and takes the hold", async (t) => {
+  const root = branch(t, tested);
+  const failures = {
+    thrown: () => {
+      throw new Error("the test lists are gone");
+    },
+    rejected: async () => {
+      throw new Error("the test lists are gone");
+    },
+  };
+  for (const [how, scope] of Object.entries(failures)) {
+    const run = await scoped(root, { scope });
+
+    assert.deepEqual(run.calls, held, `${how}: ${run.said}`);
+    assert.match(run.said, /the test lists are gone/, how);
+    assert.equal(run.code, 0, `${how}: ${run.said}`);
+  }
+});
+
+test("1.6 · the scope is read with the caller's lists, once they arrive: an always-run file is a unit and a change the harness imports runs everything, so each takes the hold", async (t) => {
+  const unchanged = branch(t, tested);
+  const carried = await scoped(unchanged, { scope: async () => ({ alwaysRun: ["packages/a/src/a.test.mjs"] }) });
+  assert.deepEqual(carried.calls, held, carried.said);
+
+  const root = branch(t, untested);
+  changeUntested(root);
+  const outside = await scoped(root);
+  assert.deepEqual(outside.calls, unheld, `a change in a package with no test selects no unit: ${outside.said}`);
+  const harnessed = await scoped(root, { scope: async () => ({ harness: "packages/tool/src/run.mjs" }) });
+  assert.deepEqual(harnessed.calls, held, harnessed.said);
+});
+
+test("1.6 · the scope is read in the mode STORYTREE_TEST_SCOPE names, as the test run reads it: package scope takes the hold for a dependent the import graph does not reach", async (t) => {
+  const root = branch(t, dependedOn);
+  changeUntested(root);
+
+  const graph = await scoped(root);
+  assert.deepEqual(graph.calls, unheld, graph.said);
+
+  process.env.STORYTREE_TEST_SCOPE = "package";
+  const packaged = await scoped(root);
+  assert.deepEqual(packaged.calls, held, packaged.said);
+});
+
+test("1.6 · an interruption while the scope is asked takes no hold, starts no base step and exits 130, with a change or without", async (t) => {
+  const changes = { unchanged: () => {}, changed: changeTested };
+  for (const [name, change] of Object.entries(changes)) {
+    const root = branch(t, tested);
+    change(root);
+    const controller = new AbortController();
+
+    const run = await scoped(root, { signal: controller.signal, scope: async () => (controller.abort(), {}) });
+
+    assert.deepEqual(run.calls.filter((call) => call !== "said no hold"), ["check:lint", "check:spelling", "scope"], `${name}: ${run.said}`);
+    assert.equal(run.code, 130, `${name}: ${run.said}`);
+    assert.match(run.table, /NOT RUN\s+typecheck — interrupted/);
+    assert.match(run.table, /NOT RUN\s+test — interrupted/);
+  }
 });
 
 test("1.4 a factory plugin's gate steps run where this computer names it, in its part's place or as a part it adds, and one that cannot be loaded is NOT RUN with why", async (t) => {

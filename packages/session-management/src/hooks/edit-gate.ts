@@ -31,7 +31,7 @@ export function editIn(harness: string, input: unknown): { session: string; fold
       : harness === "claude-code" && tool === "NotebookEdit" && isText(given.notebook_path)
         ? [{ path: given.notebook_path }]
         : harness === "codex" && tool === "apply_patch" && typeof given.command === "string"
-          ? patchEdits(given.command)
+          ? patchEdits(given.command, folder)
           : [];
   return files.length === 0 ? undefined : { session, folder, files };
 }
@@ -71,7 +71,7 @@ function cursorEditIn(input: Record<string, unknown>): ReturnType<typeof editIn>
   const { hook_event_name: event, tool_name: tool, tool_input: toolInput } = input;
   if (event !== "preToolUse" || about === undefined || !isText(tool)) return undefined;
   if (tool === "ApplyPatch") {
-    const files = typeof toolInput === "string" ? patchEdits(toolInput) : [];
+    const files = typeof toolInput === "string" ? patchEdits(toolInput, about.folder) : [];
     return files.length === 0 ? undefined : { ...about, files };
   }
   if (!CURSOR_EDITS.has(tool) || typeof toolInput !== "object" || toolInput === null) return undefined;

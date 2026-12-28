@@ -1162,6 +1162,17 @@ test("10.108 [postgres] a pending plan change naming a story, capability or edge
       flight.pendNew(increment.id, { type: "edge", fields: { from: form.id, to: "capability_000000000000" } }),
       refused("to", "capability_000000000000", "capability"),
     );
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: form.id, fields: { parent: "capability_000000000000" } }),
+      (error: unknown): boolean => {
+        assert.ok(error instanceof SchemaError, String(error));
+        assert.deepEqual(
+          { type: error.type, fields: error.fields, message: error.message },
+          { type: "capability", fields: ["parent"], message: `capability: capability_000000000000 is no live capability in project "${name}"` },
+        );
+        return true;
+      },
+    );
     assert.deepEqual(await transactions.history(), before, "nothing was pended");
     assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment"> | null)?.fields.pending, undefined);
   } finally {

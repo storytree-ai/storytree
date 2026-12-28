@@ -10,7 +10,7 @@ import { connect as connectProjects, LIBRARY_SCHEMA } from "../../project/index.
 import { writtenLibrary } from "../../project/shared/where.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { WorkInFlight } from "../../work/index.js";
-import { MemoryTransactions, MissingReferenceError, SchemaRecords, type FieldsOf, type RecordType } from "../index.js";
+import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type FieldsOf, type RecordType } from "../index.js";
 
 const FRICTION: readonly StoryPart[] = [
   { kind: "friction", version: 1, schema: z.object({ statement: z.string().min(1) }).strict() },
@@ -23,6 +23,12 @@ const WORK = { title: "Name the project", objective: "Say where it looked", body
 const refused = (message: string) => (error: unknown): boolean => {
   assert.ok(error instanceof MissingReferenceError, String(error));
   assert.equal(error.message, message);
+  return true;
+};
+
+const parentRefused = (message: string) => (error: unknown): boolean => {
+  assert.ok(error instanceof SchemaError, String(error));
+  assert.deepEqual({ type: error.type, fields: error.fields, message: error.message }, { type: "capability", fields: ["parent"], message });
   return true;
 };
 
@@ -109,6 +115,52 @@ test("3.26 · a write to a project opened with system switches naming a missing 
     await assert.rejects(
       library.addIncrement({ arc: "arc_000000000000", ...WORK }),
       refused(`field "arc" names "arc_000000000000": there is no arc with that id in project "${name}" (it is missing or retired)`),
+    );
+    assert.deepEqual(await library.history(), before, "nothing was written");
+  });
+});
+
+test("3.26 · a live add of a capability whose parent names no live capability is refused naming that project, with nothing written; records opened with no project name are refused as before", async () => {
+  const unnamed = new WorkModel(new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA));
+  const lone = await unnamed.addStory({ title: "Visitor can sign up" });
+  await assert.rejects(
+    unnamed.addCapability({ title: "Email form", story: lone.id, parent: "capability_000000000000" }),
+    parentRefused("capability: capability_000000000000 is no live capability"),
+  );
+
+  const name = uniqueProjectName();
+  await withProjects([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const before = await library.history();
+
+    await assert.rejects(
+      library.addCapability({ title: "Email form", story: story.id, parent: "capability_000000000000" }),
+      parentRefused(`capability: capability_000000000000 is no live capability in project "${name}"`),
+    );
+    assert.deepEqual(await library.history(), before, "nothing was written");
+  });
+});
+
+test("3.26 · a live edit giving a capability a parent that names no live capability is refused naming that project, with nothing written; records opened with no project name are refused as before", async () => {
+  const unnamed = new WorkModel(new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA));
+  const lone = await unnamed.addStory({ title: "Visitor can sign up" });
+  const alone = await unnamed.addCapability({ title: "Email form", story: lone.id });
+  await assert.rejects(
+    unnamed.editCapability(alone.id, { parent: "capability_000000000000" }),
+    parentRefused("capability: capability_000000000000 is no live capability"),
+  );
+
+  const name = uniqueProjectName();
+  await withProjects([name], async (storytree) => {
+    const library = await storytree.openProject(name);
+    const story = await library.addStory({ title: "Visitor can sign up" });
+    const form = await library.addCapability({ title: "Email form", story: story.id });
+    const before = await library.history();
+
+    await assert.rejects(
+      library.editCapability(form.id, { parent: "capability_000000000000" }),
+      parentRefused(`capability: capability_000000000000 is no live capability in project "${name}"`),
     );
     assert.deepEqual(await library.history(), before, "nothing was written");
   });

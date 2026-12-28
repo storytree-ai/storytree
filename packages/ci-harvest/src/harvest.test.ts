@@ -609,6 +609,47 @@ test("1.8 · A flaky test that failed inside a factory plugin's fixture is sent 
   assert.deepEqual(flakes.map(({ test, of }) => ({ test, of })), [{ test: "factory/plugins/voice/src/testing/world.ts › inVoice", of: "factory/plugins/voice" }]);
 });
 
+const waitFrame = (name: string, file: string, at: string) => `      at ${name} (D:\\a\\storytree\\storytree\\packages\\${file.split("/").join("\\")}:${at})`;
+const WAIT = "test-waits/src/wait.ts";
+
+async function flakesOfWindowsRun(failing: readonly [string, readonly string[]][]) {
+  const log = [
+    "=== packages/base-dev-loop ===",
+    ...failing.flatMap(([title, stack]) => [`✖ ${title} (812ms)`, "  Error: gave up waiting for the folder to go after 30.0 s", ...stack]),
+    "FAIL    packages/base-dev-loop",
+  ].map((line) => `2026-12-27T10:57:37.0998338Z ${line}`).join("\n");
+  const run = failed(51681792929, { event: "push", branch: "main" });
+  const facts: HarvestSource["facts"] = async () => ({ jobs: [{ name: "verify on Windows", conclusion: "failure", steps: 2, log }], reach: new Set(), passedSameHead: true });
+  const { library, flakes } = libraryOf();
+
+  await harvest({ library, source: { failedRuns: async () => [run], facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  return flakes.map(({ test, of }) => ({ test, of }));
+}
+
+test("1.8 · A flaky test that failed in a @storytree/test-waits helper its own body called keeps its test title", async () => {
+  const body = waitFrame("async TestContext.<anonymous>", "base-dev-loop/src/test-leftovers.test.mjs", "209:3");
+  const waited = "4.21 · a test's leftovers are removed";
+  const quiet = "4.22 · nothing is left running";
+
+  const flakes = await flakesOfWindowsRun([
+    [waited, [waitFrame("waitUntil", WAIT, "72:24"), body]],
+    [quiet, [waitFrame("quietFor", WAIT, "87:30"), body]],
+  ]);
+
+  assert.deepEqual(flakes, [{ test: waited, of: "packages/base-dev-loop" }, { test: quiet, of: "packages/base-dev-loop" }]);
+});
+
+test("1.8 · A flaky test whose wait gave up inside withWorld, before its body ran, is sent to withWorld's investigation", async () => {
+  const workspace = "session-management/src/claims/workspace.test.ts";
+
+  const flakes = await flakesOfWindowsRun([
+    ["5.47 a worktree git makes its first commit", [waitFrame("waitUntil", WAIT, "72:24"), waitFrame("async withWorld", workspace, "36:9"), waitFrame("async TestContext.<anonymous>", workspace, "599:9")]],
+  ]);
+
+  assert.deepEqual(flakes, [{ test: "packages/session-management/src/claims/workspace.test.ts › withWorld", of: "packages/session-management" }]);
+});
+
 test("1.9 · The harvest's evidence for a flaky test that failed on a lost Postgres connection names the run's test-postgres-log artifact and says the test may be the victim, and a flake that failed another way in the same log gets no such pointer", async () => {
   const SWEEP = "4.36 a folder under .claude/worktrees that git no longer lists goes once idle if git has all its content";
   const ASSERTED = "4.37 the sweep keeps a folder holding work git does not have";

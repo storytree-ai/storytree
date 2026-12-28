@@ -8,11 +8,13 @@ import { fileURLToPath } from "node:url";
 import { comparedRows, judgedThis, notReadyReasons } from "./desktop-lag.mjs";
 import { LAG_DATABASE, lastWindow, openHistory, PROJECT } from "./lag-history.mjs";
 import { appOpenOf, lagReadings, longestFramesOf, STUTTER_MS, stutterOf } from "./lag-readings.mjs";
-import { afterEarlierRuns, BOX, boxBusy, boxPauses, holdBox, quietBy, releaseBox } from "./lag-quiet.mjs";
+import { afterEarlierRuns, benchmarkRunning, BOX, boxBusy, boxPauses, holdBox, quietBy, releaseBox } from "./lag-quiet.mjs";
+import { SERVICE, startWindow, units } from "./lag-service.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
 
-export { boxBusy, boxPauses, holdBox, releaseBox };
+export { benchmarkRunning, boxBusy, boxPauses, holdBox, releaseBox };
 export { LAG_DATABASE, lastWindow, openHistory };
+export { startWindow, units };
 
 const root = checkoutOf();
 const { CATALOGUE } = await reach(root, "@storytree/map-renderer/actions");
@@ -21,7 +23,6 @@ const { locateLibrary, storytreeHome } = await reach(root, "@storytree/project-a
 const { recordHealth } = await reach(root, "@storytree/ci-health", ["@storytree/repo-checks/library-server"]);
 const { clearAbandonedHeavyLock, heavyRunAskedBy } = await heavyLockOf().module();
 const DESKTOP_LAG = fileURLToPath(new URL("desktop-lag.mjs", import.meta.url));
-const LAG_BOX = fileURLToPath(import.meta.url);
 const LIMIT_MINUTES = 90;
 
 const log = (...parts) => console.log(new Date().toISOString().slice(0, 19), ...parts);
@@ -237,7 +238,7 @@ export async function followCulprits(library, lines) {
 
 const lastMeasured = (history) => history.filter((run) => run.state === "done" && (run.purpose === "measure" || run.purpose === "confirm")).at(-1);
 
-const STALE_MS = 2 * 86_400_000;
+const STALE_MS = 6 * 86_400_000;
 
 export function staleVerdicts({ history, owners, reason, now }) {
   const measured = lastMeasured(history);
@@ -416,7 +417,7 @@ const WINDOW_MINUTES = 360;
 const sameComparison = (one, other) => one.purpose === other.purpose && one.head === other.head && one.against === other.against && JSON.stringify(one.actions) === JSON.stringify(other.actions);
 const readSlower = (comparison, result) => (result.rows ?? []).some((row) => row.verdict === "slower" && asks(comparison, row.name));
 
-export async function tick(args, { box = BOX, home = storytreeHome(), open = withHistory, log: say = log, now = () => new Date(), project = PROJECT, owners = OWNERS, run = measure, quiet = () => boxBusy({ home }), askedBefore = (at) => heavyRunAskedBy(at, home), sleep = (ms) => wait(ms), pauses = boxPauses(box) } = {}) {
+export async function tick(args, { box = BOX, home = storytreeHome(), open = withHistory, log: say = log, now = () => new Date(), project = PROJECT, owners = OWNERS, run = measure, quiet = () => boxBusy({ home }), benchmark = () => benchmarkRunning(), askedBefore = (at) => heavyRunAskedBy(at, home), sleep = (ms) => wait(ms), pauses = boxPauses(box) } = {}) {
   const release = takeRunLock(home);
   if (release === undefined) return say("lag:box: another tick is running");
   try {
@@ -424,7 +425,7 @@ export async function tick(args, { box = BOX, home = storytreeHome(), open = wit
     const bounds = { limitMs: runLimitMs(args), quietMs: Number(option(args, "quiet-minutes", QUIET_MINUTES)) * 60_000, windowMs: Number(option(args, "window-minutes", WINDOW_MINUTES)) * 60_000 };
     await open(async (history, storytree) => {
       await history.abandon();
-      const at = { history, storytree, say, now, project, owners, checkout, run, quiet, askedBefore, sleep, pauses, ...bounds };
+      const at = { history, storytree, say, now, project, owners, checkout, run, quiet, benchmark, askedBefore, sleep, pauses, ...bounds };
       try {
         if (!existsSync(checkout)) throw new Error(`no measuring checkout at ${checkout}: run pnpm lag:box install`);
         Object.assign(at, readMain(checkout));
@@ -451,7 +452,7 @@ async function markStale({ history, storytree, say, project, owners }, reason, a
   const library = await storytree.openProject(project);
   try {
     const written = await recordLagVerdicts(library, verdicts, { commit, evidence: "pnpm lag:box" });
-    if (written.marked > 0) say(`lag:box: ${written.marked} lag verdict(s) not renewed for two days, marked not re-run`);
+    if (written.marked > 0) say(`lag:box: ${written.marked} lag verdict(s) not renewed for six days, marked not re-run`);
   } finally {
     await library.close();
   }
@@ -482,11 +483,23 @@ async function runOne({ history, storytree, say, now, project, checkout, run, li
   return { seq, result };
 }
 
+async function windowNotRun(at, reason, { stale }) {
+  at.say(`lag:box: ${reason}`);
+  const when = at.now();
+  await at.history.failed(reason, when);
+  if (stale) await markStale(at, reason, when);
+}
+
 async function runWindow(at, comparison) {
   const { history, say, now, pauses, windowMs } = at;
   const start = now().getTime();
   const ran = [];
   const firstWait = afterEarlierRuns(at, start);
+  const benchmarking = await at.benchmark();
+  if (benchmarking !== undefined) {
+    await windowNotRun(at, `a benchmark is running: ${benchmarking}`, { stale: true });
+    return ran;
+  }
   try {
     await holdBox(pauses, { now });
     while (comparison !== undefined) {
@@ -496,11 +509,7 @@ async function runWindow(at, comparison) {
       }
       const busy = await quietBy(at, ran.length === 0 ? firstWait : () => start + windowMs);
       if (busy !== undefined) {
-        const reason = `no quiet box: ${busy}`;
-        say(`lag:box: ${reason}`);
-        const when = now();
-        await history.failed(reason, when);
-        if (ran.length === 0) await markStale(at, reason, when);
+        await windowNotRun(at, `no quiet box: ${busy}`, { stale: ran.length === 0 });
         break;
       }
       const { seq, result } = await runOne(at, comparison);
@@ -559,18 +568,6 @@ export function makeCheckouts({ repo, box, dry = false, say = console.log, setUp
   }
 }
 
-export function units({ runner, box, pnpm, path: searchPath, execPath = process.execPath, script = LAG_BOX }) {
-  const service = [
-    "[Unit]", "Description=Storytree: measure main's lag in a daily window (pnpm lag:box)", "",
-    "[Service]", "Type=oneshot", `WorkingDirectory=${runner}`, `Environment=PATH=${searchPath}`,
-    `ExecStartPre=/usr/bin/git -C ${runner} fetch -q origin main`, `ExecStartPre=/usr/bin/git -C ${runner} checkout -q --detach FETCH_HEAD`,
-    `ExecStartPre=${pnpm} install --frozen-lockfile`, `ExecStart=${execPath} --import tsx ${script} tick`, `ExecStopPost=${execPath} --import tsx ${script} release`,
-    "TimeoutStartSec=8h", "Nice=5", `StandardOutput=append:${path.join(box, "tick.log")}`, `StandardError=append:${path.join(box, "tick.log")}`, "",
-  ].join("\n");
-  const timer = ["[Unit]", "Description=Storytree: start the lag window once a day at 04:00", "", "[Timer]", "OnCalendar=*-*-* 04:00:00", "", "[Install]", "WantedBy=timers.target", ""].join("\n");
-  return { service, timer };
-}
-
 function install(args) {
   const dry = args.includes("--dry-run");
   const say = (line) => console.log(dry ? `DRY RUN ${line}` : line);
@@ -581,7 +578,7 @@ function install(args) {
   const searchPath = (process.env.PATH ?? "").split(":").filter((dir) => !dir.includes("node_modules") && !dir.includes("corepack")).join(":");
   const { service, timer } = units({ runner: path.join(BOX, "runner"), box: BOX, pnpm, path: searchPath });
   const folder = path.join(homedir(), ".config", "systemd", "user");
-  for (const [file, text] of [["storytree-lag-box.service", service], ["storytree-lag-box.timer", timer]]) {
+  for (const [file, text] of [[SERVICE, service], ["storytree-lag-box.timer", timer]]) {
     say(`write ${path.join(folder, file)}`);
     if (dry) console.log(text);
     else {
@@ -600,6 +597,7 @@ function install(args) {
 async function main(args) {
   const [verb = "status", ...rest] = args;
   if (verb === "tick") return tick(rest);
+  if (verb === "start") return startWindow();
   if (verb === "install") return install(rest);
   if (verb === "release") return releaseBox(boxPauses(BOX));
   if (verb === "last-window") return withHistory(async (history) => console.log(JSON.stringify((await lastWindow(history)) ?? null)));
@@ -614,7 +612,7 @@ async function main(args) {
       console.log(`${action}: baseline ${short(head)}, because ${reason}`);
     });
   }
-  if (verb !== "status") throw new Error("usage: pnpm lag:box [status | last-window | rebaseline <action> --reason <why> [--at <commit>] | tick [--limit-minutes <n>] [--quiet-minutes <n>] [--window-minutes <n>] | release | install [--dry-run]]");
+  if (verb !== "status") throw new Error("usage: pnpm lag:box [status | last-window | rebaseline <action> --reason <why> [--at <commit>] | start | tick [--limit-minutes <n>] [--quiet-minutes <n>] [--window-minutes <n>] | release | install [--dry-run]]");
   return withHistory(async (history) => {
     const runs = await history.read();
     if (runs.length === 0) return console.log("lag:box: no runs yet");

@@ -8,7 +8,7 @@ import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/ca
 
 import { parseJunit } from "./junit.mjs";
 
-import { removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
+import { killWindowsTree, removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
 import { defaultUnitLimit, LEARN_FROM_PASSES, readJsonLines, RECENT_PASSES, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_MS, unitLimit } from "./unit-limit.mjs";
@@ -246,7 +246,7 @@ export function killTree(child) {
   try {
     // eslint-disable-next-line storytree/host-platform-under-given -- killTree kills a real child process, which only the host's own way can kill, whatever platform the run acts for.
     if (process.platform === "win32") {
-      execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
+      killWindowsTree(child.pid);
       return;
     }
     const tree = new Set([child.pid]);

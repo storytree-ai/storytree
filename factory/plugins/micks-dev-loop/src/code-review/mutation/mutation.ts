@@ -12,6 +12,7 @@ import type { Storytree } from "@storytree/library";
 import { inTransaction, ledgerDatabase, writeReview, type HitRow } from "../ledger/ledger.js";
 import { briefText, outsideCheckouts, packageOf, reportedOf, type Brief, type Reviews, type Taken } from "../review/review.js";
 import { folderOf, PackageGraph, readPackages } from "./packages.js";
+import { loadedFiles } from "./loaded-files.js";
 import { heapCeilingMb, runSlots, TEST_HEAP_MB } from "./memory.js";
 import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
@@ -744,28 +745,6 @@ function killBelow(pid: number): void {
     }
   } catch {
   }
-}
-
-function loadedFiles(coverage: string, real: string, changed: Iterable<string>): Set<string> {
-  const found = new Set<string>();
-  const texts = [...changed].map((file) => [file, readFileSync(path.join(real, file), "utf8")] as const);
-  for (const name of readdirSync(coverage).filter((one) => one.endsWith(".json"))) {
-    try {
-      const { result: scripts, "source-map-cache": cache } = JSON.parse(readFileSync(path.join(coverage, name), "utf8")) as { result?: { url?: string }[]; "source-map-cache"?: Record<string, { data?: { sources?: string[]; sourcesContent?: (string | null)[] } }> };
-      for (const { url } of scripts ?? []) {
-        const data = url === undefined ? undefined : (cache?.[url] ?? (url.startsWith("file:") ? cache?.[pathToFileURL(fileURLToPath(url)).href] : undefined))?.data;
-        for (const [file, text] of texts) if (data?.sourcesContent?.includes(text)) found.add(file);
-        for (const at of [url, ...(data?.sources ?? [])]) {
-          if (!at?.startsWith("file:")) continue;
-          const relative = path.relative(real, fileURLToPath(at));
-          if (!relative.startsWith("..") && !path.isAbsolute(relative)) found.add(relative.split(path.sep).join("/"));
-        }
-      }
-    } catch {
-      continue;
-    }
-  }
-  return found;
 }
 
 function defaultReach(root: string, breaks: readonly Break[], editing: readonly (readonly [string, number])[]): Reach {

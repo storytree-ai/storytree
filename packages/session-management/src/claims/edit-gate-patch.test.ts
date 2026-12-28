@@ -9,6 +9,7 @@ import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
+import { editIn } from "../hooks/edit-gate.js";
 import { patchEdits } from "../hooks/patch-files.js";
 import { declaredInTests } from "../testing/declared.js";
 import { claim } from "./claims.js";
@@ -288,7 +289,9 @@ test("5.137 · the edit gate judges a capability.json a random Codex apply_patch
   });
 });
 
-test("5.137 · a Codex apply_patch whose hunk is indented or quoted differently from a capability.json is refused for the capability another session holds that the patch names, on disk or added by the same patch, and for an unlisted one it adds but not for one a context line leaves as it was, while Claude Code's Edit still matches exactly", async () => {
+const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+async function withSignUp(body: (world: { checkout: string; reset: string; terms: string; answer: (files: Parameters<typeof editRefusal>[2]) => Promise<(string | undefined)[] | undefined> }) => Promise<void>): Promise<void> {
   await withCheckout(async ({ checkout, library, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });
     const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
@@ -297,14 +300,22 @@ test("5.137 · a Codex apply_patch whose hunk is indented or quoted differently 
     const mine = await park("email form", [form]);
     assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
     assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
+    await body({
+      checkout,
+      reset,
+      terms,
+      answer: async (files) => {
+        const refusal = await editRefusal(as("A"), checkout, files, declaredInTests);
+        return refusal && [refusal.refused, "capability" in refusal ? refusal.capability : undefined];
+      },
+    });
+  });
+}
 
+test("5.137 · a Codex apply_patch whose hunk is indented or quoted differently from a capability.json is refused for the capability another session holds that the patch names, on disk or added by the same patch, and for an unlisted one it adds but not for one a context line leaves as it was, while Claude Code's Edit still matches exactly", async () => {
+  await withSignUp(async ({ checkout, reset, terms, answer }) => {
     const entries = ["{", '  "exceptions": {', '    "form.ts": "1 · Email form",', '    "reset.ts": "2 · Password reset"', "  }", "}"];
     writeFileSync(path.join(checkout, JSON_FILE), `${entries.join("\n")}\n`);
-    const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
-    const answer = async (files: Parameters<typeof editRefusal>[2]) => {
-      const refusal = await editRefusal(as("A"), checkout, files, declaredInTests);
-      return refusal && [refusal.refused, "capability" in refusal ? refusal.capability : undefined];
-    };
     const renaming = ['-        "form.ts": "1 · Email form",', '+    "form.ts": "2 · Password reset",'];
 
     assert.deepEqual(await answer(patchEdits(patch(`*** Update File: ${JSON_FILE}`, "@@", ...renaming))), ["held", reset], "a hunk indented more than the file");
@@ -313,5 +324,23 @@ test("5.137 · a Codex apply_patch whose hunk is indented or quoted differently 
     const adding = patch(`*** Update File: ${JSON_FILE}`, "@@ \u201cexceptions\u201d: {", '+    "terms.ts": "3 · Terms",', ' "form.ts": "1 \u00b7 Email form",', ' \u201creset.ts\u201d: \u201c2 · Password reset\u201d');
     assert.deepEqual(await answer(patchEdits(adding)), ["unlisted", terms], "the added entry's capability is asked for, not the one a loosely written context line leaves as it was");
     assert.equal(await answer([{ path: JSON_FILE, replacements: [{ old_string: '        "form.ts": "1 · Email form",', new_string: '    "form.ts": "2 · Password reset",' }] }]), undefined, "an Edit whose old_string is indented differently matches nothing");
+  });
+});
+
+test("5.137 · a Codex apply_patch whose sections spell one capability.json differently is refused for a held capability that only the earlier section names: the later one spelled through ./ or .. or absolute under the session's folder, or a file added under one spelling and updated under another", async () => {
+  await withSignUp(async ({ checkout, reset, answer }) => {
+    const entries = ["{", '  "exceptions": {', '    "form.ts": "1 · Email form"', "  }", "}"];
+    writeFileSync(path.join(checkout, JSON_FILE), `${entries.join("\n")}\n`);
+    const through = (command: string) => answer(editIn("codex", { hook_event_name: "PreToolUse", session_id: "A", cwd: checkout, tool_name: "apply_patch", tool_input: { command } })!.files);
+    const adding = ["@@", '   "exceptions": {', '+    "reset.ts": "2 · Password reset",'];
+    const harmless = ["@@", '-    "form.ts": "1 · Email form"', '+    "form.ts": "1 · Email form",', '+    "new.ts": "1 · Email form"'];
+    const twice = (first: string, second: string) => patch(`*** Update File: ${first}`, ...adding, `*** Update File: ${second}`, ...harmless);
+
+    assert.deepEqual(await through(twice(JSON_FILE, `./${JSON_FILE}`)), ["held", reset], "then ./");
+    assert.deepEqual(await through(twice(JSON_FILE, "packages/visitor-can-sign-up/src/../src/capability.json")), ["held", reset], "then ..");
+    assert.deepEqual(await through(twice(JSON_FILE, path.join(checkout, JSON_FILE))), ["held", reset], "then absolute");
+    const added = "packages/visitor-can-sign-up/docs/capability.json";
+    const naming = [...entries.slice(0, 2), '    "reset.ts": "2 · Password reset",', ...entries.slice(2)];
+    assert.deepEqual(await through(patch(`*** Add File: ${added}`, ...naming.map((line) => `+${line}`), "*** Update File: packages/visitor-can-sign-up/docs/../docs/capability.json", ...harmless)), ["held", reset], "added, then updated under another spelling");
   });
 });

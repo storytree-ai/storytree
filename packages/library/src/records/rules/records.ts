@@ -45,10 +45,12 @@ export interface WriterChange {
 export class SchemaRecords {
   readonly #transactions: Transactions;
   readonly #schema: LibrarySchema;
+  readonly project: string | undefined;
 
-  constructor(transactions: Transactions, schema: LibrarySchema) {
+  constructor(transactions: Transactions, schema: LibrarySchema, project?: string) {
     this.#transactions = transactions;
     this.#schema = schema;
+    this.project = project;
   }
 
   async create<T extends RecordType>(type: T, fields: FieldsOf<T>, options: CreateOptions = {}): Promise<SchemaRecord<T>> {

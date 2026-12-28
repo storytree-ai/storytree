@@ -414,7 +414,7 @@ class ProjectLibrary implements Project {
     this.#cache = recordCache === null ? undefined : new CachedTransactions(new PgTransactions(pool), pool, recordCache, domain);
     this.transactions = recordVersioned(this.#cache ?? new PgTransactions(pool), pool, merged);
     const schema = pluginSchema(kinds, storySchema());
-    const records = factory === undefined ? new SchemaRecords(this.transactions, schema) : new InheritedRecords(this.transactions, factory.records, schema);
+    const records = factory === undefined ? new SchemaRecords(this.transactions, schema, name) : new InheritedRecords(this.transactions, factory.records, schema, name);
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
     this.factory = factory;
     this.work = new WorkModel(this.records);

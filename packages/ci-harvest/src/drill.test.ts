@@ -175,7 +175,7 @@ test("4.1 · a drill's pattern naming a record of another kind is refused saying
       library.writeKnowledge("drill" as never, { ...drillCaughtByMutation(base), pattern: "escape_000000000000" } as never),
       (error: unknown) => {
         assert.ok(error instanceof MissingReferenceError);
-        assert.equal(error.message, 'field "pattern" names "escape_000000000000": there is no escape with that id (it is missing or retired)');
+        assert.equal(error.message, `field "pattern" names "escape_000000000000": there is no escape with that id in project "${library.name}" (it is missing or retired)`);
         return true;
       },
     );

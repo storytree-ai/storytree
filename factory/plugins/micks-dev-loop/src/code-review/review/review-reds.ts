@@ -12,6 +12,8 @@ const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
 const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
 const NUMBERED = /^(?:[\w-]+ )?\d+\.\d+(?: · )?/;
+const SAID_SECOND = /^(?:expect|assert(?:\.strict)?(?:\.ok)?)\s*\($/;
+const SAID_THIRD = /^assert(?:\.strict)?\.(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual|notEqual|notStrictEqual|notDeepEqual|notDeepStrictEqual|match|doesNotMatch|throws|rejects)\s*\($/;
 
 export function redsOf(diff: string, root: string, change = diff): BriefRed[] {
   const { added, removed, gone } = scanned(diff);
@@ -178,8 +180,10 @@ function heldUnder(root: string, heads: readonly string[], file: string, title: 
   return { number: was[0]!.test.split(" · ")[0]!, bodies: new Set(was.map(({ body }) => body)) };
 }
 
+type Quoted = { at: number; end: number; value: string; template: boolean };
+
 function titlesIn(text: string): { line: number; test: string; body: string; asserts: string[] }[] {
-  const strings: { at: number; end: number; value: string; template: boolean }[] = [];
+  const strings: Quoted[] = [];
   const code = text.replace(INERT, (token: string, quote: string | undefined, at: number) => {
     if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
     return token.replace(/[^\r\n]/g, " ");
@@ -188,21 +192,45 @@ function titlesIn(text: string): { line: number; test: string; body: string; ass
     .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
     .map(({ at, end, value }) => {
       const close = closeOf(code, end);
-      return { line: text.slice(0, at).split("\n").length, test: cooked(value), body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, end, close) };
+      const test = cooked(value);
+      return { line: text.slice(0, at).split("\n").length, test, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, strings, test, end, close) };
     });
 }
 
-function assertionsIn(text: string, code: string, from: number, to: number): string[] {
+function assertionsIn(text: string, code: string, strings: readonly Quoted[], test: string, from: number, to: number): string[] {
   const calls: string[] = [];
+  const cited = new RegExp(`(?:${/^[\w-]+ (?=\d+\.\d)/.exec(test)?.[0] ?? ""})?\\d+\\.\\d+`, "g");
   const start = new RegExp(ASSERTING.source, "g");
   start.lastIndex = from;
   for (let found = start.exec(code); found !== null && found.index < to; found = start.exec(code)) {
     let end = closeOf(code, found.index + found[0].length);
     for (let link = CHAINED.exec(code.slice(end + 1)); link !== null; link = CHAINED.exec(code.slice(end + 1))) end = closeOf(code, end + 1 + link[0].length);
-    calls.push(text.slice(found.index, end + 1).replace(/\s+/g, " ").replace(/ ?([()[\]{},]) ?/g, "$1"));
+    const said = messageOf(code, strings, found[0], found.index + found[0].length);
+    const call = said === undefined ? text.slice(found.index, end + 1)
+      : text.slice(found.index, said.at) + text.slice(said.at, said.end).replace(cited, "#") + text.slice(said.end, end + 1);
+    calls.push(call.replace(/\s+/g, " ").replace(/ ?([()[\]{},]) ?/g, "$1"));
     start.lastIndex = end + 1;
   }
   return calls;
+}
+
+function messageOf(code: string, strings: readonly Quoted[], call: string, open: number): Quoted | undefined {
+  const place = SAID_SECOND.test(call) ? 1 : SAID_THIRD.test(call) ? 2 : undefined;
+  if (place === undefined) return undefined;
+  const close = closeOf(code, open);
+  const cuts = [open - 1];
+  let depth = 0;
+  for (let at = open; at < close; at += 1) {
+    const char = code[at]!;
+    if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth -= 1;
+    else if (char === "," && depth === 0) cuts.push(at);
+  }
+  cuts.push(close);
+  const from = cuts[place];
+  const to = cuts[place + 1];
+  if (from === undefined || to === undefined || code.slice(from + 1, to).trim() !== "") return undefined;
+  return strings.find(({ at, end, value, template }) => at > from && end <= to && !(template && value.includes("${")));
 }
 
 function cooked(value: string): string {

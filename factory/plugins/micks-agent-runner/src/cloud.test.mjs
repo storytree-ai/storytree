@@ -471,29 +471,38 @@ test("3.56 · an increment whose plugins read empty is eligible for the cloud th
   }
 });
 
-test("3.56 · the overflow fires an increment whose plugins read empty and whose text names the factory or the Mint box, and still skips one that names a real box need", async () => {
+const NAMES_THE_APP = { id: "increment_454257015685", title: "The desktop app loads after a long library outage", body: "Replace the spreads in packages/forest/src/page-reading/page-reading.ts with a reduce." };
+
+test("3.56 · the overflow fires an increment whose plugins read empty and whose text names the factory, the Mint box or the desktop app, and skips one that names a real box need, apps/desktop among them, or names the desktop app while its plugins are unread", async () => {
   const [factory, recorder] = [INCIDENTAL_RECORDS[0], INCIDENTAL_RECORDS[2]];
-  const found = work([factory.id, recorder.id, "increment_box"]);
+  const found = work([factory.id, recorder.id, "increment_box", NAMES_THE_APP.id, "increment_shell", "increment_unplaced"]);
   found.increments[0].title = factory.title;
   found.increments[1].title = recorder.title;
-  const bodies = { [factory.id]: factory.body, [recorder.id]: recorder.body, increment_box: "Run the dispatcher under systemd on the Mint box." };
-  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  found.increments[3].title = NAMES_THE_APP.title;
+  found.increments[5].title = NAMES_THE_APP.title;
+  const bodies = { [factory.id]: factory.body, [recorder.id]: recorder.body, increment_box: "Run the dispatcher under systemd on the Mint box.",
+    [NAMES_THE_APP.id]: NAMES_THE_APP.body, increment_shell: "Edit apps/desktop/main.ts.", increment_unplaced: NAMES_THE_APP.body };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id],
+    plugins: async (one) => (one.id === "increment_unplaced" ? null : []) });
   await poolRun({ found, cloud });
-  assert.deepEqual(fires.map((fire) => fire.text).sort(), [factory.id, recorder.id].sort(), "the incidental words fire, the systemd one stays home");
+  assert.deepEqual(fires.map((fire) => fire.text).sort(), [factory.id, recorder.id, NAMES_THE_APP.id].sort(), "the incidental words fire; systemd, apps/desktop and the unplaced one stay home");
 });
 
-test("3.56 · an increment whose plugins read empty stays home as box-only when its text names infra/, systemd, ssh mint, lag runs, a GPU, the desktop app or apps/desktop", async () => {
+test("3.56 · an increment whose plugins read empty stays home as box-only when its text names infra/, systemd, ssh mint, lag runs, a GPU or apps/desktop, and one naming the desktop app does so only while its plugins are unread", async () => {
   const needs = [
     ["infra/", "Change infra/pool.service to restart on failure."],
     ["systemd", "Run the pool service under systemd."],
     ["ssh mint", "Check the log with ssh mint."],
     ["lag runs", "Repeat the lag runs."],
     ["gpu", "Draw the globe on the GPU."],
-    ["desktop app", "Open the desktop app and click the tab."],
     ["apps/desktop", "Edit apps/desktop/main.ts."],
   ];
   for (const [marker, body] of needs) {
     assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins: [] }), new RegExp(`box-only: it names ${marker}`, "i"), `${marker} keeps it home`);
+  }
+  assert.equal(whyNotCloud({ ...NAMES_THE_APP, capabilities: LISTED, plugins: [] }), undefined, "the desktop app alone is not a box need");
+  for (const plugins of [null, undefined]) {
+    assert.match(whyNotCloud({ ...NAMES_THE_APP, capabilities: LISTED, plugins }) ?? "", /^box-only: it names desktop app$/i, `plugins ${plugins} keep the broad list`);
   }
 });
 
@@ -502,6 +511,63 @@ test("3.56 · an increment whose plugins read empty keeps its other reasons: a m
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "Change .claude/agents/explorer.md for the factory.", plugins: [] }), /agent roles/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "needs: read-only. The factory.", plugins: [] }), /read-only or blind/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
+});
+
+const LOOK_WORK = [
+  ["picture", "Done: take a picture of the map on freshly merged main."],
+  ["screenshot", "Done: compare the screenshot with main's."],
+  ["look check", "Done: its look check passes."],
+  ["pictures", "Done: it takes pictures of the panel."],
+];
+
+const INCIDENTAL_PICTURES = [
+  "Rename the picture helper in the CLI.",
+  "Store the screenshot path field in the record.",
+  "Capture the error in the log.",
+  "The media table holds pictures.",
+];
+
+test("3.41 · an increment whose body says it takes or compares a picture or screenshot, or names a look check, is refused for the cloud as look work, whether its plugins read empty or are unread", async () => {
+  for (const plugins of [[], undefined]) {
+    for (const [marker, body] of LOOK_WORK) {
+      const why = whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins });
+      assert.match(why ?? "", /^look work: it names .*\S/i, `${marker} with plugins ${JSON.stringify(plugins)}: ${why}`);
+      assert.match(why, new RegExp(marker.replace(/s$/, ""), "i"), `the reason names the matched wording for ${marker}: ${why}`);
+    }
+  }
+  const titled = whyNotCloud({ id: "x", capabilities: LISTED, title: "Compare the screenshot with main's", body: "Sort the arc list by priority.", plugins: [] });
+  assert.match(titled ?? "", /^look work: it names .*screenshot/i, "the title is read as well as the body");
+});
+
+test("3.41 · the overflow skips an increment whose body takes a picture and fires the plain build beside it", async () => {
+  const found = work(["look", "plain"]);
+  const bodies = { look: "Done: take a picture of the map on freshly merged main.", plain: "Make the CLI's arc list sort by priority." };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["plain"], "the picture Done stays home");
+});
+
+test("3.56 · an increment whose plugins read empty or are unread stays eligible when its text only mentions a picture, a screenshot or a capture in passing", async () => {
+  for (const plugins of [[], undefined]) {
+    for (const body of INCIDENTAL_PICTURES) {
+      assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins }), undefined, `${body} with plugins ${JSON.stringify(plugins)} stays eligible`);
+    }
+  }
+});
+
+test("3.56 · an increment whose plugins read empty stays home as look work when its text takes or compares a picture or screenshot or names a look check, and keeps its other reasons first", async () => {
+  for (const [marker, body] of LOOK_WORK) {
+    assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body, plugins: [] }) ?? "", new RegExp(`^look work: it names .*${marker.replace(/s$/, "")}`, "i"), `${marker} keeps it home`);
+  }
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "Done: take a picture of the map.", machine: "mint", plugins: [] }), /needs mint/);
+});
+
+test("3.56 · the overflow fires an increment whose text mentions a picture in passing and skips one whose Done takes a picture", async () => {
+  const found = work(["look", "incidental"]);
+  const bodies = { look: "Done: compare the screenshot with main's.", incidental: "Rename the picture helper in the CLI." };
+  const { cloud, fires } = overflowOf({ config: { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true }, body: async (one) => bodies[one.id], plugins: async () => [] });
+  await poolRun({ found, cloud });
+  assert.deepEqual(fires.map((fire) => fire.text), ["incidental"], "the incidental mention fires, the look work stays home");
 });
 
 const REPORT = "Fault text.\n\nCloud lane report (2026-11-30). Built, not landed: the change is green but unreviewed.\nMore detail line.";
@@ -714,4 +780,114 @@ test("30.4 · with every engine slot taken or dispatch held back, a cloud at its
     assert.deepEqual(started, [], how);
     assert.deepEqual(laneStates(ledger), [["y", "live"], ["z", "live"]], how);
   }
+});
+
+const WIDE = { enabled: true, cap: 6, trigger: "trig_01abc", reviews: true };
+const ledgerOf = (...lanes) => ({ text: JSON.stringify({ lanes, fireErrors: 0 }) });
+const spentLane = (increment) => liveLane({ increment, session: `session_${increment}`, state: "failed" });
+const placesLines = (lines) => lines.filter((line) => /cloud places free/.test(line));
+
+const LEFT_OUT = ["first", "second"];
+const SHARED = { first: ["capability_x", "capability_y"], second: ["capability_x"], open: ["capability_x"], also: ["capability_y"], late: ["capability_x"] };
+const failingFor = (ids, answer) => async (one) => {
+  if (ids.includes(one.id)) throw new Error("connection reset");
+  return answer(one);
+};
+
+for (const [kind, options, extra] of [
+  ["work the cloud refuses", () => ({}), { machine: { first: "mint", second: "mint" } }],
+  ["work whose body is unread", () => ({ body: failingFor(LEFT_OUT, (one) => one.body) }), {}],
+  ["work whose plugins are unread", () => ({ plugins: failingFor(LEFT_OUT, () => []) }), {}],
+  ["work already fired once", () => ({ ledger: ledgerOf(...LEFT_OUT.map(spentLane)) }), {}],
+]) {
+  test(`3.67 · ${kind} takes no capability from ready work a cloud lane can build, and of two eligible increments sharing a capability only the first is fired in a round`, async () => {
+    const found = { ...work(["first", "second", "open", "also", "late"], { capabilities: SHARED, ...extra }), here: "mint" };
+    const { cloud, fires } = overflowOf({ config: WIDE, ...options() });
+    await cloud.overflow(found, {});
+    assert.deepEqual(fires.map((fire) => fire.text), ["open", "also"]);
+  });
+}
+
+test("3.67 · work the cloud refuses gives up its capability, while a fired increment still live in the cloud, or held by a live session, keeps its own", async () => {
+  const found = {
+    ...work(["refused", "open", "flying", "beside", "taken", "behind"], {
+      capabilities: { refused: ["capability_x"], open: ["capability_x"], flying: ["capability_live"], beside: ["capability_live"], taken: ["capability_held"], behind: ["capability_held"] },
+      machine: { refused: "mint" },
+      claims: [{ increment: "taken", session: "session_box", holder: "live", since: new Date(T0).toISOString() }],
+    }),
+    here: "mint",
+  };
+  const { cloud, fires } = overflowOf({ config: WIDE, ledger: ledgerOf(liveLane({ increment: "flying", session: "session_flying" }), spentLane("taken")) });
+  await cloud.overflow(found, {});
+  assert.deepEqual(fires.map((fire) => fire.text), ["open"]);
+});
+
+test("3.68 · with places free and every ready increment left out, one line gives the places free and counts them by reason, most numerous first and then alphabetically, counting no running, sharing or waiting work", async () => {
+  const found = {
+    ...work(["pluginless", "bodiless", "spent", "mint_a", "mint_b", "flying", "beside", "waiting"], {
+      capabilities: { mint_a: ["capability_mint"], mint_b: ["capability_mint"], flying: ["capability_live"], beside: ["capability_live"] },
+      machine: { mint_a: "mint", mint_b: "mint" },
+      waitsFor: { waiting: [{ holds: true, releaser: "event", note: "the release" }] },
+    }),
+    here: "mint",
+  };
+  const { cloud, fires, lines } = overflowOf({
+    config: { ...WIDE, cap: 5 }, preps: async () => 1,
+    ledger: ledgerOf(spentLane("spent"), liveLane({ increment: "flying", session: "session_flying" })),
+    body: failingFor(["bodiless"], (one) => one.body), plugins: failingFor(["pluginless"], () => []),
+  });
+  await cloud.overflow(found, {});
+  assert.deepEqual(fires, []);
+  assert.deepEqual(placesLines(lines), ["cloud places free: 3, no ready increment can be fired: 2 it needs mint; 1 already fired once; 1 its body is unread; 1 its plugins are unread"], lines.join("\n"));
+});
+
+test("3.68 · the line is not said again while the set of reasons is the same, whatever the counts, is said when the set changes, a set seen before included, and says no increment is ready when none is", async () => {
+  const look = (ids) => ({
+    ...work(ids, {
+      machine: { mint_a: "mint", mint_b: "mint" },
+      bodies: { unit_a: "Run it under systemd.", unit_b: "Run it under systemd." },
+      waitsFor: { waiting: [{ holds: true, releaser: "event", note: "the release" }] },
+    }),
+    here: "mint",
+  });
+  const { cloud, lines } = overflowOf();
+  for (const ids of [["mint_a", "mint_b", "unit_a"], ["mint_a", "unit_a", "unit_b"], ["mint_a"], ["mint_a", "mint_b", "unit_a"], ["waiting"], []]) {
+    await cloud.overflow(look(ids), {});
+  }
+  assert.deepEqual(placesLines(lines), [
+    "cloud places free: 2, no ready increment can be fired: 2 it needs mint; 1 box-only: it names systemd",
+    "cloud places free: 2, no ready increment can be fired: 1 it needs mint",
+    "cloud places free: 2, no ready increment can be fired: 2 it needs mint; 1 box-only: it names systemd",
+    "cloud places free: 2, no increment is ready",
+  ], lines.join("\n"));
+});
+
+test("3.68 · a look that fires something, whose fire fails, or that finds the cap full says no places line, and a later look with a place free and nothing eligible says it", async () => {
+  const mint = { machine: { mint_a: "mint" } };
+  const mixed = { ...work(["mint_a", "open"], mint), here: "mint" };
+  const only = { ...work(["mint_a"], mint), here: "mint" };
+  const said = (free) => [`cloud places free: ${free}, no ready increment can be fired: 1 it needs mint`];
+
+  const firing = overflowOf({ config: WIDE });
+  await firing.cloud.overflow(mixed, {});
+  assert.deepEqual(firing.fires.map((fire) => fire.text), ["open"]);
+  assert.deepEqual(placesLines(firing.lines), [], "something fired, places still free");
+  await firing.cloud.overflow(mixed, {});
+  assert.deepEqual(placesLines(firing.lines), said(5), firing.lines.join("\n"));
+
+  let clock = T0;
+  const failing = overflowOf({ config: WIDE, clock: () => clock, answer: () => { throw new Error("HTTP 500"); } });
+  await failing.cloud.overflow(mixed, {});
+  assert.deepEqual(placesLines(failing.lines), [], "an eligible increment whose fire failed");
+  clock += FIRE_BACKOFF_MS;
+  await failing.cloud.overflow(only, {});
+  assert.deepEqual(placesLines(failing.lines), said(6), failing.lines.join("\n"));
+
+  let preps = WIDE.cap;
+  const full = overflowOf({ config: WIDE, preps: async () => preps });
+  await full.cloud.overflow(only, {});
+  assert.deepEqual(placesLines(full.lines), [], "the cap full");
+  preps = WIDE.cap - 2;
+  await full.cloud.overflow(only, {});
+  assert.deepEqual(placesLines(full.lines), said(2), full.lines.join("\n"));
 });

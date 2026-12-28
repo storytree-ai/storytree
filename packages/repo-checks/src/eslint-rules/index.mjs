@@ -11,6 +11,7 @@ import noEnDashOnlyRange from "./no-en-dash-only-range.mjs";
 import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
+import noLostListEntry from "./no-lost-list-entry.mjs";
 import noNonExcludingLock from "./no-non-excluding-lock.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
@@ -84,5 +85,6 @@ export default {
     "no-single-try-rename": noSingleTryRename,
     "no-stored-list-spread": noStoredListSpread,
     "red-jobs-leave-out-followers": redJobsLeaveOutFollowers,
+    "no-lost-list-entry": noLostListEntry,
   },
 };

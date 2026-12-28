@@ -6,6 +6,7 @@ const TAKES_STORED = /^edit(?:Increment|Arc|Question)$/;
 const LIST_METHODS = new Set(["filter", "flatMap", "map", "reverse", "slice", "sort", "toReversed", "toSorted"]);
 const GROWS = new Set(["add", "push", "unshift"]);
 const FALLBACKS = new Set(["??", "||"]);
+const BUILT = new Set(["BinaryExpression", "ObjectExpression", "TemplateLiteral"]);
 
 const isReference = (id) => id.parent.computed || (id.parent.property !== id && id.parent.key !== id);
 
@@ -102,7 +103,7 @@ function tracer(sourceCode) {
       const added = fillsOf(variable);
       const keyed = source && keyOf(variable.defs[0].name) === field;
       const parts = [...(keyed ? [] : startingEntries(source)), ...added];
-      const held = (part) => reads(part, field).length > 0;
+      const held = (part) => !BUILT.has(bare(part).type) && reads(part, field).length > 0;
       return (added.length > 0 && (keyed || parts.some(held)) && !parts.every(held))
         || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
     }

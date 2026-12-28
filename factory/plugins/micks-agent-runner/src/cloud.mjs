@@ -13,9 +13,11 @@ const JOURNAL_LEAD_MS = 10 * 60_000;
 export const FIRE_BACKOFF_MS = 30 * 60_000;
 
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
-const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b/i;
+const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bapps\/desktop\b/i;
 const PLUGIN_PATH = /\bplugins\/([\w.-]+)\//g;
 const ROLES = /\bagent roles?\b|\.claude\/agents\b|\bguidance\b|\bhabits card\b/i;
+
+const LOOK_WORK = /\b(?:take|takes|taking|took|compare|compares|comparing)\s+(?:(?:a|an|the|its|their|some|two|three)\s+)?(?:pictures?|screenshots?)\b|\blook checks?\b/i;
 
 export function whyNotCloud(one) {
   if (one.plan) return "a planning lane";
@@ -30,6 +32,8 @@ export function whyNotCloud(one) {
   if (box) return `box-only: it names ${box[0]}`;
   const role = text.match(ROLES);
   if (role) return `it may edit agent roles: it names ${role[0]}`;
+  const look = text.match(LOOK_WORK);
+  if (look) return `look work: it names ${look[0]}`;
   return undefined;
 }
 
@@ -180,11 +184,44 @@ async function lookBack(ledger, found, reads, save) {
   return seen;
 }
 
+const firstLine = (error) => String(error.message).split("\n")[0];
+
+async function whyLeftOut(pick, { fired, body, plugins, once }) {
+  if (fired.has(pick.id)) return "already fired once";
+  let one;
+  try { one = { ...pick, body: await body(pick) }; }
+  catch (error) { once(`body unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its body is unread (${firstLine(error)})`); return "its body is unread"; }
+  try { one.plugins = await plugins(pick); }
+  catch (error) { once(`plugins unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its plugins are unread (${firstLine(error)})`); return "its plugins are unread"; }
+  return whyNotCloud(one);
+}
+
+async function chooseForCloud(found, options, room, reads) {
+  const passed = new Set(), left = new Map();
+  for (;;) {
+    const increments = found.increments.filter((one) => !left.has(one.id));
+    const picks = pickPool({ ...found, increments }, options).picks.slice(0, room);
+    const next = picks.find((one) => !passed.has(one.id));
+    if (!next) return { picks, reasons: [...left.values()] };
+    const why = await whyLeftOut(next, reads);
+    if (why) left.set(next.id, why);
+    else passed.add(next.id);
+  }
+}
+
+const reasonSet = (reasons) => JSON.stringify([...new Set(reasons)].sort());
+
+function placesLine(room, reasons) {
+  if (!reasons.length) return `cloud places free: ${room}, no increment is ready`;
+  const grouped = [...Map.groupBy(reasons, (why) => why)].sort(([a, these], [b, those]) => those.length - these.length || a.localeCompare(b));
+  return `cloud places free: ${room}, no ready increment can be fired: ${grouped.map(([why, all]) => `${all.length} ${why}`).join("; ")}`;
+}
+
 export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = Date.now, say, body = async (one) => one.body ?? "",
   plugins = async () => [], history = async () => [], beats = async () => undefined, route = async () => "unknown", preps = async () => 0,
   read = (path) => readFile(path, "utf8"), write = (path, text) => writeFile(path, text), reports }) {
   const at = (ms) => new Date(ms).toISOString();
-  let ledger, until = 0, said = new Set(), counted;
+  let ledger, until = 0, said = new Set(), saidPlaces, counted;
   const load = async () => (ledger ??= await read(file).then((text) => JSON.parse(text), () => undefined) ?? { lanes: [], fireErrors: 0 });
   const save = () => write(file, `${JSON.stringify(ledger, null, 2)}\n`);
   const once = (key, line = key) => { if (!said.has(key)) { said.add(key); say(line); } };
@@ -217,17 +254,12 @@ export function cloudOverflow({ config, secrets, file, fire = fireCloud, now = D
       const trigger = config.trigger ?? stored;
       if (!trigger || !token) { once("cloud overflow is switched on but has no trigger or token (CLOUD_TRIGGER_TOKEN in secrets.json): firing nothing"); return; }
       const fired = new Set(ledger.lanes.map((lane) => lane.increment));
-      const { picks } = pickPool(found, { attempts, running: [...running, ...flying], max: Infinity, now: now() });
-      let sent = 0;
-      for (const pick of picks.filter((one) => !fired.has(one.id))) {
-        if (sent >= room) break;
-        let one;
-        try { one = { ...pick, body: await body(pick) }; }
-        catch (error) { once(`body unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its body is unread (${String(error.message).split("\n")[0]})`); continue; }
-        try { one.plugins = await plugins(pick); }
-        catch (error) { once(`plugins unread: ${pick.id}`, `cloud overflow skipped ${pick.id}: its plugins are unread (${String(error.message).split("\n")[0]})`); continue; }
-        if (whyNotCloud(one)) continue;
-        sent += 1;
+      const { picks, reasons } = await chooseForCloud(found, { attempts, running: [...running, ...flying], max: Infinity, now: now() }, room, { fired, body, plugins, once });
+      if (!picks.length && reasonSet(reasons) !== saidPlaces) {
+        saidPlaces = reasonSet(reasons);
+        say(placesLine(room, reasons));
+      }
+      for (const one of picks) {
         try {
           const { session, url } = await fire({ trigger, token, text: one.id });
           ledger.lanes.push({ increment: one.id, session, url, at: at(now()), state: "live" });

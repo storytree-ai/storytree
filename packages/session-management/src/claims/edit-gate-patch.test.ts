@@ -5,13 +5,14 @@ import { test } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
 import { fc, propertyCheck } from "@storytree/property-checks";
-import { withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
+import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
-import { editIn } from "../hooks/edit-gate.js";
+import { editGate, editIn } from "../hooks/edit-gate.js";
 import { patchEdits } from "../hooks/patch-files.js";
 import { declaredInTests } from "../testing/declared.js";
+import { storytreeHome } from "../testing/hook-world.js";
 import { claim } from "./claims.js";
 import { editRefusal } from "./edit-gate.js";
 
@@ -291,8 +292,8 @@ test("5.137 · the edit gate judges a capability.json a random Codex apply_patch
 
 const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
 
-async function withSignUp(body: (world: { checkout: string; reset: string; terms: string; answer: (files: Parameters<typeof editRefusal>[2]) => Promise<(string | undefined)[] | undefined> }) => Promise<void>): Promise<void> {
-  await withCheckout(async ({ checkout, library, as }) => {
+async function withSignUp(body: (world: { checkout: string; project: string; reset: string; terms: string; answer: (files: Parameters<typeof editRefusal>[2]) => Promise<(string | undefined)[] | undefined> }) => Promise<void>): Promise<void> {
+  await withCheckout(async ({ checkout, library, project, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });
     const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
     const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
@@ -302,6 +303,7 @@ async function withSignUp(body: (world: { checkout: string; reset: string; terms
     assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
     await body({
       checkout,
+      project,
       reset,
       terms,
       answer: async (files) => {
@@ -342,5 +344,60 @@ test("5.137 · a Codex apply_patch whose sections spell one capability.json diff
     const added = "packages/visitor-can-sign-up/docs/capability.json";
     const naming = [...entries.slice(0, 2), '    "reset.ts": "2 · Password reset",', ...entries.slice(2)];
     assert.deepEqual(await through(patch(`*** Add File: ${added}`, ...naming.map((line) => `+${line}`), "*** Update File: packages/visitor-can-sign-up/docs/../docs/capability.json", ...harmless)), ["held", reset], "added, then updated under another spelling");
+  });
+});
+
+const SOURCE = "packages/visitor-can-sign-up/src";
+const DRAFT = `${SOURCE}/draft.json`;
+const FORM = "1 · Email form";
+const RESET = "2 · Password reset";
+
+const declaring = (exceptions: Record<string, string>): string => `${JSON.stringify({ exceptions }, null, 2)}\n`;
+const unchanged = ["@@", " {"];
+
+test("5.137 · a Codex apply_patch that moves or deletes is judged at each path by what it leaves there: refused for a held capability that only the moved text names, the new path absent or present, for one displaced at the new path, and for one that leaves with a capability.json moved away, moved onto itself or deleted though no hunk changes its entry, and not asked for one the new path had and keeps (escape_851e2d4506e5)", async () => {
+  await withSignUp(async ({ checkout, reset, answer }) => {
+    const write = (file: string, exceptions: Record<string, string>) => writeFileSync(path.join(checkout, file), declaring(exceptions));
+    const judged = (...lines: string[]) => answer(patchEdits(patch(...lines)));
+    const moving = (from: string, to: string, ...hunk: string[]) => judged(`*** Update File: ${from}`, `*** Move to: ${to}`, ...hunk);
+    const adding = ["@@", '   "exceptions": {', `+    "new.ts": "${FORM}",`];
+
+    write(DRAFT, { "reset.ts": RESET });
+    assert.deepEqual(await moving(DRAFT, "packages/visitor-can-sign-up/docs/capability.json", ...unchanged), ["held", reset], "moved to a new path, from a file that is not a capability.json");
+    write(DRAFT, { "form.ts": FORM });
+    write(JSON_FILE, { "form.ts": FORM });
+    assert.deepEqual(await moving(DRAFT, JSON_FILE, "@@", `-    "form.ts": "${FORM}"`, `+    "form.ts": "${RESET}"`), ["held", reset], "moved over an existing file, named by the moved text's hunk");
+    write(JSON_FILE, { "form.ts": FORM, "reset.ts": RESET });
+    assert.deepEqual(await moving(DRAFT, JSON_FILE, ...unchanged), ["held", reset], "an entry the move displaces");
+    write(DRAFT, { "reset.ts": RESET, "form.ts": FORM, "new.ts": FORM });
+    assert.equal(await moving(DRAFT, JSON_FILE, ...unchanged), undefined, "an entry the new path had and keeps");
+
+    write(JSON_FILE, { "form.ts": FORM, "reset.ts": RESET });
+    assert.deepEqual(await moving(JSON_FILE, `${SOURCE}/old.json`, ...adding), ["held", reset], "an entry that leaves with the source");
+    assert.deepEqual(await moving(JSON_FILE, `./${JSON_FILE}`, ...adding), ["held", reset], "moved onto itself");
+    assert.deepEqual(await judged(`*** Update File: ${JSON_FILE}`, ...adding, `*** Delete File: ${JSON_FILE}`), ["held", reset], "updated, then deleted");
+  });
+});
+
+test("5.137 · the hook before a file-edit tool, given a Codex patch that moves a file from a subfolder of the checkout, reads the moved text on disk against that folder and refuses the capability another session holds that only it names (escape_851e2d4506e5)", async () => {
+  await withSignUp(async ({ checkout, project }) => {
+    await withTempDir(async (dir) => {
+      const home = storytreeHome(dir, true);
+      writeMarker(checkout, `${JSON.stringify({ project })}\n`);
+      await approveCheckout(checkout, project, home);
+      git(checkout, "init");
+      writeFileSync(path.join(checkout, DRAFT), declaring({ "reset.ts": RESET }));
+      const under = (file: string) => path.posix.relative("packages", file);
+      const command = patch(`*** Update File: ${under(DRAFT)}`, `*** Move to: ${under(JSON_FILE)}`, ...unchanged);
+      const failures: unknown[] = [];
+
+      const answer = await editGate("codex", { hook_event_name: "PreToolUse", session_id: "A", cwd: path.join(checkout, "packages"), tool_name: "apply_patch", tool_input: { command } }, declaredInTests, { home }, home, (_stage, error) => failures.push(error), 60_000);
+
+      assert.deepEqual(failures, []);
+      assert.ok(answer !== undefined, "the move was let through");
+      const { decision, reason } = JSON.parse(answer) as { decision?: string; reason?: string };
+      assert.equal(decision, "block", answer);
+      assert.match(reason!, /it is in "2 · Password reset" \(.*Codex session B holds it/);
+    });
   });
 });

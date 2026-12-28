@@ -33,16 +33,32 @@ test("3.91 · patchEdits gives each Update File section of a patch as a list of 
   ]);
 });
 
-test("3.91 · patchEdits gives a Delete File and a Move to each as an edit of that path alone, with no text and no hunks", () => {
-  const edits = patchEdits(patch("*** Delete File: src/gone.ts", "*** Update File: src/old.ts", "*** Move to: src/new.ts"));
-  assert.deepEqual(edits, [{ path: "src/gone.ts" }, { path: "src/old.ts" }, { path: "src/new.ts" }]);
+test("3.91 · patchEdits gives a Delete File as an edit of that path alone, even after earlier Update File sections or an Add File of it, and so too a file moved onto itself, spelled differently", () => {
+  const edits = patchEdits(patch(
+    "*** Delete File: src/gone.ts",
+    "*** Update File: src/updated.ts", "@@", "+1", "*** Delete File: src/updated.ts",
+    "*** Add File: src/added.ts", "+a", "*** Delete File: src/added.ts",
+    "*** Update File: src/self.ts", "*** Move to: ./src/self.ts", "@@", "+1",
+  ));
+  assert.deepEqual(edits, [{ path: "src/gone.ts" }, { path: "src/updated.ts" }, { path: "src/added.ts" }, { path: "src/self.ts" }]);
 });
 
-test("3.91 · patchEdits keeps an Update File's hunks when a Move to line comes between the file line and them, the moved path being an edit of its own with none", () => {
-  const edits = patchEdits(patch("*** Update File: src/old.ts", "*** Move to: src/new.ts", "@@", "-export const a = 1;", "+export const a = 2;"));
+test("3.91 · patchEdits gives a Move to as an edit of the new path saying what stands there, through a chain of moves: the path on disk its text starts from, in its first spelling, or an added file's text, with every section's hunks that text has had and nothing of what stood there before, the old path being an edit of its path alone until it is added again", () => {
+  const edits = patchEdits(patch(
+    "*** Update File: ./src/a.ts", "@@", "+1",
+    "*** Update File: src/b.ts", "@@", "+dropped",
+    "*** Update File: src/a.ts", "*** Move to: src/b.ts", "@@", "-2", "+3",
+    "*** Update File: src/b.ts", "*** Move to: src/c.ts", "@@", "+4",
+    "*** Add File: src/a.ts", "+new",
+    "*** Add File: src/d.ts", "+d",
+    "*** Update File: src/d.ts", "*** Move to: src/e.ts", "@@", "+5",
+  ));
   assert.deepEqual(edits, [
-    { path: "src/old.ts", sections: [[{ lines: ["-export const a = 1;", "+export const a = 2;"] }]] },
-    { path: "src/new.ts" },
+    { path: "./src/a.ts", text: "new\n" },
+    { path: "src/b.ts" },
+    { path: "src/c.ts", from: "./src/a.ts", sections: [[{ lines: ["+1"] }], [{ lines: ["-2", "+3"] }], [{ lines: ["+4"] }]] },
+    { path: "src/d.ts" },
+    { path: "src/e.ts", text: "d\n", sections: [[{ lines: ["+5"] }]] },
   ]);
 });
 
@@ -103,33 +119,33 @@ const spelling = fc.constantFrom<((name: string) => string)[]>(
   (name) => `${SESSION_FOLDER}/${name}`,
 );
 const section = fc.record({
-  file: fc.nat(2),
+  file: fc.nat(3),
+  to: fc.nat(3),
   spelled: spelling,
+  toSpelled: spelling,
   kind: fc.constantFrom("add", "update", "delete", "move"),
   indent: spacing,
   trail: spacing,
   body: fileLines,
   hunks: fc.array(hunk, { minLength: 1, maxLength: 3 }),
   bareFirst: fc.boolean(),
-  to: fileName,
   toTrail: spacing,
   dropped,
   toDropped: dropped,
 });
 
 type Hunk = { lines: string[]; under?: string; endOfFile?: true };
-type Written = { path: string; body?: string[]; sections: Hunk[][] };
+type Written = { path: string; body?: string[] | undefined; from?: string | undefined; sections: Hunk[][]; gone?: boolean };
 
 const codexPatches = fc.record({
-  names: fc.tuple(fileName, fileName, fileName),
-  sections: fc.array(section, { minLength: 1, maxLength: 5 }),
+  names: fc.tuple(fileName, fileName, fileName, fileName),
+  sections: fc.array(section, { minLength: 1, maxLength: 6 }),
   begin: fc.tuple(spacing, spacing),
   end: fc.tuple(spacing, spacing),
   endings: fc.array(fc.constantFrom("\n", "\r\n"), { minLength: 1, maxLength: 6 }),
   closed: fc.boolean(),
 }).map(({ names, sections, begin, end, endings, closed }) => {
   const files = new Map<string, Written>();
-  const state = new Map<string, "added" | "updated" | "gone">();
   const lines: (string | string[])[] = [`${begin[0]}*** Begin Patch${begin[1]}`];
   let afterUpdate = false;
   let count = 0;
@@ -139,32 +155,34 @@ const codexPatches = fc.record({
     files.set(name, file);
     return file;
   };
+  const emptied = (file: Written) => Object.assign(file, { body: undefined, from: undefined, sections: [], gone: true });
 
   sections.forEach((given, at) => {
     const path = names[given.file]!(`f${given.file}`);
-    const was = state.get(path);
-    const kind = was === "gone" ? "add" : was === "added" && given.kind !== "add" ? "update" : was === "updated" && given.kind === "delete" ? "update" : given.kind;
-    const marker = kind === "add" ? "Add File" : kind === "delete" ? "Delete File" : "Update File";
     const spelled = given.spelled(path);
+    const file = fileAt(path, spelled);
+    const kind = file.gone ? "add" : given.kind;
+    const marker = kind === "add" ? "Add File" : kind === "delete" ? "Delete File" : "Update File";
     lines.push(`${afterUpdate ? "" : given.indent}*** ${marker}: ${scattered(spelled, given.dropped)}${given.trail}`);
     afterUpdate = kind === "update" || kind === "move";
-    const file = fileAt(path, spelled);
     if (kind === "delete") {
-      state.set(path, "gone");
+      emptied(file);
     } else if (kind === "add") {
-      file.body = textOf(given.body);
-      file.sections = [];
-      lines.push(file.body);
-      state.set(path, "added");
+      const body = textOf(given.body);
+      Object.assign(file, { body, from: undefined, sections: [], gone: false });
+      lines.push(body);
     } else {
-      if (kind === "move") {
-        const to = given.to(`moved${at}`);
-        lines.push(`*** Move to: ${scattered(to, given.toDropped)}${given.toTrail}`);
-        fileAt(to);
-        state.set(path, "gone");
-      } else if (was !== "added") state.set(path, "updated");
+      const { body } = file;
       const hunks: Hunk[] = [];
-      file.sections.push(hunks);
+      if (kind === "move") {
+        const to = names[given.to]!(`f${given.to}`);
+        const toSpelled = given.toSpelled(to);
+        lines.push(`*** Move to: ${scattered(toSpelled, given.toDropped)}${given.toTrail}`);
+        const target = fileAt(to, toSpelled);
+        const moved = { body, from: body === undefined ? (file.from ?? file.path) : undefined, sections: [...file.sections, hunks], gone: false };
+        emptied(file);
+        if (target !== file) Object.assign(target, moved);
+      } else file.sections.push(hunks);
       given.hunks.forEach((one, index) => {
         const before = textOf(one.before);
         const removed = textOf(one.removed);
@@ -177,7 +195,7 @@ const codexPatches = fc.record({
           lines.push(`*** End of File${one.endOfFile}`);
           if (index < given.hunks.length - 1 || at === sections.length - 1) lines.push(...one.skipped);
         }
-        file.body?.push(...before, ...removed, ...after);
+        body?.push(...before, ...removed, ...after);
         hunks.push({
           lines: [...before.map((line) => ` ${line}`), ...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`), ...after.map((line) => ` ${line}`)],
           ...(one.at?.under === undefined ? {} : { under: one.at.under }),
@@ -190,15 +208,16 @@ const codexPatches = fc.record({
   lines.push(`${end[0]}*** End Patch${end[1]}`);
   const written = lines.flatMap((line) => (typeof line === "string" ? [line] : line.map((text) => `+${text}`)));
   const patch = written.map((line, index) => (index === written.length - 1 && !closed ? line : `${line}${endings[index % endings.length]}`)).join("");
-  const edits = [...files.values()].map(({ path, body, sections: updated }) => ({
+  const edits = [...files.values()].map(({ path, body, from, sections: updated }) => ({
     path,
     ...(body === undefined ? {} : { text: body.map((line) => `${line}\n`).join("") }),
+    ...(from === undefined ? {} : { from }),
     ...(updated.length === 0 ? {} : { sections: updated }),
   }));
   return { patch, edits };
 });
 
-test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once however its sections spell its path (through ./, // or .., or absolute under the folder), at its first spelling in first-seen order, with the last Add File's text and, one list per Update File section after it, that section's hunks, their lines as written, the text of each @@ line without its trailing White_Space and none when blank, and endOfFile only when *** End of File closed it, a wholly empty line inside a hunk read as an empty context line, a hunk closed by *** End of File followed by the section's later hunks, the empty or White_Space-only lines after *** End of File and before the next @@ or *** End Patch belonging to no hunk, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
+test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once however its sections spell its path (through ./, // or .., or absolute under the folder), at its first spelling in first-seen order, with the last Add File's text and, one list per Update File section after it, that section's hunks, their lines as written, the text of each @@ line without its trailing White_Space and none when blank, and endOfFile only when *** End of File closed it, a wholly empty line inside a hunk read as an empty context line, a hunk closed by *** End of File followed by the section's later hunks, the empty or White_Space-only lines after *** End of File and before the next @@ or *** End Patch belonging to no hunk, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, a Move to (plain, onto an earlier section's path or its own, chained, of an added file, then updated, deleted, added over or moved again) leaving at the new path the from or text and every section of the file moved and at the old path nothing but the path, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
   await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 300 }, fc.property(codexPatches, ({ patch, edits }) => {
     assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits, JSON.stringify(patch));
     assert.deepEqual(patchFiles(patch, SESSION_FOLDER), edits.map((edit) => edit.path), JSON.stringify(patch));

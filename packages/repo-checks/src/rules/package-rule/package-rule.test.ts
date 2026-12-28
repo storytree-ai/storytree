@@ -103,19 +103,40 @@ test("10.9 · a frame test of mounting a story may carry the story's name, when 
   assert.match(problems[0]!, /apps\/desktop\/src\/library\/library\.test\.ts.*library/);
 });
 
-test("10.9 · a refused file that leans on the frame is never told to move into the story's package, which would make the story depend on the frame", (t: TestContext) => {
-  const problems = packageProblems(
-    plant(t, {
-      "apps/desktop/src/forest/panel.ts": 'import { mount } from "@storytree/app";\n',
-      "packages/app/src/forest/glue.ts": 'import { start } from "../lifecycle/start.js";\n',
-    }),
-    DECLARED,
-  );
-  assert.equal(problems.length, 2, problems.join("\n"));
-  for (const problem of problems) {
-    assert.match(problem, /forest/);
+test("10.9 · a refused file that leans on the app's frame is told the move would make the story depend on the app, a loop, and never to move into the story's package", (t: TestContext) => {
+  const leaning = {
+    "apps/desktop/src/forest/panel.ts": 'import { mount } from "@storytree/app";\n',
+    "packages/app/src/forest/glue.ts": 'import { start } from "../lifecycle/start.js";\n',
+    "packages/cli/src/forest/mounted.ts": 'import { mount } from "@storytree/app";\n',
+  };
+  const problems = packageProblems(plant(t, leaning), DECLARED);
+  assert.equal(problems.length, 3, problems.join("\n"));
+  for (const file of Object.keys(leaning)) {
+    const problem = problems.find((found) => found.startsWith(`${file} `));
+    assert.ok(problem, `${file}:\n${problems.join("\n")}`);
+    assert.match(problem, /depend on the app\b/);
+    assert.match(problem, /\bloop\b/);
+    assert.match(problem, /ADR-1641/);
+    assert.doesNotMatch(problem, /ADR-0847/);
     assert.doesNotMatch(problem, /move it into packages\/forest/);
+  }
+});
+
+test("10.9 · a refused file that leans on a front door is told the move would make the story depend on the front door, which is refused, and never to move into the story's package", (t: TestContext) => {
+  const leaning = {
+    "apps/desktop/src/forest/command.ts": 'import { run } from "@storytree/cli";\n',
+    "packages/cli/src/forest/glue.ts": 'import { connect } from "../families/library.js";\n',
+  };
+  const problems = packageProblems(plant(t, leaning), DECLARED);
+  assert.equal(problems.length, 2, problems.join("\n"));
+  for (const file of Object.keys(leaning)) {
+    const problem = problems.find((found) => found.startsWith(`${file} `));
+    assert.ok(problem, `${file}:\n${problems.join("\n")}`);
+    assert.match(problem, /depend on (the|a) front door/);
+    assert.match(problem, /refused/);
     assert.match(problem, /ADR-0847/);
+    assert.doesNotMatch(problem, /ADR-1641/);
+    assert.doesNotMatch(problem, /move it into packages\/forest/);
   }
 });
 
@@ -195,21 +216,23 @@ test("10.11 · a diamond is acyclic and overlapping cycles, downstream cycles an
   ].map((cycle) => cycle.split(" → ").map((name) => `@storytree/${name}`).join(" → ")).sort());
 });
 
-test("10.12 · a story depending on the frame or the front door is refused, naming the edge, unless the owner sanctioned it; any other one-way edge needs no listing", (t: TestContext) => {
+test("10.12 · a story depending on a frame that is no front door passes unsanctioned; one depending on a front door is refused, naming the edge, unless the owner sanctioned it", (t: TestContext) => {
   const root = plant(t, {
-    "packages/forest/package.json": pkg("forest", undefined, { dependencies: { "@storytree/forest-world": "workspace:*" }, devDependencies: { "@storytree/app": "workspace:*" } }),
-    "packages/library/package.json": pkg("library", { ".": "./src/index.ts", "./readings": "./src/readings.ts" }, { peerDependencies: { "@storytree/cli": "workspace:*" } }),
-    "packages/cli/package.json": pkg("cli", undefined, { dependencies: { "@storytree/app": "workspace:*", "@storytree/forest": "workspace:*" } }),
+    ...uses("forest", "forest-world", "app", "desktop"),
+    ...uses("library", "cli"),
+    ...uses("cli", "app", "forest"),
   });
-  const problems = packageProblems(root, { ...DECLARED, edges: { edges: [] } });
-  assert.equal(problems.length, 2, problems.join("\n"));
-  assert.match(problems.join("\n"), /@storytree\/forest → @storytree\/app.*question/);
-  assert.match(problems.join("\n"), /@storytree\/library → @storytree\/cli.*question/);
+  const problems = packageProblems(root, DECLARED);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0]!, /@storytree\/library → @storytree\/cli.*question.*ADR-0847/);
 
-  const sanctioned = [{ from: "@storytree/forest", to: "@storytree/app", said: "the forest may lean on the frame here", on: "2026-10-02" }];
-  const left = packageProblems(root, { ...DECLARED, edges: { edges: sanctioned } });
-  assert.equal(left.length, 1, left.join("\n"));
-  assert.match(left[0]!, /@storytree\/library → @storytree\/cli/);
+  const unsaid: Edge[] = [{ from: "@storytree/library", to: "@storytree/cli", said: null, on: null }];
+  const stillRefused = packageProblems(root, { ...DECLARED, edges: { edges: unsaid } });
+  assert.equal(stillRefused.length, 1, stillRefused.join("\n"));
+  assert.match(stillRefused[0]!, /@storytree\/library → @storytree\/cli.*question/);
+
+  const sanctioned: Edge[] = [{ from: "@storytree/library", to: "@storytree/cli", said: "the library may lean on the command line here", on: "2026-10-02" }];
+  assert.deepEqual(packageProblems(root, { ...DECLARED, edges: { edges: sanctioned } }), []);
 });
 
 test("10.12 · an edge-list entry no package.json uses any more is reported", (t: TestContext) => {
@@ -217,6 +240,75 @@ test("10.12 · an edge-list entry no package.json uses any more is reported", (t
   const problems = packageProblems(plant(t, {}), { ...DECLARED, edges: { edges } });
   assert.equal(problems.length, 1, problems.join("\n"));
   assert.match(problems[0]!, /@storytree\/forest → @storytree\/library.*no package\.json/);
+});
+
+const SPLIT: Declarations = {
+  ...DECLARED,
+  frames: [{ story: "app", dirs: ["packages/app"] }, { story: "app", dirs: ["apps/desktop"] }, { story: "cli", dirs: ["packages/cli"], frontDoor: true }],
+};
+
+test("10.16 · a story the desktop package uses is refused when it depends on the app package, naming the loop and ADR-1641, whatever the edge list says", (t: TestContext) => {
+  const root = plant(t, { ...uses("desktop", "app", "forest"), ...uses("forest", "app") });
+  const edges: Edge[] = [{ from: "@storytree/forest", to: "@storytree/app", said: "the forest may lean on the app", on: "2026-10-02" }];
+  for (const declared of [DECLARED, SPLIT, { ...DECLARED, edges: { edges } }, { ...SPLIT, edges: { edges } }]) {
+    const problems = packageProblems(root, declared);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.match(problems[0]!, /@storytree\/desktop → @storytree\/forest → @storytree\/app(?![\w-])/);
+    assert.match(problems[0]!, /ADR-1641/);
+    assert.doesNotMatch(problems[0]!, /@storytree\/app → @storytree\/desktop/);
+  }
+});
+
+test("10.16 · a loop through the desktop package, one story, another story and the app package is refused, naming every package in order", (t: TestContext) => {
+  const root = plant(t, { ...uses("desktop", "app", "forest"), ...uses("forest", "library"), ...uses("library", "app") });
+  const edges: Edge[] = [{ from: "@storytree/library", to: "@storytree/app", said: "the library may lean on the app", on: "2026-10-02" }];
+  for (const declared of [DECLARED, SPLIT, { ...SPLIT, edges: { edges } }]) {
+    const problems = packageProblems(root, declared);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.match(problems[0]!, /@storytree\/desktop → @storytree\/forest → @storytree\/library → @storytree\/app(?![\w-])/);
+    assert.match(problems[0]!, /ADR-1641/);
+  }
+});
+
+test("10.16 · a story the app package uses is refused when it depends on the desktop package, naming the loop", (t: TestContext) => {
+  const root = plant(t, { ...uses("app", "forest"), ...uses("forest", "desktop") });
+  for (const declared of [DECLARED, SPLIT]) {
+    const problems = packageProblems(root, declared);
+    assert.equal(problems.length, 1, problems.join("\n"));
+    assert.match(problems[0]!, /@storytree\/app → @storytree\/forest → @storytree\/desktop(?![\w-])/);
+    assert.match(problems[0]!, /ADR-1641/);
+    assert.doesNotMatch(problems[0]!, /@storytree\/desktop → @storytree\/app(?![\w-])/);
+  }
+});
+
+test("10.16 · a loop the package cycle check already names is reported once, and one it does not name is still refused beside it", (t: TestContext) => {
+  const direct = packageProblems(plant(t, { ...uses("desktop", "app"), ...uses("app", "forest"), ...uses("forest", "app") }), SPLIT);
+  assert.equal(direct.length, 1, direct.join("\n"));
+  assert.match(direct[0]!, /in a cycle: @storytree\/app → @storytree\/forest → @storytree\/app;/);
+
+  const around = packageProblems(plant(t, { ...uses("desktop", "app"), ...uses("app", "forest"), ...uses("forest", "desktop") }), SPLIT);
+  assert.equal(around.length, 1, around.join("\n"));
+  assert.match(around[0]!, /in a cycle: @storytree\/app → @storytree\/forest → @storytree\/desktop → @storytree\/app;/);
+
+  const both = packageProblems(plant(t, { ...uses("desktop", "app", "forest"), ...uses("forest", "app"), ...uses("app", "library"), ...uses("library", "app") }), SPLIT);
+  assert.equal(both.length, 2, both.join("\n"));
+  assert.ok(both.some((problem) => problem.includes("in a cycle: @storytree/app → @storytree/library → @storytree/app;")), both.join("\n"));
+  assert.ok(both.some((problem) => /@storytree\/desktop → @storytree\/forest → @storytree\/app(?![\w-]).*ADR-1641/.test(problem)), both.join("\n"));
+});
+
+test("10.16 · no loop is refused when desktop depends on app, when a story nothing in the app uses depends on the app, or when a story the app uses depends on another story's frame", (t: TestContext) => {
+  const root = plant(t, {
+    "apps/site/package.json": pkg("site"),
+    ...uses("desktop", "app", "forest-world"),
+    ...uses("app", "forest-world"),
+    ...uses("forest-world", "site"),
+    ...uses("forest", "app", "library"),
+    ...uses("library", "app"),
+    ...uses("cli", "app", "forest"),
+  });
+  for (const declared of [DECLARED, SPLIT]) {
+    assert.deepEqual(packageProblems(root, { ...declared, frames: [...(declared.frames ?? []), { story: "site", dirs: ["apps/site"] }] }), []);
+  }
 });
 
 const VOICE = {
@@ -290,6 +382,12 @@ test("10.15 · a package.json at the root or under packages/ or apps/ that depen
   assert.equal(atRoot.length, 1, atRoot.join("\n"));
   assert.ok(atRoot[0]!.includes("package.json") && atRoot[0]!.includes("factory/plugins/voice/**"), atRoot[0]);
 });
+
+function uses(from: string, ...to: string[]): Record<string, string> {
+  const file = `${from === "desktop" ? "apps" : "packages"}/${from}/package.json`;
+  const manifest = JSON.parse((KEPT as Record<string, string>)[file]!) as object;
+  return { [file]: JSON.stringify({ ...manifest, dependencies: Object.fromEntries(to.map((name) => [`@storytree/${name}`, "workspace:*"])) }) };
+}
 
 function pkg(name: string, exports: Record<string, string> | undefined = { ".": "./src/index.ts" }, fields: Record<string, unknown> = {}): string {
   return JSON.stringify({ name: `@storytree/${name}`, exports, ...fields });

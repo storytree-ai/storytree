@@ -2840,7 +2840,7 @@ const listedFor = (before: readonly string[], after: readonly string[]): string[
 const listedForEach = (changes: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>): Record<string, string[]> =>
   Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, listedFor(before, after)]));
 const someLine = (text: string, list = "log"): string => `assert.ok(${list}.some((line) => line.includes(${text})))`;
-const goneUnreplaced = (assertion: string): string => `\`${assertion}\` is gone, and no assertion on \`${assertion.slice(assertion.indexOf("(") + 1, assertion.lastIndexOf(")"))}\` replaces it`;
+const goneUnreplaced = (assertion: string, subject = assertion.slice(assertion.indexOf("(") + 1, assertion.lastIndexOf(")"))): string => `\`${assertion}\` is gone, and no assertion on \`${subject}\` replaces it`;
 const DISK_FULL = someLine("\"disk full\"");
 const WHOLE_LOG = "assert.deepEqual(log, [\"started\", \"error: disk full\"])";
 
@@ -2883,7 +2883,7 @@ test("25.28 · one added exact comparison replaces every includes check whose te
   });
 });
 
-test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated, is not that some line of the list includes the text, gives includes a second argument or the some callback a second parameter, or is list.includes of a value that is not a string or template", () => {
+test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated, is held to false by equal or toBe, is not that some line of the list includes the text, gives includes a second argument or the some callback a second parameter, or is list.includes of a value that is not a string or template", () => {
   const unchanged: Record<string, readonly [string, readonly string[]]> = {
     "a comparison the test already made": [DISK_FULL, [WHOLE_LOG]],
   };
@@ -2909,6 +2909,12 @@ test("25.28 · an includes check is still listed as removed where the only compa
   };
   const lost = Object.entries({ ...unchanged, ...replacing }).map(([change, [assertion]]) => [change, [goneUnreplaced(assertion)]]);
   assert.deepEqual(listedForEach(changes), Object.fromEntries(lost));
+  const noLine = "assert.equal(log.some((line) => line.includes(\"disk full\")), false)";
+  const absent = "expect(log.includes(\"a\")).toBe(false)";
+  assert.deepEqual(listedForEach({ "equal false": [[noLine], [WHOLE_LOG]], "toBe false": [[absent], ["assert.deepEqual(log, [\"a\"])"]] }), {
+    "equal false": [goneUnreplaced(noLine, "log.some((line) => line.includes(\"disk full\"))")],
+    "toBe false": [goneUnreplaced(absent, "log.includes(\"a\")")],
+  });
   const elsewhere = (first: readonly string[], second: readonly string[]): string => logging(first) + logging(second).replace("3.1 · logs", "3.2 · other logs");
   assert.deepEqual(scanWeakenings({ [FILE]: elsewhere([DISK_FULL], []) }, { [FILE]: elsewhere([], [WHOLE_LOG]) }).map(({ test: title, what }) => ({ title, what })), [{ title: "3.1 · logs", what: goneUnreplaced(DISK_FULL) }]);
 });

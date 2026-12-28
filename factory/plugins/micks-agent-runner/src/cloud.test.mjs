@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -944,6 +944,9 @@ test("14.22 · the plugins that keep no increment off a cloud lane are those of 
   const plugins = join(standing, "factory", "plugins");
   const runner = join(plugins, "micks-agent-runner", "src");
   await mkdir(join(plugins, "made-up-plugin"), { recursive: true });
+  const target = join(standing, "linked-target");
+  await mkdir(target);
+  await symlink(target, join(plugins, "linked-plugin"), "junction");
   await cp(new URL(".", import.meta.url), runner, { recursive: true });
   const copy = await import(pathToFileURL(join(runner, "cloud.mjs")).href);
   const from = process.cwd();
@@ -954,6 +957,7 @@ test("14.22 · the plugins that keep no increment off a cloud lane are those of 
     assert.equal(askCloud({ plugins: ["micks-agent-runner"] }), undefined);
     assert.equal(askCloud({ plugins: ["voice"] }), stays("voice"));
     assert.equal(askCloud({ plugins: ["made-up-plugin"] }, copy.whyNotCloud), undefined, "a plugin that stands beside the copied runner");
+    assert.equal(askCloud({ plugins: ["linked-plugin"] }, copy.whyNotCloud), undefined, "a linked plugin folder that stands beside the copied runner");
     assert.equal(askCloud({ plugins: ["micks-dev-loop"] }, copy.whyNotCloud), stays("micks-dev-loop"), "a plugin the copied runner's factory/plugins lacks");
   } finally {
     process.chdir(from);

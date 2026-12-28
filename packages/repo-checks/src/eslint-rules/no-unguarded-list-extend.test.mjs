@@ -464,3 +464,20 @@ test("8.67 · storytree/no-unguarded-list-extend passes fields given as a block-
     invalid: [],
   });
 });
+
+const FILLED_FROM_NEW = [`const next = [to];`, `next.push(...note.fields.links);`];
+const FILLED_FROM_MERGED = [`const merged = [...note.fields.links, to];`, EMPTY, `next.push(...merged);`];
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a list that starts with a new entry and is then filled from the record's list, and an empty one filled from a list already extending it, and passes a new-entry start filled from another field and both refused shapes wholly inside one inOneWrite", () => {
+  lint({
+    valid: [
+      inFile(act(READ, `const next = [to];`, `next.push(...note.fields.remedies);`, WRITE_NEXT)),
+      inFile(inside(READ, ...FILLED_FROM_NEW, WRITE_NEXT)),
+      inFile(inside(READ, ...FILLED_FROM_MERGED, WRITE_NEXT)),
+    ],
+    invalid: [
+      grown(...FILLED_FROM_NEW, WRITE_NEXT),
+      grown(...FILLED_FROM_MERGED, WRITE_NEXT),
+    ],
+  });
+});

@@ -1,21 +1,21 @@
+import { LEADING_SPACE, TRAILING_SPACE, type PatchHunk } from "../claims/patch-hunks.js";
+
 const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s;
 const END_PATCH = /^\p{White_Space}*\*\*\* End Patch\p{White_Space}*$/u;
 const END_OF_FILE = /^\*\*\* End of File\p{White_Space}*$/u;
-const LEADING_SPACE = /^\p{White_Space}+/u;
-const TRAILING_SPACE = /(?<!\p{White_Space})\p{White_Space}+$/u;
 
-type PatchReplacement = { old_string: string; new_string: string };
-type PatchEdit = { path: string; text?: string; replacements?: PatchReplacement[] };
+type PatchEdit = { path: string; text?: string; sections?: PatchHunk[][] };
 
 export function patchEdits(patch: string): PatchEdit[] {
   const edits: PatchEdit[] = [];
   let adding: (PatchEdit & { text: string }) | undefined;
-  let updating: PatchEdit | undefined;
-  let hunk: { old: string[]; added: string[] } | undefined;
+  let updating: { edit: PatchEdit; hunks: PatchHunk[] } | undefined;
+  let hunk: PatchHunk | undefined;
   let ended: boolean | undefined;
   const endHunk = () => {
-    if (updating !== undefined && hunk !== undefined && (hunk.old.length > 0 || hunk.added.length > 0)) {
-      (updating.replacements ??= []).push({ old_string: hunk.old.join("\n"), new_string: hunk.added.join("\n") });
+    if (updating !== undefined && hunk !== undefined && hunk.lines.length > 0) {
+      if (updating.hunks.length === 0) (updating.edit.sections ??= []).push(updating.hunks);
+      updating.hunks.push(hunk);
     }
     hunk = undefined;
   };
@@ -25,32 +25,33 @@ export function patchEdits(patch: string): PatchEdit[] {
     const bare = written.replace(LEADING_SPACE, "");
     const line = (updating === undefined || at === end) && bare.startsWith("***") ? bare : written;
     if (bare !== "") ended = END_OF_FILE.test(line);
-    if (ended) continue;
+    if (ended) {
+      if (hunk !== undefined) hunk.endOfFile = true;
+      endHunk();
+      continue;
+    }
     if (line.startsWith("***")) {
       endHunk();
       adding = undefined;
       if (!line.startsWith("*** Move to:")) updating = undefined;
     } else if (line.startsWith("@@")) {
       endHunk();
-      hunk = { old: [], added: [] };
+      const under = line.slice(3).replace(TRAILING_SPACE, "");
+      hunk = { lines: [], ...(under === "" ? {} : { under }) };
     } else if (adding !== undefined && line.startsWith("+")) adding.text += `${line.slice(1)}\n`;
     else if (updating !== undefined) {
-      hunk ??= { old: [], added: [] };
-      const rest = line.slice(1);
-      if (line === "" || line.startsWith(" ")) {
-        hunk.old.push(rest);
-        hunk.added.push(rest);
-      } else if (line.startsWith("-")) hunk.old.push(rest);
-      else if (line.startsWith("+")) hunk.added.push(rest);
+      hunk ??= { lines: [] };
+      if (line === "") hunk.lines.push(" ");
+      else if (/^[ +-]/.test(line)) hunk.lines.push(line);
     }
     const file = PATCH_FILE.exec(line)?.[1]?.replace(TRAILING_SPACE, "").replace(/[\t\r]/g, "");
     if (!file) continue;
     let edit = edits.find((one) => one.path === file);
     if (edit === undefined) edits.push((edit = { path: file }));
     if (line.startsWith("*** Add File:")) {
-      delete edit.replacements;
+      delete edit.sections;
       adding = Object.assign(edit, { text: "" });
-    } else if (line.startsWith("*** Update File:")) updating = edit;
+    } else if (line.startsWith("*** Update File:")) updating = { edit, hunks: [] };
   }
   endHunk();
   return edits;

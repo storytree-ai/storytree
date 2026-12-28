@@ -2033,12 +2033,12 @@
           }
         },
         {
-          "title": "17.3 · Each review of one change is one iteration: with a finding still standing after the third, a fourth brief is refused, and the refusal names the owning arc and the findings that stand; it sends the session first to the review panel (17.20, ADR-1423 D1), and straight to an open question for the owner there only when a contract stands not met, the panel escalated after the latest review, or a panel has already granted the change its one review; the refusal itself raises no question, convenes no panel and releases no claim, and a change with no finding standing after the third is not refused.",
+          "title": "17.3 · Each review of one change is one iteration: with a finding still standing after the third, a fourth brief is refused, and the refusal names the owning arc and the findings that stand; it sends the session first to the review panel (17.20, ADR-1423 D1), and straight to an open question for the owner there only when more than one contract stands not met, the panel escalated after the latest review, or a panel has already granted the change its one review; the refusal itself raises no question, convenes no panel and releases no claim, and a change with no finding standing after the third is not refused.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run four reviews with a finding standing and read the refusal naming the arc and findings."
           },
-          "description": "ADR-1120 D1, as narrowed by ADR-1423 D1 and D2 (owner-directed, 2026-11-30): past the cap a panel of agents decides before the owner is asked, except where it could never grant."
+          "description": "ADR-1120 D1, as narrowed by ADR-1423 D1 and D2 (owner-directed, 2026-11-30): past the cap a panel of agents decides before the owner is asked, except where it could never grant. One contract not met goes to the panel too since ADR-1643 (decision_a301780c3dba): only the panel can judge whose gap it is."
         },
         {
           "title": "17.4 · The command line and the agent link's tools record the same answer to a hit and give the same standing findings, each through this package's public API.",
@@ -2169,7 +2169,7 @@
           }
         },
         {
-          "title": "17.20 · Past the bound, the review panel's verdict (quality panel, ADR-1423) is recorded on the change's latest review taken: its brief holds the standing findings with their answers, the contracts the latest review judged and the panel's rules; it records the verdicts of at least three members, each grant or escalate with a reason, and its verdict is grant only when every member grants and no contract stands not met, escalate otherwise; it is refused, writing nothing, before three reviews are taken or with nothing standing, a second time on the same review, and for a change a panel has already granted a review (one panel grant per slice); every verdict, with the findings it judged and each member's reasons, reads back from the ledger, and the refusal after an escalation says to carry it into the owner's question",
+          "title": "17.20 · Past the bound, the review panel's verdict (quality panel, ADR-1423) is recorded on the change's latest review taken: its brief holds the standing findings with their answers, the contracts the latest review judged and the panel's rules; it records the verdicts of at least three members, each grant or escalate with a reason, and its verdict is grant only when every member grants and no contract stands not met, or the only one that does is granted over as 17.27 says, escalate otherwise; it is refused, writing nothing, before three reviews are taken or with nothing standing, a second time on the same review, and for a change a panel has already granted a review (one panel grant per slice); every verdict, with the findings it judged and each member's reasons, reads back from the ledger, and the refusal after an escalation says to carry it into the owner's question",
           "description": "ADR-1423 D1, D2, D3 (decision_6e80f84f07b8, owner-directed by voice, 2026-11-30, voice.note_f8c130d97ced): \"when it goes past the cap, maybe we just bring a panel in. And the panel can decide whether another one should be granted or whether it should be escalated to me.\" Built by storytree increment_2eea5c6a2daf: the session convenes the panel from fresh-context agents (two blind judges and an adversary at least); the ledger keeps its verdict for the owner's audit.",
           "proof": {
             "by": "test-criterion",
@@ -2222,6 +2222,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can ask for a grant each refusal turns away and read the command its message names, and run the link the refusal names to see the same grant recorded."
+          }
+        },
+        {
+          "title": "17.27 · Over exactly one contract not met, the review panel's verdict is grant only when every member grants and states, apart from its reason, the ground that the gap was already origin/main's and the change now fixes it, naming that contract, what shows the gap on main and the test that failed before the fix; a member granting without that ground, naming another contract, or leaving out the gap or the test makes the verdict escalate, whatever its reason says; each ground reads back with its member's verdict, and the panel's brief tells its members this rule and that the change's own gap, a second contract not met, a gap not fixed or fixed with no such test, a contract change beside it, or a member who cannot show the gap on main still escalates",
+          "description": "ADR-1643 D1, D2 (decision_a301780c3dba, owner-directed by voice, 2026-12-27, voice.note_fbaa18e6b76b), narrowing ADR-1575 D2 and ADR-1630 D2. Planned by storytree increment_0815d319ebc7 (arc_239bab43e1bc).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can cap a change with one contract not met, record a panel whose members all state the ground and see the next brief run, and see each verdict missing part of it, or over two contracts, recorded as escalate; and read the rule in the panel's brief."
           }
         }
       ]

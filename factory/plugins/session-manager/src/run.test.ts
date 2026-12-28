@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
@@ -96,7 +96,7 @@ test("1.6 · the owner is told through storytree's FYIs from the checkout, a mis
   const reason = argv.indexOf("--reason");
   assert.deepEqual(argv.slice(reason, reason + 2), ["--reason", "broken"], `the FYI about a missing engine names the reason broken: ${argv.join(" ")}`);
   assert.deepEqual(argv.toSpliced(reason, 2),
-    [dir, "-s", "storytree", "fyi", "new", "--title", "The box's session manager cannot find claude", "--what", "what happened", "--about", "/runs/x.err", "--project", "ricky-site"], "the FYI names the checkout's project, where it is written (ADR-1348 D3)");
+    [realpathSync(dir), "-s", "storytree", "fyi", "new", "--title", "The box's session manager cannot find claude", "--what", "what happened", "--about", "/runs/x.err", "--project", "ricky-site"], "the FYI names the checkout's project, where it is written (ADR-1348 D3)");
   assert.deepEqual(said, []);
   writeFileSync(pnpm, "#!/bin/sh\necho 'library unreachable' >&2\nexit 1\n");
   tellOwner(dir, env)("The box's session manager cannot find claude", "what happened", "/runs/x.err");

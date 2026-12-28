@@ -2113,11 +2113,11 @@
           }
         },
         {
-          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, not linking the change, or settled before the latest review was taken",
-          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top.",
+          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change or holding it when he settled it (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, neither linking the change nor holding it when settled, or settled before the latest review was taken",
+          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top. Settling a question takes it off the increments it held, so the hold is read from the increment's history as it stood just before the question was settled (friction_067a9d7526a1: a grant was refused though the question was raised holding the increment, as the bound's own refusal says to raise it).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can cap a change, refuse a grant from an open question, one not linking it and one settled before the latest review, record the grant from his settled answer, read the next brief issued naming it, and the brief after refused with a finding still standing."
+            "reason": "A test can cap a change, refuse a grant from an open question, one neither linking nor holding it and one settled before the latest review, record the grant from his settled answer to one linking it and to one only holding it, read the next brief issued naming it, and the brief after refused with a finding still standing."
           }
         },
         {
@@ -2214,6 +2214,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the panel's brief and see it carry the rule in those terms, citing ADR-1630 D1, with 17.21's 7.3 rule deferring to it."
+          }
+        },
+        {
+          "title": "17.26 · Every refusal of an owner's grant (quality grant) names the command that puts it right: a record that is no question, the command listing the arc's questions; a question not settled, the command settling it with the owner's answer; one neither linking the capped change nor holding it when settled, the command linking it, keeping the links it has; no review taken, the command issuing the review's brief; one settled before the latest review, the command raising a new question holding the increment",
+          "description": "From friction_067a9d7526a1 (increment_dad206be13ed, 2026-12-27): the refusal said the question did not link the increment and not how to link it, so the lane had to find the link step itself before the owner's yes could count.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask for a grant each refusal turns away and read the command its message names, and run the link the refusal names to see the same grant recorded."
           }
         }
       ]
@@ -3313,6 +3321,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can move and rename modules a test file imports, repoint that file's imports, and read no weakening, then change the moved module's behaviour with a loosened assertion and read the replay naming the failing test."
+          }
+        },
+        {
+          "title": "25.28 · An assertion a paired test loses that some line of a list includes a text (assert or assert.ok on list.some((line) => line.includes(text)), or on list.includes(text) with the text a string) is not listed as removed when the change adds to that test an exact comparison of the whole list (deepEqual, deepStrictEqual, toEqual or toStrictEqual) with an array written out in the call, one item of which holds that text, or, for list.includes(text), is that text; one exact comparison replaces every such assertion whose text it holds, and one whose expected value holds the text in no item, that compares another list, or that the test already made before the change, replaces none",
+          "description": "The report matched a lost assertion to a new one by its subject, parts or shape, so assert.ok(log.some((line) => line.includes(\"connect ECONNREFUSED 127.0.0.1:5432\"))) tightened to assert.deepEqual(log, [\"...: connect ECONNREFUSED 127.0.0.1:5432\"]) read as removed with nothing replacing it, though every log the new one accepts the old one accepted; hit 9294 on increment_e7389f2078d0 cost a review and kept a redundant assertion. A text or an item may be a string or a template, a template's ${...} matching only the same expression. friction_1421210a3ee2, increment_37725454e74f.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose includes checks on a list become one exact comparison of that list and read no weakening, and read each check as removed when no item of the expected array holds its text or the comparison is on another list."
+          }
+        },
+        {
+          "title": "25.29 · An assertion a paired test loses is not listed as re-pinned when the test makes it on the same subject with the same matcher and an expected value spelled differently but strictly deep-equal to the old one, both worked out from the source alone: from literals, a leading minus, plus or not on one, arrays, objects and templates of them, and the calls map, flatMap, flat, concat, slice, reverse, sort without a comparator and join on an array and split, concat, slice, trim, toUpperCase and toLowerCase on a string, a map or flatMap callback being an arrow of plain parameters that returns one such expression; one whose value differs, or cannot be so worked out, is listed as before",
+          "description": "The report compared the two expected values' text, so [[\"library\", \"read\"], [\"question\", \"new\"]] respelled [\"library read\", \"question new\"].map((said) => said.split(\" \")) stood as re-pinned, and a no-weakening rejection could not be confirmed (25.11): hits 9471 and 9472 on increment_dad206be13ed cost three test reviews and a panel on two identical values. Nothing of the test is run: the values are read from its syntax, and any other name, call, operator, spread or regular expression leaves the value not worked out, so the hit stands. friction_41148fe8be66, increment_04a99406824b.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose expected value is respelled to an equal one and read no weakening, and read it re-pinned when the value differs or is built from a name or call the report cannot work out."
           }
         }
       ]

@@ -105,6 +105,7 @@ export interface RunFacts {
 }
 
 export interface WatcherReading {
+  readonly FOLLOWERS: ReadonlySet<string>;
   readFailures(runs: readonly { id: number; attempt: number; repo: string; jobs: readonly RunJob[] }[], reach: ReadonlySet<string>): {
     outside: boolean; units: string[]; tests: string[]; where: Record<string, string>;
   };
@@ -134,7 +135,7 @@ export function sortByWorkflow(run: FailedRun): RunSort | undefined {
 export function sortRun(run: FailedRun, facts: RunFacts, watcher: WatcherReading): RunSort {
   const byWorkflow = sortByWorkflow(run);
   if (byWorkflow !== undefined) return byWorkflow;
-  const red = facts.jobs.filter((job) => job.conclusion !== "success" && job.conclusion !== "skipped" && job.conclusion !== null);
+  const red = facts.jobs.filter((job) => !watcher.FOLLOWERS.has(job.name) && job.conclusion !== "success" && job.conclusion !== "skipped" && job.conclusion !== null);
   if (red.length > 0 && red.every((job) => job.conclusion === "timed_out" || job.conclusion === "cancelled")) {
     return { kind: "infra", why: "its red jobs only timed out or were cancelled" };
   }

@@ -1089,6 +1089,112 @@ test("17.13 · the `quality grant` verb and the quality_grant tool record the ow
   });
 });
 
+test("17.13 · an owner's settled answer to a question that only held the capped increment when he settled it grants the next review; a hold taken off before he settled, one added after, and a hold on another increment grant nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { arc, increment, contracts, checks } = await plan(library);
+    const second = (await library.addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
+    const reviews = await openReviews(storytree);
+    const notMet = (iteration: number): ReviewReturn => ({ ...clean(checks, contracts, {}, iteration), contracts: [{ contract: contracts[0]!, met: false, why: "a bad email is kept" }, { contract: contracts[1]!, met: true, touched: false }] });
+    for (let iteration = 1; iteration <= REVIEW_LIMIT; iteration += 1) {
+      await reviews.brief(library, increment, DIFF);
+      await reviews.take(library.name, increment, notMet(iteration));
+    }
+    const ask = async (title: string) => (await library.raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B." })).id;
+
+    const takenOff = await ask("A hold taken off?");
+    await library.editIncrement(increment, { heldOn: [takenOff] });
+    await library.editIncrement(increment, { heldOn: undefined });
+    await library.settleQuestion(takenOff, { answer: "Yes" });
+    await assert.rejects(reviews.grant(library, increment, takenOff), new RegExp(`does not link ${increment}`));
+
+    const addedAfter = await ask("A hold added after?");
+    await library.settleQuestion(addedAfter, { answer: "Yes" });
+    await library.editIncrement(increment, { heldOn: [addedAfter] });
+    await assert.rejects(reviews.grant(library, increment, addedAfter), new RegExp(`does not link ${increment}`));
+    await library.editIncrement(increment, { heldOn: undefined });
+
+    const onSecond = await ask("A hold on another increment?");
+    await library.editIncrement(second, { heldOn: [onSecond] });
+    await library.settleQuestion(onSecond, { answer: "Yes" });
+    await assert.rejects(reviews.grant(library, increment, onSecond), new RegExp(`does not link ${increment}`));
+
+    const holding = await ask("One more review?");
+    await library.editIncrement(increment, { heldOn: [holding] });
+    await library.settleQuestion(holding, { answer: "Yes, one more" });
+    await library.editQuestion(holding, { links: [second] });
+    const released = await library.get(increment);
+    assert.equal((released!.fields as { heldOn?: string[] }).heldOn, undefined);
+
+    const grant = await reviews.grant(library, increment, holding);
+    assert.deepEqual(grant, { question: holding, answer: "Yes, one more", after: REVIEW_LIMIT });
+    const granted = await reviews.brief(library, increment, DIFF);
+    assert.equal(granted.iteration, REVIEW_LIMIT + 1);
+    assert.deepEqual(granted.grant, grant);
+
+    await codeCheck(library);
+    const codeChange = qa.sliceChange(increment, "code");
+    await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, DIFF), {}));
+    const holdingSlice = await ask("One more code review?");
+    await library.editIncrement(increment, { heldOn: [holdingSlice] });
+    await library.settleQuestion(holdingSlice, { answer: "Yes, for the code" });
+    assert.deepEqual(await reviews.grant(library, codeChange, holdingSlice), { question: holdingSlice, answer: "Yes, for the code", after: 1 });
+  });
+});
+
+async function refusalOf(asked: Promise<unknown>): Promise<string> {
+  return (await asked.then(() => assert.fail("the grant was recorded, not refused"), (error: Error) => error)).message;
+}
+
+test("17.26 · every refusal of an owner's grant names the command that puts it right, and the link it names, keeping the question's links, records the grant when run", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { arc, increment } = await plan(library);
+    const another = async (title: string) => (await library.addIncrement({ arc, title, objective: "Do another thing", body: "Breakdown.", noneNeeded: "nothing to build" })).id;
+    const [second, third] = [await another("Second"), await another("Third")];
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const ask = async (title: string, links?: string[]) => (await library.raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B.", ...(links === undefined ? {} : { links }) })).id;
+
+    const early = await ask("Asked before any review?", [increment]);
+    await library.settleQuestion(early, { answer: "Yes" });
+    const open = await ask("Still open?", [increment]);
+
+    const noQuestion = await refusalOf(reviews.grant(library, increment, "question_missing"));
+    const notSettled = await refusalOf(reviews.grant(library, increment, open));
+    const noReview = await refusalOf(reviews.grant(library, increment, early));
+    const noSliceReview = await refusalOf(reviews.grant(library, codeChange, early));
+
+    await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, DIFF), {}));
+    const tooEarly = await refusalOf(reviews.grant(library, codeChange, early));
+
+    const linksOthers = await ask("Links others only?", [second!, third!]);
+    await library.settleQuestion(linksOthers, { answer: "Yes, link it" });
+    const notLinked = await refusalOf(reviews.grant(library, codeChange, linksOthers));
+    const linksNone = await ask("Links nothing?");
+    await library.settleQuestion(linksNone, { answer: "Yes" });
+    const noLinks = await refusalOf(reviews.grant(library, codeChange, linksNone));
+    const newestEntry = async (id: string) => (await library.history({ id })).at(-1)!.seq;
+
+    const named: [string, string][] = [
+      [noQuestion, `storytree question list --arc ${arc}`],
+      [notSettled, `storytree question settle ${open} --answer "<his answer>" --project ${library.name}`],
+      [noReview, `storytree quality brief ${increment}`],
+      [noSliceReview, `storytree quality brief ${increment} --slice code`],
+      [tooEarly, `storytree question new --arc ${arc} `],
+      [tooEarly, `--hold ${increment}`],
+      [notLinked, `storytree library edit ${linksOthers} --links ${second},${third},${increment} --project ${library.name} --read ${await newestEntry(linksOthers)}`],
+      [noLinks, `storytree library edit ${linksNone} --links ${increment} --project ${library.name} --read ${await newestEntry(linksNone)}`],
+    ];
+    assert.deepEqual(named.filter(([refusal, command]) => !refusal.includes(command)), []);
+    assert.doesNotMatch(noReview, /--slice/);
+    assert.doesNotMatch(tooEarly, new RegExp(`--hold ${increment}#`));
+
+    const links = / --links (\S+) --project /.exec(notLinked)![1]!.split(",");
+    await library.editQuestion(linksOthers, { links });
+    assert.deepEqual(await reviews.grant(library, codeChange, linksOthers), { question: linksOthers, answer: "Yes, link it", after: 1 });
+  });
+});
+
 test("17.14 · a drill review of an increment never counts toward that increment's review cap, nor its standing findings toward its own", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

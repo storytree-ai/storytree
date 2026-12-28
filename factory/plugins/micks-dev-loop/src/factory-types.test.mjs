@@ -63,6 +63,23 @@ test("7.25 · a type error the branch's storytree brings, which the plugin does 
   assert.match(verdict.error, /'b'/);
 });
 
+test("7.25 · a factory folder reached through a symlink still has a type error the branch brings named by its path within the plugin, and one the plugin already has printed by that path without failing on it", async (t) => {
+  const { root, factory } = fixture(t, {
+    linked: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITH_B },
+    branch: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITHOUT_B },
+    plugins: { demo: { files: { "src/use.ts": 'import { make } from "@storytree/widget";\n\nexport const out = make({ a: "x", b: 1 });\nexport const old: number = "s";\n' } } },
+  });
+  const elsewhere = mkdtempSync(path.join(tmpdir(), "factory-types-link-"));
+  t.after(() => removeTemp(elsewhere));
+  const link = path.join(elsewhere, "factory");
+  symlinkSync(factory, link, "junction");
+  const verdict = await run(root, link);
+  assert.equal(verdict.code, 1, verdict.log + verdict.error);
+  assert.match(verdict.error, /^ {2}demo: src\/use\.ts:3:\d+ TS2353 .*'b'/m);
+  assert.match(verdict.log, /^demo: src\/use\.ts:4:\d+ TS2322 /m);
+  assert.doesNotMatch(verdict.error, /TS2322/);
+});
+
 test("7.25 · a type error the plugin has against both the linked and the branch's storytree is printed and does not fail the check", async (t) => {
   const { root, factory } = fixture(t, {
     linked: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITH_B },

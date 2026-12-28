@@ -1119,3 +1119,56 @@ test("10.92 [postgres] pending contract moves makes the same number of round tri
     }
   }
 });
+
+test("10.108 [postgres] a pending plan change naming a story, capability or edge no live record carries is refused naming the project whose library was searched, with nothing pended", async () => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const { work, flight, records, transactions } = await storytree.openProject(name);
+    const arc = await flight.createArc(ARC);
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ title: "Email form", story: story.id });
+    const promise = await work.addContract({ title: "Accepts a valid address", capability: form.id });
+    const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
+    await flight.advanceIncrement(increment.id, "active");
+    const before = await transactions.history();
+
+    const refused = (field: string, id: string, expected: string) => (error: unknown): boolean => {
+      assert.ok(error instanceof MissingReferenceError, String(error));
+      assert.equal(error.message, `field "${field}" names "${id}": there is no ${expected} with that id in project "${name}" (it is missing or retired)`);
+      return true;
+    };
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: "capability_000000000000", fields: { title: "Sign-up form" } }),
+      refused("record", "capability_000000000000", "story, capability, contract or edge"),
+    );
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: form.id, fields: { story: "story_000000000000" } }),
+      refused("story", "story_000000000000", "story"),
+    );
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: form.id, fields: { dependsOn: ["capability_000000000000"] } }),
+      refused("dependsOn", "capability_000000000000", "capability"),
+    );
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: promise.id, fields: { capability: "capability_000000000000" } }),
+      refused("capability", "capability_000000000000", "capability"),
+    );
+    await assert.rejects(
+      flight.pendChange(increment.id, { record: promise.id, fields: { edge: "edge_000000000000" } }),
+      refused("edge", "edge_000000000000", "edge"),
+    );
+    await assert.rejects(
+      flight.pendNew(increment.id, { type: "edge", fields: { from: form.id, to: "capability_000000000000" } }),
+      refused("to", "capability_000000000000", "capability"),
+    );
+    assert.deepEqual(await transactions.history(), before, "nothing was pended");
+    assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment"> | null)?.fields.pending, undefined);
+  } finally {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});

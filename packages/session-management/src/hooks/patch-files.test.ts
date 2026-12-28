@@ -93,13 +93,14 @@ const scattered = (path: string, all: readonly { at: number; char: string }[]) =
   const where = at % (written.length + 1);
   return `${written.slice(0, where)}${char}${written.slice(where)}`;
 }, path);
+const SESSION_FOLDER = "/work/session";
 const spelling = fc.constantFrom<((name: string) => string)[]>(
   (name) => name,
   (name) => `./${name}`,
   (name) => name.replace("/", "/./"),
   (name) => name.replace("/", "//"),
   (name) => `gone/../${name}`,
-  (name) => `${process.cwd()}/${name}`,
+  (name) => `${SESSION_FOLDER}/${name}`,
 );
 const section = fc.record({
   file: fc.nat(2),
@@ -199,7 +200,7 @@ const codexPatches = fc.record({
 
 test("3.91 · patchEdits reads a random patch in the forms Codex accepts as it was written, each file once however its sections spell its path (through ./, // or .., or absolute under the folder), at its first spelling in first-seen order, with the last Add File's text and, one list per Update File section after it, that section's hunks, their lines as written, the text of each @@ line without its trailing White_Space and none when blank, and endOfFile only when *** End of File closed it, a wholly empty line inside a hunk read as an empty context line, a hunk closed by *** End of File followed by the section's later hunks, the empty or White_Space-only lines after *** End of File and before the next @@ or *** End Patch belonging to no hunk, an indented file line inside an Update File section naming no file, every tab and carriage return in a path, at its start or inside it, dropped from the name, and patchFiles gives those paths (escape_851e2d4506e5)", async (t) => {
   await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 300 }, fc.property(codexPatches, ({ patch, edits }) => {
-    assert.deepEqual(patchEdits(patch), edits, JSON.stringify(patch));
-    assert.deepEqual(patchFiles(patch), edits.map((edit) => edit.path), JSON.stringify(patch));
+    assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits, JSON.stringify(patch));
+    assert.deepEqual(patchFiles(patch, SESSION_FOLDER), edits.map((edit) => edit.path), JSON.stringify(patch));
   }));
 });

@@ -4379,7 +4379,8 @@ const ESBUILT = "plugins/bundle/src/over.ts";
 const ESBUILT_LINES = ["export const LIMIT = 10;", "export function over(n: number): boolean {", "  return n > LIMIT;", "}"];
 const ESBUILD = pathToFileURL(createRequire(createRequire(import.meta.url).resolve("tsx")).resolve("esbuild")).href;
 
-function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Record<string, string> {
+function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm", into: "folder" | "link" = "folder"): Record<string, string> {
+  const bin = format === "esm" ? "bin.mjs" : "bin.cjs";
   return {
     "package.json": JSON.stringify({ name: "storytree-factory", private: true, type: "module" }),
     "pnpm-workspace.yaml": "packages:\n  - \"plugins/*\"\n",
@@ -4388,7 +4389,7 @@ function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Rec
     "plugins/bundle/src/bin.test.ts": [
       "import assert from \"node:assert/strict\";",
       "import { execFileSync } from \"node:child_process\";",
-      "import { mkdtempSync, rmSync } from \"node:fs\";",
+      "import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from \"node:fs\";",
       "import { tmpdir } from \"node:os\";",
       "import { join } from \"node:path\";",
       "import { test } from \"node:test\";",
@@ -4397,7 +4398,11 @@ function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Rec
       `  const { build } = await import(${JSON.stringify(ESBUILD)});`,
       `  const folder = mkdtempSync(join(tmpdir(), ${JSON.stringify(prefix)}));`,
       "  try {",
-      `    const outfile = join(folder, ${JSON.stringify(format === "esm" ? "bin.mjs" : "bin.cjs")});`,
+      ...(into === "link" ? [
+        "    mkdirSync(join(folder, \"deeper\", \"real\"), { recursive: true });",
+        "    symlinkSync(join(folder, \"deeper\", \"real\"), join(folder, \"link\"), \"junction\");",
+      ] : []),
+      `    const outfile = join(folder, ${(into === "link" ? ["link", bin] : [bin]).map((part) => JSON.stringify(part)).join(", ")});`,
       `    await build({ stdin: { contents: 'import { over } from \"./over.ts\";\\nprocess.stdout.write(String(over(Number(process.argv[2]))));\\n', resolveDir: fileURLToPath(new URL(\".\", import.meta.url)), sourcefile: \"bin.ts\", loader: \"ts\" }, outfile, bundle: true, platform: \"node\", format: ${JSON.stringify(format)}, sourcemap: true, logLevel: \"silent\" });`,
       "    const over = (n: number) => execFileSync(process.execPath, [outfile, String(n)], { encoding: \"utf8\" });",
       "    assert.equal(over(11), \"true\");",
@@ -4431,6 +4436,18 @@ test("20.36 · a break on a line of a file no test imports, which the only test 
   const dir = mkdtempSync(join(tmpdir(), "qa-bundled-tilde-"));
   try {
     write(dir, esbuilt("qa-bundled~run-", "cjs"));
+    const report = await mutationReport(dir, esbuiltDiff);
+    assert.ok(report.ran);
+    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.36 · a break on a line of a file no test imports, which the only test runs from an esbuild bundle in a folder reached through a symlink at another depth than its target, so the bundle's source map holds the file's text while its paths resolve elsewhere, is caught by that test, not reported untried", { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-bundled-link-"));
+  try {
+    write(dir, esbuilt("qa-bundled-link-run-", "esm", "link"));
     const report = await mutationReport(dir, esbuiltDiff);
     assert.ok(report.ran);
     assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));

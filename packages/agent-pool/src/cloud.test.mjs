@@ -850,7 +850,7 @@ test("3.67 · work the cloud refuses gives up its capability, while a fired incr
   assert.deepEqual(fires.map((fire) => fire.text), ["open"]);
 });
 
-test("3.68 · with places free and every ready increment left out, one line gives the places free and counts them by reason, most numerous first and then alphabetically, counting no running, sharing or waiting work", async () => {
+test("3.68 · with places free and every ready increment left out, one line gives the places free and counts them by reason, most numerous first and then alphabetically, counting work that shares a capability with a running lane and no running or waiting work", async () => {
   const found = {
     ...work(["pluginless", "bodiless", "spent", "mint_a", "mint_b", "flying", "beside", "waiting"], {
       capabilities: { mint_a: ["capability_mint"], mint_b: ["capability_mint"], flying: ["capability_live"], beside: ["capability_live"] },
@@ -866,10 +866,10 @@ test("3.68 · with places free and every ready increment left out, one line give
   });
   await cloud.overflow(found, {});
   assert.deepEqual(fires, []);
-  assert.deepEqual(placesLines(lines), ["cloud places free: 3, no ready increment can be fired: 2 it needs mint; 1 already fired once; 1 its body is unread; 1 its plugins are unread"], lines.join("\n"));
+  assert.deepEqual(placesLines(lines), ["cloud places free: 3, no ready increment can be fired: 2 it needs mint; 1 already fired once; 1 it shares a capability with a running lane; 1 its body is unread; 1 its plugins are unread"], lines.join("\n"));
 });
 
-test("3.68 · the line is not said again while the set of reasons is the same, whatever the counts, is said when the set changes, a set seen before included, and says no increment is ready when none is", async () => {
+test("3.68 · the line is not said again while the set of reasons is the same, whatever the counts or their order, is said when the set changes, a set seen before included, and says no increment is ready when none is", async () => {
   const look = (ids) => ({
     ...work(ids, {
       machine: { mint_a: "mint", mint_b: "mint" },
@@ -879,7 +879,7 @@ test("3.68 · the line is not said again while the set of reasons is the same, w
     here: "mint",
   });
   const { cloud, lines } = overflowOf();
-  for (const ids of [["mint_a", "mint_b", "unit_a"], ["mint_a", "unit_a", "unit_b"], ["mint_a"], ["mint_a", "mint_b", "unit_a"], ["waiting"], []]) {
+  for (const ids of [["mint_a", "mint_b", "unit_a"], ["mint_a", "unit_a", "unit_b"], ["unit_a", "mint_a"], ["mint_a"], ["mint_a", "mint_b", "unit_a"], ["waiting"], []]) {
     await cloud.overflow(look(ids), {});
   }
   assert.deepEqual(placesLines(lines), [
@@ -887,6 +887,22 @@ test("3.68 · the line is not said again while the set of reasons is the same, w
     "cloud places free: 2, no ready increment can be fired: 1 it needs mint",
     "cloud places free: 2, no ready increment can be fired: 2 it needs mint; 1 box-only: it names systemd",
     "cloud places free: 2, no increment is ready",
+  ], lines.join("\n"));
+});
+
+test("3.68 · a ready increment sharing a capability with a running lane that has no claim yet is counted by one fixed reason, alone and beside a refused one, so another lane or capability does not say it again", async () => {
+  const sharing = (ids, extra = {}) => ({
+    ...work(ids, { capabilities: { run_a: ["capability_x"], beside_a: ["capability_x"], run_b: ["capability_y"], beside_b: ["capability_y"], beside_c: ["capability_y"] }, ...extra }),
+    here: "mint",
+  });
+  const { cloud, fires, lines } = overflowOf({ config: { ...WIDE, cap: 3 } });
+  await cloud.overflow(sharing(["run_a", "beside_a"]), { running: ["run_a"] });
+  await cloud.overflow(sharing(["run_b", "beside_b", "beside_c"]), { running: ["run_b"] });
+  await cloud.overflow(sharing(["run_a", "beside_a", "mint_a"], { machine: { mint_a: "mint" } }), { running: ["run_a"] });
+  assert.deepEqual(fires, []);
+  assert.deepEqual(placesLines(lines), [
+    "cloud places free: 3, no ready increment can be fired: 1 it shares a capability with a running lane",
+    "cloud places free: 3, no ready increment can be fired: 1 it needs mint; 1 it shares a capability with a running lane",
   ], lines.join("\n"));
 });
 

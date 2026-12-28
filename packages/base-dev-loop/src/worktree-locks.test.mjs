@@ -45,9 +45,11 @@ function answering(t, codeFor) {
 
 function failing(t, name, lock, code, fails) {
   const real = fs[name];
+  const matches = typeof lock === "function" ? lock : (target) => target === lock;
   let calls = 0;
   const mock = t.mock.method(fs, name, (...args) => {
-    if (args[name === "linkSync" ? 1 : 0] === lock && fails(++calls)) throw Object.assign(new Error(`${name} ${code}`), { code });
+    const target = args[name === "linkSync" ? 1 : 0];
+    if (matches(target) && fails(++calls, target)) throw Object.assign(new Error(`${name} ${code}`), { code });
     return real(...args);
   });
   syncBuiltinESMExports();
@@ -352,4 +354,35 @@ test("3.19 · an ENOTSUP from linking the lock is not tried again: the work runs
   assert.deepEqual(heldBy, ["no lock"]);
   assert.equal(result, "done");
   assert.deepEqual(readdirSync(gitDir), []);
+});
+
+test("3.19 · a lock let go between the waiter's failed link and its read of it is taken: the work runs holding the lock, which is then released", (t) => {
+  const { gitDir, lock } = gitDirIn(t);
+  writeFileSync(lock, record(OTHER));
+  const letGo = (calls) => {
+    if (calls === 1) fs.rmSync(lock);
+    return false;
+  };
+  const { heldBy, result } = install(lock, { fault: () => failing(t, "readFileSync", lock, "ENOENT", letGo) });
+  assert.deepEqual(heldBy, [process.pid]);
+  assert.equal(result, "done");
+  assert.deepEqual(readdirSync(gitDir), []);
+});
+
+test("3.19 · a takeover claim of the run's own that cannot be removed does not make it wait on itself: it takes the dead holder's lock and runs its work", (t) => {
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  const { gitDir, lock } = gitDirIn(t);
+  writeFileSync(lock, record(DEAD));
+  const lockOrClaim = (target) => target === lock || (target.startsWith(`${lock}.`) && !target.includes(`.${process.pid}.`));
+  let lockRemovals = 0;
+  const lockOnceClaimAlways = (_, target) => target !== lock || ++lockRemovals === 1;
+  const lines = [];
+  const fault = () => failing(t, "rmSync", lockOrClaim, "EPERM", lockOnceClaimAlways);
+  const { heldBy, result } = install(lock, { waitMs: 100, log: (line) => lines.push(line), fault });
+  assert.deepEqual(heldBy, [process.pid], result.message);
+  assert.equal(result, "done");
+  assert.deepEqual(lines, [], "nothing is waited for");
+  const left = readdirSync(gitDir);
+  assert.equal(left.length, 1, left.join(", "));
+  assert.equal(JSON.parse(readFileSync(path.join(gitDir, left[0]), "utf8")).pid, process.pid, "what is left is the claim the run could not remove");
 });

@@ -65,9 +65,10 @@ export function packageProblems(root: string, declared: Declarations = {}): stri
     if (!known) problems.push(`${dir} is neither a story's package nor the frame: every package belongs to a story (ADR-0805 D5)`);
   }
 
-  const frameNames = new Set([...frameDirs].filter((dir) => packages.includes(dir)).map((dir) => packageName(root, dir)));
+  const framed = new Map(frames.flatMap((frame) => frame.dirs.filter((dir) => packages.includes(dir)).map((dir) => [packageName(root, dir), frame] as const)));
   const moved = new Map(notYetMoved.map((entry) => [entry.path, { ...entry, holds: false }]));
-  for (const { story: own, dirs, frontDoor = false } of frames) {
+  for (const frame of frames) {
+    const { story: own, dirs, frontDoor = false } = frame;
     for (const dir of dirs) {
       for (const file of filesUnder(root, `${dir}/src`)) {
         const segments = file.slice(dir.length + "/src/".length).split("/");
@@ -78,9 +79,11 @@ export function packageProblems(root: string, declared: Declarations = {}): stri
         const storyName = packages.includes(`packages/${story}`) ? packageName(root, `packages/${story}`) : undefined;
         if (TEST.test(file) && storyName !== undefined && imports.some((specifier) => specifier === storyName || specifier.startsWith(`${storyName}/`))) continue;
         const entry = [...moved.values()].find((held) => file.startsWith(`${held.path}/`));
+        const leant = imports.flatMap((specifier) => specifier.startsWith(".") ? frame : framed.get(packageOfSpecifier(specifier)) ?? []);
+        const door = leant.some((on) => on.frontDoor);
         if (entry) entry.holds = true;
-        else if (imports.some((specifier) => specifier.startsWith(".") || frameNames.has(packageOfSpecifier(specifier)))) {
-          problems.push(`${file} is named after the ${story} story but leans on the ${frontDoor ? "front door" : "frame"}, so moving it into packages/${story} would make that story depend on the frame (ADR-0847): a test of the frame mounting the story reaches it through ${storyName ?? `the ${story} package`}; anything else keeps a name of the frame's own, or moves its story part into packages/${story} behind its exports`);
+        else if (leant.length > 0) {
+          problems.push(`${file} is named after the ${story} story but leans on the ${door ? "front door" : "frame"}, so moving it into packages/${story} would make that story depend on ${door ? "the front door, which is refused (ADR-0847)" : `the ${leant[0]!.story}, a loop as soon as the ${leant[0]!.story} uses that story (ADR-1641)`}: a test of the frame mounting the story reaches it through ${storyName ?? `the ${story} package`}; anything else keeps a name of the frame's own, or moves its story part into packages/${story} behind its exports`);
         } else problems.push(`${file} is the ${story} story's code in the ${frontDoor ? "front door" : "frame"}: move it into packages/${story}`);
       }
     }
@@ -106,20 +109,46 @@ export function packageProblems(root: string, declared: Declarations = {}): stri
   const deps = workspaceDependencies(root, packages);
   const sanctioned = new Set(edges.filter((edge) => edge.said).map((edge) => `${edge.from} ${edge.to}`));
   for (const [from, tos] of deps) {
-    if (frameNames.has(from)) continue;
+    if (framed.has(from)) continue;
     for (const to of tos) {
-      if (frameNames.has(to) && !sanctioned.has(`${from} ${to}`)) {
-        problems.push(`${from} → ${to} is a story depending on the frame or the front door, which the owner has not sanctioned in storytree.check.json's edges: move the seam, or raise a question on the arc rather than adding it yourself (ADR-0847)`);
+      if (framed.get(to)?.frontDoor && !sanctioned.has(`${from} ${to}`)) {
+        problems.push(`${from} → ${to} is a story depending on a front door, which the owner has not sanctioned in storytree.check.json's edges: move the seam, or raise a question on the arc rather than adding it yourself (ADR-0847)`);
       }
     }
   }
   for (const { from, to } of edges) {
     if (!deps.get(from)?.includes(to)) problems.push(`${from} → ${to} is in storytree.check.json's edges but no package.json uses it any more: take it off the list`);
   }
-  for (const cycle of dependencyCycles(workspaceDependencies(root, [...packages, ...plugins]))) {
-    problems.push(`these packages depend on each other in a cycle: ${cycle.join(" → ")}; a workspace links it into a folder loop that git clean never leaves, so drop one of its edges`);
-  }
+  problems.push(...loopProblems(workspaceDependencies(root, [...packages, ...plugins]), framed));
   return problems;
+}
+
+function loopProblems(deps: Map<string, string[]>, framed: Map<string, Frame>): string[] {
+  const cycles = dependencyCycles(deps);
+  const linked = cycles.map((cycle) => `these packages depend on each other in a cycle: ${cycle.join(" → ")}; a workspace links it into a folder loop that git clean never leaves, so drop one of its edges`);
+  const node = (name: string): string => {
+    const frame = framed.get(name);
+    return frame && !frame.frontDoor ? ` ${frame.story}` : name;
+  };
+  const key = (loop: readonly string[]): string => loop.slice(1).flatMap((to, i) => node(loop[i]!) === node(to) ? [] : [`${node(loop[i]!)},${node(to)}`]).sort().join(";");
+  const whole = new Map<string, string[]>();
+  const real = new Map<string, readonly [string, string]>();
+  for (const [from, tos] of deps) {
+    const at = node(from);
+    const next = whole.get(at) ?? [];
+    whole.set(at, next);
+    for (const to of tos.filter((to) => node(to) !== at)) {
+      next.push(node(to));
+      real.set(`${at},${node(to)}`, [from, to]);
+    }
+  }
+  const reported = new Set(cycles.map(key));
+  const contracted = dependencyCycles(whole).filter((loop) => !reported.has(key(loop))).map((loop) => {
+    const arrows = loop.slice(1).map((to, i) => real.get(`${loop[i]},${to}`)!);
+    const chain = arrows.map(([from, to], i) => `${from === arrows[i - 1]?.[1] ? "" : `${i ? "; " : ""}${from}`} → ${to}`).join("");
+    return `${chain} is a loop through the ${loop[0]!.trim()} story, whose packages are read as one: what it uses, directly or through another story, cannot depend on it, whatever the edge list says, so drop one of these edges (ADR-1641)`;
+  });
+  return [...linked, ...contracted];
 }
 
 function baseReachingPlugins(root: string, packages: readonly string[], plugins: readonly string[]): string[] {

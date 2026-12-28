@@ -1852,6 +1852,14 @@
             "by": "test-criterion",
             "reason": "A test can renumber tests in place with a package name added, change only the number a message cites in one, and an expected value, an expected string's number or a message's words in others, and read that only the first is not listed."
           }
+        },
+        {
+          "title": "15.86 · A new test whose title is a template string holding an expression, as one declared in a loop, is listed in the test slice's brief by its source title, and counts as red when a saved red run or a red kill run of the change names a test of its file that fits the title's fixed parts in order; a name that is another test's own literal title, or a title with no letter or digit outside its expressions, does not count",
+          "description": "storytree increment_7daa9706ea09 (arc_800ebdb0e23d, friction_a47198c8d45e): the brief dropped every template title holding an expression, so a test declared in a loop had no New tests line and no red-run check, silently. The fixed parts are matched whole against the test's own name, or the end of its full name under a suite, each expression standing for any text but the ' › ' that parts a suite from its test, so a suite's name never supplies part of a title. An expression may itself hold a template string. A template title edited, renumbered or moved is read by the same rules as a literal one (15.14, 15.47, 15.85). A test declared by calling a helper that builds its title is not covered here.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can declare tests in a loop, save red runs whose names do and do not fit the title's fixed parts, and read which the brief lists as red and which the take records as a hit."
+          }
         }
       ]
     },
@@ -2813,6 +2821,14 @@
             "by": "test-criterion",
             "reason": "A test can plant a plugin whose test catches a break in its source and read the break killed, not unreached."
           }
+        },
+        {
+          "title": "20.66 · A test the change moves, its title unchanged, out of a test file it edits into a test file it adds is paired with its moved self, as 20.43 pairs one, though another test under the same contract number stays in the edited file, so a break the moved test catches is no weakening of the edited file; a test retitled in place under its number is not paired by that number with an added file's test",
+          "description": "Splitting capability-list.test.mjs, which held many tests numbered 4.1, moved some to a new file and kept others; the moved ones were never run, and the split was called a weakening (friction_578ac9cc4f19).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can move one of two tests sharing a number into an added file in a small repository and read the edited file's breaks caught with none weakened, and can retitle a test in place and read that an added file's test under its number is not paired with it."
+          }
         }
       ]
     },
@@ -2992,7 +3008,7 @@
           }
         },
         {
-          "title": "23.6 · `storytree check` reads the sanctioned edges a checkout declares in its storytree.check.json: a sanctioned story-to-frame edge passes the package rule, an unsanctioned one fails it",
+          "title": "23.6 · `storytree check` reads the sanctioned edges a checkout declares in its storytree.check.json: a sanctioned edge from a story to a front door passes the package rule, an unsanctioned one fails it",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read a sanctioned edge pass and an unsanctioned one fail."

@@ -24,3 +24,5 @@ Zoom is CSS pixels per ground unit at the middle of the view. The other islands 
 the rows are packed again.
 
 Pictures, uploaded under the pull request: `main-before.png`, `main-after.png`, `fixed-before.png`, `fixed-after.png`.
+
+In the evidence bucket for #2224, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `2224/fixed-after.png`, `2224/fixed-before.png`, `2224/main-after.png`, `2224/main-before.png`.

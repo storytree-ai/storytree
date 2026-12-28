@@ -23,7 +23,7 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
-export { reachOf, readFailures };
+export { reachOf, readFailures, FOLLOWERS };
 export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 

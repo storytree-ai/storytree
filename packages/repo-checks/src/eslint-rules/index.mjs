@@ -35,6 +35,7 @@ import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
 import pollSaysOutageOnce from "./poll-says-outage-once.mjs";
 import posixCommands from "./posix-commands.mjs";
+import redJobsLeaveOutFollowers from "./red-jobs-leave-out-followers.mjs";
 import remoteCacheDomain from "./remote-cache-domain.mjs";
 import sketchBundleNames from "./sketch-bundle-names.mjs";
 import writeNamesPlace from "./write-names-place.mjs";
@@ -82,5 +83,6 @@ export default {
     "no-unguarded-list-extend": noUnguardedListExtend,
     "no-single-try-rename": noSingleTryRename,
     "no-stored-list-spread": noStoredListSpread,
+    "red-jobs-leave-out-followers": redJobsLeaveOutFollowers,
   },
 };

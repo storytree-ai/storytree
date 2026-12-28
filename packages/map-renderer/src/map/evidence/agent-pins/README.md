@@ -22,5 +22,7 @@ Counted from the page (`after-measurements.json`):
 | opened (parts level) | Library settings · Nightly reindex (stale) | Search results cached | Public read routes | Every record |
 
 Taken by `node --import tsx packages/map-renderer/testing/view/agent-pins/capture.mjs after` (append `--retake` to write here).
+Since 2026-12-29 that command draws the committed `code-rows` seed, not a fresh one, so a run's capabilities and counts
+differ from the table above.
 
 In the evidence bucket for #902, linked from the pull request body (ADR-1234; deleted after 90 days or when its arc closes): `902/after-far.png`, `902/after-near.png`, `902/after-opened.png`.

@@ -2319,6 +2319,114 @@ test("15.57 · a test seen red and then moved to another file or renumbered in p
   }
 });
 
+test("15.85 · a test renumbered with a package name added whose assertions differ only in contract numbers cited in their messages is not listed; one whose expected value, expected string's number, message words or non-Node helper's third argument changed, is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-cited-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const file = "packages/session-management/src/claims.test.ts";
+    const cases: [words: string, before: string, after: string][] = [
+      ["equal, third", 'assert.equal(claim.state, "released", "released, not closed (11.11)");', 'assert.equal(claim.state, "released", "released, not closed (5.111)");'],
+      ["nested arguments", 'assert.deepEqual(\n    claimsOf(1, [2, 3]),\n    [],\n    "as 11.12, and 11.13 say",\n  );', 'assert.deepEqual(\n    claimsOf(1, [2, 3]),\n    [],\n    "as session-management 5.112, and 5.113 say",\n  );'],
+      ["ok, second", 'assert.ok(claim.at, "11.14 stamps it");', 'assert.ok(claim.at, "5.114 stamps it");'],
+      ["bare assert, second", "assert(claim.at, 'stamped (11.15)');", "assert(claim.at, 'stamped (5.115)');"],
+      ["expect, second", 'expect(claim.by, "the holder, 11.16").toBe("a");', 'expect(claim.by, "the holder, 5.116").toBe("a");'],
+      ["throws, third", 'assert.throws(() => release(claim), /held/, "11.17 refuses");', 'assert.throws(() => release(claim), /held/, "5.117 refuses");'],
+      ["expected value", 'assert.equal(claim.count, 2, "counts (11.21)");', 'assert.equal(claim.count, 3, "counts (5.121)");'],
+      ["expected string", 'assert.equal(claim.version, "1.5");', 'assert.equal(claim.version, "1.6");'],
+      ["expected string beside a message", 'assert.equal(claim.version, "1.5", "the version (11.23)");', 'assert.equal(claim.version, "1.6", "the version (5.123)");'],
+      ["expected string under a matcher", 'expect(claim.version).toBe("1.5");', 'expect(claim.version).toBe("1.6");'],
+      ["message words", 'assert.equal(claim.state, "released", "kept 11.24");', 'assert.equal(claim.state, "released", "dropped 5.124");'],
+      ["helper on assert", 'assert.row(claim, 1, "1.5");', 'assert.row(claim, 1, "1.6");'],
+      ["helper of its own", 'assertRow(claim, 1, "1.5");', 'assertRow(claim, 1, "1.6");'],
+      ["substituted template", 'assert.equal(claim.state, "released", `${claim.by} kept (11.25)`);', 'assert.equal(claim.state, "released", `${claim.by} kept (5.125)`);'],
+      ["value given to fail", 'assert.fail("v 1.2", claim.version);', 'assert.fail("v 9.9", claim.version);'],
+      ["expected string after an angle cast", 'assert.equal(<string>claim.version, "v 1.2");', 'assert.equal(<string>claim.version, "v 9.9");'],
+    ];
+    const tests = (title: (at: number) => string, side: 1 | 2) => ['import assert from "node:assert/strict";', 'import { test } from "node:test";', ...cases.map((one, at) => `test("${title(at)} · ${one[0]}", () => {\n  ${one[side]}\n});`), ""].join("\n");
+    mkdirSync(join(dir, "packages/session-management/src"), { recursive: true });
+    writeFileSync(join(dir, file), tests((at) => `11.${at + 1}`, 1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "before");
+
+    writeFileSync(join(dir, file), tests((at) => `session-management 5.${at + 101}`, 2));
+    git("add", "-A");
+    assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ test }) => test), [
+      "session-management 5.107 · expected value",
+      "session-management 5.108 · expected string",
+      "session-management 5.109 · expected string beside a message",
+      "session-management 5.110 · expected string under a matcher",
+      "session-management 5.111 · message words",
+      "session-management 5.112 · helper on assert",
+      "session-management 5.113 · helper of its own",
+      "session-management 5.114 · substituted template",
+      "session-management 5.115 · value given to fail",
+      "session-management 5.116 · expected string after an angle cast",
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+async function listedOnceRenumbered(cases: [words: string, before: string, after: string][]): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "qa-cited-in-place-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const file = "packages/session-management/src/claims.test.ts";
+    const tests = (first: number, side: 1 | 2) => ['import assert from "node:assert/strict";', 'import { test } from "node:test";', ...cases.map((one, at) => `test("${first}.${at + 1} · ${one[0]}", () => {\n  ${one[side]}\n});`), ""].join("\n");
+    mkdirSync(join(dir, "packages/session-management/src"), { recursive: true });
+    writeFileSync(join(dir, file), tests(11, 1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "before");
+
+    writeFileSync(join(dir, file), tests(5, 2));
+    git("add", "-A");
+    return redsOf(branchDiff(dir, "main"), dir).map(({ test }) => test);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+test("15.85 · a test renumbered in place whose expected string's number changed is listed though an earlier argument holds a comma between TypeScript type arguments", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["a call's type arguments", 'assert.equal(read<Record<string, string>>(), "v 1.2");', 'assert.equal(read<Record<string, string>>(), "v 9.9");'],
+    ["a constructor's type arguments", 'assert.equal(new Map<string, number>().label, "v 1.2");', 'assert.equal(new Map<string, number>().label, "v 9.9");'],
+    ["a cast's type arguments", 'assert.equal(claim as Record<string, string>, "v 1.2");', 'assert.equal(claim as Record<string, string>, "v 9.9");'],
+  ]), [
+    "5.1 · a call's type arguments",
+    "5.2 · a constructor's type arguments",
+    "5.3 · a cast's type arguments",
+  ]);
+});
+
+test("15.85 · a test renumbered in place whose only change is the number cited in the string message of assert.fail, or of throws, rejects, doesNotThrow or doesNotReject with or without an error matcher before it, is not listed", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["fail", 'assert.fail("late (11.11)");', 'assert.fail("late (5.111)");'],
+    ["throws, second", 'assert.throws(release, "late (11.11)");', 'assert.throws(release, "late (5.111)");'],
+    ["rejects, second", 'await assert.rejects(release, "late (11.11)");', 'await assert.rejects(release, "late (5.111)");'],
+    ["doesNotThrow, second", 'assert.doesNotThrow(release, "late (11.11)");', 'assert.doesNotThrow(release, "late (5.111)");'],
+    ["doesNotReject, second", 'await assert.doesNotReject(release, "late (11.11)");', 'await assert.doesNotReject(release, "late (5.111)");'],
+    ["doesNotThrow, third", 'assert.doesNotThrow(release, TypeError, "late (11.11)");', 'assert.doesNotThrow(release, TypeError, "late (5.111)");'],
+    ["doesNotReject, third", 'await assert.doesNotReject(release, TypeError, "late (11.11)");', 'await assert.doesNotReject(release, TypeError, "late (5.111)");'],
+    ["throws, a template with no substitution", 'assert.throws(release, `late (11.11)`);', 'assert.throws(release, `late (5.111)`);'],
+  ]), []);
+});
+
+test("15.85 · a test renumbered in place whose only change is the number cited in a message after arguments holding commas between TypeScript type arguments, or < and > comparisons, is not listed", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["third, after type arguments", 'assert.equal(read<Record<string, string>>(), 1, "late (11.11)");', 'assert.equal(read<Record<string, string>>(), 1, "late (5.111)");'],
+    ["second, after type arguments", 'assert.ok(read<Map<string, number>>(), "late (11.11)");', 'assert.ok(read<Map<string, number>>(), "late (5.111)");'],
+    ["third, after comparisons", 'assert.equal(low < high, high > low, "ordered (11.11)");', 'assert.equal(low < high, high > low, "ordered (5.111)");'],
+  ]), []);
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

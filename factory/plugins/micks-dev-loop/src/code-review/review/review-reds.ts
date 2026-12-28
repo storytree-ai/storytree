@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { parseExpression } from "@babel/parser";
 import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
 
 import type { BriefProperty, BriefRed } from "./review-types.js";
@@ -12,6 +13,10 @@ const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
 const ASSERTING = /\b(?:assert|expect)\b[\w.]*\s*\(/g;
 const CHAINED = /^(?:\s*\??\.\s*\w+)+\s*\(/;
 const NUMBERED = /^(?:[\w-]+ )?\d+\.\d+(?: · )?/;
+const SAID_SECOND = /^(?:expect|assert(?:\.strict)?(?:\.ok)?)\s*\($/;
+const SAID_THIRD = /^assert(?:\.strict)?\.(?:equal|strictEqual|deepEqual|deepStrictEqual|partialDeepStrictEqual|notEqual|notStrictEqual|notDeepEqual|notDeepStrictEqual|match|doesNotMatch)\s*\($/;
+const SAID_AFTER_BLOCK = /^assert(?:\.strict)?\.(?:throws|rejects|doesNotThrow|doesNotReject)\s*\($/;
+const SAID_FIRST = /^assert(?:\.strict)?\.fail\s*\($/;
 
 export function redsOf(diff: string, root: string, change = diff): BriefRed[] {
   const { added, removed, gone } = scanned(diff);
@@ -178,8 +183,10 @@ function heldUnder(root: string, heads: readonly string[], file: string, title: 
   return { number: was[0]!.test.split(" · ")[0]!, bodies: new Set(was.map(({ body }) => body)) };
 }
 
+type Quoted = { at: number; end: number; value: string; template: boolean };
+
 function titlesIn(text: string): { line: number; test: string; body: string; asserts: string[] }[] {
-  const strings: { at: number; end: number; value: string; template: boolean }[] = [];
+  const strings: Quoted[] = [];
   const code = text.replace(INERT, (token: string, quote: string | undefined, at: number) => {
     if (quote !== undefined) strings.push({ at, end: at + token.length, value: token.slice(1, -1), template: quote === "`" });
     return token.replace(/[^\r\n]/g, " ");
@@ -188,21 +195,45 @@ function titlesIn(text: string): { line: number; test: string; body: string; ass
     .filter(({ at, value, template }) => CALLED.test(code.slice(Math.max(0, at - 40), at)) && !(template && value.includes("${")))
     .map(({ at, end, value }) => {
       const close = closeOf(code, end);
-      return { line: text.slice(0, at).split("\n").length, test: cooked(value), body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, end, close) };
+      const test = cooked(value);
+      return { line: text.slice(0, at).split("\n").length, test, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, test, end, close) };
     });
 }
 
-function assertionsIn(text: string, code: string, from: number, to: number): string[] {
+function assertionsIn(text: string, code: string, test: string, from: number, to: number): string[] {
   const calls: string[] = [];
+  const cited = new RegExp(`(?:${/^[\w-]+ (?=\d+\.\d)/.exec(test)?.[0] ?? ""})?\\d+\\.\\d+`, "g");
   const start = new RegExp(ASSERTING.source, "g");
   start.lastIndex = from;
   for (let found = start.exec(code); found !== null && found.index < to; found = start.exec(code)) {
     let end = closeOf(code, found.index + found[0].length);
     for (let link = CHAINED.exec(code.slice(end + 1)); link !== null; link = CHAINED.exec(code.slice(end + 1))) end = closeOf(code, end + 1 + link[0].length);
-    calls.push(text.slice(found.index, end + 1).replace(/\s+/g, " ").replace(/ ?([()[\]{},]) ?/g, "$1"));
+    const said = messageOf(found[0], text.slice(found.index, closeOf(code, found.index + found[0].length) + 1), found.index);
+    const call = said === undefined ? text.slice(found.index, end + 1)
+      : text.slice(found.index, said.at) + text.slice(said.at, said.end).replace(cited, "#") + text.slice(said.end, end + 1);
+    calls.push(call.replace(/\s+/g, " ").replace(/ ?([()[\]{},]) ?/g, "$1"));
     start.lastIndex = end + 1;
   }
   return calls;
+}
+
+function messageOf(opening: string, call: string, from: number): { at: number; end: number } | undefined {
+  let parsed: ReturnType<typeof parseExpression>;
+  try {
+    parsed = parseExpression(call, { plugins: ["typescript", "jsx"], allowAwaitOutsideFunction: true });
+  } catch {
+    return undefined;
+  }
+  if (parsed.type !== "CallExpression") return undefined;
+  const args = parsed.arguments;
+  const said = (place: number) => {
+    const one = args[place];
+    return one?.type === "StringLiteral" || (one?.type === "TemplateLiteral" && one.expressions.length === 0) ? { at: from + one.start!, end: from + one.end! } : undefined;
+  };
+  if (SAID_FIRST.test(opening)) return args.length === 1 ? said(0) : undefined;
+  if (SAID_SECOND.test(opening)) return said(1);
+  if (SAID_AFTER_BLOCK.test(opening)) return said(1) ?? said(2);
+  return SAID_THIRD.test(opening) ? said(2) : undefined;
 }
 
 function cooked(value: string): string {

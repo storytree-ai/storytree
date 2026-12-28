@@ -336,3 +336,131 @@ test("8.13 · the dispatcher's last three lane starts, all ended in the past hou
   assert.equal(await main([], started.b), 0, started.lines.join("\n"));
   assert.deepEqual(concernsOf(started.lines), []);
 });
+
+const at = (minutes) => ago(minutes).toISOString();
+const call = (id, name, input, minutes) => ({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] }, parent_tool_use_id: null, timestamp: at(minutes) });
+const result = (id, minutes) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, parent_tool_use_id: null, timestamp: at(minutes) });
+const beats = (id, tool, began) => Array.from({ length: began * 2 }, (_, k) => ({ type: "tool_progress", tool_use_id: `${id}-heartbeat-${k}`, tool_name: tool, parent_tool_use_id: id,
+  elapsed_time_seconds: (k + 1) * 30, heartbeat: true, session_id: "s", uuid: `${id}-${k}`, written_at: new Date(ago(began).getTime() + (k + 1) * 30_000).toISOString() }));
+const ndjson = (...lines) => lines.flat().map((line) => JSON.stringify(line)).join("\n") + "\n";
+const concernsOf = (lines) => lines.filter((line) => line.startsWith("concern"));
+
+const GATE = "pnpm gate > /tmp/gate.log 2>&1; echo exit $?";
+const gateCall = (began) => [call("toolu_1", "Bash", { command: GATE, timeout: 14_400_000 }, began),
+  { type: "system", subtype: "task_started", tool_use_id: "toolu_1", written_at: at(began) }, { type: "system", subtype: "thinking_tokens" }];
+const hungLog = () => ndjson(gateCall(162), beats("toolu_1", "Bash", 162));
+const besideARead = (returned) => {
+  const all = beats("toolu_1", "Bash", 162), before = (162 - returned) * 2;
+  return ndjson(gateCall(162), call("toolu_2", "Read", { file_path: "/tmp/gate.log" }, 162), all.slice(0, before), result("toolu_2", returned), all.slice(before));
+};
+const earlier = () => ndjson(call("toolu_0", "Bash", { command: "echo an-earlier-engine" }, 180), beats("toolu_0", "Bash", 10));
+
+test("8.15 · a running lane whose log has grown only by heartbeat lines for over 90 minutes is a hung concern naming the command and how long it has been in it; under 90 it is a session line, and once the command returned it is read by when its log last grew", async (t) => {
+  const ids = ["increment_a", "increment_b", "increment_c", "increment_f"];
+  const { lanesDir, lines, b } = await box(t, { status: ids.map((id) => `${stamp(200)} start ${id}`) });
+  const log = (name, minutes, text) => touch(join(lanesDir, `pool-${name}.log`), minutes, text);
+  await log("increment_a-20261021T084000", 180, earlier());
+  await log("increment_a-20261021T084000.claude", 0, besideARead(91));
+  await log("increment_b-20261021T084000", 0, besideARead(89));
+  await log("increment_c-20261021T084000", 2, ndjson(gateCall(162), beats("toolu_1", "Bash", 160), result("toolu_1", 2)));
+  await log("increment_f-20261021T084000", 95, ndjson(gateCall(162), beats("toolu_1", "Bash", 60), result("toolu_1", 95)));
+  assert.equal(await main(["--all"], b), 1, lines.join("\n"));
+  assert.deepEqual(concernsOf(lines), [
+    `concern: increment_a hung: running 3h20m, in one command for 2h42m, its log grown only by heartbeats: Bash: ${GATE}`,
+    "concern: increment_f stuck: running 3h20m, its log last grew 1h35m ago",
+  ], lines.join("\n"));
+  assert.ok(lines.includes("session increment_b: running 3h20m, its log grew 1h29m ago"), lines.join("\n"));
+  assert.ok(lines.includes("session increment_c: running 3h20m, its log grew 2m ago"), lines.join("\n"));
+});
+
+test("8.15 · a hung concern names a call with no command by its description, and a long command of many lines on one line, cut short, each from the lane's newest-written log", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { status: [`${stamp(200)} start increment_d`, `${stamp(200)} start increment_e`] });
+  const log = (name, minutes, text) => touch(join(lanesDir, `pool-${name}.log`), minutes, text);
+  const script = `cat > /tmp/seed.sql <<'EOF'\n${"insert into runs values (1);\n".repeat(200)}EOF\necho the-last-line`;
+  await log("increment_d-20261021T084000", 180, earlier());
+  await log("increment_d-20261021T084000.reconnect", 0,
+    ndjson(call("toolu_7", "Agent", { description: "Review the code slice", prompt: "Review the code slice of this change." }, 95), beats("toolu_7", "Agent", 95)));
+  await log("increment_e-20261021T084000", 0, ndjson(call("toolu_8", "Bash", { command: script }, 100), beats("toolu_8", "Bash", 100)));
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.equal(concernsOf(lines).length, 2, lines.join("\n"));
+  assert.equal(lines[0], "concern: increment_d hung: running 3h20m, in one command for 1h35m, its log grown only by heartbeats: Agent: Review the code slice");
+  const opening = "concern: increment_e hung: running 3h20m, in one command for 1h40m, its log grown only by heartbeats: ";
+  assert.ok(lines[1].startsWith(`${opening}Bash: cat > /tmp/seed.sql <<'EOF' insert into runs values (1); insert into runs`), lines[1].slice(0, 400));
+  assert.ok(!lines[1].includes("\n") && !lines[1].includes("the-last-line"), lines[1].slice(0, 400));
+  assert.ok(lines[1].length - opening.length <= 210, `the command shown is ${lines[1].length - opening.length} characters long`);
+});
+
+const fixSession = (brief) => `node --import tsx /srv/storytree/packages/agent-pool/src/runner.mjs run /srv/lanes/watch/${brief}-brief.md`;
+const watching = (live) => ({ 100: "node launch.mjs pool", 200: "node watch.mjs run", ...live });
+const sessionLog = async (lanesDir, name, minutes, text) => {
+  const path = join(lanesDir, "watch", `${name}.log`);
+  await touch(path, minutes, text);
+  return path;
+};
+
+test("8.16 · a hand-off's running fix or review session is a hung or stuck concern by its pull request, increment and session number, though GitHub cannot be read; one ended, gone or still writing is neither", async (t) => {
+  const { lanesDir, lines, b } = await box(t, {
+    live: watching({ 9: fixSession("fix-41-1"), 10: fixSession("review-42-2"), 12: fixSession("fix-44-1"), 14: "vim notes.md" }),
+    pulls: { 42: green(), 43: green(), 44: green(), 45: green(), 46: green() } });
+  const log = (name, minutes, text) => sessionLog(lanesDir, name, minutes, text);
+  const fixing = (pr, increment, pid, fixes) => hand(lanesDir, pr, increment, { fixing: pid === null ? null : { pid }, fixes });
+  await fixing(41, "increment_a", 9, [{ at: at(200), pid: 9, log: await log("fix-41-1", 0, hungLog()) }]);
+  await fixing(42, "increment_b", 10, [{ at: at(400), pid: 8, log: await log("fix-42-1", 300) },
+    { at: at(200), pid: 10, review: true, log: await log("review-42-2", 95, ndjson(result("toolu_3", 95))) }]);
+  await fixing(43, "increment_c", 11, [{ at: at(200), pid: 11, log: await log("fix-43-1", 95) }]);
+  await fixing(44, "increment_d", 12, [{ at: at(200), pid: 12, log: await log("fix-44-1", 2) }]);
+  await fixing(45, "increment_e", null, [{ at: at(200), pid: 13, log: await log("fix-45-1", 95) }]);
+  await fixing(46, "increment_f", 14, [{ at: at(200), pid: 14, log: await log("fix-46-1", 95) }]);
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  const sessions = concernsOf(lines).filter((line) => / session \d/.test(line));
+  assert.equal(sessions.length, 2, lines.join("\n"));
+  assert.equal(sessions[0], `concern: PR #41 increment_a fix session 1 hung: running 3h20m, in one command for 2h42m, its log grown only by heartbeats: Bash: ${GATE}`);
+  assert.match(sessions[1], /^concern: PR #42 increment_b (fix|review) session 2 stuck: running 3h20m, its log last grew 1h35m ago$/);
+});
+
+test("8.16 · a running fix session is read from its own log and the reconnect, claude, resume and fresh logs beside it, never another session's or the runner's own", async (t) => {
+  const prs = [41, 42, 43, 44, 45, 46];
+  const { lanesDir, lines, b } = await box(t, {
+    live: watching(Object.fromEntries(prs.map((pr) => [pr - 30, fixSession(`fix-${pr}-1`)]))),
+    pulls: Object.fromEntries(prs.map((pr) => [pr, green()])) });
+  const log = (name, minutes, text) => sessionLog(lanesDir, name, minutes, text);
+  for (const pr of prs) {
+    await hand(lanesDir, pr, `increment_${pr}`, { fixing: { pid: pr - 30 }, fixes: [{ at: at(200), pid: pr - 30, log: await log(`fix-${pr}-1`, 95) }] });
+  }
+  await log("fix-41-1.claude", 2);
+  await log("fix-42-1.reconnect", 2);
+  await log("fix-43-1.resume", 2);
+  await log("fix-44-1.fresh", 2);
+  await log("fix-45-1.reconnect-2", 0, hungLog());
+  await log("fix-46-1.runner", 2, `${at(2)} lane runner: still here\n`);
+  await log("fix-46-10", 2);
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.deepEqual(concernsOf(lines), [
+    `concern: PR #45 increment_45 fix session 1 hung: running 3h20m, in one command for 2h42m, its log grown only by heartbeats: Bash: ${GATE}`,
+    "concern: PR #46 increment_46 fix session 1 stuck: running 3h20m, its log last grew 1h35m ago",
+  ], lines.join("\n"));
+});
+
+test("8.16 · a running fix session whose engine has written no log yet, its runner waiting for room for 95 minutes, is a detail line and no concern", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { live: watching({ 9: fixSession("fix-41-1") }), pulls: { 41: green() } });
+  await sessionLog(lanesDir, "fix-41-1.runner", 95, `${at(95)} waiting for room to start an engine\n`);
+  await hand(lanesDir, 41, "increment_a", { fixing: { pid: 9 }, fixes: [{ at: at(95), pid: 9, log: join(lanesDir, "watch", "fix-41-1.log") }] });
+  assert.equal(await main(["--all"], b), 0, lines.join("\n"));
+  assert.ok(lines.some((line) => /^(?!hand-off).*PR #41 increment_a fix session 1\b.*no log/.test(line)), lines.join("\n"));
+});
+
+test("8.15 · a hung command whose heartbeat lines carry no written_at is timed back from when the lane's log was last modified", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { status: [`${stamp(200)} start increment_g`] });
+  const untimed = beats("toolu_1", "Bash", 162).map(({ written_at, ...beat }) => beat);
+  await touch(join(lanesDir, "pool-increment_g-20261021T084000.log"), 5, ndjson(gateCall(167), untimed));
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.deepEqual(lines, [`concern: increment_g hung: running 3h20m, in one command for 2h47m, its log grown only by heartbeats: Bash: ${GATE}`]);
+});
+
+test("8.15 · a restarted lane whose only log is an earlier run's, ending in heartbeats and last written before this start, is stuck in 8.3's words and does not name the old command", async (t) => {
+  const { lanesDir, lines, b } = await box(t, { status: [`${stamp(95)} start increment_h`] });
+  await touch(join(lanesDir, "pool-increment_h-20261021T064000.log"), 290,
+    ndjson(call("toolu_0", "Bash", { command: "echo an-earlier-run" }, 300), beats("toolu_0", "Bash", 300).slice(0, 20)));
+  assert.equal(await main([], b), 1, lines.join("\n"));
+  assert.deepEqual(lines, ["concern: increment_h stuck: running 1h35m, its log last grew 1h35m ago"]);
+});

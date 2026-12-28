@@ -32,7 +32,8 @@ What is his, on top of the copy:
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;
   `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps (a dry run prints and changes nothing);
-  `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer.
+  `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer. `--help` prints the usage, and any other
+  argument, or a `--lanes` with no folder, is refused with it; neither changes anything.
 - **Its own story**, `plan.json` ("Mick's agent runner", imported with `storytree plugin import-plan micks-agent-runner`):
   only the promises this plugin alone keeps, the laptop's dispatcher (capability 10) and the box's git ssh (capability
   11), numbered past every number the copied base tests name, so a copy never credits it; the copy's own tests keep the

@@ -29,7 +29,7 @@ export function loopTools(define: DefineTool): void {
   }, AGENT);
   define("quality_grant", "Record the owner's settled answer granting a capped change one more review: the next brief runs once past the review bound, naming the grant (contract 17.13).", z.object({
     increment: z.string().min(1).describe("The increment whose change is capped"),
-    question: z.string().min(1).describe("The question the owner settled granting one more review, linking the increment"),
+    question: z.string().min(1).describe("The question the owner settled granting one more review, linking or holding the increment"),
     slice: z.enum(["code", "test", "plan"]).optional().describe("The slice the grant is for, when the change is reviewed in slices: only its next brief runs (contract 17.15)"),
   }), async ({ increment, question, slice }, { library, storytree }) => {
     const change = slice === undefined ? increment : sliceChange(increment, slice);

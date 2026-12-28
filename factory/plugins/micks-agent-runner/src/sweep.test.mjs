@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +14,7 @@ const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
 const STAMP = "increment_0123456789ab-2026-11-01T10-00-00Z";
+const SCRIPT = join(import.meta.dirname, "sweep.mjs");
 
 async function folder(t) {
   const path = await mkdtemp(join(tmpdir(), "sweep-"));
@@ -20,11 +22,11 @@ async function folder(t) {
   return path;
 }
 
-async function put(dir, name, text, ageMs) {
+async function put(dir, name, text, ageMs, now = NOW) {
   const path = join(dir, name);
   await mkdir(join(path, ".."), { recursive: true });
   await writeFile(path, text);
-  const when = new Date(NOW - ageMs);
+  const when = new Date(now - ageMs);
   await utimes(path, when, when);
 }
 
@@ -178,4 +180,131 @@ test("27.4 · a dry run names what it would delete, gzip and cut, with totals, a
   assert.ok(text.includes(packed), "the file it would gzip is named");
   assert.match(text, /timer\.log/);
   assert.match(text, /total/i);
+});
+
+async function sweepable(dir, stamp) {
+  await put(dir, `pool-${stamp}.err`, "old enough to delete", 45 * DAY, Date.now());
+  await put(dir, `gate-${stamp}.log`, "old enough to gzip", 2 * DAY, Date.now());
+}
+
+async function sandbox(t) {
+  const root = await folder(t);
+  const home = join(root, "home");
+  const lanes = join(home, "storytree-lanes");
+  const bin = join(root, "bin");
+  const calls = join(root, "calls");
+  await mkdir(bin);
+  for (const [name, then] of [["loginctl", "echo Linger=yes"], ["systemctl", ""]]) {
+    await writeFile(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${then}\n`, { mode: 0o755 });
+  }
+  await sweepable(lanes, STAMP);
+  const run = (args) => new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, ...args], { cwd: home, env: { HOME: home, USERPROFILE: home, PATH: bin } }, (error, stdout, stderr) => {
+      resolve({ status: error ? error.code : 0, stdout, stderr, said: `${args.join(" ")}\n${stdout}${stderr}` });
+    });
+  });
+  const called = () => readFile(calls, "utf8").catch((error) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  return { home, lanes, run, called };
+}
+
+async function attempt(t, args) {
+  const box = await sandbox(t);
+  const before = await listing(box.home);
+  const run = await box.run(args);
+  return { ...run, before, after: await listing(box.home), calls: await box.called() };
+}
+
+const files = async (dir) => (await readdir(dir)).sort();
+
+test("27.5 · --help, alone, beside other arguments or after install, prints the usage, exits 0, and sweeps and installs nothing", async (t) => {
+  const cases = [
+    ["--help"],
+    ["--dry-run", "--help"],
+    ["--lanes", "storytree-lanes", "--help"],
+    ["--unknown", "--help"],
+    ["install", "--help"],
+    ["install", "--dry-run", "--help"],
+  ];
+  const runs = await Promise.all(cases.map((args) => attempt(t, args)));
+  for (const run of runs) {
+    assert.equal(run.status, 0, run.said);
+    assert.deepEqual(run.after, run.before, `the home is left as it was: ${run.said}`);
+    assert.equal(run.calls, "", `no timer is installed: ${run.said}`);
+    assert.equal(run.stderr, "", run.said);
+    assert.equal(run.stdout, runs[0].stdout, `the same usage: ${run.said}`);
+  }
+  for (const named of [/\bsweep/i, /--dry-run/, /--lanes/, /\binstall\b/]) assert.match(runs[0].stdout, named);
+  assert.doesNotMatch(runs[0].stdout, /^(DRY RUN|total:)/m);
+});
+
+test("27.6 · an argument the command does not know, or a --lanes with no folder, is named beside the usage on stderr with exit 1, and nothing is swept or installed", async (t) => {
+  const cases = [
+    [["--dry-runs"], "--dry-runs"],
+    [["--lanes=storytree-lanes"], "--lanes=storytree-lanes"],
+    [["yesterday"], "yesterday"],
+    [["--dry-run", "--verbose"], "--verbose"],
+    [["--lanes", "storytree-lanes", "more-lanes"], "more-lanes"],
+    [["--lanes"], "--lanes"],
+    [["--lanes", "--dry-run"], "--lanes"],
+    [["install", "--verbose"], "--verbose"],
+    [["install", "--lanes", "storytree-lanes"], "--lanes"],
+  ];
+  const [help, ...runs] = await Promise.all([attempt(t, ["--help"]), ...cases.map(([args]) => attempt(t, args))]);
+  const usage = help.stdout.trim();
+  for (const [index, run] of runs.entries()) {
+    const unknown = cases[index][1];
+    assert.equal(run.status, 1, run.said);
+    assert.deepEqual(run.after, run.before, `the home is left as it was: ${run.said}`);
+    assert.equal(run.calls, "", `no timer is installed: ${run.said}`);
+    assert.equal(run.stdout, "", run.said);
+    assert.match(usage, /--lanes/, `--help gives the usage: ${help.said}`);
+    assert.ok(run.stderr.includes(usage), `the usage is on stderr: ${run.said}`);
+    assert.ok(run.stderr.replace(usage, "").includes(unknown), `${unknown} is named beside the usage: ${run.said}`);
+  }
+});
+
+test("27.6 · with no argument the command sweeps the home's lanes folder, --lanes <dir> sweeps that folder instead, and --dry-run changes neither", async (t) => {
+  const other = "increment_ffffffffffff-2026-11-01T10-00-00Z";
+  const swept = async (args) => {
+    const box = await sandbox(t);
+    const elsewhere = join(box.home, "elsewhere");
+    await sweepable(elsewhere, other);
+    const before = await listing(box.home);
+    const run = await box.run(args);
+    assert.equal(run.status, 0, run.said);
+    return { ...run, before, after: await listing(box.home), lanes: await files(box.lanes), elsewhere: await files(elsewhere) };
+  };
+  const [bare, pointed, dry, dryPointed] = await Promise.all([
+    swept([]),
+    swept(["--lanes", "elsewhere"]),
+    swept(["--dry-run"]),
+    swept(["--dry-run", "--lanes", "elsewhere"]),
+  ]);
+  const untouched = (stamp) => [`gate-${stamp}.log`, `pool-${stamp}.err`];
+  assert.deepEqual(bare.lanes, [`gate-${STAMP}.log.gz`], bare.said);
+  assert.deepEqual(bare.elsewhere, untouched(other), bare.said);
+  assert.deepEqual(pointed.elsewhere, [`gate-${other}.log.gz`], pointed.said);
+  assert.deepEqual(pointed.lanes, untouched(STAMP), pointed.said);
+  assert.deepEqual(dry.after, dry.before, dry.said);
+  assert.ok(dry.stdout.includes(`DRY RUN delete pool-${STAMP}.err`), dry.said);
+  assert.deepEqual(dryPointed.after, dryPointed.before, dryPointed.said);
+  assert.ok(dryPointed.stdout.includes(`DRY RUN delete pool-${other}.err`), dryPointed.said);
+});
+
+test("27.6 · install and install --dry-run are still accepted, and the service installed runs the sweep with no argument", { skip: process.platform === "win32" && "platform:posix: the stand-in loginctl and systemctl are shell scripts" }, async (t) => {
+  const [dry, real] = await Promise.all([sandbox(t), sandbox(t)]);
+  const [before, kept] = [await listing(dry.home), await listing(real.lanes)];
+  const [rehearsed, installed] = await Promise.all([dry.run(["install", "--dry-run"]), real.run(["install"])]);
+  assert.equal(rehearsed.status, 0, rehearsed.said);
+  assert.match(rehearsed.stdout, /^DRY RUN write .*storytree-lanes-sweep\.timer$/m, rehearsed.said);
+  assert.deepEqual(await listing(dry.home), before, rehearsed.said);
+  assert.doesNotMatch(await dry.called(), /^systemctl /m, rehearsed.said);
+  assert.equal(installed.status, 0, installed.said);
+  const service = await readFile(join(real.home, ".config", "systemd", "user", "storytree-lanes-sweep.service"), "utf8");
+  assert.equal(service.split("\n").find((line) => line.startsWith("ExecStart=")), `ExecStart=${process.execPath} ${SCRIPT}`);
+  assert.match(await real.called(), /^systemctl --user enable --now storytree-lanes-sweep\.timer$/m, installed.said);
+  assert.deepEqual((await listing(real.lanes)).filter((entry) => !entry.startsWith("sweep/")), kept, installed.said);
 });

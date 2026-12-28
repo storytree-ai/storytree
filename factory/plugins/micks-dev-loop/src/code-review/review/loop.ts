@@ -306,6 +306,13 @@ export function unansweredRefusal(change: string, standing: readonly HitRow[], i
   ].join("\n");
 }
 
+export async function heldWhenSettled(library: Pick<Library, "history">, increment: string, question: string): Promise<boolean> {
+  const settled = (await library.history({ id: question })).find(({ record }) => (record.fields as { lifecycle?: string }).lifecycle === "settled");
+  if (settled === undefined) return false;
+  const [then] = await library.history({ id: increment, upTo: settled.seq - 1, newest: 1 });
+  return (then?.record.fields as { heldOn?: string[] } | undefined)?.heldOn?.includes(question) === true;
+}
+
 export async function fixWaits(library: Pick<Library, "get" | "history">, change: string, since: Date | undefined): Promise<{ waitsOn: string[]; landed?: string }> {
   const waitsOn = incrementWaits((await library.get(change))?.fields ?? {});
   if (since === undefined) return { waitsOn };

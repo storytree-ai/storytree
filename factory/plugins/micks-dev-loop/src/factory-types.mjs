@@ -388,7 +388,7 @@ export function checkFactoryTypes(root, factory, { log = console.log, error = co
   const typed = typecheckPaths(paths);
   const fresh = [];
   for (const name of names) {
-    const plugin = path.join(plugins, name);
+    const plugin = realpathSync(path.join(plugins, name));
     const before = typecheck(plugin, plugin);
     const temp = mkdtempSync(path.join(tmpdir(), "factory-types-"));
     let after;

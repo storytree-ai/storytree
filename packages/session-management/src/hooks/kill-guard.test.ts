@@ -506,3 +506,46 @@ test("3.59 · a kill from a search is refused behind a redirect whose target is 
     "> `mktemp -u` eval pkill -f gate",
   ]), []);
 });
+
+test("3.59 · a word after a redirect that closes a backtick substitution stays in the command, so a kill from a search after the substitution is refused", () => {
+  assert.deepEqual(letThrough([
+    "`true 2>/dev/null` pkill -f gate",
+    "pgrep -f gate | xargs `true > gate.log` kill",
+  ]), []);
+});
+
+test("3.59 · a backtick substitution no redirect opens ends with its closing backtick, so a pkill after it is refused", () => {
+  assert.deepEqual(letThrough(["`true ignored` pkill -f gate"]), []);
+});
+
+test("3.59 · a kill from a search on the line after a here-document opened in a backtick substitution, whose delimiter closes it, is refused", () => {
+  assert.deepEqual(letThrough(["echo `cat <<EOF`\npkill -f gate"]), []);
+});
+
+test("3.59 · a subshell closed before a command holding only a redirect is not closed again after it, so a search later in the same substitution is still fed to the kill", () => {
+  assert.deepEqual(letThrough(["kill $( (true) > gate.log; pgrep -f gate)"]), []);
+});
+
+test("3.59 · behind redirects a command that kills nothing a search found goes ahead: a file named pkill written inside a backtick substitution, a kill writing to a process substitution, a new line after a pipe into a file, and text joined to a target after its backtick substitution", () => {
+  const commands = [
+    "echo `> pkill echo -f`",
+    "kill 4242 2>gate.log > >(pgrep -f gate)",
+    "pgrep -f gate | > gate.log\nxargs kill",
+    "pkill gate > `date`-full",
+    "pgrep -f gate | xargs echo > `mktemp`/kill",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · no part of a redirect's target written with a backtick substitution holding spaces is read as a word of the command: not the text joined after it, and not a file redirected to inside it", () => {
+  const commands = [
+    "pkill gate > `date +%F`-full",
+    "pgrep -f gate | xargs echo > `mktemp -d`/kill",
+    "> `> pkill cat -f`",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · an earlier redirect to a $(…) target changes nothing later: a kill given no search, writing to a process substitution, goes ahead", () => {
+  assert.deepEqual(["> $(mktemp) true; kill 4242 > >(pgrep -f gate)"].filter(killsFromSearch), []);
+});

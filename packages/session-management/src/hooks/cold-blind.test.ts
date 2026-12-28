@@ -304,6 +304,27 @@ test("3.68 a git history read of old library source, and a cd to the old checkou
   });
 });
 
+test("3.68 a git history read of old library source is refused after a redirect target that is a backtick substitution or several joined, and inside a substitution after a separator or a redirect", async () => {
+  await withTempDir((dir) => {
+    const { rebuild, oldSha, fence } = oldAndRebuild(dir);
+    const rest = `show ${oldSha}:packages/library/src/store.ts`;
+    const oldShow = `git ${rest}`;
+    const wrong: string[] = [];
+    for (const command of [
+      `> \`mktemp\` ${oldShow}`,
+      `> \`date\`-\`mktemp -u\` ${oldShow}`,
+      `> \`true; ${oldShow}\``,
+      `2>\`true && ${oldShow}\``,
+      `echo \`true; git > gate.log ${rest}\``,
+    ]) {
+      const answer = coldBlindRefusal("claude-code", call(rebuild, "Bash", { command }), fence);
+      if (answer === undefined) wrong.push(`${command} should be refused, but it went through`);
+      else if (!/reads the library's old source from git history/.test(refusedWith(answer, command))) wrong.push(`${command} is refused for another reason: ${refusedWith(answer, command)}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
 function piloted(dir: string): { fence: Fence; read: string } {
   const fence: Fence = { base: POLISH_FENCE.base, pilot: path.join(dir, "storytree-experiments", "library-rebuild-pilot"), records: [...RECORDS] };
   return { fence, read: JSON.stringify(call(dir, "Read", { file_path: path.join(fence.pilot, "analysis.json") })) };

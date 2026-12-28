@@ -8,8 +8,9 @@ export const SWEEP_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 const UNIT_TEMP = /^st-unit-(\d+)-/;
 const SCRATCH = /^(?:storytree|st-unit)-(?:.*-)?[A-Za-z0-9]{6}$/;
 const DEPTH = 4;
+const READ_TRIES = 3;
 
-export function serversUnder(folder, depth = DEPTH) {
+export function serversUnder(folder, log = () => {}) {
   const found = [];
   const walk = (dir, left) => {
     let entries;
@@ -20,27 +21,37 @@ export function serversUnder(folder, depth = DEPTH) {
     }
     if (entries.some((entry) => entry.name === "PG_VERSION")) {
       const pid = postmasterPid(dir);
-      if (pid !== undefined && isPostmaster(pid)) found.push({ dataDir: dir, pid });
+      if (pid !== undefined && isPostmaster(pid, dir, log)) found.push({ dataDir: dir, pid });
       return;
     }
     if (left === 0) return;
     for (const entry of entries) if (entry.isDirectory() && !entry.isSymbolicLink()) walk(path.join(dir, entry.name), left - 1);
   };
-  walk(folder, depth);
+  walk(folder, DEPTH);
   return found;
+}
+
+export function killWindowsTree(pid) {
+  try {
+    execFileSync("taskkill", ["/pid", String(pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
+  } catch {
+    process.kill(pid, "SIGKILL");
+  }
 }
 
 export function stopServersUnder(folder, { keep = () => false, log = () => {} } = {}) {
   const stopped = [];
-  for (const server of serversUnder(folder)) {
+  for (const server of serversUnder(folder, log)) {
     if (keep(server)) continue;
+    let failure = "";
     try {
-      if (process.platform === "win32") execFileSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore", timeout: 3_000 });
+      if (process.platform === "win32") killWindowsTree(server.pid);
       else process.kill(server.pid, "SIGQUIT");
     } catch (error) {
-      if (isAlive(server.pid)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}: ${error.message}`);
+      failure = `: ${error.message}`;
     }
     for (const until = Date.now() + 10_000; isAlive(server.pid) && Date.now() < until; ) sleep(50);
+    if (isAlive(server.pid)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}${failure}`);
     stopped.push(server);
   }
   return stopped;
@@ -61,7 +72,7 @@ export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {
     if (run !== null && isAlive(Number(run[1]))) continue;
     const goneRun = run !== null;
     swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir), log }));
-    if (!goneRun && (serversUnder(at).length > 0 || now - modified(at) < SWEEP_AGE_MS)) continue;
+    if (!goneRun && (serversUnder(at, log).length > 0 || now - modified(at) < SWEEP_AGE_MS)) continue;
     void removeWhenFree(at, { log });
     if (!existsSync(at)) swept.removed.push(at);
   }
@@ -133,15 +144,10 @@ function ownerAlive(dataDir) {
   }
 }
 
-function isPostmaster(pid) {
+function isPostmaster(pid, dataDir, log) {
   if (!isAlive(pid)) return false;
-  const read = (command, args) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  if (process.platform === "win32") return isWindowsPostmaster(pid, dataDir, log);
   try {
-    if (process.platform === "win32") {
-      if (!/postgres/i.test(read("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]))) return false;
-      const line = read("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]);
-      return /postgres/i.test(line) && !/--fork/i.test(line);
-    }
     if (process.platform === "linux") {
       const comm = (of) => readFileSync(`/proc/${of}/comm`, "utf8");
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
@@ -154,6 +160,35 @@ function isPostmaster(pid) {
   } catch {
     return false;
   }
+}
+
+function isWindowsPostmaster(pid, dataDir, log) {
+  const server = `the Postgres (pid ${pid}) on ${dataDir}`;
+  for (let at = 1; at <= READ_TRIES; at++) {
+    if (at > 1) sleep(200);
+    const answer = readWindowsPostmaster(pid);
+    if (answer !== undefined) return answer;
+    if (!isAlive(pid)) return false;
+    log(`could not read the command line of ${server}, try ${at} of ${READ_TRIES}`);
+  }
+  log(`did not stop ${server}: its command line could not be read`);
+  return false;
+}
+
+function readWindowsPostmaster(pid) {
+  try {
+    const listed = read("tasklist", ["/fi", `PID eq ${pid}`, "/fo", "csv", "/nh"]);
+    if (listed.trim() === "") return undefined;
+    if (!/postgres/i.test(listed)) return false;
+    const line = read("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]);
+    return line.trim() === "" ? undefined : /postgres/i.test(line) && !/--fork/i.test(line);
+  } catch {
+    return undefined;
+  }
+}
+
+function read(command, args) {
+  return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 }
 
 function isAlive(pid) {

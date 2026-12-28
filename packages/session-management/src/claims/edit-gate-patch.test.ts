@@ -27,7 +27,7 @@ type Field = keyof typeof FIELDS;
 type Style = Record<Field, string>;
 type Line = { text: string };
 type Op = { sign: " " | "-" | "+"; written: string; line?: Line };
-type Hunk = { ops: Op[]; under?: string; endOfFile?: boolean; stray?: number };
+type Hunk = { ops: Op[]; under?: string; endOfFile?: boolean; stray?: boolean };
 
 const TYPOGRAPHY = ["dash", "apostrophe", "quote", "gap"] as const;
 const PLAIN = Object.fromEntries(Object.entries(FIELDS).map(([field, all]) => [field, all[0]])) as Style;
@@ -164,14 +164,14 @@ const laidOut = (sites: readonly Site[], tail: Site | undefined) => {
 };
 
 const addStrays = (strays: readonly Stray[], siteCount: number, { next, sections, blocks }: ReturnType<typeof laidOut>) => {
-  strays.forEach((one, nth) => {
+  strays.forEach((one) => {
     const id = blocks[one.site % siteCount]!;
     const gone = one.kind === "unknown" ? written(next(), PLAIN) : one.kind === "lookalike" ? NOWHERE[one.mangle]!(written(id, PLAIN)) : written(id, PLAIN);
     const hunk: Hunk = {
       ops: [{ sign: "-", written: gone }, { sign: "+", written: written(next(), PLAIN) }],
       ...(one.kind === "lost-anchor" ? { under: written(next(), PLAIN) } : {}),
       ...(one.kind === "not-at-end" ? { endOfFile: true } : {}),
-      stray: nth,
+      stray: true,
     };
     sections[one.section]!.splice(one.at % (sections[one.section]!.length + 1), 0, hunk);
   });
@@ -181,8 +181,8 @@ const leftBy = (base: readonly Line[], sections: readonly Hunk[][]): Line[] => {
   const model = [...base];
   for (const hunks of sections) {
     const appended: Line[] = [];
-    for (const { ops, stray: nth } of hunks) {
-      if (nth !== undefined) continue;
+    for (const { ops, stray: nowhere } of hunks) {
+      if (nowhere) continue;
       const start = ops.find((op) => op.sign !== "+")?.line;
       if (start === undefined) {
         appended.push(...ops.map((op) => op.line!));
@@ -207,13 +207,12 @@ const leftBy = (base: readonly Line[], sections: readonly Hunk[][]): Line[] => {
   return model;
 };
 
-const patchOf = (file: string, added: readonly Line[] | undefined, sections: readonly Hunk[][], bareFirst: boolean, kept: (nth: number) => boolean): string => {
+const patchOf = (file: string, added: readonly Line[] | undefined, sections: readonly Hunk[][], bareFirst: boolean): string => {
   const lines = ["*** Begin Patch", ...(added === undefined ? [] : [`*** Add File: ${file}`, ...added.map((line) => `+${line.text}`)])];
   for (const hunks of sections) {
-    const shown = hunks.filter((hunk) => hunk.stray === undefined || kept(hunk.stray));
-    if (shown.length === 0) continue;
+    if (hunks.length === 0) continue;
     lines.push(`*** Update File: ${file}`);
-    shown.forEach((hunk, index) => {
+    hunks.forEach((hunk, index) => {
       if (hunk.under !== undefined) lines.push(`@@ ${hunk.under}`);
       else if (index > 0 || !bareFirst) lines.push("@@");
       lines.push(...hunk.ops.map((op) => (op.sign === " " && op.written === "" ? "" : `${op.sign}${op.written}`)));
@@ -237,13 +236,10 @@ const codexEdits = (file: string) => fc.record({
   const layout = laidOut(sites, tail);
   addStrays(strays, sites.length, layout);
   const { base, sections } = layout;
-  const patchKeeping = (kept: (nth: number) => boolean) => patchOf(file, added ? base : undefined, sections, bareFirst, kept);
   const onDisk = base.map((line, index) => `${line.text}${index === base.length - 1 && !finalEnd ? "" : crlf ? ends[index % ends.length] : "\n"}`).join("");
   return {
     disk: added ? (stale ? "{}\n" : undefined) : onDisk,
-    patch: patchKeeping(() => true),
-    accepted: patchKeeping(() => false),
-    refusedByCodex: strays.map((_, nth) => patchKeeping((one) => one === nth)),
+    patch: patchOf(file, added ? base : undefined, sections, bareFirst),
     after: linesOf(leftBy(base, sections).map((line) => line.text).join("\n")),
   };
 });
@@ -272,17 +268,21 @@ async function withCheckout(body: (world: { checkout: string; library: Library; 
 
 test("5.137 · the edit gate judges a capability.json a random Codex apply_patch edits, on disk or added by the same patch, by the lines Codex leaves, blank lines and line ends aside, with the file on disk as its base: hunk lines differing in White_Space at either end or in typographic quotes, dashes and spaces, hunks under an @@ line or closed by *** End of File or only adding, several Update File sections, LF and CRLF files, and a hunk that stands nowhere changing nothing (escape_851e2d4506e5)", async (t) => {
   await withCheckout(async ({ checkout, as }) => {
-    const onDisk = path.join(checkout, JSON_FILE);
-    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 60 }, fc.asyncProperty(codexEdits(JSON_FILE), async ({ disk, patch, after }) => {
-      if (disk === undefined) rmSync(onDisk, { force: true });
-      else writeFileSync(onDisk, disk);
-      const judged: { text: string; base: string | undefined }[] = [];
-      await editRefusal(as("A"), checkout, patchEdits(patch), async (_checkout, files, _tree, readText, readBase) => {
-        for (const file of files) judged.push({ text: readText(file), base: readBase?.(file) });
+    const fileOf = (nth: number) => `packages/visitor-can-sign-up/src/part${nth}/capability.json`;
+    const batches = fc.array(codexEdits(JSON_FILE), { minLength: 1, maxLength: 8, size: "max" });
+    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 30 }, fc.asyncProperty(batches, async (batch) => {
+      const edits = batch.map((one, nth) => ({ ...one, file: fileOf(nth), patch: one.patch.replaceAll(`File: ${JSON_FILE}\n`, `File: ${fileOf(nth)}\n`) }));
+      for (const { file, disk } of edits) {
+        mkdirSync(path.join(checkout, path.dirname(file)), { recursive: true });
+        if (disk === undefined) rmSync(path.join(checkout, file), { force: true });
+        else writeFileSync(path.join(checkout, file), disk);
+      }
+      const judged = new Map<string, { lines: string[]; base: string | undefined }>();
+      await editRefusal(as("A"), checkout, edits.flatMap(({ patch }) => patchEdits(patch)), async (_checkout, files, _tree, readText, readBase) => {
+        for (const file of files) judged.set(file, { lines: linesOf(readText(file)), base: readBase?.(file) });
         return new Map();
       });
-      assert.deepEqual(judged.map((one) => linesOf(one.text)), [after], JSON.stringify({ disk, patch }));
-      assert.deepEqual(judged.map((one) => one.base), [disk], JSON.stringify({ disk, patch }));
+      for (const { file, disk, patch, after } of edits) assert.deepEqual(judged.get(file), { lines: after, base: disk }, JSON.stringify({ file, disk, patch }));
     }));
   });
 });

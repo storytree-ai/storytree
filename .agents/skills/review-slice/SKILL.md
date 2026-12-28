@@ -7,7 +7,7 @@ description: "How the code-reviewer and test-reviewer run one review: the brief 
 
 # Review one slice of a change: brief, return and take
 
-The mechanics the code and test reviewers share, said once; each role holds its own slice's judgement and return shape (ADR-1355 D3).
+The mechanics the code and test reviewers share, said once; each role holds its own slice's judgement and return shape (ADR-1570 D1).
 
 
 ## When to use

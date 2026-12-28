@@ -311,6 +311,26 @@ test("10.16 · no loop is refused when desktop depends on app, when a story noth
   }
 });
 
+test("10.16 · a loop through a declared frame other than the app is refused, and so is one through two frames' stories, its chain broken with a semicolon where no package.json edge joins two packages of a story", (t: TestContext) => {
+  const declared: Declarations = { ...DECLARED, frames: [...(DECLARED.frames ?? []), { story: "site", dirs: ["apps/site", "apps/admin"] }] };
+  const site = (to: string): Record<string, string> => ({
+    "apps/site/package.json": pkg("site", undefined, { dependencies: { [`@storytree/${to}`]: "workspace:*" } }),
+    "apps/admin/package.json": pkg("admin"),
+  });
+
+  const one = packageProblems(plant(t, { ...site("forest"), ...uses("forest", "admin") }), declared);
+  assert.equal(one.length, 1, one.join("\n"));
+  assert.ok(one[0]!.startsWith("@storytree/site → @storytree/forest → @storytree/admin is a loop through the site story,"), one[0]);
+
+  const two = packageProblems(plant(t, {
+    ...uses("desktop", "app", "site"),
+    "apps/site/package.json": pkg("site"),
+    "apps/admin/package.json": pkg("admin", undefined, { dependencies: { "@storytree/app": "workspace:*" } }),
+  }), declared);
+  assert.equal(two.length, 1, two.join("\n"));
+  assert.ok(two[0]!.startsWith("@storytree/desktop → @storytree/site; @storytree/admin → @storytree/app is a loop through the app story,"), two[0]);
+});
+
 const VOICE = {
   "factory/plugins/voice/package.json": pkg("voice", { ".": "./src/index.ts", "./verbs": "./src/verbs.ts" }),
   "factory/plugins/voice/src/index.ts": 'export const speak = () => "";\n',

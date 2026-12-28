@@ -28,17 +28,17 @@ An increment is claimed and you are about to build it. Use it again at each revi
    - A change with no test to write needs only the builder, and a test-only change needs only the test writer.
 4. Add no new test infrastructure (a checker, harness or fixture framework) without a named product behaviour that needs it. Port 0.2's behaviour, never its code. Before leaving a piece of 0.2 out, measure whether it lasted there and record that (ADR-0639).
 5. Once green:
-   - commit, then run `pnpm test` at that commit, so the code review finds the run and records the contracts it reached (ADR-1551 D2);
+   - commit, then run `pnpm test` at that commit, so the code review finds the run and records the contracts it reached (ADR-1571 D4);
    - spawn a fresh `code-reviewer` and a fresh `test-reviewer`, each briefed with only the increment, the worktree and its slice, never your reasoning.
 6. **Answer every hit.** Take each hit's number, file and line from `quality standing` or `quality take`'s return, never from the reviewer's prose.
    - A code hit that a test can pin goes first to the test writer, which turns each distinct point the finding makes into its own failing test; then the builder turns them green.
    - A hit no test can pin goes to the builder. You may send a pinnable one straight to the builder, saying why in the hit's answer (ADR-1570 D6).
    - Record each answer: `quality answer <hit> fixed|rejected … --increment <increment>`. A contract not met is fixed, or put to the owner.
    - While a slice lists a finding, commit and review that slice again.
-7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1120 D1). Do what the refusal says:
+7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1570 D7). Do what the refusal says:
    - Convene the panel it names (`storytree quality panel <increment> --slice …`): three fresh subagents, two `blind-reviewer` judges and one adversary (ADR-1423). Or escalate with the escalate skill, quoting the standing findings and any panel verdict.
-   - A refusal saying every standing finding is a defect origin/main also has raises no question. Wait on the fix it names, or on one you queue on the defect's arc, and end (ADR-1325).
-   - An owner grant of one more review is recorded before that review (`storytree quality grant <increment> <question> --slice …`, ADR-1327).
+   - A refusal saying every standing finding is a defect origin/main also has raises no question. Wait on the fix it names, or on one you queue on the defect's arc, and end (ADR-1570 D8).
+   - An owner grant of one more review is recorded before that review (`storytree quality grant <increment> <question> --slice …`, ADR-1570 D9).
 8. Run `pnpm gate`, or `pnpm run gate --guidance` when roles or their notes changed only in the library. Scope flags and reading a narrow green are in "Affected-only test scope". `pnpm test-ratio` is a report to read at an increment boundary, never a gate.
 
 ## Surfaces

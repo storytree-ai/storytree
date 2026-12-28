@@ -90,10 +90,11 @@ function tracer(sourceCode) {
     if (list?.type === "Identifier") {
       const variable = unseen(list, seen);
       const source = sourceOf(variable);
-      const fills = fillsOf(variable).length;
+      const added = fillsOf(variable);
+      const fills = added.length;
       return (source && fills > 0 && (keyOf(variable.defs[0].name) === field || reads(source, field).length > 0))
-        || (fills > 1 && reads(list, field).length > 0)
-        || either(source);
+        || ((fills > 1 || (fills && source?.elements?.length)) && reads(list, field).length > 0)
+        || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
     }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);
     if (list?.type === "NewExpression") return either(...list.arguments);

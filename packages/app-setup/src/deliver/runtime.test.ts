@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { removeTemp } from "@storytree/test-waits";
 import { linuxRuntime, macRuntime, NODE_VERSION, stageRuntime, windowsRuntime } from "./runtime.js";
 
 test("1.1 / 1.4: runtime acquisition verifies bytes before replacing a payload", async () => {
@@ -168,7 +169,7 @@ test("1.26 · a runtime download that failed with a network error, a broken body
       assert.equal(staged.signals, 4, `each try after a ${name} has a time limit of its own`);
       assert.deepEqual(readFileSync(file), payload, name);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTemp(dir); }
 });
 
 test("1.26 · a download that keeps failing is tried three more times, then refused naming its address and the last HTTP status or network error", async () => {
@@ -189,7 +190,7 @@ test("1.26 · a download that keeps failing is tried three more times, then refu
       assert.match(refused.refusal ?? "staged", reason, name);
       assert.equal(readFileSync(file, "utf8"), "last usable runtime", name);
     }
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTemp(dir); }
 });
 
 test("1.26 · a real connection that keeps being refused is named with its address and ECONNREFUSED", async () => {
@@ -206,7 +207,7 @@ test("1.26 · a real connection that keeps being refused is named with its addre
     assert.equal(tries, 4, refusal);
     assert.ok(refusal.includes(url), `the refusal names the address: ${refusal}`);
     assert.match(refusal, /ECONNREFUSED/);
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTemp(dir); }
 });
 
 test("1.26 · any other status is refused at the first try naming the address and the status, and so is a checksum mismatch", async () => {
@@ -223,5 +224,5 @@ test("1.26 · any other status is refused at the first try naming the address an
     assert.deepEqual(mismatched.events, ["try"], mismatched.refusal);
     assert.match(mismatched.refusal ?? "staged", /checksum/);
     assert.deepEqual(readdirSync(dir), [], "nothing is staged");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+  } finally { await removeTemp(dir); }
 });

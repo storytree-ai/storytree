@@ -33,7 +33,7 @@ test("3.91 · patchEdits gives each Update File section of a patch as a list of 
   ]);
 });
 
-test("3.91 · patchEdits gives a Delete File as an edit of that path alone, even after earlier Update File sections or an Add File of it, and so too a file moved onto itself, spelled differently", () => {
+test("3.91 · patchEdits gives a Delete File as an edit of that path alone, even after earlier Update File sections or an Add File of it, and so too a file moved onto itself, spelled differently, and a Move to with no Update File section open, first in the patch or after an Add File", () => {
   const edits = patchEdits(patch(
     "*** Delete File: src/gone.ts",
     "*** Update File: src/updated.ts", "@@", "+1", "*** Delete File: src/updated.ts",
@@ -41,6 +41,8 @@ test("3.91 · patchEdits gives a Delete File as an edit of that path alone, even
     "*** Update File: src/self.ts", "*** Move to: ./src/self.ts", "@@", "+1",
   ));
   assert.deepEqual(edits, [{ path: "src/gone.ts" }, { path: "src/updated.ts" }, { path: "src/added.ts" }, { path: "src/self.ts" }]);
+  const unopened = patchEdits(patch("*** Move to: src/first.ts", "*** Add File: src/added.ts", "+a", "*** Move to: src/after.ts"));
+  assert.deepEqual(unopened, [{ path: "src/first.ts" }, { path: "src/added.ts", text: "a\n" }, { path: "src/after.ts" }]);
 });
 
 test("3.91 · patchEdits gives a Move to as an edit of the new path saying what stands there, through a chain of moves: the path on disk its text starts from, in its first spelling, or an added file's text, with every section's hunks that text has had and nothing of what stood there before, the old path being an edit of its path alone until it is added again", () => {

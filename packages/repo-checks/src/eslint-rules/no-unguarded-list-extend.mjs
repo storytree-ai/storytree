@@ -6,7 +6,6 @@ const TAKES_STORED = /^edit(?:Increment|Arc|Question)$/;
 const LIST_METHODS = new Set(["filter", "flatMap", "map", "reverse", "slice", "sort", "toReversed", "toSorted"]);
 const GROWS = new Set(["add", "push", "unshift"]);
 const FALLBACKS = new Set(["??", "||"]);
-const BUILT = new Set(["BinaryExpression", "ObjectExpression", "TemplateLiteral"]);
 
 const isReference = (id) => id.parent.computed || (id.parent.property !== id && id.parent.key !== id);
 
@@ -22,6 +21,12 @@ function sourceOf(variable) {
   return definition?.type === "Variable" ? definition.node.init ?? definition.node.parent.parent.right : undefined;
 }
 
+function loopedOver(variable) {
+  const definition = variable?.defs[0];
+  const loop = definition?.type === "Variable" ? definition.node.parent.parent : undefined;
+  return loop?.type === "ForOfStatement" ? loop.right : undefined;
+}
+
 function keyOf(binding) {
   const property = binding.parent.type === "AssignmentPattern" ? binding.parent.parent : binding.parent;
   return property.type === "Property" ? property.key.name : undefined;
@@ -32,7 +37,8 @@ const fillsOf = (variable) => variable?.references.flatMap(({ identifier: id }) 
 function startingEntries(source) {
   const value = bare(source);
   const start = value?.type === "NewExpression" ? bare(value.arguments[0]) : value;
-  return (start?.type === "ArrayExpression" ? start.elements : [start]).filter(Boolean);
+  if (start?.type === "ArrayExpression") return start.elements.filter(Boolean);
+  return start ? [{ type: "SpreadElement", argument: start }] : [];
 }
 
 const picks = (pattern, field) => pattern.properties.some((property) => property.type === "RestElement" || property.key.name === field);
@@ -78,6 +84,14 @@ function follower(sourceCode) {
 
   const reads = (node, field) => [...reach(node, field, new Set())];
 
+  function fromLoop(node, field, seen) {
+    const variable = node.type === "Identifier" && isReference(node) ? unseen(node, seen) : undefined;
+    const list = loopedOver(variable);
+    if (list) return reads(list, field).length > 0;
+    const source = sourceOf(variable);
+    return (source ? [source] : children(node)).some((one) => fromLoop(one, field, seen));
+  }
+
   function* record(read) {
     const seen = new Set();
     for (let node = read; node;) {
@@ -88,11 +102,11 @@ function follower(sourceCode) {
     }
   }
 
-  return { unseen, reads, record };
+  return { unseen, reads, fromLoop, record };
 }
 
 function tracer(sourceCode) {
-  const { unseen, reads, record } = follower(sourceCode);
+  const { unseen, reads, fromLoop, record } = follower(sourceCode);
 
   function extended(node, field, seen) {
     const list = bare(node);
@@ -103,8 +117,8 @@ function tracer(sourceCode) {
       const added = fillsOf(variable);
       const keyed = source && keyOf(variable.defs[0].name) === field;
       const parts = [...(keyed ? [] : startingEntries(source)), ...added];
-      const held = (part) => !BUILT.has(bare(part).type) && reads(part, field).length > 0;
-      return (added.length > 0 && (keyed || parts.some(held)) && !parts.every(held))
+      const taken = (part) => part.type === "SpreadElement" ? reads(part.argument, field).length > 0 : fromLoop(part, field, new Set());
+      return (added.length > 0 && (keyed || parts.some(taken)) && !parts.every(taken))
         || either(source, ...added.filter((one) => one.type === "SpreadElement").map((one) => one.argument));
     }
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);

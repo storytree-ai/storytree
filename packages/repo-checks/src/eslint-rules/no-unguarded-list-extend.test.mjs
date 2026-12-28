@@ -7,6 +7,7 @@ const RULE = "storytree/no-unguarded-list-extend";
 const LOST = (method, field) => `${method} writes back the whole list ${field} built from an earlier read, so another writer's entry added in between is lost (escape_138a45787e59): `;
 const asFunction = (method, field) => ({ method, message: `${LOST(method, field)}give ${method} a function of the stored fields, (stored) => ({ ${field}: [...] }), which runs inside the write` });
 const inOneWrite = (method, field) => ({ method, message: `${LOST(method, field)}read the record and edit it inside one inOneWrite` });
+const fromStored = (method, field) => ({ method, message: `${LOST(method, field)}build it from the stored fields the function is given, (stored) => ({ ${field}: [...(stored.${field} ?? []), ...] }), not from the read outside it` });
 
 const lineOf = (code, method) => code.split("\n").findIndex((text) => text.includes(`.${method}(`)) + 1;
 const inMessageOrder = (hits) => hits.toSorted((a, b) => a.message.localeCompare(b.message));
@@ -220,4 +221,121 @@ test("8.67 · storytree/no-unguarded-list-extend passes a for-of inside inOneWri
     `});`,
   );
   lint({ valid: [inFile(code)], invalid: [] });
+});
+
+const COPY = `const links = [...(note.fields.links ?? [])];`;
+const SET = `const links = new Set(note.fields.links ?? []);`;
+const WRITE = `await library.editNote(id, { links });`;
+const WRITE_SPREAD = `await library.editNote(id, { links: [...links] });`;
+const grown = (...body) => refused(act(READ, ...body), inOneWrite("editNote", "links"));
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a list read from the record into a variable and grown by push or unshift, anywhere in its scope, then written back to that field bare or spread", () => {
+  lint({
+    valid: [],
+    invalid: [
+      grown(COPY, `links.push(to);`, WRITE),
+      grown(COPY, `links.unshift(to);`, WRITE_SPREAD),
+      grown(LINKS, `links.push(to);`, WRITE),
+      grown(`const links = note.fields.links.slice();`, `for (const one of to) links.push(one);`, WRITE),
+      grown(COPY, `to.forEach((one) => links.push(one));`, WRITE),
+      grown(DESTRUCTURED, `links.push(to);`, WRITE),
+      refused(act(READ, COPY, `links.push(to);`, `await library.editIncrement(id, { links }, writer);`), asFunction("editIncrement", "links")),
+    ],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a Set of the record's list grown by add and written back spread or through Array.from, and new Set(read).add(x) written in one expression", () => {
+  lint({
+    valid: [],
+    invalid: [
+      grown(SET, `links.add(to);`, WRITE_SPREAD),
+      grown(SET, `links.add(to);`, `await library.editNote(id, { links: Array.from(links) });`),
+      grown(`await library.editNote(id, { links: [...new Set(note.fields.links ?? []).add(to)] });`),
+      grown(`await library.editNote(id, { links: Array.from(new Set(note.fields.links).add(to)) });`),
+    ],
+  });
+});
+
+const DRILL_PUSHED_INSIDE_FUNCTION = `async function queueLoopRises({ library, arc, members, reading }) {
+  const view = await library.arcView(arc);
+  const open = view?.increments.find(({ fields }) => fields.status !== "closed");
+  if (open !== undefined) {
+    const links = [...(open.fields.links ?? [])];
+    for (const member of members) links.push(member);
+    await library.editIncrement(open.id, (stored) => ({ body: \`\${stored.body}\\n\${reading}\`, links }));
+  }
+}`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses drill_1d60866be229's shape: an open increment's links copied from an arcView read and pushed onto, written by a function that reads only stored.body", () => {
+  lint({ valid: [], invalid: [refused(DRILL_PUSHED_INSIDE_FUNCTION, fromStored("editIncrement", "links"))] });
+});
+
+const DRILL_GROWN_SET = `export async function route(library, id, to, reports, judgement, writer) {
+  for (const report of reports.slice(1)) {
+    const linked = reports[0].fields.links?.includes(report.id) === true;
+    const links = new Set(report.fields.links ?? []);
+    links.add(id);
+    await library.editNote(report.id, linked ? judgement : { ...judgement, links: [...links] }, {
+      ...writer,
+      checkCurrent: (current) => {
+        if (current.type !== "friction" || current.fields.state !== "dismissed") refuseAnotherRoute(current, to);
+      },
+    });
+  }
+}`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses drill_7e131d441eb2's shape: a theme member's links grown in a Set from the earlier read and handed to editNote, whose checkCurrent looks only at the route", () => {
+  lint({ valid: [], invalid: [refused(DRILL_GROWN_SET, inOneWrite("editNote", "links"))] });
+});
+
+const OUTSIDE = `[...(note.fields.links ?? []), to]`;
+const given = (method, fn, ...reports) => refused(act(READ, `await library.${method}(id, ${fn}, writer);`), ...reports);
+
+test("8.67 · storytree/no-unguarded-list-extend refuses fields given as a function that never reads the list from what it is given (an expression or block body, a same-file const, no parameter; editIncrement, editArc or editQuestion), one report per such field, saying to build it from the stored fields", () => {
+  lint({
+    valid: [],
+    invalid: [
+      given("editIncrement", `(stored) => ({ body: stored.body, links: ${OUTSIDE} })`, fromStored("editIncrement", "links")),
+      given("editArc", `(stored) => { const body = stored.body; return { body, links: ${OUTSIDE} }; }`, fromStored("editArc", "links")),
+      given("editQuestion", `() => ({ links: ${OUTSIDE} })`, fromStored("editQuestion", "links")),
+      refused(act(READ, `const change = (stored) => ({ body: stored.body, links: ${OUTSIDE} });`, `await library.editIncrement(id, change, writer);`), fromStored("editIncrement", "links")),
+      given("editIncrement", `(stored) => ({ links: [...(stored.links ?? []), to], remedies: [...(note.fields.remedies ?? []), to] })`, fromStored("editIncrement", "remedies")),
+    ],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes a grown list that loses nothing: read and written inside one inOneWrite, holding new entries only, written to another field, or a copy never grown", () => {
+  lint({
+    valid: [
+      inFile(inside(READ, COPY, `links.push(to);`, WRITE)),
+      inFile(inside(READ, SET, `links.add(to);`, WRITE_SPREAD)),
+      inFile(act(READ, `const links = [to];`, `links.push(id);`, WRITE)),
+      inFile(act(READ, `const links = new Set(to.frictions);`, `links.add(id);`, WRITE_SPREAD)),
+      inFile(act(READ, COPY, `links.push(to);`, `await library.editIncrement(id, { capabilities: links }, writer);`)),
+      inFile(act(READ, COPY, `const lines = [];`, `lines.push(...links);`, `seen.add(links);`, WRITE)),
+      inFile(act(READ, COPY, `if (links.includes(to)) return;`, WRITE_SPREAD)),
+      inFile(act(READ, SET, `if (links.has(to)) return;`, `await library.editNote(id, { links: Array.from(links) });`)),
+    ],
+    invalid: [],
+  });
+});
+
+test("8.67 · storytree/no-unguarded-list-extend passes fields given as a function that reads the list from what it is given (pushed onto, merged with an outside read, destructured, or the parameter handed whole to a helper), a copy or new entries from a function that does not, and one inOneWrite or a checkCurrent reading the field", () => {
+  const edit = (...body) => inFile(act(READ, LINKS, ...body));
+  const set = (fn) => edit(`await library.editIncrement(id, ${fn}, writer);`);
+  lint({
+    valid: [
+      set(`(stored) => { const next = [...(stored.links ?? [])]; next.push(to); return { links: next }; }`),
+      set(`(stored) => { const next = new Set(stored.links ?? []); next.add(to); return { links: [...next] }; }`),
+      set(`(stored) => ({ links: [...new Set([...(stored.links ?? []), ...links, to])] })`),
+      set(`({ links: had = [] }) => ({ links: [...had, ...links, to] })`),
+      set(`({ links = [] }) => ({ links: [...links, to] })`),
+      set(`(stored) => ({ body: bodyWith(stored, to), links: [...links, to] })`),
+      set(`(stored) => ({ body: stored.body, links: [...links] })`),
+      set(`(stored) => ({ body: stored.body, links: [to] })`),
+      inFile(inside(READ, `await library.editIncrement(id, (stored) => ({ links: [...(note.fields.links ?? []), to] }), writer);`)),
+      edit(`await library.editIncrement(id, () => ({ links: [...links, to] }), { ...writer, checkCurrent: (current) => refuseMoved(current.fields.links, links) });`),
+    ],
+    invalid: [],
+  });
 });

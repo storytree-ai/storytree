@@ -5185,6 +5185,125 @@ test("20.59 · where the new version of an edited test file holds tests and none
   }
 });
 
+const TOUCHED_OLD = "packages/halfred/src/touched.mutation-old.test.mjs";
+const TOUCHED_UNBROKEN = TOUCHED_LINES.join("\n") + "\n";
+
+function replantedRun(runs: TouchedRun[], first: typeof TOUCHED_BEHAVES, again: typeof TOUCHED_BEHAVES): TestRun {
+  const opening = touchedRun(runs, first);
+  const repeating = touchedRun(runs, again);
+  const planted = new Set<string>();
+  return (root, tests, limit, env, given) => {
+    const source = readFileSync(join(root, TOUCHED_SOURCE), "utf8");
+    const old = tests.includes(TOUCHED_OLD) && source !== TOUCHED_UNBROKEN;
+    const repeat = old && planted.has(source);
+    if (old) planted.add(source);
+    return (repeat ? repeating : opening)(root, tests, limit, env, given);
+  };
+}
+
+const plantedAt = (runs: readonly TouchedRun[], line: number) => runs.filter(({ brokenLine }) => brokenLine === line).map(({ tests, names }) => ({ tests, names }));
+
+test("20.67 · an old test that fails when a break is first planted and passes when it is planted again neither catches it nor is weakened by it, and no run of the new version is made to confirm it, while one that fails both times still is weakened; the second run runs the old version alone, naming the first run's tests, and only where the old version fails and the new passes", async () => {
+  const checkout = touchedCheckout(touchedText(TOUCHED_KEEPS, "test(\"edited\", () => { same(1, 1); });"));
+  try {
+    const reads = [1, 2, 3];
+    const first: typeof TOUCHED_BEHAVES = { "old:edited": { catches: [1, 2, 3], reads }, "new:edited": { catches: [3], reads }, keeps: { catches: [], reads } };
+    const runs: TouchedRun[] = [];
+    const report = await touchedReport(checkout, touchedText(TOUCHED_KEEPS, "test(\"edited\", () => { same(1, 2); });"), replantedRun(runs, first, { ...first, "old:edited": { catches: [2, 3], reads } }));
+    assert.deepEqual(judgedEdits(report), [
+      { test: TOUCHED_TEST, planted: 3, caught: 2, notRun: 0, weakened: [{ line: 2, titles: ["edited"] }], why: undefined },
+    ]);
+    const both = { tests: [TOUCHED_OLD, TOUCHED_TEST], names: ["edited"] };
+    const oldAlone = { tests: [TOUCHED_OLD], names: ["edited"] };
+    assert.deepEqual(plantedAt(runs, 1), [both, oldAlone]);
+    assert.deepEqual(plantedAt(runs, 2), [both, oldAlone, { tests: [TOUCHED_TEST], names: ["keeps"] }, { tests: [TOUCHED_TEST], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 3), [both]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
+test("20.67 · of the old tests run with a break, a weakening names only the one that failed both times, not one that passes when the break is planted again or one that fails only then; a break no old test fails on twice is neither caught nor weakened, on a line run as its file loads too", async () => {
+  const titles = ["flaky", "steady", "late", "elsewhere"];
+  const holding = titles.map((title) => `test("${title}", () => { same(1, LIMIT); });`);
+  const checkout = touchedCheckout(touchedText("const LIMIT = 1;", ...holding));
+  try {
+    const reads = [1, 2, 3];
+    const passes = { catches: [], reads };
+    const behaves: typeof TOUCHED_BEHAVES = { flaky: passes, steady: passes, late: passes, elsewhere: { catches: [], reads: [] } };
+    const runs: TouchedRun[] = [];
+    const inner = replantedRun(
+      runs,
+      { ...behaves, "old:flaky": { catches: [1, 2], reads }, "old:steady": { catches: [1], reads } },
+      { ...behaves, "old:steady": { catches: [1], reads }, "old:late": { catches: [1, 2], reads } },
+    );
+    const lineTwoAtLoad: TestRun = async (root, tests, limit, env, given) => {
+      const outcome = await inner(root, tests, limit, env, given);
+      const reading = Object.entries(outcome.reading ?? {}).map(([file, read]) => [file, { ...read, loose: [`${TOUCHED_SOURCE}:2`] }] as const);
+      return outcome.reading === undefined ? outcome : { ...outcome, reading: Object.fromEntries(reading) };
+    };
+    const report = await touchedReport(checkout, touchedText("const LIMIT = 2;", ...holding), lineTwoAtLoad);
+    assert.deepEqual(judgedEdits(report), [
+      { test: TOUCHED_TEST, planted: 3, caught: 1, notRun: 0, weakened: [{ line: 1, titles: ["steady"] }], why: undefined },
+    ]);
+    const names = ["flaky", "late", "steady"];
+    assert.deepEqual(plantedAt(runs, 1), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names }, { tests: [TOUCHED_OLD], names }, { tests: [TOUCHED_TEST], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 2), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names: undefined }, { tests: [TOUCHED_OLD], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 3), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names }]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
+test("20.67 · the second run of the old version, limited as the first is, leaves a break caught and not weakened when it times out within the report's time, and not run when it cannot name its tests or the report's time runs out during it; with the report's time out before it, it is not made and the break is not run", async () => {
+  const { before, after } = UNCREDITED_CASES["an edited test file run whole"];
+  const checkout = touchedCheckout(before);
+  try {
+    let clock = 0;
+    const judgedWith = async (second: (limit: number) => Awaited<ReturnType<TestRun>>, firstTakes = 0) => {
+      clock = 0;
+      const planted: { alone: boolean; limit: number }[] = [];
+      const inner = touchedRun([], CONFIRM_BEHAVES);
+      const run: TestRun = async (root, tests, limit, env, given) => {
+        const outcome = await inner(root, tests, limit, env, given);
+        if (!tests.includes(TOUCHED_OLD) || readFileSync(join(root, TOUCHED_SOURCE), "utf8") === TOUCHED_UNBROKEN) return outcome;
+        const alone = tests.length === 1;
+        planted.push({ alone, limit });
+        if (alone) return second(limit);
+        clock += firstTakes;
+        return outcome;
+      };
+      const report = await mutationReport(checkout.dir, checkout.git("diff", checkout.from, "HEAD"), [], { from: checkout.from, run, reach: touchedReach, budgetMs: 60_000, now: () => clock });
+      assert.ok(report.ran);
+      return { judged: judgedEdits(report)!, planted };
+    };
+    write(checkout.dir, { [TOUCHED_TEST]: after });
+    checkout.git("commit", "-qam", "edit the test");
+
+    const hung = await judgedWith((limit) => ({ passed: false, ms: limit, timedOut: true }));
+    assert.deepEqual(hung.judged, [{ test: TOUCHED_TEST, planted: 3, caught: 2, notRun: 0, weakened: [], why: undefined }]);
+    const limit = hung.planted[0]!.limit;
+    assert.deepEqual(hung.planted, [false, true, false, true, false].map((alone) => ({ alone, limit })));
+
+    const notRunForTime = [{ test: TOUCHED_TEST, planted: 3, caught: 0, notRun: 3, weakened: [], why: "the report's time ran out first" }];
+    const cut = await judgedWith((ms) => {
+      clock = 2 * 60_000;
+      return { passed: false, ms, timedOut: true };
+    });
+    assert.deepEqual(cut.judged, notRunForTime);
+    assert.deepEqual(cut.planted.map(({ alone }) => alone), [false, true]);
+
+    const late = await judgedWith(() => assert.fail("a second run was made with the report's time out"), 2 * 60_000);
+    assert.deepEqual(late.judged, notRunForTime);
+    assert.deepEqual(late.planted.map(({ alone }) => alone), [false]);
+
+    const unnamed = await judgedWith(() => ({ passed: true, ms: 1 }));
+    assert.deepEqual(unnamed.judged.map(({ planted, caught, notRun, weakened }) => ({ planted, caught, notRun, weakened })), [{ planted: 3, caught: 0, notRun: 2, weakened: [] }]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
 const HOT = "packages/hot/src/over.mjs";
 const HOT_TEST = "packages/hot/src/over.test.mjs";
 const HOT_EARLIER = ["first", "second", "third", "fourth", "fifth"];

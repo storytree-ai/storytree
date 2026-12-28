@@ -338,8 +338,8 @@
           }
         },
         {
-          "title": "7.39 · check:factory-types and check:factory-tests read the factory folder this computer's settings name (STORYTREE_FACTORY when set), leaving out each plugin that also stands in the checkout's own factory/plugins, and are NOT RUN with the reason when that folder is absent or holds no other plugin",
-          "description": "Voice alone still lives in the old factory repository; the plugins left there are frozen copies of those in this checkout. (increment_e78d35dcab75)",
+          "title": "7.39 · check:factory-types and check:factory-tests read the factory folder this computer's settings name (STORYTREE_FACTORY when set), leaving out each plugin that also stands in the checkout's own factory/plugins and each frozen copy (its package.json has `frozen`, naming where it lives now), and are NOT RUN with the reason when that folder is absent or holds no other plugin",
+          "description": "Voice alone still lives in the old factory repository; the plugins left there are frozen copies of code in this checkout. A copy whose folder name is not in factory/plugins, as gcp-spend's, now part of session-manager, is known by the `frozen` its package.json names. (increment_e78d35dcab75)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a checkout and a factory folder that share one plugin and differ by another, and read which plugin's files are checked and picked, then remove the other and read NOT RUN with its reason."

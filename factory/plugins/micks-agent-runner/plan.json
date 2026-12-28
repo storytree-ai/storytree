@@ -288,6 +288,14 @@
             "by": "test-criterion",
             "reason": "A test can read, in the brief a lane is given, the pull-request rule for factory/plugins and voice alone under the clone rule."
           }
+        },
+        {
+          "title": "14.22 · An increment whose code lives in a plugin that stands in the checkout's own factory/plugins is not kept off a cloud lane for that plugin, whether its stories or its text name it; one whose code lives in a plugin that does not stand there still is, and only that plugin is named",
+          "description": "A cloud lane's checkout holds those plugins, so it can change and land them as any storytree pull request; voice's code is still only in the old factory repository, which it cannot fetch or push. It narrows storytree's agent-pool contract 3.49 for this runner; every other reason that keeps work off the cloud stands. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask whyNotCloud about an increment naming a plugin the checkout holds, one it does not, and both, and read the reason."
+          }
         }
       ]
     },

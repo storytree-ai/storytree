@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { stageTools } from "./tools.mjs";
 import { deliveryAssets, linuxDeliveryAssets, macDeliveryAssets } from "./delivery-assets.mjs";
 import { builderEnv, packagedSigning, unsignedEnv } from "./mac-signing.mjs";
+import { namedDownloadFailure } from "./download-failure.mjs";
 
 process.env.ELECTRON_BUILDER_7Z_FILTER ??= "BCJ";
 const version = process.env.STORYTREE_RELEASE_VERSION;
@@ -23,6 +24,6 @@ await build({
   ...(mac ? { mac: [] } : process.platform === "linux" ? { linux: [] } : { win: [] }),
   publish: "never",
   ...(Object.keys(extraMetadata).length === 0 ? {} : { config: { extraMetadata, ...identity } }),
-});
+}).catch((error) => { throw namedDownloadFailure(error); });
 const built = version ?? JSON.parse(readFileSync(path.join(here, "package.json"), "utf8")).version;
 (mac ? macDeliveryAssets : process.platform === "linux" ? linuxDeliveryAssets : deliveryAssets)(release, built);

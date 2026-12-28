@@ -951,7 +951,7 @@ test("14.22 · the plugins that keep no increment off a cloud lane are those of 
   t.after(() => removeTemp(standing));
   try {
     process.chdir(elsewhere);
-    assert.equal(askCloud({ plugins: ["micks-dev-loop"] }), undefined);
+    assert.equal(askCloud({ plugins: ["micks-agent-runner"] }), undefined);
     assert.equal(askCloud({ plugins: ["voice"] }), stays("voice"));
     assert.equal(askCloud({ plugins: ["made-up-plugin"] }, copy.whyNotCloud), undefined, "a plugin that stands beside the copied runner");
     assert.equal(askCloud({ plugins: ["micks-dev-loop"] }, copy.whyNotCloud), stays("micks-dev-loop"), "a plugin the copied runner's factory/plugins lacks");

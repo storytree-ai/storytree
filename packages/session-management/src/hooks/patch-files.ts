@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { LEADING_SPACE, TRAILING_SPACE, type PatchHunk } from "../claims/patch-hunks.js";
 
 const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s;
@@ -6,7 +8,7 @@ const END_OF_FILE = /^\*\*\* End of File\p{White_Space}*$/u;
 
 type PatchEdit = { path: string; text?: string; sections?: PatchHunk[][] };
 
-export function patchEdits(patch: string): PatchEdit[] {
+export function patchEdits(patch: string, folder = ""): PatchEdit[] {
   const edits: PatchEdit[] = [];
   let adding: (PatchEdit & { text: string }) | undefined;
   let updating: { edit: PatchEdit; hunks: PatchHunk[] } | undefined;
@@ -46,7 +48,7 @@ export function patchEdits(patch: string): PatchEdit[] {
     }
     const file = PATCH_FILE.exec(line)?.[1]?.replace(TRAILING_SPACE, "").replace(/[\t\r]/g, "");
     if (!file) continue;
-    let edit = edits.find((one) => one.path === file);
+    let edit = edits.find((one) => path.resolve(folder, one.path) === path.resolve(folder, file));
     if (edit === undefined) edits.push((edit = { path: file }));
     if (line.startsWith("*** Add File:")) {
       delete edit.sections;

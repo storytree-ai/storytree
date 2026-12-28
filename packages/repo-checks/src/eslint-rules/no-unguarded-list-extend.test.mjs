@@ -481,3 +481,32 @@ test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a 
     ],
   });
 });
+
+test("8.67 · storytree/no-unguarded-list-extend passes fields given as a function that reads the list from what it is given through a ?? or || fallback on its parameter (held in a const, read on the spot, or destructured), and still refuses one that reads only another field through the fallback", () => {
+  const set = (fn) => act(READ, `await library.editIncrement(id, ${fn}, writer);`);
+  lint({
+    valid: [
+      inFile(set(`(stored) => { const now = stored ?? {}; return { links: [...(now.links ?? []), to] }; }`)),
+      inFile(set(`(stored) => ({ links: [...((stored || {}).links ?? []), to] })`)),
+      inFile(set(`(stored) => { const { links: had = [] } = stored ?? {}; return { links: [...had, to] }; }`)),
+    ],
+    invalid: [refused(set(`(stored) => ({ body: (stored ?? {}).body, links: ${OUTSIDE} })`), fromStored("editIncrement", "links"))],
+  });
+});
+
+const SPLIT_BY_LOOP = [EMPTY, `for (const one of note.fields.links) if (one === to) next.unshift(one); else next.push(one);`];
+const SPLIT_BY_SPREADS = [EMPTY, `next.push(...note.fields.links.filter((one) => one === to));`, `next.push(...note.fields.links.filter((one) => one !== to));`];
+
+test("8.67 · storytree/no-unguarded-list-extend passes, outside inOneWrite, a plain copy of the record's list filled at two push sites (a loop's unshift or push, or spreads of two parts of the same read), and still refuses either fill with a new entry pushed too, after it or in the loop's other branch", () => {
+  lint({
+    valid: [
+      inFile(act(READ, ...SPLIT_BY_LOOP, WRITE_NEXT)),
+      inFile(act(READ, ...SPLIT_BY_SPREADS, WRITE_NEXT)),
+    ],
+    invalid: [
+      grown(...SPLIT_BY_LOOP, `next.push(to);`, WRITE_NEXT),
+      grown(...SPLIT_BY_SPREADS, `next.push(to);`, WRITE_NEXT),
+      grown(EMPTY, `for (const one of note.fields.links) if (one === id) next.push(to); else next.push(one);`, WRITE_NEXT),
+    ],
+  });
+});

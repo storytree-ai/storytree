@@ -66,14 +66,14 @@ function tracer(sourceCode) {
     if (definition.type === "Parameter" && isItemList(definition.name.typeAnnotation)) return true;
     const property = propertyOf(definition.name);
     if (!property) return isStored(initialiser(definition), seen);
-    return filledFields.has(property.key.name) || isHolderType(property.parent.typeAnnotation) || (definition.type === "Variable" && isHolder(definition.node.init));
+    return (!property.computed && filledFields.has(property.key.name)) || isHolderType(property.parent.typeAnnotation) || (definition.type === "Variable" && isHolder(definition.node.init));
   }
 
   function isStored(node, seen = new Set()) {
     const list = valueOf(node);
     const either = (...nodes) => nodes.some((one) => isStored(one, seen));
     if (list?.type === "Identifier") return isStoredName(list, seen);
-    if (list?.type === "MemberExpression") return filledFields.has(list.property.name) || isHolder(list.object);
+    if (list?.type === "MemberExpression") return (!list.computed && filledFields.has(list.property.name)) || isHolder(list.object);
     if (list?.type === "CallExpression") return isRead(list) || (keepsTheList(list) && either(unchained(list.callee).object));
     if (list?.type === "ConditionalExpression") return either(list.consequent, list.alternate);
     if (list?.type === "LogicalExpression") return either(list.left, list.right);
@@ -91,7 +91,7 @@ function tracer(sourceCode) {
     const loop = storedLoopAround(call);
     if (!loop) return;
     const list = bare(unchained(call.callee).object);
-    if (list.type === "MemberExpression") filledFields.add(list.property.name);
+    if (list.type === "MemberExpression" && !list.computed) filledFields.add(list.property.name);
     if (list.type !== "Identifier") return;
     const variable = variableOf(sourceCode, list);
     if (variable && variable.scope.block.range[0] <= loop.range[0]) filledLists.add(variable);

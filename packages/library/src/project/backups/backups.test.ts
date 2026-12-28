@@ -239,8 +239,6 @@ test("39.3 · a daily snapshot carries the project's function descriptions, a li
   }
 });
 
-const stampOf = (now: Date): string => `${now.toISOString().replace(/[:.]/g, "-")}.json`;
-
 test("39.6 · backUp writes each page into the partial file before asking for the next, and the published file reads back as the pages together", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-backups-paged-"));
   t.after(() => removeTemp(dir));
@@ -250,7 +248,7 @@ test("39.6 · backUp writes each page into the partial file before asking for th
   const media = { recordId: "term_1", name: "look.png", type: "image/png", size: 3, sha256: "abc", addedAt: "then", bytes: "AAEC" };
   const script: SnapshotPage[] = [{ head }, { records: [row("term_1"), row("term_2")] }, { records: [row("term_3")] }, { history: [event(1), event(2)] }, { history: [event(3)] }, { media: [media] }];
   const now = new Date(head.takenAt);
-  const partial = path.join(dir, "paged", `${stampOf(now)}.partial`);
+  const partial = path.join(dir, "paged", "2026-12-08T00-00-00-000Z.json.partial");
   const seen: string[] = [];
   const rowsOf = (page: SnapshotPage): readonly unknown[] => "records" in page ? page.records : "history" in page ? page.history : "healthRuns" in page ? page.healthRuns : "functionDescriptions" in page ? page.functionDescriptions : "media" in page ? page.media : [page.head];
   async function* pages(): AsyncGenerator<SnapshotPage> {
@@ -271,7 +269,7 @@ test("39.6 · backUp writes each page into the partial file before asking for th
   const whole: ProjectSnapshot = { ...head, records: [row("term_1"), row("term_2"), row("term_3")], history: [event(1), event(2), event(3)], media: [media] };
   assert.deepEqual(await readBackup(file), whole);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), whole, "and is still one JSON value");
-  assert.deepEqual(readdirSync(path.join(dir, "paged")), [stampOf(now)], "no partial is left behind");
+  assert.deepEqual(readdirSync(path.join(dir, "paged")), ["2026-12-08T00-00-00-000Z.json"], "no partial is left behind");
 });
 
 test("39.6 · a page read that throws partway publishes no snapshot for that project and leaves the project's older snapshot", async (t) => {
@@ -319,15 +317,15 @@ test("39.4 · a backup with pruning turned off (keep: Infinity) keeps every olde
   t.after(() => removeTemp(dir));
   const folder = path.join(dir, "kept");
   mkdirSync(folder);
-  const older = Array.from({ length: 40 }, (_, at) => stampOf(new Date(Date.UTC(2026, 0, 1 + at))));
+  const older = Array.from({ length: 40 }, (_, at) => `2026-01-01T00-00-00-${String(at).padStart(3, "0")}Z.json`);
   for (const name of older) writeFileSync(path.join(folder, name), "{}\n");
   writeFileSync(path.join(folder, "notes.txt"), "mine");
   const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "kept", takenAt: "2026-12-08T00:00:00.000Z" };
 
   const written = await backUp({ storytree: { snapshotPages: pagesOf({ ...head, records: [], history: [] }) }, projects: ["kept"], dir, now: new Date(head.takenAt), keep: Infinity });
 
-  assert.deepEqual(written, [path.join(folder, stampOf(new Date(head.takenAt)))]);
-  assert.deepEqual(readdirSync(folder).sort(), [...older, stampOf(new Date(head.takenAt)), "notes.txt"].sort());
+  assert.deepEqual(written, [path.join(folder, "2026-12-08T00-00-00-000Z.json")]);
+  assert.deepEqual(readdirSync(folder).sort(), [...older, "2026-12-08T00-00-00-000Z.json", "notes.txt"].sort());
 });
 
 test("39.4 · a one-line snapshot file, as a deletion wrote before the one writer, reads back as it was", async (t) => {
@@ -341,7 +339,7 @@ test("39.4 · a one-line snapshot file, as a deletion wrote before the one write
     functionDescriptions: [{ hash: "hash-boil", description: "Heats the water.", model: "describer-1" }],
     media: [{ recordId: "term_1", name: "look.png", type: "image/png", size: 3, sha256: "abc", addedAt: "then", bytes: "AAEC" }],
   };
-  const file = path.join(dir, stampOf(new Date(snapshot.takenAt)));
+  const file = path.join(dir, "2026-12-08T00-00-00-000Z.json");
   writeFileSync(file, JSON.stringify(snapshot) + "\n");
 
   assert.deepEqual(await readBackup(file), snapshot);
@@ -352,7 +350,7 @@ test("39.6 · a snapshot already at the name is refused with EEXIST and left as 
   t.after(() => removeTemp(dir));
   const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "taken", takenAt: "2026-12-08T00:00:00.000Z" };
   const folder = path.join(dir, "taken");
-  const taken = stampOf(new Date(head.takenAt));
+  const taken = "2026-12-08T00-00-00-000Z.json";
   const older = "2026-01-01T00-00-00-000Z.json";
   mkdirSync(folder);
   writeFileSync(path.join(folder, taken), "the snapshot already there");
@@ -380,7 +378,7 @@ test("39.6 · a snapshot that appears at the name while the pages are read is re
   t.after(() => removeTemp(dir));
   const head = { format: "storytree-project-snapshot" as const, version: 1 as const, project: "appeared", takenAt: "2026-12-08T00:00:00.000Z" };
   const folder = path.join(dir, "appeared");
-  const taken = stampOf(new Date(head.takenAt));
+  const taken = "2026-12-08T00-00-00-000Z.json";
   const events: string[] = [];
   async function* pages(): AsyncGenerator<SnapshotPage> {
     try {

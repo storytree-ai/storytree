@@ -45,7 +45,7 @@ It reaches storytree only through the packages' declared entries, the Claude Cod
 storytree's own workspace. Its manifest declares the same services (`dispatcher`, `watcher`) and the same interface
 (`./launch`, `./runner`) as the base module, so with `storytree settings set module agent-pool plugin micks-agent-runner`
 the service host runs these services under the same names and experiments' dispatcher resolves these entries.
-Nothing switches it on yet: the switch on the Mint box is its own increment (ADR-1216 D5(e)). Its tests run with
+The Mint box has run it in that place since 2026-11-03. Its tests run with
 storytree's (`pnpm test factory/plugins/micks-agent-runner`), in storytree's CI.
 
 ## The machine file (ADR-1066 D2 G, ADR-1179, ADR-1216 D1)

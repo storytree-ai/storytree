@@ -484,6 +484,11 @@ export function planRun({ root, workspace, decision, flags = {}, record, alone =
   return { decision, units: withAlone(root, [...dirs, ...always], alone, select) };
 }
 
+export function branchPlan({ root, flags = {}, env = process.env, harness, alone, alwaysRun, record, workspace = readWorkspace(root) }) {
+  const decision = scopeFor(root, workspace, { graph: testScope({ flags, env }) === "graph", harness });
+  return planRun({ root, workspace, decision, flags, record, alone, alwaysRun });
+}
+
 export function unitGlobs(unit, { root, alone = [], select = {} } = {}) {
   if (/\.test\.m?[jt]s$/.test(unit)) return [unit];
   if (unit.startsWith(`${INFRA}/`)) return [`${unit}/**/*.test.ts`, `${unit}/**/*.test.mjs`];

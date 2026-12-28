@@ -612,3 +612,16 @@ test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a 
     ],
   });
 });
+
+const OWN_LINKS = `next.push(...to.flatMap((one) => one.fields.links));`;
+const UNHAD_LINKS = `next.push(...to.flatMap((m) => note.fields.links.includes(m) ? [] : [m]));`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, an empty list filled by a flatMap whose callback returns each record's own links and then given a new entry, and a copy of the record's list given by a flatMap only the entries the read lacks, and passes the fill of records' own links alone", () => {
+  lint({
+    valid: [inFile(act(READ, EMPTY, OWN_LINKS, WRITE_NEXT))],
+    invalid: [
+      grown(EMPTY, OWN_LINKS, `next.push(id);`, WRITE_NEXT),
+      grown(COPIED, UNHAD_LINKS, WRITE_NEXT),
+    ],
+  });
+});

@@ -2918,3 +2918,173 @@ test("25.28 · an includes check is still listed as removed where the only compa
   const elsewhere = (first: readonly string[], second: readonly string[]): string => logging(first) + logging(second).replace("3.1 · logs", "3.2 · other logs");
   assert.deepEqual(scanWeakenings({ [FILE]: elsewhere([DISK_FULL], []) }, { [FILE]: elsewhere([], [WHOLE_LOG]) }).map(({ test: title, what }) => ({ title, what })), [{ title: "3.1 · logs", what: goneUnreplaced(DISK_FULL) }]);
 });
+
+const saying = (expected: string): string => `assert.deepEqual(said(), ${expected})`;
+const repinned = (was: string, now: string, assertion = saying): string => `\`${assertion(now)}\` expects \`${now}\` where it expected \`${was}\``;
+const respellings = (changes: Readonly<Record<string, readonly [string, string]>>): Record<string, readonly [readonly string[], readonly string[]]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, now]]) => [change, [[saying(was)], [saying(now)]] as const]));
+const noneListed = (changes: Readonly<Record<string, unknown>>): Record<string, string[]> => Object.fromEntries(Object.keys(changes).map((change) => [change, []]));
+const eachRepinned = (changes: Readonly<Record<string, readonly [string, string]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, now]]) => [change, [repinned(was, now)]]));
+
+test("25.29 · an expected value respelled through map, flatMap, flat, concat, slice, reverse, sort without a comparator or join on an array, or split, concat, slice, trim, toUpperCase or toLowerCase on a string, to a strictly equal value is not listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "map and split, the friction's respelling": ["[[\"library\", \"read\"], [\"question\", \"new\"]]", "[\"library read\", \"question new\"].map((said) => said.split(\" \"))"],
+    "flatMap": ["[\"library\", \"read\", \"question\", \"new\"]", "[\"library read\", \"question new\"].flatMap((said) => said.split(\" \"))"],
+    "flatMap flattening one level only": ["[[\"a\"], [\"b\"]]", "[\"a\", \"b\"].flatMap((name) => [[name]])"],
+    "flat": ["[\"a\", \"b\", [\"c\"]]", "[[\"a\"], [\"b\", [\"c\"]]].flat()"],
+    "flat to a depth": ["[\"a\", \"b\", \"c\"]", "[[\"a\"], [\"b\", [\"c\"]]].flat(2)"],
+    "concat of arrays and values": ["[\"a\", \"b\", \"c\", [\"d\"]]", "[\"a\"].concat([\"b\"], \"c\", [[\"d\"]])"],
+    "slice of an array from a position": ["[\"b\", \"c\"]", "[\"a\", \"b\", \"c\"].slice(1)"],
+    "slice of an array from the end": ["[\"b\"]", "[\"a\", \"b\", \"c\"].slice(-2, -1)"],
+    "reverse": ["[\"b\", \"a\"]", "[\"a\", \"b\"].reverse()"],
+    "sort, which orders numbers as text": ["[1, 10, 9]", "[10, 9, 1].sort()"],
+    "join with a separator": ["\"library read\"", "[\"library\", \"read\"].join(\" \")"],
+    "join with none": ["\"a,b\"", "[\"a\", \"b\"].join()"],
+    "split with a limit": ["[\"a\", \"b\"]", "\"a,b,c\".split(\",\", 2)"],
+    "concat of strings and a number": ["\"library read 2\"", "\"library\".concat(\" read \", 2)"],
+    "slice of a string": ["\"read\"", "\"library read\".slice(8)"],
+    "slice of a string from the end": ["\"rea\"", "\"library read\".slice(-4, -1)"],
+    "trim": ["\"read\"", "\" \\t read \\n\".trim()"],
+    "toUpperCase": ["\"GET\"", "\"Get\".toUpperCase()"],
+    "toLowerCase": ["\"get\"", "\"Get\".toLowerCase()"],
+    "one call on another's result": ["\"B A\"", "\"a,b\".split(\",\").reverse().join(\" \").toUpperCase()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), noneListed(changes));
+});
+
+test("25.29 · an expected literal, object, template or signed number spelled another way but strictly equal, and one built by callbacks that take an index or are nested, is not listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a string's quotes": ["\"say \\\"hi\\\"\"", "'say \"hi\"'"],
+    "a string's escapes": ["\"A\"", "\"\\u0041\""],
+    "a number's digits": ["1000", "1_000"],
+    "a big integer's digits": ["10n", "0xan"],
+    "null and booleans": ["[null, true, false]", "[null].concat(true, false)"],
+    "a plus sign": ["[-3, 3]", "[-3, +3]"],
+    "a minus sign": ["-255", "-0xff"],
+    "a negation": ["false", "!true"],
+    "an object's keys reordered": ["{ name: \"a\", size: 1 }", "{ size: 1, name: \"a\" }"],
+    "an object's keys quoted": ["{ name: \"a\", 1: \"b\" }", "{ \"name\": \"a\", \"1\": \"b\" }"],
+    "an object holding calls": ["[{ said: [\"a\", \"b\"] }]", "[{ said: \"a b\".split(\" \") }]"],
+    "a plain template": ["\"question new\"", "`question new`"],
+    "a template's escapes": ["\"a\\nb\"", "`a\\nb`"],
+    "a template of values": ["\"question new -1\"", "`question ${\"new\"} ${-1}`"],
+    "a callback's index": ["[\"0 a\", \"1 b\"]", "[\"a\", \"b\"].map((name, at) => `${at} ${name}`)"],
+    "a callback returning an object": ["[{ name: \"a\", at: 0 }, { name: \"b\", at: 1 }]", "[\"a\", \"b\"].map((name, at) => ({ name, at: at }))"],
+    "a nested callback reading the outer one's parameter": ["[[\"a1\", \"a2\"], [\"b1\", \"b2\"]]", "[\"a\", \"b\"].map((outer) => [\"1\", \"2\"].map((inner) => outer.concat(inner)))"],
+    "a nested callback shadowing the outer one's parameter": ["[[\"A\", \"B\"]]", "[\"a b\"].map((said) => said.split(\" \").map((said) => said.toUpperCase()))"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), noneListed(changes));
+});
+
+test("25.29 · an equal respelling is not listed under each assert and expect matcher that states an expected value, and where one subject has two, it answers the old value it equals, leaving the other listed", () => {
+  const was = "[\"a b\"]";
+  const now = "[\"a\", \"b\"].join(\" \").split(\",\")";
+  const matchers: Record<string, (expected: string) => string> = {
+    "assert.equal": (expected) => `assert.equal(said(), ${expected})`,
+    "assert.strictEqual": (expected) => `assert.strictEqual(said(), ${expected})`,
+    "assert.deepStrictEqual with a message": (expected) => `assert.deepStrictEqual(said(), ${expected}, "said")`,
+    "assert.partialDeepStrictEqual": (expected) => `assert.partialDeepStrictEqual(said(), ${expected})`,
+    "assert.notDeepEqual": (expected) => `assert.notDeepEqual(said(), ${expected})`,
+    "expect toBe": (expected) => `expect(said()).toBe(${expected})`,
+    "expect toEqual": (expected) => `expect(said()).toEqual(${expected})`,
+    "expect toStrictEqual": (expected) => `expect(said()).toStrictEqual(${expected})`,
+    "expect not.toEqual": (expected) => `expect(said()).not.toEqual(${expected})`,
+  };
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    ...Object.fromEntries(Object.entries(matchers).map(([matcher, assertion]) => [matcher, [[assertion(was)], [assertion(now)]] as const])),
+    "expect toHaveLength": [["expect(said()).toHaveLength(2)"], ["expect(said()).toHaveLength(+2)"]],
+  };
+  assert.deepEqual(listedForEach(changes), noneListed(changes));
+  assert.deepEqual(listedFor([saying("1"), saying("2")], [saying("+2"), saying("3")]), [repinned("1", "3")]);
+});
+
+test("25.29 · an expected value respelled to one that differs, in type, order, sign, keys or what a call returns, is still listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a number for a string": ["1", "\"1\""],
+    "a number for a big integer": ["1n", "1"],
+    "another item": ["[\"a\", \"b\"]", "[\"a\", \"c\"].concat()"],
+    "another order": ["[\"a\", \"b\"]", "[\"b\", \"a\"]"],
+    "another order by reverse": ["[\"a\", \"b\"]", "[\"a\", \"b\"].reverse()"],
+    "numbers sorted as text": ["[1, 9, 10]", "[10, 9, 1].sort()"],
+    "a minus sign added": ["1", "-1"],
+    "a minus zero": ["0", "-0"],
+    "a plus for a minus": ["[-3]", "[+3]"],
+    "a negation": ["true", "!true"],
+    "an object's value": ["{a: 1, b: 2}", "{b: 2, a: 3}"],
+    "an object's extra key": ["{a: 1}", "{a: 1, b: null}"],
+    "an object's lost key": ["{a: 1, b: 2}", "{a: 1}"],
+    "a template's value": ["\"a b\"", "`a ${\"c\"}`"],
+    "a map callback's result": ["[\"a1\"]", "[\"a\"].map((name) => name.concat(2))"],
+    "a map callback's index": ["[\"a1\", \"b2\"]", "[\"a\", \"b\"].map((name, at) => name.concat(at))"],
+    "a flatMap one level deep": ["[\"a\"]", "[\"a\"].flatMap((name) => [[name]])"],
+    "a flat one level deep": ["[\"a\", \"b\"]", "[\"a\", [[\"b\"]]].flat()"],
+    "a concat that keeps an inner list": ["[1, 2]", "[1].concat([[2]])"],
+    "a slice of an array": ["[\"a\", \"b\"]", "[\"a\", \"b\", \"c\"].slice(1)"],
+    "a join with the default separator": ["\"a b\"", "[\"a\", \"b\"].join()"],
+    "a split": ["[\"a b\"]", "\"a b\".split(\" \")"],
+    "a string concat in another order": ["\"ab\"", "\"b\".concat(\"a\")"],
+    "a string slice": ["\"read\"", "\"library read\".slice(7)"],
+    "a trim": ["\" a \"", "\" a \".trim()"],
+    "an upper case": ["\"Get\"", "\"get\".toUpperCase()"],
+    "a lower case": ["\"Get\"", "\"GET\".toLowerCase()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), eachRepinned(changes));
+});
+
+test("25.29 · an expected value built from a name, another call, a comparator, a regular expression, a spread, an operator, a callback that is not a plain arrow returning one value, a computed or __proto__ key, an optional call or a call that would throw is still listed as re-pinned, however equal it looks", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a name": ["[\"a\", \"b\"]", "[FIRST, \"b\"]"],
+    "a name in a callback": ["[\"a\"]", "[\"a\"].map((name) => FIRST)"],
+    "a name in a template": ["\"a b\"", "`a ${SECOND}`"],
+    "a shorthand name": ["{a: 1}", "{a}"],
+    "a member": ["2", "\"ab\".length"],
+    "filter": ["[\"a\"]", "[\"a\"].filter((name) => name)"],
+    "repeat": ["\"aa\"", "\"a\".repeat(2)"],
+    "replace": ["\"a b\"", "\"a-b\".replace(\"-\", \" \")"],
+    "a global function": ["\"1\"", "String(1)"],
+    "a static method": ["[\"a\"]", "Object.keys({a: 1})"],
+    "a sort with a comparator": ["[\"a\", \"b\"]", "[\"a\", \"b\"].sort(() => 0)"],
+    "a split on a regular expression": ["[\"a\", \"b\"]", "\"a b\".split(/ /)"],
+    "an array spread": ["[\"a\", \"b\"]", "[...[\"a\"], \"b\"]"],
+    "an object spread": ["{a: 1}", "{...{a: 1}}"],
+    "a spread argument": ["\"ab\"", "\"a\".concat(...[\"b\"])"],
+    "an added pair of strings": ["\"ab\"", "\"a\" + \"b\""],
+    "an added pair of numbers": ["2", "1 + 1"],
+    "a condition": ["1", "true ? 1 : 2"],
+    "a block body": ["[[\"a\", \"b\"]]", "[\"a b\"].map((said) => {return said.split(\" \");})"],
+    "a function expression": ["[\"a\"]", "[\"a\"].map(function (name) {return name;})"],
+    "a named callback": ["[\"1\"]", "[1].map(String)"],
+    "a destructured array parameter": ["[\"a\"]", "[[\"a\", \"b\"]].map(([first]) => first)"],
+    "a destructured object parameter": ["[\"a\"]", "[{name: \"a\"}].map(({name}) => name)"],
+    "a defaulted parameter": ["[\"a\"]", "[\"a\"].map((name = \"b\") => name)"],
+    "a rest parameter": ["[[\"a\"]]", "[\"a\"].map((...all) => all.slice(0, 1))"],
+    "an async callback": ["[\"a\"]", "[\"a\"].map(async (name) => name)"],
+    "a computed key": ["{a: 1}", "{[\"a\"]: 1}"],
+    "a __proto__ key beside the others": ["{a: 1}", "{a: 1, __proto__: 1}"],
+    "a __proto__ key on both sides": ["{__proto__: null, a: 1}", "{a: 1, __proto__: null}"],
+    "an optional call": ["[\"a\", \"b\"]", "\"a b\"?.split(\" \")"],
+    "an optional method": ["\"A\"", "\"a\".toUpperCase?.()"],
+    "an array's call on a string": ["\"ba\"", "\"ab\".reverse()"],
+    "a string's call on an array": ["\"a\"", "[\"a\"].trim()"],
+    "a map with no callback": ["[\"a\"]", "[\"a\"].map()"],
+    "a callback that would throw": ["[\"1\"]", "[1].map((one) => one.trim())"],
+    "a call on null": ["\"a\"", "null.trim()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), eachRepinned(changes));
+});
+
+test("25.29 · an equal respelling made under another matcher or on another subject does not keep the lost assertion, which is listed as re-pinned or loosened as before", () => {
+  const was = "assert.equal(count(), 1)";
+  const changed = "assert.equal(count(), 2)";
+  const listed = "`assert.equal(count(), 2)` expects `2` where it expected `1`";
+  assert.deepEqual(listedForEach({
+    "another matcher": [[was], [changed, "assert.strictEqual(count(), +1)"]],
+    "another subject": [[was], [changed, "assert.equal(total(), +1)"]],
+    "a looser matcher": [[was], ["assert.notEqual(count(), +1)"]],
+  }), {
+    "another matcher": [listed],
+    "another subject": [listed],
+    "a looser matcher": ["`assert.equal(count(), 1)` is loosened to `assert.notEqual(count(), +1)`"],
+  });
+});

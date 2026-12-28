@@ -68,7 +68,7 @@
     },
     "patchedDependencies": {
       "app-builder-lib": "patches/app-builder-lib.patch",
-      "playwright-core": "patches/playwright-core.patch"
+      "playwright-core@1.60.0": "patches/playwright-core.patch"
     }
   }
 }

@@ -1,0 +1,56 @@
+name: Playwright trial (never merged)
+on:
+  push:
+    branches: ["scratch/playwright-trial-*"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        job: [repeats, faults]
+    runs-on: ${{ matrix.os }}
+    env:
+      TRIAL_BASH: ${{ matrix.os == 'windows-latest' && 'C:/Program Files/Git/bin/bash.exe' || 'bash' }}
+      PYTHONUTF8: "1"
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+        working-directory: packages/playwright-trial
+      - run: pnpm --filter @storytree/desktop build
+      - name: The Windows patch, as published and ported
+        shell: bash
+        continue-on-error: true
+        run: |
+          node packages/playwright-trial/port.mjs copy
+          for l in today next ported; do echo "== $l"; TRIAL_LIB=$l node --import tsx --test --test-force-exit packages/playwright-trial/node/kill.trial.ts || true; done
+      - run: node packages/playwright-trial/port.mjs
+      - name: Repeats
+        if: matrix.job == 'repeats'
+        shell: bash
+        run: |
+          python packages/playwright-trial/repeat.py trial-out 1 5 T,L,R layout,map,app
+          TRIAL_OUT=trial-out/res bash packages/playwright-trial/run.sh R picture > trial-out/picture.log 2>&1 || true
+          cat trial-out/rows-1.jsonl; tail -25 trial-out/picture.log
+          for f in $(python -c "import json;[print('trial-out/%s-%s-1-%s.log'%(r['case'],r['arm'],r['round'].split('-')[1])) for r in map(json.loads,open('trial-out/rows-1.jsonl')) if not r['ok']]"); do echo "=== $f"; head -60 "$f"; done
+      - name: Faults
+        if: matrix.job == 'faults'
+        shell: bash
+        run: |
+          python packages/playwright-trial/faults.py trial-out L1,M2,A1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trial-${{ matrix.os }}-${{ matrix.job }}
+          path: trial-out
+          retention-days: 3

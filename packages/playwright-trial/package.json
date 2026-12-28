@@ -1,0 +1,30 @@
+{
+  "name": "@storytree/playwright-trial",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Research trial, never merged (increment_5b4d998248d5).",
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@storytree/app-setup": "workspace:*",
+    "@storytree/arc-surface": "workspace:*",
+    "@storytree/base-dev-loop": "workspace:*",
+    "@storytree/desktop": "workspace:*",
+    "@storytree/forest": "workspace:*",
+    "@storytree/forest-world": "workspace:*",
+    "@storytree/knowledge-core": "workspace:*",
+    "@storytree/library": "workspace:*",
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/map-renderer": "workspace:*",
+    "@storytree/test-waits": "workspace:*",
+    "@react-three/fiber": "^9.6.1",
+    "@types/node": "^24.13.6",
+    "electron": "44.9.3",
+    "esbuild": "^0.28.2",
+    "playwright-core": "1.60.0",
+    "playwright-core-next": "npm:playwright-core@1.66.1",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "tsx": "^4.23.15"
+  }
+}

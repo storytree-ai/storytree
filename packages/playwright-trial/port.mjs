@@ -1,0 +1,11 @@
+import { cpSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const [, , mode] = process.argv, here = import.meta.dirname;
+const from = realpathSync(path.join(here, "node_modules/playwright-core-next"));
+const at = mode === "copy" ? path.join(here, "ported") : from;
+if (mode === "copy") cpSync(from, at, { recursive: true });
+const file = path.join(at, "lib/coreBundle.js"), text = readFileSync(file, "utf8");
+const old = `        if (process.platform === "win32")\n          killProcessTree(spawnedProcess.pid);`;
+if (text.split(old).length !== 2) throw new Error("the kill was not found once");
+writeFileSync(file, text.replace(old, `        if (process.platform === "win32" && (spawnedProcess.exitCode !== null || spawnedProcess.signalCode !== null))\n          return;\n${old}`));
+console.log(`ported into ${path.relative(here, at)}`);

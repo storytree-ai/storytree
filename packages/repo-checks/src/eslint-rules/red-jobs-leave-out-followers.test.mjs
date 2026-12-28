@@ -95,6 +95,13 @@ const INVALID = {
   "RED.has beside an inequality to CANCELLED": refused(code(`export const broke = (checks) => checks.filter((check) => RED.has(check.conclusion) && check.conclusion !== "CANCELLED");`), "checks.filter("),
   "an inequality to SUCCESS beside one to CANCELLED": refused(code(`export const broke = (checks) => checks.some((check) => check.conclusion !== "SUCCESS" && check.conclusion !== "CANCELLED");`), "checks.some("),
   "a destructured conclusion, in lower case": refused(code(`export function redOf(jobs) {`, `  return jobs.find(({ conclusion }) => conclusion !== "success" && conclusion !== "cancelled");`, `}`), "jobs.find("),
+  "an every nested in another list callback, reported on its own line alone": refused(code(
+    `export const excused = runs.every(`,
+    `  (run) => run.jobs.every(`,
+    `    (job) => job.conclusion === "cancelled",`,
+    `  ),`,
+    `);`,
+  ), "(job) =>"),
 };
 
 const VALID = {
@@ -119,7 +126,7 @@ const VALID = {
   "a file outside packages/, apps/ and factory/": inFile(SORT_RUN, "tools/case.ts"),
 };
 
-test("8.70 · in a non-test source file under packages/, apps/ or factory/, storytree/red-jobs-leave-out-followers reports, on the callback's line, an every callback testing that conclusion equals cancelled or timed_out, and a list callback pairing a red test on conclusion with a cancelled test it negates, where the outermost function around it never names FOLLOWERS, naming escape_f4f637f6a978 and FOLLOWERS; a function that names FOLLOWERS, a callback that only skips cancelled jobs, half a shape, a test file and a file outside those folders pass", () => {
+test("8.70 · in a non-test source file under packages/, apps/ or factory/, storytree/red-jobs-leave-out-followers reports, on the callback's line, an every callback testing that conclusion equals cancelled or timed_out, and a list callback pairing a red test on conclusion with a cancelled test it negates, where the outermost function around it never names FOLLOWERS, naming escape_f4f637f6a978 and FOLLOWERS, and judges each callback by its own tests, not a nested callback's; a function that names FOLLOWERS, a callback that only skips cancelled jobs, half a shape, a test file and a file outside those folders pass", () => {
   const cases = Object.entries({ ...VALID, ...INVALID });
   const results = oxlint.ruleHits(cases.map(([, { file, text }]) => ({ file, text })));
   assert.equal(results.length, cases.length);

@@ -19,6 +19,7 @@ import { MIN_REPLAY_MS, replayEdited, type FailsOnChange, type Replay } from "./
 import { deletedNames, isSource } from "./deleted.js";
 import { helpersIn, localsIn, readGathered, readThrough, throughCall, throughReturn, type Locals } from "./followed.js";
 import { namesIn, normal, parseProgram, SKIPPED_KEYS, UNPLACED_KEYS, type Node } from "./syntax.js";
+import { sameValue } from "./valued.js";
 
 export const TEST_WEAKENING = "test-weakening";
 
@@ -315,6 +316,7 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
       return candidate;
     };
     const unkept = removed.filter((gone) => take(added.find(({ subject, method, expected }) => subject === gone.subject && method === gone.method && expected === gone.expected)) === undefined)
+      .filter((gone) => take(added.find(({ subject, method, expected, parts }) => subject === gone.subject && method === gone.method && expected !== undefined && gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!))) === undefined)
       .filter((gone) => !gained.some((now) => impliedBy(gone, now, before[one.file]!, after[match.file]!)));
     for (const gone of unkept) {
       const same = take(added.find(({ subject, method }) => subject === gone.subject && method === gone.method));

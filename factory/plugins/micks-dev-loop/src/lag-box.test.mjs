@@ -504,11 +504,13 @@ test("8.59 a benchmark is SlopCodeBench's slop-code run, run directly, by its Py
   for (const [pid, row] of forms) {
     const found = await lagBox.benchmarkRunning({ processes: listing([...LANES, row]) });
     assert.match(found ?? "", /SlopCodeBench/, `${row.trim()}: a benchmark, named`);
+    assert.equal(found, `SlopCodeBench, pid ${pid}`, `${row.trim()}: the one process, named`);
     assert.match(found, new RegExp(`\\b${pid}\\b`), `${row.trim()}: naming its pid`);
     for (const lane of [201, 203, 205, 207]) assert.doesNotMatch(found, new RegExp(`\\b${lane}\\b`), `pid ${lane} is a lane's engine, not the benchmark`);
   }
   const all = await lagBox.benchmarkRunning({ processes: listing(forms.map(([, row]) => row)) });
   for (const [pid] of forms) assert.match(all ?? "", new RegExp(`\\b${pid}\\b`), `of several processes, pid ${pid} is named too`);
+  assert.equal(all, "SlopCodeBench, pids 1287686, 4101, 4103, 4105, 4107, 4109, 4111");
 });
 
 test("8.59 an agent engine whose prompt names the command, and a program that only holds its words or is another slop-code command, are no benchmark", async () => {
@@ -529,17 +531,19 @@ test("8.59 an agent engine whose prompt names the command, and a program that on
 const unwritable = (box) => pausesIn(path.join(box, "no-such-folder"));
 const ended = (ticking) => ticking.then(() => "ended", (error) => error.message);
 
-test("8.59 a lag window with work due that opens beside a running benchmark records NOT RUN naming it and ends at once, writing no pause, reading no quiet and starting no comparison; one with nothing due records nothing", async (t) => {
+test("8.59, 8.49 a lag window with work due that opens beside a running benchmark records NOT RUN naming it and ends at once, writing no pause, reading no quiet and starting no comparison; one with nothing due records nothing", async (t) => {
   const { commits, box } = windowBox(t, 2);
   const { history } = await lagHistory(t);
   await measured(history, commits[1], commits[0]);
   const events = [];
   const opened = [];
-  const window = () => ended(runTick([], { box, home: box, open: (use) => use(history, noLibrary(opened)), log: () => {}, owners: Object.fromEntries(NAMES.map((action) => [action, "contract_test"])), benchmark: async () => "SlopCodeBench, pid 1287686", quiet: async () => void events.push("quiet"), sleep: async () => void events.push("sleep"), pauses: unwritable(box), run: async () => (events.push("run"), { state: "not-run", reason: "a test's run" }) }));
+  const said = [];
+  const window = () => ended(runTick([], { box, home: box, open: (use) => use(history, noLibrary(opened)), log: (line) => said.push(line), owners: Object.fromEntries(NAMES.map((action) => [action, "contract_test"])), benchmark: async () => "SlopCodeBench, pid 1287686", quiet: async () => void events.push("quiet"), sleep: async () => void events.push("sleep"), pauses: unwritable(box), run: async () => (events.push("run"), { state: "not-run", reason: "a test's run" }) }));
   assert.equal(await window(), "ended", "no pause is written at any moment: the pause files' folder is missing, so writing one would fail the window");
   assert.deepEqual({ events, opened }, { events: [], opened: [] }, "no quiet read, no wait, no comparison, no verdict minted");
   const last = (await history.read()).at(-1);
   assert.deepEqual([last.purpose, last.state, last.reason], ["tick", "not-run", "a benchmark is running: SlopCodeBench, pid 1287686"]);
+  assert.equal(said.at(-1), "lag:box: a benchmark is running: SlopCodeBench, pid 1287686", "tick.log says why the window ended");
 
   await measured(history, commits[2], commits[1]);
   const before = await history.read();
@@ -547,7 +551,7 @@ test("8.59 a lag window with work due that opens beside a running benchmark reco
   assert.deepEqual(await history.read(), before, "main is measured: a benchmark beside a window with nothing due records nothing");
 });
 
-test("8.59 a lag window given no benchmark of its own looks at the box's processes, as ps lists them, and ends beside SlopCodeBench", { skip: process.platform === "win32" ? "posix only: the fake ps is a shell script, and only the Mint box lists processes" : false }, async (t) => {
+test("8.59 a lag window given no benchmark of its own looks at the box's processes, as ps lists them, and ends beside SlopCodeBench", { skip: process.platform === "win32" ? "platform:posix: the fake ps is a shell script, and only the Mint box lists processes" : false }, async (t) => {
   const { commits, box } = windowBox(t, 2);
   const { history } = await lagHistory(t);
   await measured(history, commits[1], commits[0]);
@@ -647,7 +651,7 @@ test("8.58 pnpm lag:box start on a box where the service cannot be started is re
   }
 });
 
-test("8.58 the command pnpm lag:box start runs systemctl to start the service and prints where to follow it, and exits failing with systemd's reason and the install command when it cannot", { skip: process.platform === "win32" ? "posix only: the fake systemctl is a shell script, and only the Mint box has systemd" : false }, async (t) => {
+test("8.58 the command pnpm lag:box start runs systemctl to start the service and prints where to follow it, and exits failing with systemd's reason and the install command when it cannot", { skip: process.platform === "win32" ? "platform:posix: the fake systemctl is a shell script, and only the Mint box has systemd" : false }, async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "lag-box-systemd-"));
   t.after(() => removeTemp(dir));
   const calls = path.join(dir, "calls");

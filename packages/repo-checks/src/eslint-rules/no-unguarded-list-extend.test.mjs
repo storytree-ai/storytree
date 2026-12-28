@@ -534,3 +534,41 @@ test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a 
     ],
   });
 });
+
+const LENGTH_IN_OBJECT = `{ id: to, at: note.fields.links.length }`;
+const LENGTH_IN_TEMPLATE = `\`\${to} \${note.fields.links.length}\``;
+const LENGTH_JOINED = `to + " " + note.fields.links.length`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, a copy of the record's list with a new entry pushed that only mentions the read: a function call given the list, an object, a template literal or a joined string held in a const, and the joined string pushed on the spot", () => {
+  const pushed = (...push) => grown(COPIED, ...push, WRITE_NEXT);
+  lint({
+    valid: [],
+    invalid: [
+      pushed(`next.push(makeEntry(note.fields.links, to));`),
+      pushed(`const entry = ${LENGTH_IN_OBJECT};`, `next.push(entry);`),
+      pushed(`const entry = ${LENGTH_IN_TEMPLATE};`, `next.push(entry);`),
+      pushed(`const entry = ${LENGTH_JOINED};`, `next.push(entry);`),
+      pushed(`next.push(${LENGTH_JOINED});`),
+    ],
+  });
+});
+
+const OVER_READ = `for (const one of note.fields.links)`;
+const COPY_EACH = `${OVER_READ} next.push({ ...one });`;
+const SEEN_OR_SAME = `${OVER_READ} if (one.id === id) next.push({ ...one, seen: true }); else next.push(one);`;
+const HELD_SEEN = `const seen = { ...one, seen: true };`;
+const HELD_SEEN_OR_SAME = `${OVER_READ} if (one.id === id) { ${HELD_SEEN} next.push(seen); } else next.push(one);`;
+
+test("8.67 · storytree/no-unguarded-list-extend refuses, outside inOneWrite, an empty list filled in a for-of over the read with a changed copy of each entry and then given a new one, and passes that fill alone, a changed copy (pushed on the spot or held in a const) in one branch with the entry itself in the other, a held changed copy of every entry, and each entry run through a function with nothing else", () => {
+  const filled = (...body) => inFile(act(READ, EMPTY, ...body, WRITE_NEXT));
+  lint({
+    valid: [
+      filled(COPY_EACH),
+      filled(SEEN_OR_SAME),
+      filled(HELD_SEEN_OR_SAME),
+      filled(`${OVER_READ} { ${HELD_SEEN} next.push(seen); }`),
+      filled(`${OVER_READ} next.push(clean(one));`),
+    ],
+    invalid: [grown(EMPTY, COPY_EACH, `next.push(to);`, WRITE_NEXT)],
+  });
+});

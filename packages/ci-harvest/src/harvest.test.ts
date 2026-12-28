@@ -34,6 +34,7 @@ function logOf(unit: string, tests: readonly string[]): string {
 
 function watcherOf(reading: Partial<WatcherReading> = {}): WatcherReading {
   return {
+    FOLLOWERS: new Set(["verify", "automerge"]),
     reachOf: (files) => new Set(files.map((file) => /^(packages\/[^/]+)\//.exec(file)?.[1]).filter((dir): dir is string => dir !== undefined)),
     readFailures: (runs, reach) => {
       const units = new Set<string>();
@@ -119,10 +120,14 @@ test("1.1 · The harvest counts a failed run of a workflow that tests no code, o
     failed(5, { pr: 50 }),
     failed(6, { createdAt: "2026-11-01T08:00:00Z" }),
     failed(7),
+    failed(8, { pr: 80 }),
+    failed(9, { pr: 90 }),
   ];
   const jobs: Record<number, RunJob[]> = {
     4: [{ name: "verify on Linux", conclusion: "cancelled", steps: 5, log: "" }, { name: "verify on Windows", conclusion: "timed_out", steps: 5, log: "" }],
     5: [{ name: "verify on Linux", conclusion: "failure", steps: 5, log: "2026-11-17T08:00:00Z error TS2322: Type 'string' is not assignable" }],
+    8: [{ name: "verify on Linux", conclusion: "cancelled", steps: 5, log: "" }, { name: "verify on Windows", conclusion: "timed_out", steps: 5, log: "" }, { name: "verify", conclusion: "failure", steps: 3, log: "" }, { name: "automerge", conclusion: "failure", steps: 3, log: "" }],
+    9: [{ name: "verify on Linux", conclusion: "success", steps: 5, log: "" }, { name: "verify on Windows", conclusion: "success", steps: 5, log: "" }, { name: "verify", conclusion: "failure", steps: 3, log: "" }],
   };
   const api = (one: FailedRun) => ({ id: one.id, run_attempt: 1, name: one.workflow, event: one.event, head_sha: one.head, head_branch: one.branch, conclusion: one.conclusion, created_at: one.createdAt, pull_requests: one.pr === undefined ? [] : [{ number: one.pr }] });
   const page = (some: FailedRun[]) => ({ workflow_runs: [...some, ...Array.from({ length: 100 - some.length }, () => runs[0]!)].map(api) });
@@ -147,25 +152,25 @@ test("1.1 · The harvest counts a failed run of a workflow that tests no code, o
   const watcher = watcherOf();
 
   const first = await harvest({ library, source, ledger, watcher, now: NOW });
-  assert.deepEqual({ runs: first.runs, infra: first.infra, ownHealth: first.ownHealth, noTest: first.noTest, already: first.already, unread: first.unread }, { runs: 6, infra: 3, ownHealth: 1, noTest: 1, already: 0, unread: 1 },
-    "the release run, the timed-out run and the run whose jobs only timed out or were cancelled are infra; own health's is skipped; one before the window is not listed; one GitHub could not be read for is counted");
-  assert.deepEqual(read, [4, 5, 7], "only a CI run's jobs are read");
+  assert.deepEqual({ runs: first.runs, infra: first.infra, ownHealth: first.ownHealth, noTest: first.noTest, already: first.already, unread: first.unread }, { runs: 8, infra: 4, ownHealth: 1, noTest: 2, already: 0, unread: 1 },
+    "the release run, the timed-out run, the run whose jobs only timed out or were cancelled and the run where only jobs that follow others failed beside them are infra; a run whose only red job is verify is red on no named test; own health's is skipped; one before the window is not listed; one GitHub could not be read for is counted");
+  assert.deepEqual(read, [4, 5, 7, 8, 9], "only a CI run's jobs are read");
   assert.ok(listing.asked.some((route) => route.endsWith("page=10")) && !listing.asked.some((route) => route.endsWith("page=11")), "ten pages of failed runs are read, and no more");
-  assert.deepEqual(named, [40, 50], "a merge-queue run's pull request is the one its branch names, a pull request run's the one GitHub lists");
+  assert.deepEqual(named, [40, 50, 80, 90], "a merge-queue run's pull request is the one its branch names, a pull request run's the one GitHub lists");
   assert.deepEqual(flakes, [], "nothing here is a flake");
   assert.deepEqual(written, [], "nor a real failure");
   const text = harvestText(first);
-  assert.match(text, /^Harvested 6 failed runs \(0 already harvested before\):/);
+  assert.match(text, /^Harvested 8 failed runs \(0 already harvested before\):/);
   assert.match(text, /1 GitHub could not read/);
-  assert.match(text, /infra: 3 \(a workflow that tests no code, or only a timeout or a cancel\); own health's, skipped: 1; red on no named test: 1/, "both counts are printed");
+  assert.match(text, /infra: 4 \(a workflow that tests no code, or only a timeout or a cancel\); own health's, skipped: 1; red on no named test: 2/, "both counts are printed");
   const { rows } = await db.query<{ run_id: string; sorted: string }>("SELECT run_id, sorted FROM ci_harvested WHERE project = $1 ORDER BY run_id", [project]);
-  assert.deepEqual(rows.map(({ run_id, sorted }) => [Number(run_id), sorted]), [[1, "infra"], [2, "own-health"], [3, "infra"], [4, "infra"], [5, "no-test"]]);
+  assert.deepEqual(rows.map(({ run_id, sorted }) => [Number(run_id), sorted]), [[1, "infra"], [2, "own-health"], [3, "infra"], [4, "infra"], [5, "no-test"], [8, "infra"], [9, "no-test"]]);
 
   read.length = 0;
   const again = await harvest({ library, source, ledger, watcher, now: NOW });
-  assert.deepEqual({ already: again.already, infra: again.infra, ownHealth: again.ownHealth, noTest: again.noTest }, { already: 5, infra: 0, ownHealth: 0, noTest: 0 }, "a run harvested once is never sorted again");
+  assert.deepEqual({ already: again.already, infra: again.infra, ownHealth: again.ownHealth, noTest: again.noTest }, { already: 7, infra: 0, ownHealth: 0, noTest: 0 }, "a run harvested once is never sorted again");
   assert.deepEqual(read, [7], "nor read again, while one GitHub could not be read for is read again");
-  assert.match(harvestText(again), /^Harvested 1 failed run \(5 already harvested before\):/);
+  assert.match(harvestText(again), /^Harvested 1 failed run \(7 already harvested before\):/);
 
   const harvestVerb = HARVEST_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "ci")!;
   const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };

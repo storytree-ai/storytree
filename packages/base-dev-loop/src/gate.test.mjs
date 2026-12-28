@@ -332,6 +332,18 @@ test("1.6 · a change that selects a unit takes the hold, after the contributed 
   assert.equal(run.code, 0, run.said);
 });
 
+test("1.6 · a caller that gives no scope takes the hold, even on a clean checkout with no change against origin/main", async (t) => {
+  const root = branch(t, tested);
+  const calls = [];
+  const output = [];
+
+  const code = await gate({ root, hold: async () => (calls.push("take"), () => calls.push("release")), log: (line) => output.push(line), run: async (step) => (calls.push(step), 0) });
+
+  assert.deepEqual(calls, ["check:lint", "check:spelling", "take", "typecheck", "test", "release"], output.join("\n"));
+  assert.doesNotMatch(output.join("\n"), NO_HOLD);
+  assert.equal(code, 0, output.join("\n"));
+});
+
 test("1.6 · a scope that runs everything, as with an unreadable origin/main, takes the hold even where it finds no unit", async (t) => {
   const root = branch(t, untested);
   const readable = await scoped(root);

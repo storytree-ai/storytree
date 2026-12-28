@@ -198,9 +198,9 @@ class PgReviews implements Reviews {
     const record = await library.get(question);
     if (record === null || record.type !== "question") throw new Error(`${question} is not a question in project "${library.name}": an owner's grant is his settled answer to one. Find his question: storytree question list --arc ${arc}`);
     const fields = record.fields as { lifecycle: string; answer?: string; settledAt?: string; links?: string[] };
-    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review. Once he has answered: storytree question settle ${question} --answer "<his answer>"`);
+    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review. Once he has answered: storytree question settle ${question} --answer "<his answer>" --project ${library.name}`);
     const links = fields.links ?? [];
-    if (!links.includes(increment) && !(await heldWhenSettled(library, increment, question))) throw new Error(`${question} does not link ${increment} and did not hold it when he settled it, so its answer grants ${change} nothing. If he was asked about this increment, link it: storytree library edit ${question} --links ${[...links, increment].join(",")} --project ${library.name}`);
+    if (!links.includes(increment) && !(await heldWhenSettled(library, increment, question))) throw new Error(`${question} does not link ${increment} and did not hold it when he settled it, so its answer grants ${change} nothing. If he was asked about this increment, link it: storytree library edit ${question} --links ${[...links, increment].join(",")} --project ${library.name} --read ${(await library.history({ id: question, newest: 1 }))[0]!.seq}`);
     return inTransaction(this.#pool, async (client) => {
       const { rows } = await client.query<{ iteration: number; taken_at: Date }>(
         "SELECT iteration, taken_at FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC LIMIT 1 FOR UPDATE",

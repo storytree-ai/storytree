@@ -2648,6 +2648,73 @@ test("15.86 · a template title renumbered, reworded or moved after its red run 
   }
 });
 
+test("15.86 · a template title whose fixed text holds \" › \", renumbered in place or moved to another file after its red run, keeps a run saved bare or under a suite, while a moved one does not take another test's run whose earlier segment differs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-template-separator-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const from = "packages/website/src/a.test.ts";
+    const to = "packages/teaching-cards/src/b.test.ts";
+    const renumbered = "packages/library/src/c.test.ts";
+    mkdirSync(join(dir, "packages/library/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/website/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/teaching-cards/src"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), ".pgtest/\n");
+    writeFileSync(join(dir, "packages/library/src/a.ts"), "export const a = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "work");
+    const tests = (...cases: [title: string, body: string][]) => ['import { test } from "node:test";', ...cases.map(([title, body]) => `test(\`${title}\`, () => {\n  ${body}\n});`), ""].join("\n");
+    writeFileSync(join(dir, renumbered), tests(
+      ["2.1 · opens ${what} › shuts ${how}", "check(1, 1);"],
+      ["2.3 · lifts ${what} › drops ${how}", "check(2, 2);"],
+    ));
+    writeFileSync(join(dir, from), tests(
+      ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
+      ["website 3.2 · packs ${what} › ships ${how}", "check(4, 4);"],
+      ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
+      ["3.4 · unwinds ${what} › rests ${how}", "check(6, 6);"],
+    ));
+    git("add", "-A");
+    git("commit", "-q", "-m", "tests");
+    const seen = git("rev-parse", "HEAD");
+    mkdirSync(join(dir, ".pgtest"));
+    writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), [
+      { file: renumbered, test: "2.1 · opens a door › shuts it" },
+      { file: renumbered, test: "suite › 2.3 · lifts a lid › drops it" },
+      { file: from, test: "3.1 · fills a cup › drains it" },
+      { file: from, test: "outer › inner › website 3.2 · packs a box › ships it" },
+      { file: from, test: "3.4 · unwinds a spring › rests it" },
+    ].map((row) => JSON.stringify({ head: seen, ...row })).join("\n") + "\n");
+
+    git("mv", from, to);
+    writeFileSync(join(dir, renumbered), tests(
+      ["2.2 · opens ${what} › shuts ${how}", "check(1, 1);"],
+      ["2.4 · lifts ${what} › drops ${how}", "check(2, 2);"],
+    ));
+    writeFileSync(join(dir, to), tests(
+      ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
+      ["teaching-cards 1.2 · packs ${what} › ships ${how}", "check(4, 4);"],
+      ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
+    ));
+    git("add", "-A");
+    git("commit", "-q", "-m", "move and renumber");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => a.test.localeCompare(b.test)), [
+      { file: renumbered, test: "2.2 · opens ${what} › shuts ${how}", red: true },
+      { file: renumbered, test: "2.4 · lifts ${what} › drops ${how}", red: true },
+      { file: to, test: "3.1 · fills ${what} › drains ${how}", red: true },
+      { file: to, test: "3.3 · winds ${what} › rests ${how}", red: false },
+      { file: to, test: "teaching-cards 1.2 · packs ${what} › ships ${how}", red: true },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("15.86 · a saved red kill run of the change naming a test that fits a template title makes it red in the change's own checkout and an outside one; one that is not red or names another test's literal title leaves it listed with no saved red run and taken as a red-run hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

@@ -61,7 +61,7 @@ function toolLine(common: Pick<NewLine, "session" | "harness" | "source" | "fold
   if (typeof command !== "string") return undefined;
   const isPatch = tool === "apply_patch" || (tool === "Bash" && command.includes("*** Begin Patch"));
   if (isPatch) {
-    const files = patchFiles(command);
+    const files = patchFiles(command, common.folder);
     return files.length === 0 ? undefined : { ...common, kind: "file-edited", files };
   }
   return tool === "Bash" ? { ...common, kind: "command-run", command, ...(isText(call) ? { call } : {}) } : undefined;

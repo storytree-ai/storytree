@@ -52,8 +52,8 @@ listed by the key it is routed by (`arrive:k->part` in, `part->leave:k` out):
 Knowledge artifacts reaches round Data schema's entry into `src/schema`, and Library API round Factory and product's into
 `src/project`; those parts lie in other capabilities, so each is named by its whole folder. A road that reaches the part it
 enters (project into knowledge, on Knowledge artifacts and Ranked search) is tinted, with its gate's posts, and not named.
-Library API's one clash road leaves it with no gate inside it, so no post of its is tinted. The survey is read fresh from
-this checkout and the library, so which capabilities carry the most clash roads moves as their code does.
+Library API's one clash road leaves it with no gate inside it, so no post of its is tinted. These pictures read the survey fresh from the checkout and the library of their day (since 2026-12-29 a run
+draws the committed `code-rows` seed), so which capabilities carry the most clash roads moves as their code does.
 
 Taken by `node --import tsx packages/map-renderer/testing/view/nested-parts/capture.mjs pr911 --clashes --capabilities 3`.
 

@@ -839,6 +839,22 @@
             "by": "test-criterion",
             "reason": "A test can dry-run the sweep on a fixture folder and compare the folder before and after."
           }
+        },
+        {
+          "title": "27.5 · Given --help, the sweep's command prints its usage and changes nothing",
+          "description": "`node src/sweep.mjs --help`, alone or beside other arguments, `install --help` included, prints the usage naming the sweep, its --dry-run and --lanes options and install, exits 0, sweeps no file and installs no timer.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a fixture folder holding files a sweep would delete, and compare the folder, the output and the exit code."
+          }
+        },
+        {
+          "title": "27.6 · Given an argument it does not know, the sweep's command refuses with its usage and changes nothing",
+          "description": "Any argument but install, --dry-run and --lanes with its folder (for install, any but --dry-run), or a --lanes with no folder after it, makes the command name that argument and print the usage on the error stream, exit 1, sweep no file and install no timer. With no argument, as the daily timer runs it, it still sweeps the lanes folder.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command with each such argument on a fixture folder holding files a sweep would delete, and compare the folder, the error and the exit code."
+          }
         }
       ]
     },

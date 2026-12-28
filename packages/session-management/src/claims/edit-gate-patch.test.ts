@@ -269,8 +269,9 @@ async function withCheckout(body: (world: { checkout: string; library: Library; 
 test("5.137 · the edit gate judges a capability.json a random Codex apply_patch edits, on disk or added by the same patch, by the lines Codex leaves, blank lines and line ends aside, with the file on disk as its base: hunk lines differing in White_Space at either end or in typographic quotes, dashes and spaces, hunks under an @@ line or closed by *** End of File or only adding, several Update File sections, LF and CRLF files, and a hunk that stands nowhere changing nothing (escape_851e2d4506e5)", async (t) => {
   await withCheckout(async ({ checkout, as }) => {
     const fileOf = (nth: number) => `packages/visitor-can-sign-up/src/part${nth}/capability.json`;
-    const batches = fc.array(codexEdits(JSON_FILE), { minLength: 1, maxLength: 8, size: "max" });
-    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 30 }, fc.asyncProperty(batches, async (batch) => {
+    const batches = fc.array(codexEdits(JSON_FILE), { minLength: 24, maxLength: 24 })
+      .map((batch) => Object.assign(batch, { [fc.toStringMethod]: () => `${batch.length} patches, the failing one named below` }));
+    await propertyCheck(t, { why: { pattern: "escape_851e2d4506e5" }, runs: 4 }, fc.asyncProperty(batches, async (batch) => {
       const edits = batch.map((one, nth) => ({ ...one, file: fileOf(nth), patch: one.patch.replaceAll(`File: ${JSON_FILE}\n`, `File: ${fileOf(nth)}\n`) }));
       for (const { file, disk } of edits) {
         mkdirSync(path.join(checkout, path.dirname(file)), { recursive: true });

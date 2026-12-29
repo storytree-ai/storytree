@@ -732,7 +732,7 @@ for (const door of ["adr", "library"] as const) {
   });
 }
 
-test("31.36 · adr list --project <project> lists that project's decisions, its filters applied to them, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async () => {
+test("31.36 · adr list --project <project> lists that project's decisions, its filters applied to them, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async (t) => {
   const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
   await withStorytree([factoryName, productName, outsideName], async (storytree) => {
     const factory = await storytree.openProject(factoryName);
@@ -740,9 +740,13 @@ test("31.36 · adr list --project <project> lists that project's decisions, its 
     const product = await storytree.openProject(productName);
     await product.recordFactory(factoryName);
     await storytree.openProject(outsideName);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T12:00:00.000Z") });
+    t.after(() => t.mock.timers.reset());
     const factoryRule = await factory.recordDecision({ status: "accepted", title: "Factory ferry", text: "D1. The factory's.", loadBearing: true });
     const bearing = await product.recordDecision({ status: "accepted", title: "Ferries run", text: "D1. Run.", loadBearing: true });
+    t.mock.timers.tick(1);
     const plain = await product.recordDecision({ status: "accepted", title: "Ferries are blue", text: "D1. Blue." });
+    t.mock.timers.tick(1);
     const proposed = await product.recordDecision({ status: "proposed", title: "Ferries fly", text: "D1. Fly.", loadBearing: true });
 
     const list = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "list")!;

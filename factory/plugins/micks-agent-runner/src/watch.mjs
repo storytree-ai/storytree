@@ -18,7 +18,7 @@ import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDULE_URL, watchNode } from "./node-watch.mjs";
-import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, nightlyOnGitHub, raisedSince, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
+import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
@@ -248,10 +248,11 @@ export const asRun = (run, jobs) => ({ id: run.id, sha: run.head_sha, created: r
   conclusion: run.conclusion, attempt: run.run_attempt, url: run.html_url, repo: run.repository?.full_name ?? REPO.replace(/^repos\//, ""), job: jobs && failedJob(jobs),
   ...(jobs && securityJobs(jobs).length ? { security: securityJobs(jobs) } : {}) });
 
-async function headRuns(read, runs) {
+async function headRuns(read, runs, verdicts) {
   const head = runs[0] && runs[0].status === "completed" && runs[0].conclusion !== "success" ? await read.jobs(runs[0]) : undefined;
   const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head)) : null;
-  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault } : asRun(run));
+  const failed = head && verdicts ? verdicts(await read.log(runs[0], head)) : undefined;
+  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault, ...(failed ? { failed } : {}) } : asRun(run));
 }
 
 export async function releasesOnGitHub({ repo, now = Date.now,
@@ -267,8 +268,12 @@ export async function releasesOnGitHub({ repo, now = Date.now,
     attempts.push({ ...asRun(run, jobs), ...(fault ? { fault } : {}), ...(fault && macShortage(jobs, await read.log(run, jobs)) ? { shortage: true } : {}) });
   }
   const main = await headRuns(read, (await read.json(`${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30`)).workflow_runs);
-  const nightly = await headRuns(read, (await read.json(`${REPO}/actions/workflows/macos-nightly.yml/runs?branch=main&per_page=5`)).workflow_runs);
-  return { release, ...judgeReleases({ release, attempts, main, now: now() }), nightly: judgeNightly(nightly, { now: now() }) };
+  const nightlies = {};
+  for (const nightly of NIGHTLIES) {
+    const runs = (await read.json(`${REPO}/actions/workflows/${nightly.workflow}/runs?branch=main&per_page=5`)).workflow_runs;
+    nightlies[nightly.key] = judgeNightly(await headRuns(read, runs, nightly.verdicts), { now: now(), nightly });
+  }
+  return { release, ...judgeReleases({ release, attempts, main, now: now() }), ...nightlies };
 }
 
 const recordPath = (dir, pr) => join(dir, `${pr}.json`);
@@ -1103,8 +1108,14 @@ export async function main(args, box = {}) {
     out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
     return 0;
   }
+  const after = args.includes("--nightly") ? args[args.indexOf("--nightly") + 1] : undefined;
+  const nightly = after && !after.startsWith("--") ? after : NIGHTLIES[0].key;
+  const stop = args.includes("--nightly") ? nightly : "release";
+  if (args[0] === "release-fix" && !NIGHTLIES.some((one) => one.key === nightly)) {
+    out(`--nightly takes ${NIGHTLIES.map((one) => one.key).join(" or ")}, or no name for the macOS one, not "${nightly}"`);
+    return 2;
+  }
   if (args[0] === "release-fix" && args.includes("--refused")) {
-    const stop = args.includes("--nightly") ? "nightly" : "release";
     const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
     const recorded = await recordFix({ dir: b.dir, stop, refused: true, capability: flag("--capability"), holder: flag("--holder"), now: b.now });
     out(recorded ? `Recorded the claim refusal on the ${stop} stop: it does not count against the fix limit.`
@@ -1112,7 +1123,6 @@ export async function main(args, box = {}) {
     return recorded ? 0 : 1;
   }
   if (args[0] === "release-fix" && /^--(pr|question)$/.test(args[1] ?? "") && args[2]) {
-    const stop = args.includes("--nightly") ? "nightly" : "release";
     const recorded = await recordFix({ dir: b.dir, stop, ...(args[1] === "--pr" ? { pr: Number(args[2]) } : { question: args[2] }) });
     out(recorded ? `Recorded ${args[2]} on the ${stop} stop: the watcher starts no other fix session while it is open.`
       : `No ${stop} stop is recorded: nothing to attach it to.`);
@@ -1140,7 +1150,7 @@ export async function main(args, box = {}) {
     if (!found.length) out("no hand-offs");
     return 0;
   }
-  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly] | forget | run | status`); return 2; }
+  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly [${NIGHTLIES.map((one) => one.key).join("|")}]] | forget | run | status`); return 2; }
   const say = b.say ?? ((line) => out(line));
   const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
   if (args[0] === "run") {

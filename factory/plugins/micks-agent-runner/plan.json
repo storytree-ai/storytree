@@ -430,6 +430,14 @@
             "by": "test-criterion",
             "reason": "A test can retry a flake, then show a conflict or a queue removal on the same head and check whether a fix session starts."
           }
+        },
+        {
+          "title": "16.12 · In the factory's copy of the watcher, a handed-over pull request the merge queue removed for failed checks, its own checks green, is put back once on that head before any fix session starts",
+          "description": "The factory's twin of storytree's agent-pool contract 4.76. Inputs: a handed-over pull request, open and out of the merge queue, whose latest removal was for failed checks more than ten minutes ago; its head's checks; its queue removals; and what the watcher has already done on that head. Outputs: when every check on the head has finished, its latest verify passed, it is neither a draft nor labelled hold, GitHub reads it as mergeable, and it is the only failed-checks removal since that verify finished, the watcher enqueues it at that head and starts no session, whatever sessions ran before. The put-back counts as no session. For ten minutes after an accepted put-back the watcher waits for GitHub to show it queued; one still out after that, or removed again on that head, gets the watcher's usual handling of a queue red. A second removal since verify is never put back, whoever made the first put-back, so the Requeue workflow (.github/workflows/requeue.yml), which stays as it is and counts the same removals, and the watcher never both put one back. A new head is put back afresh. Errors: a refused enqueue is tried again at the next look; the third refusal on a head gets the usual handling at that same look. Any other removal reason is left as today. (increment_50d9f4fb8ee2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can show the watcher a queue removal with the head's checks green, and check for one enqueue and no session, then a second removal and check a fix session starts."
+          }
         }
       ]
     },

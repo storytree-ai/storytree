@@ -4,12 +4,18 @@ import { closeSync, mkdtempSync, openSync, readFileSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "node:test";
+import { after, test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
 import { authFile, removeKey, resolveKey, saveKey } from "./index.js";
 import { withLock } from "./keys.js";
+
+const throwaway = mkdtempSync(path.join(tmpdir(), "storytree-keys-run-"));
+process.env.STORYTREE_HOME = path.join(throwaway, "store");
+process.env.HOME = throwaway;
+process.env.USERPROFILE = throwaway;
+after(() => removeTemp(throwaway));
 
 function scratch(t: { after(fn: () => void): void }): string {
   const dir = mkdtempSync(path.join(tmpdir(), "storytree-keys-"));
@@ -133,4 +139,37 @@ test("1.6: a !command that could not reach its host is marked unreachable, one r
     assert.equal(error.unreachable, false);
     return true;
   });
+});
+
+test("with no home given, a save in this process or a child lands under the test file's throwaway folder", async () => {
+  const tsx = import.meta.resolve("tsx");
+  const index = new URL("./index.ts", import.meta.url).href;
+  const inChild = (name: string) => new Promise<void>((resolve, reject) => {
+    const script = `import { saveKey } from ${JSON.stringify(index)}; saveKey(${JSON.stringify(name)}, "placeholder");`;
+    const child = spawn(process.execPath, ["--import", tsx, "--input-type=module", "--eval", script], { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`the child saving ${name} exited ${code}: ${stderr}`))));
+  });
+  const landsInThrowaway = async (route: string) => {
+    saveKey(`${route}-here`, "placeholder");
+    await inChild(`${route}-child`);
+    const file = authFile();
+    const within = path.relative(throwaway, file);
+    assert.ok(!within.startsWith("..") && !path.isAbsolute(within), `with STORYTREE_HOME ${route}, the writes landed in ${file}, outside the test file's throwaway folder ${throwaway}`);
+    const saved = Object.keys(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>);
+    assert.deepEqual(saved.filter((name) => name.startsWith(`${route}-`)).sort(), [`${route}-child`, `${route}-here`]);
+  };
+
+  const before = process.env.STORYTREE_HOME;
+  try {
+    assert.ok(before, "STORYTREE_HOME is not set for the test file, so a save cannot be checked with it set");
+    await landsInThrowaway("set");
+    delete process.env.STORYTREE_HOME;
+    await landsInThrowaway("unset");
+  } finally {
+    if (before === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = before;
+  }
 });

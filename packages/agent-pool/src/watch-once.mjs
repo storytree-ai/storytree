@@ -284,7 +284,7 @@ async function flaked(c, record, pull) {
   const { pr } = record;
   const last = record.fixes.at(-1);
   const failures = pull.failures;
-  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head)) return true;
+  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)))) return true;
   const flake = failures?.outside && !repeats(record.fixes, failures);
   if (!(flake && record.fixes.length < c.cap && (c.refresh || c.rerun))) return false;
   if (await retry(c, record, pull)) c.dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);

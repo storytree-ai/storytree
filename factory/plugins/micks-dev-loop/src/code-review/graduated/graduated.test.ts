@@ -2370,7 +2370,7 @@ test("22.10 · in a testing/ script origin/main already has, only the lines the 
   });
 });
 
-test("22.10 · a changed helper in a testing/ folder a src/ folder holds, however deep, is not read by the hand-written wait check, its polling loop and waitForTimeout included; the same lines in a testing/ folder outside src/ trip", (t: TestContext) => {
+test("22.10 · a changed helper in a testing/ folder a src/ folder holds, however deep, has no hand-written wait trip for its polling loop or waitForTimeout; the same lines in a testing/ folder outside src/ trip", (t: TestContext) => {
   const at = checkout(t, { "packages/x/src/index.ts": "// base\n" });
   const retry = ["export async function retry(page) {", "  for (let attempt = 0; attempt < 20; attempt++) {", "    await page.waitForTimeout(50);", "  }", "}", ""].join("\n");
   write(at, {
@@ -2385,6 +2385,192 @@ test("22.10 · a changed helper in a testing/ folder a src/ folder holds, howeve
   assert.deepEqual(found, {
     ran: true,
     trips: [{ check: "hand-written-wait", file: "packages/x/testing/proof.mjs", line: 2, helper: "waitUntil" }],
+  });
+});
+
+test("22.19 · the leak's own instance: session-manager's src/testing/private-home.ts as at f9a0c9d, removing its mkdtemp home by rmSync in a process exit handler, trips the hand-written wait check at line 8 naming removeTemp; the same helper removing it through removeTemp trips nothing", (t: TestContext) => {
+  const file = "factory/plugins/session-manager/src/testing/private-home.ts";
+  const head = [
+    'import os from "node:os";',
+    'import path from "node:path";',
+  ];
+  const home = [
+    "",
+    'const home = mkdtempSync(path.join(os.tmpdir(), "session-manager-home-"));',
+    "process.env.HOME = home;",
+    "process.env.USERPROFILE = home;",
+  ];
+  const at = checkout(t, { "factory/plugins/session-manager/src/index.ts": "// base\n" });
+  write(at, { [file]: ['import { mkdtempSync, rmSync } from "node:fs";', ...head, ...home, 'process.on("exit", () => rmSync(home, { recursive: true, force: true }));', ""].join("\n") });
+  git(at, "add", "-A");
+
+  assert.deepEqual(graduatedChecks(at), { ran: true, trips: [{ check: "hand-written-wait", file, line: 8, helper: "removeTemp" }] });
+
+  write(at, {
+    [file]: ['import { mkdtempSync } from "node:fs";', ...head, 'import { after } from "node:test";', 'import { removeTemp } from "@storytree/test-waits";', ...home, "after(() => removeTemp(home));", ""].join("\n"),
+  });
+
+  assert.deepEqual(graduatedChecks(at), { ran: true, trips: [] });
+});
+
+test("22.19 · in a changed helper under a testing/ folder a src/ folder holds, however deep, an rm, rmSync, rmdir or rmdirSync of a folder the file made with mkdtemp trips the hand-written wait check at its line naming removeTemp; another removal, a removeTemp call, one marked as under test or in a string or comment, a helper starting with a shebang, and a file under src/ that no testing/ folder holds are not trips", (t: TestContext) => {
+  const at = checkout(t, { "packages/x/src/index.ts": "// base\n" });
+  const leak = ['const home = mkdtempSync(path.join(tmpdir(), "h-"));', 'process.on("exit", () => rmSync(home, { recursive: true, force: true }));', ""].join("\n");
+  write(at, {
+    "packages/x/src/lib/testing/deep/home.mjs": leak,
+    "packages/x/src/testing/removals.ts": [
+      'const made = mkdtempSync(path.join(tmpdir(), "a-"));',
+      'const real = realpathSync(mkdtempSync(path.join(tmpdir(), "b-")));',
+      'process.once("exit", () => rmSync(made, { recursive: true, force: true }));',
+      "export async function dispose(t) {",
+      "  t.after(() => rmdirSync(real));",
+      '  const work = await mkdtemp(path.join(tmpdir(), "c-"));',
+      "  try {",
+      "    await run(work);",
+      "  } finally {",
+      "    await rm(work, { recursive: true, force: true });",
+      "  }",
+      "  await rmdir(work);",
+      '  await rm(await mkdtemp(path.join(tmpdir(), "d-")), { recursive: true });',
+      '  rmSync(path.join(made, "inside"), { recursive: true, force: true });',
+      "  rmSync(other);",
+      "  await removeTemp(made);",
+      "  rmSync(made); // the removal is the behaviour under test",
+      "  const child = `rmSync(made, { recursive: true })`;",
+      '  const text = "rmSync(made)";',
+      "  // rmSync(made);",
+      "  /* rmSync(made); */",
+      "}",
+      "",
+    ].join("\n"),
+    "packages/x/src/testing/spawned.mjs": `#!/usr/bin/env node\n${leak}`,
+    "packages/x/src/home.ts": leak,
+    "packages/x/src/testing.ts": leak,
+    "packages/x/src/testing-tools/home.ts": leak,
+    "packages/x/src/contesting/home.ts": leak,
+    "src/testing/at-root.js": leak,
+  });
+  git(at, "add", "-A");
+
+  const trip = (file: string, line: number) => ({ check: "hand-written-wait", file, line, helper: "removeTemp" });
+  assert.deepEqual(graduatedChecks(at), {
+    ran: true,
+    trips: [
+      trip("packages/x/src/lib/testing/deep/home.mjs", 2),
+      ...[3, 5, 10, 12, 13].map((line) => trip("packages/x/src/testing/removals.ts", line)),
+      trip("src/testing/at-root.js", 2),
+    ],
+  });
+});
+
+test("22.19 · in a src/testing/ helper a bare sleep, a polling loop or a timers/promises import its sleep calls is not a hand-written wait trip, and one sharing a line with a removal of the helper's mkdtemp folder, before or after it, leaves that line's trip naming removeTemp; a .test file under src/testing/ still trips on its sleep", (t: TestContext) => {
+  const at = checkout(t, { "src/index.ts": "// base\n" });
+  write(at, {
+    "src/testing/helper.test.ts": "await delay(5);\n",
+    "src/testing/waits.ts": [
+      'import { mkdtempSync, rmSync } from "node:fs";',
+      'import { setTimeout as pause } from "node:timers/promises";',
+      'const dir = mkdtempSync("w-");',
+      "export async function retry(page, ready, cell) {",
+      "  await pause(100);",
+      "  await delay(50);",
+      "  await new Promise((resolve) => setTimeout(resolve, 20));",
+      "  Atomics.wait(cell, 0, 0, 25);",
+      "  while (!ready()) await sleep(5);",
+      "  while (!ready()) await new Promise((resolve) => setImmediate(resolve));",
+      "  for (let attempt = 0; attempt < 20; attempt++) {",
+      "    rmSync(dir, { recursive: true, force: true });",
+      "    await page.waitForTimeout(50);",
+      "  }",
+      "  await delay(10); rmSync(dir);",
+      "  rmSync(dir); await delay(10);",
+      "  rmSync(dir); await pause(10);",
+      "  while (!ready()) await sleep(5); rmSync(dir);",
+      "  rmSync(dir); while (!ready()) await sleep(5);",
+      "  Atomics.wait(cell, 0, 0, 25); rmSync(dir);",
+      "  rmSync(dir); Atomics.wait(cell, 0, 0, 25);",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  git(at, "add", "-A");
+
+  assert.deepEqual(graduatedChecks(at), {
+    ran: true,
+    trips: [
+      { check: "hand-written-wait", file: "src/testing/helper.test.ts", line: 1, helper: "waitUntil or quietFor" },
+      ...[12, 15, 16, 17, 18, 19, 20, 21].map((line) => ({ check: "hand-written-wait", file: "src/testing/waits.ts", line, helper: "removeTemp" })),
+    ],
+  });
+});
+
+test("22.19 · in src/testing/ helpers only the removals the branch adds trip the hand-written wait check: not one origin/main already has, one a file rename carries, or one the branch moves in from a test file, while a second added for one removed trips; a committed and a staged helper trip, an untracked one does not", (t: TestContext) => {
+  const made = ['import { mkdtempSync, rmSync } from "node:fs";', 'const dir = mkdtempSync("m-");'];
+  const remove = "t.after(() => rmSync(dir, { recursive: true, force: true }));";
+  const at = checkout(t, {
+    "src/big.test.ts": [...made, "const first = 1;", remove, remove, ""].join("\n"),
+    "src/testing/home.ts": [...made, "const kept = 1;", remove, ""].join("\n"),
+    "src/testing/was.ts": [...made, "const second = 2;", "const third = 3;", "process.on(\"exit\", () => rmdirSync(dir));", ""].join("\n"),
+  });
+  git(at, "mv", "src/testing/was.ts", "src/testing/renamed.ts");
+  write(at, {
+    "src/big.test.ts": [...made, "const first = 1;", ""].join("\n"),
+    "src/testing/home.ts": [...made, "const kept = 1;", remove, "await rm(dir, { recursive: true });", ""].join("\n"),
+    "src/testing/moved.ts": [...made, "const fourth = 4;", remove, ""].join("\n"),
+    "src/testing/renamed.ts": [...made, "const second = 2;", "const third = 3;", "process.on(\"exit\", () => rmdirSync(dir));", "await rmdir(dir);", ""].join("\n"),
+    "src/testing/twice.ts": [...made, remove, remove, ""].join("\n"),
+  });
+  git(at, "add", "-A");
+  git(at, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "branch");
+  write(at, { "src/testing/staged.ts": [...made, "process.on(\"exit\", () => rmdirSync(dir));", ""].join("\n") });
+  git(at, "add", "--", "src/testing/staged.ts");
+  write(at, { "src/testing/untracked.ts": [...made, "process.on(\"exit\", () => rmSync(dir));", ""].join("\n") });
+
+  const trip = (file: string, line: number) => ({ check: "hand-written-wait", file, line, helper: "removeTemp" });
+  assert.deepEqual(graduatedChecks(at), {
+    ran: true,
+    trips: [
+      trip("src/testing/home.ts", 5),
+      trip("src/testing/renamed.ts", 6),
+      trip("src/testing/staged.ts", 3),
+      trip("src/testing/twice.ts", 4),
+    ],
+  });
+});
+
+test("22.19 · in a src/testing/ helper a removal the branch only moves in from a test file stays exempt when its line also gains a new sleep, before or after it, while a new removal, on a line of its own or beside a moved one, trips naming removeTemp; in a .test file such a line still trips for its sleep", (t: TestContext) => {
+  const made = ['import { mkdtempSync, rmSync } from "node:fs";', 'const dir = mkdtempSync("m-");'];
+  const remove = "rmSync(dir, { recursive: true, force: true });";
+  const removeLater = "await rm(dir, { recursive: true });";
+  const at = checkout(t, {
+    "src/big.test.ts": [...made, remove, removeLater, "await rmdir(dir);", ""].join("\n"),
+    "src/old.test.ts": [...made, "rmdirSync(dir);", ""].join("\n"),
+  });
+  write(at, {
+    "src/big.test.ts": [...made, ""].join("\n"),
+    "src/old.test.ts": [...made, ""].join("\n"),
+    "src/split.test.ts": [...made, "rmdirSync(dir); await delay(10);", ""].join("\n"),
+    "src/testing/home.ts": [
+      ...made,
+      `${remove} await delay(10);`,
+      `await page.waitForTimeout(250); ${removeLater}`,
+      `${remove} await delay(20);`,
+      `await delay(30); ${removeLater}`,
+      "await rmdir(dir); rmSync(dir); await delay(40);",
+      "",
+    ].join("\n"),
+  });
+  git(at, "add", "-A");
+
+  const trip = (file: string, line: number, helper: string) => ({ check: "hand-written-wait", file, line, helper });
+  assert.deepEqual(graduatedChecks(at), {
+    ran: true,
+    trips: [
+      trip("src/split.test.ts", 3, "waitUntil or quietFor"),
+      trip("src/testing/home.ts", 5, "removeTemp"),
+      trip("src/testing/home.ts", 6, "removeTemp"),
+      trip("src/testing/home.ts", 7, "removeTemp"),
+    ],
   });
 });
 

@@ -430,6 +430,12 @@ function sincePart(text: string, head: string): string {
   return whole.slice(whole.lastIndexOf("\n", at) + 1).split("\ndiff --git ")[0]!;
 }
 
+function assertOwnLine(part: string, { record, title, action }: { record: string; title: string; action: string }): void {
+  const own = part.split("\n").filter((line) => line.includes(record));
+  assert.equal(own.length, 1, `${record} has a line of its own: ${part}`);
+  for (const told of [title, action]) assert.ok(own[0]!.includes(told), `the line naming ${record} says ${told}: ${own[0]}`);
+}
+
 const byRecord = <T extends { record: string }>(entries: readonly T[]) => [...entries].sort((a, b) => a.record.localeCompare(b.record));
 
 test("17.30 · a later brief names, by id, title and what happened, each library record and pending plan change written, edited, retired or withdrawn since the last review's brief was issued, alone or beside the diff, and none unchanged; with none it says nothing changed", async () => {
@@ -489,7 +495,7 @@ test("17.30 · a later brief names, by id, title and what happened, each library
       const text = briefText(later);
       assert.doesNotMatch(text, /Nothing changed since/);
       const named = sincePart(text, reviewed);
-      for (const { record, title, action } of expected) for (const told of [record, title, action]) assert.ok(named.includes(told), `the since-the-last-review part names ${told}: ${named}`);
+      for (const entry of expected) assertOwnLine(named, entry);
       for (const unchanged of [quiet, kept]) assert.ok(!named.includes(unchanged), `${unchanged} is unchanged and not named: ${named}`);
       await take(later);
 
@@ -499,7 +505,7 @@ test("17.30 · a later brief names, by id, title and what happened, each library
       assert.deepEqual(both.since?.records, [{ record: quiet, title: "Sweep stale claims", action: "updated" }]);
       assert.match(both.diff, /^\+export const fix = 3;$/m);
       const beside = sincePart(briefText(both), git("rev-parse", "HEAD~1").trim());
-      assert.ok(beside.includes(quiet) && beside.includes("Sweep stale claims"), `the record is named beside the diff: ${beside}`);
+      assertOwnLine(beside, { record: quiet, title: "Sweep stale claims", action: "updated" });
       assert.match(briefText(both), /^\+export const fix = 3;$/m);
     } finally {
       await removeTemp(dir);

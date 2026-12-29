@@ -49,6 +49,27 @@ test("5.2 a story and its decisions print as files, the story's and each capabil
   });
 });
 
+test("5.2 · a decision on several shelves prints every live one on its Front cover of line, in the stored order, wherever the retired story sits in the list", async () => {
+  await withLibrary(async (library) => {
+    const kettle = await library.addStory({ title: "The kettle", description: "The kettle boils water." });
+    const teapot = await library.addStory({ title: "The teapot", description: "The teapot brews tea." });
+    const pouring = await library.addCapability({ story: teapot.id, title: "2 · Pouring", description: "It pours." });
+    const toaster = await library.addStory({ title: "The toaster", description: "The toaster browns bread." });
+    const shelves = { first: [toaster.id, pouring.id, kettle.id], middle: [pouring.id, toaster.id, kettle.id], last: [pouring.id, kettle.id, toaster.id] };
+    for (const [place, frontCoverOf] of Object.entries(shelves)) {
+      await library.recordDecision({ title: `Retired shelf ${place}`, text: "Water stays hot.", status: "accepted", frontCoverOf });
+    }
+    await library.retire(toaster.id, "No toaster after all.");
+
+    const printed = await exportLibrary(library);
+
+    assert.deepEqual(
+      Object.keys(shelves).map((place) => printed.get(`decisions/retired-shelf-${place}.md`)),
+      Object.keys(shelves).map((place) => `# Retired shelf ${place}\n\n- **Front cover of:** stories/teapot.md, capability 2; stories/kettle.md\n\nWater stays hot.\n`),
+    );
+  });
+});
+
 test("5.10 pnpm library:export reads the library the setting names, the app's own or a Postgres address, and says which", { timeout: 180_000 }, async (t) => {
   const { start } = await reach(storytree, "@storytree/local-postgres");
   const base = mkdtempSync(path.join(tmpdir(), "library-export-setting-"));

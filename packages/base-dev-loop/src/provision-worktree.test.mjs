@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { quietFor, removeTemp } from "@storytree/test-waits";
+import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
 import * as provisionWorktree from "./provision-worktree.mjs";
 import { check, hookOutput, provision, serve } from "./provision-worktree.mjs";
-import { linkingInstall, run, script, worktree } from "./testing/provision-worktree-fixtures.mjs";
+import { git, linkingInstall, run, script, worktree } from "./testing/provision-worktree-fixtures.mjs";
 
 test("3.1 a worktree that is installed and current is left alone", (t) => {
   const root = worktree(t, "current");
@@ -294,4 +296,178 @@ test("the tool server starts in a fresh worktree once the session-start install 
   writeFileSync(path.join(root, "node_modules", ".modules.yaml"), "");
   assert.equal(await serving, 0);
   assert.equal(started, 1);
+});
+
+const slashed = (text) => text.replaceAll("\\", "/");
+const naming = (pid) => new RegExp(`\\b${pid}\\b`);
+const lockIn = (gitDir) => path.join(gitDir, "storytree-install.lock");
+const leftIn = (gitDir) => readdirSync(gitDir).filter((name) => name.startsWith("storytree-install"));
+const textOf = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+const holderOf = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).pid : "no lock");
+
+async function gitWorktree(t, condition) {
+  const root = worktree(t, condition);
+  await git(root, "init", "--initial-branch=work");
+  const gitDir = await git(root, "rev-parse", "--absolute-git-dir");
+  return { root, gitDir, lockFile: lockIn(gitDir) };
+}
+
+async function together(t, { failing = "" } = {}) {
+  const { root, gitDir, lockFile } = await gitWorktree(t, "fresh");
+  const report = mkdtempSync(path.join(tmpdir(), "provision-report-"));
+  t.after(() => removeTemp(report));
+  const child = fileURLToPath(new URL("./testing/provision-worktree-child.mjs", import.meta.url));
+  const runs = [];
+  const start = (name) => runs.push(run(process.execPath, ["--import", import.meta.resolve("tsx"), child, root, report, name], { timeout: 90_000 }));
+  const installs = () => textOf(path.join(report, "installs")).split("\n").filter(Boolean).map((line) => line.split(" "));
+  const installers = () => installs().map(([name]) => name);
+  const ended = (name) => existsSync(path.join(report, `${name}.result`));
+  const said = () => textOf(path.join(report, "second.log"));
+  let first, namedWhileWaiting, held;
+  try {
+    start("first");
+    await waitUntil(() => installs().length > 0, 30_000, "the first provision to be installing");
+    first = Number(installs()[0][1]);
+    start("second");
+    namedWhileWaiting = () => said().split("\n").filter((line) => naming(first).test(line));
+    await waitUntil(() => namedWhileWaiting().length > 0 || installers().includes("second") || ended("second"), 30_000, "the second provision to say it waits");
+    assert.deepEqual(installers(), ["first"], `the second does not install while the first is installing\n${said()}`);
+    await quietFor(() => installers().length > 1 || ended("second"), 300, "the second provision going on while the first still installs");
+    held = holderOf(lockFile);
+  } finally {
+    writeFileSync(path.join(report, "go"), failing);
+    await Promise.all(runs);
+  }
+  const results = [];
+  for (const [index, name] of ["first", "second"].entries()) {
+    assert.ok(ended(name), `the ${name} provision finished: ${(await runs[index]).stderr}`);
+    results.push(JSON.parse(readFileSync(path.join(report, `${name}.result`), "utf8")));
+  }
+  assert.equal(held, first, "while it installs, the lock names the first provision's process");
+  return { gitDir, installers: installers(), results, waiting: namedWhileWaiting(), said: said() };
+}
+
+test("3.19 · two provisions started together in one fresh worktree install it once: the second says once that it waits, naming the first's pid, both succeed and no lock is left", async (t) => {
+  const { gitDir, installers, results, waiting, said } = await together(t);
+  assert.deepEqual(installers, ["first"], "one install in total");
+  assert.deepEqual(results.map(({ ok, code }) => ({ ok, code })), [{ ok: true, code: 0 }, { ok: true, code: 0 }], said);
+  assert.equal(waiting.length, 1, `the waiter says it once\n${said}`);
+  assert.match(waiting[0], /wait/i);
+  assert.deepEqual(leftIn(gitDir), [], "no lock is left behind");
+});
+
+test("3.19 · when the first's install fails, its lock is held through the retry and then released, and the provision waiting for it installs the worktree itself", async (t) => {
+  const { gitDir, installers, results, said } = await together(t, { failing: "first" });
+  assert.deepEqual(installers, ["first", "first", "second"], said);
+  assert.deepEqual(results.map(({ ok, code }) => ({ ok, code })), [{ ok: false, code: 1 }, { ok: true, code: 0 }], said);
+  assert.deepEqual(leftIn(gitDir), [], "no lock is left behind");
+});
+
+test("3.19 · an install that throws releases its lock, and the next provision installs", async (t) => {
+  const { root, gitDir, lockFile } = await gitWorktree(t, "fresh");
+  const lock = { waitMs: 500, pollMs: 10 };
+  let held;
+  const throwing = () => {
+    held = holderOf(lockFile);
+    throw new Error("the install blew up");
+  };
+  assert.throws(() => provision({ root, install: throwing, lock }), /the install blew up/);
+  assert.equal(held, process.pid, "the install ran holding the lock");
+  assert.deepEqual(leftIn(gitDir), [], "the lock is released");
+  const ran = [];
+  const next = provision({ root, install: linkingInstall(ran), lock });
+  assert.equal(next.ok, true, next.message);
+  assert.deepEqual(ran, [root]);
+});
+
+test("3.19 · a lock whose process has ended is taken over at once, though just made, and released after the install", async (t) => {
+  const { root, gitDir, lockFile } = await gitWorktree(t, "fresh");
+  const gone = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
+  writeFileSync(lockFile, JSON.stringify({ pid: gone }));
+  const ran = [];
+  const result = provision({ root, install: linkingInstall(ran), lock: { waitMs: 500, pollMs: 10 } });
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(ran, [root]);
+  assert.deepEqual(leftIn(gitDir), [], "the dead holder's lock is gone");
+});
+
+function assertGaveUp(result, lines, lockFile) {
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 1);
+  assert.match(result.message, naming(process.pid), "it names the holder's pid");
+  assert.ok(slashed(result.message).includes(slashed(lockFile)), `it names the lock file ${lockFile}: ${result.message}`);
+  assert.ok(lines.some((line) => line.includes(result.message)), `the message is logged: ${lines.join("\n")}`);
+}
+
+test("3.19 · a live holder is never overtaken, however old its lock: at the wait's limit a linked worktree's waiter gives up without installing, naming the pid and the lock file in its own git folder", async (t) => {
+  const { root: primary } = await gitWorktree(t, "fresh");
+  await git(primary, "add", "-A");
+  await git(primary, "commit", "-q", "-m", "start");
+  const root = `${primary}-linked`;
+  t.after(() => removeTemp(root));
+  await git(primary, "worktree", "add", "-q", root);
+  const lockFile = lockIn(await git(root, "rev-parse", "--absolute-git-dir"));
+  const theirs = JSON.stringify({ pid: process.pid });
+  writeFileSync(lockFile, theirs);
+  const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  utimesSync(lockFile, longAgo, longAgo);
+  const ran = [];
+  const lines = [];
+  const result = provision({ root, install: linkingInstall(ran), log: (line) => lines.push(line), lock: { waitMs: 200, pollMs: 10 } });
+  assert.deepEqual(ran, [], "nothing is installed under a live holder");
+  assertGaveUp(result, lines, lockFile);
+  assert.equal(textOf(lockFile), theirs, "the holder's lock is left as it was");
+});
+
+function noteLock(electron, lockFile) {
+  appendFileSync(
+    path.join(electron, "install.js"),
+    `if (fs.existsSync(${JSON.stringify(lockFile)})) fs.copyFileSync(${JSON.stringify(lockFile)}, path.join(__dirname, "lock-seen"));\n`,
+  );
+  return electron;
+}
+
+test("3.19 · Electron's binary is fetched only under the same lock, waiting for a live holder, while an installed worktree with nothing missing ignores a held lock", async (t) => {
+  const { root, gitDir, lockFile } = await gitWorktree(t, "current");
+  const electron = noteLock(electronPackage(root), lockFile);
+  const theirs = JSON.stringify({ pid: process.pid });
+  const lock = { waitMs: 200, pollMs: 10 };
+  let installs = 0;
+  const lines = [];
+  const attempt = () => provision({ root, install: () => (installs++, { ok: true }), log: (line) => lines.push(line), lock });
+
+  writeFileSync(lockFile, theirs);
+  const refused = attempt();
+  assert.equal(runsOf(electron), 0, "Electron's installer does not run under another's lock");
+  assertGaveUp(refused, lines, lockFile);
+  assert.equal(textOf(lockFile), theirs);
+
+  rmSync(lockFile);
+  assert.equal(attempt().ok, true);
+  assert.equal(runsOf(electron), 1);
+  assert.equal(holderOf(path.join(electron, "lock-seen")), process.pid, "the fetch ran holding the lock");
+  assert.deepEqual(leftIn(gitDir), []);
+
+  writeFileSync(lockFile, theirs);
+  lines.length = 0;
+  const healthy = attempt();
+  assert.equal(healthy.ok, true, healthy.message);
+  assert.equal(installs, 0);
+  assert.equal(runsOf(electron), 1);
+  assert.equal(textOf(lockFile), theirs);
+  assert.ok(!lines.some((line) => naming(process.pid).test(line)), `nothing is waited for: ${lines.join("\n")}`);
+});
+
+test("3.19 · a fresh worktree's Electron fetch runs under the same lock as its install", async (t) => {
+  const { root, gitDir, lockFile } = await gitWorktree(t, "fresh");
+  let electron;
+  const install = (where) => {
+    linkingInstall([])(where);
+    electron = noteLock(electronPackage(where), lockFile);
+    return { ok: true, code: 0 };
+  };
+  assert.equal(provision({ root, install, lock: { waitMs: 500, pollMs: 10 } }).ok, true);
+  assert.equal(runsOf(electron), 1);
+  assert.equal(holderOf(path.join(electron, "lock-seen")), process.pid, "the fetch ran holding the lock");
+  assert.deepEqual(leftIn(gitDir), []);
 });

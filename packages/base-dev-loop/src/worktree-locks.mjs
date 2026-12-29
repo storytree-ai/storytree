@@ -120,15 +120,19 @@ function takeLock(file, scratch, record, patience) {
 function waitForLock(file, record, patience, { waitMs, pollMs, log }) {
   const scratch = `${file}.${process.pid}.${randomUUID()}`;
   const until = Date.now() + waitMs;
+  let written = false;
+  const take = () => {
+    if (!written) writeFileSync(scratch, record);
+    written = true;
+    return takeLock(file, scratch, record, patience);
+  };
   try {
-    writeFileSync(scratch, record);
     for (let said = false; ; sleepSync(pollMs)) {
       let holder;
       try {
-        holder = patiently(() => takeLock(file, scratch, record, patience), patience);
+        holder = patiently(take, patience);
         if (holder === undefined) return { held: true };
-      } catch (error) {
-        if (!PASSING.has(error.code)) throw error;
+      } catch {
         holder = standingHolder(file, record);
         if (holder === undefined) return {};
       }
@@ -137,8 +141,6 @@ function waitForLock(file, record, patience, { waitMs, pollMs, log }) {
       if (!said) log(`provision-worktree: waiting for ${who}, which is installing this worktree (${file})`);
       said = true;
     }
-  } catch {
-    return {};
   } finally {
     tidy(() => rmSync(scratch, { force: true }), patience);
   }

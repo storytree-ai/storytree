@@ -58,6 +58,8 @@ function unreadWrites(main: string, away: string): [string, RegExp][] {
     asWritten(`D="${away}"; echo x > ${away}/\`D=src\`.log; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; : $(echo $(D=src)); echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; : $(echo \`D=src\`); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; y=$( (:); D=src ); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; y=\` (:); D=src \`; echo x > $D/cart.ts`, "$D", "cart.ts"),
   ];
 }
 
@@ -84,6 +86,8 @@ test("3.86 · The test guard reads a variable in a test writer's shell write as 
       "sh -c 'D=$(mktemp -d); echo x > $D/run.mjs'",
       `D="${away}"; echo x > "$D"_notes.md`,
       `. ./env.sh; D="${away}"; echo x > $D/cart.ts`,
+      `D="${away}"; y=$( (:); D="${away}" ); echo x > $D/cart.ts`,
+      `D="${away}"; y=\` (:); D="${away}" \`; echo x > $D/cart.ts`,
     ];
 
     const code = new RegExp(`${literally(path.join(main, "src", "cart.ts"))} is code`);

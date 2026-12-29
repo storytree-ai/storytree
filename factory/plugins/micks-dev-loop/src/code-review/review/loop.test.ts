@@ -1589,6 +1589,114 @@ test("17.20 · a panel is refused, writing nothing, before three reviews are tak
   });
 });
 
+const changedIn = (text: string) => text.split("\n").filter((line) => /^[+-](?![+-])/.test(line));
+
+function readUnder(text: string, folders: readonly string[]): Record<string, string[]> {
+  const read: Record<string, string[]> = Object.fromEntries(["worktree", ...folders].map((folder) => [folder, []]));
+  let under = "worktree";
+  for (const line of text.split("\n")) {
+    under = folders.find((folder) => line.includes(folder)) ?? under;
+    read[under]!.push(...changedIn(line));
+  }
+  return read;
+}
+
+test("17.20, 17.5 · after a re-review with no new commit the review panel's brief still reads the change's whole diff, while each later brief of the reviewer's own prints none of the lines the first review already read", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const dir = branchCheckout();
+    try {
+      const review = async (iteration: number, tripped: Parameters<typeof clean>[2] = {}) => {
+        const brief = await reviews.brief(library, increment, worktreeChange(dir));
+        const taken = await reviews.take(library.name, increment, { ...clean(checks, contracts, tripped, iteration), rejections: brief.judge.map((hit) => ({ hit, accepted: false, why: "still a defect" })) });
+        for (const { id } of taken.hits) await ledger.answer(library.name, id, { answer: "rejected", reason: "not a defect" });
+        return briefText(brief);
+      };
+      assert.deepEqual(changedIn(await review(1, { [checks[0]!]: [{ file: LANE_FILE, line: 2, found: "rebuilt on every write" }] })), ["+export const b = 2;"]);
+      commitLane(dir, "c");
+      assert.deepEqual(changedIn(await review(2)), ["+export const c = 3;"]);
+      assert.deepEqual(changedIn(await review(3)), []);
+      await assert.rejects(reviews.brief(library, increment, worktreeChange(dir)), (error: Error) => error.message.includes(`quality panel ${increment}`));
+
+      const panel = qa.panelBriefText(await reviews.panelBrief(library, increment));
+      assert.deepEqual(changedIn(panel), ["+export const b = 2;", "+export const c = 3;"], panel);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("17.20 · on a change with a factory half and an --also checkout, each slice's panel reads that slice's whole diff of the worktree, and of each outside checkout under its folder, though the latest review's worktree diff held only a fix", async () => {
+  const factory = mkdtempSync(join(tmpdir(), "qa-factory-"));
+  const worktree = join(mkdtempSync(join(tmpdir(), "qa-factory-wt-")), "wt");
+  const dir = branchCheckout();
+  const half = branchCheckout();
+  try {
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    const commit = (cwd: string, source: string, name: string, lines: (suffix: string) => string) => {
+      mkdirSync(join(cwd, source, ".."), { recursive: true });
+      writeFileSync(join(cwd, `${source}.ts`), lines(`${name}Built`));
+      writeFileSync(join(cwd, `${source}.test.ts`), lines(`${name}Pinned`));
+      git(cwd, "add", ".");
+      git(cwd, "commit", "-qm", name);
+    };
+    const checkouts = [[dir, "packages/library/src/own", "own"], [worktree, "plugins/voice/src/door", "factory"], [half, "packages/library/src/also", "also"]] as const;
+    mkdirSync(join(factory, "plugins/voice"), { recursive: true });
+    writeFileSync(join(factory, "plugins/voice/package.json"), JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }));
+    writeFileSync(join(factory, "plugins/voice/plan.json"), JSON.stringify({ story: { title: "Talk by voice" }, capabilities: [{ title: "1 · Connector", proposed: false, contracts: [{ title: "1.1 · A wrong secret is answered 404" }] }] }));
+    git(factory, "init", "-q", "-b", "main");
+    git(factory, "add", ".");
+    git(factory, "commit", "-qm", "first");
+    git(factory, "update-ref", "refs/remotes/origin/main", "HEAD");
+    await withLibrary(async (library, storytree) => {
+      const { checks } = await plan(library);
+      const code = await codeCheck(library);
+      const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
+      const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!;
+      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
+      const reviews = await openReviews(storytree);
+      const ledger = await openLedger(storytree);
+      git(factory, "worktree", "add", "-q", "-b", `claude/increment-${increment.id.slice("increment_".length)}-a1b2c3`, worktree, "main");
+      for (const [cwd, source, name] of checkouts) commit(cwd, source, name, (made) => `export const ${made} = 1;\n`);
+
+      const slices = [
+        { slice: "code", check: code, file: "packages/library/src/own.ts", made: "Built" },
+        { slice: "test", check: checks[0]!, file: "packages/library/src/own.test.ts", made: "Pinned" },
+      ] as const;
+      const review = async (change: string, tripped: Parameters<typeof sliceReturn>[1] = {}) => {
+        const brief = await reviews.brief(library, change, worktreeChange(dir), undefined, factoryPlugins(factory, increment.id), [worktreeChange(half)]);
+        const taken = await reviews.take(library.name, change, { ...sliceReturn(brief, tripped), rejections: brief.judge.map((hit) => ({ hit, accepted: false, why: "still a defect" })) });
+        for (const { id } of taken.hits) await ledger.answer(library.name, id, { answer: "rejected", reason: "not a defect" });
+      };
+      for (const { slice, check, file } of slices) await review(qa.sliceChange(increment.id, slice), { [check]: [{ file, line: 1, found: "rebuilt on every write" }] });
+      for (const { slice } of slices) await review(qa.sliceChange(increment.id, slice));
+      for (const [cwd, source, name] of checkouts) commit(cwd, source, name, (made) => `export const ${made} = 1;\nexport const ${made}Fix = 2;\n`);
+      for (const { slice } of slices) await review(qa.sliceChange(increment.id, slice));
+
+      const folder = realpathSync.native(worktree);
+      for (const { slice, made } of slices) {
+        const change = qa.sliceChange(increment.id, slice);
+        const panel = qa.panelBriefText(await reviews.panelBrief(library, change));
+        const whole = (name: string) => [`+export const ${name}${made} = 1;`, `+export const ${name}${made}Fix = 2;`];
+        const branch = slice === "code" ? ["+export const b = 2;"] : [];
+        assert.deepEqual(readUnder(panel, [folder, half]), {
+          worktree: [...branch, ...whole("own")],
+          [folder]: whole("factory"),
+          [half]: [...branch, ...whole("also")],
+        }, `the ${slice} slice's panel:\n${panel}`);
+      }
+    });
+  } finally {
+    await removeTemp(dir);
+    await removeTemp(half);
+    await removeTemp(factory);
+    await removeTemp(join(worktree, ".."));
+  }
+});
+
 const WHY_UNMET = ["a bad email is kept", "a good email is lost"];
 const GRANT_ONLY_ON_MAINS_GAP = /\bgrant\b[^.]*\bonly\b[^.]*\borigin\/main\b[^.]*\bfix[^.]*\btest that failed before the fix\b/i;
 const GRANT_ALSO_ON_OWN_GAP = /\b(grant|ground)\b[^.]*\bchange's own code\b[^.]*\bfix[^.]*\btest that failed before the fix\b/i;

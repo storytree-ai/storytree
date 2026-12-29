@@ -4486,6 +4486,54 @@ test("15.56 · a code slice's brief with an answer list, of a factory plugin cro
   }, true);
 });
 
+async function voiceSlices(change: (slice: "code" | "test", diff: string) => Promise<Brief>, empty?: true): Promise<Brief[]> {
+  const inTest = addingTo("plugins/voice/src/a.test.ts", 'test("a case", () => {});');
+  const inSource = addingTo("plugins/voice/src/a.ts", "export const a = 1;");
+  const briefs = [await change("code", empty ? inTest : inSource), await change("test", empty ? inSource : inTest)];
+  assert.deepEqual(briefs.map((brief) => [brief.slice, brief.empty]), [["code", empty], ["test", empty]]);
+  return briefs;
+}
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only ask in the factory paragraph for no verdict on each of its contracts, only on those the reviewer answers", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const lines = (await voiceSlices(change, true)).map((brief) => briefText(brief).split("\n").find((line) => line.startsWith("Factory plugins (voice): voice is crossed only")) ?? "");
+    assert.deepEqual(lines.filter((line) => ASKS_EACH_OF.test(line) || /\banswer them\b/i.test(line)), []);
+    for (const line of lines) assert.match(line, ONLY_ANSWERED);
+  }, true);
+});
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only head their contracts asking for no verdict for each, only on one the reviewer answers, and say once that the contracts need no answer", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const briefs = await voiceSlices(change, true);
+    const headings = briefs.map(contractsHeading);
+    assert.deepEqual(headings.filter((heading) => ASKS_EACH.test(heading)), []);
+    for (const heading of headings) assert.match(heading, ONLY_ANSWERED);
+    assert.match(headings[0]!, /^Contracts \(2\): .*"met"/);
+    assert.match(headings[1]!, /^Contracts \(2\): .*"touched"/);
+    assert.deepEqual(briefs.map((brief) => briefText(brief).match(/contracts need no answer/g)?.length), [1, 1]);
+  }, true);
+});
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin whose change was not read asks in the factory paragraph for no answer on each of its contracts, only on those the reviewer answers, still saying one answered met is refused, while a nonempty slice's still asks for each", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const paragraph = (brief: Brief) => briefText(brief).split("\n").find((line) => line.startsWith("Factory plugins (voice): voice's change was not read: ")) ?? "";
+    for (const brief of await voiceSlices(change)) {
+      assert.equal(paragraph(brief), `Factory plugins (voice): voice's change was not read: ${brief.factory?.unread}. Answer each of their contracts not met, saying so: a return answering one met is refused.`);
+    }
+    const empties = await voiceSlices(change, true);
+    for (const brief of empties) {
+      assert.match(brief.factory?.unread ?? "", /no worktree/);
+      assert.ok(paragraph(brief).includes(brief.factory!.unread!), paragraph(brief));
+    }
+    const lines = empties.map(paragraph);
+    assert.deepEqual(lines.filter((line) => ASKS_EACH_OF.test(line) || /\banswer them\b/i.test(line)), []);
+    for (const line of lines) {
+      assert.match(line, ONLY_ANSWERED);
+      assert.match(line, /\bmet is refused\b/i);
+    }
+  }, "unread");
+});
+
 async function numberedStories(library: Library, planned: Record<string, string[]>, imported: Record<string, string[]> = {}) {
   const names = new Map<string, string>();
   const stories: string[] = [];

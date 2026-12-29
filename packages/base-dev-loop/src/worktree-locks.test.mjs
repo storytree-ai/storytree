@@ -573,3 +573,26 @@ test("3.19 · an EPERM, EACCES or EBUSY removing the run's scratch file does not
     }
   }
 });
+
+function sessionStartSeconds(settings) {
+  const hooks = JSON.parse(readFileSync(new URL(`../../../${settings}`, import.meta.url), "utf8")).hooks.SessionStart.flatMap((group) => group.hooks);
+  return hooks.find((hook) => hook.command.includes("provision-worktree.mjs")).timeout;
+}
+
+test("3.19 · the install lock's default wait gives up, naming the holder and the lock file, before the session-start hook's time is up under both the Claude Code and the Codex settings", (t) => {
+  const { gitDir, lock } = gitDirIn(t);
+  writeFileSync(lock, record(OTHER));
+  const advance = skewedClock(t);
+  let looks = 0;
+  answering(t, () => (advance(1_000), ++looks > 2_000 ? "ESRCH" : undefined));
+  const lines = [];
+  const from = Date.now();
+  const result = withInstallLock("/a/worktree", () => assert.fail("the work ran beside a live holder"), { gitDir, pollMs: 1, log: (line) => lines.push(line) });
+  const waited = (Date.now() - from) / 1000;
+  assert.equal(result.ok, false);
+  assert.match(result.message, new RegExp(`\\bprocess ${OTHER}\\b`), result.message);
+  assert.ok(result.message.includes(lock), result.message);
+  assert.equal(lines.at(-1), result.message, "the message is said");
+  const limits = [".claude/settings.json", ".codex/hooks.json"].map((settings) => [settings, sessionStartSeconds(settings)]);
+  assert.deepEqual(limits.filter(([, seconds]) => !(waited < seconds)), [], `the wait gave up only after ${Math.round(waited)} s`);
+});

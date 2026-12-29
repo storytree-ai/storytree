@@ -50,7 +50,8 @@ export function firstError(output) {
   const caret = lines.findIndex((line) => /^\s*\^+\s*$/.test(line));
   const after = caret < 0 ? undefined : lines.slice(caret + 1).find((line) => line.trim() !== "");
   const named = lines.find((line) => /Error: /.test(line));
-  return (after ?? named ?? lines.findLast((line) => line.trim() !== "") ?? "").trim();
+  const first = (after ?? named ?? lines.findLast((line) => line.trim() !== "") ?? "").trim();
+  return /browserType\.launch\b/.test(first) && /signal=SIGSEGV/.test(output) ? `${first} (signal=SIGSEGV)` : first;
 }
 
 function step(root, [script, ...args], timeoutMs) {

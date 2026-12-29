@@ -182,7 +182,8 @@ export async function killRun(server: Pick<Storytree, "ownDatabase">, project: s
   try {
     const env = await postgres.env();
     const unbroken = await run(copy, [test], BRIEF_BUDGET_MS, env, only);
-    const passing = name === undefined ? unbroken.passing : (unbroken.passing ?? []).filter((one) => unbroken.tops?.[one] === name);
+    const under = (entries: readonly string[] = []): string[] => entries.filter((one) => unbroken.tops?.[one] === name);
+    const passing = name === undefined ? unbroken.passing : under(unbroken.failing).length > 0 ? [] : under(unbroken.passing);
     const none = (passing?.length ?? 0) === 0;
     if (none && unbroken.timedOut === true) throw unfinished(test, name);
     if (none && (name !== undefined || !unbroken.passed)) throw new Error(`No ${name === undefined ? "test" : `top-level test titled "${name}"`} in ${test} passes with nothing broken, so it cannot tell ${nameOf(hit, change)}'s break apart.`);

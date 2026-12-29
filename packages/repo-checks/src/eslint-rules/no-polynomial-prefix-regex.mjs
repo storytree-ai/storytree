@@ -1,42 +1,10 @@
-import { regexOf, shorten } from "./nodes.mjs";
+import { atomEnd, compile, GROUP, piecesOf, QUANTIFIER, regexOf, repeats, shorten } from "./nodes.mjs";
 
-const ATOM_ESCAPE = /^\\(?:[pP]\{[^}]*\}|k<[^>]*>|u\{[^}]*\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|c[A-Za-z]|.)/s;
-const QUANTIFIER = /^(?:[*+?]|\{(\d+)(?:,(\d*))?\})\??/;
-const GROUP = /^\((?:\?:|\?<(?![=!])[^>]+>|(?!\?))(.*)\)$/s;
 const TAIL_PROBES = ["", "\n", "\0", "!"];
 const COPIES = 3;
 const CONTROLS = { t: "\t", n: "\n", r: "\r", f: "\f", v: "\v" };
 const POSITIVE_ESCAPE = /^\\[wds]$/;
 const NEGATIVE_CLASS_ESCAPE = /^\\[WDS]$/;
-
-function atomEnd(source, at) {
-  const char = source[at];
-  if (char === "\\") return at + ATOM_ESCAPE.exec(source.slice(at))[0].length;
-  if (char === "[") {
-    let end = at + 1 + (source[at + 1] === "^" ? 1 : 0);
-    while (end < source.length && source[end] !== "]") end += source[end] === "\\" ? 2 : 1;
-    return end + 1;
-  }
-  if (char !== "(") return at + 1;
-  let depth = 0;
-  for (let end = at; end < source.length; end++) {
-    if (source[end] === "\\") end++;
-    else if (source[end] === "[") end = atomEnd(source, end) - 1;
-    else if (source[end] === "(") depth++;
-    else if (source[end] === ")" && --depth === 0) return end + 1;
-  }
-  return source.length;
-}
-
-function atomsOf(source) {
-  const atoms = [];
-  for (let at = 0; at < source.length; ) {
-    const end = atomEnd(source, at);
-    atoms.push(source.slice(at, end));
-    at = end + (QUANTIFIER.exec(source.slice(end))?.[0].length ?? 0);
-  }
-  return atoms;
-}
 
 function alternatives(source) {
   const parts = [];
@@ -60,23 +28,8 @@ function positiveSet(atom) {
   if (POSITIVE_ESCAPE.test(atom) || literalOf(atom) !== undefined) return true;
   if (atom[0] === "[") return atom[1] !== "^" && !(atom.match(/\\.|[^\\]/gs) ?? []).some((token) => NEGATIVE_CLASS_ESCAPE.test(token));
   const body = GROUP.exec(atom)?.[1];
-  return body !== undefined && atomsOf(body).every((inner) => inner === "|" || positiveSet(inner));
+  return body !== undefined && piecesOf(body).every(({ atom: inner }) => inner === "|" || positiveSet(inner));
 }
-
-function repeats(quantifier) {
-  const [, least, most] = QUANTIFIER.exec(quantifier) ?? [];
-  if (quantifier[0] === "?") return false;
-  if (quantifier[0] !== "{") return true;
-  return most === undefined ? Number(least) > 1 : most === "" || Number(most) > 1;
-}
-
-const compile = (source, flags) => {
-  try {
-    return new RegExp(source, flags);
-  } catch {
-    return undefined;
-  }
-};
 
 function pumped(prefix, atom, quantifier, rest, flags) {
   if (prefix === "" || rest === "" || !positiveSet(atom)) return false;
@@ -89,7 +42,7 @@ function find(source, prefix, after, flags) {
     const atom = source.slice(at, end);
     const quantifier = QUANTIFIER.exec(source.slice(end))?.[0] ?? "";
     const next = end + quantifier.length;
-    if (quantifier !== "" && repeats(quantifier)) {
+    if (repeats(quantifier)) {
       return pumped(prefix, atom, quantifier, source.slice(next) + after, flags) ? { prefix, quantifier: atom + quantifier } : undefined;
     }
     const literal = literalOf(atom);

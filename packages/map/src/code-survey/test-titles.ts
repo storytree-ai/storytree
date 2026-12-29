@@ -68,7 +68,7 @@ const FILE_PROOF_BUDGET = 4096;
 export function proofTitles(titles: readonly string[]): SurveyedTest["titles"] {
   let remaining = FILE_PROOF_BUDGET;
   return titles.flatMap(title => {
-    const lead = /^(?:([a-z][a-z0-9-]*)\s+)?(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*):?(?=\s|$)/.exec(title!);
+    const lead = /^(?:([a-z][a-z0-9-]*)\s+)?(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*(?:\s+·\s+\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*(?=\s+·\s))*):?(?=\s|$)/.exec(title!);
     if (!lead) return [];
     const ranges: { first: string; capability: string; start: number; width: number }[] = [];
     let count = 0;

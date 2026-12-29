@@ -26,6 +26,19 @@ function children() {
   };
 }
 
+test("1.1 · Switching a service off while its restart waits for the old run to end starts nothing again", async () => {
+  const clock = handClock();
+  const kids = children();
+  kids.hold();
+  const host = new Supervisor({ clock, start: kids.start(clock), log: () => {} });
+  host.set([{ id: "voice/listen", run: "always" }]);
+  assert.equal(host.restart("voice/listen"), true);
+  host.set([]);
+  kids.started[0]!.end(0);
+  await clock.move(3_600_000);
+  assert.equal(kids.started.length, 1, "the waiting restart starts nothing once the service is switched off");
+});
+
 test("1.2 · An always service that ends starts again, slower each time, until it fails", async () => {
   const clock = handClock();
   const kids = children();
@@ -130,17 +143,4 @@ test("1.4 · Stopping the host while a restart waits for the old run to end star
   await stopping;
   await clock.move(3_600_000);
   assert.equal(kids.started.length, 1, "the waiting restart starts nothing once the host has stopped");
-});
-
-test("1.4 · Switching a service off while its restart waits for the old run to end starts nothing again", async () => {
-  const clock = handClock();
-  const kids = children();
-  kids.hold();
-  const host = new Supervisor({ clock, start: kids.start(clock), log: () => {} });
-  host.set([{ id: "voice/listen", run: "always" }]);
-  assert.equal(host.restart("voice/listen"), true);
-  host.set([]);
-  kids.started[0]!.end(0);
-  await clock.move(3_600_000);
-  assert.equal(kids.started.length, 1, "the waiting restart starts nothing once the service is switched off");
 });

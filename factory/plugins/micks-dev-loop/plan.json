@@ -2295,6 +2295,14 @@
             "by": "test-criterion",
             "reason": "A test can leave a check to two drives, record each verdict in turn, and read standing through both doors and the next brief."
           }
+        },
+        {
+          "title": "17.30 · A change's brief that holds only the diff since its last review (17.5) names, beside that diff, each library record (15.22) and pending plan change the brief lists that was written, edited or retired since the brief of that review was issued, by its id, title and what happened to it, and each pending plan change withdrawn since; it says nothing changed since that review only when the diff holds nothing, no other checkout moved and no such record did; a test slice's brief, which lists no library record, names none",
+          "description": "friction_9684aa72ffc4: a hit answered by rewording a library record read as nothing changed, so the reviewer had nothing to re-check. Planned by storytree increment_1e23806b6326 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a review, edit, add, retire or withdraw a record with no commit, and read what the next brief names; with no record written, it still says nothing changed."
+          }
         }
       ]
     },

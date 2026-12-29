@@ -7,7 +7,7 @@ import { mounted, type DoorWords } from "../../door/commands/verbs.js";
 import { connect as connectLibrary } from "../../index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { capabilityStatus } from "./index.js";
-import { BACKENDS, contractOn, smallPlan } from "./testing/health-record.js";
+import { BACKENDS, contractOn, type Library, smallPlan } from "./testing/health-record.js";
 
 for (const backend of BACKENDS) {
   const contract = contractOn(backend);
@@ -87,6 +87,44 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await read(capability.id), notBuilt(sibling.id), "switched back on with one not verified: proposed again, naming it");
     await health.recordVerified(sibling.id, "passing");
     assert.deepEqual(await read(capability.id), { status: "healthy" }, "switched back on, every contract verified passing");
+  });
+
+  const nestedPlan = async ({ health, work }: Library) => {
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const page = await work.addCapability({ title: "Sign-up page", story: story.id });
+    const button = await work.addCapability({ title: "Sign-up button", story: story.id });
+    const form = await work.addContract({ title: "Shows the form", capability: page.id });
+    const sends = await work.addContract({ title: "Sends on a click", capability: button.id });
+    const flat = await work.projectTree();
+    const nested = { ...flat, stories: flat.stories.map((each) => ({ ...each, capabilities: each.capabilities.map((node) => (node.id === button.id ? { ...node, parent: page.id } : node)) })) };
+    const readPage = async () => {
+      const { status, why } = (await health.annotate(nested)).stories[0]!.capabilities.find((each) => each.id === page.id)!;
+      return { status, why };
+    };
+    return { button, form, sends, readPage };
+  };
+
+  contract("5.6", "with its flag on, a capability of a built story whose own contracts do not fail reads unhealthy once a contract of a capability nested in it is verified failing, its reason failing inside that capability", async (library) => {
+    const { button, form, sends, readPage } = await nestedPlan(library);
+    await library.health.recordVerified(form.id, "not-checked");
+    const failed = await library.health.recordVerified(sends.id, "failing");
+    assert.deepEqual(await readPage(), { status: "unhealthy", why: { reason: "failing", mover: "agent", contracts: [sends.id], inside: [{ capability: button.id, title: "Sign-up button" }], since: failed.at } });
+  });
+
+  contract("5.6", "with its flag on, a capability of a built story stays proposed, naming no contract, while its own contracts all pass and a contract of a capability nested in it is not verified", async (library) => {
+    const { form, readPage } = await nestedPlan(library);
+    await library.health.recordVerified(form.id, "passing");
+    assert.deepEqual(await readPage(), { status: "proposed", why: { reason: "not built", mover: "agent", contracts: [] } });
+  });
+
+  contract("5.6", "with its flag on, a capability of a built story with no contracts reads unhealthy and failing when its tests no contract claims read failing", async ({ health, work }) => {
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const empty = await work.addCapability({ title: "Nothing promised", story: story.id });
+    const reading = await health.recordUnclaimed(empty.id, "failing", { note: "0/1 tests passed" });
+    const why = { reason: "failing", mover: "agent", contracts: [], since: reading.at };
+    const [found] = (await health.annotate()).stories[0]!.capabilities;
+    assert.deepEqual({ status: found!.status, why: found!.why }, { status: "unhealthy", why });
+    assert.deepEqual((await health.worklist()).map((item) => ({ capability: item.capability, status: item.status, why: item.why, failure: item.failure })), [{ capability: empty.id, status: "unhealthy", why, failure: "0/1 tests passed" }]);
   });
 }
 

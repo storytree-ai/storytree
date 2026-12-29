@@ -1577,7 +1577,7 @@ test("17.27 · a panel over a contract not met records escalate, never refusing,
   });
 });
 
-test("17.28, 17.3 · over one contract not met, the refusal tells of the change's own gap beside main's; a panel whose every member grants and names that contract, the fix and the test records grant, each ground read back, and the next brief runs once; with it still not met after that, the refusal goes to the owner and a second panel is refused; members granting on different grounds record grant too", async () => {
+test("17.28, 17.20, 17.3 · over one contract not met, the refusal tells of the change's own gap beside main's; a panel whose every member grants and names that contract, the fix and the test records grant, each ground read back, and the next brief runs once; with it still not met after that, the refusal goes to the owner and a second panel is refused; members granting on different grounds record grant too", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, capability, contracts, checks } = await plan(library);
     const reviews = await openReviews(storytree);

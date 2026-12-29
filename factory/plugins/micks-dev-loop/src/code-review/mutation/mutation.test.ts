@@ -3527,7 +3527,7 @@ test("20.70 · a kill run naming a test that still passes planted is not red tho
   }
 });
 
-test("20.70 · a hit's kill run naming a second test of the file keeps the line of its earlier red run naming another", async () => {
+test("20.70 · a hit's kill run naming a second test of the file keeps the line of its earlier red run naming another, and its not-red line names its own test", async () => {
   const dir = checkout();
   try {
     await withLibrary(async (library, storytree) => {
@@ -3540,7 +3540,9 @@ test("20.70 · a hit's kill run naming a second test of the file keeps the line 
       const listing = await killListing(storytree, library.name, increment);
       const lines = (listing ?? "").split("\n").filter((line) => line.includes(`hit ${hit.id} `));
       assert.equal(lines.filter((line) => line.includes(`red: ${HUGE_FAILS}`)).length, 1, listing);
-      assert.equal(lines.filter((line) => line.includes("not red")).length, 1, listing);
+      const passed = lines.filter((line) => line.includes("not red"));
+      assert.equal(passed.length, 1, listing);
+      assert.ok(passed[0]!.includes(SMALL_TITLE), listing);
     });
   } finally {
     await removeTemp(dir);

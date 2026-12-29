@@ -1860,6 +1860,14 @@
             "by": "test-criterion",
             "reason": "A test can declare tests in a loop, save red runs whose names do and do not fit the title's fixed parts, and read which the brief lists as red and which the take records as a hit."
           }
+        },
+        {
+          "title": "15.87 · A code or test slice's brief whose change's own checkout holds no path of that slice says so naming that checkout by its project, in the words the brief's index of diffs names it by, never as 'this checkout'",
+          "description": "storytree increment_5cf30bfd4e60 (arc_800ebdb0e23d, friction_0a1913098c51): increment_28eb996efaf9's change was in its factory worktree only, and its code brief printed that worktree's diff, four non-test files, and then 'No path outside the test code changed in this checkout.', which its reviewer read as denying the diff just above. The line is about the change's own checkout alone, whether or not another checkout's diff stands above it; what each slice's line says after that (15.54) is unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief each slice of a change whose own checkout holds no path of it, with and without another checkout's diff above, and read which checkout the line names."
+          }
         }
       ]
     },

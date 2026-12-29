@@ -1,0 +1,52 @@
+name: Week behind nightly
+
+# Once a night GitHub opens the real desktop app about a week behind a large project, and the run fails
+# if it does not finish loading, shows an error or uses too much memory (story Desktop app, contracts
+# 1.54 to 1.56). `apps/desktop/check-week-behind.mjs` does the seeding, the two openings and the verdict;
+# a failed run keeps its screenshot, the app's log, its output and the memory readings.
+#
+# It can be run by hand (Actions > Week behind nightly > Run workflow) on any branch, which it checks out.
+
+on:
+  schedule:
+    # 02:47 UTC, an hour before the property checks and clear of the other nightlies.
+    - cron: "47 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: week-behind-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    name: the real app, a week behind
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # pnpm 10.34.7, from package.json's packageManager field.
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @storytree/desktop build
+      - name: Open the real app a week behind
+        run: xvfb-run -a node --import tsx apps/desktop/check-week-behind.mjs
+        env:
+          STORYTREE_WEEK_BEHIND_OUT: ${{ runner.temp }}/week-behind
+      - name: Keep what the check saw
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: week-behind-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/week-behind
+          if-no-files-found: warn
+          retention-days: 14

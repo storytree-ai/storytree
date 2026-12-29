@@ -75,8 +75,9 @@ export function ownFirst(tests: readonly string[], changed: ReadonlySet<string>)
   return [first, tests.filter((test) => !first.includes(test))];
 }
 
-async function restPass(entry: Later, rest: readonly string[], limitOf: NonNullable<Later["limitOf"]>, notRun: { file: string; line: number; why: string }[]): Promise<{ caught: number; entry: Later }> {
-  const why = entry.passing.length > 0 ? OUT_OF_TIME_AFTER_CHANGED : OUT_OF_TIME;
+async function restPass(entry: Later, rest: readonly string[], limitOf: NonNullable<Later["limitOf"]>, notRun: { file: string; line: number; why: string }[], changed: ReadonlySet<string>): Promise<{ caught: number; entry: Later }> {
+  const afterFirst = entry.tests.some((test) => changed.has(test)) ? OUT_OF_TIME_AFTER_CHANGED : OUT_OF_TIME_AFTER_OWN;
+  const why = entry.passing.length > 0 ? afterFirst : OUT_OF_TIME;
   const restPassing = await entry.passingOf(rest);
   const missed: Break[] = [];
   let caught = 0;
@@ -89,11 +90,11 @@ async function restPass(entry: Later, rest: readonly string[], limitOf: NonNulla
   return { caught, entry: { ...entry, tests: [...entry.tests, ...rest], passing: [...entry.passing, ...(restPassing ?? [])], missed } };
 }
 
-export async function restPasses(later: Later[], notRun: { file: string; line: number; why: string }[]): Promise<number> {
+export async function restPasses(later: Later[], notRun: { file: string; line: number; why: string }[], changed: ReadonlySet<string>): Promise<number> {
   let caught = 0;
   for (const [index, entry] of later.entries()) {
     if (entry.rest === undefined || entry.rest.length === 0 || entry.missed.length === 0 || entry.limitOf === undefined) continue;
-    const result = await restPass(entry, entry.rest, entry.limitOf, notRun);
+    const result = await restPass(entry, entry.rest, entry.limitOf, notRun, changed);
     caught += result.caught;
     later[index] = result.entry;
   }

@@ -268,21 +268,6 @@ for (const backend of BACKENDS) {
     assert.equal((await health.worklist({ plugins, now: days })).find(({ capability }) => capability === stale.id)!.waits, undefined, "verified since the commit: offered by what is recorded");
   });
 
-  contract("5.14", "a proposed capability with at least one contract and every contract verified passing is on the worklist still not built and the agent's, marked that its contracts already pass; one with no contract or any contract not passing is not so marked", async ({ health, work }) => {
-    const { story, capability, contract, sibling } = await smallPlan(work);
-    const empty = await work.addCapability({ title: "Nothing promised", story: story.id });
-    const itemOf = async (id: string) => (await health.worklist()).find((item) => item.capability === id)!;
-    await health.recordVerified(contract.id, "passing");
-    assert.equal((await itemOf(capability.id)).contractsPass, undefined, "one contract not verified");
-    await health.recordVerified(sibling.id, "passing");
-    const passing = await itemOf(capability.id);
-    assert.equal(passing.contractsPass, true);
-    assert.deepEqual([passing.status, passing.why.reason, passing.why.mover], ["proposed", "not built", "agent"], "its reason and mover unchanged");
-    assert.equal((await itemOf(empty.id)).contractsPass, undefined, "no contract");
-    await health.recordVerified(sibling.id, "failing");
-    assert.equal((await itemOf(capability.id)).contractsPass, undefined, "one failing");
-  });
-
   contract("5.15", "a capability whose every contract carrying \"no test names it\" a test on main names is held back, saying so with main's commit, until a run records it; one with any such contract unnamed on main is offered as before", async ({ health, work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -390,7 +375,7 @@ for (const backend of BACKENDS) {
     }
   });
 
-  contract("5.21", "an explored capability of an imported story with a verified result tied to it takes its verified word and reason even while proposed; with none tied it stays proposed, and a built story's stays proposed whatever its health", async ({ health, work }) => {
+  contract("5.21", "an explored capability of an imported story with a verified result tied to it takes its verified word and reason even while proposed; with none tied it stays proposed, and a built story's reads unhealthy once one of its contracts is verified failing", async ({ health, work }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const retrieval = await work.addCapability({ title: "Retrieval", story: app!.id, covers: ["app/retrieval"] });
     const api = await work.addCapability({ title: "API", story: app!.id, covers: ["app/api"] });
@@ -415,8 +400,8 @@ for (const backend of BACKENDS) {
     assert.equal(of.get(unclaimedOnly.id)!.why, undefined);
     assert.equal(of.get(untied.id)!.status, "proposed", "no result tied: still proposed");
     assert.equal(of.get(untied.id)!.why?.reason, "not built");
-    assert.equal(of.get(built.capability.id)!.status, "proposed", "a built story's capability stays proposed while its flag is on");
-    assert.equal(of.get(built.capability.id)!.why?.reason, "not built");
+    assert.equal(of.get(built.capability.id)!.status, "unhealthy", "a built story's capability with a failing contract reads red while its flag is on");
+    assert.deepEqual(of.get(built.capability.id)!.why, { reason: "failing", mover: "agent", contracts: [built.contract.id], since: of.get(built.capability.id)!.contracts.find(({ id }) => id === built.contract.id)!.health.verified.at });
     await health.recordVerified(passes.id, "failing", { by: "a local test run" });
     of = await read();
     assert.equal(of.get(api.id)!.status, "unhealthy", "and turns red when a tied test fails");

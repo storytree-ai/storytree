@@ -136,7 +136,10 @@ export function capabilityStatus(proposed: boolean, verified: readonly HealthSta
 }
 
 export function capabilityWhy(proposed: boolean, contracts: readonly { id: string; verified: HealthColumn; proof?: ContractProof["by"] }[]): CapabilityWhy | undefined {
-  if (proposed) return { reason: "not built", mover: "agent", contracts: [] };
+  if (proposed) {
+    const missing = contracts.filter((contract) => contract.verified.state !== "passing");
+    return { reason: "not built", mover: "agent", contracts: missing.length === contracts.length ? [] : missing.map(({ id }) => id) };
+  }
   if (contracts.length === 0) return { reason: "no test names it", mover: "agent", contracts: [] };
   const reasons = contracts.map((contract) => ({ ...contract, reason: contractReason(contract.verified, contract.proof) }));
   const reason = RANKED.find((candidate) => reasons.some((contract) => contract.reason === candidate));

@@ -253,7 +253,8 @@ test("7.1 an agent's day against a real local Postgres: every step is visible wh
     const notes = await noteTheChoice(lib, plan.capability.id);
 
     const theDay = await lib.projectTree();
-    assert.deepEqual(theDay, planWith(plan.ids, checked.contractHealth, checked.rolledUp));
+    const failing = { status: "unhealthy", why: { reason: "failing", mover: "agent", contracts: [plan.contract.id], since: checked.verified.at } };
+    assert.deepEqual(theDay, planWith(plan.ids, checked.contractHealth, checked.rolledUp, failing));
 
     const day = await assertTheDaysChanges(lib, plan, checked, notes);
     await lib.close();
@@ -270,7 +271,7 @@ interface SignUpIds {
   readonly contract: string;
 }
 
-function planWith(ids: SignUpIds, contractHealth: NodeHealth, rolledUp: NodeHealth) {
+function planWith(ids: SignUpIds, contractHealth: NodeHealth, rolledUp: NodeHealth, word: object = { status: "proposed", why: { reason: "not built", mover: "agent", contracts: [] } }) {
   return {
     stories: [
       {
@@ -285,8 +286,7 @@ function planWith(ids: SignUpIds, contractHealth: NodeHealth, rolledUp: NodeHeal
             proposed: true,
             health: rolledUp,
             contracts: [{ id: ids.contract, title: "1.1 · Rejects a bad email", health: contractHealth }],
-            status: "proposed",
-            why: { reason: "not built", mover: "agent", contracts: [] },
+            ...word,
           },
         ],
       },

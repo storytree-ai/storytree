@@ -239,6 +239,10 @@ function assign(argv: readonly Word[], known: Known, folder: string): void {
   }
 }
 
+function unsettle(outside: Known, inside: Known): void {
+  for (const [name, value] of inside) if (outside.get(name) !== value) outside.set(name, null);
+}
+
 function operands(args: readonly string[], valued: readonly string[]): string[] {
   const found: string[] = [];
   for (let i = 0; i < args.length; i += 1) {
@@ -315,7 +319,9 @@ export function shellWrites(command: string, folder: string, given: Known = new 
   const readWithin = ({ word, live }: Word) => {
     for (const { at, name, length, bare } of live) {
       if (!bare || name !== undefined || length === 0) continue;
-      const { files, interpreters } = shellWrites(substitutionText(word, at, at + length), here, new Map(known));
+      const inner = new Map(known);
+      const { files, interpreters } = shellWrites(substitutionText(word, at, at + length), here, inner);
+      unsettle(known, inner);
       found.files.push(...files);
       found.interpreters.push(...interpreters);
     }
@@ -350,10 +356,11 @@ export function shellWrites(command: string, folder: string, given: Known = new 
       if (token.op === ")") {
         const inner = known;
         ({ here, known } = outer.pop() ?? { here, known });
-        for (const [name, value] of inner) if (known.get(name) !== value) known.set(name, null);
+        unsettle(known, inner);
       }
       argv = [];
     }
   }
+  for (const [name, value] of known) given.set(name, value);
   return found;
 }

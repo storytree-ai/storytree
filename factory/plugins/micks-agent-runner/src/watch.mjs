@@ -42,6 +42,7 @@ const HELD_MS = HELD_DAYS * 86_400_000;
 const UNREADABLE_MS = 60 * 60_000;
 const ENQUEUE_TRIES = 3;
 const ENQUEUE_RETRY_MS = 60 * 60_000;
+const REQUEUE_WAIT_MS = 10 * 60_000;
 export const JOBLESS_MS = 30 * 60_000;
 
 export function readPull(pull, { since, now, graceMs, home = HOME }) {
@@ -72,14 +73,20 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
       checks: names, conflict: true, branch: pull.headRefName };
   }
   if (failed.length) return { state: "red", head, why, logs, checks: names, ...runsOf(failed) };
-  const removal = pull.timelineItems?.nodes?.at(-1);
+  const removals = pull.timelineItems?.nodes ?? [];
+  const removal = removals.at(-1);
   const removedAt = Date.parse(removal?.createdAt);
-  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt };
-  }
   const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
-  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
   const held = pull.isDraft || pull.labels?.nodes?.some((label) => label.name === "hold");
+  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
+    const verify = checks.filter((check) => check.name === "verify").sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
+    const verifiedAt = Date.parse(verify?.completedAt);
+    const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > verifiedAt);
+    const requeue = removal.reason.toUpperCase() === "FAILED_CHECKS" && finished && !held && pull.mergeable === "MERGEABLE" && verify?.conclusion === "SUCCESS" && verifiedAt && !again;
+    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt,
+      ...(requeue && pull.id ? { requeue: pull.id } : {}) };
+  }
+  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
   if (!pull.mergeQueueEntry && !held && finished && verified && pull.mergeable !== "UNKNOWN" && !(now - removedAt <= graceMs) && pull.id) {
     return { state: "pending", head, stranded: pull.id };
   }
@@ -146,7 +153,7 @@ const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headReposi
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id title state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
+    __typename ... on CheckRun { name status conclusion completedAt detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
   timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 20) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason
     beforeCommit { oid parents(first: 2) { nodes { oid } } } } } }
 } } }`;
@@ -557,6 +564,24 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     await save(dir, record);
     return true;
   };
+  const putBack = async (record, pull) => {
+    const { pr } = record;
+    const last = record.requeued?.head === pull.head ? record.requeued : undefined;
+    if (last?.at) return Boolean(pull.removedAt) && now() - Date.parse(last.at) < REQUEUE_WAIT_MS;
+    if (!(pull.requeue && enqueue) || last?.tries >= ENQUEUE_TRIES) return false;
+    const what = `PR #${pr} green but removed from the merge queue for failed checks`;
+    try {
+      await enqueue(pull.requeue, pull.head);
+      record.requeued = { head: pull.head, at: new Date(now()).toISOString() };
+      dated(`${what}: put back at ${pull.head}`);
+    } catch (error) {
+      record.requeued = { head: pull.head, tries: (last?.tries ?? 0) + 1 };
+      dated(`${what}: the put-back was refused (${error.message.split("\n")[0]})`
+        + (record.requeued.tries < ENQUEUE_TRIES ? "; trying again next time" : `, ${ENQUEUE_TRIES} times on this head: giving up on putting it back`));
+    }
+    await save(dir, record);
+    return !(record.requeued.tries >= ENQUEUE_TRIES);
+  };
   const all = await records(dir);
   for (const record of all) {
     if (!record.starting) continue;
@@ -734,6 +759,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
         continue;
       }
     }
+    if (await putBack(record, pull)) continue;
     const last = record.fixes.at(-1);
     const failures = pull.failures;
     if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)))) continue;

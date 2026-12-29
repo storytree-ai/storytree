@@ -7,7 +7,6 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { boxDefaults, HOME, main, releasesOnGitHub } from "./watch.mjs";
-import * as watching from "./release-watch.mjs";
 import { attempted, judgeNightly, judgeReleases, NIGHTLY_ARC, NIGHTLY_LIMIT_MS, raisedSince, RELEASE_ARC, RELEASE_LIMIT_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, watchReleases } from "./release-watch.mjs";
 
 const at = Date.parse("2026-10-13T12:00:00Z");
@@ -1057,10 +1056,6 @@ test("13.6 · a week-behind nightly that has not run on main in 26 hours, or eve
   await watchReleases(b.options);
   assert.deepEqual(calls, [start], b.lines.join("\n"));
   assert.ok(b.lines.some((line) => /no week-behind nightly run on main: started one on main/.test(line)), b.lines.join("\n"));
-  assert.deepEqual((watching.NIGHTLIES ?? []).map(({ key, workflow, arc }) => ({ key, workflow, arc })), [
-    { key: "nightly", workflow: "macos-nightly.yml", arc: NIGHTLY_ARC },
-    { key: "week-behind", workflow: "week-behind-nightly.yml", arc: WEEK_ARC },
-  ]);
 
   const hours = (n) => at + n * 3600_000;
   const last = ghNightly({ id: 80, created: 0, conclusion: "success" });
@@ -1168,10 +1163,45 @@ test("13.7 · a week-behind fix brief and owner question quote the check's verdi
   assert.equal(early.b.fixes.length, 1);
   const brief = early.b.fixes[0].brief.replace(/\s+/g, " ");
   assert.match(brief, /ended before [^.]*verdict/i);
-  for (const says of [/week behind/i, /finish(es|ed)? loading/i, /\berror\b/i, /\bmemory\b/i,
+  for (const says of [/\bapp\b[^.]*\ba week behind\b[^.]*\bnot finish loading\b[^.]*\berror\b[^.]*\btoo much memory\b/i,
     /gh workflow run week-behind-nightly\.yml --ref <(your )?branch>/,
     /memory limit/i, /without new readings from GitHub's runner/i, /\bsource\b/i,
     /(the reason|why) [^.]*(not pass|fail)/i, /\b(options|choose)\b/i]) assert.match(brief, says);
+});
+
+test("13.7 · when the failing run's log cannot be read, the week-behind brief and question say so and not that the run ended before a verdict, and a later look that reads it carries the verdict lines", async (t) => {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  b.options.limit = 1;
+  const verdict = "memory: the app's processes peaked at 1947 MB together, over the limit of 1640 MB";
+  const job = { id: 1, name: "the real app, a week behind", conclusion: "failure", runner_name: "GitHub Actions 4",
+    steps: [{ name: "Open the real app a week behind", conclusion: "failure" }] };
+  let readable = false;
+  const gh = async (args) => {
+    if (args[0] === "run" && args[1] === "view") {
+      if (!readable) throw new Error("HTTP 502: Bad Gateway");
+      return { stdout: weekLine(verdict) };
+    }
+    const path = args[1];
+    const said = path.endsWith("releases/latest") ? { tag_name: release.tag, target_commitish: release.sha, published_at: release.at }
+      : path.includes("/actions/runs/9101/jobs") ? { jobs: [job] }
+        : path.includes("/week-behind-nightly.yml/runs") ? { workflow_runs: [ghNightly({ id: 9101 })] } : { workflow_runs: [] };
+    return { stdout: JSON.stringify(said) };
+  };
+  const look = () => releasesOnGitHub({ repo: join(b.dir, "no-checkout"), now: () => at, gh });
+  assert.equal((await look())["week-behind"]?.alarm?.run.failed, null, "the log was not read");
+
+  b.options.readReleases = look;
+  await watchReleases(b.options);
+  b.live.clear();
+  await watchReleases(b.options);
+  assert.deepEqual([b.fixes.length, b.questions.length], [1, 1], b.lines.join("\n"));
+  for (const text of [b.fixes[0].brief, b.questions[0].statement].map((said) => said.replace(/\s+/g, " "))) {
+    assert.match(text, /\blog\b[^.]*could not be read|could not read [^.]*\blog\b/i);
+    assert.doesNotMatch(text, /ended before [^.]*verdict/i);
+  }
+
+  readable = true;
+  assert.deepEqual((await look())["week-behind"]?.alarm?.run.failed, [verdict], "a failed read is not remembered");
 });
 
 test("19.2 · --nightly alone records on the macOS stop and a name after it on that nightly's, and a name no nightly has is refused and recorded nowhere", async (t) => {

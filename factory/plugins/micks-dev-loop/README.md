@@ -58,7 +58,8 @@ from the library, which storytree's CI cannot:
 - `check:factory-types` and `check:factory-tests` (7.25, 7.26, 7.28, 7.30-7.33, 7.37-7.39, 7.41): a branch changing storytree's packages
   is typechecked against, and tested by, the plugins that are still only in the old factory clone, which is voice. They
   read this computer's factory folder (`STORYTREE_FACTORY`, else the folder its settings name) and leave out every plugin
-  that also stands in the checkout's `factory/plugins`; with no clone, or no such plugin, they are NOT RUN with the reason.
+  that also stands in the checkout's `factory/plugins`, and every frozen copy (one whose `package.json` has a string
+  `frozen`); with no clone, or nothing left to read, they are NOT RUN with the reason.
 
 ## Switching it on
 

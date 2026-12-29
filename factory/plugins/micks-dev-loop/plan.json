@@ -1034,7 +1034,7 @@
         },
         {
           "title": "13.17 · On a cloud container the heavy-run lease's machine label is its hostname with that container's own identifier after it, used in the lease key, the holder written on take and the gone-holder drop, so two containers both named vm neither share a queue nor drop or wait behind each other's tickets; on any other machine the label is the hostname, as before",
-          "description": "Protected by plugins/micks-dev-loop/src/heavy-lock.test.mjs. From storytree increment_c85cc95d9d0c (arc_f1bab9b1d466; Mick by voice, 2026-12-11, voice.note_27095ffea45d: \"I don't mind post fixing or prefixing the VM number, or VM label\"). Every Claude Code cloud container is named vm, so a key heavy-runs:<hostname>:<home> put concurrent cloud lanes in one queue, where each dropped the other's ticket as a gone pid or waited behind a pid of the same number. A cloud container is one whose CLAUDE_CODE_REMOTE is true (as the worktree provisioning reads it); its identifier is a random id made once in its storytree home (container-id) and read by every later run there, so it is the same for every run in that container and differs between containers. Elsewhere (the Mint box, the laptop) the label is the hostname and no id file is made, so the box's lanes keep one shared key and their mutual exclusion is unchanged. The cloud role's access to the lease tables is storytree PR #1677's grants (contract Leases 1.16).",
+          "description": "Protected by plugins/micks-dev-loop/src/heavy-lock.test.mjs. From storytree increment_c85cc95d9d0c (arc_f1bab9b1d466; Mick by voice, 2026-12-11, voice.note_27095ffea45d: \"I don't mind post fixing or prefixing the VM number, or VM label\"). Every Claude Code cloud container is named vm, so a key heavy-runs:<hostname>:<home> put concurrent cloud lanes in one queue, where each dropped the other's ticket as a gone pid or waited behind a pid of the same number. A cloud container is one whose CLAUDE_CODE_REMOTE is true (as the worktree provisioning reads it); its identifier is a random id made once in its storytree home (container-id) and read by every later run there, whether or not CLAUDE_CODE_REMOTE reached it (the test runner strips it from its tests, increment_e75de7652de1), so it is the same for every run in that container and differs between containers. Elsewhere (the Mint box, the laptop) the label is the hostname and no id file is made, so the box's lanes keep one shared key and their mutual exclusion is unchanged. The cloud role's access to the lease tables is storytree PR #1677's grants (contract Leases 1.16).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can make two cloud labels for hostname vm in two containers' homes and see them differ, see a run under one take the lease while a run under the other holds it on the same home, and see one container's drop keep the other's ticket; and see a machine that is not a cloud container keep its hostname as label and key, with its gone holder still dropped."
@@ -1102,6 +1102,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a plugin beside a package and read both among the folders surveyed."
+          }
+        },
+        {
+          "title": "13.26 · A run started under a whole run that still holds the heavy-run lease on this machine and storytree home starts without opening the shared library and takes nothing; once that whole run has released the lease, or its process has gone, the run takes its own hold as a run started alone does",
+          "description": "Each planted mutation run opened the shared library to learn whether its inherited ticket was still held, about 5 s a time from a cloud container, so tests with a 60 s limit timed out. An inherited ticket this machine's home has no live record of is looked up in the library, as before. (increment_e75de7652de1, friction_c41eb00b9e71)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give a nested run a library opener that refuses its calls, and see it start under a live holder and take its own hold once the holder released or was killed."
           }
         }
       ]

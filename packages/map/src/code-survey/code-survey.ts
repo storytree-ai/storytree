@@ -96,8 +96,6 @@ function namesOf(clause: string): Edge["names"] {
   });
 }
 
-const importSyntax = new WeakMap<SourceFile, readonly RegExpExecArray[]>();
-
 function syntaxOf(file: SourceFile, tokens = false): ReturnType<typeof parse> | undefined {
   let text = file.text;
   for (;;) {
@@ -117,20 +115,58 @@ function syntaxOf(file: SourceFile, tokens = false): ReturnType<typeof parse> | 
   }
 }
 
-function importsOf(file: SourceFile): readonly RegExpExecArray[] {
-  const cached = importSyntax.get(file);
-  if (cached !== undefined) return cached;
-  const syntax = syntaxOf(file);
+type Facts = {
+  readonly imports: readonly RegExpExecArray[];
+  readonly requires: readonly string[];
+  readonly entries: readonly string[];
+  readonly titles?: readonly string[];
+  readonly reading?: Reading;
+};
+
+const facts = new WeakMap<SourceFile, Facts>();
+
+function factsOf(file: SourceFile, wanted?: "titles" | "reading"): Facts {
+  const cached = facts.get(file);
+  if (cached !== undefined && (wanted === undefined || cached[wanted] !== undefined)) return cached;
+  const titled = wanted === "titles" || isTestCode(file) || file.text.includes("node:test");
+  const offered = wanted === "reading" || !isTestCode(file);
+  const syntax = syntaxOf(file, titled);
   const starts: number[] = [];
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(visit); return; }
-    if (value === null || typeof value !== "object" || !("type" in value)) return;
-    const node = value as { type: string; start?: number; source?: unknown };
-    if (node.start !== undefined && (node.type === "ImportDeclaration" || node.type === "ImportExpression" || node.type === "TSImportType"
-      || ((node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source))) starts.push(node.start);
-    Object.values(value).forEach(visit);
+  const requires: string[] = [];
+  const entries: string[] = [];
+  const dynamic: PackageImport[] = [];
+  const composes: string[] = [];
+  const requiring = /\brequire\s*\(/.test(file.text);
+  const building = TEST_FILE.test(file.path) && file.text.includes("entryPoints");
+  const urlOf = (node: Node): string | undefined => {
+    const [first, base] = nodes(node.arguments);
+    const object = base?.object as Node | undefined;
+    return node.type === "NewExpression" && nameOf(node.callee) === "URL" && (node.callee as Node).type === "Identifier" && first?.type === "StringLiteral"
+      && typeof first.value === "string" && /^\.{1,2}\//.test(first.value) && base?.type === "MemberExpression" && object?.type === "MetaProperty"
+      && (base.property as Node).name === "url" ? first.value : undefined;
   };
-  visit(syntax?.program);
+  const visit = (value: unknown, entry: boolean): void => {
+    if (Array.isArray(value)) { value.forEach((one) => visit(one, entry)); return; }
+    if (value === null || typeof value !== "object" || !("type" in value)) return;
+    const node = value as Node;
+    if (typeof node.start === "number" && (node.type === "ImportDeclaration" || node.type === "ImportExpression" || node.type === "TSImportType"
+      || ((node.type === "ExportNamedDeclaration" || node.type === "ExportAllDeclaration") && node.source))) starts.push(node.start);
+    const source = node.type === "ImportExpression" ? literal(node.source) : node.type === "TSImportType" ? literal(node.argument) : undefined;
+    if (source !== undefined) dynamic.push({ specifier: source, names: { all: node.type === "TSImportType" } });
+    if (node.type === "CallExpression") {
+      const callee = node.callee as Node;
+      const args = nodes(node.arguments);
+      if (requiring && callee.type === "Identifier" && callee.name === "require" && args.length === 1 && args[0]!.type === "StringLiteral") requires.push(args[0]!.value as string);
+      const kind = literal(args[1]);
+      if (kind !== undefined && nameOf(callee.type === "MemberExpression" ? callee.property : callee) === "composeParts") composes.push(kind);
+    }
+    const url = entry ? urlOf(node) : undefined;
+    if (url !== undefined) entries.push(url);
+    const key = node.key as Node | undefined;
+    const opens = building && node.type === "ObjectProperty" && (key?.name === "entryPoints" || key?.value === "entryPoints");
+    for (const field in node) visit(node[field], entry || (opens && field === "value"));
+  };
+  visit(syntax?.program, false);
   let text = file.text;
   for (const comment of [...syntax?.comments ?? []].reverse()) {
     text = text.slice(0, comment.start) + text.slice(comment.start, comment.end).replace(/[^\r\n]/g, " ") + text.slice(comment.end);
@@ -141,86 +177,46 @@ function importsOf(file: SourceFile): readonly RegExpExecArray[] {
     const match = pattern.exec(text);
     return match === null ? [] : [match];
   });
-  importSyntax.set(file, imports);
-  return imports;
-}
-
-const requireSyntax = new WeakMap<SourceFile, readonly string[]>();
-
-function requiresOf(file: SourceFile): readonly string[] {
-  const cached = requireSyntax.get(file);
-  if (cached !== undefined) return cached;
-  const specifiers: string[] = [];
-  if (/\brequire\s*\(/.test(file.text)) {
-    const visit = (value: unknown): void => {
-      if (Array.isArray(value)) { value.forEach(visit); return; }
-      if (value === null || typeof value !== "object" || !("type" in value)) return;
-      const node = value as { type: string; callee?: { type: string; name?: string }; arguments?: { type: string; value?: unknown }[] };
-      const [first] = node.arguments ?? [];
-      if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "require" && node.arguments?.length === 1
-        && first?.type === "StringLiteral" && typeof first.value === "string") specifiers.push(first.value);
-      Object.values(value).forEach(visit);
-    };
-    visit(syntaxOf(file)?.program);
-  }
-  requireSyntax.set(file, specifiers);
-  return specifiers;
-}
-
-const entrySyntax = new WeakMap<SourceFile, readonly string[]>();
-
-function entryPointsOf(file: SourceFile): readonly string[] {
-  const cached = entrySyntax.get(file);
-  if (cached !== undefined) return cached;
-  const specifiers: string[] = [];
-  type Node = { type: string; key?: Node; name?: string; value?: unknown; callee?: Node; arguments?: Node[]; object?: Node; property?: Node; meta?: Node };
-  const urlOf = (node: Node): string | undefined => {
-    const [first, base] = node.arguments ?? [];
-    return node.type === "NewExpression" && node.callee?.type === "Identifier" && node.callee.name === "URL" && first?.type === "StringLiteral"
-      && typeof first.value === "string" && /^\.{1,2}\//.test(first.value) && base?.type === "MemberExpression" && base.object?.type === "MetaProperty"
-      && base.property?.name === "url" ? first.value : undefined;
+  const found: Facts = {
+    ...cached, imports, requires, entries,
+    ...(titled ? { titles: calledTitles(file, syntax?.tokens ?? []) } : {}),
+    ...(offered ? { reading: readingIn(syntax?.program, [...dynamic, ...requires.map((specifier) => ({ specifier, names: { all: false } }))], composes) } : {}),
   };
-  const visit = (value: unknown, entry: boolean): void => {
-    if (Array.isArray(value)) { value.forEach((one) => visit(one, entry)); return; }
-    if (value === null || typeof value !== "object" || !("type" in value)) return;
-    const node = value as Node;
-    const url = entry ? urlOf(node) : undefined;
-    if (url !== undefined) specifiers.push(url);
-    const opens = node.type === "ObjectProperty" && (node.key?.name === "entryPoints" || node.key?.value === "entryPoints");
-    for (const [key, child] of Object.entries(value)) visit(child, entry || (opens && key === "value"));
-  };
-  if (TEST_FILE.test(file.path) && file.text.includes("entryPoints")) visit(syntaxOf(file)?.program, false);
-  entrySyntax.set(file, specifiers);
-  return specifiers;
+  facts.set(file, found);
+  return found;
 }
 
 export function specifiersOf(file: SourceFile): string[] {
-  return [...importsOf(file).map((match) => match[4] ?? match[5]!), ...requiresOf(file)];
+  const { imports, requires } = factsOf(file);
+  return [...imports.map((match) => match[4] ?? match[5]!), ...requires];
 }
 
 function edgesOf(file: SourceFile, paths: ReadonlySet<string>, packages: readonly SurveyPackage[]): Edge[] {
-  const imports = importsOf(file).flatMap((match): Edge[] => {
+  const found = factsOf(file);
+  const imports = found.imports.flatMap((match): Edge[] => {
     const to = resolve(file.path, match[4] ?? match[5]!, paths, packages);
     if (to === undefined) return [];
     return [{ to, reexport: match[1] === "export", typeOnly: match[2] !== undefined, names: match[5] !== undefined ? "all" : namesOf(match[3] ?? "") }];
   });
-  const requires = requiresOf(file).flatMap((specifier): Edge[] => {
+  const requires = found.requires.flatMap((specifier): Edge[] => {
     const to = resolve(file.path, specifier, paths, packages);
     return to === undefined ? [] : [{ to, reexport: false, typeOnly: false, names: "all" }];
   });
-  const entries = entryPointsOf(file).flatMap((specifier): Edge[] => {
+  const entries = found.entries.flatMap((specifier): Edge[] => {
     const to = resolve(file.path, specifier, paths, packages);
     return to === undefined ? [] : [{ to, reexport: false, typeOnly: false, names: "all" }];
   });
   return [...imports, ...requires, ...entries];
 }
 
-const registersTests = (file: SourceFile): boolean =>
-  importsOf(file).some((match) => match[2] === undefined && (match[4] ?? match[5]) === "node:test") || requiresOf(file).includes("node:test");
+const registersTests = (file: SourceFile): boolean => {
+  const { imports, requires } = factsOf(file);
+  return imports.some((match) => match[2] === undefined && (match[4] ?? match[5]) === "node:test") || requires.includes("node:test");
+};
 
 const javascriptReader: LanguageReader = {
   files: CODE_FILE, declarations: DECLARATION, tests: TEST_FILE, testSupport: TEST_SUPPORT,
-  titlesOf: (file) => calledTitles(file, syntaxOf(file, true)?.tokens ?? []), edgesOf, registersTests,
+  titlesOf: (file) => factsOf(file, "titles").titles!, edgesOf, registersTests,
 };
 
 const READERS: readonly LanguageReader[] = [javascriptReader, pythonReader];
@@ -253,10 +249,10 @@ export function dependenciesOf(file: SourceFile, paths: ReadonlySet<string>, pac
   return edgesFrom(file, paths, packages).map(edge => edge.to);
 }
 
-function reached(test: SourceFile, byPath: ReadonlyMap<string, SourceFile>, paths: ReadonlySet<string>, packages: readonly SurveyPackage[]): Map<string, number> {
+function reached(test: SourceFile, byPath: ReadonlyMap<string, SourceFile>, edges: (file: SourceFile) => readonly Edge[]): Map<string, number> {
   type Step = { readonly path: string; readonly wanted: readonly string[] | "all"; readonly depth: number };
   const taken = new Map<string, { readonly depth: number; names: Set<string> | "all" }>();
-  const queue: Step[] = edgesFrom(test, paths, packages).filter((edge) => !edge.typeOnly && !edge.reexport).map((edge) => ({ path: edge.to, wanted: edge.names === "all" ? "all" : edge.names.map(([name]) => name), depth: 0 }));
+  const queue: Step[] = edges(test).filter((edge) => !edge.typeOnly && !edge.reexport).map((edge) => ({ path: edge.to, wanted: edge.names === "all" ? "all" : edge.names.map(([name]) => name), depth: 0 }));
   for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
     const file = byPath.get(step.path);
     if (file === undefined || isTestFile(step.path)) continue;
@@ -266,7 +262,7 @@ function reached(test: SourceFile, byPath: ReadonlyMap<string, SourceFile>, path
     if (before !== undefined && fresh !== "all" && fresh.length === 0) continue;
     if (before === undefined) taken.set(step.path, { depth: step.depth, names: fresh === "all" ? "all" : new Set(fresh) });
     else before.names = fresh === "all" ? "all" : new Set([...before.names, ...fresh]);
-    for (const edge of edgesFrom(file, paths, packages)) {
+    for (const edge of edges(file)) {
       if (edge.typeOnly) continue;
       if (!edge.reexport) {
         if (before === undefined) queue.push({ path: edge.to, wanted: edge.names === "all" ? "all" : edge.names.map(([name]) => name), depth: step.depth + 1 });
@@ -280,7 +276,7 @@ function reached(test: SourceFile, byPath: ReadonlyMap<string, SourceFile>, path
   const frontier: [string, number][] = [[test.path, 0], ...[...taken].map(([path, { depth }]) => [path, depth] as [string, number])];
   for (let next = frontier.shift(); next !== undefined; next = frontier.shift()) {
     const [path, depth] = next;
-    for (const edge of edgesFrom(byPath.get(path)!, paths, packages)) {
+    for (const edge of edges(byPath.get(path)!)) {
       if (taken.has(edge.to) || typed.has(edge.to) || isTestFile(edge.to)) continue;
       typed.set(edge.to, BY_TYPES + depth);
       frontier.push([edge.to, depth + 1]);
@@ -293,7 +289,13 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
   const code = tree.filter((file) => isCodeFile(file.path));
   const paths = new Set(code.map((file) => file.path));
   const byPath = new Map(code.map((file) => [file.path, file]));
-  const reaches = new Map(code.filter((file) => isTestFile(file.path)).map((file) => [file.path, reached(file, byPath, paths, packages)]));
+  const resolved = new Map<SourceFile, readonly Edge[]>();
+  const edges = (file: SourceFile): readonly Edge[] => {
+    const known = resolved.get(file) ?? edgesFrom(file, paths, packages);
+    resolved.set(file, known);
+    return known;
+  };
+  const reaches = new Map(code.filter((file) => isTestFile(file.path)).map((file) => [file.path, reached(file, byPath, edges)]));
   const titlesOf = (file: SourceFile): readonly string[] => readerOf(file.path)!.titlesOf(file);
   const calls = new Map(code.filter(isTestCode).map((file) => [file.path, [...titlesOf(file),
     ...[...reaches.get(file.path) ?? []].filter(([path, depth]) => depth < BY_TYPES && readerOf(path)!.registersTests(byPath.get(path)!)).flatMap(([path]) => titlesOf(byPath.get(path)!))]]));
@@ -350,12 +352,12 @@ export function surveyStory(tree: readonly SourceFile[], capabilities: readonly 
       ...(declared === undefined ? {} : { declared, ...(home === undefined ? {} : { declaredIn: home.declaredIn }), reachedBy }),
     };
   });
-  const imports = sources.flatMap((file) => edgesFrom(file, paths, packages).filter((edge) => !isTestCode(byPath.get(edge.to)!)).map((edge) => ({ from: file.path, to: edge.to })));
+  const imports = sources.flatMap((file) => edges(file).filter((edge) => !isTestCode(byPath.get(edge.to)!)).map((edge) => ({ from: file.path, to: edge.to })));
   const tests = code.filter(isTestCode).map((file): SurveyedTest => ({
     kind: "test",
     path: file.path,
     titles: proofTitles(calls.get(file.path) ?? []),
-    imports: edgesFrom(file, paths, packages).map((edge) => ({ from: file.path, to: edge.to })),
+    imports: edges(file).map((edge) => ({ from: file.path, to: edge.to })),
   }));
   return { files, imports, tests };
 }
@@ -370,8 +372,8 @@ type Offers = {
 
 type Node = { readonly type: string; readonly [key: string]: unknown };
 const nameOf = (node: unknown): string => {
-  const named = node as { name?: string; value?: string };
-  return named.name ?? named.value ?? "";
+  const named = node as { name?: string; value?: string } | null | undefined;
+  return named?.name ?? named?.value ?? "";
 };
 const nodes = (value: unknown): Node[] => (Array.isArray(value) ? value : []) as Node[];
 const literal = (node: unknown): string | undefined => {
@@ -382,12 +384,7 @@ const literal = (node: unknown): string | undefined => {
 
 type Reading = { readonly offers: Offers; readonly imports: readonly PackageImport[]; readonly ownCode: boolean; readonly composes: readonly string[] };
 
-const reading = new WeakMap<SourceFile, Reading>();
-
-function readingOf(file: SourceFile): Reading {
-  const cached = reading.get(file);
-  if (cached !== undefined) return cached;
-  const program = syntaxOf(file)?.program;
+function readingIn(program: unknown, others: readonly PackageImport[], composes: readonly string[]): Reading {
   const local = new Set<string>();
   const from = new Map<string, { specifier: string; name: string | undefined }>();
   const star: string[] = [];
@@ -402,7 +399,7 @@ function readingOf(file: SourceFile): Reading {
     if (node.type === "ArrayPattern") return nodes(node.elements).flatMap((element) => bound(element?.type === "RestElement" ? element.argument : element));
     return node.type === "AssignmentPattern" ? bound(node.left) : [];
   };
-  for (const statement of nodes(program?.body)) {
+  for (const statement of nodes((program as Node | undefined)?.body)) {
     const source = literal(statement.source);
     const typeOnly = statement.importKind === "type" || statement.exportKind === "type";
     if (!(statement.type === "ImportDeclaration" || (statement.type === "ExportNamedDeclaration" && !statement.declaration) || statement.type === "ExportAllDeclaration")) ownCode = true;
@@ -433,25 +430,7 @@ function readingOf(file: SourceFile): Reading {
       imports.push({ specifier: source, names: { all: typeOnly } });
     }
   }
-  const composes: string[] = [];
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) { value.forEach(visit); return; }
-    if (value === null || typeof value !== "object" || !("type" in value)) return;
-    const node = value as Node;
-    const source = node.type === "ImportExpression" ? literal(node.source) : node.type === "TSImportType" ? literal(node.argument) : undefined;
-    if (source !== undefined) imports.push({ specifier: source, names: { all: node.type === "TSImportType" } });
-    if (node.type === "CallExpression") {
-      const callee = node.callee as Node;
-      const kind = literal(nodes(node.arguments)[1]);
-      if (kind !== undefined && nameOf(callee.type === "MemberExpression" ? callee.property : callee) === "composeParts") composes.push(kind);
-    }
-    Object.values(value).forEach(visit);
-  };
-  visit(program?.body);
-  for (const specifier of requiresOf(file)) imports.push({ specifier, names: { all: false } });
-  const read = { offers: { local, from, star }, imports, ownCode, composes };
-  reading.set(file, read);
-  return read;
+  return { offers: { local, from, star }, imports: [...imports, ...others], ownCode, composes };
 }
 
 export type EdgeStory = {
@@ -486,7 +465,7 @@ function definerIn(index: EdgeIndex, story: EdgeStory, path: string, name: strin
   const file = byPath.get(path);
   if (file === undefined || seen.has(path)) return undefined;
   seen.add(path);
-  const { offers } = readingOf(file);
+  const { offers } = factsOf(file, "reading").reading!;
   if (offers.local.has(name)) return path;
   const passed = offers.from.get(name);
   if (passed !== undefined) {
@@ -554,7 +533,7 @@ function takerFor(index: EdgeIndex, story: EdgeStory, file: SourceFile, forwarde
   };
 }
 
-function importEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, imports: ReturnType<typeof readingOf>["imports"], take: Taker): void {
+function importEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, imports: Reading["imports"], take: Taker): void {
   for (const { specifier, names } of imports) {
     const named = packageNamedIn(index, specifier);
     const own = named === undefined || named.story.id === story.id;
@@ -575,7 +554,7 @@ function composedEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, com
 }
 
 function codeFileEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, grouped: Map<string, EdgeGroup>): void {
-  const { imports, ownCode, composes } = readingOf(file);
+  const { imports, ownCode, composes } = factsOf(file, "reading").reading!;
   const sources = new Set(imports.map(({ specifier }) => packageNamedIn(index, specifier)?.story.id));
   const forwarder = !ownCode && imports.length > 0 && sources.size === 1 && !sources.has(undefined) && !sources.has(story.id);
   const take = takerFor(index, story, file, forwarder, grouped);

@@ -783,7 +783,8 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
   const options = await lane(t);
   const session = "5e55105e-0000-4000-8000-0000000000f2";
   const recorded = [];
-  options.sessionEveryMs = 60_000;
+  const pollEveryMs = 61_234;
+  options.sessionEveryMs = pollEveryMs;
   options.exited = async (line) => { recorded.push(line); };
   const fix = ["--fix", "5:increment_abc:fix-5-1"];
   await force(options, "claude");
@@ -794,11 +795,18 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
 
   recorded.length = 0;
   options.commands.claude = command(receipt);
-  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
-  const before = timers();
+  const polls = [];
+  const startTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (...args) => {
+    const timer = startTimer(...args);
+    if (args[1] === pollEveryMs) polls.push(timer);
+    return timer;
+  });
+  t.after(() => polls.forEach((timer) => clearTimeout(timer)));
   assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
   assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
-  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+  assert.ok(polls.length > 0, "the run started a poll of its log for the session id");
+  assert.equal(polls.filter((timer) => !timer._destroyed).length, 0, "the poll's timer ended with the engine run");
 });
 
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {

@@ -5,9 +5,9 @@ import type { Library, PendingChange } from "@storytree/library";
 import { checks as liveChecks } from "../checks/checks.js";
 import { stillAsked } from "../graduation/graduation.js";
 import { incrementOf, inTransaction, isDrill, sliceOf, unsliced, type ledgerDatabase } from "../ledger/ledger.js";
-import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Unmet } from "./loop.js";
+import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Mark, type Outside, type Unmet } from "./loop.js";
 import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords } from "./review-contracts.js";
-import { AGENTIC, driveStates, failedIn, unread } from "./review-drives.js";
+import { AGENTIC, driveStates, failedIn, passedIn, unread } from "./review-drives.js";
 import { propertiesOf, redsOf } from "./review-reds.js";
 import { ORDINARY, UNREACHABLE } from "./review-reach.js";
 import { unkeptRuns } from "./review-evidence.js";
@@ -104,7 +104,10 @@ async function boundOf(source: BriefSource, library: Library, { change, read, al
   if (unanswered !== undefined) throw new Error(unanswered);
   const unmet = apart.includes(everyRow.at(-1)?.iteration ?? 0) ? [] : await source.unmet(library, change);
   const last = everyRow.at(-1);
-  const unverified = last === undefined || apart.includes(last.iteration) ? [] : unverifiedIn(last.taken, last.brief);
+  const own = last === undefined || apart.includes(last.iteration) ? undefined : last;
+  const commits = commitsOf(typeof read === "string" ? undefined : read.mark, outsideCheckouts({ ...(factory?.brief === undefined ? {} : { factory: factory.brief }), also: halves }));
+  const passed = own !== undefined && commits !== undefined && commits === commitsOf(own.brief.mark, outsideCheckouts(own.brief)) ? passedIn(own) : [];
+  const unverified = own === undefined ? [] : unverifiedIn(own.taken, own.brief, new Set(passed.map(({ guardrail }) => guardrail)));
   const answered = failed.filter(({ guardrail }) => unread(rows, guardrail) !== undefined).map(({ guardrail }) => guardrail);
   const bounded = (after: number) => {
     const branch = branchAll.filter((iteration) => iteration > after);
@@ -128,7 +131,12 @@ async function boundOf(source: BriefSource, library: Library, { change, read, al
   }
   const grant = refused === undefined ? undefined : rows.at(-1)?.granted ?? undefined;
   if (refused !== undefined && grant === undefined) throw new Error(refused);
-  return { all, branchAll, apart, earlier, rows, failed, handedTo, standing, unmet, unverified, rounds, reset, taken, grant };
+  return { all, branchAll, apart, earlier, rows, failed, handedTo, standing, unmet, unverified, passed, rounds, reset, taken, grant };
+}
+
+function commitsOf(mark: Mark | undefined, outside: readonly Outside[]): string | undefined {
+  const heads = [["", mark?.head], ...outside.map((checkout) => [checkout.folder, checkout.mark?.head]).sort()];
+  return heads.some(([, head]) => head === undefined) ? undefined : JSON.stringify(heads);
 }
 
 async function listContracts(library: Library, { slice, read, diff, fields, pluginOf, factory, halves, pendingChanges, named, readings }: Change, { handedTo }: Bound) {
@@ -224,7 +232,7 @@ async function killedReds(pool: Pool, project: string, change: string): Promise<
   return killed;
 }
 
-async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, planEdits, halves, records, readings, promised }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, digest: string | undefined): Promise<Brief> {
+async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, planEdits, halves, records, readings, promised }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified, passed }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, digest: string | undefined): Promise<Brief> {
   const coded = slice !== "test";
   const empty = slice !== undefined && diffFiles(cut(diff)).length === 0 && diffFiles(ownFactory?.diff ?? "").length === 0 && ownHalves.every((half) => diffFiles(half.diff).length === 0)
     && (!coded || (plan.length === 0 && records.length === 0 && readings.length === 0));
@@ -264,6 +272,7 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
     ...(reset === undefined ? {} : { reset }),
     ...(grant === undefined ? {} : { grant }),
     ...(unverified.length === 0 ? {} : { unverified }),
+    ...(passed.length === 0 || !coded ? {} : { passed }),
     earlier,
     judge: toJudge(earlier),
   };

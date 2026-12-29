@@ -16,6 +16,7 @@ export interface Brief {
   readonly slice?: Slice;
   readonly diff: string;
   readonly unverified?: readonly Unverified[];
+  readonly passed?: readonly PassedDrive[];
   readonly files?: readonly string[];
   readonly rules?: { readonly arc?: string; readonly increment?: string; readonly role?: { readonly agent: string; readonly rules: readonly TitledRule[] }; readonly leftOut?: readonly (TitledRule & { readonly from: readonly string[] })[] };
   readonly mark?: Mark;
@@ -89,6 +90,12 @@ export interface BriefProperty {
   readonly path?: string;
 }
 
+export interface PassedDrive {
+  readonly guardrail: string;
+  readonly review: number;
+  readonly pictures: readonly string[];
+}
+
 export interface BriefGuardrail {
   readonly id: string;
   readonly on: { readonly id: string; readonly title: string };
@@ -130,7 +137,7 @@ export type PluginReader = (plugin: string) => PluginRead;
 export interface ReviewReturn {
   readonly review: number;
   readonly checks: readonly {
-    readonly check: string; readonly tripped?: boolean; readonly unverified?: string;
+    readonly check: string; readonly tripped?: boolean; readonly unverified?: string; readonly drives?: readonly string[];
     readonly hits?: readonly { readonly file?: string; readonly line?: number; readonly found: string; readonly part?: string; readonly to?: string }[];
     readonly named?: readonly { readonly file: string; readonly line: number; readonly found: string }[];
   }[];

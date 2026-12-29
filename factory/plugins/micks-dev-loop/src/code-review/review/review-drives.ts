@@ -1,5 +1,5 @@
 import { elsewhere } from "./loop.js";
-import type { DrivesBrief, DrivesReturn, Failed, Inconclusive, Main, OnMain, TakenRow, Verdict } from "./review-types.js";
+import type { DrivesBrief, DrivesReturn, Failed, Inconclusive, Main, OnMain, PassedDrive, TakenRow, Verdict } from "./review-types.js";
 
 export const AWAITS = "awaits its drive agent";
 
@@ -84,6 +84,13 @@ export function failedIn(row: TakenRow): (readonly string[])[] {
   return (row.brief.guardrails ?? []).flatMap(({ id }) => {
     const verdict = verdictIn(row, id);
     return verdict?.verdict === "failed" ? [verdict.pictures] : [];
+  });
+}
+
+export function passedIn(row: TakenRow): PassedDrive[] {
+  return (row.brief.guardrails ?? []).flatMap(({ id }) => {
+    const verdict = verdictIn(row, id);
+    return verdict?.verdict === "passed" ? [{ guardrail: id, review: row.iteration, pictures: verdict.pictures }] : [];
   });
 }
 

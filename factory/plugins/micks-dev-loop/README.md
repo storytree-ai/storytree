@@ -188,8 +188,8 @@ Tests
 - On Windows a pid file can exist while empty, and pid 0 means the calling process: wait for a positive pid, not the file.
 - `survey-coverage.test.mjs` writes the desktop bundle's path in two pieces so the test scope does not read it as a path
   into the real app.
-- `mutation.test.ts` puts one scratch folder a level deeper than the checkout, so a link wrongly read as inside it
-  resolves to nothing. A test run writes no coverage from the process its reporters run in.
+- `mutation/downstream.test.ts` puts one scratch folder a level deeper than the checkout, so a link wrongly read as
+  inside it resolves to nothing. A test run writes no coverage from the process its reporters run in.
 - `holds.test.mjs` deletes `STORYTREE_HEAVY_LOCK_HOLDER` because the suite itself runs under the lock.
 - `library-export.test.mjs` freezes `Date` to force blocks saved in one millisecond, where order once fell to random ids.
 - `repo-carry.test.mjs` holds recorded `gh api` answers with every variable value replaced: replace them in any new

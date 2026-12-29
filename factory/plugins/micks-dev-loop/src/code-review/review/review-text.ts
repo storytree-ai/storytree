@@ -117,6 +117,7 @@ function emptyListEnd({ change, crossesNoCapability, noneNeeded }: Brief): strin
 }
 
 function contractsPart(brief: Brief, short: ReadonlySet<Brief["contracts"][number]>, contractListed: (contract: Brief["contracts"][number], indent: string) => string): string[] {
+  const each = brief.empty === true ? "for each you answer" : "for each";
   return [
     "",
     `Checks (${brief.checks.length}): for each, say whether the change trips it, and where (file, line, what you found). ${COULD_NOT_RUN}`,
@@ -127,9 +128,9 @@ function contractsPart(brief: Brief, short: ReadonlySet<Brief["contracts"][numbe
     ...unverifiedLines(brief),
     "",
     `Contracts (${brief.contracts.length}): ${brief.slice === "test"
-      ? `${brief.answer === undefined ? "for each, say" : `${askedOf("touches")}. Say`} whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. Never say whether it is met: that is the code slice's to say.`
+      ? `${brief.answer === undefined ? `${each}, say` : `${askedOf("touches")}. Say`} whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. Never say whether it is met: that is the code slice's to say.`
       : brief.slice === "code"
-      ? `${brief.answer === undefined ? "for each, say whether the change does what it says" : `${askedOf("bears on")}: say whether the change does what each says`} ("met"), and why not. Never say whether the change touches it, nor its test or a changed line: those are the test slice's to say.`
+      ? `${brief.answer === undefined ? `${each}, say whether the change does what it says` : `${askedOf("bears on")}: say whether the change does what each says`} ("met"), and why not. Never say whether the change touches it, nor its test or a changed line: those are the test slice's to say.`
       : `for each, say whether the change does what it says, and why not, and whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. "Met" alone is no answer for a touched contract.`}${short.size === 0 ? "" : ` With every contract whole this brief would run past one read, so the ${short.size} the change does not touch are one line each, its id and its title's start: where that is not enough to judge one, read it whole with \`storytree library read <id>\` (one only in a plugin's plan, in that plan file), and judge it on the diff as the others.`}`,
     ...(brief.answer === undefined ? [] : [`  ${requiredText(brief.answer.length, brief.contracts.length, brief.slice)}`]),
     ...(brief.empty === true ? [`  This slice's change holds no path of its own, so its contracts need no answer: answer every check, and leave a contract out unless you have a finding on it (contract 15.49).`] : []),
@@ -248,13 +249,14 @@ function planBriefText(brief: Brief): string {
 
 function checkoutsPart(brief: Brief): (string | Listed)[] {
   const own = `the change's own checkout (project ${brief.project})`;
+  const asksEach = brief.answer === undefined && brief.empty !== true;
   return [
     ...(brief.factory === undefined ? [] : [
       "",
       brief.factory.unread !== undefined
         ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin}'s change was not read`).join("; ")}: ${brief.factory.unread}. Answer each of their contracts not met, saying so: a return answering one met is refused.`
         : brief.factory.crossed !== undefined
-        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin} is crossed only`).join("; ")}: ${brief.factory.crossed}. Its capabilities are named because the increment's promises run through them (ADR-1208): ${brief.answer === undefined ? "answer each of their contracts on whether the diff below keeps it" : "for those of their contracts you answer, say whether the diff below keeps each"}, untouched, as a return answering one touched is refused. If the change does edit their code elsewhere, answer ${brief.answer === undefined ? "them" : "the contracts it bears on"} not met, saying so.`
+        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin} is crossed only`).join("; ")}: ${brief.factory.crossed}. Its capabilities are named because the increment's promises run through them (ADR-1208): ${asksEach ? "answer each of their contracts on whether the diff below keeps it" : "for those of their contracts you answer, say whether the diff below keeps each"}, untouched, as a return answering one touched is refused. If the change does edit their code elsewhere, answer ${asksEach ? "them" : "the contracts it bears on"} not met, saying so.`
         : `Factory plugins (${brief.factory.plugins.join(", ")}): their contracts above are as their plan files on the increment's branch number them; one marked as the plan's only is new in it. Their change is ${brief.factory.diff === undefined ? `the diff below, read from ${brief.factory.folder}` : `the factory worktree ${brief.factory.folder}'s diff against its default branch, judged with the checks and contracts like the diff below:`}`,
       ...(brief.factory.diff === undefined ? [] : [{ checkout: `the factory worktree ${brief.factory.folder}`, diff: brief.factory.diff }]),
     ]),

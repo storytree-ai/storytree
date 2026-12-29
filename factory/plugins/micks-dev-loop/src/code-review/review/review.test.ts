@@ -3250,6 +3250,97 @@ test("15.91 · a call of an arrow helper whose body is an expression, or of one 
   ]);
 });
 
+const STORED = [
+  "export function storedOn(backend: { label: string }) {",
+  "  return (number: string, title: string, body: () => void) => {",
+  "    test(`${number} <${backend.label}> ${title}`, body);",
+  "  };",
+  "}",
+  "",
+].join("\n");
+
+test("15.47 · helper calls whose helper the change moves out of a module it keeps, renumbered with their assertions unchanged, are not new while the move is staged or committed, and one whose assertion changed is", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const kept = "packages/library/src/testing/work-in-flight.ts";
+    const file = "packages/library/src/a.test.ts";
+    put({
+      [kept]: `${HELPERS}export const ARC = "arc";\n`,
+      [file]: importingHelper([
+        'contract("5.1", "carried over", () => { check(9, 9); });',
+        'contract("5.2", "reworked", () => { const one = 1; assert.equal(total(), one); });',
+        'contract("5.3", "assertion changed", () => { assert.equal(total(), 3); });',
+      ]),
+    });
+    git("commit", "-qm", "tests");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const moved = importingHelper([
+      'contract("6.1", "carried over", () => { check(9, 9); });',
+      'contract("6.2", "reworked", () => { const one = 2 - 1; assert.equal(total(), one); });',
+      'contract("6.3", "assertion changed", () => { assert.equal(total(), 4); });',
+    ], "./testing/contracts.js");
+    put({ [kept]: 'export const ARC = "arc";\n', "packages/library/src/testing/contracts.ts": HELPERS, [file]: moved });
+    const found = () => redsOf(branchDiff(dir, "origin/main"), dir);
+    const staged = found();
+    git("commit", "-qm", "move the helper");
+    const committed = found();
+
+    const listed = [{ file, line: moved.split("\n").findIndex((line) => line.includes('"6.3"')) + 1, test: "6.3 [${backend.label}] assertion changed", red: false }];
+    assert.deepEqual({ staged, committed }, { staged: listed, committed: listed });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("15.47 · after a branch merges an origin/main that added a helper to a module and calls of it to a test file, those calls moved with their helper out of the module, assertions unchanged, are not new", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const kept = "packages/library/src/testing/work-in-flight.ts";
+    const file = "packages/library/src/a.test.ts";
+    const calling = (imports: readonly string[], calls: readonly string[]) => [
+      'import assert from "node:assert/strict";',
+      ...imports,
+      'const contract = contractOn({ label: "memory" });',
+      'const kept = storedOn({ label: "memory" });',
+      'contract("5.0", "stays", () => { check(0, 0); });',
+      ...calls,
+      "",
+    ].join("\n");
+    put({ [kept]: HELPERS, [file]: importingHelper(['contract("5.0", "stays", () => { check(0, 0); });']) });
+    git("commit", "-qm", "tests");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("checkout", "-q", "-b", "mine");
+    put({ "packages/library/src/own.ts": "export const own = 1;\n" });
+    git("commit", "-qm", "the branch's first work");
+    git("checkout", "-q", "-b", "theirs", "origin/main");
+    put({
+      [kept]: `${HELPERS}${STORED}`,
+      [file]: calling(['import { contractOn, storedOn } from "./testing/work-in-flight.js";'], [
+        'kept("5.1", "carried over", () => { check(9, 9); });',
+        'kept("5.3", "assertion changed", () => { assert.equal(total(), 3); });',
+      ]),
+    });
+    git("commit", "-qm", "main adds a helper and calls");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("checkout", "-q", "mine");
+    git("merge", "-q", "--no-edit", "theirs");
+    const moved = calling(['import { contractOn } from "./testing/work-in-flight.js";', 'import { storedOn } from "./testing/contracts.js";'], [
+      'kept("6.1", "carried over", () => { check(9, 9); });',
+      'kept("6.3", "assertion changed", () => { assert.equal(total(), 4); });',
+    ]);
+    put({ [kept]: HELPERS, "packages/library/src/testing/contracts.ts": `import { test } from "node:test";\n${STORED}`, [file]: moved });
+    git("commit", "-qm", "move the helper");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "origin/main"), dir), [
+      { file, line: moved.split("\n").findIndex((line) => line.includes('"6.3"')) + 1, test: "6.3 <${backend.label}> assertion changed", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

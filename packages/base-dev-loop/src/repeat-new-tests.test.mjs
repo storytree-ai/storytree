@@ -424,6 +424,125 @@ test("6.7 · a call of an arrow helper whose body is an expression, or of one a 
   assert.deepEqual(repeating(t, dir, found), fiveEach(["local", "short", "made", "contract"]));
 });
 
+const madeBy = (name, mark) => [
+  `export function ${name}(backend) {`,
+  "  return (number, title, body) => {",
+  `    test(\`\${number} ${mark[0]}\${backend.label}${mark[1]} \${title}\`, body);`,
+  "  };",
+  "}",
+];
+const moduleOf = (...lines) => ['import { test } from "node:test";', ...lines, ""].join("\n");
+
+test("6.1 · tests declared through a helper the change moves out of a module it keeps are not new while the move is staged, committed, or under a later commit that edits the kept module again, and a call added beside them is", (t) => {
+  const importing = (from, calls) => [`import { contractOn } from "./testing/${from}.js";`, 'const contract = contractOn({ label: "memory" });', ...calls, ""].join("\n");
+  const { dir, git } = repository(t, {
+    "src/testing/work.ts": moduleOf(...madeBy("contractOn", "[]"), 'export const ARC = "arc";'),
+    "src/a.test.ts": importing("work", ['contract("5.1", "carried", () => { one(); });', 'contract("5.2", "also carried", () => { two(); });']),
+  });
+  write(dir, {
+    "src/testing/work.ts": 'export const ARC = "arc";\n',
+    "src/testing/contracts.ts": moduleOf(...madeBy("contractOn", "[]")),
+    "src/a.test.ts": importing("contracts", ['contract("6.1", "carried", () => { one(); });', 'contract("6.2", "also carried", () => { two(); });',
+      'contract("6.9", "added there", () => { nine(); });']),
+  });
+  git("add", "-A");
+  const found = () => changeNewTests(dir).map(({ test }) => test);
+  const seen = { staged: found() };
+  git("commit", "-q", "-m", "move the helper");
+  seen.committed = found();
+  write(dir, { "src/testing/work.ts": 'export const ARC = "another arc";\n' });
+  git("add", "-A");
+  git("commit", "-q", "-m", "edit the kept module again");
+  seen.later = found();
+
+  const added = ["6.9 [${backend.label}] added there"];
+  assert.deepEqual(seen, { staged: added, committed: added, later: added });
+});
+
+test("6.1 · after a branch merges an origin/main that added a helper to a module and calls of it to a test file, those calls moved with their helper out of the module are not new", (t) => {
+  const importing = (imports, calls) => [...imports, 'const contract = contractOn({ label: "memory" });', 'const kept = storedOn({ label: "memory" });', ...calls, ""].join("\n");
+  const first = ['import { contractOn } from "./testing/work.js";', 'const contract = contractOn({ label: "memory" });', 'contract("5.0", "stays", () => { zero(); });', ""].join("\n");
+  const { dir, git } = repository(t, { "src/testing/work.ts": moduleOf(...madeBy("contractOn", "[]")), "src/a.test.ts": first });
+  git("checkout", "-q", "-b", "mine");
+  write(dir, { "src/own.mjs": "export const own = 1;\n" });
+  git("add", "-A");
+  git("commit", "-q", "-m", "the branch's first work");
+  git("checkout", "-q", "-b", "theirs", "origin/main");
+  write(dir, {
+    "src/testing/work.ts": moduleOf(...madeBy("contractOn", "[]"), ...madeBy("storedOn", "{}")),
+    "src/a.test.ts": importing(['import { contractOn, storedOn } from "./testing/work.js";'], ['contract("5.0", "stays", () => { zero(); });', 'kept("5.1", "carried", () => { one(); });']),
+  });
+  git("add", "-A");
+  git("commit", "-q", "-m", "main adds a helper and a call");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("checkout", "-q", "mine");
+  git("merge", "-q", "--no-edit", "theirs");
+  write(dir, {
+    "src/testing/work.ts": moduleOf(...madeBy("contractOn", "[]")),
+    "src/testing/contracts.ts": moduleOf(...madeBy("storedOn", "{}")),
+    "src/a.test.ts": importing(['import { contractOn } from "./testing/work.js";', 'import { storedOn } from "./testing/contracts.js";'],
+      ['contract("5.0", "stays", () => { zero(); });', 'kept("6.1", "carried", () => { one(); });', 'kept("6.9", "added there", () => { nine(); });']),
+  });
+  git("add", "-A");
+  git("commit", "-q", "-m", "move the helper");
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["6.9 {${backend.label}} added there"]);
+});
+
+test("6.7 · a name declared with a type annotation from a function that returns a helper, imported or in the file, is read as that helper", (t) => {
+  const type = "type Contract = (number: string, title: string, body: () => void) => void;";
+  const source = (calls) => [
+    'import { test } from "node:test";',
+    'import { contractOn } from "./testing/work.js";',
+    type,
+    ...madeBy("madeHere", "<>").map((line) => line.replace("export ", "")),
+    'const backend = { label: "memory" };',
+    "const contract: Contract = contractOn(backend);",
+    "const local: Contract = madeHere(backend);",
+    "const spelt: (number: string, title: string, body: () => void) => void = contractOn(backend);",
+    ...calls,
+    "",
+  ].join("\n");
+  const { dir, git } = repository(t, { "src/testing/work.ts": moduleOf(...madeBy("contractOn", "[]")), "src/a.test.ts": source([]) });
+  write(dir, { "src/a.test.ts": source([
+    'contract("7.1", "typed by name", () => {});',
+    'local("7.2", "typed from the file", () => {});',
+    'spelt("7.3", "typed in full", () => {});',
+  ]) });
+  git("add", "-A");
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), [
+    "7.1 [${backend.label}] typed by name",
+    "7.2 <${backend.label}> typed from the file",
+    "7.3 [${backend.label}] typed in full",
+  ]);
+});
+
+test("6.7 · a helper whose file imports the helper it passes its title to from a third file, its path read from the second, is found, also when those two files import each other", (t) => {
+  const source = (calls) => ['import { contract } from "./testing/helpers.js";', ...calls, ""].join("\n");
+  const helpers = [
+    'import { numbered } from "../shared/numbered.js";',
+    'export const mark = "mark";',
+    'export const contract = (title, body) => numbered("10.89", title, body);',
+    "",
+  ].join("\n");
+  const numbered = (imports) => moduleOf(
+    ...imports,
+    "export const numbered = (number, title, body) => {",
+    "  test(`${number} · ${title}`, body);",
+    "};",
+  );
+  const read = (imports) => {
+    const { dir, git } = repository(t, { "src/x/testing/helpers.ts": helpers, "src/x/shared/numbered.ts": numbered(imports), "src/x/a.test.ts": source([]) });
+    write(dir, { "src/x/a.test.ts": source(['contract("kept together", () => {});']) });
+    git("add", "-A");
+    return changeNewTests(dir).map(({ test }) => test);
+  };
+
+  const listed = ["10.89 · kept together"];
+  assert.deepEqual({ oneWay: read([]), eachWay: read(['import { mark } from "../testing/helpers.js";']) }, { oneWay: listed, eachWay: listed });
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {

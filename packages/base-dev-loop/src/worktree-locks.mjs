@@ -78,6 +78,21 @@ function tidy(step, patience) {
   }
 }
 
+function claimOn(file, dead) {
+  return `${file}.${createHash("sha256").update(dead).digest("hex").slice(0, 16)}`;
+}
+
+function standingHolder(file, record) {
+  let found;
+  try {
+    found = recordAt(file);
+  } catch {
+    return null;
+  }
+  if (found === undefined || found === record) return undefined;
+  return liveHolder(found) ?? standingHolder(claimOn(file, found), record);
+}
+
 function takeLock(file, scratch, record, patience) {
   for (;;) {
     try {
@@ -91,7 +106,7 @@ function takeLock(file, scratch, record, patience) {
     if (dead === undefined) continue;
     const holder = liveHolder(dead);
     if (holder !== undefined) return holder;
-    const claim = `${file}.${createHash("sha256").update(dead).digest("hex").slice(0, 16)}`;
+    const claim = claimOn(file, dead);
     const rival = takeLock(claim, scratch, record, patience);
     if (rival !== undefined) return rival;
     try {
@@ -108,10 +123,18 @@ function waitForLock(file, record, patience, { waitMs, pollMs, log }) {
   try {
     writeFileSync(scratch, record);
     for (let said = false; ; sleepSync(pollMs)) {
-      const holder = patiently(() => takeLock(file, scratch, record, patience), patience);
-      if (holder === undefined) return { held: true };
-      if (Date.now() >= until) return { holder };
-      if (!said) log(`provision-worktree: waiting for process ${holder}, which is installing this worktree (${file})`);
+      let holder;
+      try {
+        holder = patiently(() => takeLock(file, scratch, record, patience), patience);
+        if (holder === undefined) return { held: true };
+      } catch (error) {
+        if (!PASSING.has(error.code)) throw error;
+        holder = standingHolder(file, record);
+        if (holder === undefined) return {};
+      }
+      const who = holder === null ? "a holder that could not be read" : `process ${holder}`;
+      if (Date.now() >= until) return { who };
+      if (!said) log(`provision-worktree: waiting for ${who}, which is installing this worktree (${file})`);
       said = true;
     }
   } catch {
@@ -126,10 +149,10 @@ export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs =
   const file = path.join(gitDir, "storytree-install.lock");
   const record = JSON.stringify({ pid: process.pid, token: randomUUID(), startedAt: new Date().toISOString() });
   const patience = { boundMs: Math.min(waitMs, 5_000), pollMs };
-  const { held, holder } = waitForLock(file, record, patience, { waitMs, pollMs, log });
-  if (holder !== undefined) {
+  const { held, who } = waitForLock(file, record, patience, { waitMs, pollMs, log });
+  if (who) {
     const message =
-      `This worktree (${root}) was not installed: process ${holder} still holds its install lock ${file} after ` +
+      `This worktree (${root}) was not installed: ${who} still holds its install lock ${file} after ` +
       `${waitMs / 1000} s. Run the command again once that process ends; if it is not installing this worktree, delete that file.`;
     log(message);
     return { ok: false, message, code: 1 };

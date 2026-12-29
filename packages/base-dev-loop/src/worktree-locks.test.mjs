@@ -311,7 +311,7 @@ test("3.19 · a passing EPERM, EACCES or EBUSY reading or removing the lock at r
   }
 });
 
-test("3.19 · an EPERM, EACCES or EBUSY that never goes away ends within seconds: the work runs without a lock, or its result is returned with the lock left", (t) => {
+test("3.19 · where no live process holds the lock, or at release, an EPERM, EACCES or EBUSY that never goes away ends within seconds: the work runs without a lock, or its result is returned with the lock left", (t) => {
   answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
   const advance = skewedClock(t);
   const lasting = (calls) => calls <= 2_000;
@@ -339,13 +339,70 @@ test("3.19 · an EPERM, EACCES or EBUSY that never goes away ends within seconds
 
   for (const code of PASSING) {
     acquiring("linkSync", code, undefined, 100, lasting);
-    acquiring("readFileSync", code, OTHER, 100, lasting);
+    acquiring("linkSync", code, DEAD, 100, lasting);
     acquiring("rmSync", code, DEAD, 100, lasting);
     releasing("readFileSync", code, 100, lasting);
     releasing("rmSync", code, 100, lasting);
   }
   acquiring("linkSync", "EBUSY", undefined, noWaitLimit, aSecondEach);
+  acquiring("linkSync", "EBUSY", DEAD, noWaitLimit, aSecondEach);
   releasing("rmSync", "EBUSY", noWaitLimit, aSecondEach);
+});
+
+test("3.19 · an EPERM, EACCES or EBUSY that outlasts the bound never overtakes a standing lock whose holder is alive or cannot be read: at the wait's limit the run gives up, naming the lock file and the holder it could read", (t) => {
+  answering(t, () => undefined);
+  const advance = skewedClock(t);
+  const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
+  for (const code of PASSING) {
+    for (const names of [["linkSync"], ["readFileSync"], ["linkSync", "readFileSync"]]) {
+      for (const waitMs of [100, 30_000]) {
+        const what = `${names.join(" and ")} ${code}, waitMs ${waitMs}`;
+        const { gitDir, lock } = gitDirIn(t);
+        writeFileSync(lock, record(OTHER));
+        const lines = [];
+        const fault = () => {
+          const restores = names.map((name) => failing(t, name, lock, code, aSecondEach));
+          return () => restores.forEach((restore) => restore());
+        };
+        const from = Date.now();
+        const { heldBy, result } = install(lock, { waitMs, log: (line) => lines.push(line), fault });
+        const waited = Date.now() - from;
+        assert.deepEqual(heldBy, [], `${what}: the work does not run beside the holder`);
+        assert.equal(result.ok, false, what);
+        assert.equal(result.code, 1, what);
+        assert.ok(waited >= waitMs && waited < waitMs + 10_000, `${what}: gave up after ${waited} ms`);
+        assert.ok(result.message.includes(lock), `${what}: ${result.message}`);
+        const said = [...lines, result.message].join(" | ");
+        assert.doesNotMatch(said, /\bundefined\b/, what);
+        const holder = new RegExp(`\\bprocess ${OTHER}\\b`);
+        if (names.includes("readFileSync")) assert.doesNotMatch(said, holder, what);
+        else assert.match(result.message, holder, what);
+        assert.equal(readFileSync(lock, "utf8"), record(OTHER), `${what}: the lock is left as it was`);
+        assert.deepEqual(readdirSync(gitDir), [LOCK], what);
+      }
+    }
+  }
+});
+
+test("3.19 · a lock let go after an EPERM, EACCES or EBUSY has outlasted the bound, before the wait's limit, is taken: the work runs holding it", (t) => {
+  answering(t, () => undefined);
+  const advance = skewedClock(t);
+  for (const code of PASSING) {
+    for (const name of ["linkSync", "readFileSync"]) {
+      const what = `${name} ${code}`;
+      const { gitDir, lock } = gitDirIn(t);
+      writeFileSync(lock, record(OTHER));
+      const letGoAfterTenSeconds = (calls) => {
+        advance(1_000);
+        if (calls === 10) fs.rmSync(lock);
+        return calls < 10;
+      };
+      const { heldBy, result } = install(lock, { waitMs: 60_000, fault: () => failing(t, name, lock, code, letGoAfterTenSeconds) });
+      assert.deepEqual(heldBy, [process.pid], `${what}: the work runs once, holding its own lock`);
+      assert.equal(result, "done", what);
+      assert.deepEqual(readdirSync(gitDir), [], `${what}: released`);
+    }
+  }
 });
 
 test("3.19 · an ENOTSUP from linking the lock is not tried again: the work runs at once without a lock", (t) => {

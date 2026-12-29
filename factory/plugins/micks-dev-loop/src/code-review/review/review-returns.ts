@@ -173,7 +173,14 @@ function commonRefusals(brief: Brief, review: ReviewReturn): string[] {
       ? `drive ${guardrail} is answered by the reviewer: the plan slice has no drives; leave "guardrails" out`
       : `drive ${guardrail} is answered by the reviewer: the reviewer drives none; leave "guardrails" out, a drive agent drives and judges them (ADR-1431 D1)`);
   }
-  for (const { check, tripped, unverified, hits = [] } of review.checks ?? []) {
+  const listed = new Set((brief.guardrails ?? []).map(({ id }) => id));
+  for (const { check, tripped, unverified, drives, hits = [] } of review.checks ?? []) {
+    if (drives !== undefined) {
+      const named: readonly string[] = Array.isArray(drives) ? drives : [];
+      if (unverified === undefined) problems.push(`check ${check} gives "drives" and is not answered "unverified": only a check left unverified names drives`);
+      if (named.length === 0) problems.push(`check ${check} gives "drives" naming no drive: name at least one drive the brief lists, or leave "drives" out`);
+      for (const drive of named) if (!listed.has(drive)) problems.push(`check ${check} names ${drive} under "drives", which the brief does not list as a drive`);
+    }
     if (unverified !== undefined) {
       if (typeof unverified !== "string" || unverified.trim() === "") problems.push(`check ${check} is answered unverified and does not say why it could not be run`);
       if (tripped !== undefined || hits.length > 0) problems.push(`check ${check} is answered unverified and also tripped or not, or with hits: a check that could not be run gives neither`);

@@ -194,9 +194,9 @@ export function unmetIn(review: ReviewReturn, slice?: Slice): Unmet[] {
   return (review.contracts ?? []).filter(({ met }) => !met).map(({ contract, why }) => ({ contract, why: why ?? "", ...(slice === undefined ? {} : { slice }) }));
 }
 
-export function unverifiedIn(review: ReviewReturn, brief: Pick<Brief, "checks" | "slice">): Unverified[] {
+export function unverifiedIn(review: ReviewReturn, brief: Pick<Brief, "checks" | "slice">, passed: ReadonlySet<string> = new Set()): Unverified[] {
   const titles = new Map(brief.checks.map(({ id, title }) => [id, title]));
-  return review.checks.flatMap(({ check, unverified }) => (unverified === undefined ? [] : [{ check, title: titles.get(check) ?? check, why: unverified, ...(brief.slice === undefined ? {} : { slice: brief.slice }) }]));
+  return review.checks.flatMap(({ check, unverified, drives }) => (unverified === undefined || drives?.every((drive) => passed.has(drive)) ? [] : [{ check, title: titles.get(check) ?? check, why: unverified, ...(brief.slice === undefined ? {} : { slice: brief.slice }) }]));
 }
 
 export function stillNamed(found: readonly Unmet[], named: ReadonlySet<string>, plugins: ReadonlySet<string>): Unmet[] {

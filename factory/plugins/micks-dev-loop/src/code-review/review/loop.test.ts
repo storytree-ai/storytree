@@ -1388,8 +1388,10 @@ test("17.3, 17.20 · capped with a hit standing, the refusal sends the session t
     await review(2);
     await review(3);
 
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) =>
-      error.message.includes(arc) && error.message.includes(`hit ${open!.id}`) && error.message.includes(`quality panel ${increment}`) && !error.message.includes(`quality panel ${increment} --slice`) && !error.message.includes("Raise an open question"));
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
+      assert.doesNotMatch(error.message, /ADR-1643|origin\/main/);
+      return error.message.includes(arc) && error.message.includes(`hit ${open!.id}`) && error.message.includes(`quality panel ${increment}`) && !error.message.includes(`quality panel ${increment} --slice`) && !error.message.includes("Raise an open question");
+    });
     assert.equal((await library.questions(arc)).length, 0);
 
     const brief = qa.panelBriefText(await reviews.panelBrief(library, increment));
@@ -1458,6 +1460,7 @@ test("17.20 · a panel is refused, writing nothing, before three reviews are tak
 });
 
 const WHY_UNMET = ["a bad email is kept", "a good email is lost"];
+const GRANT_ONLY_ON_MAINS_GAP = /\bgrant\b[^.]*\bonly\b[^.]*\borigin\/main\b[^.]*\bfix[^.]*\btest that failed before the fix\b/i;
 
 async function cappedNotMet(library: Library, storytree: Parameters<typeof openReviews>[0], change: string, contracts: readonly string[], checks: readonly string[], unmet = 1) {
   const reviews = await openReviews(storytree);
@@ -1490,6 +1493,7 @@ test("17.3, 17.20 · capped with one contract standing not met the refusal sends
     await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
       assert.ok(error.message.includes(arc) && error.message.includes(`contract ${contracts[0]} not met`), error.message);
       assert.ok(error.message.includes(`quality panel ${increment}`), error.message);
+      assert.match(error.message, GRANT_ONLY_ON_MAINS_GAP);
       assert.doesNotMatch(error.message, /Raise an open question/);
       return true;
     });
@@ -1510,6 +1514,10 @@ test("17.27, 17.3 · over one contract not met, a panel whose every member grant
     const reviews = await openReviews(storytree);
     const review = await cappedNotMet(library, storytree, increment, contracts, checks);
     const members = onMainsGap(contracts[0]!);
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
+      assert.match(error.message, GRANT_ONLY_ON_MAINS_GAP);
+      return true;
+    });
 
     const verdict = await reviews.panel(library, increment, members);
     const expected: PanelVerdict = { verdict: "grant", after: REVIEW_LIMIT, findings: [`contract ${contracts[0]}`], members };

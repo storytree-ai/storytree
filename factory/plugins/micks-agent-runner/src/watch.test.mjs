@@ -544,6 +544,13 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
     sleep: async () => { assert.ok(briefMerges.length, "it restarts once its security brief changes"); await briefMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its security brief changed: it restarted");
 
+  await commit(`${RUNNER}/merge-queue.mjs`, "merge queue v1");
+  const queueMerges = [() => commit(`${RUNNER}/merge-queue.mjs`, "merge queue v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+    sleep: async () => { assert.ok(queueMerges.length, "it restarts once its merge-queue steps change"); await queueMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 1, "its merge-queue steps changed: it restarted");
+
   looks = 0;
   const configured = [() => writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03", watcher: { fixesPerRed: 3 } }))];
   assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,

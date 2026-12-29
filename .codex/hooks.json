@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "node packages/base-dev-loop/src/provision-worktree.mjs --hook",
-            "timeout": 300
+            "timeout": 600
           }
         ]
       }

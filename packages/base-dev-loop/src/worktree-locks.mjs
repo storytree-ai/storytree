@@ -41,20 +41,24 @@ function recordAt(file) {
   }
 }
 
-function liveHolder(record) {
-  let pid;
-  try {
-    pid = JSON.parse(record).pid;
-  } catch {
-    return undefined;
-  }
-  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+export function signalled({ pid }) {
   try {
     process.kill(pid, 0);
   } catch (error) {
-    if (error.code !== "EPERM") return undefined;
+    return error.code === "EPERM";
   }
-  return pid;
+  return true;
+}
+
+function liveHolder(record, isLive) {
+  let holder;
+  try {
+    holder = JSON.parse(record);
+  } catch {
+    return undefined;
+  }
+  if (!Number.isInteger(holder?.pid) || holder.pid <= 0) return undefined;
+  return isLive(holder) ? holder : undefined;
 }
 
 const PASSING = new Set(["EPERM", "EACCES", "EBUSY"]);
@@ -82,7 +86,7 @@ function claimOn(file, dead) {
   return `${file}.${createHash("sha256").update(dead).digest("hex").slice(0, 16)}`;
 }
 
-function standingHolder(file, record) {
+function standingHolder(file, record, isLive) {
   let found;
   try {
     found = recordAt(file);
@@ -90,10 +94,10 @@ function standingHolder(file, record) {
     return null;
   }
   if (found === undefined || found === record) return undefined;
-  return liveHolder(found) ?? standingHolder(claimOn(file, found), record);
+  return liveHolder(found, isLive) ?? standingHolder(claimOn(file, found), record, isLive);
 }
 
-function takeLock(file, scratch, record, patience) {
+function takeLock(file, scratch, record, patience, isLive) {
   for (;;) {
     try {
       linkSync(scratch, file);
@@ -104,10 +108,10 @@ function takeLock(file, scratch, record, patience) {
     const dead = recordAt(file);
     if (dead === record) return undefined;
     if (dead === undefined) continue;
-    const holder = liveHolder(dead);
+    const holder = liveHolder(dead, isLive);
     if (holder !== undefined) return holder;
     const claim = claimOn(file, dead);
-    const rival = takeLock(claim, scratch, record, patience);
+    const rival = takeLock(claim, scratch, record, patience, isLive);
     if (rival !== undefined) return rival;
     try {
       if (recordAt(file) === dead) rmSync(file, { force: true });
@@ -117,32 +121,51 @@ function takeLock(file, scratch, record, patience) {
   }
 }
 
-function waitForLock(file, record, patience, { waitMs, pollMs, log }) {
+export function lockOn(file, record, { patience, isLive = signalled }) {
   const scratch = `${file}.${process.pid}.${randomUUID()}`;
-  const until = Date.now() + waitMs;
   let written = false;
-  const take = () => {
+  const attempt = () => {
     if (!written) writeFileSync(scratch, record);
     written = true;
-    return takeLock(file, scratch, record, patience);
+    return takeLock(file, scratch, record, patience, isLive);
   };
+  return {
+    take() {
+      try {
+        const holder = patiently(attempt, patience);
+        return holder === undefined ? { held: true } : { holder };
+      } catch (error) {
+        const holder = standingHolder(file, record, isLive);
+        if (holder === undefined) throw error;
+        return { holder };
+      }
+    },
+    tidyUp: () => tidy(() => rmSync(scratch, { force: true }), patience),
+    release: () =>
+      tidy(() => {
+        if (recordAt(file) === record) rmSync(file, { force: true });
+      }, patience),
+  };
+}
+
+function waitForLock(lock, file, { waitMs, pollMs, log }) {
+  const until = Date.now() + waitMs;
   try {
     for (let said = false; ; sleepSync(pollMs)) {
-      let holder;
+      let taken;
       try {
-        holder = patiently(take, patience);
-        if (holder === undefined) return { held: true };
+        taken = lock.take();
       } catch {
-        holder = standingHolder(file, record);
-        if (holder === undefined) return {};
+        return {};
       }
-      const who = holder === null ? "a holder that could not be read" : `process ${holder}`;
+      if (taken.held) return taken;
+      const who = taken.holder === null ? "a holder that could not be read" : `process ${taken.holder.pid}`;
       if (Date.now() >= until) return { who };
       if (!said) log(`provision-worktree: waiting for ${who}, which is installing this worktree (${file})`);
       said = true;
     }
   } finally {
-    tidy(() => rmSync(scratch, { force: true }), patience);
+    lock.tidyUp();
   }
 }
 
@@ -150,8 +173,8 @@ export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs =
   if (!gitDir) return work();
   const file = path.join(gitDir, "storytree-install.lock");
   const record = JSON.stringify({ pid: process.pid, token: randomUUID(), startedAt: new Date().toISOString() });
-  const patience = { boundMs: Math.min(waitMs, 5_000), pollMs };
-  const { held, who } = waitForLock(file, record, patience, { waitMs, pollMs, log });
+  const lock = lockOn(file, record, { patience: { boundMs: Math.min(waitMs, 5_000), pollMs } });
+  const { held, who } = waitForLock(lock, file, { waitMs, pollMs, log });
   if (who) {
     const message =
       `This worktree (${root}) was not installed: ${who} still holds its install lock ${file} after ` +
@@ -162,10 +185,6 @@ export function withInstallLock(root, work, { gitDir, waitMs = 540_000, pollMs =
   try {
     return work();
   } finally {
-    if (held) {
-      tidy(() => {
-        if (recordAt(file) === record) rmSync(file, { force: true });
-      }, patience);
-    }
+    if (held) lock.release();
   }
 }

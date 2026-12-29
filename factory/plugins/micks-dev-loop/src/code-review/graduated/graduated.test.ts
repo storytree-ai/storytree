@@ -2370,7 +2370,7 @@ test("22.10 · in a testing/ script origin/main already has, only the lines the 
   });
 });
 
-test("22.10 · a changed helper in a testing/ folder a src/ folder holds, however deep, is not read by the hand-written wait check, its polling loop and waitForTimeout included; the same lines in a testing/ folder outside src/ trip", (t: TestContext) => {
+test("22.10 · a changed helper in a testing/ folder a src/ folder holds, however deep, has no hand-written wait trip for its polling loop or waitForTimeout; the same lines in a testing/ folder outside src/ trip", (t: TestContext) => {
   const at = checkout(t, { "packages/x/src/index.ts": "// base\n" });
   const retry = ["export async function retry(page) {", "  for (let attempt = 0; attempt < 20; attempt++) {", "    await page.waitForTimeout(50);", "  }", "}", ""].join("\n");
   write(at, {

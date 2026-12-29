@@ -3957,7 +3957,7 @@ test("15.54 · a return of that test slice leaving the required contract unanswe
   });
 });
 
-test("15.54 · on a factory change that also lists storytree contracts, the test slice requires the storytree contract a diff names by number and not the one no diff names, and the code slice, whose diffs name none, requires none", async () => {
+test("15.54 · 15.56 · on a factory change that also lists storytree contracts, the test slice requires the storytree contract a diff names by number and not the one no diff names, and the code slice requires it too, with the plugin contract only the factory worktree's test names, though neither diff it shows holds a test file", async () => {
   await withVoiceChange(true, async ({ library, storytree, increment, kept, dropped, other, untouched, change, reviews }) => {
     const ledger = await openLedger(storytree);
     const testChange = qa.sliceChange(increment, "test");
@@ -3971,11 +3971,18 @@ test("15.54 · on a factory change that also lists storytree contracts, the test
     const answered = { ...sliceReturn(brief), contracts: sliceReturn(brief).contracts.filter(({ contract }) => contract === kept || other.includes(contract)) };
     assert.equal((await reviews.take(library.name, testChange, answered)).review, `${testChange}#1`);
 
-    const code = await change("code");
-    assert.deepEqual(code.answer, [], "the code slice's diffs name no contract, and its brief still lists every one");
-    assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [kept, dropped, ...other, ...untouched].sort());
-    const left = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => contract !== untouched[0]) };
-    assert.equal((await reviews.take(library.name, qa.sliceChange(increment, "code"), left)).review, `${qa.sliceChange(increment, "code")}#1`);
+    const codeChange = qa.sliceChange(increment, "code");
+    const code = await change("code", NAMING_DIFF);
+    assert.deepEqual(filesOf(code.diff), ["packages/visitor-can-sign-up/src/a.ts"]);
+    assert.deepEqual(filesOf(code.factory?.diff ?? ""), ["plugins/voice/src/door.ts"]);
+    assert.deepEqual([...(code.answer ?? [])].sort(), [kept, ...other].sort());
+    assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [kept, dropped, ...other, ...untouched].sort(), "every contract is still listed");
+    const unread = await ledger.rows(library.name);
+    const onlyStorytree = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => other.includes(contract)) };
+    await assert.rejects(reviews.take(library.name, codeChange, onlyStorytree), new RegExp(`contract ${kept} is in the brief and the return does not answer it`));
+    assert.deepEqual(await ledger.rows(library.name), unread);
+    const both = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => contract === kept || other.includes(contract)) };
+    assert.equal((await reviews.take(library.name, codeChange, both)).review, `${codeChange}#1`);
   });
 });
 
@@ -3995,7 +4002,7 @@ const NAMING_DIFF = [
   "+export const a = 1;",
 ].join("\n");
 
-test("15.54 · a nonempty test slice of a storytree-only change whose test names contract 1.1 by number lists in its answer that contract alone, saying the other contracts need none, and the code slice, given a diff with no checkout whose code names none, requires none", async () => {
+test("15.54 · 15.56 · a nonempty test slice of a storytree-only change whose test names contract 1.1 by number lists in its answer that contract alone, saying the other contracts need none, and the code slice, given the same diff with no checkout, requires it too, though the diff it shows leaves the test file out", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts } = await plan(library);
     const reviews = await openReviews(storytree);
@@ -4007,7 +4014,8 @@ test("15.54 · a nonempty test slice of a storytree-only change whose test names
     assert.match(briefText(brief), /15\.54/);
 
     const code = await reviews.brief(library, qa.sliceChange(increment, "code"), NAMING_DIFF);
-    assert.deepEqual(code.answer, []);
+    assert.deepEqual(filesOf(code.diff), ["packages/visitor-can-sign-up/src/a.ts"]);
+    assert.deepEqual(code.answer, [contracts[0]]);
     assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [...contracts].sort(), "every contract is still listed");
   });
 });
@@ -4233,6 +4241,57 @@ test("15.56 · a code slice whose factory change is crossed requires only the co
     );
     assert.deepEqual((await change("code")).answer, []);
   }, true);
+});
+
+test("15.56 · a code slice requires a contract whose number stands only on a test line the change adds or removes, and none whose number stands only on an unchanged line of that test file, though the diff it shows leaves the test file out; a return leaving a required one out is refused, recording nothing, and one answering just those is taken", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, opens, closes, menus, required } = await codeScopedStory(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const unchanged = 'test("2.1 · The menu lists each action", () => {});\n';
+    const dir = driveCheckout(
+      { "packages/reviewing/src/panel/open.ts": "export const open = 2;\n", [PANEL_FILE]: `${unchanged}test("1.2 · The panel closes on escape", () => {});\n` },
+      { [PANEL_FILE]: `${unchanged}test("1.1 · The panel opens on a story", () => {});\n` },
+    );
+    try {
+      const change = worktreeChange(dir);
+      assert.match(change.diff, /^-test\("1\.1 · /m);
+      assert.match(change.diff, /^\+test\("1\.2 · /m);
+      assert.match(change.diff, /^ test\("2\.1 · /m);
+      const brief = await reviews.brief(library, codeChange, change);
+      assert.deepEqual(filesOf(brief.diff), ["packages/reviewing/src/panel/open.ts"]);
+      assert.deepEqual([...(brief.answer ?? [])].sort(), required);
+      const text = briefText(brief);
+      assert.deepEqual([opens, closes, menus].filter((id) => lineOf(text, id).endsWith(MARK)), [opens, closes]);
+      const without = (left: string) => ({ ...sliceReturn(brief), contracts: sliceReturn(brief).contracts.filter(({ contract }) => contract !== left) });
+      const before = await ledger.rows(library.name);
+      for (const left of required) {
+        await assert.rejects(reviews.take(library.name, codeChange, without(left)), new RegExp(`contract ${left} is in the brief and the return does not answer it`));
+      }
+      assert.deepEqual(await ledger.rows(library.name), before);
+      assert.equal((await reviews.take(library.name, codeChange, without(menus))).review, `${codeChange}#1`);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("15.56 · a code slice requires a contract whose number stands only on a changed test line of an outside checkout given as also, though the diff it shows of that checkout leaves the test file out", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, opens } = await codeScopedStory(library);
+    const reviews = await openReviews(storytree);
+    const dir = driveCheckout({ "packages/reviewing/src/panel/open.ts": "export const open = 2;\n" });
+    const other = driveCheckout({ "packages/reviewing/src/menu/list.ts": "export const list = 2;\n", [PANEL_FILE]: 'test("1.1 · The panel opens on a story", () => {});\n' });
+    try {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, "code"), worktreeChange(dir), undefined, undefined, [worktreeChange(other)]);
+      assert.deepEqual(brief.also?.map((half) => filesOf(half.diff)), [["packages/reviewing/src/menu/list.ts"]]);
+      assert.deepEqual(brief.answer, [opens]);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+    }
+  });
 });
 
 test("15.56 · a code slice's brief with an answer list heads its contracts asking only for those the brief requires and any other the reviewer finds the change bears on, not for each listed, and its slice line says, without asking for each contract, that one is answered met or not, never touched; one with no answer list still asks for each", async () => {
@@ -4556,7 +4615,7 @@ test("15.70 · a slice's brief requiring only some contracts ends each required 
 
     await library.advanceIncrement(increment, "active");
     await library.pendChange(increment, { record: write, fields: { title: "3.3 · A write keeps its history, dated" } });
-    for (const [change, required] of [[testChange, [read, write]], [codeChange, [search, write]]] as const) {
+    for (const [change, required] of [[testChange, [read, write]], [codeChange, [read, search, write]]] as const) {
       const brief = await reviews.brief(library, change, diff);
       const text = briefText(brief);
       assert.deepEqual(marksOn(text), required, `the lines marked in ${change}`);
@@ -6852,7 +6911,7 @@ test("15.82 · an increment naming only a storytree capability, whose change add
         assert.deepEqual(brief.contracts.map(({ id }) => id), [opens, ...given.contracts, "voice:1.3"]);
         assert.equal(brief.factory?.unread, undefined, brief.factory?.unread);
         assert.equal(brief.factory?.crossed, undefined, brief.factory?.crossed);
-        assert.deepEqual(brief.answer, ["voice:1.3"]);
+        assert.deepEqual([...(brief.answer ?? [])].sort(), [given.contracts[0]!, "voice:1.3"].sort());
       } finally {
         await removeTemp(own);
       }

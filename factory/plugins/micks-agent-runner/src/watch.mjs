@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { hopVia, noteRed, watchHops } from "./claim-chains.mjs";
 import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
+import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
 import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap, RUNNER } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
@@ -24,13 +25,12 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
 export { reachOf, readFailures, FOLLOWERS };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs"]
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 const SUPERSEDED = /^Canceling since a higher priority waiting request for .+ exists/;
-const EJECTED = new Set(["FAILED_CHECKS", "BRANCH_PROTECTION_FAILURE"]);
 export const MARKS = [/watch\.mjs run( |$)/];
 const LOOP_MARKS = [/watch\.mjs watch( |$)/];
 
@@ -40,9 +40,6 @@ export const RESTART = 3;
 const HELD_DAYS = 3;
 const HELD_MS = HELD_DAYS * 86_400_000;
 const UNREADABLE_MS = 60 * 60_000;
-const ENQUEUE_TRIES = 3;
-const ENQUEUE_RETRY_MS = 60 * 60_000;
-const REQUEUE_WAIT_MS = 10 * 60_000;
 export const JOBLESS_MS = 30 * 60_000;
 
 export function readPull(pull, { since, now, graceMs, home = HOME }) {
@@ -73,26 +70,11 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
       checks: names, conflict: true, branch: pull.headRefName };
   }
   if (failed.length) return { state: "red", head, why, logs, checks: names, ...runsOf(failed) };
-  const removals = pull.timelineItems?.nodes ?? [];
-  const removal = removals.at(-1);
-  const removedAt = Date.parse(removal?.createdAt);
-  const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
-  const held = pull.isDraft || pull.labels?.nodes?.some((label) => label.name === "hold");
-  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    const verify = checks.filter((check) => check.name === "verify").sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
-    const verifiedAt = Date.parse(verify?.completedAt);
-    const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > verifiedAt);
-    const requeue = removal.reason.toUpperCase() === "FAILED_CHECKS" && finished && !held && pull.mergeable === "MERGEABLE" && verify?.conclusion === "SUCCESS" && verifiedAt && !again;
-    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt,
-      ...(requeue && pull.id ? { requeue: pull.id } : {}) };
-  }
-  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
-  if (!pull.mergeQueueEntry && !held && finished && verified && pull.mergeable !== "UNKNOWN" && !(now - removedAt <= graceMs) && pull.id) {
-    return { state: "pending", head, stranded: pull.id };
-  }
+  const queued = readQueue(pull, checks, { since, now, graceMs });
+  if (queued) return queued;
   const suites = pull.commits?.nodes?.[0]?.commit?.checkSuites?.nodes ?? [];
   const emptySuite = suites.some((suite) => suite.workflowRun && suite.status !== "COMPLETED" && suite.checkRuns?.totalCount === 0);
-  if (!pull.mergeQueueEntry && !held && (emptySuite || !checks.some((check) => check.__typename === "CheckRun"))) return { state: "pending", head, jobless: true };
+  if (!pull.mergeQueueEntry && !isHeld(pull) && (emptySuite || !checks.some((check) => check.__typename === "CheckRun"))) return { state: "pending", head, jobless: true };
   return { state: "pending", head };
 }
 
@@ -564,24 +546,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     await save(dir, record);
     return true;
   };
-  const putBack = async (record, pull) => {
-    const { pr } = record;
-    const last = record.requeued?.head === pull.head ? record.requeued : undefined;
-    if (last?.at) return Boolean(pull.removedAt) && now() - Date.parse(last.at) < REQUEUE_WAIT_MS;
-    if (!(pull.requeue && enqueue) || last?.tries >= ENQUEUE_TRIES) return false;
-    const what = `PR #${pr} green but removed from the merge queue for failed checks`;
-    try {
-      await enqueue(pull.requeue, pull.head);
-      record.requeued = { head: pull.head, at: new Date(now()).toISOString() };
-      dated(`${what}: put back at ${pull.head}`);
-    } catch (error) {
-      record.requeued = { head: pull.head, tries: (last?.tries ?? 0) + 1 };
-      dated(`${what}: the put-back was refused (${error.message.split("\n")[0]})`
-        + (record.requeued.tries < ENQUEUE_TRIES ? "; trying again next time" : `, ${ENQUEUE_TRIES} times on this head: giving up on putting it back`));
-    }
-    await save(dir, record);
-    return !(record.requeued.tries >= ENQUEUE_TRIES);
-  };
+  const queue = { enqueue, dated, now, save: (record) => save(dir, record) };
   const all = await records(dir);
   for (const record of all) {
     if (!record.starting) continue;
@@ -702,22 +667,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
       dated(`PR #${pr} open past ${HELD_DAYS} days: its claims are released and ${increment} is back on its arc as ready work`);
       continue;
     }
-    const refusal = record.enqueueRefused?.head === pull.head ? record.enqueueRefused : undefined;
-    const waiting = refusal?.tries >= ENQUEUE_TRIES && now() - Date.parse(refusal.at) < ENQUEUE_RETRY_MS;
-    if (pull.stranded && enqueue && !waiting && (record.enqueued?.head !== pull.head || record.enqueued.refused)) {
-      try {
-        await enqueue(pull.stranded, pull.head);
-        record.enqueued = { head: pull.head };
-        dated(`PR #${pr} green and unheld but outside the merge queue: enqueued at ${pull.head}`);
-      } catch (error) {
-        const tries = (refusal?.tries ?? 0) + 1;
-        record.enqueueRefused = { head: pull.head, tries, at: new Date(now()).toISOString() };
-        if (tries <= ENQUEUE_TRIES) dated(`PR #${pr} green and unheld but outside the merge queue: the enqueue was refused (${error.message.split("\n")[0]})`
-          + (tries === ENQUEUE_TRIES ? `, ${tries} times on this head: trying once an hour from now` : "; trying again next time"));
-      }
-      await save(dir, record);
-      continue;
-    }
+    if (await enqueueStranded(record, pull, queue)) continue;
     if (pull.jobless && record.jobless?.head !== pull.head) {
       record.jobless = { head: pull.head, since: new Date(now()).toISOString() };
       await save(dir, record);
@@ -759,7 +709,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
         continue;
       }
     }
-    if (await putBack(record, pull)) continue;
+    if (await putBack(record, pull, queue)) continue;
     const last = record.fixes.at(-1);
     const failures = pull.failures;
     if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)))) continue;

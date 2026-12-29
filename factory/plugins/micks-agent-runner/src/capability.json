@@ -11,6 +11,7 @@
     "kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "lane-reports.mjs": "37 · The Mint box collects cloud lanes' reports from the bucket",
     "log-growth.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+    "merge-queue.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "node-watch.mjs": "12 · The watcher keeps storytree's pinned Node.js from hiding a security fix",
     "pause.mjs": "24 · The pool pauses for a drain and resumes",
     "policy-verbs.mjs": "28 · The Mint pool follows the library's pool policy",

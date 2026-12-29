@@ -42,12 +42,12 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
   const held = pull.isDraft || pull.labels?.nodes?.some((label) => label.name === "hold");
   if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    const verify = checks.filter((check) => check.name === "verify").sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
-    const verifiedAt = Date.parse(verify?.completedAt);
-    const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > verifiedAt);
-    const requeue = removal.reason.toUpperCase() === "FAILED_CHECKS" && finished && !held && pull.mergeable === "MERGEABLE" && verify?.conclusion === "SUCCESS" && verifiedAt && !again;
+    const verify = checks.filter((check) => check.name === "verify" && check.completedAt).sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
+    const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > Date.parse(verify?.completedAt));
+    const mayPutBack = removal.reason.toUpperCase() === "FAILED_CHECKS" && !held && verify?.conclusion === "SUCCESS" && !again && pull.id;
+    if (mayPutBack && (!finished || pull.mergeable === "UNKNOWN")) return { state: "pending", head };
     return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt,
-      ...(requeue && pull.id ? { requeue: pull.id } : {}) };
+      ...(mayPutBack && pull.mergeable === "MERGEABLE" ? { requeue: pull.id } : {}) };
   }
   const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
   if (!pull.mergeQueueEntry && !held && finished && verified && pull.mergeable !== "UNKNOWN" && !(now - removedAt <= graceMs) && pull.id) {

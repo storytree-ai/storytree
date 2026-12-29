@@ -208,6 +208,22 @@ test("8.10 a range written with a hyphen or an en dash supplies the same proof, 
   }
 });
 
+test("8.77 contract numbers joined by \" · \" at the start of a title are each a proof of the surveyed test, ranges and comma lists among them, while a number, range or list opening the words after the last \" · \" is none", () => {
+  const cases: [string, string[], { package?: string }][] = [
+    ["3.20 · 3.14 · in a real browser, each territory is filled", ["3.20", "3.14"], {}],
+    ["13.1 · 13.31 · 13.32 · 3.64 · the lag catalogue times switching", ["13.1", "13.31", "13.32", "3.64"], {}],
+    ["4.1 · 4.2–4.3, 4.5 · words", ["4.1", "4.2", "4.3", "4.5"], {}],
+    ["session-management 3.1, 3.2 · 3.4-3.5 / 3.7 and 3.8 · words", ["3.1", "3.2", "3.4", "3.5", "3.7", "3.8"], { package: "session-management" }],
+    ["5.1 · 2.5 seconds later", ["5.1"], {}],
+    ["5.1 · 2.5–2.7, 3.5 seconds later", ["5.1"], {}],
+    ["5.1 · 5.2 · 2.5 seconds later", ["5.1", "5.2"], {}],
+  ];
+  for (const [title, expected, prefix] of cases) {
+    const surveyed = surveyStory([{ path: "src/proof.test.ts", text: `test(${JSON.stringify(title)}, () => {});` }], []);
+    assert.deepEqual(surveyed.tests?.[0]?.titles, expected.map(number => ({ ...prefix, number, title })), title);
+  }
+});
+
 test("8.10 each file has a cumulative 4096-entry expansion budget, including inherited suites", () => {
   const title = "3.1–3.256 proof";
   const full = Array.from({ length: 16 }, () => `test(${JSON.stringify(title)}, () => {});`).join("\n");

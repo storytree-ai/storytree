@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { connect } from "@storytree/library";
+import { connect, type Library } from "@storytree/library";
 import { createTestRole, dropTestRoles, testRoleUrl } from "@storytree/library/testing/pg";
 import { LEASES_DATABASE, queueOf } from "@storytree/leases";
 import pg from "pg";
@@ -12,6 +12,55 @@ import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/p
 import { changeSharedTables } from "../testing/shared-tables.js";
 import { presentQuestion, presentersOf, stopPresenting } from "./presenting.js";
 
+async function prepped(library: Library, id: string): Promise<string> {
+  await library.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
+  await library.prepQuestion(id, { stance: "agrees" });
+  return id;
+}
+
+test("5.36 · an open question never prepped, or reworded since its prep, is refused as unprepared and gets no presenting ticket, while a prepped one is presented and stopping clears its mark even once reworded; a settled question is refused as settled and an unknown id as unknown", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const story = await library.addStory({ title: "Visitor gets mail" });
+    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const raise = async (title: string) => (await library.raiseQuestion({ arc: arc.id, title, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const unprepared = await raise("Provider");
+    const reworded = await prepped(library, await raise("Sender name"));
+    await library.editQuestion(reworded, { context: "We send a lot of mail" });
+    const ready = await prepped(library, await raise("Region"));
+    const settled = await raise("Domain");
+    await library.settleQuestion(settled, { answer: "Storytree" });
+    const as = { log, library, project, session: "A", harness: "claude-code" };
+    await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
+    const tickets = async (id: string) => (await queueOf(await log.leases(), `presenting:${project}/${id}`)).map((entry) => entry.session);
+
+    for (const waiting of [unprepared, reworded]) {
+      assert.deepEqual(await presentQuestion(as, waiting), { ok: false, refused: "unprepared", question: waiting });
+      assert.deepEqual(await tickets(waiting), [], "a waiting question gets no presenting mark");
+    }
+
+    const presented = await presentQuestion(as, ready);
+    assert.ok(presented.ok, JSON.stringify(presented));
+    assert.deepEqual(await tickets(ready), ["A"]);
+    await library.editQuestion(ready, { context: "We send a lot of mail" });
+    assert.equal(await stopPresenting(as, ready), true, "a mark is cleared whatever the prep state");
+    assert.deepEqual(await tickets(ready), []);
+
+    assert.deepEqual(await presentQuestion(as, settled), { ok: false, refused: "settled", question: settled });
+    assert.deepEqual(await presentQuestion(as, "question_000000000000"), { ok: false, refused: "unknown-question", question: "question_000000000000" });
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
+  }
+});
+
 test("5.36 a question one live session is putting to the owner is refused to another, naming it, and listed as presented; it is free again once that session stops, ends or closes out, and settling it clears it", async () => {
   const project = uniqueProjectName();
   const storytree = await connect({ url: testServerUrl() });
@@ -21,8 +70,8 @@ test("5.36 a question one live session is putting to the owner is refused to ano
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
     const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" };
-    const question = (await library.raiseQuestion({ ...ask, title: "Provider" })).id;
-    const other = (await library.raiseQuestion({ ...ask, title: "Sender name" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ ...ask, title: "Provider" })).id);
+    const other = await prepped(library, (await library.raiseQuestion({ ...ask, title: "Sender name" })).id);
     const as = (session: "A" | "B") => ({ log, library, project, session, harness: session === "A" ? "claude-code" : "codex" });
     for (const session of ["A", "B"] as const) await log.append(project, { session, harness: as(session).harness, source: "hook", kind: "session-started" });
 
@@ -68,7 +117,7 @@ test("5.90 · presenting is listed as the one-place lease keyed by project and q
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id);
     const as = (session: "A" | "B") => ({ log, library, project, session, harness: session === "A" ? "claude-code" : "codex" });
     for (const session of ["A", "B"] as const) await log.append(project, { session, harness: as(session).harness, source: "hook", kind: "session-started" });
 
@@ -112,7 +161,7 @@ test("5.90 · when holdLease refuses but presentersOf finds that the presenter e
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id);
     const as = (session: "A" | "B") => ({ log, library, project, session, harness: session === "A" ? "claude-code" : "codex" });
     for (const session of ["A", "B"] as const) await log.append(project, { session, harness: as(session).harness, source: "hook", kind: "session-started" });
     assert.ok((await presentQuestion(as("A"), question)).ok);
@@ -161,7 +210,7 @@ test("5.90 · presentQuestion drops a directly inserted sessionless ticket throu
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id);
     const key = `presenting:${project}/${question}`;
     const db = await log.leases();
     const inserted = await db.query<{ ticket: number }>(
@@ -241,7 +290,7 @@ test("5.91 · presentersOf under a role granted only SELECT on lease_tickets lis
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id);
     await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
     const presented = await presentQuestion({ log, library, project, session: "A" }, question);
     assert.ok(presented.ok, JSON.stringify(presented));
@@ -288,7 +337,7 @@ test("5.91 · presentersOf rejects with the error when dropping a stale presenti
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
     const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const question = (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id;
+    const question = await prepped(library, (await library.raiseQuestion({ arc: arc.id, title: "Provider", stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "Mailgun or SES" })).id);
     await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-started" });
     assert.ok((await presentQuestion({ log, library, project, session: "A" }, question)).ok);
     await log.append(project, { session: "A", source: "hook", kind: "session-ended" });

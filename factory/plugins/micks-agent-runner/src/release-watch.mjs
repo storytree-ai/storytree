@@ -118,6 +118,13 @@ export function judgeNightly(runs, { now, limitMs = NIGHTLY_LIMIT_MS } = {}) {
   return { reruns: [], alarm: { why: said, run: named(head), since: head.created }, green: false, ...start };
 }
 
+export function nightlyOnGitHub({ exec, repo, home }) {
+  return {
+    startNightly: () => exec("gh", ["workflow", "run", "macos-nightly.yml", "--ref", "main", "-R", home], { cwd: repo }),
+    mergedAt: async (pr) => JSON.parse((await exec("gh", ["api", `repos/${home}/pulls/${pr}`], { cwd: repo })).stdout).merged_at ?? undefined,
+  };
+}
+
 const statePath = (dir, stop = "release") => join(dir, `${stop}.json`);
 export async function writeWhole(path, text) {
   await writeFile(`${path}.tmp`, text);

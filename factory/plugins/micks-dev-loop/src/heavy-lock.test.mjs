@@ -326,8 +326,11 @@ async function wholeRunInAnotherProcess(t, container = {}) {
   const [held] = await reader.tickets();
   assert.ok(held?.heldAt, "the whole run holds the lease");
   assert.equal(under[HOLDER_ENV], held.ticket, "what it starts carries its ticket");
-  return { dir, machine, reader, holder, stopFile, under, ticket: held.ticket };
+  return { dir, start, machine, reader, holder, stopFile, under, ticket: held.ticket };
 }
+
+const wholeRecords = (dir) => readdirSync(dir).filter((name) => name.startsWith("heavy-run.whole-")).sort();
+const recordNames = (...tickets) => tickets.map((ticket) => `heavy-run.whole-${ticket}.json`).sort();
 
 function startedAlone(env) {
   const alone = { ...env };
@@ -428,6 +431,51 @@ test("13.26 · a run carrying the ticket of a whole run whose process was killed
   assert.deepEqual((await reader.tickets()).map((entry) => ({ ticket: entry.ticket, pid: entry.pid, held: entry.heldAt !== undefined })), [{ ticket: whole[HOLDER_ENV], pid: process.pid, held: true }]);
   await releaseWhole();
   assert.deepEqual(await reader.tickets(), []);
+});
+
+test("13.26 · a run started under a whole run that still holds the lease, with no local record of its ticket, finds it held through the shared library, takes no ticket and no light slot, and releases nothing", { timeout: 60_000 }, async (t) => {
+  const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t);
+  const records = wholeRecords(dir);
+  assert.deepEqual(records, recordNames(ticket));
+  for (const name of records) unlinkSync(path.join(dir, name));
+  const queued = async () => (await reader.tickets()).map((entry) => entry.ticket);
+  for (const scope of [undefined, "files"]) {
+    let opened = 0;
+    const open = leaseOpener();
+    const leases = async () => {
+      opened += 1;
+      return open();
+    };
+    const env = { ...under };
+    const release = await acquireHeavyLock({ root: dir, what: "nested", scope, waitMs: 0, pollMs: 10, env, leases, headroom: roomy, log: () => {} });
+    assert.equal(opened, 1, `scope ${scope}: the ticket was looked up in the shared library`);
+    assert.equal(env[HOLDER_ENV], ticket, `scope ${scope}`);
+    assert.deepEqual(await queued(), [ticket], `scope ${scope}`);
+    assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS, `scope ${scope}`);
+    await release();
+    assert.equal(env[HOLDER_ENV], ticket, `scope ${scope}`);
+    assert.deepEqual(await queued(), [ticket], `scope ${scope}`);
+  }
+});
+
+test("13.26 · a whole run taking the lease leaves no local record of a killed whole run in the home, and keeps a live one's", { timeout: 60_000 }, async (t) => {
+  const { dir, start, under, ticket } = await wholeRunInAnotherProcess(t);
+  const killed = start(["--input-type=module", "-e", `
+    import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
+    await acquireHeavyLock({ root: process.cwd(), what: 'killed', headroom: async () => ({ room: true }) });
+    console.log('holding ' + process.env.${HOLDER_ENV});
+    setInterval(() => {}, 1000);
+  `]);
+  await until(() => /^holding .*\n/m.test(killed.output()));
+  const gone = killed.output().match(/^holding (.*)$/m)[1];
+  killed.child.kill("SIGKILL");
+  await killed.done;
+  assert.deepEqual(wholeRecords(dir), recordNames(ticket, gone));
+
+  const env = startedAlone(under);
+  const release = await acquireHeavyLock({ root: dir, what: "later", waitMs: 10_000, pollMs: 10, env, leases: leaseOpener(), headroom: roomy, log: () => {} });
+  assert.deepEqual(wholeRecords(dir), recordNames(ticket, env[HOLDER_ENV]));
+  await release();
 });
 
 test("13.15 cancelling a waiting capture starts no command, removes its waiting ticket and leaves the current holder alone", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Windows cannot send a catchable signal to another Node process" }, async (t) => {
@@ -1219,6 +1267,15 @@ test("13.17 two cloud containers both named vm get different labels starting vm-
   assert.equal(heavyLock.machineLabel({ env: cloud, home: homeA, name: "vm" }), labelA);
   assert.equal(heavyLock.machineLabel({ env: cloud, home: homeB, name: "vm" }), labelB);
   assert.notEqual(leaseKey(homeA, labelA), leaseKey(homeA, labelB));
+});
+
+test("13.17 · in a home that already holds a container-id file, a run without CLAUDE_CODE_REMOTE gets the same hostname-id label as a run with it set, and leaves the id file as it was", (t) => {
+  const home = containerHome(t);
+  const file = path.join(home, "container-id");
+  writeFileSync(file, "0011223344556677\n");
+  assert.equal(heavyLock.machineLabel({ env: {}, home, name: "vm" }), "vm-0011223344556677");
+  assert.equal(heavyLock.machineLabel({ env: cloud, home, name: "vm" }), "vm-0011223344556677");
+  assert.equal(readFileSync(file, "utf8"), "0011223344556677\n");
 });
 
 test("13.17 a run under one container's label takes the lease while a live holder has the same home under the other's, each ticket names its own label, and a busy check sees only its own", async (t) => {

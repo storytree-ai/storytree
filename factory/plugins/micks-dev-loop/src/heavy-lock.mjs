@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,18 +17,19 @@ const lockFile = (home) => path.join(homeOf(home), "heavy-run.lock");
 const leaseKey = (home, machine) => `heavy-runs:${machine}:${homeOf(home)}`;
 
 export function machineLabel({ env = process.env, home, name = hostname() } = {}) {
-  if (env.CLAUDE_CODE_REMOTE !== "true") return name;
   const file = path.join(homeOf(home), "container-id");
-  mkdirSync(path.dirname(file), { recursive: true });
-  const draft = `${file}.${randomUUID()}`;
-  writeFileSync(draft, randomBytes(8).toString("hex"));
-  try {
-    linkSync(draft, file);
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  } finally {
-    unlinkSync(draft);
-  }
+  if (env.CLAUDE_CODE_REMOTE === "true") {
+    mkdirSync(path.dirname(file), { recursive: true });
+    const draft = `${file}.${randomUUID()}`;
+    writeFileSync(draft, randomBytes(8).toString("hex"));
+    try {
+      linkSync(draft, file);
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    } finally {
+      unlinkSync(draft);
+    }
+  } else if (!existsSync(file)) return name;
   return `${name}-${readFileSync(file, "utf8").trim()}`;
 }
 

@@ -575,8 +575,7 @@ function install(args) {
   if (linger !== "Linger=yes") throw new Error(`Linger is off, so a user timer stops at logout; the owner runs: sudo loginctl enable-linger ${userInfo().username}`);
   makeCheckouts({ repo: path.join(homedir(), "code", "storytree03"), box: BOX, dry, say });
   const pnpm = execFileSync("which", ["pnpm"], { encoding: "utf8" }).trim();
-  const searchPath = (process.env.PATH ?? "").split(":").filter((dir) => !dir.includes("node_modules") && !dir.includes("corepack")).join(":");
-  const { service, timer } = units({ runner: path.join(BOX, "runner"), box: BOX, pnpm, path: searchPath });
+  const { service, timer } = units({ runner: path.join(BOX, "runner"), box: BOX, pnpm, path: process.env.PATH ?? "" });
   const folder = path.join(homedir(), ".config", "systemd", "user");
   for (const [file, text] of [[SERVICE, service], ["storytree-lag-box.timer", timer]]) {
     say(`write ${path.join(folder, file)}`);

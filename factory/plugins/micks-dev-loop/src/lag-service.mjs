@@ -10,9 +10,10 @@ export const SERVICE = "storytree-lag-box.service";
 const runSystemctl = async (args) => (await promisify(execFile)("systemctl", args, { encoding: "utf8" })).stdout;
 
 export function units({ runner, box, pnpm, path: searchPath, execPath = process.execPath, script = LAG_BOX }) {
+  const kept = searchPath.split(":").filter((dir) => !["node_modules", "corepack", ".claude/rm-guard"].some((part) => dir.includes(part))).join(":");
   const service = [
     "[Unit]", "Description=Storytree: measure main's lag in a Sunday or Wednesday window (pnpm lag:box)", "",
-    "[Service]", "Type=oneshot", `WorkingDirectory=${runner}`, `Environment=PATH=${searchPath}`,
+    "[Service]", "Type=oneshot", `WorkingDirectory=${runner}`, `Environment=PATH=${kept}`,
     `ExecStartPre=/usr/bin/git -C ${runner} fetch -q origin main`, `ExecStartPre=/usr/bin/git -C ${runner} checkout -q --detach FETCH_HEAD`,
     `ExecStartPre=${pnpm} install --frozen-lockfile`, `ExecStart=${execPath} --import tsx ${script} tick`, `ExecStopPost=${execPath} --import tsx ${script} release`,
     "TimeoutStartSec=8h", "Nice=5", `StandardOutput=append:${path.join(box, "tick.log")}`, `StandardError=append:${path.join(box, "tick.log")}`, "",

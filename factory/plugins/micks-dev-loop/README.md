@@ -141,7 +141,8 @@ Lag instruments
   today SlopCodeBench's `slop-code run`. An agent engine whose prompt names it is not one. Add a new benchmark to the
   `BENCHMARKS` list in `src/lag-quiet.mjs`.
 - `lag:box install` writes the installing shell's PATH into the systemd unit without its `node_modules` and corepack
-  folders, which belong to whichever worktree ran the install.
+  folders, which belong to whichever worktree ran the install, and without its `.claude/rm-guard` folders, which belong
+  to one Claude session.
 - On Windows a timed-out run is killed at once, so its lock wrapper cannot release the heavy-run lock; `runBounded` clears
   it afterwards.
 - `tailscale-bytes.mjs` imports nothing of storytree's: its timer runs it straight from this plugin's folder.

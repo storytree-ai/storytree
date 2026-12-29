@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -15,6 +17,205 @@ function folder(t, prefix) {
   t.after(() => removeTemp(made));
   return made;
 }
+
+const PASSING = ["EPERM", "EACCES", "EBUSY"];
+const HELD_AND_LET_GO = "held, then let go";
+const readUnfailed = fs.readFileSync;
+const briefly = (calls) => calls <= 3;
+const elsewhere = (pid) => JSON.stringify({ pid, token: "elsewhere", what: "units: packages/forest", startedAt: "2026-11-10T05:37:00.000Z" });
+const endedPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
+function worktree(t) {
+  const work = path.join(folder(t, "worktree-run-"), ".pgtest");
+  mkdirSync(work);
+  return { work, file: path.join(work, "run.json") };
+}
+
+function failing(t, name, file, code, fails) {
+  const real = fs[name];
+  let calls = 0;
+  const mock = t.mock.method(fs, name, (...args) => {
+    if (args[name === "linkSync" ? 1 : 0] === file && fails(++calls)) throw Object.assign(new Error(`${name} ${code}`), { code });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  return () => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  };
+}
+
+function skewedClock(t) {
+  let skew = 0;
+  for (const clock of [Date, performance]) {
+    const now = clock.now.bind(clock);
+    t.mock.method(clock, "now", () => now() + skew);
+  }
+  return (ms) => (skew += ms);
+}
+
+async function contend(work, { looks = 5, onLook = () => {} } = {}) {
+  const said = [];
+  let seen = 0;
+  const stopped = () => {
+    onLook(++seen);
+    return seen >= looks;
+  };
+  const result = await takeWorktreeRun(work, { what: "files: b.test.mjs", log: (line) => said.push(line), everyMs: 5, stopped });
+  return { result, said };
+}
+
+test("4.31 · a live run whose record cannot be read for a lasting EPERM, EACCES or EBUSY is waited for without a limit and never removed, saying once that the holder could not be read and naming the file, and the wait can be stopped", async (t) => {
+  const advance = skewedClock(t);
+  const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
+  for (const code of PASSING) {
+    for (const faulted of [["readFileSync"], ["linkSync", "readFileSync"]]) {
+      const what = `${faulted.join(" and ")} ${code}`;
+      const { work, file } = worktree(t);
+      writeFileSync(file, elsewhere(process.ppid));
+      const restores = faulted.map((name) => failing(t, name, file, code, aSecondEach));
+      const { result, said } = await contend(work, { onLook: () => advance(3_600_000) }).finally(() => restores.forEach((restore) => restore()));
+      assert.equal(readUnfailed(file, "utf8"), elsewhere(process.ppid), `${what}: the live run's record is left as it was`);
+      assert.deepEqual(result, { stopped: true }, what);
+      assert.equal(said.length, 1, `${what}: ${said.join(" | ")}`);
+      assert.match(said[0], /waiting/, what);
+      assert.match(said[0], /could not be read/, what);
+      assert.match(said[0], /\.pgtest[\\/]run\.json/, what);
+      assert.doesNotMatch(said[0], /pid \d|\b(undefined|null|NaN)\b/, what);
+      assert.deepEqual(readdirSync(work), ["run.json"], what);
+    }
+
+    const { work, file } = worktree(t);
+    writeFileSync(file, elsewhere(process.ppid));
+    const restore = failing(t, "readFileSync", file, code, aSecondEach);
+    const letGo = (look) => { if (look === 3) rmSync(file); };
+    const { result } = await contend(work, { looks: 100, onLook: letGo }).finally(restore);
+    assert.equal(typeof result.release, "function", `${code}: once the unreadable record is gone, the waiting run takes the worktree`);
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).what, "files: b.test.mjs", code);
+    result.release();
+  }
+});
+
+test("4.31 · a passing EPERM, EACCES or EBUSY reading a live run's record does not remove it: the second run waits, naming the first", async (t) => {
+  for (const code of PASSING) {
+    const { work, file } = worktree(t);
+    writeFileSync(file, elsewhere(process.ppid));
+    const restore = failing(t, "readFileSync", file, code, briefly);
+    const { result, said } = await contend(work).finally(restore);
+    assert.equal(readFileSync(file, "utf8"), elsewhere(process.ppid), `${code}: the live run's record is left as it was`);
+    assert.deepEqual(result, { stopped: true }, code);
+    assert.equal(said.length, 1, `${code}: ${said.join(" | ")}`);
+    assert.match(said[0], new RegExp(`waiting for another pnpm test \\(pid ${process.ppid}, units: packages/forest, started 2026-11-10T05:37:00\\.000Z\\)`), code);
+  }
+});
+
+test("4.31 · a lasting EPERM, EACCES or EBUSY linking a live run's record does not fail the second run: it waits, naming the first", async (t) => {
+  const advance = skewedClock(t);
+  for (const code of PASSING) {
+    const { work, file } = worktree(t);
+    writeFileSync(file, elsewhere(process.ppid));
+    const restore = failing(t, "linkSync", file, code, (calls) => (advance(1_000), calls <= 2_000));
+    const { result, said } = await contend(work).finally(restore);
+    assert.deepEqual(result, { stopped: true }, code);
+    assert.equal(readFileSync(file, "utf8"), elsewhere(process.ppid), code);
+    assert.equal(said.length, 1, `${code}: ${said.join(" | ")}`);
+    assert.match(said[0], new RegExp(`\\bpid ${process.ppid}\\b`), code);
+  }
+});
+
+test("4.31 · a passing EPERM, EACCES or EBUSY linking the record, removing a dead run's or letting go is tried again: the run holds the worktree, then leaves no file", async (t) => {
+  const cases = PASSING.flatMap((code) => [
+    { code, when: "taking", name: "linkSync" },
+    { code, when: "taking", name: "rmSync", dead: true },
+    { code, when: "letting go", name: "readFileSync" },
+    { code, when: "letting go", name: "rmSync" },
+  ]);
+  const outcomes = [];
+  for (const { code, when, name, dead } of cases) {
+    const what = `${name} ${code} ${when}`;
+    const { work, file } = worktree(t);
+    if (dead) writeFileSync(file, elsewhere(endedPid()));
+    let restore = when === "taking" ? failing(t, name, file, code, briefly) : () => {};
+    try {
+      const { result } = await contend(work);
+      assert.equal(JSON.parse(readUnfailed(file, "utf8")).pid, process.pid, what);
+      if (when === "letting go") restore = failing(t, name, file, code, briefly);
+      result.release();
+      restore();
+      outcomes.push([what, readdirSync(work).length === 0 ? HELD_AND_LET_GO : `left ${readdirSync(work).join(", ")}`]);
+    } catch (error) {
+      outcomes.push([what, `threw ${error.code ?? error.message}`]);
+    } finally {
+      restore();
+    }
+  }
+  assert.deepEqual(outcomes, cases.map(({ code, when, name }) => [`${name} ${code} ${when}`, HELD_AND_LET_GO]));
+});
+
+test("4.31 · an error that does not pass, with no live or unreadable holder standing, fails the run rather than running it without the hold", async (t) => {
+  const advance = skewedClock(t);
+  const lasting = (calls) => (advance(1_000), calls <= 2_000);
+  const cases = [...PASSING.flatMap((code) => [["linkSync", code, false], ["rmSync", code, true]]), ["linkSync", "ENOTSUP", false]];
+  for (const [name, code, dead] of cases) {
+    const what = `${name} ${code}`;
+    const { work, file } = worktree(t);
+    if (dead) writeFileSync(file, elsewhere(endedPid()));
+    const restore = failing(t, name, file, code, lasting);
+    await assert.rejects(contend(work).finally(restore), { code }, what);
+    assert.deepEqual(readdirSync(work), dead ? ["run.json"] : [], what);
+  }
+});
+
+test("4.31 · a record carrying this process's own pid under another token is a dead run's, its pid reused, and is taken over without waiting", async (t) => {
+  const { work, file } = worktree(t);
+  writeFileSync(file, elsewhere(process.pid));
+  const { result, said } = await contend(work);
+  assert.deepEqual(said, []);
+  assert.equal(typeof result.release, "function", "the run holds the worktree");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).what, "files: b.test.mjs");
+  result.release();
+});
+
+test("4.31 · a record that names no process (unreadable text, no pid, or a pid that is not positive) is taken over without waiting", async (t) => {
+  const records = ["", "{\"pid\":", "{}", elsewhere(0), elsewhere(-1)];
+  const outcomes = [];
+  for (const text of records) {
+    const { work, file } = worktree(t);
+    writeFileSync(file, text);
+    const { result, said } = await contend(work);
+    outcomes.push([text, result.release && said.length === 0 ? "taken over" : "waited for"]);
+    result.release?.();
+  }
+  assert.deepEqual(outcomes, records.map((text) => [text, "taken over"]));
+});
+
+test("4.31 · of two runs that meet one dead run's record at once, only one holds the worktree and the other waits", async (t) => {
+  const { work, file } = worktree(t);
+  writeFileSync(file, elsewhere(endedPid()));
+  let other;
+  let met = false;
+  const remove = fs.rmSync;
+  const meeting = t.mock.method(fs, "rmSync", (target, options) => {
+    if (target === file && !met) {
+      met = true;
+      other = contend(work, { looks: 20 });
+    }
+    return remove(target, options);
+  });
+  syncBuiltinESMExports();
+  let runs;
+  try {
+    const one = await contend(work, { looks: 20 });
+    assert.ok(met, "the second run started while the first was removing the dead record");
+    runs = [one, await other];
+  } finally {
+    meeting.mock.restore();
+    syncBuiltinESMExports();
+  }
+  const holding = runs.filter(({ result }) => result.release);
+  t.after(() => holding.forEach(({ result }) => result.release()));
+  assert.equal(holding.length, 1, "one run holds the worktree, not both");
+});
 
 test("4.31 · a worktree's test run is held by one live run at a time: a second waits, saying so and naming the first's pid, what it runs and when it started, takes it once the first lets it go, and takes over a run whose process has gone", async (t) => {
   const work = path.join(folder(t, "worktree-run-"), ".pgtest");

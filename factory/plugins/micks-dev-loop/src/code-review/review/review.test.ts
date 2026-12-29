@@ -4486,6 +4486,35 @@ test("15.56 · a code slice's brief with an answer list, of a factory plugin cro
   }, true);
 });
 
+async function emptyCrossedSlices(change: (slice: "code" | "test", diff: string) => Promise<Brief>): Promise<Brief[]> {
+  const briefs = [
+    await change("code", addingTo("plugins/voice/src/a.test.ts", 'test("a case", () => {});')),
+    await change("test", addingTo("plugins/voice/src/a.ts", "export const a = 1;")),
+  ];
+  assert.deepEqual(briefs.map(({ slice, empty }) => [slice, empty]), [["code", true], ["test", true]]);
+  return briefs;
+}
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only ask in the factory paragraph for no verdict on each of its contracts, only on those the reviewer answers", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const lines = (await emptyCrossedSlices(change)).map((brief) => briefText(brief).split("\n").find((line) => line.startsWith("Factory plugins (voice): voice is crossed only")) ?? "");
+    assert.deepEqual(lines.filter((line) => ASKS_EACH_OF.test(line) || /\banswer them\b/i.test(line)), []);
+    for (const line of lines) assert.match(line, ONLY_ANSWERED);
+  }, true);
+});
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only head their contracts asking for no verdict for each, only on one the reviewer answers, and say once that the contracts need no answer", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const briefs = await emptyCrossedSlices(change);
+    const headings = briefs.map(contractsHeading);
+    assert.deepEqual(headings.filter((heading) => ASKS_EACH.test(heading)), []);
+    for (const heading of headings) assert.match(heading, ONLY_ANSWERED);
+    assert.match(headings[0]!, /^Contracts \(2\): .*"met"/);
+    assert.match(headings[1]!, /^Contracts \(2\): .*"touched"/);
+    assert.deepEqual(briefs.map((brief) => briefText(brief).match(/contracts need no answer/g)?.length), [1, 1]);
+  }, true);
+});
+
 async function numberedStories(library: Library, planned: Record<string, string[]>, imported: Record<string, string[]> = {}) {
   const names = new Map<string, string>();
   const stories: string[] = [];

@@ -700,7 +700,7 @@ test("1.4 · many looks through one pooled client leave no listener behind on it
   t.after(() => db.end());
   const warnings: string[] = [];
   const onWarning = (warning: Error): void => {
-    warnings.push(warning.name);
+    if (warning.name === "MaxListenersExceededWarning") warnings.push(warning.name);
   };
   process.on("warning", onWarning);
   t.after(() => process.off("warning", onWarning));

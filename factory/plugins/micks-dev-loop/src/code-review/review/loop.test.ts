@@ -1612,7 +1612,7 @@ test("17.28, 17.20, 17.3 · over one contract not met, the refusal tells of the 
   });
 });
 
-test("17.28 · a panel over a contract not met records escalate, never refusing, however its reasons argue the fix, when a ground leaves out the fix or the test, names another contract or gives the other ground's evidence, when one member escalates, or when a second contract stands not met, though the same grounds complete over one contract record grant; each ground given reads back and the next brief goes to the owner", async () => {
+test("17.28 · a panel over a contract not met records escalate, never refusing, however its reasons argue the fix, when a ground leaves out the fix or the test, is of another kind or of none, names another contract or gives the other ground's evidence, when one member escalates, or when a second contract stands not met, though the same grounds complete over one contract record grant; each ground given reads back and the next brief goes to the owner", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, capability, contracts, checks } = await plan(library);
     const reviews = await openReviews(storytree);
@@ -1632,6 +1632,8 @@ test("17.28 · a panel over a contract not met records escalate, never refusing,
       ["one ground has no test", without("test")],
       ["one ground has a blank test", ground(() => ({ test: "   " }))],
       ["one ground names another contract", ground((other) => ({ contract: other }))],
+      ["one ground is of another kind, though it names the contract, a fix and a test", ground(() => ({ kind: "something-else" }))],
+      ["one ground is of no kind, though it names the contract, a fix and a test", without("kind")],
       ["one own-gap ground gives what shows a gap on main in place of the fix", without("fix", { gap: "origin/main keeps a bad email at signup.ts:9" })],
       ["one main-gap ground gives the fix in place of what shows the gap on main", ground(() => ({ kind: "main-gap" }))],
       ["one member escalates", (at) => last(at, (member) => ({ ...member, verdict: "escalate" }))],

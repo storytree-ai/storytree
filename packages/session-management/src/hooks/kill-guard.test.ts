@@ -408,3 +408,148 @@ test("3.59 · the text after a substitution in a double-quoted string is plain w
   ];
   assert.deepEqual(commands.filter(killsFromSearch), []);
 });
+
+const LEADING_REDIRECTS = ["2>/dev/null", "2> /dev/null", "2>&1", "&>gate.log", ">>gate.log", "</dev/null", "<<<y", "2>/dev/null >gate.log"];
+
+test("3.59 · a kill from a search is refused with a redirect before the command, after a keyword or wrapper, or between its words", () => {
+  const commands = [
+    ...LEADING_REDIRECTS.map((redirect) => `${redirect} pkill -f gate`),
+    "<<EOF pkill -f gate\ny\nEOF",
+    "sudo 2>/dev/null pkill -f gate",
+    "if true; then 2>/dev/null pkill -f gate; fi",
+    "time 2>/dev/null pkill -f gate",
+    "timeout 2>/dev/null 5 pkill -f gate",
+    "sudo -u 2>/dev/null me pkill -f gate",
+    "pkill 2>/dev/null -f gate",
+    "2>/dev/null pgrep -f gate | xargs kill",
+    "2>/dev/null ps aux | xargs kill",
+    "pgrep -f gate | 2>/dev/null xargs kill",
+    "pgrep -f gate | sudo 2>&1 xargs -r kill -9",
+    "pgrep -f gate | xargs 2>/dev/null kill",
+    "2>/dev/null xargs kill < <(pgrep -f gate)",
+    "2>/dev/null bash -c 'pkill -f gate'",
+    "bash 2>/dev/null -c 'pkill -f gate'",
+    "bash -c 2>/dev/null 'pkill -f gate'",
+    "2>/dev/null eval pkill -f gate",
+  ];
+  assert.deepEqual(letThrough(commands), []);
+});
+
+test("3.59 · a script written from a here-document and run or sourced behind a redirect, and a here-document given to the shell sudo starts with a redirect among its words, are refused when the body kills from a search", () => {
+  const written = (run: string) => `cat <<'EOF' > stop.sh\npkill -f gate\nEOF\n${run}`;
+  assert.deepEqual(letThrough([
+    written("2>/dev/null ./stop.sh"),
+    written("nohup 2>&1 ./stop.sh"),
+    written("2>/dev/null source stop.sh"),
+    "2>/dev/null sudo -s <<'EOF'\npkill -f gate\nEOF",
+    "sudo 2>/dev/null -s <<'EOF'\npkill -f gate\nEOF",
+  ]), []);
+});
+
+test("3.59 · a redirect's target is not the command's name, so a command that only writes to or reads from a file named kill or pkill, and a harmless command behind a redirect, go ahead", () => {
+  const commands = [
+    "> pkill echo -f",
+    ">pkill cat -f",
+    "pgrep -f gate | > kill cat",
+    "pgrep -f gate | < kill cat",
+    "pgrep -f gate > kill",
+    "echo > pkill -f",
+    "2>/dev/null echo pkill -f gate",
+    "2>/dev/null kill 4242",
+    "2>/dev/null pgrep -f gate | wc -l",
+    "2>&1 pkill gate",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · a kill from a search stays refused when a redirect's target is a substitution, or holds or feeds what kills", () => {
+  assert.deepEqual(letThrough([
+    "kill > $(mktemp) $(pgrep -f gate)",
+    "> $(mktemp) kill $(pgrep -f gate)",
+    '> "$(pkill -f gate)" echo stopping',
+    "<<'EOF' bash\npkill -f gate\nEOF",
+  ]), []);
+});
+
+test("3.59 · a kill from a search is refused when a redirect's target opens a backtick substitution holding spaces, before the kill or holding the pkill itself", () => {
+  assert.deepEqual(letThrough([
+    "> `mktemp -u` kill `pgrep -f gate`",
+    "kill > `mktemp -u` `pgrep -f gate`",
+    "echo stopping > `pkill -f gate`",
+    "> `pkill -f gate` echo stopping",
+  ]), []);
+});
+
+test("3.59 · a script written from a here-document and run by a redirect's target that is a backtick substitution is refused when its body kills from a search", () => {
+  const written = (run: string) => `cat <<'EOF' > stop.sh\npkill -f gate\nEOF\n${run}`;
+  assert.deepEqual(letThrough([
+    written("echo stopping > `./stop.sh`"),
+    written("echo stopping 2>`./stop.sh`"),
+    written("> `./stop.sh` echo stopping"),
+  ]), []);
+});
+
+test("3.59 · around a command holding only a redirect the separators, pipes and brackets still hold: a search after it inside a substitution is fed to the kill, and a search ended before it is not carried into the pipe after it", () => {
+  const killing = ["kill $(> gate.log; pgrep -f gate)", "xargs kill < <(> gate.log; pgrep -f gate)"];
+  const harmless = ["pgrep -f gate; > gate.log | xargs kill", "pgrep -f gate\n> gate.log | xargs kill"];
+  assert.deepEqual({ letThrough: letThrough(killing), refused: harmless.filter(killsFromSearch) }, { letThrough: [], refused: [] });
+});
+
+test("3.59 · a kill from a search is refused behind a redirect whose target is written with a backtick substitution holding spaces", () => {
+  assert.deepEqual(letThrough([
+    "2>log.`date +%F` pkill -f gate",
+    ">>gate.`date +%s`.log pkill -f gate",
+    "sudo 2>log.`date +%F` pkill -f gate",
+    "2>log.`date +%F` pgrep -f gate | xargs kill",
+    "pgrep -f gate | 2>log.`date +%F` xargs kill",
+    "> `mktemp -u` bash -c 'pkill -f gate'",
+    "> `mktemp -u` eval pkill -f gate",
+  ]), []);
+});
+
+test("3.59 · a word after a redirect that closes a backtick substitution stays in the command, so a kill from a search after the substitution is refused", () => {
+  assert.deepEqual(letThrough([
+    "`true 2>/dev/null` pkill -f gate",
+    "pgrep -f gate | xargs `true > gate.log` kill",
+  ]), []);
+});
+
+test("3.59 · a backtick substitution no redirect opens ends with its closing backtick, so a pkill after it is refused", () => {
+  assert.deepEqual(letThrough(["`true ignored` pkill -f gate"]), []);
+});
+
+test("3.59 · a kill from a search on the line after a here-document opened in a backtick substitution, whose delimiter closes it, is refused", () => {
+  assert.deepEqual(letThrough(["echo `cat <<EOF`\npkill -f gate"]), []);
+});
+
+test("3.59 · a subshell closed before a command holding only a redirect is not closed again after it, so a search later in the same substitution is still fed to the kill", () => {
+  assert.deepEqual(letThrough(["kill $( (true) > gate.log; pgrep -f gate)"]), []);
+});
+
+test("3.59 · behind redirects a command that kills nothing a search found goes ahead: a file named pkill written inside a backtick substitution, a kill writing to a process substitution, a new line after a pipe into a file, and text joined to a target after its backtick substitution", () => {
+  const commands = [
+    "echo `> pkill echo -f`",
+    "kill 4242 2>gate.log > >(pgrep -f gate)",
+    "pgrep -f gate | > gate.log\nxargs kill",
+    "pkill gate > `date`-full",
+    "pgrep -f gate | xargs echo > `mktemp`/kill",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · no part of a redirect's target written with a backtick substitution holding spaces is read as a word of the command: not the text joined after it, and not a file redirected to inside it", () => {
+  const commands = [
+    "pkill gate > `date +%F`-full",
+    "pgrep -f gate | xargs echo > `mktemp -d`/kill",
+    "> `> pkill cat -f`",
+  ];
+  assert.deepEqual(commands.filter(killsFromSearch), []);
+});
+
+test("3.59 · an earlier redirect to a $(…) target changes nothing later: a kill given no search, writing to a process substitution, goes ahead", () => {
+  assert.deepEqual(["> $(mktemp) true; kill 4242 > >(pgrep -f gate)"].filter(killsFromSearch), []);
+});
+
+test("3.59 · a redirect's target that also closes the backtick substitution it opens in is not read as the command's name, so a read or write of a file named kill goes ahead", () => {
+  assert.deepEqual(["pgrep -f gate | echo `> kill`", "pgrep -f gate | cat `< kill`"].filter(killsFromSearch), []);
+});

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[] };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[]; target?: boolean };
 export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
 export type Mode = "whole" | "inside";
 type Token = Word | Operator;
@@ -12,11 +12,13 @@ type Known = Map<string, string | null>;
 
 const OPS = ["&>>", "<<<", "<<-", ">>", ">|", ">&", "&>", "<<", "<>", "<&", "||", "|&", "&&", ";;", "|", "&", ";", "<", ">", "(", ")"];
 const WRITES = new Set([">", ">>", ">|", "&>", "&>>", ">&"]);
-const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
+export const REDIRECTS = new Set([...WRITES, "<", "<<", "<<-", "<<<", "<>", "<&"]);
 const ASSIGNMENT = /^([A-Za-z_]\w*)(\+?)=/;
 const SETTERS = /^(read|for|select|unset|mapfile|readarray|getopts|-v)$/;
 const SOURCES = /^(source|\.|eval)$/;
 const REFERENCE = /^\$(?:(\w+)|\{(\w+)\})/;
+
+export const ticks = ({ word, live }: Word): number[] => live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
 
 type Heredoc = { end: string; operator: Operator };
 

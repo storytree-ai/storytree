@@ -480,3 +480,46 @@ test("8.41 deciding which strings are a call's first argument reads text in prop
   assert.ok(read < 10 * text.length, `${read} characters read for a ${text.length}-character file`);
   assert.deepEqual(surveyStory([{ path: "src/claims/claim.ts", text: "export const claim = () => 1;\n" }, file(3)], capabilities).tests?.[0]?.titles?.map(({ number }) => number), ["3.2", "3.3", "3.4"]);
 });
+
+test("8.79 five tests reaching the same files resolve those files' imports no more often than one test does, with every reach and import still reported", () => {
+  const source = [
+    { path: "src/shared.ts", text: 'import { leaf } from "@x/shop/leaf";\nimport type { Shape } from "@x/shop/shape";\nconst old = require("@x/shop/old");\nexport const shared = (shape: Shape) => [leaf, old, shape];\n' },
+    { path: "src/leaf.ts", text: "export const leaf = 1;\n" },
+    { path: "src/shape.ts", text: 'import type { Side } from "@x/shop/side";\nexport type Shape = Side;\n' },
+    { path: "src/side.ts", text: "export type Side = string;\n" },
+    { path: "src/old.js", text: "module.exports = 1;\n" },
+  ];
+  const surveyedBy = (count: number) => {
+    let reads = 0;
+    const shop = {
+      name: "@x/shop",
+      get root() { reads += 1; return ""; },
+      exports: { "./leaf": "./src/leaf.ts", "./shape": "./src/shape.ts", "./side": "./src/side.ts", "./old": "./src/old.js" },
+    };
+    const tests = Array.from({ length: count }, (_, at) => ({ path: `src/shared-${at}.test.ts`, text: `import { shared } from "./shared.js";\ntest("3.${at + 1} shared", () => shared);\n` }));
+    const surveyed = surveyStory([...source, ...tests], capabilities, {}, undefined, [shop]);
+    return { surveyed, reads };
+  };
+  const one = surveyedBy(1);
+  const five = surveyedBy(5);
+
+  assert.deepEqual(five.surveyed.files.map(({ path, capability }) => [path, capability]), source.map(({ path }) => [path, "cap-claims"]));
+  assert.deepEqual(five.surveyed.imports, [
+    { from: "src/shared.ts", to: "src/leaf.ts" },
+    { from: "src/shared.ts", to: "src/shape.ts" },
+    { from: "src/shared.ts", to: "src/old.js" },
+    { from: "src/shape.ts", to: "src/side.ts" },
+  ]);
+  assert.deepEqual(five.surveyed.tests?.map((file) => file.imports), Array.from({ length: 5 }, (_, at) => [{ from: `src/shared-${at}.test.ts`, to: "src/shared.ts" }]));
+  assert.ok(one.reads > 0, "the imports were resolved against the package");
+  assert.equal(five.reads, one.reads);
+});
+
+test("8.79 a later survey of the same file objects resolves their imports against the files that survey was handed", () => {
+  const main = { path: "src/main.ts", text: 'import { added } from "./added.js";\nexport const main = added;\n' };
+  const proof = { path: "src/main.test.ts", text: 'import { main } from "./main.js";\ntest("3.1 main", () => main);\n' };
+  assert.deepEqual(surveyStory([main, proof], capabilities).imports, []);
+  const after = surveyStory([main, proof, { path: "src/added.ts", text: "export const added = 1;\n" }], capabilities);
+  assert.deepEqual(after.imports, [{ from: "src/main.ts", to: "src/added.ts" }]);
+  assert.equal(after.files.find((file) => file.path === "src/added.ts")?.capability, "cap-claims");
+});

@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 import { parseExpression } from "@babel/parser";
-import { diffTests } from "@storytree/base-dev-loop/repeat-new-tests";
+import { diffTests, helperTests } from "@storytree/base-dev-loop/repeat-new-tests";
 
 import type { BriefProperty, BriefRed } from "./review-types.js";
 
@@ -22,12 +22,13 @@ const SAID_FIRST = /^assert(?:\.strict)?\.fail\s*\($/;
 const LETTERED = /[\p{L}\p{N}]/u;
 
 type Title = { test: string; parts: readonly string[] };
+type ReadImport = (specifier: string) => string | undefined;
 
 export function redsOf(diff: string, root: string, change = diff, kills: ReadonlyMap<string, readonly string[]> = new Map()): BriefRed[] {
   const { added, removed, gone } = scanned(diff);
   const { tests, kept } = diffTests(root, change);
   for (const { file, line } of tests.filter((one) => !kept.includes(one))) added.get(file)?.delete(line);
-  const moved = movedTests(root, gone);
+  const moved = movedTests(root, gone, removed);
   const sought = [...added.keys()].flatMap((file) => testsAt(root, file).map(worded));
   const literal = new Set(sought.filter(({ parts }) => parts.length === 1).map(({ test }) => test));
   const templates = sought.filter(({ parts }) => parts.length > 1);
@@ -39,12 +40,15 @@ export function redsOf(diff: string, root: string, change = diff, kills: Readonl
   return [...added].flatMap(([file, lines]) => fileReds(root, file, lines, removed, moved, saved, kills.get(file) ?? [], earlier, spent));
 }
 
-function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<string>; gone: { blob: string; lines: Set<number> }[] } {
+type Gone = { blob: string; lines: Set<number>; was: string; now: string };
+
+function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<string>; gone: Gone[] } {
   const added = new Map<string, Set<number>>();
   const removed = new Set<string>();
-  const gone: { blob: string; lines: Set<number> }[] = [];
+  const gone: Gone[] = [];
   let file: string | undefined;
-  let old: { blob: string; lines: Set<number> } | undefined;
+  let paths: RegExpExecArray | undefined;
+  let old: Gone | undefined;
   let tested = false;
   let line = 0;
   let oldLine = 0;
@@ -53,12 +57,13 @@ function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<
     if (header !== null) {
       file = TEST_FILE.test(header[2]!) ? header[2] : undefined;
       tested = TEST_FILE.test(header[1]!);
+      paths = header;
       old = undefined;
       continue;
     }
     const index = /^index ([0-9a-f]+)\.\.[0-9a-f]+/.exec(text);
     if (index !== null && tested && !/^0+$/.test(index[1]!)) {
-      gone.push(old = { blob: index[1]!, lines: new Set() });
+      gone.push(old = { blob: index[1]!, lines: new Set(), was: paths![1]!, now: paths![2]! });
       continue;
     }
     if (file === undefined && old === undefined) continue;
@@ -86,16 +91,18 @@ function scanned(diff: string): { added: Map<string, Set<number>>; removed: Set<
 
 type Moved = { body: string; title: string; asserts: string[]; used: boolean };
 
-function movedTests(root: string, gone: readonly { blob: string; lines: Set<number> }[]): Moved[] {
+function movedTests(root: string, gone: readonly Gone[], removed: Set<string>): Moved[] {
   const moved: Moved[] = [];
-  for (const { blob, lines } of gone) {
+  for (const { blob, lines, was, now } of gone) {
     let text: string;
     try {
       text = execFileSync("git", ["cat-file", "blob", blob], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     } catch {
       continue;
     }
-    for (const { line, test, body, asserts } of titlesIn(text)) if (lines.has(line)) moved.push({ body, title: test.replace(NUMBERED, ""), asserts, used: false });
+    const readImport = beside(was, (path) => textAt(root, path));
+    for (const { line, test } of helperTests(text, readImport)) if (lines.has(line)) removed.add(`${now}\0${test}`);
+    for (const { line, test, body, asserts } of titlesIn(text, readImport)) if (lines.has(line)) moved.push({ body, title: test.replace(NUMBERED, ""), asserts, used: false });
   }
   return moved;
 }
@@ -120,22 +127,25 @@ function worded({ test, parts }: Title): Title {
   return { test: wordsOf(test, parts), parts: [wordsOf(first, parts), ...rest] };
 }
 
-function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
+function textAt(root: string, file: string): string | undefined {
   try {
-    return titlesIn(readFileSync(join(root, file), "utf8"));
+    return readFileSync(join(root, file), "utf8");
   } catch {
-    return [];
+    return undefined;
   }
 }
 
+function beside(file: string, read: (path: string) => string | undefined): ReadImport {
+  return (specifier) => read(posix.join(posix.dirname(file), specifier));
+}
+
+function testsAt(root: string, file: string): ReturnType<typeof titlesIn> {
+  const text = textAt(root, file);
+  return text === undefined ? [] : titlesIn(text, beside(file, (path) => textAt(root, path)));
+}
+
 function fileReds(root: string, file: string, lines: ReadonlySet<number>, removed: ReadonlySet<string>, moved: Moved[], saved: ReturnType<typeof savedReds>, kills: readonly string[], earlier: Map<string, unknown>, spent: Set<string>): BriefRed[] {
-  let text: string;
-  try {
-    text = readFileSync(join(root, file), "utf8");
-  } catch {
-    return [];
-  }
-  const now = titlesIn(text);
+  const now = testsAt(root, file);
   const fresh = now.filter(({ line, test }) => lines.has(line) && !removed.has(`${file}\0${test}`));
   const bodied = fresh.filter(({ body }) => !takeMoved(moved, (one) => one.body === body));
   const literals = now.filter(({ parts }) => parts.length === 1);
@@ -167,7 +177,8 @@ function fileReds(root: string, file: string, lines: ReadonlySet<number>, remove
     red.red = true;
     spent.add(`${row.file}\0${row.test}`);
   }
-  return reds.map(({ file, line, test, red }) => ({ file, line, test, red }));
+  const called = new Set(reds.map(({ own }) => own));
+  return reds.filter(({ line, parts }) => !called.has(line) || LETTERED.test(parts.join(""))).map(({ file, line, test, red }) => ({ file, line, test, red }));
 }
 
 function cachedTests(root: string, file: string, earlier: Map<string, unknown>): ReturnType<typeof titlesIn> {
@@ -206,7 +217,7 @@ function heldUnder(root: string, heads: readonly string[], file: string, title: 
   const was = heads
     .filter((head) => head !== "" && cached(`carried\0${head}`, () => git("merge-base", "--is-ancestor", head, "HEAD") !== undefined))
     .flatMap((head) => cached(`commits\0${head}\0${file}`, () => [head, ...(git("log", "--format=%H", `${head}..HEAD`, "--", file) ?? "").split("\n").filter(Boolean)]))
-    .flatMap((commit) => cached(`tests\0${commit}\0${file}`, () => titlesIn(git("show", `${commit}:${file}`) ?? "")))
+    .flatMap((commit) => cached(`tests\0${commit}\0${file}`, () => titlesIn(git("show", `${commit}:${file}`) ?? "", beside(file, (path) => git("show", `${commit}:${path}`)))))
     .filter((one) => names(title, one));
   if (was.length === 0) return undefined;
   return { number: was[0]!.test.split(" · ")[0]!, bodies: new Set(was.map(({ body }) => body)) };
@@ -214,7 +225,7 @@ function heldUnder(root: string, heads: readonly string[], file: string, title: 
 
 type Quoted = { at: number; end: number; value: string; template: boolean };
 
-function titlesIn(text: string): (Title & { line: number; body: string; asserts: string[] })[] {
+function titlesIn(text: string, readImport: ReadImport = () => undefined): (Title & { line: number; body: string; asserts: string[]; own?: number | undefined })[] {
   const strings: Quoted[] = [];
   let code = "";
   for (let found = INERT.exec(text); found !== null; found = INERT.exec(text)) {
@@ -227,14 +238,16 @@ function titlesIn(text: string): (Title & { line: number; body: string; asserts:
     code += text.slice(code.length, at) + text.slice(at, end).replace(/[^\r\n]/g, " ");
   }
   code += text.slice(code.length);
-  return strings
+  const run = (test: string, from: number, to: number) => ({ body: text.slice(from, to).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, test, from, to) });
+  const written = strings
     .filter(({ at }) => CALLED.test(code.slice(Math.max(0, at - 40), at)))
     .flatMap(({ at, end, value, template }) => {
       const title = titleOf(value, template);
       if (title === undefined) return [];
-      const close = closeOf(code, end);
-      return [{ line: text.slice(0, at).split("\n").length, ...title, body: text.slice(end, close).replace(/\s+/g, " ").trim(), asserts: assertionsIn(text, code, title.test, end, close) }];
+      return [{ line: text.slice(0, at).split("\n").length, ...title, ...run(title.test, end, closeOf(code, end)) }];
     });
+  const helped = helperTests(text, readImport).map(({ line, test, parts, from, to, own }) => ({ line, test, parts, own, ...run(test, from, to) }));
+  return [...written, ...helped].sort((a, b) => a.line - b.line);
 }
 
 function templateEnd(text: string, at: number): number | undefined {

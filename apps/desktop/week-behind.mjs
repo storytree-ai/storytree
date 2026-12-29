@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export const PEAK_LIMIT_MB = 1_640;
 const MISSED_AT_MOST = 10_000;
@@ -41,17 +42,15 @@ export function loggedErrors({ log, stderr }) {
   return [...new Set(entries.filter((entry) => written.has(entry.split("\n")[0].trimEnd())))];
 }
 
-export async function endApp(child, { quitMs }) {
+export async function endApp(child, { quitMs, wait = (ms) => sleep(ms, undefined, { ref: false }) }) {
   if (child.exitCode !== null || child.signalCode !== null) return { ended: { code: child.exitCode, signal: child.signalCode }, hung: false };
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  let hung = false;
-  const timer = setTimeout(() => {
-    hung = true;
-    child.kill("SIGKILL");
-  }, quitMs);
   child.kill("SIGTERM");
-  await exited;
-  clearTimeout(timer);
+  const hung = await Promise.race([exited.then(() => false), wait(quitMs).then(() => true)]);
+  if (hung) {
+    child.kill("SIGKILL");
+    await exited;
+  }
   return { ended: undefined, hung };
 }
 

@@ -22,23 +22,33 @@ export function sameWeakening(found: string, one: { readonly kind: string; reado
   if (earlier === now) return true;
   if (one.quotes === undefined) return false;
   const { titles, held } = one.quotes;
+  if (titles.length === 0) return false;
   let rest = now;
-  let pattern = "";
+  let head: string | undefined;
   for (const title of titles) {
     const at = rest.indexOf(`"${title}"`);
-    pattern += `${literal(rest.slice(0, at))}"(?:${literal(title)}|((?:(?!", ")[\\s\\S])*))"`;
+    if (at === -1) return false;
+    head ??= rest.slice(0, at);
     rest = rest.slice(at + title.length + 2);
   }
-  const match = new RegExp(`^${pattern}${literal(rest)}$`).exec(earlier);
+  const match = new RegExp(`^${literal(head ?? "")}"([\\s\\S]*)"${literal(rest)}$`).exec(earlier);
   if (match === null) return false;
-  const quoted = titles.map((title, at) => match[at + 1] ?? title);
-  return titles.every((title, at) => {
-    const was = quoted[at]!;
+  const quoted = match[1]!.split('", "');
+  const sameTitle = (was: string, title: string): boolean => {
     if (was === title) return true;
     const number = NUMBERED.exec(title)?.[0];
     if (number === undefined || NUMBERED.exec(was)?.[0] !== number || held.includes(was)) return false;
     const unquoted = held.filter((other) => NUMBERED.exec(other)?.[0] === number && !quoted.includes(other));
     return unquoted.length === 1 && unquoted[0] === title;
+  };
+  if (one.kind !== "fails-on-change") return quoted.length === titles.length && titles.every((title, at) => sameTitle(quoted[at]!, title));
+  let at = 0;
+  return titles.every((title) => {
+    while (at < quoted.length) {
+      const was = quoted[at++]!;
+      if (sameTitle(was, title)) return true;
+    }
+    return false;
   });
 }
 

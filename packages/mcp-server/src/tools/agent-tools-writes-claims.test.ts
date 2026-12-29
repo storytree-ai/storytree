@@ -299,13 +299,40 @@ test("10.3 it raises a question on an arc and holds an increment on it, which a 
   });
 });
 
+test("11.8 · present_question refuses an open question never prepped, or reworded since its prep, saying it waits for its assistant prep rather than that another session has it, and open shows no presenting mark", async () => {
+  await withProject(async ({ folder, library, log, project }) => {
+    await log.append(project, { session: "claude-a", harness: "claude-code", source: "hook", kind: "session-started" });
+    await withAgent(folder, claudeCode("claude-a"), async (agent) => {
+      const { arc } = await planned(agent);
+      const raise = async () => idOf(await agent.call("raise_question", { arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" }));
+      const unprepared = await raise();
+      const reworded = await raise();
+      await library.predictQuestion(reworded, { pick: 1, confidence: "high", why: "Simplest" });
+      await library.prepQuestion(reworded, { stance: "agrees" });
+      await library.editQuestion(reworded, { context: "Both work here, and SES is already set up" });
+
+      for (const question of [unprepared, reworded]) {
+        const refused = await agent.call("present_question", { question });
+        assert.equal(refused.isError, true, refused.text);
+        assert.match(refused.text, /waits for its assistant prep/);
+        assert.doesNotMatch(refused.text, /being put to the owner by/);
+        const opened = await agent.call("open", { id: question });
+        assert.equal(opened.isError, false, opened.text);
+        assert.doesNotMatch(opened.text, /Being put to the owner/);
+      }
+    });
+  });
+});
+
 test("11.8 present_question marks a question as being put to the owner by the calling session; another live session is refused, naming it, and open flags it; done frees it, and a settled question is refused", async () => {
-  await withProject(async ({ folder, log, project }) => {
+  await withProject(async ({ folder, library, log, project }) => {
     for (const session of ["claude-a", "claude-b"]) await log.append(project, { session, harness: "claude-code", source: "hook", kind: "session-started" });
     await withAgent(folder, claudeCode("claude-a"), async (a) => {
       await withAgent(folder, claudeCode("claude-b"), async (b) => {
         const { arc } = await planned(a);
         const question = idOf(await a.call("raise_question", { arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" }));
+        await library.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+        await library.prepQuestion(question, { stance: "agrees" });
 
         const presented = await a.call("present_question", { question });
         assert.equal(presented.isError, false, presented.text);

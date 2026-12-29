@@ -6,7 +6,7 @@ import type { BoardClaim, BoardLog } from "../../agents/board-log.js";
 export type PresentAnswer =
   | { ok: true; since: string }
   | { ok: false; refused: "presenting"; presenter: { readonly session: string; readonly label: string; readonly since: string } }
-  | { ok: false; refused: "settled" | "unknown-question"; question: string };
+  | { ok: false; refused: "settled" | "unprepared" | "unknown-question"; question: string };
 
 export type SessionsContext = VerbContext;
 

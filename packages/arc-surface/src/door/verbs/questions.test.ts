@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect, type Library, type SchemaRecord } from "@storytree/library";
 import { commandInput } from "@storytree/library/command-input";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { openActivityLog } from "@storytree/session-management/activity";
+import { arcSessions } from "@storytree/session-management/arc-sessions";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -189,18 +191,14 @@ test("3.47 · question list --ready lists only the open questions whose prep mar
 
 test("3.48 · question present refuses an open question whose prep mark is not current, none or edited since, saying it waits for its assistant prep and setting no presenting mark; a prepped one is presented, and --done still clears", async (t) => {
   const { library, context } = await opened(t);
-  const presented: string[] = [];
-  const stopped: string[] = [];
-  const sessions = stubSessions({
-    async present(_context, question) {
-      presented.push(question);
-      return { ok: true, since: "2026-12-04T09:00:00.000Z" };
-    },
-    async stopPresenting(_context, question) {
-      stopped.push(question);
-      return true;
-    },
-  });
+  const log = await openActivityLog(process.env.STORYTREE_TEST_PG_URL!);
+  t.after(() => log.close());
+  await log.append(context.project, { session: "claude-test", harness: "claude-code", source: "hook", kind: "session-started" });
+  const sessions = arcSessions(log);
+  const presenting = async (question: string): Promise<string | undefined> => {
+    const record = (await library.get(question))!;
+    return (await sessions.presenters(context, [record as SchemaRecord<"question">])).get(question)?.session;
+  };
   const present = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "present") as Verb<VerbInputs, ArcVerbContext>;
   const act = async (question: string, done = false): Promise<string> => (await present.act({ question, done } as never, { ...context, session: "claude-test", sessions }, WORDS)).text;
 
@@ -216,14 +214,15 @@ test("3.48 · question present refuses an open question whose prep mark is not c
 
   for (const waiting of [unprepped, edited]) {
     await assert.rejects(act(waiting.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(waiting.id) && /waits for its assistant prep/.test(error.message));
-    assert.equal(((await library.get(waiting.id))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "no presenting mark is set");
+    assert.equal(await presenting(waiting.id), undefined, "no presenting mark is set");
+    assert.equal(((await library.get(waiting.id))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "no presenting field is written");
   }
-  assert.deepEqual(presented, [], "the session was never asked to mark a waiting question");
 
   assert.match(await act(prepped.id), new RegExp(`^${prepped.id} is being put to the owner by this session`));
-  assert.deepEqual(presented, [prepped.id]);
-  assert.match(await act(unprepped.id, true), new RegExp(`^${unprepped.id} is no longer being put to the owner by this session`));
-  assert.deepEqual(stopped, [unprepped.id], "--done clears whatever the prep state");
+  assert.equal(await presenting(prepped.id), "claude-test");
+  await library.editQuestion(prepped.id, { context: "Both free, and SES is already set up" });
+  assert.match(await act(prepped.id, true), new RegExp(`^${prepped.id} is no longer being put to the owner by this session`), "--done clears a mark whatever the prep state");
+  assert.equal(await presenting(prepped.id), undefined);
 });
 
 test("3.50 · question list asks sessions for presenters when no open question has a presenting field and prints the existing flag with the lease holder's label and session id", async (t) => {

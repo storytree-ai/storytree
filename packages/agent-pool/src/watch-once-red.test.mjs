@@ -12,6 +12,23 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { boxDefaults, hand, main, projectOf, readPull, recordVerdict, RESTART, scanSetup, watchOnce } from "./watch.mjs";
 import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky, conflictOn } from "./testing/watch-box.mjs";
 
+const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
+const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: minutes(minute), reason });
+async function queueBox(t) {
+  const b = await box(t);
+  const queue = { ...b, enqueued: [], tried: [], refuse: false, shows: pull() };
+  b.options.look = async (pr, record) => readPull(queue.shows, { since: record.fixes.at(-1)?.at ?? record.handedAt, now: b.options.now(), graceMs: 10 * 60_000 });
+  b.options.enqueue = async (id, head) => {
+    queue.tried.push(head);
+    if (queue.refuse) throw new Error("not mergeable yet");
+    queue.enqueued.push([id, head]);
+  };
+  queue.look = async (after = 0) => { b.tick(after * 60_000); await watchOnce(b.options); };
+  await handOff(b);
+  b.calls.length = 0;
+  return queue;
+}
+
 test("4.21 · the watcher's status says when its look loop runs code other than the checkout's", async (t) => {
   const b = await box(t);
   const procs = { 7: "node /repo/packages/agent-pool/src/watch.mjs run", 8: "node /repo/packages/agent-pool/src/watch.mjs watch" };
@@ -760,4 +777,175 @@ test("4.10 · the watch loop's own lines are stamped with the ISO instant withou
   assert.equal(await main(["watch"], { ...b.options, home, loopPidFile: join(b.dir, "watch-loop.pid"), pid: 7, argsOf: async () => "",
     now: () => Date.parse("2026-12-17T12:34:56.789Z"), codeVersion: async () => version, sleep: async () => { version = "tree-b"; } }), RESTART);
   assert.ok(b.lines.includes("2026-12-17T12:34:56Z dev loop code changed (tree-a → tree-b): restarting"), b.lines.join("\n"));
+});
+
+const unwaited = (queue) => queue.calls.filter((args) => args[2] === "unwait");
+const removedGreen = (change = {}) => pull({ checks: [verifiedAt(-60)], removed: [ejectedAt(5)], ...change });
+
+test("4.76 · the watcher puts a green pull request the merge queue removed back at its head once, though it had enqueued that head before and no engine slot is free, with no session and its event wait kept", async (t) => {
+  const queue = await queueBox(t);
+  queue.noRoom();
+  queue.shows = pull({ checks: [verifiedAt(-60)] });
+  await queue.look();
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"]], "a stranded head is enqueued");
+  queue.shows = pull({ checks: [verifiedAt(-60)], removed: [ejectedAt(5)] });
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"], ["PR_41", "h1"]], "put back after its removal");
+  await queue.look(1);
+  assert.equal(queue.enqueued.length, 2, "once");
+  assert.equal(queue.fixes.length, 0);
+  assert.deepEqual(unwaited(queue), [], "the increment still waits for the landing");
+});
+
+test("4.76 · for ten minutes after a put-back the watcher waits for GitHub to show it queued, then gives a pull request still out its usual queue red", async (t) => {
+  const queue = await queueBox(t);
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(9);
+  assert.equal(queue.fixes.length, 0, "nine minutes on: still waiting");
+  await queue.look(2);
+  assert.equal(queue.fixes.length, 1);
+  assert.match(queue.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
+  assert.equal(queue.enqueued.length, 1, "not put back a second time");
+  assert.equal(unwaited(queue).length, 1);
+});
+
+test("4.76 · a second removal on a head already put back starts a fix session, the put-back uncounted, even when verify ran again between them, and a new head is put back afresh", async (t) => {
+  for (const verified of [-60, 30]) {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen();
+    await queue.look(20);
+    queue.shows = removedGreen({ queued: true });
+    await queue.look(10);
+    queue.shows = removedGreen({ checks: [verifiedAt(verified)], removed: [ejectedAt(5), ejectedAt(40)] });
+    await queue.look(30);
+    assert.equal(queue.fixes.length, 1, `verify finished at ${verified}: the second removal gets a fix session`);
+    assert.match(queue.fixes[0].brief, /Fix session 1 of 2: /);
+    assert.deepEqual(queue.enqueued, [["PR_41", "h1"]], `verify finished at ${verified}: and no second put-back`);
+    queue.live.clear();
+    queue.shows = removedGreen({ head: "h2", checks: [verifiedAt(70)], removed: [ejectedAt(5), ejectedAt(40), ejectedAt(80)] });
+    await queue.look(40);
+    assert.deepEqual(queue.enqueued, [["PR_41", "h1"], ["PR_41", "h2"]], "a new head is put back");
+    assert.equal(queue.fixes.length, 1);
+  }
+});
+
+test("4.76 · a pull request whose fix sessions are spent is still put back, and only one still out ten minutes later gets the review", async (t) => {
+  const queue = await queueBox(t);
+  for (const head of ["h1", "h2"]) {
+    queue.shows = pull({ head, checks: [verifiedAt(-60), failed] });
+    await queue.look();
+    queue.live.clear();
+  }
+  queue.shows = removedGreen({ head: "h3" });
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h3"]]);
+  assert.deepEqual([queue.fixes.length, queue.reviews.length], [2, 0], "the put-back starts no session");
+  await queue.look(11);
+  assert.deepEqual([queue.fixes.length, queue.reviews.length], [2, 1]);
+});
+
+test("4.76 · a refused put-back is tried again at the next look, and the third refusal on a head starts the usual handling at that same look, the head not put back again", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [1, 0], "refusal 1: no session yet");
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 0], "refusal 2: no session yet");
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [3, 1], "the third refusal's own look starts the fix session");
+  queue.live.clear();
+  queue.shows = removedGreen({ checks: [verifiedAt(25)], removed: [ejectedAt(5), ejectedAt(30)] });
+  await queue.look(23);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [3, 2], "its next removal gets a fix session, not another put-back");
+});
+
+test("4.76 · each refused put-back is logged, the first two as to be tried again and the third as giving up on the head", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(1);
+  await queue.look(1);
+  const said = queue.lines.filter((line) => /put-back was refused/.test(line));
+  assert.equal(said.length, 3, queue.lines.join("\n"));
+  for (const line of said.slice(0, 2)) assert.match(line, /PR #41 .*\(not mergeable yet\); trying again next time$/);
+  assert.match(said[2], /PR #41 .*\(not mergeable yet\), 3 times on this head: giving up on putting it back$/);
+});
+
+test("4.76 · refused put-backs are counted on each head afresh", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(1);
+  queue.shows = removedGreen({ head: "h2", checks: [verifiedAt(22)], removed: [ejectedAt(5), ejectedAt(25)] });
+  await queue.look(19);
+  await queue.look(1);
+  assert.deepEqual([queue.tried, queue.fixes.length], [["h1", "h1", "h2", "h2"], 0]);
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [5, 1]);
+});
+
+test("4.76 · a put-back accepted after a refusal starts the ten-minute wait, not a session", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  queue.refuse = false;
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"]]);
+  await queue.look(9);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 0], "the ten minutes run from the accepted put-back");
+  await queue.look(2);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 1]);
+});
+
+for (const [what, change, said] of [
+  ["a failed check", { checks: [verifiedAt(-60), failed] }, /verify on Windows failed/],
+  ["a conflict with main", { mergeable: "CONFLICTING" }, /it conflicts with main/],
+]) {
+  test(`4.76 · ${what} on the head within ten minutes of a put-back gets its fix session at once`, async (t) => {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen();
+    await queue.look(20);
+    assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+    queue.shows = removedGreen(change);
+    await queue.look(5);
+    assert.equal(queue.fixes.length, 1);
+    assert.match(queue.fixes[0].brief, said);
+  });
+}
+
+for (const [what, change] of [
+  ["a check still runs", { checks: [verifiedAt(-60), { ...passed, name: "verify on Windows", status: "IN_PROGRESS", conclusion: null }] }],
+  ["a commit status is still pending", { checks: [verifiedAt(-60), { __typename: "StatusContext", context: "deploy", state: "PENDING" }] }],
+  ["mergeability is not yet known", { mergeable: "UNKNOWN" }],
+]) {
+  test(`4.76 · a removed pull request is waited on with no session while ${what}, and put back once that has settled`, async (t) => {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen(change);
+    await queue.look(20);
+    assert.deepEqual([queue.enqueued, queue.fixes.length, unwaited(queue)], [[], 0, []]);
+    queue.shows = removedGreen();
+    await queue.look(5);
+    assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+  });
+}
+
+test("4.76 · a removal made after a flake retry on the same head is put back once before any fix session, neither the retry nor the put-back counted", async (t) => {
+  const queue = await queueBox(t);
+  queue.options.refresh = async () => {};
+  const read = queue.options.look;
+  queue.options.look = async () => flaky();
+  await queue.look(30);
+  assert.equal((await saved(queue)).fixes.at(-1).flake, true, "the head's red was retried as a flake");
+  queue.options.look = read;
+  queue.shows = pull({ checks: [verifiedAt(45)], removed: [ejectedAt(50)] });
+  await queue.look(40);
+  assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+  await queue.look(11);
+  assert.equal(queue.fixes.length, 1);
+  assert.match(queue.fixes[0].brief, /Fix session 1 of 2: /);
 });

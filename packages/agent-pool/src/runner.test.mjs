@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -783,7 +784,8 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
   const options = await lane(t);
   const session = "5e55105e-0000-4000-8000-0000000000f2";
   const recorded = [];
-  options.sessionEveryMs = 60_000;
+  const pollEveryMs = 61_234;
+  options.sessionEveryMs = pollEveryMs;
   options.exited = async (line) => { recorded.push(line); };
   const fix = ["--fix", "5:increment_abc:fix-5-1"];
   await force(options, "claude");
@@ -794,11 +796,19 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
 
   recorded.length = 0;
   options.commands.claude = command(receipt);
-  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
-  const before = timers();
-  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  const inThisRun = new AsyncLocalStorage();
+  const timers = [];
+  const startTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (...args) => {
+    const timer = startTimer(...args);
+    if (inThisRun.getStore()) timers.push({ timer, delay: args[1] });
+    return timer;
+  });
+  t.after(() => timers.forEach(({ timer }) => clearTimeout(timer)));
+  assert.equal(await inThisRun.run(true, () => main(["run", ...fix, options.brief, options.log, options.err], options)), 0);
   assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
-  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+  assert.ok(timers.some(({ delay }) => delay === pollEveryMs), "the run started a poll of its log for the session id");
+  assert.deepEqual(timers.filter(({ timer }) => !timer._destroyed).map(({ delay }) => delay), [], "delays of the timers the run left running");
 });
 
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {

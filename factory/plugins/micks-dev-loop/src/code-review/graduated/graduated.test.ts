@@ -2538,6 +2538,42 @@ test("22.19 · in src/testing/ helpers only the removals the branch adds trip th
   });
 });
 
+test("22.19 · in a src/testing/ helper a removal the branch only moves in from a test file stays exempt when its line also gains a new sleep, before or after it, while a new removal, on a line of its own or beside a moved one, trips naming removeTemp; in a .test file such a line still trips for its sleep", (t: TestContext) => {
+  const made = ['import { mkdtempSync, rmSync } from "node:fs";', 'const dir = mkdtempSync("m-");'];
+  const remove = "rmSync(dir, { recursive: true, force: true });";
+  const removeLater = "await rm(dir, { recursive: true });";
+  const at = checkout(t, {
+    "src/big.test.ts": [...made, remove, removeLater, "await rmdir(dir);", ""].join("\n"),
+    "src/old.test.ts": [...made, "rmdirSync(dir);", ""].join("\n"),
+  });
+  write(at, {
+    "src/big.test.ts": [...made, ""].join("\n"),
+    "src/old.test.ts": [...made, ""].join("\n"),
+    "src/split.test.ts": [...made, "rmdirSync(dir); await delay(10);", ""].join("\n"),
+    "src/testing/home.ts": [
+      ...made,
+      `${remove} await delay(10);`,
+      `await page.waitForTimeout(250); ${removeLater}`,
+      `${remove} await delay(20);`,
+      `await delay(30); ${removeLater}`,
+      "await rmdir(dir); rmSync(dir); await delay(40);",
+      "",
+    ].join("\n"),
+  });
+  git(at, "add", "-A");
+
+  const trip = (file: string, line: number, helper: string) => ({ check: "hand-written-wait", file, line, helper });
+  assert.deepEqual(graduatedChecks(at), {
+    ran: true,
+    trips: [
+      trip("src/split.test.ts", 3, "waitUntil or quietFor"),
+      trip("src/testing/home.ts", 5, "removeTemp"),
+      trip("src/testing/home.ts", 6, "removeTemp"),
+      trip("src/testing/home.ts", 7, "removeTemp"),
+    ],
+  });
+});
+
 const FORCED_EXIT = "setTimeout(() => process.exit(), 5000).unref();";
 
 test("22.11 · a changed test file launching a browser through Playwright, by chromium, firefox or webkit .launch(, .launchServer( or .launchPersistentContext(, trips the unbounded browser file check at each launch line when only a close or a kill ends the browser; a connect to a launched server is not a launch (escape_0e086c8a3aca)", (t: TestContext) => {

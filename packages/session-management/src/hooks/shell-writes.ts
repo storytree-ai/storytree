@@ -4,9 +4,9 @@ import path from "node:path";
 
 import { commandAt } from "./leading-words.js";
 
-export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; substitution?: Token[]; target?: boolean };
+export type Word = { word: string; live: { at: number; name: string | undefined; length: number; bare: boolean }[]; target?: boolean };
 export type Operator = { op: string; body?: string; quoted?: boolean; closed?: boolean; at?: number };
-export type Mode = "whole" | "inside";
+export type Mode = "whole" | "inside" | "bare";
 type Token = Word | Operator;
 type Known = Map<string, string | null>;
 
@@ -71,6 +71,16 @@ export function substitutions(text: string): string[] {
     i = stop - 1;
   }
   return found;
+}
+
+function opaque(text: string): string {
+  let masked = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const stop = substitutionEnd(text, i);
+    masked += stop === undefined ? text[i] : "$(…)";
+    if (stop !== undefined) i = stop - 1;
+  }
+  return masked;
 }
 
 function referenceAt(command: string, i: number, at: number, bare: boolean): Word["live"][number] {
@@ -164,9 +174,11 @@ export function tokens(command: string, mode?: Mode): Token[] {
       }
       i += op.length;
     } else {
-      if (c === "$" || c === "`") live.push(referenceAt(command, i, (word ?? "").length, true));
-      word = (word ?? "") + c;
-      i += 1;
+      const stop = mode === "bare" ? substitutionEnd(command, i) : undefined;
+      if (c === "$" || c === "`") live.push({ ...referenceAt(command, i, (word ?? "").length, true), ...(stop === undefined ? {} : { length: stop - i }) });
+      const next = stop ?? i + 1;
+      word = (word ?? "") + command.slice(i, next);
+      i = next;
     }
   }
   end();
@@ -178,12 +190,13 @@ function expanded({ word, live }: Word, known: Known, keepInName = false): strin
   let done = 0;
   let kept: number | undefined;
   for (const { at, name, length, bare } of live) {
-    const value = known.get(name ?? "");
-    if (typeof value !== "string") {
-      if (!keepInName || name === undefined) return undefined;
+    const substituted = name === undefined && length > 0;
+    const value = substituted ? "$(…)" : known.get(name ?? "");
+    if (substituted || typeof value !== "string") {
+      if (!keepInName || (!substituted && name === undefined)) return undefined;
       kept ??= text.length + at - done;
-      continue;
     }
+    if (typeof value !== "string") continue;
     if (bare && /[\s*?[]/.test(value)) return undefined;
     text += word.slice(done, at) + value;
     done = at + length;
@@ -209,8 +222,7 @@ function made(words: readonly Token[], known: Known, folder: string): string | u
 
 function valueOf(assignment: Word, from: number, known: Known, folder: string): string | undefined {
   const inQuotes = assignment.live[0]?.at === from ? /^\$\((.*)\)$/s.exec(assignment.word.slice(from))?.[1] : undefined;
-  const substitution = assignment.substitution ?? (inQuotes === undefined ? undefined : tokens(inQuotes));
-  return substitution === undefined ? expanded(assignment, known)?.slice(from) : made(substitution, known, folder);
+  return inQuotes === undefined ? expanded(assignment, known)?.slice(from) : made(tokens(inQuotes), known, folder);
 }
 
 function assign(argv: readonly Word[], known: Known, folder: string): void {
@@ -225,13 +237,6 @@ function assign(argv: readonly Word[], known: Known, folder: string): void {
     const value = counts && !append ? valueOf(each, prefix.length, known, folder) : undefined;
     known.set(name, value === undefined || (known.has(name) && known.get(name) !== value) ? null : value);
   }
-}
-
-function mktempEnd(all: readonly Token[], open: number): number | undefined {
-  const close = all.findIndex((token, at) => at > open && "op" in token);
-  const first = all[open + 1];
-  const closing = all[close];
-  return first && "word" in first && first.word === "mktemp" && closing && "op" in closing && closing.op === ")" ? close : undefined;
 }
 
 function operands(args: readonly string[], valued: readonly string[]): string[] {
@@ -259,7 +264,7 @@ function copied(args: readonly string[], folder: string, valued: readonly string
   if (into === undefined || (named === undefined && files.length < 2)) return [];
   const sources = named === undefined ? files.slice(0, -1) : files;
   const folderTarget = named !== undefined || into.endsWith("/") || statSync(path.resolve(folder, into), { throwIfNoEntry: false })?.isDirectory() === true;
-  return folderTarget ? sources.map((source) => path.join(into, path.basename(source))) : [into];
+  return folderTarget ? sources.map((source) => path.join(into, path.basename(opaque(source)))) : [into];
 }
 
 const SCRIPTS: [RegExp, string[], RegExp][] = [
@@ -300,31 +305,36 @@ function written(argv: readonly string[], landed: readonly string[], folder: str
 
 export type ShellWrites = { files: string[]; interpreters: string[] };
 
-export function shellWrites(command: string, folder: string): ShellWrites {
+export function shellWrites(command: string, folder: string, given: Known = new Map()): ShellWrites {
   const found: ShellWrites = { files: [], interpreters: [] };
   const outer: { here: string; known: Known }[] = [];
   let here = folder;
-  let known: Known = new Map();
+  let known = given;
   let argv: Word[] = [];
-  const all = [...tokens(command), { op: ";" }];
+  const all = [...tokens(command, "bare"), { op: ";" }];
+  const readWithin = ({ word, live }: Word) => {
+    for (const { at, name, length, bare } of live) {
+      if (!bare || name !== undefined || length === 0) continue;
+      const { files, interpreters } = shellWrites(substitutionText(word, at, at + length), here, new Map(known));
+      found.files.push(...files);
+      found.interpreters.push(...interpreters);
+    }
+  };
   for (let i = 0; i < all.length; i += 1) {
     const token = all[i]!;
-    if ("word" in token) argv.push(token);
-    else if (REDIRECTS.has(token.op)) {
+    if ("word" in token) {
+      readWithin(token);
+      argv.push(token);
+    } else if (REDIRECTS.has(token.op)) {
       const next = all[i + 1];
-      const target = next !== undefined && "word" in next ? (expanded(next, known, true) ?? next.word) : undefined;
-      if (target === undefined) continue;
+      if (next === undefined || !("word" in next)) continue;
+      readWithin(next);
+      const target = expanded(next, known, true) ?? next.word;
       i += 1;
       if (WRITES.has(token.op) && !(token.op === ">&" && /^(\d+|-)$/.test(target)) && !target.startsWith("/dev/")) found.files.push(path.resolve(here, target));
     } else {
       const last = argv.at(-1);
-      const close = token.op === "(" && last?.word.endsWith("=$") ? mktempEnd(all, i) : undefined;
-      if (close !== undefined) {
-        last!.substitution = all.slice(i + 1, close);
-        i = close;
-        continue;
-      }
-      if (token.op === "(" && last?.word.endsWith("=")) last.substitution = [];
+      if (token.op === "(" && last?.word.endsWith("=")) last.live.push({ at: last.word.length, name: undefined, length: 0, bare: true });
       const words = argv.map((each) => expanded(each, known) ?? each.word);
       const landed = argv.map((each) => expanded(each, known, true) ?? each.word);
       const { at, external } = commandAt(words);

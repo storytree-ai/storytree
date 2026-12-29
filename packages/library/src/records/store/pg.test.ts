@@ -108,10 +108,13 @@ test("2.32 [postgres] when the first of the reads started together inside one in
   try {
     const project = await storytree.openProject(name);
     const sent: string[] = [];
+    const dropped: Error[] = [];
     const watched = {
       query: project.pool.query.bind(project.pool),
       connect: async () => {
         const client = await project.pool.connect();
+        const hear = (error: Error): void => void dropped.push(error);
+        client.on("error", hear);
         return {
           query: (sql: string, params?: unknown[]) => {
             sent.push(params === undefined ? sql : String(params[0]));
@@ -119,6 +122,7 @@ test("2.32 [postgres] when the first of the reads started together inside one in
           },
           release: (broken?: boolean) => {
             sent.push("release");
+            client.off("error", hear);
             client.release(broken);
           },
         };
@@ -139,6 +143,7 @@ test("2.32 [postgres] when the first of the reads started together inside one in
       ["22021", "25P02", "25P02"]);
     assert.deepEqual(sent.slice(sent.indexOf(unreadable)), [unreadable, "p-1", "n-1", "ROLLBACK", "release"]);
     assert.deepEqual(await store.inOneWrite(() => Promise.all([store.get("p-1"), store.get("n-1")])), [principle, note]);
+    assert.deepEqual(dropped, []);
   } finally {
     try {
       await storytree.close();

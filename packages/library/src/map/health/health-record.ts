@@ -110,7 +110,6 @@ export interface HealthWorkItem {
   why: CapabilityWhy;
   since: string;
   waits?: PendingRun;
-  contractsPass?: true;
   failure?: string;
 }
 
@@ -283,7 +282,8 @@ export class HealthRecord {
           const rolledOwn = nested.flatMap((id) => counted(unclaimedOf(id, entries)));
           const health = rolledUp(rolled, rolledOwn);
           const verified = [...rolled.map((contractHealth) => contractHealth.verified.state), ...rolledOwn];
-          const proposed = capability.proposed && !(story.mapped !== undefined && verified.some((state) => state !== "not-checked"));
+          const settled = health.verified.state === "failing" || (health.verified.state === "passing" && contracts.length > 0);
+          const proposed = capability.proposed && !(settled || (story.mapped !== undefined && verified.some((state) => state !== "not-checked")));
           const status = capabilityStatus(proposed, verified);
           const reportOnly = unverified && !capability.proposed;
           const explored = story.mapped !== undefined && contracts.length === 0;
@@ -314,9 +314,8 @@ export class HealthRecord {
         const verified = new Map(contracts.map((contract) => [contract.id, contract.health.verified]));
         const carrying = why.contracts.map((id) => verified.get(id));
         const waits = waitingOn(why.contracts.map((id) => ({ mark: marks.get(id), verified: verified.get(id) })), now) ?? waitingOnMerge(changed.get(story.id), carrying, now) ?? waitingOnPlugin(plugins.get(story.id), carrying) ?? waitingOnNamed(named, why, contracts);
-        const contractsPass = status === "proposed" && contracts.length > 0 && contracts.every((contract) => contract.health.verified.state === "passing");
         const failure = why.reason === "failing" ? (carrying[0] ?? unclaimed)?.note : undefined;
-        return [{ capability: id, title, story: story.id, status, why, since: why.since ?? recorded.get(id) ?? "", ...(waits === undefined ? {} : { waits }), ...(contractsPass ? { contractsPass } : {}), ...(failure === undefined ? {} : { failure }) }];
+        return [{ capability: id, title, story: story.id, status, why, since: why.since ?? recorded.get(id) ?? "", ...(waits === undefined ? {} : { waits }), ...(failure === undefined ? {} : { failure }) }];
       }))
       .sort((a, b) => (a.since < b.since ? -1 : a.since > b.since ? 1 : 0));
   }

@@ -423,6 +423,136 @@ test("17.5 · a commit in the factory worktree since the last review is a change
   }
 });
 
+function sincePart(text: string, head: string): string {
+  const whole = text.replaceAll("\n⤷ ", "");
+  const at = whole.indexOf(head.slice(0, 12));
+  assert.ok(at >= 0, `the brief names the commit of the review it reads from: ${whole.slice(-600)}`);
+  return whole.slice(whole.lastIndexOf("\n", at) + 1).split("\ndiff --git ")[0]!;
+}
+
+function assertOwnLine(part: string, { record, title, action }: { record: string; title: string; action: string }): void {
+  const own = part.split("\n").filter((line) => line.includes(record));
+  assert.equal(own.length, 1, `${record} has a line of its own: ${part}`);
+  for (const told of [title, action]) assert.ok(own[0]!.includes(told), `the line naming ${record} says ${told}: ${own[0]}`);
+}
+
+const byRecord = <T extends { record: string }>(entries: readonly T[]) => [...entries].sort((a, b) => a.record.localeCompare(b.record));
+
+test("17.30 · a later brief names, by id, title and what happened, each library record and pending plan change written, edited, retired or withdrawn since the last review's brief was issued, alone or beside the diff, and none unchanged; with none it says nothing changed", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts, checks } = await plan(library);
+    const add = async (title: string) => (await library.addContract({ capability, title })).id;
+    const [kept, reworded] = contracts as [string, string];
+    const withdrawn = await add("1.3 · An empty form is refused");
+    const pended = await add("1.4 · A long address is kept");
+    const dropped = await add("1.5 · A pasted address is kept");
+    const by = { actor: "session:S" };
+    const steps = { description: "A sweep.", statement: "Release a quiet claim.", trigger: "Every two hours.", steps: "Release.", surfaces: "Sessions.", failureModes: "A live claim released." };
+    const write = async (title: string) => (await library.writeKnowledge("process", { title, ...steps }, by)).id;
+    const edited = await write("Label cut lanes");
+    const from = new Date().toISOString();
+    const writers = [{ actor: "session:S", from }];
+    await library.editNote(edited, { statement: "Label a cut lane." }, by);
+    const quiet = await write("Sweep stale claims");
+    const gone = await write("Prune merged branches");
+    await library.advanceIncrement(increment, "active", by);
+    await library.pendChange(increment, { record: kept, fields: { description: "No @, no account, and say why.", title: "1.1 · A bad email is refused" } });
+    await library.pendChange(increment, { record: reworded, fields: { description: "Kept." } });
+    await library.pendChange(increment, { record: withdrawn, fields: { description: "Refused." } });
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+      const briefed = () => reviews.brief(library, increment, worktreeChange(dir), undefined, undefined, [], writers);
+      const take = async (brief: Awaited<ReturnType<typeof briefed>>) => reviews.take(library.name, increment, clean(checks, brief.contracts.map(({ id }) => id), {}, brief.iteration));
+      const reviewed = git("rev-parse", "HEAD").trim();
+      await take(await briefed());
+
+      const still = await briefed();
+      assert.deepEqual(still.since, { review: 1, head: reviewed, files: ["packages/library/src/a.ts"] }, "nothing written since: no list of records");
+      assert.match(briefText(still), /^Nothing changed since review 1 /m);
+      await library.editNote(edited, { statement: "Label a cut lane before it starts." }, by);
+      await take(still);
+
+      const made = await write("Close spent worktrees");
+      await library.retire(gone, "the watcher prunes them now", by);
+      await library.pendChange(increment, { record: reworded, fields: { description: "Kept, and confirmed." } });
+      await library.pendChange(increment, { record: pended, fields: { description: "Kept whole." } });
+      await library.pendChange(increment, { record: dropped, retire: "overtaken by 1.4" });
+      await library.dropPending(increment, withdrawn, "not wanted");
+      const later = await briefed();
+      assert.equal(later.diff, "");
+      const expected = byRecord([
+        { record: edited, title: "Label cut lanes", action: "updated" },
+        { record: made, title: "Close spent worktrees", action: "created" },
+        { record: gone, title: "Prune merged branches", action: "retired" },
+        { record: reworded, title: "1.2 · A good email is kept", action: "pending" },
+        { record: pended, title: "1.4 · A long address is kept", action: "pending" },
+        { record: dropped, title: "1.5 · A pasted address is kept", action: "retired" },
+        { record: withdrawn, title: "1.3 · An empty form is refused", action: "withdrawn" },
+      ]);
+      assert.deepEqual(byRecord(later.since?.records ?? []), expected);
+      const text = briefText(later);
+      assert.doesNotMatch(text, /Nothing changed since/);
+      const named = sincePart(text, reviewed);
+      for (const entry of expected) assertOwnLine(named, entry);
+      for (const unchanged of [quiet, kept]) assert.ok(!named.includes(unchanged), `${unchanged} is unchanged and not named: ${named}`);
+      await take(later);
+
+      commitLane(dir, "fix");
+      await library.editNote(quiet, { statement: "Release a claim quiet for two hours." }, by);
+      const both = await briefed();
+      assert.deepEqual(both.since?.records, [{ record: quiet, title: "Sweep stale claims", action: "updated" }]);
+      assert.match(both.diff, /^\+export const fix = 3;$/m);
+      const beside = sincePart(briefText(both), git("rev-parse", "HEAD~1").trim());
+      assertOwnLine(beside, { record: quiet, title: "Sweep stale claims", action: "updated" });
+      assert.match(briefText(both), /^\+export const fix = 3;$/m);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("17.30 · a code slice's later brief names the record written and the plan change pended since its last review, and a test slice's, which lists no library record, names none", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts } = await plan(library);
+    await codeCheck(library);
+    const by = { actor: "session:S" };
+    const writers = [{ actor: "session:S", from: new Date().toISOString() }];
+    await library.advanceIncrement(increment, "active", by);
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+      const codeChange = qa.sliceChange(increment, "code");
+      const testChange = qa.sliceChange(increment, "test");
+      const briefed = (change: string) => reviews.brief(library, change, worktreeChange(dir), undefined, undefined, [], writers);
+      const reviewed = git("rev-parse", "HEAD").trim();
+      for (const change of [codeChange, testChange]) await reviews.take(library.name, change, sliceReturn(await briefed(change)));
+
+      const made = (await library.writeKnowledge("process", { title: "Close spent worktrees", description: "A sweep.", statement: "Remove a spent worktree.", trigger: "A lane lands.", steps: "Remove.", surfaces: "Worktrees.", failureModes: "Work lost." }, by)).id;
+      await library.pendChange(increment, { record: contracts[1]!, fields: { description: "Kept, and confirmed." } });
+      writeFileSync(join(dir, "packages/library/src/a.test.ts"), "export const t = 1;\n");
+      git("add", ".");
+      git("commit", "-qm", "a test answering the review");
+
+      const code = await briefed(codeChange);
+      assert.deepEqual(byRecord(code.since?.records ?? []), byRecord([
+        { record: made, title: "Close spent worktrees", action: "created" },
+        { record: contracts[1]!, title: "1.2 · A good email is kept", action: "pending" },
+      ]));
+
+      const tests = await briefed(testChange);
+      assert.equal(tests.since?.review, 1);
+      assert.equal(tests.since.records, undefined);
+      const named = sincePart(briefText(tests), reviewed);
+      for (const id of [made, contracts[1]!]) assert.ok(!named.includes(id), `the test slice names no record: ${named}`);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
 test("17.6 · reviews whose commit the default branch has taken in, an earlier merged pull request's, do not count toward the next branch's three; one branch still stops at three", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, contracts, checks } = await plan(library);

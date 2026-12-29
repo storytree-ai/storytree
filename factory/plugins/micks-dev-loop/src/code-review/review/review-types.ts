@@ -20,7 +20,7 @@ export interface Brief {
   readonly files?: readonly string[];
   readonly rules?: { readonly arc?: string; readonly increment?: string; readonly role?: { readonly agent: string; readonly rules: readonly TitledRule[] }; readonly leftOut?: readonly (TitledRule & { readonly from: readonly string[] })[] };
   readonly mark?: Mark;
-  readonly since?: { readonly review: number; readonly head: string; readonly moved?: readonly Moved[]; readonly files?: readonly string[] };
+  readonly since?: { readonly review: number; readonly head: string; readonly moved?: readonly Moved[]; readonly files?: readonly string[]; readonly records?: readonly SinceRecord[] };
   readonly base?: Base;
   readonly pass?: "light" | "full";
   readonly packages: readonly string[];
@@ -110,6 +110,8 @@ export type PlanEntry =
 export type RecordEntry =
   | { readonly record: string; readonly type: string; readonly title: string; readonly action: "created" | "updated"; readonly fields: Readonly<Record<string, unknown>> }
   | { readonly record: string; readonly type: string; readonly title: string; readonly action: "retired"; readonly reason: string };
+
+export type SinceRecord = { readonly record: string; readonly title: string; readonly action: RecordEntry["action"] | "pending" | "withdrawn" };
 
 export interface Writer {
   readonly actor: string;

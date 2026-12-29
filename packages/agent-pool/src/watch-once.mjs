@@ -9,6 +9,7 @@ import { HELD_DAYS, HELD_MS, libraryOf, recordPath, records, repoOf, save } from
 const UNREADABLE_MS = 60 * 60_000;
 const ENQUEUE_TRIES = 3;
 const ENQUEUE_RETRY_MS = 60 * 60_000;
+const REQUEUE_WAIT_MS = 10 * 60_000;
 
 function repeats(fixes, failures) {
   if (failures.tests.length) return failures.tests.some((test) => fixes.some((fix) => fix.tests?.includes(test)));
@@ -280,6 +281,26 @@ async function runnerOnly(c, record, pull) {
   return true;
 }
 
+async function putBack(c, record, pull) {
+  const { dir, dated, enqueue } = c;
+  const { pr } = record;
+  const last = record.requeued?.head === pull.head ? record.requeued : undefined;
+  if (last?.at) return Boolean(pull.removedAt) && c.now() - Date.parse(last.at) < REQUEUE_WAIT_MS;
+  if (!(pull.requeue && enqueue) || last?.tries >= ENQUEUE_TRIES) return false;
+  const what = `PR #${pr} green but removed from the merge queue for failed checks`;
+  try {
+    await enqueue(pull.requeue, pull.head);
+    record.requeued = { head: pull.head, at: new Date(c.now()).toISOString() };
+    dated(`${what}: put back at ${pull.head}`);
+  } catch (error) {
+    record.requeued = { head: pull.head, tries: (last?.tries ?? 0) + 1 };
+    dated(`${what}: the put-back was refused (${error.message.split("\n")[0]})`
+      + (record.requeued.tries < ENQUEUE_TRIES ? "; trying again next time" : `, ${ENQUEUE_TRIES} times on this head: giving up on putting it back`));
+  }
+  await save(dir, record);
+  return !(record.requeued.tries >= ENQUEUE_TRIES);
+}
+
 async function flaked(c, record, pull) {
   const { pr } = record;
   const last = record.fixes.at(-1);
@@ -424,7 +445,7 @@ async function launch(c, record, pull, { failures, allowed, counted, verdict, re
     : `PR #${pr} red (${pull.why}): fix session ${counted + 1}${verdict ? ", after its review," : ` of ${allowed}`} started, log ${session.log}`);
 }
 
-const BEFORE_TALLY = [foreign, finished, withdrawn, idle, overHeld, stranded, notRed, runnerOnly, flaked];
+const BEFORE_TALLY = [foreign, finished, withdrawn, idle, overHeld, stranded, notRed, runnerOnly, putBack, flaked];
 const AFTER_TALLY = [spentClosed, spentConflict, atCap, ownerVerdict, flakeVerdict, heldBack, notOpen];
 
 async function watchRecord(c, record) {

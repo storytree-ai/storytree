@@ -972,7 +972,7 @@ test("17.4 · the tools this package registers record the same answer to a hit a
 
     const standing = await reviews.standing(library.name, increment);
     assert.deepEqual(standing.map(({ id, answer, reason }) => ({ id, answer, reason })), [{ id: byApi!.id, answer: "rejected", reason: "BASE is a worked number" }]);
-    assert.deepEqual(await tools.quality_standing!({ increment }, call), { text: standingText(standing), data: { standing, unmet: [], failed: [], inconclusive: [], onMain: [], unverified: [] } });
+    assert.deepEqual(await tools.quality_standing!({ increment }, call), { text: standingText(standing), data: { standing, unmet: [], failed: [], inconclusive: [], onMain: [], unverified: [], unreviewed: [] } });
   });
 });
 
@@ -1425,7 +1425,8 @@ test("16.12, 17.1 · quality standing names each slice with no review of the cur
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
 
       const { increment: whole } = await plan(library);
-      await reviews.take(library.name, whole, sliceReturn(await reviews.brief(library, whole, worktreeChange(dir))));
+      const wholeBrief = await reviews.brief(library, whole, worktreeChange(dir));
+      await reviews.take(library.name, whole, clean(wholeBrief.checks.map(({ id }) => id), wholeBrief.contracts.map(({ id }) => id)));
       assertUnreviewed(await standingAt(library, storytree, dir, whole), []);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -2197,7 +2198,7 @@ async function standingAt(library: Library, storytree: Parameters<typeof openRev
 function assertUnreviewed(read: { text: string; unreviewed: unknown }, expected: readonly string[]) {
   if (expected.length === 0) assert.equal(read.text, "No finding stands: the change is ready for the gate.");
   else assert.doesNotMatch(read.text, /ready for the gate/);
-  assert.deepEqual(read.text.split("\n").filter((line) => line.includes("no review of the current change")), expected.map((slice) => `  ${slice} slice has no review of the current change.`), read.text);
+  assert.deepEqual(read.text.split("\n").filter((line) => /^  (?:code|test) slice has no review of the current change\.$/.test(line)), expected.map((slice) => `  ${slice} slice has no review of the current change.`), read.text);
   assert.deepEqual(read.unreviewed, expected, read.text);
 }
 
@@ -2364,7 +2365,8 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
     const code = await codeCheck(library);
     const [panel, menu] = await drivenStory(library, capability, ["Drive the real app", "Drive the menu"]) as [string, string];
     const reviews = await openReviews(storytree);
-    const { verb, tool } = doors(library, storytree);
+    const dir = drivenCheckout();
+    const { verb, tool } = doors(library, storytree, dir, increment);
     const codeChange = qa.sliceChange(increment, "code");
     const why = "the app had not been driven yet";
     const left = { [code]: { why, drives: [panel, menu] } };
@@ -2375,7 +2377,6 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
       assert.doesNotMatch(standing, /ready for the gate/, when);
       assert.equal((await tool("quality_standing", { increment })).text, standing, when);
     };
-    const dir = drivenCheckout();
     try {
       const first = await reviews.brief(library, codeChange, worktreeChange(dir));
       assert.deepEqual(first.guardrails?.map(({ id }) => id), [panel, menu]);
@@ -2398,10 +2399,11 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
       await drove(2, judged(menu, "passed", "menu-3.png"));
       const standing = await verb("standing", { increment });
       assert.ok(!standing.includes(why), standing);
-      assert.match(standing, /ready for the gate/);
+      assert.doesNotMatch(standing, /ready for the gate/);
       const answered = await tool("quality_standing", { increment });
       assert.equal(answered.text, standing);
       assert.deepEqual(answered.data!["unverified"], []);
+      assert.deepEqual(answered.data!["unreviewed"], ["test"]);
       await assert.rejects(reviews.brief(library, codeChange, worktreeChange(dir)), (error: Error) => /code slice[^]*nothing new to review/.test(error.message));
     } finally {
       await removeTemp(dir);

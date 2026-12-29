@@ -8,6 +8,7 @@ import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { claim, forgetProjectActivity, openActivityLog, release } from "@storytree/session-management";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 export function setEnv(t, values) {
   const before = Object.keys(values).map((name) => [name, process.env[name]]);
@@ -53,13 +54,13 @@ export async function plannedLibrary(t) {
   const drawer = await library.addCapability({ title: "1 · The drawer", story: story.id });
   const receipts = await library.addCapability({ title: "2 · Receipts", story: story.id });
   const contract = await library.addContract({ title: "1.1 · The drawer opens", capability: drawer.id });
-  const arc = await library.createArc({ title: "Cash", intent: "Hold cash.", endState: "It is held." });
+  const arc = await workRecords(library).createArc({ title: "Cash", intent: "Hold cash.", endState: "It is held." });
 
   let numbered = 2;
   const increment = async (title, listed) => {
     const capabilities = listed ?? [(await library.addCapability({ title: `${++numbered} · ${title}`, story: story.id })).id];
-    const added = await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities });
-    await library.advanceIncrement(added.id, "active");
+    const added = await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities });
+    await workRecords(library).advanceIncrement(added.id, "active");
     return added.id;
   };
   const context = (branch, session) => ({ log, library, project, session, harness: "claude-code", ...(branch === undefined ? {} : { branch }) });

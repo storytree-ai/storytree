@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { feedbackKinds, feedbackScreenshot, routeFeedback, sendFeedback } from "./kind.js";
 
@@ -117,7 +118,7 @@ test("3.4 · sendFeedback writes a feedback record, with the element it points a
 test("3.5 · routeFeedback marks a new feedback record routed with its route, target and reason; a missing, non-feedback or already routed record is refused with nothing written, and a routed record must carry its route and reason", async () => {
   await withProject(async (lib) => {
     const note = { text: "The gear menu hides the version", surface: "gear", version: "0.3.99", window: { width: 800, height: 600 }, theme: "light" as const, at: "2026-10-24T09:00:00.000Z" };
-    const arc = await lib.createArc({ title: "Gear", intent: "An intent", endState: "An end state" });
+    const arc = await workRecords(lib).createArc({ title: "Gear", intent: "An intent", endState: "An end state" });
     const sent = await sendFeedback(lib, note);
     const routed = await routeFeedback(lib, sent.id, { route: "increment", routedTo: "increment_000000000001", routeReason: "The gear menu's arc owns it" }, { actor: "session:manager" });
     const expected = { ...note, status: "routed", screenshot: false, route: "increment", routedTo: "increment_000000000001", routeReason: "The gear menu's arc owns it" };
@@ -143,9 +144,9 @@ test("3.5 · routeFeedback marks a new feedback record routed with its route, ta
 
 test("3.6 · routeFeedback to an increment or question copies that target's arc into the note's one arc field in the same routed write; routing to closed stores the live arc the route names, a closed route naming no arc or a record that is not a live arc is refused with nothing written, and an already routed note keeps its placement", async () => {
   await withProject(async (lib) => {
-    const arc = await lib.createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
-    const increment = await lib.addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
-    const question = await lib.raiseQuestion({ arc: arc.id, title: "Which surface?", stakes: "Placement needs one.", statement: "Which?", context: "Two.", options: "Arcs or board." });
+    const arc = await workRecords(lib).createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
+    const increment = await workRecords(lib).addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
+    const question = await workRecords(lib).raiseQuestion({ arc: arc.id, title: "Which surface?", stakes: "Placement needs one.", statement: "Which?", context: "Two.", options: "Arcs or board." });
     const note = { text: "The gear menu hides the version", surface: "gear", version: "0.3.99", window: { width: 800, height: 600 }, theme: "light" as const, at: "2026-10-24T09:00:00.000Z" };
     const forIncrement = await sendFeedback(lib, note);
     const forQuestion = await sendFeedback(lib, { ...note, text: "Which question?" });
@@ -162,8 +163,8 @@ test("3.6 · routeFeedback to an increment or question copies that target's arc 
 
     const answered = await routeFeedback(lib, forQuestion.id, { route: "question", routedTo: question.id, routeReason: "Its question owns it" });
     assert.equal((answered?.fields as Record<string, unknown>).arc, arc.id);
-    const own = await lib.createArc({ title: "Own notes", intent: "Where a closed note sits", endState: "Every note is placed" });
-    const gone = await lib.createArc({ title: "Retired", intent: "Gone", endState: "Gone" });
+    const own = await workRecords(lib).createArc({ title: "Own notes", intent: "Where a closed note sits", endState: "Every note is placed" });
+    const gone = await workRecords(lib).createArc({ title: "Retired", intent: "Gone", endState: "Gone" });
     await lib.retire(gone.id, "no longer wanted");
     const unplaced = async (): Promise<void> => {
       const fields = (await fieldsOf(lib, forClosed.id))!;
@@ -181,7 +182,7 @@ test("3.6 · routeFeedback to an increment or question copies that target's arc 
     const closedHistory = await lib.history({ id: forClosed.id });
     assert.deepEqual(closedHistory.map(({ action }) => action), ["created", "updated"], "placement is part of the one routed write");
     assert.equal(closedHistory.at(-1)?.record.fields.arc, own.id);
-    assert.deepEqual((await lib.arcMessages(own.id)).map(({ record }) => record.id), [forClosed.id]);
+    assert.deepEqual((await workRecords(lib).arcMessages(own.id)).map(({ record }) => record.id), [forClosed.id]);
     await assert.rejects(routeFeedback(lib, forClosed.id, { route: "closed", arc: arc.id, routeReason: "Again" }), /already routed/);
     assert.equal((await fieldsOf(lib, forClosed.id))?.arc, own.id, "an already routed closed note keeps its placement");
   });

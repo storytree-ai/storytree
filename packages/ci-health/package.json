@@ -22,6 +22,7 @@
   "dependencies": {
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/base-dev-loop": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",

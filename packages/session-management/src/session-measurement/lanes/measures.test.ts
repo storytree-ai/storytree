@@ -7,6 +7,7 @@ import { mock, test } from "node:test";
 import { connect, type Library, type NewLine } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { openActivityLog, type ActivityLog } from "../../activity/index.js";
 import type { PlacedFile } from "../../claims/file-owners.js";
@@ -77,18 +78,18 @@ async function withWorld(body: (world: World) => Promise<void>): Promise<void> {
     const mail = (await library.addStory({ title: "Mail" })).id;
     const emailForm = (await library.addCapability({ title: "Email form", story: signUp })).id;
     const sender = (await library.addCapability({ title: "Sender", story: mail })).id;
-    const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const add = async (title: string, capabilities: string[] = []) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+    const arc = await workRecords(library).createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const add = async (title: string, capabilities: string[] = []) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
     const inc = {
       built: await add("Built", [emailForm]), abandoned: await add("Abandoned"), old: await add("Old"),
       sharedA: await add("Shared A"), sharedB: await add("Shared B"), unpriced: await add("Unpriced"),
     };
-    await library.closeIncrement(inc.built, { pr: "#5", disposition: "landed", date: "2026-11-10" });
-    await library.closeIncrement(inc.abandoned, { disposition: "withdrawn", note: "overtaken", date: "2026-11-11" });
-    await library.closeIncrement(inc.old, { pr: "#2", disposition: "landed", date: "2026-10-01" });
-    await library.closeIncrement(inc.sharedA, { disposition: "failed", note: "no", date: "2026-11-12" });
-    await library.closeIncrement(inc.sharedB, { disposition: "landed", pr: "#9", date: "2026-11-30" });
-    await library.closeIncrement(inc.unpriced, { disposition: "landed", pr: "#6", date: "2026-11-12" });
+    await workRecords(library).closeIncrement(inc.built, { pr: "#5", disposition: "landed", date: "2026-11-10" });
+    await workRecords(library).closeIncrement(inc.abandoned, { disposition: "withdrawn", note: "overtaken", date: "2026-11-11" });
+    await workRecords(library).closeIncrement(inc.old, { pr: "#2", disposition: "landed", date: "2026-10-01" });
+    await workRecords(library).closeIncrement(inc.sharedA, { disposition: "failed", note: "no", date: "2026-11-12" });
+    await workRecords(library).closeIncrement(inc.sharedB, { disposition: "landed", pr: "#9", date: "2026-11-30" });
+    await workRecords(library).closeIncrement(inc.unpriced, { disposition: "landed", pr: "#6", date: "2026-11-12" });
     await body({ log, library, project, signUp, mail, emailForm, sender, inc });
   } finally {
     try {
@@ -426,10 +427,10 @@ test("20.8 · a refused session, including one refused at its first claim with n
     assert.equal(handed.dollars, 44 / 1_000_000);
     assert.deepEqual(backOffsOf(handed), []);
 
-    const arc = (await library.list("increment")).find((one) => one.id === inc.built)!.fields.arc as string;
+    const arc = (await workRecords(library).listIncrements()).find((one) => one.id === inc.built)!.fields.arc as string;
     const addClosed = async (title: string) => {
-      const id = (await library.addIncrement({ arc, title, objective: title, body: title, capabilities: [] })).id;
-      await library.closeIncrement(id, { pr: "#7", disposition: "landed", date: "2026-11-13" });
+      const id = (await workRecords(library).addIncrement({ arc, title, objective: title, body: title, capabilities: [] })).id;
+      await workRecords(library).closeIncrement(id, { pr: "#7", disposition: "landed", date: "2026-11-13" });
       return id;
     };
     const cloudA = await addClosed("Cloud A");
@@ -690,9 +691,9 @@ async function withReading(body: (reading: Reading, world: World) => Promise<voi
     const { library, log, project, signUp, mail, inc } = world;
     const queue = (await library.addCapability({ title: "Queue", story: mail })).id;
     const audit = (await library.addCapability({ title: "Audit", story: signUp })).id;
-    const arc = (await library.list("increment")).find((one) => one.id === inc.built)!.fields.arc as string;
+    const arc = (await workRecords(library).listIncrements()).find((one) => one.id === inc.built)!.fields.arc as string;
     const park: Reading["park"] = async (title, spec) => {
-      return (await library.addIncrement({ arc, title, objective: title, body: title, capabilities: spec.capabilities ?? [], ...(spec.noneNeeded === undefined ? {} : { noneNeeded: spec.noneNeeded }) })).id;
+      return (await workRecords(library).addIncrement({ arc, title, objective: title, body: title, capabilities: spec.capabilities ?? [], ...(spec.noneNeeded === undefined ? {} : { noneNeeded: spec.noneNeeded }) })).id;
     };
     const after = async (id: string) => {
       const latest = Math.max(...(await library.history({ id })).map((entry) => Date.parse(entry.at)));
@@ -726,7 +727,7 @@ async function withReading(body: (reading: Reading, world: World) => Promise<voi
 }
 
 async function closeOn(library: Library, id: string, pr?: number): Promise<void> {
-  await library.closeIncrement(id, pr === undefined ? { disposition: "withdrawn", note: "overtaken", date: "2026-12-01" } : { pr: `#${pr}`, disposition: "landed", date: "2026-12-01" });
+  await workRecords(library).closeIncrement(id, pr === undefined ? { disposition: "withdrawn", note: "overtaken", date: "2026-12-01" } : { pr: `#${pr}`, disposition: "landed", date: "2026-12-01" });
 }
 
 function predicted(row: LaneRow | undefined): Prediction {
@@ -742,11 +743,11 @@ test("20.12 · a lane row names its predicted set as it stood before the first a
     const stamp = (at: string, ms: number) => new Date(Date.parse(at) + ms).toISOString();
 
     const claimed = await park("Claimed", { capabilities: [emailForm] });
-    await library.editIncrement(claimed, { capabilities: [emailForm, sender] }, { actor: "owner" });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender] }, { actor: "owner" });
     const holdAt = await after(claimed);
     await log.append(project, { ...watcher, session: "pull-request-31", kind: "claimed", increment: claimed, reason: "held for PR #31" }, { at: holdAt });
-    await library.editIncrement(claimed, { capabilities: [emailForm, sender, queue] }, { actor: "owner" });
-    await library.editIncrement(claimed, { capabilities: [emailForm, sender, queue, audit] }, { actor: "session:S" });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue] }, { actor: "owner" });
+    await workRecords(library).editIncrement(claimed, { capabilities: [emailForm, sender, queue, audit] }, { actor: "session:S" });
     const claimAt = await after(claimed);
     await log.append(project, { ...hook, session: "S", kind: "claimed", increment: claimed, reason: "build it" }, { at: claimAt });
     await log.append(project, { ...hook, session: "S", kind: "claimed", capability: emailForm, under: claimed, reason: "write it" }, { at: stamp(claimAt, 1) });
@@ -756,7 +757,7 @@ test("20.12 · a lane row names its predicted set as it stood before the first a
     await closeOn(library, claimed, 31);
 
     const unclaimed = await park("Unclaimed", { capabilities: [emailForm] });
-    await library.editIncrement(unclaimed, { capabilities: [emailForm, sender] }, { actor: "session:Z" });
+    await workRecords(library).editIncrement(unclaimed, { capabilities: [emailForm, sender] }, { actor: "session:Z" });
     await closeOn(library, unclaimed, 32);
 
     const unchecked = await park("Unchecked", {});

@@ -1,4 +1,5 @@
 import type { Library, Line } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import type { ActivityLog } from "../../activity/index.js";
 import type { PlacedFile } from "../../activity/verb-context.js";
@@ -191,7 +192,7 @@ interface PredictedFields {
 }
 
 async function closedIn(library: Library, window: LaneWindow) {
-  return (await library.list("increment")).filter((one) => {
+  return (await workRecords(library).listIncrements()).filter((one) => {
     const day = one.fields.outcome?.date;
     return day !== undefined && day >= window.from && day <= window.to;
   });

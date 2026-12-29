@@ -9,6 +9,7 @@ import { openActivityLog } from "../activity/index.js";
 import { declaredInTests } from "../testing/declared.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { claim, release } from "./claims.js";
 import { allowIncrement, allowSaid, editRefusal, recordPromptYes, refusalMessage } from "./edit-gate.js";
 import { refusalAnswer } from "../hooks/edit-gate.js";
@@ -27,8 +28,8 @@ test("5.40 an edit tool aimed at a file in an imported folder is refused before 
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const park = async (title: string, capabilities: string[]) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
       const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }];
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
       const gate = (session: string, file: string) => editRefusal(as(session), checkout, [{ path: path.join(viewer, file) }], declaredInTests, imports);
@@ -47,7 +48,7 @@ test("5.40 an edit tool aimed at a file in an imported folder is refused before 
       assert.equal(unexplored?.refused === "imported" ? unexplored.covering : "not refused", undefined, "a file no explored capability covers is refused, naming none");
       assert.match(refusalMessage(unexplored!), /draw the capability you mean to change/, "and the way on starts by drawing one");
 
-      await library.editIncrement(mine, { capabilities: [stats] });
+      await workRecords(library).editIncrement(mine, { capabilities: [stats] });
       const asked = await gate("A", "app/stats/page.tsx");
       assert.deepEqual(asked && { ...asked }, { refused: "ask", file: "app/stats/page.tsx", folder: viewer, capability: stats, title: "1 · Stats page", increment: mine });
       assert.equal((await gate("A", "lib/util.ts"))?.refused, "imported", "the listed capability covers only its own files");
@@ -89,7 +90,7 @@ test("5.40 given the code seam, an edit to an imported folder's file in no langu
       const { added: [siteStory] } = await library.mapStories("https://github.com/someone/site.git", [{ package: ".", title: "site", folders: ["."] }]);
       await library.addCapability({ title: "Stats page", story: viewerStory!.id, covers: ["app/stats"] });
       const whole = (await library.addCapability({ title: "Whole site", story: siteStory!.id, covers: ["."] })).id;
-      const arc = await library.createArc({ title: "Site", intent: "A site", endState: "Site shown", stories: [siteStory!.id] });
+      const arc = await workRecords(library).createArc({ title: "Site", intent: "A site", endState: "Site shown", stories: [siteStory!.id] });
       const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }, { folder: site, repository: "https://github.com/someone/site.git" }];
       const isCode = async (file: string) => /\.(py|ts|tsx|go)$/.test(file);
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
@@ -106,7 +107,7 @@ test("5.40 given the code seam, an edit to an imported folder's file in no langu
       assert.deepEqual(await gate("A", inSite("index.ts")), { refused: "imported", file: "index.ts", folder: site, covering: { capability: whole, title: "1 · Whole site" } }, "a root code file under an unlisted capability is refused as before");
       assert.deepEqual(await gate("A", inViewer("README.md"), inViewer("main.py")), { refused: "imported", file: "main.py", folder: viewer }, "a code file is refused in the same edit as a README");
 
-      const mine = (await library.addIncrement({ arc: arc.id, title: "site", objective: "site", body: "site", capabilities: [whole] })).id;
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "site", objective: "site", body: "site", capabilities: [whole] })).id;
       assert.equal((await claim(as("A"), mine, "driving the site")).ok, true);
       assert.equal(await gate("A", inSite("README.md")), undefined, "README.md under a listed capability covering \".\" is not asked");
       assert.deepEqual(await gate("A", inSite("index.ts")), { refused: "ask", file: "index.ts", folder: site, capability: whole, title: "1 · Whole site", increment: mine }, "a code file under it is asked as before");
@@ -142,8 +143,8 @@ test("5.65 a refused edit to an imported file no capability covers, under an inc
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
       const util = (await library.addCapability({ title: "Util", story: mapped!.id, covers: ["lib/util.ts"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats tests", objective: "stats tests", body: "stats tests", capabilities: [stats, util] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats tests", objective: "stats tests", body: "stats tests", capabilities: [stats, util] })).id;
       const as = { log, library, project, session: "A", harness: "claude-code", folder: checkout };
       assert.equal((await claim(as, mine, "testing the stats page")).ok, true);
 
@@ -181,7 +182,7 @@ test("5.73 on code the map reads (ADR-1324), a refused edit to an imported file 
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "app/stats", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
       const as = { log, library, project, session: "A", harness: "claude-code", folder: checkout };
       const readsCode = async (file: string) => !file.endsWith(".go");
       const gate = (file: string) => editRefusal(as, checkout, [{ path: path.join(viewer, file) }], declaredInTests, [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }], readsCode);
@@ -192,7 +193,7 @@ test("5.73 on code the map reads (ADR-1324), a refused edit to an imported file 
       assert.match(refusalMessage(unheld!), new RegExp(`import the folder again \\(import_project with folder ${viewer.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\).*list it on an increment you hold \\(queue_increment and make_workspace\\)`, "s"), "the way on: import again, then list what holds it");
       assert.doesNotMatch(refusalMessage(unheld!), refusedSteps);
 
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats", objective: "stats", body: "stats", capabilities: [stats] })).id;
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats", objective: "stats", body: "stats", capabilities: [stats] })).id;
       assert.equal((await claim(as, mine, "driving the stats page")).ok, true);
       const listed = await gate("app/routes.ts");
       assert.match(refusalMessage(listed!), new RegExp(`import the folder again .*list the capability that holds it on your increment ${mine}`, "s"), "under an increment that lists capabilities too");
@@ -245,8 +246,8 @@ test("5.74 on a story storytree draws, a refused edit to a file in a language th
       const gate = (file: string) => editRefusal(as, checkout, [{ path: file }], declaredInTests, imports, readsCode);
       const refusedSteps = /plan_capability|draw the capability|to the covers of|import the folder again/;
 
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [drawn!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats", objective: "stats", body: "stats", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [drawn!.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats", objective: "stats", body: "stats", capabilities: [stats] })).id;
       assert.equal((await claim(as, mine, "driving the stats page")).ok, true);
       const unread = await gate(path.join(viewer, "cmd", "main.go"));
       assert.equal(unread?.refused === "imported" ? unread.drawn : unread, "unread", "a file the map cannot read, in a story it draws");
@@ -283,8 +284,8 @@ test("5.41 one yes from the user covers an increment's edits to imported code: g
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
       const nav = (await library.addCapability({ title: "Navigation", story: mapped!.id, covers: ["components/nav"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
       const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }];
       const as = { log, library, project, session: "A", harness: "claude-code", folder: checkout };
       const files = (...names: string[]) => names.map((file) => ({ path: path.join(viewer, file) }));
@@ -301,7 +302,7 @@ test("5.41 one yes from the user covers an increment's edits to imported code: g
       assert.equal(await recordPromptYes(as, checkout, files("app/stats/chart.tsx"), imports), undefined, "an edit that was not asked about records nothing");
       assert.equal(await gate("lib/util.ts"), "imported", "a file no listed capability covers is still refused");
 
-      await library.editIncrement(mine, { capabilities: [stats, nav] });
+      await workRecords(library).editIncrement(mine, { capabilities: [stats, nav] });
       assert.equal(await gate("components/nav/menu.tsx"), "ask", "a capability listed after the yes is asked again");
       await library.editCapability(stats, { covers: ["app/stats", ".env.local"] });
       assert.equal(await gate(".env.local"), "ask", "a cover widened after the yes is asked again");
@@ -333,9 +334,9 @@ test("5.42 a yes the user says in the conversation, recorded by the prompt hook 
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
-      const empty = (await library.addIncrement({ arc: arc.id, title: "nothing listed", objective: "nothing listed", body: "nothing listed", capabilities: [] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const empty = (await workRecords(library).addIncrement({ arc: arc.id, title: "nothing listed", objective: "nothing listed", body: "nothing listed", capabilities: [] })).id;
       const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }];
       const as = (session: string) => ({ log, library, project, session, harness: "codex", folder: checkout });
       const gate = async (session: string) => (await editRefusal(as(session), checkout, [{ path: path.join(viewer, "app/stats/page.tsx") }], declaredInTests, imports))?.refused;

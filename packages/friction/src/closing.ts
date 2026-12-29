@@ -1,13 +1,16 @@
-import type { ClosedIncrement, FieldsOf, StoryPart } from "@storytree/library";
+import type { FieldsOf, StoryPart } from "@storytree/library";
+import { closingStep } from "@storytree/work-records";
 
 import { frictionKinds } from "./kind.js";
+
+type Closed = Parameters<NonNullable<ReturnType<typeof closingStep>["onIncrementClosed"]>>[0];
 
 const stampOf = (increment: string, pr: string | undefined): string => {
   if (pr === undefined) return increment;
   return /^\d+$/.test(pr) ? `#${pr}` : pr;
 };
 
-async function onIncrementClosed({ increment, close, previous, records, options }: ClosedIncrement): Promise<void> {
+async function onIncrementClosed({ increment, close, previous, records, options }: Closed): Promise<void> {
   const remedies = increment.fields.remedies ?? [];
   if (remedies.length === 0) return;
   const landedBefore = previous?.disposition === "landed";
@@ -37,4 +40,4 @@ async function onIncrementClosed({ increment, close, previous, records, options 
   }
 }
 
-export const frictionParts: readonly StoryPart[] = [...frictionKinds, { remedies: "friction", onIncrementClosed }];
+export const frictionParts: readonly StoryPart[] = [...frictionKinds, closingStep({ remedies: "friction", onIncrementClosed })];

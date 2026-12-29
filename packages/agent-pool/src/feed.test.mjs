@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { blind, LANE_FAILURES, laneFailures, main, noteLaneFailure, pickPlan, pickPool, planState, readBody, readOnly, readSurvey, reoffer, surveyProjects, withLibrary } from "./feed.mjs";
 
@@ -520,12 +521,12 @@ test("2.31 · work that waits only on a released claim is ready at the next surv
   const storytree = await connect({ url: testServerUrl() });
   try {
     const library = await storytree.openProject(name);
-    const arc = await library.createArc({ title: "Board", intent: "An intent", endState: "An end state" });
+    const arc = await workRecords(library).createArc({ title: "Board", intent: "An intent", endState: "An end state" });
     const story = await library.addStory({ title: "Visitor sees the arcs" });
     const surface = await library.addCapability({ title: "Arc surface", story: story.id });
-    const expansion = await library.addIncrement({ arc: arc.id, title: "Arcs tab expansion", objective: "Do it", body: "The steps.", capabilities: [surface.id] });
-    const fix = await library.addIncrement({ arc: arc.id, title: "Open-app speed fix", objective: "Do it", body: "The steps." });
-    await library.addWait(fix.id, surface.id, "refused: the Arcs tab expansion's session holds it");
+    const expansion = await workRecords(library).addIncrement({ arc: arc.id, title: "Arcs tab expansion", objective: "Do it", body: "The steps.", capabilities: [surface.id] });
+    const fix = await workRecords(library).addIncrement({ arc: arc.id, title: "Open-app speed fix", objective: "Do it", body: "The steps." });
+    await workRecords(library).addWait(fix.id, surface.id, "refused: the Arcs tab expansion's session holds it");
     const pick = async (claims) => pickPool(await readSurvey({ library, claims: async () => claims }), { max: Infinity, now });
     const live = { session: "arcs-tab", holder: "live", since: "2026-11-03T09:00:00Z" };
 
@@ -560,13 +561,13 @@ test("2.32 · the survey reads no body: what it takes from the library does not 
       const name = uniqueProjectName();
       names.push(name);
       const library = await storytree.openProject(name);
-      const work = await library.createArc({ title: "Work", intent: "An intent", endState: "An end state" });
-      const done = await library.createArc({ title: "Done", intent: "An intent", endState: "An end state" });
-      const empty = await library.createArc({ title: "Empty", intent: "An intent", endState: "An end state" });
+      const work = await workRecords(library).createArc({ title: "Work", intent: "An intent", endState: "An end state" });
+      const done = await workRecords(library).createArc({ title: "Done", intent: "An intent", endState: "An end state" });
+      const empty = await workRecords(library).createArc({ title: "Empty", intent: "An intent", endState: "An end state" });
       for (let n = 0; n < closed; n++) {
-        await library.addIncrement({ arc: n % 2 ? work.id : done.id, title: `Done ${n}`, objective: "Done", body: "x".repeat(size), outcome: { disposition: "landed", pr: `#${n}` } });
+        await workRecords(library).addIncrement({ arc: n % 2 ? work.id : done.id, title: `Done ${n}`, objective: "Done", body: "x".repeat(size), outcome: { disposition: "landed", pr: `#${n}` } });
       }
-      const open = await library.addIncrement({ arc: work.id, title: "Open", objective: "Do it", body: `needs: read-only. ${"y".repeat(size)}` });
+      const open = await workRecords(library).addIncrement({ arc: work.id, title: "Open", objective: "Do it", body: `needs: read-only. ${"y".repeat(size)}` });
       await readSurvey({ library, claims: async () => [] });
       const before = store.received();
       const read = await readSurvey({ library, claims: async () => [] });
@@ -605,11 +606,11 @@ test("plugin-loader 3.3 · withLibrary hands Session management's closing step t
   const name = uniqueProjectName();
   try {
     await withLibrary(name, async (library) => {
-      const arc = await library.createArc({ title: "Board", intent: "Close work", endState: "The remedy is settled" });
+      const arc = await workRecords(library).createArc({ title: "Board", intent: "Close work", endState: "The remedy is settled" });
       const report = await library.writeKnowledge("friction", { title: "The close did not settle", description: "One line", statement: "The close left it routed", evidence: "`pnpm test` exit code 1", impact: "The remedy stays owed" });
       await library.editNote(report.id, { route: "tool", routeReason: "Build the closing step" });
-      const work = await library.addIncrement({ arc: arc.id, title: "Close with its remedy", objective: "Settle it", body: "Close the increment.", remedies: [report.id] });
-      await library.closeIncrement(work.id, { pr: "#5880", disposition: "landed" });
+      const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Close with its remedy", objective: "Settle it", body: "Close the increment.", remedies: [report.id] });
+      await workRecords(library).closeIncrement(work.id, { pr: "#5880", disposition: "landed" });
       const settled = await library.get(report.id);
       assert.deepEqual([settled?.fields.state, settled?.fields.dischargedBy], ["resolved", "#5880"]);
     });

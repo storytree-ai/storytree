@@ -1,0 +1,24 @@
+{
+  "name": "@storytree/work-records",
+  "story": "story_91af3080a9c9",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./read-only": "./src/read-only.ts"
+  },
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/library": "workspace:*"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

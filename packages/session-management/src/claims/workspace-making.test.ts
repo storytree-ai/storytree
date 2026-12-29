@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import path from "node:path";
 import { test } from "node:test";
 import { git } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
 import { readSessions } from "../sessions/index.js";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
@@ -40,7 +41,7 @@ test("5.12 · making a workspace for a proposed increment with two listed capabi
     const form = (await library.addCapability({ title: "Form", story: story.id })).id;
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
     const increment = await park("email form");
-    await library.editIncrement(increment, { capabilities: [form, mail] });
+    await workRecords(library).editIncrement(increment, { capabilities: [form, mail] });
     const reading = log.reading.bind(log);
     let standingReads = 0;
     log.reading = (of) => {
@@ -156,7 +157,7 @@ test("5.13 making a workspace for work another live session holds, or for waitin
   await withWorld(async ({ dir, log, library, project, site, park, as }) => {
     const form = await park("email form");
     const confirm = await park("confirmation email");
-    await library.addWait(confirm, form, "it sends what the form collects");
+    await workRecords(library).addWait(confirm, form, "it sends what the form collects");
     assert.equal((await claim({ ...as("B"), branch: "codex/form" }, form, "wiring the form")).ok, true);
     const lines = (await log.since(project, 0)).lines.length;
 
@@ -238,7 +239,7 @@ test("5.13 Codex checks held and waiting work before creation, and refuses a cla
   await withWorld(async ({ dir, log, library, project, site, park, as }) => {
     const increment = await park("email form");
     const waiting = await park("confirmation");
-    await library.addWait(waiting, increment, "needs the form");
+    await workRecords(library).addWait(waiting, increment, "needs the form");
     const prepared = await makeWorkspace(as("B"), increment, "build form");
     assert.ok(prepared.ok && prepared.status === "prepared", JSON.stringify(prepared));
     const folder = path.join(dir, "app-worktree");
@@ -302,10 +303,10 @@ test("5.59 a workspace for an increment claims every capability on its list with
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [form, mail, page, button, banner] = [await capability("Form"), await capability("Mail"), await capability("Page"), await capability("Button"), await capability("Banner")];
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const wide = async (title: string, capabilities: string[]) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body: title });
-      await library.editIncrement(id, { capabilities });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body: title });
+      await workRecords(library).editIncrement(id, { capabilities });
       return id;
     };
     const refusedUnder = async (from: number) => (await log.since(project, 0)).lines.slice(from)

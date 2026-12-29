@@ -13,7 +13,7 @@ import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
 import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
 import { droveText } from "./review-text.js";
-import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
+import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords, slicer } from "./review-returns.js";
 import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
 export type { Grant, Mark, Moved, OwnerGrant, PanelBrief, PanelMember, PanelVerdict, Rounds, Unmet } from "./loop.js";
@@ -29,9 +29,9 @@ export type {
   DrivesBrief, DrivesPrompt, DrivesReturn, Read, RecordEntry, Reviews, ReviewReturn, Standing, Taken, TestEvidence, Verdict, WorktreeChange, Writer,
 } from "./review-types.js";
 
-export async function standingOf(reviews: Reviews, library: Library, change: string): Promise<Standing> {
+export async function standingOf(reviews: Reviews, library: Library, change: string, read?: WorktreeChange): Promise<Standing> {
   const project = library.name;
-  const all: Standing = { standing: [], unmet: [], unverified: [], failed: [], inconclusive: [], onMain: [] };
+  const all: Standing = { standing: [], unmet: [], unverified: [], unreviewed: [], failed: [], inconclusive: [], onMain: [] };
   const increment = await library.get(incrementOf(change));
   const handed = increment === null || increment.type !== "increment" ? new Map<string, string>() : await handedContracts(library, incrementOf(change), increment.fields);
   for (const one of sliceOf(change) === undefined ? [change, sliceChange(change, "code"), sliceChange(change, "test"), sliceChange(change, "plan")] : [change]) {
@@ -42,6 +42,7 @@ export async function standingOf(reviews: Reviews, library: Library, change: str
     all.inconclusive.push(...await reviews.inconclusive(project, one));
     all.onMain.push(...await reviews.onMain(project, one));
   }
+  if (read !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change) && !isDrill(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, read));
   return all;
 }
 
@@ -178,6 +179,23 @@ class PgReviews implements Reviews {
     const latest = (await this.#reviewsTaken(project, change)).at(-1);
     const apart = await apartOf(this.#pool, project, change);
     return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief, new Set(passedIn(latest).map(({ guardrail }) => guardrail)));
+  }
+
+  async unreviewed(project: string, change: string, read: WorktreeChange): Promise<("code" | "test")[]> {
+    const whole = await this.#ownReviewsTaken(project, change);
+    const missing: ("code" | "test")[] = [];
+    for (const slice of ["code", "test"] as const) {
+      const own = await this.#ownReviewsTaken(project, sliceChange(change, slice));
+      const latest = [...whole, ...own].sort((left, right) => (left.taken_at?.getTime() ?? 0) - (right.taken_at?.getTime() ?? 0)).at(-1);
+      if (latest === undefined) {
+        missing.push(slice);
+        continue;
+      }
+      if (latest.brief.mark === undefined) continue;
+      const since = read.since(latest.brief.mark);
+      if (since === undefined || (await slicer(slice))(since).trim() !== "") missing.push(slice);
+    }
+    return missing;
   }
 
   async failed(project: string, change: string): Promise<Failed[]> {

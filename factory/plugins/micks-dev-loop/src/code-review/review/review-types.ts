@@ -250,6 +250,7 @@ export interface Reviews extends Panels {
   standing(project: string, change: string): Promise<HitRow[]>;
   unmet(library: Library, change: string): Promise<Unmet[]>;
   unverified(project: string, change: string): Promise<Unverified[]>;
+  unreviewed(project: string, change: string, read: WorktreeChange): Promise<("code" | "test")[]>;
   failed(project: string, change: string): Promise<Failed[]>;
   inconclusive(project: string, change: string): Promise<Inconclusive[]>;
   drives(project: string, change: string): Promise<DrivesBrief>;
@@ -263,6 +264,7 @@ export interface Standing {
   readonly standing: HitRow[];
   readonly unmet: Unmet[];
   readonly unverified: Unverified[];
+  readonly unreviewed: ("code" | "test")[];
   readonly failed: Failed[];
   readonly inconclusive: Inconclusive[];
   readonly onMain: OnMain[];

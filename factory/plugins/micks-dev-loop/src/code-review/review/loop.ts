@@ -528,9 +528,9 @@ export function panelText(change: string, panel: PanelVerdict): string {
   ].join("\n");
 }
 
-export function standingText(standing: readonly HitRow[], unmet: readonly Unmet[] = [], failed: readonly Failed[] = [], inconclusive: readonly Inconclusive[] = [], onMain: readonly OnMain[] = [], unverified: readonly Unverified[] = []): string {
+export function standingText(standing: readonly HitRow[], unmet: readonly Unmet[] = [], failed: readonly Failed[] = [], inconclusive: readonly Inconclusive[] = [], onMain: readonly OnMain[] = [], unverified: readonly Unverified[] = [], unreviewed: readonly ("code" | "test")[] = []): string {
   const count = standing.length + unmet.length + failed.length;
-  const shown = [...(unverified.length === 0 ? [] : [
+  const shown = [...(unreviewed.length === 0 ? [] : unreviewed.map((slice) => `  ${slice} slice has no review of the current change.`)), ...(unverified.length === 0 ? [] : [
     "Shown, not standing: a check left unverified is never a clean answer and needs no quality answer; the slice's next review judges it:",
     ...unverified.map(({ check, title, why, slice }) => `  check ${check}  ${title}${slice === undefined ? "" : `  ${slice} slice`}  unverified: ${why}`),
   ]), ...(inconclusive.length === 0 ? [] : [
@@ -540,7 +540,7 @@ export function standingText(standing: readonly HitRow[], unmet: readonly Unmet[
     `Shown, not standing (ADR-1313 D2): judged failed on a defect origin/main has too, as the drive agent accepted. Park each as its own increment on the arc that owns it, or name the one already parked; if a pull request already fixes it, wait for that fix and re-drive once on top of it; otherwise name it, with its increment, in this change's pull request:`,
     ...onMain.map(({ guardrail, why }) => `  drive ${guardrail} failed on main too: ${why}`),
   ])];
-  if (count === 0) return [unverified.length === 0 ? "No finding stands: the change is ready for the gate." : "No finding stands, but the change is not ready while a check is left unverified.", ...shown].join("\n");
+  if (count === 0) return [unverified.length === 0 && unreviewed.length === 0 ? "No finding stands: the change is ready for the gate." : unreviewed.length === 0 ? "No finding stands, but the change is not ready while a check is left unverified." : "No finding stands, but the change is not ready while a slice has no review of the current change or a check is left unverified.", ...shown].join("\n");
   return [
     `${count} finding${count === 1 ? "" : "s"} stand${count === 1 ? "s" : ""}; answer each hit, fixed or rejected with a reason, fix each contract not met or put it to the owner, fix each guardrail judged failed, or answer one origin/main shows too with quality on-main, then review again:`,
     ...standing.map((hit) => `  hit ${hit.id}  ${hit.check}  ${hit.file}:${hit.line}${hit.slice === undefined || hit.slice === "whole" ? "" : `  ${sliceLabel(hit)}`}  ${hit.answer === "rejected" ? `rejected, not accepted: ${hit.reason}` : "unanswered"}`),

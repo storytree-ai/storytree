@@ -37,9 +37,12 @@ const standingVerb = verb({
     checkout: { kind: "text", optional: true, describe: "with --drill, the scratch checkout whose drill's findings stand" },
   },
   async act({ increment, drill, checkout }, context: QualityVerbContext) {
-    const { drillChange, openReviews, standingOf, standingText } = await import("../index.js");
-    const { standing, unmet, failed, inconclusive, onMain, unverified } = await standingOf(await openReviews(server(context)), context.library, drill ? drillChange(increment, checkout === undefined ? undefined : resolve(context.folder, checkout)) : increment);
-    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified) };
+    const { changeFolder, drillChange, openReviews, standingOf, standingText, worktreeChange } = await import("../index.js");
+    const change = drill ? drillChange(increment, checkout === undefined ? undefined : resolve(context.folder, checkout)) : increment;
+    const claims = context.claims === undefined ? [] : await context.claims();
+    const read = drill ? undefined : worktreeChange(changeFolder(context.folder, claims.find((claim) => claim.increment === increment)?.branch, increment));
+    const { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } = await standingOf(await openReviews(server(context)), context.library, change, read);
+    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified, unreviewed) };
   },
 });
 

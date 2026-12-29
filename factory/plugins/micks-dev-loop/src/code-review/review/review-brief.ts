@@ -228,12 +228,13 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
   const coded = slice !== "test";
   const empty = slice !== undefined && diffFiles(cut(diff)).length === 0 && diffFiles(ownFactory?.diff ?? "").length === 0 && ownHalves.every((half) => diffFiles(half.diff).length === 0)
     && (!coded || (plan.length === 0 && records.length === 0 && readings.length === 0));
-  const diffs = [cut(diff), ownFactory?.diff ?? "", ...ownHalves.map((half) => half.diff)];
+  const whole = [diff, factory?.diff ?? "", ...halves.map((half) => half.diff)];
+  const diffs = slice === "code" ? whole : [cut(diff), ownFactory?.diff ?? "", ...ownHalves.map((half) => half.diff)];
   const touched = touchedContracts(diffs, contracts, (await library.projectTree()).stories, planEdits, promised);
   const answer = !empty && (slice === "test" || slice === "code") && ownFactory?.unread === undefined && (slice === "code" || ownFactory?.crossed === undefined)
     ? touched
     : undefined;
-  const files = [...new Set([diff, factory?.diff ?? "", ...halves.map((half) => half.diff)].flatMap(diffFiles))].sort();
+  const files = [...new Set(whole.flatMap(diffFiles))].sort();
   const { addedByPlan } = fields as { addedByPlan?: string[] };
   const { noneNeeded } = increment.fields as { noneNeeded?: string };
   const brief: Brief = {

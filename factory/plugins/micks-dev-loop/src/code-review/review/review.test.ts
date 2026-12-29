@@ -3070,6 +3070,69 @@ test("15.91 · a helper call renumbered in place or moved to another file after 
   }
 });
 
+test("15.91 · a same-file helper added with its calls lists the calls and not its own test call, when that title holds no letter or digit outside its expressions, while a helper title with words or a number of its own, a template outside any helper, and a template newly added to a helper whose calls are not added are still listed", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const file = "packages/library/src/own.test.ts";
+    const source = (added: { inside: readonly string[]; after: readonly string[] }) => [
+      'import { test } from "node:test";',
+      'const backend = { label: "memory" };',
+      "const quiet = (number: string, title: string, body: () => void) => {",
+      "  test(`${number} [${backend.label}] ${title}`, body);",
+      ...added.inside,
+      "};",
+      'quiet("10.80", "an old call", () => {});',
+      ...added.after,
+      "",
+    ].join("\n");
+    put({ [file]: source({ inside: [], after: [] }) });
+    git("commit", "-qm", "an old helper");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const now = source({
+      inside: ["  test(`${number} <${backend.label}> ${title}`, body);"],
+      after: [
+        "const contract = (number: string, title: string, body: () => void) => {",
+        "  test(`${number} {${backend.label}} ${title}`, body);",
+        "};",
+        "function madeOn(on: { label: string }) {",
+        "  return (number: string, title: string, body: () => void) => {",
+        "    test(`${number} (${on.label}) ${title}`, body);",
+        "  };",
+        "}",
+        "const made = madeOn(backend);",
+        "const numbered = (title: string, body: () => void) => {",
+        "  test(`10.90 [${backend.label}] ${title}`, body);",
+        "};",
+        "const stored = (number: string, title: string, body: () => void) => {",
+        "  test(`${number} stored in ${backend.label}: ${title}`, body);",
+        "};",
+        'for (const how of ["a row"]) test(`${how}`, () => {});',
+        'contract("10.81", "reads a row", () => {});',
+        'made("10.82", "returned here", () => {});',
+        'numbered("numbered by itself", () => {});',
+        'stored("10.91", "kept rows", () => {});',
+      ],
+    });
+    put({ [file]: now });
+    git("commit", "-qm", "helpers with their calls");
+
+    const at = (text: string) => now.split("\n").findIndex((line) => line.includes(text)) + 1;
+    assert.deepEqual(redsOf(branchDiff(dir, "origin/main"), dir), [
+      { file, line: at("<${backend.label}>"), test: "${number} <${backend.label}> ${title}", red: false },
+      { file, line: at("`10.90 ["), test: "10.90 [${backend.label}] ${title}", red: false },
+      { file, line: at("stored in ${backend.label}"), test: "${number} stored in ${backend.label}: ${title}", red: false },
+      { file, line: at("test(`${how}`"), test: "${how}", red: false },
+      { file, line: at('contract("10.81"'), test: "10.81 {${backend.label}} reads a row", red: false },
+      { file, line: at('made("10.82"'), test: "10.82 (${on.label}) returned here", red: false },
+      { file, line: at('numbered("numbered'), test: "10.90 [${backend.label}] numbered by itself", red: false },
+      { file, line: at('stored("10.91"'), test: "10.91 stored in ${backend.label}: kept rows", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

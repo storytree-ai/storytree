@@ -252,6 +252,48 @@ test("6.7 · a numbered test titled through a wrapper imported by name or alias,
     [`flaky: ${file} › 4.2 [\${backend.label}] new on the imported maker failed 1 of 5 repeats. A new test that does not pass every time is weak: investigate it (ADR-1352), never file it as friction.`]);
 });
 
+test("6.7 · a one-line helper call edited in place under the same title, of a wrapper declared in the test file or made by an imported function, is not among the new tests, while one given a new title is", (t) => {
+  const helper = [
+    'import { test } from "node:test";',
+    "export function contractOn(backend) {",
+    "  return (number, title, body) => {",
+    "    test(`${number} [${backend.label}] ${title}`, body);",
+    "  };",
+    "}",
+    "",
+  ].join("\n");
+  const local = (calls) => [
+    'import { test } from "node:test";',
+    "const local = (number, title, body) => {",
+    "  test(`${number} <local> ${title}`, body);",
+    "};",
+    ...calls,
+    "",
+  ].join("\n");
+  const imported = (calls) => [
+    'import { contractOn } from "./testing/helpers.mjs";',
+    'const contract = contractOn({ label: "memory" });',
+    ...calls,
+    "",
+  ].join("\n");
+  const { dir, git } = repository(t, {
+    "src/testing/helpers.mjs": helper,
+    "src/a.test.mjs": local(['local("4.1", "edited in place", () => { check(1); });', 'local("4.2", "old words", () => { check(2); });']),
+    "src/b.test.mjs": imported(['contract("5.1", "edited through the import", () => { check(3); });', 'contract("5.2", "old words", () => { check(4); });']),
+  });
+  write(dir, {
+    "src/a.test.mjs": local(['local("4.1", "edited in place", () => { check(10); });', 'local("4.2", "new words", () => { check(20); });']),
+    "src/b.test.mjs": imported(['contract("5.1", "edited through the import", () => { check(30); });', 'contract("5.2", "new words", () => { check(40); });']),
+  });
+  git("add", "-A");
+  git("commit", "-q", "-m", "change");
+
+  assert.deepEqual(changeNewTests(dir).map(({ file, line, test }) => ({ file, line, test })), [
+    { file: "src/a.test.mjs", line: 6, test: "4.2 <local> new words" },
+    { file: "src/b.test.mjs", line: 4, test: "5.2 [${backend.label}] new words" },
+  ]);
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {

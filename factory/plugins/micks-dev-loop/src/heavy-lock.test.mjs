@@ -337,10 +337,11 @@ function startedAlone(env) {
 
 async function freeLightSlots(dir, env) {
   const releases = [];
-  try {
+  const takeUntilRefused = async () => {
     for (;;) releases.push(await acquireHeavyLock({ root: dir, what: "probe", scope: "files", waitMs: 0, pollMs: 10, env: startedAlone(env), leases: leaseOpener(), log: () => {} }));
-  } catch (error) {
-    assert.match(error.message, /waiting for a light slot/);
+  };
+  try {
+    await assert.rejects(takeUntilRefused, /waiting for a light slot/);
     return releases.length;
   } finally {
     for (const release of releases) release();

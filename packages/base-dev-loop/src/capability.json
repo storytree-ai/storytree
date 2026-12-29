@@ -9,6 +9,7 @@
     "repeat-new-tests.mjs": "6 · Repeating a change's new tests",
     "session-outcome.mjs": "3 · Worktree setup",
     "source-text.mjs": "2 · Test scoping",
+    "started-directly.mjs": "1 · The gate runner",
     "test-scope.mjs": "2 · Test scoping",
     "whole-run-measures.mjs": "7 · Whole-run times measured",
     "whole-runs.mjs": "7 · Whole-run times measured",

@@ -83,6 +83,10 @@ function skewedClock(t) {
   return (ms) => (skew += ms);
 }
 
+function lockOrClaimOf(lock) {
+  return (target) => target === lock || (target.startsWith(`${lock}.`) && !target.includes(`.${process.pid}.`));
+}
+
 function assertLeftToHolder({ ran, result }, pid) {
   assert.equal(ran, 0, "the work does not run under another's lock");
   assert.equal(result.ok, false);
@@ -437,7 +441,7 @@ test("3.19 · a takeover claim of the run's own that cannot be removed does not 
   answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
   const { gitDir, lock } = gitDirIn(t);
   writeFileSync(lock, record(DEAD));
-  const lockOrClaim = (target) => target === lock || (target.startsWith(`${lock}.`) && !target.includes(`.${process.pid}.`));
+  const lockOrClaim = lockOrClaimOf(lock);
   let lockRemovals = 0;
   const lockOnceClaimAlways = (_, target) => target !== lock || ++lockRemovals === 1;
   const lines = [];
@@ -449,4 +453,63 @@ test("3.19 · a takeover claim of the run's own that cannot be removed does not 
   const left = readdirSync(gitDir);
   assert.equal(left.length, 1, left.join(", "));
   assert.equal(JSON.parse(readFileSync(path.join(gitDir, left[0]), "utf8")).pid, process.pid, "what is left is the claim the run could not remove");
+});
+
+test("3.19 · a dead holder's lock whose takeover a live process has claimed, or whose claim cannot be read, is not overtaken when an EPERM, EACCES or EBUSY outlasts the bound: at the wait's limit the run gives up, naming that process, or the lock file and no process", (t) => {
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  const { gitDir, lock } = gitDirIn(t);
+  const claim = claimOnDeadLock(t, gitDir, lock);
+  writeFileSync(lock, record(DEAD));
+  writeFileSync(claim, record(OTHER));
+  const advance = skewedClock(t);
+  const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
+  const rivalNamed = new RegExp(`\\bprocess ${OTHER}\\b`);
+  for (const code of PASSING) {
+    for (const [name, target, assertNamed, named] of [["linkSync", lock, assert.match, rivalNamed], ["readFileSync", claim, assert.doesNotMatch, /\bprocess \d/]]) {
+      const what = `${name} ${code}`;
+      const from = Date.now();
+      const { heldBy, result } = install(lock, { waitMs: 30_000, fault: () => failing(t, name, target, code, aSecondEach) });
+      assert.deepEqual(heldBy, [], `${what}: the work does not run while another takes the lock over`);
+      assert.equal(result.ok, false, what);
+      assert.equal(result.code, 1, what);
+      assert.ok(Date.now() - from >= 30_000, `${what}: gave up before the wait's limit`);
+      assert.ok(result.message.includes(lock), `${what}: ${result.message}`);
+      assertNamed(result.message, named, what);
+      assert.doesNotMatch(result.message, /\b(undefined|null|NaN)\b/, what);
+      assert.equal(readFileSync(lock, "utf8"), record(DEAD), what);
+      assert.equal(readFileSync(claim, "utf8"), record(OTHER), what);
+    }
+  }
+});
+
+test("3.19 · a dead holder's lock that an EPERM, EACCES or EBUSY never lets the run remove, nor its own takeover claim, does not make it wait on itself: the work runs without a lock", (t) => {
+  answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
+  for (const code of PASSING) {
+    const { gitDir, lock } = gitDirIn(t);
+    writeFileSync(lock, record(DEAD));
+    const lines = [];
+    const fault = () => failing(t, "rmSync", lockOrClaimOf(lock), code, (calls) => calls <= 2_000);
+    const { heldBy, result } = install(lock, { waitMs: 100, log: (line) => lines.push(line), fault });
+    assert.deepEqual(heldBy, [DEAD], `${code}: the work runs once, the dead lock still standing: ${result.message}`);
+    assert.equal(result, "done", code);
+    assert.deepEqual(lines, [], `${code}: nothing is waited for`);
+    const owners = readdirSync(gitDir).map((name) => JSON.parse(readFileSync(path.join(gitDir, name), "utf8")).pid);
+    assert.deepEqual(owners.sort(), [DEAD, process.pid].sort(), `${code}: the lock and the run's claim are left`);
+  }
+});
+
+test("3.19 · an EPERM, EACCES or EBUSY removing the run's scratch file does not lose the work: a passing one is tried again and no file is left, one that never goes away leaves that file and returns the work's result", (t) => {
+  for (const code of PASSING) {
+    for (const [fails, waitMs, left] of [[passing, 10_000, 0], [(calls) => calls <= 2_000, 100, 1]]) {
+      const what = `${code}, ${left} left`;
+      const { gitDir, lock } = gitDirIn(t);
+      const scratch = (target) => target.startsWith(`${lock}.${process.pid}.`);
+      const { heldBy, result } = install(lock, { waitMs, fault: () => failing(t, "rmSync", scratch, code, fails) });
+      assert.deepEqual(heldBy, [process.pid], what);
+      assert.equal(result, "done", what);
+      const names = readdirSync(gitDir);
+      assert.equal(names.length, left, `${what}: ${names.join(", ")}`);
+      assert.ok(!names.includes(LOCK), `${what}: the lock is released`);
+    }
+  }
 });

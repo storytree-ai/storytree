@@ -3,8 +3,36 @@ import { test } from "node:test";
 
 import { connect } from "../../project/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { assertPgWarningStillAudible, warningsDuring } from "../../testing/warnings.js";
 import { transactionsBehaviourSuite } from "./behaviour-suite.js";
 import { PgTransactions } from "./pg.js";
+
+test("2.32 [postgres] reads started together inside one inOneWrite each give their own answer, and the process prints no database warning", async () => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const project = await storytree.openProject(name);
+    const store = new PgTransactions(project.pool);
+    const principle = await store.save({ id: "p-1", type: "principle", fields: { v: 1 } });
+    const note = await store.save({ id: "n-1", type: "note", fields: { v: 2 } });
+    const answers: unknown[] = [];
+    const printed = await warningsDuring(() => store.inOneWrite(async () => {
+      const [first, second, listed, history] = await Promise.all([
+        store.get("p-1"), store.get("n-1"), store.list("principle"), store.history({ id: "n-1" }),
+      ]);
+      answers.push(first, second, listed, history.map((entry) => [entry.recordId, entry.action, entry.record.fields]));
+    }));
+    assert.deepEqual(answers, [principle, note, [principle], [["n-1", "created", { v: 2 }]]]);
+    assert.deepEqual(printed, []);
+    await assertPgWarningStillAudible();
+  } finally {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});
 
 transactionsBehaviourSuite("postgres", async () => {
   const name = uniqueProjectName();

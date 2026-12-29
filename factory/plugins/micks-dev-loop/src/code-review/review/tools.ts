@@ -9,6 +9,7 @@ import { drillChange, openLedger, sliceChange } from "../ledger/ledger.js";
 import { briefWithReports } from "../weakening/brief.js";
 import { takenWithReports } from "../weakening/weakening.js";
 import { AGENT, AGENT_WRITES, type DefineTool } from "../tools.js";
+import { refusePlanInputs } from "../verb-parts.js";
 import { ONE_READ, readable } from "./review-reading.js";
 import { briefText, claimingWriters, drivesPrompt, drivesText, evidenceText, factoryHalf, factoryPlugins, heldRef, onMainText, openReviews, recordDrives, takenText, testEvidence, worktreeChange, type Brief, type DrivesReturn, type ReviewReturn } from "./review.js";
 
@@ -70,7 +71,8 @@ export function reviewTools(define: DefineTool): void {
     slice,
   }), async ({ increment, diff, worktree, also, drill, slice: sliced }, { library, storytree, project, log, folder }) => {
     if (sliced === "plan") {
-      const brief = await (await openReviews(storytree)).brief(library, sliceChange(increment, "plan"), worktree ?? "");
+      refusePlanInputs({ diff, checkout: worktree, also, drill });
+      const brief = await (await openReviews(storytree)).brief(library, sliceChange(increment, "plan"), folder ?? "");
       return { text: served(brief, briefText(brief)), data: { brief } };
     }
     if (diff === undefined && worktree === undefined) throw new Error("Give the change's diff, or the worktree whose branch is the change: this server's folder is not the branch.");
@@ -98,6 +100,7 @@ export function reviewTools(define: DefineTool): void {
     }
     if (review === undefined) throw new Error("Give the reviewer's return.");
     if (sliced === "plan") {
+      refusePlanInputs({ checkout: worktree, also, drill });
       const taken = await (await openReviews(storytree)).take(project, sliceChange(increment, "plan"), review as ReviewReturn);
       return { text: takenText(taken), data: { taken } };
     }
@@ -109,7 +112,6 @@ export function reviewTools(define: DefineTool): void {
     const reviews = await openReviews(storytree);
     const change = changeOf(increment, drill, sliced, worktree);
     const awaiting = sliced === "code" ? await reviews.awaiting(project, change) : undefined;
-    if (worktree === undefined && awaiting?.mark !== undefined) throw new Error(`Give \`worktree\`: the brief of ${change} was read from one, and its test run is checked there.`);
     const evidence = awaiting === undefined ? undefined : await testEvidence(library, awaiting, worktree);
     const taken = await takenWithReports(storytree, reviews, project, change, await reviews.take(project, change, moved.review, graduated, evidence));
     const ledger = await openLedger(storytree);

@@ -6,7 +6,21 @@ const PATCH_FILE = /^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/s;
 const END_PATCH = /^\p{White_Space}*\*\*\* End Patch\p{White_Space}*$/u;
 const END_OF_FILE = /^\*\*\* End of File\p{White_Space}*$/u;
 
-type PatchEdit = { path: string; text?: string; sections?: PatchHunk[][] };
+type PatchEdit = { path: string; text?: string; from?: string; sections?: PatchHunk[][] };
+
+function emptied(edit: PatchEdit): PatchEdit {
+  delete edit.text;
+  delete edit.from;
+  delete edit.sections;
+  return edit;
+}
+
+function moved(source: PatchEdit, target: PatchEdit): PatchEdit {
+  const { path: at, text, from = at, sections } = source;
+  const carried = { ...(text === undefined ? { from } : { text }), ...(sections === undefined ? {} : { sections }) };
+  emptied(source);
+  return source === target ? { path: at } : Object.assign(emptied(target), carried);
+}
 
 export function patchEdits(patch: string, folder = ""): PatchEdit[] {
   const edits: PatchEdit[] = [];
@@ -50,10 +64,10 @@ export function patchEdits(patch: string, folder = ""): PatchEdit[] {
     if (!file) continue;
     let edit = edits.find((one) => path.resolve(folder, one.path) === path.resolve(folder, file));
     if (edit === undefined) edits.push((edit = { path: file }));
-    if (line.startsWith("*** Add File:")) {
-      delete edit.sections;
-      adding = Object.assign(edit, { text: "" });
-    } else if (line.startsWith("*** Update File:")) updating = { edit, hunks: [] };
+    if (line.startsWith("*** Add File:")) adding = Object.assign(emptied(edit), { text: "" });
+    else if (line.startsWith("*** Delete File:")) emptied(edit);
+    else if (line.startsWith("*** Update File:")) updating = { edit, hunks: [] };
+    else if (line.startsWith("*** Move to:") && updating !== undefined) updating.edit = moved(updating.edit, edit);
   }
   endHunk();
   return edits;

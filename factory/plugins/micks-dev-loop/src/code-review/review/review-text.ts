@@ -169,7 +169,13 @@ function recordsPart(brief: Brief, plan: readonly PlanEntry[]): string[] {
     ...((brief.guardrails ?? []).length === 0 ? [] : [
       "",
       `Guardrails (${brief.guardrails!.length}): drives this change sets off, each a guardrail or a contract marked for agentic user acceptance testing. You drive none of them and give no answer to one: a drive agent in a fresh context drives and judges each once your return is taken (ADR-1431 D1), and a return giving one is refused.`,
+      'A check you cannot run for want of one of these drives may be left to it: beside "unverified", give "drives": ["<id>", …], naming only drives that would show the surface the check asks about. Once every drive it names is judged passed, the check is no longer named unverified.',
       ...brief.guardrails!.map((guardrail) => `  ${guardrail.id}  ${guardrail.on.title}\n    ${guardrail.check}${(guardrail.needs ?? []).length === 0 ? "" : `\n    pictures it needs:${guardrail.needs!.map((picture) => `\n      - ${picture}`).join("")}`}`),
+    ]),
+    ...((brief.passed ?? []).length === 0 ? [] : [
+      "",
+      `Passed drives (${brief.passed!.length}): judged passed on the commit now under review, and evidence a check asking whether the app was looked at may rest on.`,
+      ...brief.passed!.map(({ guardrail, review, pictures }) => `  ${guardrail}  passed at review ${review}  pictures: ${pictures.join(", ")}`),
     ]),
     ...((brief.reds ?? []).length === 0 ? [] : [
       "",

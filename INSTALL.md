@@ -18,8 +18,8 @@ under its name is not storytree's, so never install one (see [Official sources](
   tell the user storytree does not install there yet.
 - **No clone.** The install needs no checkout of this repository, no npm and no global Node. Do not clone it
   to install: an agent opened in a clone takes on storytree's own development guidance (its CLAUDE.md and
-  AGENTS.md, a session-start hook and a tool server). Cloning is for working on storytree itself; see
-  [How changes land](CONTRIBUTING.md#how-changes-land).
+  AGENTS.md, a session-start hook and a tool server). Cloning is for working on storytree itself, or for
+  changing it for your own use; see [How changes land](CONTRIBUTING.md#how-changes-land).
 
 ## Windows
 

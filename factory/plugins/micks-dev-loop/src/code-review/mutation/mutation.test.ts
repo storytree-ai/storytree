@@ -4803,6 +4803,37 @@ test("20.53 · a break the change's own test file misses, with the report's time
   }
 });
 
+test("20.68 · a not-run break that survived a changed file's first tests, none of them the change's, with the report's time out before the further test that loads its file judges it, says it survived the tests in its own package that ran its line, not the change's own tests", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-further-out-"));
+  try {
+    const diff = changeWithTest(dir, "adds");
+    const reach = { tests: () => [OTHER_TEST], candidates: () => [CHANGED_TEST], downstream: () => [], damage: () => 0 };
+    let clock = 0;
+    const runs: string[] = [];
+    const run: TestRun = async (root, tests, _limitMs, env) => {
+      const coverage = env?.NODE_V8_COVERAGE;
+      const broken = readFileSync(join(root, CHANGED_FILE), "utf8") !== TWO_TEXT("first");
+      const one = `${coverage !== undefined ? "measured" : broken ? "planted" : "unbroken"} ${tests.join(",")}`;
+      if (runs.at(-1) !== one) runs.push(one);
+      if (coverage !== undefined) {
+        writeFileSync(join(coverage, "run.json"), JSON.stringify({ result: [{ url: pathToFileURL(join(realpathSync(root), CHANGED_FILE)).href }] }));
+        clock = 2 * MINUTE;
+      }
+      return { passed: true, ms: 1 };
+    };
+    const report = await mutationReport(dir, diff, [], { run, now: () => clock, deadline: MINUTE, reach });
+    assert.ok(report.ran);
+    assert.deepEqual(runs, [`unbroken ${OTHER_TEST}`, `planted ${OTHER_TEST}`, `measured ${CHANGED_TEST}`]);
+    assert.deepEqual({ caught: report.caught, survivors: report.survivors, notRun: report.notRun }, {
+      caught: 0,
+      survivors: [],
+      notRun: [{ file: CHANGED_FILE, line: 1, why: "the report's time ran out first; it survived the tests in its own package that ran its line" }],
+    });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.53 · a changed file whose credited test files include none the change adds or edits runs all of them first, unbroken and then planted, as before", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-changed-none-"));
   try {

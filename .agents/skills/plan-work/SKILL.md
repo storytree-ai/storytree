@@ -18,6 +18,7 @@ Use it when planning or queueing an arc or an increment, or when turning an owne
 1. Plan from contracts (ADR-1208). Name each contract the increment makes true, and list the faults it fixes as evidence under them.
    - Split it where the contracts' paths differ, or where it will not fit one pull request. Work bigger than one pull request is an arc.
    - Every piece needs a test that can go red and then green.
+   - Quote the owner's own words that asked for the work in the increment's body, or the request it came from, with the record they are in. Quote his latest words where he changed his mind, and label any reading of them as a reading. Words left only on the arc or in a voice note do not reach the plan reviewer, who compares the plan with them (ADR-1650).
 2. Bound an arc when you make it (ADR-1321). Its end state names its increments, or a condition an agent can check is done. It never names a time span or "until no more X". When the owner asks for an unbounded arc, push back with a split into goal-scoped arcs.
 3. Some steps fall to whichever increment lands last, such as a pick question or a refactor. Queue each now as its own increment waiting on the others (`--waits-on`), and queue an owner review as `--wait-for owner`.
 4. Ask whether the change can be verified by looking at the frontend: the desktop app, the map or its panels, or the website. If it can:

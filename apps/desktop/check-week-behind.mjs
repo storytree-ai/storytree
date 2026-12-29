@@ -178,43 +178,32 @@ async function step(name, work) {
   return result;
 }
 
-const { Pool } = createRequire(path.resolve("packages/library/package.json"))("pg");
+const { Client } = createRequire(path.resolve("packages/library/package.json"))("pg");
 
-async function withDatabase(server, database, work) {
-  const url = new URL(server);
-  url.pathname = `/${database}`;
-  const pool = new Pool({ connectionString: url.href, max: 1 });
-  try {
-    return await work(pool);
-  } finally {
-    await pool.end();
-  }
-}
-
-const projectDatabase = (server, work) => withDatabase(server, `storytree_${PROJECT}`, work);
-const activityDatabase = (server, work) => withDatabase(server, ACTIVITY_DATABASE, work);
-
-async function addLines(server, deck, window, sessions) {
-  await activityDatabase(server, async (pool) => {
-    await pool.query(
-      `INSERT INTO activity (project, at, session, harness, source, kind, folder, detail)
-       SELECT $1, $2::timestamptz + ($3::timestamptz - $2::timestamptz) * ((c.c * $4::int + d.n)::float8 / ($4::int * $5::int)),
-              s.session, 'claude-code', 'hook', d.kind, '/work/' || s.session, replace(d.detail, '~session~', s.session)::jsonb
-         FROM generate_series(0, $5::int - 1) AS c(c)
-        CROSS JOIN jsonb_to_recordset($6::jsonb) AS d(n int, kind text, slot int, detail text)
-        CROSS JOIN LATERAL (SELECT $7::text || (c.c * $8::int + d.slot) AS session) AS s
-        ORDER BY c.c, d.n`,
-      [PROJECT, new Date(window[0]).toISOString(), new Date(window[1]).toISOString(), CYCLE, CYCLES, JSON.stringify(deck), sessions, SLOTS],
-    );
-    await pool.query("VACUUM (ANALYZE) activity");
-  });
+async function addLines(storytree, deck, window, sessions) {
+  const pool = await storytree.ownDatabase(ACTIVITY_DATABASE);
+  await pool.query(
+    `INSERT INTO activity (project, at, session, harness, source, kind, folder, detail)
+     SELECT $1, $2::timestamptz + ($3::timestamptz - $2::timestamptz) * ((c.c * $4::int + d.n)::float8 / ($4::int * $5::int)),
+            s.session, 'claude-code', 'hook', d.kind, '/work/' || s.session, replace(d.detail, '~session~', s.session)::jsonb
+       FROM generate_series(0, $5::int - 1) AS c(c)
+      CROSS JOIN jsonb_to_recordset($6::jsonb) AS d(n int, kind text, slot int, detail text)
+      CROSS JOIN LATERAL (SELECT $7::text || (c.c * $8::int + d.slot) AS session) AS s
+      ORDER BY c.c, d.n`,
+    [PROJECT, new Date(window[0]).toISOString(), new Date(window[1]).toISOString(), CYCLE, CYCLES, JSON.stringify(deck), sessions, SLOTS],
+  );
+  await pool.query("VACUUM (ANALYZE) activity");
 }
 
 async function addChanges(server, events) {
-  await projectDatabase(server, async (pool) => {
-    const { rows: [{ last }] } = await pool.query("SELECT coalesce(max(seq), 0) AS last FROM record_event");
+  const url = new URL(server);
+  url.pathname = `/storytree_${PROJECT}`;
+  const client = new Client({ connectionString: url.href });
+  await client.connect();
+  try {
+    const { rows: [{ last }] } = await client.query("SELECT coalesce(max(seq), 0) AS last FROM record_event");
     for (let from = 0; from < events.length; from += 2_000) {
-      await pool.query(
+      await client.query(
         `INSERT INTO record_event (record_id, type, action, record, actor, at)
          SELECT e.value->'record'->>'id', e.value->'record'->>'type', e.value->>'action', e.value->'record', 'session:seed', (e.value->'record'->>'updatedAt')::timestamptz
            FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS e(value, position)
@@ -222,16 +211,18 @@ async function addChanges(server, events) {
         [JSON.stringify(events.slice(from, from + 2_000))],
       );
     }
-    await pool.query(
+    await client.query(
       `INSERT INTO record (id, type, version, fields, created_at, updated_at)
        SELECT DISTINCT ON (record_id) record_id, type, (record->>'version')::int, record->'fields', (record->>'createdAt')::timestamptz, (record->>'updatedAt')::timestamptz
          FROM record_event WHERE seq > $1 ORDER BY record_id, seq DESC
        ON CONFLICT (id) DO UPDATE SET fields = excluded.fields, updated_at = excluded.updated_at`,
       [last],
     );
-    await pool.query("VACUUM (ANALYZE) record");
-    await pool.query("VACUUM (ANALYZE) record_event");
-  });
+    await client.query("VACUUM (ANALYZE) record");
+    await client.query("VACUUM (ANALYZE) record_event");
+  } finally {
+    await client.end();
+  }
 }
 
 async function addNewSession(storytree) {
@@ -403,10 +394,10 @@ try {
   const plan = earlierPlan(parked);
   const claimed = plan.increments.slice(-SLOTS);
 
-  await app.seeded(async (storytree, server) => {
+  await app.seeded(async (storytree) => {
     await step("seeding the project before the gap", () => storytree.restore(PROJECT, snapshotOf(dated(plan.changes, before, born))));
     await step("opening the activity log", async () => (await openActivityLog(storytree)).close());
-    await step(`adding ${CYCLES * CYCLE} earlier lines`, () => addLines(server, lineDeck(claimed, parked), before, "seed-earlier-"));
+    await step(`adding ${CYCLES * CYCLE} earlier lines`, () => addLines(storytree, lineDeck(claimed, parked), before, "seed-earlier-"));
   });
 
   const first = await step("the first opening", () => opening(app, {
@@ -420,9 +411,10 @@ try {
   let newest;
   await app.seeded(async (storytree, server) => {
     await step(`adding ${missed.changes.length} changes`, () => addChanges(server, dated(missed.changes, gap, born)));
-    await step(`adding ${CYCLES * CYCLE} missed lines`, () => addLines(server, lineDeck(claimed, new Date(gap[0]).toISOString()), gap, "seed-missed-"));
+    await step(`adding ${CYCLES * CYCLE} missed lines`, () => addLines(storytree, lineDeck(claimed, new Date(gap[0]).toISOString()), gap, "seed-missed-"));
     session = await addNewSession(storytree);
-    newest = await activityDatabase(server, async (pool) => Number((await pool.query("SELECT max(seq) AS newest FROM activity WHERE project = $1", [PROJECT])).rows[0].newest));
+    const activity = await storytree.ownDatabase(ACTIVITY_DATABASE);
+    newest = Number((await activity.query("SELECT max(seq) AS newest FROM activity WHERE project = $1", [PROJECT])).rows[0].newest);
   });
   console.log(`check-week-behind: the first opening kept its reading up to line ${first.kept}; the log now ends at line ${newest}`);
 

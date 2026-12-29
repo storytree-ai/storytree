@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { test } from "node:test";
-import { setTimeout as pause } from "node:timers/promises";
-import { scaled } from "@storytree/test-waits";
+import { test, type TestContext } from "node:test";
+import { removeTemp, scaled, waitUntil } from "@storytree/test-waits";
 
 // @ts-expect-error: a plain .mjs check script, outside the typed source
 const weekBehind = () => import("../week-behind.mjs");
@@ -25,7 +24,7 @@ const healthy = {
   limitMb: 1_200,
 };
 
-async function problems(seen: Partial<typeof healthy>): Promise<string[]> {
+async function problems(seen: Partial<typeof healthy> & { hung?: boolean }): Promise<string[]> {
   const { weekBehindProblems } = await weekBehind();
   return weekBehindProblems({ ...healthy, ...seen });
 }
@@ -106,6 +105,159 @@ test("1.54 · an earlier start that kept no reading, or an opening with no memor
   assert.deepEqual(kinds(both), ["other", "other"], both.join("\n"));
 });
 
+async function exported(name: string) {
+  const part = (await weekBehind())[name];
+  assert.equal(typeof part, "function", `week-behind.mjs exports ${name}`);
+  return part;
+}
+
+function temporary(t: TestContext): string {
+  const folder = mkdtempSync(path.join(tmpdir(), "week-behind-"));
+  t.after(() => removeTemp(folder));
+  return folder;
+}
+
+type Seen = { story: boolean; session: boolean; kept: number | undefined; said: string[] };
+const nothingYet = { story: false, session: false, kept: undefined as number | undefined, texts: [] as string[] };
+
+test("1.54 · a page text saying something could not be read or refreshed, cannot be reached or went wrong is kept once, after it has left the screen, and other status texts are not", async () => {
+  const addLook = await exported("addLook");
+  const failures = ["The sessions could not be read", "This map COULD NOT BE REFRESHED", "Something went wrong", "The library cannot be reached"];
+  let seen: Seen = addLook(undefined, { ...nothingYet, texts: ["Loading the forest", failures[0], "Saved"] });
+  assert.deepEqual(seen.said, [failures[0]]);
+  seen = addLook(seen, { ...nothingYet, texts: [failures[0], failures[1], "12 stories"] });
+  seen = addLook(seen, { ...nothingYet, texts: [failures[2], failures[3]] });
+  seen = addLook(seen, nothingYet);
+  assert.deepEqual(seen.said, failures);
+});
+
+test("1.54 · a story or session that showed at one look stays shown, and the reading kept is the latest a look gave", async () => {
+  const addLook = await exported("addLook");
+  const after = (seen: Seen | undefined, look: Partial<typeof nothingYet> & { story?: boolean; session?: boolean }): Seen => addLook(seen, { ...nothingYet, ...look });
+  const state = ({ story, session, kept }: Seen) => [story, session, kept];
+  let seen = after(undefined, {});
+  assert.deepEqual(state(seen), [false, false, undefined]);
+  seen = after(seen, { story: true, kept: 299_412 });
+  assert.deepEqual(state(seen), [true, false, 299_412]);
+  seen = after(seen, { session: true });
+  assert.deepEqual(state(seen), [true, true, 299_412]);
+  seen = after(seen, { kept: 300_000 });
+  assert.deepEqual(state(seen), [true, true, 300_000]);
+});
+
+test("1.54 · an app was behind only when it kept a reading more than 10,000 lines before the newest", async () => {
+  const wasBehind = await exported("wasBehind");
+  assert.equal(wasBehind({ kept: 300_000, newest: 600_004 }), true);
+  assert.equal(wasBehind({ kept: 300_000, newest: 310_001 }), true);
+  assert.equal(wasBehind({ kept: 300_000, newest: 310_000 }), false);
+  assert.equal(wasBehind({ kept: 600_004, newest: 600_004 }), false);
+  assert.equal(wasBehind({ kept: undefined, newest: 600_004 }), false);
+});
+
+test("1.54 · the errors the app logged are its app.log entries whose first line it also wrote to stderr, whole, without their time, once each", async () => {
+  const loggedErrors = await exported("loggedErrors");
+  const at = (second: number, text: string) => `2026-12-29T09:00:0${second}.412Z ${text}\n`;
+  const overflow = "page error: RangeError: Maximum call stack size exceeded\n    at readPage (page-reading.ts:40:3)\n    at draw (page.ts:12:1)";
+  const dropped = "library: connection terminated unexpectedly";
+  const log = at(0, "storytree 0.3 started") + at(1, overflow) + at(2, "backups: written") + at(3, dropped)
+    + at(4, "closing the windows\nlibrary: still open") + at(5, dropped);
+  const stderr = [
+    "DevTools listening on ws://127.0.0.1:40123/devtools/browser/1",
+    "[1229/090000.1:ERROR:bus.cc(407)] Failed to connect to the bus",
+    overflow,
+    "warning: backups: written late",
+    dropped,
+    "library: still open",
+    dropped,
+    "",
+  ].join("\n");
+  assert.deepEqual(loggedErrors({ log, stderr }), [overflow, dropped]);
+  assert.deepEqual(loggedErrors({ log: "", stderr }), []);
+});
+
+test("1.54 · an app that did not quit when told to is an error saying so", async () => {
+  assert.deepEqual(await problems({ hung: false }), []);
+  const lines = await problems({ hung: true });
+  assert.deepEqual(kinds(lines), ["error"], lines.join("\n"));
+  assert.match(lines[0]!, /not quit/i);
+});
+
+function running(t: TestContext, script: string): ChildProcess {
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  const child = spawn(process.execPath, ["-e", script], { env, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(() => void child.kill("SIGKILL"));
+  return child;
+}
+
+test("1.54 · an app that had already ended by itself is given with its exit code, and did not hang", { timeout: scaled(30_000) }, async (t) => {
+  const endApp = await exported("endApp");
+  const child = running(t, "process.exit(3)");
+  await once(child, "exit");
+  const result = await endApp(child, { quitMs: scaled(2_000) });
+  assert.deepEqual(result.ended, { code: 3, signal: null });
+  assert.equal(result.hung, false);
+});
+
+test("1.54 · an app is ended by SIGTERM, one still there after its time to quit is killed and hung, and one a signal had ended is given with that signal", {
+  skip: process.platform === "win32" && "platform:win32: Windows delivers no SIGTERM to a process",
+  timeout: scaled(60_000),
+}, async (t) => {
+  const endApp = await exported("endApp");
+
+  const killed = running(t, 'process.kill(process.pid, "SIGKILL")');
+  await once(killed, "exit");
+  const already = await endApp(killed, { quitMs: scaled(2_000) });
+  assert.deepEqual(already.ended, { code: null, signal: "SIGKILL" });
+  assert.equal(already.hung, false);
+
+  const quits = running(t, 'process.on("SIGTERM", () => process.exit(7)); setInterval(() => {}, 1000); console.log("ready")');
+  await once(quits.stdout!, "data");
+  const quit = await endApp(quits, { quitMs: scaled(20_000) });
+  assert.equal(quit.ended, undefined);
+  assert.equal(quit.hung, false);
+  assert.equal(quits.exitCode, 7, "it was sent SIGTERM and had ended when the answer came");
+
+  const stays = running(t, 'process.on("SIGTERM", () => console.log("told")); setInterval(() => {}, 1000); console.log("ready")');
+  let said = "";
+  stays.stdout!.on("data", (chunk) => { said += chunk; });
+  await waitUntil(() => said.includes("ready"), 10_000, "the app that ignores SIGTERM to start");
+  const hung = await endApp(stays, { quitMs: scaled(2_000) });
+  assert.equal(hung.ended, undefined);
+  assert.equal(hung.hung, true);
+  assert.equal(stays.signalCode, "SIGKILL", "it was killed and had ended when the answer came");
+  assert.match(said, /told/);
+});
+
+test("1.56 · what a run saw is kept in the folder, made if missing: every output, the memory readings and the app's logs", async (t) => {
+  const keepSeen = await exported("keepSeen");
+  const root = temporary(t);
+  const home = path.join(root, "home");
+  mkdirSync(home);
+  const log = "2026-12-29T09:00:01.412Z storytree 0.3 started\n";
+  const older = "2026-12-29T08:59:59.000Z page error: the sessions could not be read\n";
+  writeFileSync(path.join(home, "app.log"), log);
+  writeFileSync(path.join(home, "app.log.1"), older);
+  const memory = { limitMb: 1_640, first: { peakMb: 1_266, at: 4_200, split: { browser: 400, renderer: 866 }, readings: [{ at: 0, totalMb: 90, split: { browser: 90 } }] }, second: { peakMb: 1_331 } };
+  const outputs = ["DevTools listening on ws://127.0.0.1:40123\n", "library: connection terminated unexpectedly\n"];
+  const folder = path.join(root, "results", "week-behind");
+
+  await keepSeen(folder, { home, outputs, memory });
+  const kept = (file: string) => readFileSync(path.join(folder, file), "utf8");
+  const output = kept("output.txt");
+  assert.ok(output.includes(outputs[0]!) && output.includes(outputs[1]!), output);
+  assert.ok(output.indexOf(outputs[0]!) < output.indexOf(outputs[1]!), output);
+  assert.deepEqual(JSON.parse(kept("memory.json")), memory);
+  assert.equal(kept("app.log"), log);
+  assert.equal(kept("app.log.1"), older);
+
+  const bare = path.join(root, "bare-home");
+  mkdirSync(bare);
+  const second = path.join(root, "second");
+  await keepSeen(second, { home: bare, outputs, memory });
+  assert.deepEqual(readdirSync(second).sort(), ["memory.json", "output.txt"]);
+});
+
 const HOLDER = `
 const held = Buffer.alloc(Number(process.argv[1]) * 1048576, 1);
 process.stdin.on("end", () => process.exit(held[0] - 1)).resume();
@@ -117,10 +269,11 @@ const { spawn } = require("node:child_process");
 const held = Buffer.alloc(64 * 1048576, 1);
 const HOLDER = ${JSON.stringify(HOLDER)};
 let child;
+const network = spawn(process.execPath, ["-e", HOLDER, "48", "--type=utility", "--utility-sub-type=network.mojom.NetworkService"], { stdio: ["pipe", "pipe", "inherit"] });
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const [command, mb] = line.split(" ");
   if (command === "take") {
-    child = spawn("sh", ["-c", '"$0" -e "$1" "$2"; :', process.execPath, HOLDER, mb], { stdio: ["pipe", "pipe", "inherit"] });
+    child = spawn("sh", ["-c", '"$0" -e "$1" "$2" $FLAGS; :', process.execPath, HOLDER, mb], { env: { ...process.env, FLAGS: "--type=renderer" }, stdio: ["pipe", "pipe", "inherit"] });
     child.stdout.once("data", (pid) => console.log(child.pid + " " + String(pid).trim()));
     child.on("close", () => console.log("given"));
   }
@@ -131,7 +284,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     next();
   }
 }).on("close", () => process.exit(held[0] - 1));
-console.log("ready");
+network.stdout.once("data", (pid) => console.log(String(pid).trim()));
 `;
 
 const DATABASE = `
@@ -181,23 +334,29 @@ test("1.55 · the peak is the most the app's process tree and its detached datab
 }, async (t) => {
   const { appMemory } = await weekBehind();
   const pgdata = mkdtempSync(path.join(tmpdir(), "week-behind-pgdata-"));
+  type Reading = { at: number; totalMb: number; split: Record<string, number> };
   const env = { ...process.env };
   delete env.NODE_OPTIONS;
   const app = spawn(process.execPath, ["-e", APP], { env, stdio: ["pipe", "pipe", "inherit"] });
   let database: ChildProcess | undefined;
-  let sampler: { stop(): Promise<{ peakMb: number; split: Record<string, number>; readings: unknown[] }> } | undefined;
+  let sampler: { readings: Reading[]; stop(): Promise<{ peakMb: number; at: number; split: Record<string, number>; readings: Reading[] }> } | undefined;
   t.after(async () => {
     app.stdin.end();
     database?.stdin!.end();
     await sampler?.stop();
-    rmSync(pgdata, { recursive: true, force: true });
+    await removeTemp(pgdata);
   });
   const fromApp = talking(app);
   const tell = (line: string) => app.stdin.write(`${line}\n`);
-  const held = () => pause(scaled(800));
-  assert.equal(await fromApp(), "ready");
+  const network = Number(await fromApp());
 
   sampler = appMemory({ pid: app.pid, pgdata, everyMs: 25 });
+  const live = sampler!.readings;
+  assert.ok(Array.isArray(live), "appMemory gives its readings as they come");
+  const held = async () => {
+    const from = live.length;
+    await waitUntil(() => live.length >= from + 2, 10_000, "two more readings of the app's memory");
+  };
   await held();
 
   database = spawn("python3", ["-I", "-c", DATABASE], { detached: true, stdio: ["pipe", "pipe", "inherit"] });
@@ -205,9 +364,10 @@ test("1.55 · the peak is the most the app's process tree and its detached datab
   writeFileSync(path.join(pgdata, "postmaster.pid"), `${databasePids[0]}\n${pgdata}\n1735459200\n5432\n`);
   tell("take 128");
   const childPids = (await fromApp()).split(" ").map(Number);
-  const together = [app.pid!, ...childPids, ...databasePids];
+  const together = [app.pid!, network, ...childPids, ...databasePids];
   const expected = total(together, "Pss");
   const databaseHeld = total(databasePids, "Pss");
+  const perKind: [string, number][] = [["browser", smaps(app.pid!, "Pss")], ["renderer", smaps(childPids[1]!, "Pss")], ["utility NetworkService", smaps(network, "Pss")], ["postgres", databaseHeld]];
   const countedPerProcess = total(together, "Rss");
   await held();
   tell("give");
@@ -232,8 +392,22 @@ test("1.55 · the peak is the most the app's process tree and its detached datab
   const split = Object.values(reading.split);
   const splitTotal = split.reduce((sum, mb) => sum + mb, 0);
   assert.ok(Math.abs(splitTotal - reading.peakMb) <= 3, `the split ${JSON.stringify(reading.split)} does not add to the peak ${reading.peakMb} MB`);
-  assert.ok(split.some((mb) => Math.abs(mb - databaseHeld) <= 30), `no kind holds the database's ${databaseHeld} MB at the peak: ${JSON.stringify(reading.split)}`);
-  assert.ok(Array.isArray(reading.readings) && reading.readings.length >= 4, `readings over time: ${JSON.stringify(reading.readings)}`);
+  assert.deepEqual(Object.keys(reading.split).sort(), ["browser", "postgres", "renderer", "sh", "utility NetworkService"]);
+  for (const [kind, mb] of perKind) assert.ok(Math.abs(reading.split[kind]! - mb) <= 30, `${kind} is given ${reading.split[kind]} MB, when it held ${mb} MB`);
+
+  const readings = reading.readings;
+  assert.deepEqual(readings, live);
+  assert.ok(readings.every((one, n) => n === 0 || one.at > readings[n - 1]!.at), `the times do not rise: ${readings.map((one) => one.at).join(", ")}`);
+  for (const one of readings) {
+    const parts = Object.values(one.split).reduce((sum, mb) => sum + mb, 0);
+    assert.ok(Math.abs(parts - one.totalMb) <= 1, `a reading's split does not add to its total: ${JSON.stringify(one)}`);
+  }
+  assert.equal(Math.max(...readings.map((one) => one.totalMb)), reading.peakMb);
+  const top = readings.find((one) => one.totalMb === reading.peakMb)!;
+  assert.deepEqual({ at: top.at, split: top.split }, { at: reading.at, split: reading.split });
+  for (const [when, one] of [["first", readings[0]!], ["last", readings.at(-1)!]] as const) {
+    assert.ok(one.totalMb < reading.peakMb - 300, `the ${when} reading holds ${one.totalMb} MB, against a peak of ${reading.peakMb} MB`);
+  }
 });
 
 const workflows = new URL("../../../.github/workflows/", import.meta.url);

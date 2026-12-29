@@ -1,8 +1,11 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type { Library } from "@storytree/library";
 
 import type { Slice } from "../checks/checks.js";
 import { HIT_COLUMNS, hitRow, type HitRecord } from "../ledger/hit-rows.js";
 import { apartChange, incrementOf, inTransaction, isDrill, sliceChange, sliceLabel, sliceOf, unsliced, type HitRow, type ledgerDatabase } from "../ledger/ledger.js";
+import type { PlanEntry, RecordEntry, SinceRecord } from "./review-types.js";
 import type { Brief, Failed, Inconclusive, OnMain, ReviewReturn, WorktreeChange } from "./review.js";
 
 export const REVIEW_LIMIT = 3;
@@ -194,9 +197,9 @@ export function unmetIn(review: ReviewReturn, slice?: Slice): Unmet[] {
   return (review.contracts ?? []).filter(({ met }) => !met).map(({ contract, why }) => ({ contract, why: why ?? "", ...(slice === undefined ? {} : { slice }) }));
 }
 
-export function unverifiedIn(review: ReviewReturn, brief: Pick<Brief, "checks" | "slice">): Unverified[] {
+export function unverifiedIn(review: ReviewReturn, brief: Pick<Brief, "checks" | "slice">, passed: ReadonlySet<string> = new Set()): Unverified[] {
   const titles = new Map(brief.checks.map(({ id, title }) => [id, title]));
-  return review.checks.flatMap(({ check, unverified }) => (unverified === undefined ? [] : [{ check, title: titles.get(check) ?? check, why: unverified, ...(brief.slice === undefined ? {} : { slice: brief.slice }) }]));
+  return review.checks.flatMap(({ check, unverified, drives }) => (unverified === undefined || drives?.every((drive) => passed.has(drive)) ? [] : [{ check, title: titles.get(check) ?? check, why: unverified, ...(brief.slice === undefined ? {} : { slice: brief.slice }) }]));
 }
 
 export function stillNamed(found: readonly Unmet[], named: ReadonlySet<string>, plugins: ReadonlySet<string>): Unmet[] {
@@ -377,6 +380,19 @@ export function sinceLast(last: Brief | undefined, read: WorktreeChange, diffFil
   if (newer === undefined) return undefined;
   const moved = movedOutside(before, now);
   return { diff: newer, since: { review: last.iteration, head: last.mark.head, ...(moved.length === 0 ? {} : { moved }), files: [...diffFiles] } };
+}
+
+export function recordsSince(last: Brief, plan: readonly PlanEntry[], records: readonly RecordEntry[]): SinceRecord[] {
+  const before = new Map<string, PlanEntry | RecordEntry>([...(last.plan ?? []), ...(last.records ?? [])].map((entry) => [entry.record, entry]));
+  const written = [...plan, ...records].flatMap((entry): SinceRecord[] => {
+    const earlier = before.get(entry.record);
+    if (isDeepStrictEqual(JSON.parse(JSON.stringify(entry)), earlier)) return [];
+    const action = "retire" in entry ? "retired" : !("action" in entry) ? "pending" : entry.action === "created" && earlier !== undefined ? "updated" : entry.action;
+    return [{ record: entry.record, title: entry.title, action }];
+  });
+  const pending = new Set(plan.map(({ record }) => record));
+  const withdrawn = (last.plan ?? []).filter(({ record }) => !pending.has(record));
+  return [...written, ...withdrawn.map(({ record, title }): SinceRecord => ({ record, title, action: "withdrawn" }))];
 }
 
 function movedOutside(before: readonly Outside[], now: readonly Outside[]): Moved[] {

@@ -351,7 +351,7 @@ test("passes too", () => {});`,
     "neighbour.test.mjs": `import { test } from "node:test";\ntest("quick", () => {});`,
   });
   const started = Date.now();
-  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs, exitGraceMs: 2_000, ...captured().options });
+  const result = await runUnit({ root, files: ["nested/exit-hang.test.mjs", "neighbour.test.mjs"], env: process.env, unitLimitMs, exitGraceMs: process.platform === "win32" ? 10_000 : 2_000, ...captured().options });
   assert.ok(Date.now() - started < unitLimitMs / 3, "it ended within seconds of its tests, not at the unit's deadline");
   assert.notEqual(result.code, 0);
   assert.equal(result.timedOut, false, "an exit hang is not a slow unit: its deadline does not grow");

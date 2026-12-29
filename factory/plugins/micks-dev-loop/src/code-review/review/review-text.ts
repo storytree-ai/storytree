@@ -169,7 +169,13 @@ function recordsPart(brief: Brief, plan: readonly PlanEntry[]): string[] {
     ...((brief.guardrails ?? []).length === 0 ? [] : [
       "",
       `Guardrails (${brief.guardrails!.length}): drives this change sets off, each a guardrail or a contract marked for agentic user acceptance testing. You drive none of them and give no answer to one: a drive agent in a fresh context drives and judges each once your return is taken (ADR-1431 D1), and a return giving one is refused.`,
+      'A check you cannot run for want of one of these drives may be left to it: beside "unverified", give "drives": ["<id>", …], naming only drives that would show the surface the check asks about. Once every drive it names is judged passed, the check is no longer named unverified.',
       ...brief.guardrails!.map((guardrail) => `  ${guardrail.id}  ${guardrail.on.title}\n    ${guardrail.check}${(guardrail.needs ?? []).length === 0 ? "" : `\n    pictures it needs:${guardrail.needs!.map((picture) => `\n      - ${picture}`).join("")}`}`),
+    ]),
+    ...((brief.passed ?? []).length === 0 ? [] : [
+      "",
+      `Passed drives (${brief.passed!.length}): judged passed on the commit now under review, and evidence a check asking whether the app was looked at may rest on.`,
+      ...brief.passed!.map(({ guardrail, review, pictures }) => `  ${guardrail}  passed at review ${review}  pictures: ${pictures.join(", ")}`),
     ]),
     ...((brief.reds ?? []).length === 0 ? [] : [
       "",
@@ -259,9 +265,13 @@ function checkoutsPart(brief: Brief): (string | Listed)[] {
     ]),
     "",
     brief.since !== undefined
-      ? `${brief.diff === "" ? ((brief.since.moved ?? []).length === 0 ? "Nothing changed" : "Nothing changed in this worktree") : "The diff of what changed"} since review ${brief.since.review} (commit ${brief.since.head.slice(0, 12)}), which read the whole change${(brief.since.moved ?? []).map((moved) => `; since then the checkout ${moved.folder} moved ${moved.from === undefined ? "" : `from commit ${moved.from.slice(0, 12)} `}to ${moved.to.slice(0, 12)}, so judge what changed there too (its diff above${moved.from === undefined ? "" : `; \`git diff ${moved.from}\` in it reads only the new part`})`).join("")}: judge the checks and contracts on what changed, the whole change being in its worktree, and raise no finding the earlier hits already hold.`
+      ? `${brief.diff === "" ? `${brief.since.records === undefined ? "Nothing" : "No file"} changed${(brief.since.moved ?? []).length === 0 ? "" : " in this worktree"}` : "The diff of what changed"} since review ${brief.since.review} (commit ${brief.since.head.slice(0, 12)}), which read the whole change${(brief.since.moved ?? []).map((moved) => `; since then the checkout ${moved.folder} moved ${moved.from === undefined ? "" : `from commit ${moved.from.slice(0, 12)} `}to ${moved.to.slice(0, 12)}, so judge what changed there too (its diff above${moved.from === undefined ? "" : `; \`git diff ${moved.from}\` in it reads only the new part`})`).join("")}: judge the checks and contracts on what changed, the whole change being in its worktree, and raise no finding the earlier hits already hold.`
       : brief.slice !== undefined && diffPackages(brief.diff).length === 0 ? `No ${brief.slice === "test" ? "test-code path" : "path outside the test code"} changed in ${own}${brief.slice === "test" ? ": judge the contracts you answer for the test covering each on the branch as it stands." : "."}`
       : diffPackages(brief.diff).length === 0 ? `The diff touches no file: the change under review is ${[...((brief.plan ?? []).length === 0 ? [] : ["its pending plan changes"]), ...((brief.records ?? []).length === 0 ? [] : ["the library records above"])].join(" and ") || ((brief.readings ?? []).length === 0 ? "its pending plan changes" : `the reading of ${brief.readings!.join(", ")}, driven as ${brief.readings!.length === 1 ? "its guardrail" : "their guardrails"} above`)}.` : brief.base?.local ? `The diff against ${brief.base.ref}, this repository's own default branch: it has no origin/main.` : `The diff against ${brief.base?.ref ?? "origin/main"}:`,
+    ...(brief.since?.records === undefined ? [] : [
+      "Written, edited, retired or withdrawn since that review, and part of what changed (the text of each, unless withdrawn, is listed above):",
+      ...brief.since.records.map(({ record, title, action }) => `  ${record}  ${title}  ${action}`),
+    ]),
     { checkout: own, diff: brief.diff, ...(brief.since?.files === undefined ? {} : { since: { review: brief.since.review, files: brief.since.files } }) },
   ];
 }

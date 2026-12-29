@@ -16,7 +16,7 @@ import { claim, forgetProjectActivity, openActivityLog, readClaims } from "@stor
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
-import { branchCheckout, plan, planReturn, savedBrief, sliceReturn } from "../testing/review-fixtures.js";
+import { branchCheckout, DIFF, plan, planReturn, savedBrief, sliceReturn } from "../testing/review-fixtures.js";
 import { drillChange, LEDGER_DATABASE, openLedger, openReviews, qualityTools, sliceChange, worktreeChange, type Brief } from "../index.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
 
@@ -961,6 +961,181 @@ test("15.59 · `quality brief --slice plan` and the quality_brief tool's slice p
     for (const file of saved) rmSync(file, { force: true });
     await removeTemp(folder);
   }
+});
+
+type Refusals = Record<string, string>;
+
+interface PlanDoors {
+  library: Library;
+  story: string;
+  folder: string;
+  checkout: string;
+  planned: string;
+  another: () => Promise<string>;
+  command: (verb: "brief" | "take", inputs: object) => Promise<string>;
+  tool: (name: "quality_brief" | "quality_take", args: object) => Promise<{ text: string; data?: Record<string, unknown> }>;
+  awaiting: (change: string) => Promise<Brief | undefined>;
+}
+
+async function planDoorsWorld(body: (world: PlanDoors) => Promise<void>): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), "qa-plan-alone-"));
+  try {
+    const checkout = join(folder, "checkout");
+    branchOnMain(checkout, "plant", { "packages/library/src/a.ts": "export const a = 1;\n" });
+    await withLibrary(async (library, storytree) => {
+      const { arc, increment, capability } = await plan(library);
+      const story = ((await library.get(capability))!.fields as { story: string }).story;
+      const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
+      const context = { folder, library, project: library.name, session: "person:plan", server: storytree, claims: async () => [] } as unknown as SessionVerbContext;
+      const inputs: Record<string, { parse(args: object): object }> = {};
+      const tools: Record<string, (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
+      qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
+      try {
+        await body({
+          library,
+          story,
+          folder,
+          checkout,
+          planned: increment,
+          another: async () => (await library.addIncrement({ arc, title: "Another", objective: "Do another thing", body: "b", noneNeeded: "nothing to build" })).id,
+          command: async (verb, given) => {
+            const { text } = await verbs.get(verb)!.act(given as never, context, WORDS);
+            if (verb === "brief") savedBrief(text);
+            return text;
+          },
+          tool: (name, args) => tools[name]!(inputs[name]!.parse(args), { library, storytree, project: library.name, folder }),
+          awaiting: async (change) => (await openReviews(storytree)).awaiting(library.name, change),
+        });
+      } finally {
+        const { forgetProjectQuality } = await import("../index.js");
+        await forgetProjectQuality(storytree, library.name);
+      }
+    });
+  } finally {
+    await removeTemp(folder);
+  }
+}
+
+async function planAloneAnswer(door: "command" | "tool", run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    const { message } = error as Error;
+    const alone = /\bplan\b/.test(message) && /\bincrement alone\b/.test(message);
+    return alone && (door === "tool" || error instanceof VerbRefusal) ? "refused" : message;
+  }
+  return "accepted";
+}
+
+async function briefedAnyway(world: PlanDoors, increment: string): Promise<string> {
+  const changes = [increment, drillChange(increment), drillChange(increment, world.checkout)].map((change) => sliceChange(change, "plan"));
+  const issued = await Promise.all(changes.map(world.awaiting));
+  return issued.every((brief) => brief === undefined) ? "nothing issued" : "a brief issued";
+}
+
+const each = (inputs: Record<string, object>, answer: string): Refusals => Object.fromEntries(Object.keys(inputs).map((name) => [name, answer]));
+
+const commandInputs = (checkout: string): Record<string, object> => ({ diff: { diff: DIFF }, checkout: { checkout }, also: { also: [checkout] }, drill: { drill: true } });
+
+const NOT_GIVEN = { drill: false, also: [] };
+
+test("15.88 · `quality brief --slice plan` given a diff, a checkout, --also or --drill is refused as a plan reviewed from its increment alone, issuing no brief, and issues one given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs = commandInputs(world.checkout);
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const answer = await planAloneAnswer("command", () => world.command("brief", { increment, slice: "plan", ...given }));
+      answers[name] = `${answer}; ${await briefedAnyway(world, increment)}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing issued"));
+
+    await world.command("brief", { increment: world.planned, slice: "plan", ...NOT_GIVEN });
+    assert.equal((await world.awaiting(sliceChange(world.planned, "plan")))?.iteration, 1);
+  });
+});
+
+test("15.88 · `quality take --slice plan` given a diff, a checkout, --also or --drill is refused as a plan reviewed from its increment alone, recording no review, and records the return given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs = commandInputs(world.checkout);
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const change = sliceChange(increment, "plan");
+      await world.command("brief", { increment, slice: "plan" });
+      const returned = JSON.stringify(planReturn((await world.awaiting(change))!));
+      const answer = await planAloneAnswer("command", () => world.command("take", { increment, slice: "plan", return: returned, ...given }));
+      answers[name] = `${answer}; ${(await world.awaiting(change)) === undefined ? "a review recorded" : "nothing recorded"}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing recorded"));
+
+    const change = sliceChange(world.planned, "plan");
+    await world.command("brief", { increment: world.planned, slice: "plan" });
+    const returned = JSON.stringify(planReturn((await world.awaiting(change))!));
+    const taken = await world.command("take", { increment: world.planned, slice: "plan", return: returned, ...NOT_GIVEN });
+    assert.match(taken, new RegExp(`^Recorded review ${change}#1: no hits\\.`));
+  });
+});
+
+test("15.88 · the quality_brief tool's slice plan given a diff, a worktree, `also` or a drill is refused as a plan reviewed from its increment alone, issuing no brief, and issues one given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs: Record<string, object> = { diff: { diff: DIFF }, worktree: { worktree: world.checkout }, also: { also: [world.checkout] }, drill: { drill: true } };
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const answer = await planAloneAnswer("tool", () => world.tool("quality_brief", { increment, slice: "plan", ...given }));
+      answers[name] = `${answer}; ${await briefedAnyway(world, increment)}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing issued"));
+
+    const issued = (await world.tool("quality_brief", { increment: world.planned, slice: "plan", ...NOT_GIVEN })).data!.brief as Brief;
+    assert.deepEqual([issued.change, issued.iteration], [sliceChange(world.planned, "plan"), 1]);
+  });
+});
+
+test("15.88 · the quality_take tool's slice plan given a worktree, `also` or a drill is refused as a plan reviewed from its increment alone, recording no review, and records the return given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs: Record<string, object> = { worktree: { worktree: world.checkout }, also: { also: [world.checkout] }, drill: { drill: true } };
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const change = sliceChange(increment, "plan");
+      const returned = planReturn((await world.tool("quality_brief", { increment, slice: "plan" })).data!.brief as Brief);
+      const answer = await planAloneAnswer("tool", () => world.tool("quality_take", { increment, slice: "plan", return: returned, ...given }));
+      answers[name] = `${answer}; ${(await world.awaiting(change)) === undefined ? "a review recorded" : "nothing recorded"}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing recorded"));
+
+    const returned = planReturn((await world.tool("quality_brief", { increment: world.planned, slice: "plan" })).data!.brief as Brief);
+    const taken = await world.tool("quality_take", { increment: world.planned, slice: "plan", return: returned, ...NOT_GIVEN });
+    assert.match(taken.text, new RegExp(`^Recorded review ${sliceChange(world.planned, "plan")}#1: no hits\\.`));
+  });
+});
+
+test("15.88 · 15.62 · the quality_brief tool's plan brief, given no worktree, lists the twin list of the plan's node found in the call's folder", async () => {
+  await planDoorsWorld(async (world) => {
+    mkdirSync(join(world.folder, "packages/quiet/src"), { recursive: true });
+    writeFileSync(join(world.folder, "packages/quiet/package.json"), JSON.stringify({ name: "@storytree/quiet", story: world.story }));
+    writeFileSync(join(world.folder, "packages/quiet/src/only.ts"), "export function lonely(p) {\n  return p.value + 1;\n}\n");
+
+    const issued = await world.tool("quality_brief", { increment: world.planned, slice: "plan" });
+
+    const { twins } = (issued.data!.brief as Brief).planned as unknown as { twins?: { node: string; pairs: unknown[] }[] };
+    assert.deepEqual(twins?.map(({ node, pairs }) => ({ node, pairs })), [{ node: "quiet", pairs: [] }], issued.text);
+  });
+});
+
+test("15.72 · `quality take --slice code --diff` on a brief read from a worktree is refused asking for the worktree, recording nothing, and the same return taken without --diff is recorded", async () => {
+  await claimedWorktreeWorld(async ({ increment, main, worktree, sessions, act, brief }) => {
+    const briefed = await brief(sessions[0], worktree);
+    const review = Number(/Review (\d+) of the code slice/.exec(briefed.held)?.[1]);
+    const diff = execFileSync("git", ["diff", "origin/main"], { cwd: worktree, encoding: "utf8" });
+    assert.match(diff, /\+the claimed worktree's change/);
+
+    await assert.rejects(act("take", { diff, return: returnFor(briefed.held) }, sessions[0], main), /\bworktree\b/);
+    const taken = await act("take", { return: returnFor(briefed.held) }, sessions[0], main);
+    assert.match(taken.text, new RegExp(`^Recorded review ${increment}/code#${review}: no hits\\.`), "the refused take recorded nothing, so this review is still the first");
+  });
 });
 
 const HELD = "1.1 · A wrong secret is answered 404";

@@ -22,7 +22,9 @@ export function serversUnder(folder, log = () => {}, host) {
     }
     if (entries.some((entry) => entry.name === "PG_VERSION")) {
       const pid = postmasterPid(dir);
-      if (pid !== undefined && isPostmaster(pid, dir, log, on)) found.push({ dataDir: dir, pid });
+      if (pid === undefined) return;
+      const server = isPostmaster(pid, dir, log, on);
+      if (server !== false) found.push({ dataDir: dir, pid, ...(server === undefined && { unread: true }) });
       return;
     }
     if (left === 0) return;
@@ -45,7 +47,7 @@ export function stopServersUnder(folder, { keep = () => false, log = () => {}, h
   const on = hostWith(host);
   const stopped = [];
   for (const server of serversUnder(folder, log, on)) {
-    if (keep(server)) continue;
+    if (server.unread || keep(server)) continue;
     let failure = "";
     try {
       if (on.platform === "win32") killWindowsTree(server.pid, on);
@@ -76,7 +78,11 @@ export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {
     if (run !== null && isAlive(Number(run[1]), on)) continue;
     const goneRun = run !== null;
     swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir, on), log, host: on }));
-    if (!goneRun && (serversUnder(at, log, on).length > 0 || now - modified(at) < SWEEP_AGE_MS)) continue;
+    if (!goneRun) {
+      const servers = serversUnder(at, log, on);
+      if (servers.some((server) => server.unread)) log(`kept ${at}: a live Postgres may use it, as its command line could not be read`);
+      if (servers.length > 0 || now - modified(at) < SWEEP_AGE_MS) continue;
+    }
     void removeWhenFree(at, { log });
     if (!existsSync(at)) swept.removed.push(at);
   }
@@ -176,7 +182,7 @@ function isWindowsPostmaster(pid, dataDir, log, on) {
     log(`could not read the command line of ${server}, try ${at} of ${READ_TRIES}`);
   }
   log(`did not stop ${server}: its command line could not be read`);
-  return false;
+  return undefined;
 }
 
 function readWindowsPostmaster(pid, on) {

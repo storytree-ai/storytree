@@ -15,7 +15,7 @@ import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/s
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
-import { branchCheckout, clean, codeCheck, COVERING, DIFF, plan, planCheck, planReturn, savedBrief, sliceReturn, unverifying } from "../testing/review-fixtures.js";
+import { branchCheckout, clean, codeCheck, COVERING, DIFF, plan, planCheck, planReturn, savedBrief, sliceReturn, unverifying, commitLane, drivenCheckout, drivenStory, judged, leftToDrives, lineNaming } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
 import * as qa from "../index.js";
 import { RED_RUN, redsOf } from "./review.js";
@@ -1123,6 +1123,90 @@ test("15.29 · a drive judged passed by a later review clears the fail; a drive 
     assert.deepEqual(await reviews.failed(library.name, increment), []);
     assert.deepEqual(await reviews.inconclusive(library.name, increment), [{ guardrail: panel, why: "the picture is cut off" }]);
     await reviews.brief(library, increment, DIFF);
+  });
+});
+
+test("15.89 · a whole change's brief names each drive its last review taken had judged passed on the commit under review in every checkout, with that review and its pictures, and none judged otherwise, not yet answered or passed on another or an unknown commit", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts, checks } = await plan(library);
+    const [panel, menu, search, form] = await drivenStory(library, capability, ["Drive the real app", "Drive the menu", "Drive the search", "Drive the form"]) as [string, string, string, string];
+    const reviews = await openReviews(storytree);
+    const drove = (review: number, drives: readonly object[]) => reviews.drove(library.name, increment, { review, drives } as never);
+    const dir = drivenCheckout();
+    const other = branchCheckout();
+    try {
+      commitLane(other, "otherHalf");
+      const briefed = () => reviews.brief(library, increment, worktreeChange(dir), undefined, undefined, [worktreeChange(other)]);
+      const passed = async () => [...((await briefed()).passed ?? [])].sort((a, b) => a.guardrail.localeCompare(b.guardrail));
+      assert.deepEqual((await briefed()).guardrails?.map(({ id }) => id), [panel, menu, search, form]);
+      await reviews.take(library.name, increment, clean(checks, contracts));
+      assert.deepEqual(await passed(), []);
+
+      await drove(1, [judged(panel, "passed", "panel.png"), judged(menu, "failed", "menu.png"), judged(search, "inconclusive", "search.png"), { guardrail: form, fault: "the build broke" }]);
+      const second = await briefed();
+      assert.deepEqual(second.passed, [{ guardrail: panel, review: 1, pictures: ["panel.png"] }]);
+      const text = briefText(second);
+      lineNaming(text, panel, "panel.png");
+      for (const picture of ["menu.png", "search.png"]) assert.ok(!text.includes(picture), text);
+
+      commitLane(other, "moved");
+      assert.deepEqual(await passed(), []);
+      assert.ok(!briefText(await briefed()).includes("panel.png"));
+
+      await reviews.take(library.name, increment, clean(checks, contracts, {}, 2));
+      assert.deepEqual(await passed(), []);
+
+      await drove(2, [judged(panel, "passed", "panel-2.png"), judged(menu, "passed", "menu-2.png"), judged(search, "passed", "search-2.png"), judged(form, "passed", "form-2.png")]);
+      assert.deepEqual(await passed(), [panel, menu, search, form].map((guardrail, index) => ({ guardrail, review: 2, pictures: [["panel-2.png", "menu-2.png", "search-2.png", "form-2.png"][index]!] })));
+
+      commitLane(dir, "c");
+      assert.deepEqual(await passed(), []);
+
+      await reviews.brief(library, increment, DIFF);
+      await reviews.take(library.name, increment, clean(checks, contracts, {}, 3));
+      await drove(3, [judged(panel, "passed", "panel-3.png"), judged(menu, "passed", "menu-3.png"), judged(search, "passed", "search-3.png"), judged(form, "passed", "form-3.png")]);
+      assert.deepEqual((await reviews.brief(library, increment, DIFF)).passed ?? [], []);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+    }
+  });
+});
+
+test("15.90 · a return leaving a check to drives is refused, recording nothing, when drives is empty, names a drive the brief does not list or stands beside a check not answered unverified; one naming a listed drive is taken", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts, checks } = await plan(library);
+    const [panel] = await drivenStory(library, capability, ["Drive the real app"]) as [string];
+    const unlisted = `${panel.split("#")[0]}#9`;
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const check = checks[0]!;
+    const why = "the app had not been driven yet";
+    await reviews.brief(library, increment, DIFF);
+    const before = await ledger.rows(library.name);
+    const answering = (answer: object) => ({ ...clean(checks, contracts), checks: clean(checks, contracts).checks.map((one) => (one.check === check ? { check, ...answer } : one)) });
+
+    for (const [answer, refusal] of [
+      [{ unverified: why, drives: [] }, new RegExp(`check ${check}[^\n]*drives`)],
+      [{ unverified: why, drives: [panel, unlisted] }, new RegExp(`check ${check}[^\n]*${unlisted}`)],
+      [{ tripped: false, drives: [panel] }, new RegExp(`check ${check}[^\n]*(drives[^\n]*unverified|unverified[^\n]*drives)`)],
+    ] as const) await assert.rejects(reviews.take(library.name, increment, answering(answer) as never), refusal);
+    assert.deepEqual(await ledger.rows(library.name), before);
+    assert.deepEqual(await reviews.unverified(library.name, increment), []);
+
+    const taken = await reviews.take(library.name, increment, answering({ unverified: why, drives: [panel] }) as never);
+    assert.deepEqual(taken.unverified.map((one) => [one.check, one.why]), [[check, why]]);
+  });
+});
+
+test("15.90 · a brief listing drives tells the reviewer a check left unverified may name them under \"drives\"", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability } = await plan(library);
+    await drivenStory(library, capability, ["Drive the real app"]);
+    const reviews = await openReviews(storytree);
+    const text = briefText(await reviews.brief(library, increment, DIFF));
+    const told = text.split("\n").find((line) => line.includes('"drives"'));
+    assert.match(told ?? "", /unverified/, text);
   });
 });
 

@@ -19,9 +19,9 @@ const LITERAL = {
   "/": /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]?|[^/\\\r\n[])*(\/[a-z]*)?/y,
 };
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
-const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*|return\s+(?:async\s*)?(?:function\s*)?)\(/g;
+const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*|(?:return\s|=>)\s*(?:async\s*)?(?:function\s*)?)\(/g;
 const IMPORT = /\bimport\s*\{([^}]*)\}\s*from\b/g;
-const BODY = /^\s*(?::[^={]*)?(?:=>\s*)?\{/;
+const BODY = /^\s*(?::[^={]*)?(?:=>(?:\s*\{)?|\{)/;
 const COOKED = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
 const escaped = (value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
@@ -65,7 +65,15 @@ function bodyOf(text, code, from, to) {
   return text.slice(start, end).replace(/\s+/g, " ").trim();
 }
 
-function declared(text, code, strings) {
+function endOf(code, from) {
+  for (let at = from; at < code.length; at += 1) {
+    if ("([{".includes(code[at])) at = closeOf(code, at + 1);
+    else if (")]};,".includes(code[at])) return at;
+  }
+  return code.length;
+}
+
+function wrappersIn(code) {
   const wrappers = [];
   for (const match of code.matchAll(WRAPPER)) {
     const open = match.index + match[0].length - 1;
@@ -73,39 +81,27 @@ function declared(text, code, strings) {
     const body = BODY.exec(code.slice(close + 1));
     if (body === null) continue;
     const params = split(code, open + 1, close).map(([from, to]) => /^\s*(?:\.\.\.)?([\w$]+)/.exec(code.slice(from, to))?.[1]);
-    wrappers.push({ name: match[1] ?? match[2], params, from: close + 1 + body[0].length, to: closeOf(code, close + 1 + body[0].length) });
+    const from = close + 1 + body[0].length;
+    wrappers.push({ name: match[1] ?? match[2], params, from, to: body[0].endsWith("{") ? closeOf(code, from) : endOf(code, from) });
   }
-  const titled = new Map();
-  for (const { at: start, value, template } of strings) {
-    if (!template || !value.includes("${") || !CALLED.test(code.slice(Math.max(0, start - 40), start))) continue;
-    const around = wrappers.filter(({ from, to }) => from <= start && start < to);
-    const wrapper = around.at(-1);
-    const name = around.findLast(({ name }) => name !== undefined)?.name;
-    if (name !== undefined) titled.set(name, { made: wrapper.name === undefined, params: wrapper.params, parts: value.split(/\$\{([^{}]*)\}/), own: text.slice(0, start).split("\n").length });
-  }
-  return titled;
+  return wrappers;
 }
 
-export function helperTests(text, readImport) {
+function helpersIn(text, helpers) {
   const { code, strings } = inert(text);
-  const helpers = new Map();
-  for (const match of code.matchAll(IMPORT)) {
-    const specifier = strings.find(({ at }) => at >= match.index + match[0].length)?.value;
-    if (!specifier?.startsWith(".")) continue;
-    const source = readImport(specifier) ?? readImport(specifier.replace(/\.([cm]?)js$/, ".$1ts"));
-    if (source === undefined) continue;
-    const read = inert(source);
-    const theirs = declared(source, read.code, read.strings);
-    for (const [, name, as = name] of match[1].matchAll(/([\w$]+)(?:\s+as\s+([\w$]+))?/g)) {
-      if (theirs.has(name)) helpers.set(as, { ...theirs.get(name), own: undefined });
-    }
+  const wrappers = wrappersIn(code);
+  const lineAt = (at) => text.slice(0, at).split("\n").length;
+  const enclosing = (at) => {
+    const around = wrappers.filter(({ from, to }) => from <= at && at < to);
+    return { wrapper: around.at(-1), name: around.findLast(({ name }) => name !== undefined)?.name };
+  };
+  const define = ({ wrapper, name }, parts, own) => helpers.set(name, { made: wrapper.name === undefined, params: wrapper.params, parts, own });
+  for (const { at, value, template } of strings) {
+    if (!template || !value.includes("${") || !CALLED.test(code.slice(Math.max(0, at - 40), at))) continue;
+    const around = enclosing(at);
+    if (around.name !== undefined) define(around, value.split(/\$\{([^{}]*)\}/).map((part, slot) => (slot % 2 === 0 ? cooked(part) : part)), lineAt(at));
   }
-  for (const [name, helper] of declared(text, code, strings)) helpers.set(name, helper);
-  for (const [name, helper] of [...helpers].filter(([, { made }]) => made)) {
-    helpers.delete(name);
-    for (const [, into] of code.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*${escaped(name)}\\s*\\(`, "g"))) helpers.set(into, helper);
-  }
-  return [...helpers].flatMap(([name, { params, parts, own }]) => [...code.matchAll(new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\(`, "g"))]
+  const callsOf = ([name, { params, parts, own }]) => [...code.matchAll(new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\(`, "g"))]
     .filter(({ index }) => !/\bfunction\s+$/.test(code.slice(Math.max(0, index - 20), index)))
     .map(({ index, 0: call }) => {
       const close = closeOf(code, index + call.length);
@@ -114,20 +110,54 @@ export function helperTests(text, readImport) {
         const string = strings.find(({ at, end }) => from <= at && end <= to);
         return string === undefined || text.slice(from, to).trim() !== text.slice(string.at, string.end) || (string.template && string.value.includes("${")) ? undefined : cooked(string.value);
       });
-      let test = "";
+      const around = enclosing(index);
+      const filled = [parts[0]];
       let last = 0;
-      const fixed = [""];
-      parts.forEach((part, slot) => {
-        const param = slot % 2 === 0 ? -1 : params.indexOf(part.trim());
-        const value = slot % 2 === 0 ? cooked(part) : values[param];
+      let passing = false;
+      for (let slot = 1; slot < parts.length; slot += 2) {
+        const param = params.indexOf(parts[slot].trim());
         last = Math.max(last, param);
-        test += value ?? `\${${part}}`;
-        if (value === undefined) fixed.push("");
-        else fixed[fixed.length - 1] += value;
-      });
-      return { line: text.slice(0, index).split("\n").length, test, parts: fixed, body: bodyOf(text, code, args[0][1], close), from: args[last]?.[1] ?? close, to: close, own };
-    }))
-    .sort((a, b) => a.line - b.line);
+        if (values[param] !== undefined) filled[filled.length - 1] += values[param] + parts[slot + 1];
+        else {
+          const arg = code.slice(...(args[param] ?? [0, 0])).trim();
+          const passed = around.wrapper?.params.includes(arg) === true;
+          passing ||= passed;
+          filled.push(passed ? arg : parts[slot], parts[slot + 1]);
+        }
+      }
+      return {
+        line: lineAt(index), test: filled.map((part, slot) => (slot % 2 === 0 ? part : `\${${part}}`)).join(""), parts: filled.filter((_, slot) => slot % 2 === 0),
+        body: bodyOf(text, code, args[0][1], close), from: args[last]?.[1] ?? close, to: close, own, passes: passing ? { ...around, filled } : undefined,
+      };
+    });
+  let size;
+  let calls;
+  do {
+    size = helpers.size;
+    for (const [name, { made, ...helper }] of helpers) {
+      if (!made) continue;
+      for (const [, into] of code.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*${escaped(name)}\\s*\\(`, "g"))) if (!helpers.has(into)) helpers.set(into, helper);
+    }
+    calls = [...helpers].filter(([, { made }]) => !made).flatMap(callsOf);
+    for (const { passes, own } of calls) if (passes?.name !== undefined && !helpers.has(passes.name)) define(passes, passes.filled, own);
+  } while (helpers.size > size);
+  return { helpers, calls: calls.filter(({ passes }) => passes === undefined).sort((a, b) => a.line - b.line) };
+}
+
+export function helperTests(text, readImport) {
+  const { code, strings } = inert(text);
+  const imported = new Map();
+  for (const match of code.matchAll(IMPORT)) {
+    const specifier = strings.find(({ at }) => at >= match.index + match[0].length)?.value;
+    if (!specifier?.startsWith(".")) continue;
+    const source = readImport(specifier) ?? readImport(specifier.replace(/\.([cm]?)js$/, ".$1ts"));
+    if (source === undefined) continue;
+    const { helpers } = helpersIn(source, new Map());
+    for (const [, name, as = name] of match[1].matchAll(/([\w$]+)(?:\s+as\s+([\w$]+))?/g)) {
+      if (helpers.has(name)) imported.set(as, { ...helpers.get(name), own: undefined });
+    }
+  }
+  return helpersIn(text, imported).calls;
 }
 
 function inert(text) {
@@ -169,7 +199,7 @@ function titlesIn(text, readImport = () => undefined) {
   ...helperTests(text, readImport).map(({ line, test, parts, body }) => ({ line, test, pattern: parts.map(escaped).join(".*"), body }))];
 }
 
-export function newTests(diff, { readFile, readBlob }) {
+export function newTests(diff, { readFile, readBlob, readBefore }) {
   const added = new Map();
   const removed = new Set();
   const gone = [];
@@ -217,7 +247,7 @@ export function newTests(diff, { readFile, readBlob }) {
   for (const { blob, lines, was, now } of gone) {
     const text = readBlob(blob);
     if (text === undefined) continue;
-    const readImport = beside(was, readFile);
+    const readImport = beside(was, readBefore);
     for (const { line, test } of helperTests(text, readImport)) if (lines.has(line)) removed.add(`${now}\0${test}`);
     for (const { line, body } of titlesIn(text, readImport)) if (lines.has(line)) moved.set(body, (moved.get(body) ?? 0) + 1);
   }
@@ -242,10 +272,24 @@ function gitIn(cwd) {
   return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
 
+function quiet(read) {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+export function beforeChange(root) {
+  const git = gitIn(root);
+  const at = (commit, file) => quiet(() => git("cat-file", "blob", `${commit}:${file}`));
+  return (file) => quiet(() => readFileSync(path.join(root, file), "utf8")) ?? at("HEAD", file)
+    ?? at(`${quiet(() => git("log", "-1", "--no-renames", "--diff-filter=D", "--format=%H", "--", file).trim())}^`, file);
+}
+
 export function diffTests(root, diff) {
   const git = gitIn(root);
-  const quiet = (read) => { try { return read(); } catch { return undefined; } };
-  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
+  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)), readBefore: beforeChange(root) });
   const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
   const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
   return { tests, kept: tests.filter(({ body }) => !take(listed, hashOf(body))) };
@@ -263,7 +307,7 @@ export function changeNewTests(root, base) {
 function writeMoved(root, folder) {
   const git = gitIn(path.resolve(folder));
   const theirs = git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0").filter((file) => TEST_FILE.test(file))
-    .flatMap((file) => titlesIn(git("cat-file", "blob", `HEAD:./${file}`)).map(({ body }) => hashOf(body)));
+    .flatMap((file) => titlesIn(git("cat-file", "blob", `HEAD:./${file}`), beside(file, (imported) => quiet(() => git("cat-file", "blob", `HEAD:./${imported}`)))).map(({ body }) => hashOf(body)));
   const { tests } = changeTests(root);
   const held = tests.map(({ body }) => hashOf(body)).filter((hash) => take(theirs, hash));
   writeFileSync(path.join(root, MOVED), `${JSON.stringify(held, null, 2)}\n`);

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
 import { parseExpression } from "@babel/parser";
-import { diffTests, helperTests } from "@storytree/base-dev-loop/repeat-new-tests";
+import { beforeChange, diffTests, helperTests } from "@storytree/base-dev-loop/repeat-new-tests";
 
 import type { BriefProperty, BriefRed } from "./review-types.js";
 
@@ -100,7 +100,7 @@ function movedTests(root: string, gone: readonly Gone[], removed: Set<string>): 
     } catch {
       continue;
     }
-    const readImport = beside(was, (path) => textAt(root, path));
+    const readImport = beside(was, beforeChange(root));
     for (const { line, test } of helperTests(text, readImport)) if (lines.has(line)) removed.add(`${now}\0${test}`);
     for (const { line, test, body, asserts } of titlesIn(text, readImport)) if (lines.has(line)) moved.push({ body, title: test.replace(NUMBERED, ""), asserts, used: false });
   }

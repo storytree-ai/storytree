@@ -1,2 +1,3 @@
 export declare function diffTests(root: string, diff: string): { tests: { file: string; line: number }[]; kept: { file: string; line: number }[] };
 export declare function helperTests(text: string, readImport: (specifier: string) => string | undefined): { line: number; test: string; parts: string[]; from: number; to: number; own: number | undefined }[];
+export declare function beforeChange(root: string): (file: string) => string | undefined;

@@ -18,7 +18,7 @@ import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDULE_URL, watchNode } from "./node-watch.mjs";
-import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
+import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
@@ -240,8 +240,8 @@ async function failedLog(repo, one, jobs, home = HOME, gh = ghRun) {
   const key = `${one.id}:${one.run_attempt}`;
   if (logsSeen.has(key)) return logsSeen.get(key);
   if (one.status !== "completed" || !jobs.some((job) => job.steps > 0 && job.conclusion === "failure")) return "";
-  const log = (await gh(["run", "view", String(one.id), "--log-failed", "-R", home], { cwd: repo, maxBuffer: 64 * 1024 * 1024 }).catch(() => ({ stdout: "" }))).stdout;
-  logsSeen.set(key, log);
+  const log = await gh(["run", "view", String(one.id), "--log-failed", "-R", home], { cwd: repo, maxBuffer: 64 * 1024 * 1024 }).then((read) => read.stdout, () => undefined);
+  if (log !== undefined) logsSeen.set(key, log);
   return log;
 }
 export const asRun = (run, jobs) => ({ id: run.id, sha: run.head_sha, created: run.created_at, updated: run.updated_at, status: run.status,
@@ -251,12 +251,13 @@ export const asRun = (run, jobs) => ({ id: run.id, sha: run.head_sha, created: r
 async function headRuns(read, runs, verdicts) {
   const head = runs[0] && runs[0].status === "completed" && runs[0].conclusion !== "success" ? await read.jobs(runs[0]) : undefined;
   const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head)) : null;
-  const failed = head && verdicts ? verdicts(await read.log(runs[0], head)) : undefined;
-  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault, ...(failed ? { failed } : {}) } : asRun(run));
+  const log = head && verdicts ? await read.log(runs[0], head) : "";
+  const failed = head && verdicts ? log === undefined ? null : verdicts(log) : undefined;
+  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault, ...(failed !== undefined ? { failed } : {}) } : asRun(run));
 }
 
-export async function releasesOnGitHub({ repo, now = Date.now,
-  read = { json: (path) => ghJson(repo, path), jobs: (one) => jobsOf(repo, one), log: (one, jobs) => failedLog(repo, one, jobs) } }) {
+export async function releasesOnGitHub({ repo, now = Date.now, gh = ghRun,
+  read = { json: (path) => ghJson(repo, path, gh), jobs: (one) => jobsOf(repo, one, REPO, gh), log: (one, jobs) => failedLog(repo, one, jobs, HOME, gh) } }) {
   const latest = await read.json(`${REPO}/releases/latest`);
   const release = { tag: latest.tag_name, sha: latest.target_commitish, at: latest.published_at };
   const attempts = [];
@@ -1108,26 +1109,8 @@ export async function main(args, box = {}) {
     out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
     return 0;
   }
-  const after = args.includes("--nightly") ? args[args.indexOf("--nightly") + 1] : undefined;
-  const nightly = after && !after.startsWith("--") ? after : NIGHTLIES[0].key;
-  const stop = args.includes("--nightly") ? nightly : "release";
-  if (args[0] === "release-fix" && !NIGHTLIES.some((one) => one.key === nightly)) {
-    out(`--nightly takes ${NIGHTLIES.map((one) => one.key).join(" or ")}, or no name for the macOS one, not "${nightly}"`);
-    return 2;
-  }
-  if (args[0] === "release-fix" && args.includes("--refused")) {
-    const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-    const recorded = await recordFix({ dir: b.dir, stop, refused: true, capability: flag("--capability"), holder: flag("--holder"), now: b.now });
-    out(recorded ? `Recorded the claim refusal on the ${stop} stop: it does not count against the fix limit.`
-      : `No ${stop} stop is recorded: nothing to attach the refusal to.`);
-    return recorded ? 0 : 1;
-  }
-  if (args[0] === "release-fix" && /^--(pr|question)$/.test(args[1] ?? "") && args[2]) {
-    const recorded = await recordFix({ dir: b.dir, stop, ...(args[1] === "--pr" ? { pr: Number(args[2]) } : { question: args[2] }) });
-    out(recorded ? `Recorded ${args[2]} on the ${stop} stop: the watcher starts no other fix session while it is open.`
-      : `No ${stop} stop is recorded: nothing to attach it to.`);
-    return recorded ? 0 : 1;
-  }
+  const fixed = args[0] === "release-fix" ? await releaseFixCommand(args, b, out) : undefined;
+  if (fixed !== undefined) return fixed;
   if (args[0] === "forget") {
     const { prs, to } = await forget({ dir: b.dir, now: b.now });
     out(prs.length ? `set aside ${prs.length} hand-off${prs.length === 1 ? "" : "s"} (${prs.map((pr) => `#${pr}`).join(", ")}) into ${to}` : "no hand-offs to set aside");

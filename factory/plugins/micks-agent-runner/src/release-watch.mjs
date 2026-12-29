@@ -98,7 +98,7 @@ export function runnerReruns(runs) {
   return { runs, why: why.join("; ") };
 }
 
-const named = (run) => ({ id: run.id, url: run.url, job: run.job, ...(run.security?.length ? { security: run.security } : {}), ...(run.failed ? { failed: run.failed } : {}) });
+const named = (run) => ({ id: run.id, url: run.url, job: run.job, ...(run.security?.length ? { security: run.security } : {}), ...(run.failed !== undefined ? { failed: run.failed } : {}) });
 
 export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_LIMIT_MS }) {
   const published = (run) => run.sha === release.sha;
@@ -172,7 +172,8 @@ const minute = (at) => `${new Date(at).toISOString().slice(0, 16).replace("T", "
 export const stopName = (at) => `Releases stopped since ${minute(at)}`;
 export const nightlyName = (at, nightly = NIGHTLIES[0]) => `${nightly.session} red, ${minute(at)}`;
 const verdictsSaid = (failed) => {
-  if (!failed) return "";
+  if (failed === undefined) return "";
+  if (failed === null) return "The failing run's log could not be read, so which check failed is not known.";
   return failed.length ? `The check's verdict lines:\n${failed.map((line) => `- ${line}`).join("\n")}` : "The run ended before the check gave a verdict.";
 };
 
@@ -422,4 +423,28 @@ export async function recordFix({ dir, pr, question, refused = false, capability
   if (refused && last) Object.assign(last, { refused: true, refusedAt: new Date(now()).toISOString() }, capability ? { capability } : {}, holder ? { holder } : {});
   await save(dir, { ...state, ...(pr ? { pr } : {}), ...(question ? { question } : {}) }, stop);
   return true;
+}
+
+export async function releaseFixCommand(args, b, out) {
+  const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+  const after = flag("--nightly");
+  const nightly = after && !after.startsWith("--") ? after : NIGHTLIES[0].key;
+  const stop = args.includes("--nightly") ? nightly : "release";
+  if (!NIGHTLIES.some((one) => one.key === nightly)) {
+    out(`--nightly takes ${NIGHTLIES.map((one) => one.key).join(" or ")}, or no name for the macOS one, not "${nightly}"`);
+    return 2;
+  }
+  if (args.includes("--refused")) {
+    const recorded = await recordFix({ dir: b.dir, stop, refused: true, capability: flag("--capability"), holder: flag("--holder"), now: b.now });
+    out(recorded ? `Recorded the claim refusal on the ${stop} stop: it does not count against the fix limit.`
+      : `No ${stop} stop is recorded: nothing to attach the refusal to.`);
+    return recorded ? 0 : 1;
+  }
+  if (/^--(pr|question)$/.test(args[1] ?? "") && args[2]) {
+    const recorded = await recordFix({ dir: b.dir, stop, ...(args[1] === "--pr" ? { pr: Number(args[2]) } : { question: args[2] }) });
+    out(recorded ? `Recorded ${args[2]} on the ${stop} stop: the watcher starts no other fix session while it is open.`
+      : `No ${stop} stop is recorded: nothing to attach it to.`);
+    return recorded ? 0 : 1;
+  }
+  return undefined;
 }

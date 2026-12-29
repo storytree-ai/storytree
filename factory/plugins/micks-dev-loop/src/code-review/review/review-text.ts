@@ -241,6 +241,7 @@ function planBriefText(brief: Brief): string {
 }
 
 function checkoutsPart(brief: Brief): (string | Listed)[] {
+  const own = `the change's own checkout (project ${brief.project})`;
   return [
     ...(brief.factory === undefined ? [] : [
       "",
@@ -259,9 +260,9 @@ function checkoutsPart(brief: Brief): (string | Listed)[] {
     "",
     brief.since !== undefined
       ? `${brief.diff === "" ? ((brief.since.moved ?? []).length === 0 ? "Nothing changed" : "Nothing changed in this worktree") : "The diff of what changed"} since review ${brief.since.review} (commit ${brief.since.head.slice(0, 12)}), which read the whole change${(brief.since.moved ?? []).map((moved) => `; since then the checkout ${moved.folder} moved ${moved.from === undefined ? "" : `from commit ${moved.from.slice(0, 12)} `}to ${moved.to.slice(0, 12)}, so judge what changed there too (its diff above${moved.from === undefined ? "" : `; \`git diff ${moved.from}\` in it reads only the new part`})`).join("")}: judge the checks and contracts on what changed, the whole change being in its worktree, and raise no finding the earlier hits already hold.`
-      : brief.slice !== undefined && diffPackages(brief.diff).length === 0 ? `No ${brief.slice === "test" ? "test-code path" : "path outside the test code"} changed in this checkout${brief.slice === "test" ? ": judge the contracts you answer for the test covering each on the branch as it stands." : "."}`
+      : brief.slice !== undefined && diffPackages(brief.diff).length === 0 ? `No ${brief.slice === "test" ? "test-code path" : "path outside the test code"} changed in ${own}${brief.slice === "test" ? ": judge the contracts you answer for the test covering each on the branch as it stands." : "."}`
       : diffPackages(brief.diff).length === 0 ? `The diff touches no file: the change under review is ${[...((brief.plan ?? []).length === 0 ? [] : ["its pending plan changes"]), ...((brief.records ?? []).length === 0 ? [] : ["the library records above"])].join(" and ") || ((brief.readings ?? []).length === 0 ? "its pending plan changes" : `the reading of ${brief.readings!.join(", ")}, driven as ${brief.readings!.length === 1 ? "its guardrail" : "their guardrails"} above`)}.` : brief.base?.local ? `The diff against ${brief.base.ref}, this repository's own default branch: it has no origin/main.` : `The diff against ${brief.base?.ref ?? "origin/main"}:`,
-    { checkout: `the change's own checkout (project ${brief.project})`, diff: brief.diff, ...(brief.since?.files === undefined ? {} : { since: { review: brief.since.review, files: brief.since.files } }) },
+    { checkout: own, diff: brief.diff, ...(brief.since?.files === undefined ? {} : { since: { review: brief.since.review, files: brief.since.files } }) },
   ];
 }
 

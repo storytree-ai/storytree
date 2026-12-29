@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
@@ -10,6 +11,9 @@ import { freePort, freshCluster, occupy, query, removeRoot, root, serverRunning,
 beforeEach(() => nextTurn());
 
 after(() => removeRoot());
+
+const refusedPort = 1;
+const noRefusedPort = await whyNoRefusedPort();
 
 test("2.16 · a server start that fails is refused with one line naming pg_ctl's exit code and both log paths, and its cause carries the end of what that start added to each log and no line from before it", async () => {
   const dataDir = await freshCluster("why-port");
@@ -96,6 +100,23 @@ test("2.17 · a start given no port whose picked port is taken goes ahead on ano
   } finally {
     await taken.release();
   }
+});
+
+test("2.17 · a start given no port whose picked port the system refuses it with Permission denied goes ahead on another, and the url, the handoff and the owner record all name the port it runs on", { skip: noRefusedPort }, async () => {
+  const dataDir = await freshCluster("picked-refused");
+  const free = await freePort();
+  let picked = 0;
+  const server = await started({ dataDir, pickPort: async () => (++picked === 1 ? refusedPort : free) });
+  assert.match(readFileSync(`${dataDir}.log`, "utf8"), /could not bind IPv4 address "127\.0\.0\.1": Permission denied/, "the first try was refused its port by the system");
+  assert.equal(picked, 2);
+  assert.equal(server.port, free);
+  assert.equal(new URL(server.url).port, String(free));
+  assert.deepEqual(await query(server.url, "SELECT 1 AS one"), [{ one: 1 }]);
+  const handoff = JSON.parse(readFileSync(path.join(`${dataDir}.auth`, "connection.json"), "utf8")) as { port: number };
+  assert.equal(handoff.port, free, "the handoff names the port it runs on");
+  const owner = JSON.parse(readFileSync(`${dataDir}.owner.json`, "utf8")) as { port: number };
+  assert.equal(owner.port, free, "the owner record names the port it runs on");
+  await stopped(server);
 });
 
 test("2.17 · a start whose picked ports are all taken is refused with its error after five tries, and the owner record is cleared", async () => {
@@ -198,6 +219,19 @@ async function refusal(options: Parameters<typeof start>[0]): Promise<Error> {
   );
   assert.ok(error instanceof Error, String(error));
   return error;
+}
+
+function whyNoRefusedPort(): Promise<string | false> {
+  if (process.platform === "win32") return Promise.resolve("platform:posix: Windows refuses no port to an ordinary user by its number");
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", (error: NodeJS.ErrnoException) =>
+      resolve(error.code === "EACCES" ? false : `privilege: binding 127.0.0.1:${refusedPort} failed with ${error.code}, not a refusal`),
+    );
+    server.listen(refusedPort, "127.0.0.1", () =>
+      server.close(() => resolve(`privilege: this process may bind 127.0.0.1:${refusedPort}, so the system refuses it no port`)),
+    );
+  });
 }
 
 function logEnds(error: Error): string {

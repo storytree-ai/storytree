@@ -113,6 +113,14 @@
             "by": "test-criterion",
             "reason": "A test can run two fix sessions that leave findings files and check the question the watcher raises carries each one and the last next step as its recommendation."
           }
+        },
+        {
+          "title": "13.4 · A nightly fix that has merged is proved on main before another fix session starts",
+          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. The release stop is not changed. (increment_7b94ff891133, from friction_510ce5a4a803)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record a fix pull request on a nightly stop, say it merged after or before the red run, or never, and count the nightlies and the fix sessions started."
+          }
         }
       ]
     },

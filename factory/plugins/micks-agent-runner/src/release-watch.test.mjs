@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { boxDefaults, HOME, main, releasesOnGitHub } from "./watch.mjs";
+import * as watching from "./release-watch.mjs";
 import { attempted, judgeNightly, judgeReleases, NIGHTLY_ARC, NIGHTLY_LIMIT_MS, raisedSince, RELEASE_ARC, RELEASE_LIMIT_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, watchReleases } from "./release-watch.mjs";
 
 const at = Date.parse("2026-10-13T12:00:00Z");
@@ -176,6 +177,7 @@ test("19.1 · the watcher reads the newest release attempt's jobs and failed log
     "release.yml/runs": releaseRuns(2),
     "ci.yml/runs": { workflow_runs: [gh(2, { created: 5, updated: 20, conclusion: "success" }), gh(1, { created: -20, updated: -5, conclusion: "success", sha: "c0" })] },
     "macos-nightly.yml/runs": { workflow_runs: [] },
+    "week-behind-nightly.yml/runs": { workflow_runs: [] },
   };
   const source = { name: "source", conclusion: "success", steps: 7, runner: "GitHub Actions 1" };
   const linux = { name: "package (Linux)", conclusion: "success", steps: 9, runner: "GitHub Actions 2" };
@@ -228,6 +230,7 @@ test("19.3 · a published release attempt red only on macOS jobs no runner took,
         "release.yml/runs": { workflow_runs: runs },
         "ci.yml/runs": { workflow_runs: main },
         "macos-nightly.yml/runs": { workflow_runs: [] },
+        "week-behind-nightly.yml/runs": { workflow_runs: [] },
       };
       return pages[Object.keys(pages).find((key) => path.includes(key))];
     },
@@ -468,6 +471,7 @@ test("13.1 · the watcher reads main's macOS nightly runs from GitHub beside mai
     "release.yml/runs": { workflow_runs: [] },
     "ci.yml/runs": { workflow_runs: [gh(1, "completed", "success")] },
     "macos-nightly.yml/runs": { workflow_runs: [gh(70, "completed", "failure"), gh(69, "completed", "success")] },
+    "week-behind-nightly.yml/runs": { workflow_runs: [] },
   };
   let nightlyJobs = [{ name: "verify on macOS", conclusion: "cancelled", steps: 0, runner: "" }];
   const read = {
@@ -934,4 +938,272 @@ test("13.4 · the watcher reads when a fix pull request merged from GitHub: the 
   assert.equal(await watcher.mergedAt(88), undefined);
   answer = async () => { throw new Error("HTTP 502: Bad Gateway"); };
   await assert.rejects(watcher.mergedAt(88), /HTTP 502: Bad Gateway/);
+});
+
+const WEEK_ARC = "arc_c1d6a5bcc2ae";
+const nightlyJob = (name, more = {}) => ({ name, conclusion: "failure", steps: 9, runner: "GitHub Actions 3", ...more });
+const ghNightly = ({ id, created = -400, conclusion = "failure", status = "completed", attempt = 1 }) => ({ id, head_sha: "c9abcdef0",
+  created_at: minutes(created), updated_at: minutes(created + 20), status, conclusion: status === "completed" ? conclusion : null,
+  run_attempt: attempt, html_url: `https://ci/run/${id}`, repository: { full_name: "storytree-ai/storytree" } });
+const weekLine = (text) => `the real app, a week behind\tOpen the real app a week behind\t2026-12-29T16:51:30.5726703Z check-week-behind: ${text}`;
+
+function twoNightlies(b) {
+  const hub = { now: at, mac: [ghNightly({ id: 70, conclusion: "success" })], week: [ghNightly({ id: 80 })], jobs: {}, logs: {}, asked: [] };
+  const read = {
+    json: async (path) => {
+      hub.asked.push(path);
+      if (path.endsWith("releases/latest")) return { tag_name: release.tag, target_commitish: release.sha, published_at: release.at };
+      if (path.includes("/macos-nightly.yml/runs")) return { workflow_runs: hub.mac };
+      if (path.includes("/week-behind-nightly.yml/runs")) return { workflow_runs: hub.week };
+      return { workflow_runs: [] };
+    },
+    jobs: async (one) => hub.jobs[one.id] ?? [nightlyJob(one.id < 80 ? "verify on macOS" : "the real app, a week behind")],
+    log: async (one) => hub.logs[one.id] ?? "",
+  };
+  hub.look = () => releasesOnGitHub({ repo: "/srv/shop", now: () => hub.now, read });
+  b.options.readReleases = hub.look;
+  return hub;
+}
+
+async function weekBox(t) {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  return { b, hub: twoNightlies(b) };
+}
+
+const releaseFix = (b, args, out = () => {}) => main(["release-fix", ...args], { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out });
+const stopRecord = async (b, stop) => JSON.parse(await readFile(join(b.dir, `${stop}.json`), "utf8"));
+const noRecord = (b, stop) => assert.rejects(readFile(join(b.dir, `${stop}.json`), "utf8"), { code: "ENOENT" }, `${stop}.json`);
+
+test("13.5 · a red week-behind nightly on main is rerun when only the runner failed it, else gets one fix session at a time on a stop of its own, then the owner on its arc", async (t) => {
+  const { b, hub } = await weekBox(t);
+  hub.jobs[80] = [nightlyJob("the real app, a week behind", { conclusion: "cancelled", steps: 0, runner: "" })];
+  await watchReleases(b.options);
+  assert.ok(hub.asked.some((path) => /actions\/workflows\/week-behind-nightly\.yml\/runs\?branch=main&per_page=5$/.test(path)), hub.asked.join(", "));
+  assert.deepEqual(b.reruns, [80]);
+  assert.equal(b.fixes.length, 0, "a runner fault is rerun, not fixed");
+
+  delete hub.jobs[80];
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1, b.lines.join("\n"));
+  assert.deepEqual(b.reruns, [80], "a code red is not rerun");
+  const brief = b.fixes[0].brief;
+  for (const said of ["https://ci/run/80", "the real app, a week behind", "c9abcdef", WEEK_ARC, "week-behind nightly",
+    "release-fix --pr <pr> --nightly week-behind", "release-fix --question <question> --nightly week-behind"]) assert.ok(brief.includes(said), `${said}\n${brief}`);
+  assert.doesNotMatch(brief, /macOS|arc_cc24a908a339/);
+  const name = /session name "([^"]+)"/.exec(brief)[1];
+  assert.match(name, /week-behind/i);
+  assert.ok(name.length <= 40, `${name} is ${name.length} characters`);
+  await noRecord(b, "nightly");
+  await noRecord(b, "release");
+  assert.equal((await stopRecord(b, "week-behind")).fixes.length, 1);
+
+  b.live.clear();
+  assert.equal(await releaseFix(b, ["--pr", "88", "--nightly", "week-behind"]), 0);
+  await writeFile(join(b.dir, "88.json"), JSON.stringify({ pr: 88 }));
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1, "none while its pull request is handed over");
+  await rm(join(b.dir, "88.json"));
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 2);
+  b.live.clear();
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 2);
+  assert.equal(b.questions.length, 1);
+  assert.equal(b.questions[0].arc, WEEK_ARC);
+  assert.match(b.questions[0].title, /week-behind/i);
+  assert.match(b.questions[0].statement, /https:\/\/ci\/run\/80/);
+  assert.doesNotMatch(JSON.stringify(b.questions[0]), /macOS/);
+});
+
+test("13.5 · a green week-behind nightly ends its own stop and no other, and a green macOS nightly only its own", async (t) => {
+  const { b, hub } = await weekBox(t);
+  const red = { mac: ghNightly({ id: 70 }), week: ghNightly({ id: 80 }) };
+  const green = { mac: ghNightly({ id: 71, created: -300, conclusion: "success" }), week: ghNightly({ id: 81, created: -300, conclusion: "success" }) };
+  hub.mac = [red.mac];
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 2, `each red nightly has its own fix session\n${b.lines.join("\n")}`);
+  assert.deepEqual([(await stopRecord(b, "nightly")).fixes[0].run, (await stopRecord(b, "week-behind")).fixes[0].run], [70, 80]);
+
+  hub.week = [green.week, red.week];
+  await watchReleases(b.options);
+  await noRecord(b, "week-behind");
+  assert.equal((await stopRecord(b, "nightly")).fixes.length, 1);
+  assert.ok(b.lines.some((line) => /week-behind nightly is green/.test(line)), b.lines.join("\n"));
+  assert.ok(!b.lines.some((line) => /macOS nightly is green/.test(line)), b.lines.join("\n"));
+
+  hub.week = [red.week];
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 3);
+  hub.mac = [green.mac, red.mac];
+  await watchReleases(b.options);
+  await noRecord(b, "nightly");
+  assert.equal((await stopRecord(b, "week-behind")).fixes.length, 1);
+});
+
+test("13.6 · a week-behind nightly that has not run on main in 26 hours, or ever, is said and started by the watcher, once, and is no red", async (t) => {
+  const { b, hub } = await weekBox(t);
+  const calls = [];
+  let refused = false;
+  b.options.startNightly = boxDefaults({ home: b.dir, env: { LANES_DIR: b.dir }, exec: async (command, args) => {
+    calls.push([command, ...args]);
+    if (refused) throw new Error("HTTP 403: Resource not accessible");
+    return { stdout: "" };
+  } }).startNightly;
+  const start = ["gh", "workflow", "run", "week-behind-nightly.yml", "--ref", "main", "-R", HOME];
+
+  hub.week = [];
+  await watchReleases(b.options);
+  assert.deepEqual(calls, [start], b.lines.join("\n"));
+  assert.ok(b.lines.some((line) => /no week-behind nightly run on main: started one on main/.test(line)), b.lines.join("\n"));
+  assert.deepEqual((watching.NIGHTLIES ?? []).map(({ key, workflow, arc }) => ({ key, workflow, arc })), [
+    { key: "nightly", workflow: "macos-nightly.yml", arc: NIGHTLY_ARC },
+    { key: "week-behind", workflow: "week-behind-nightly.yml", arc: WEEK_ARC },
+  ]);
+
+  const hours = (n) => at + n * 3600_000;
+  const last = ghNightly({ id: 80, created: 0, conclusion: "success" });
+  hub.week = [last];
+  hub.mac = [ghNightly({ id: 70, created: 24 * 60, conclusion: "success" })];
+  hub.now = hours(25.9);
+  await watchReleases(b.options);
+  assert.equal(calls.length, 1, "not yet 26 hours old");
+  hub.now = hours(27);
+  b.lines.length = 0;
+  await watchReleases(b.options);
+  assert.deepEqual(calls, [start, start]);
+  assert.ok(b.lines.some((line) => /week-behind nightly, run 80, began 2026-10-13 12:00Z.*started one on main/.test(line)), b.lines.join("\n"));
+  hub.week = [ghNightly({ id: 81, created: 27 * 60, status: "queued" }), last];
+  hub.now = hours(27.1);
+  await watchReleases(b.options);
+  assert.equal(calls.length, 2, "the one it started is main's newest, so no second");
+
+  hub.week = [last];
+  refused = true;
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.deepEqual(calls.slice(2), [start, start], "a refused start is tried again");
+  assert.ok(b.lines.some((line) => /starting one was refused \(HTTP 403/.test(line)), b.lines.join("\n"));
+  assert.deepEqual([b.fixes.length, b.questions.length], [0, 0], "a missing nightly is no red");
+});
+
+test("13.4 · a week-behind fix merged after its red run began is proved by one week-behind nightly on main before another fix session", async (t) => {
+  const { b, hub } = await weekBox(t);
+  const started = [];
+  b.options.startNightly = async (nightly) => { started.push(nightly?.workflow ?? "macos-nightly.yml"); };
+  b.options.mergedAt = async (pr) => (pr === 88 ? minutes(-390) : undefined);
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1, b.lines.join("\n"));
+  b.live.clear();
+  assert.equal(await releaseFix(b, ["--pr", "88", "--nightly", "week-behind"]), 0);
+
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.deepEqual(started, ["week-behind-nightly.yml"], b.lines.join("\n"));
+  assert.deepEqual([b.fixes.length, b.questions.length], [1, 0]);
+
+  hub.week = [ghNightly({ id: 81, created: -90 }), ...hub.week];
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 2);
+  assert.match(b.fixes[1].brief, /https:\/\/ci\/run\/81/);
+  assert.equal(started.length, 1);
+});
+
+test("13.3 · the week-behind stop's question carries what each of its fix sessions found, and the latest next step, on its own arc", async (t) => {
+  const { b } = await weekBox(t);
+  const startFix = b.options.startFix;
+  b.options.startFix = async (fix) => {
+    const path = /`([^`\n]+week-behind-fix-[^`\n]+-findings\.json)`/.exec(fix.brief)?.[1];
+    assert.ok(path?.startsWith(`${b.dir}${sep}`), fix.brief);
+    await writeFile(path, JSON.stringify({ failed: `failed-${fix.n}`, tried: `tried-${fix.n}`, found: `found-${fix.n}`, left: `left-${fix.n}`, next: `next-${fix.n}` }));
+    return startFix(fix);
+  };
+  for (let i = 0; i < 4; i++) { await watchReleases(b.options); b.live.clear(); }
+  assert.equal(b.fixes.length, 2, b.lines.join("\n"));
+  assert.equal(b.questions.length, 1);
+  const [question] = b.questions;
+  assert.equal(question.arc, WEEK_ARC);
+  assert.match(question.context, /What failed: failed-2\./);
+  for (const n of [1, 2]) assert.ok(question.context.includes(`Fix session ${n}: tried tried-${n}; found found-${n}; left left-${n}.`), question.context);
+  assert.equal(question.recommendation, "Non-binding, from fix session 2: next-2");
+});
+
+test("13.7 · a week-behind fix brief and owner question quote the check's verdict lines from the failing log, or the brief says the run ended before one, and says how a fix is proved", async (t) => {
+  const verdicts = [
+    "did not finish loading: the new story and the new session never showed within 180 s",
+    "error: the page said: Something went wrong",
+    "error: the app logged: Error: the reading was refused",
+    "memory: the app's processes peaked at 1947 MB together, over the limit of 1640 MB",
+    "never behind: the first start kept no reading far enough back, so the second had nothing to catch up",
+    "no memory reading: the app's processes were never read, so their peak is unknown",
+  ];
+  const progress = ["the first opening kept its reading up to line 12; the log now ends at line 20453",
+    "the second opening, a week behind, peaked at 1947 MB", "failed; what it saw is in /home/runner/work/_temp/week-behind"];
+  const logOf = (lines) => ["the real app, a week behind\tOpen the real app a week behind\t2026-12-29T16:49:02.1Z ##[group]Run xvfb-run -a node --import tsx apps/desktop/check-week-behind.mjs",
+    ...[...progress.slice(0, 2), ...lines, progress[2]].map(weekLine)].join("\n");
+
+  const { b, hub } = await weekBox(t);
+  b.options.limit = 1;
+  hub.logs[80] = logOf(verdicts);
+  assert.deepEqual((await hub.look())["week-behind"]?.alarm?.run.failed, verdicts);
+  await watchReleases(b.options);
+  b.live.clear();
+  await watchReleases(b.options);
+  assert.deepEqual([b.fixes.length, b.questions.length], [1, 1], b.lines.join("\n"));
+  for (const line of verdicts) {
+    assert.ok(b.fixes[0].brief.includes(line), `the brief quotes "${line}"\n${b.fixes[0].brief}`);
+    assert.ok(b.questions[0].statement.includes(line), `the question quotes "${line}"\n${b.questions[0].statement}`);
+  }
+  for (const line of progress) assert.ok(!`${b.fixes[0].brief}${b.questions[0].statement}`.includes(line), line);
+
+  hub.logs[80] = logOf([verdicts[3]]);
+  hub.week = [ghNightly({ id: 80, attempt: RUNNER_ATTEMPTS })];
+  assert.deepEqual((await hub.look())["week-behind"]?.alarm?.run.failed, [verdicts[3]], "a red past the runner's reruns is read too");
+
+  const early = await weekBox(t);
+  early.hub.logs[80] = "the real app, a week behind\tRun pnpm install --frozen-lockfile\t2026-12-29T16:49:02.1Z ERR_PNPM_FETCH_502";
+  assert.deepEqual((await early.hub.look())["week-behind"]?.alarm?.run.failed, []);
+  await watchReleases(early.b.options);
+  assert.equal(early.b.fixes.length, 1);
+  const brief = early.b.fixes[0].brief.replace(/\s+/g, " ");
+  assert.match(brief, /ended before [^.]*verdict/i);
+  for (const says of [/week behind/i, /finish(es|ed)? loading/i, /\berror\b/i, /\bmemory\b/i,
+    /gh workflow run week-behind-nightly\.yml --ref <(your )?branch>/,
+    /memory limit/i, /without new readings from GitHub's runner/i, /\bsource\b/i,
+    /(the reason|why) [^.]*(not pass|fail)/i, /\b(options|choose)\b/i]) assert.match(brief, says);
+});
+
+test("19.2 · --nightly alone records on the macOS stop and a name after it on that nightly's, and a name no nightly has is refused and recorded nowhere", async (t) => {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  const stops = ["release", "nightly", "week-behind"];
+  for (const stop of stops) await writeFile(join(b.dir, `${stop}.json`), JSON.stringify({ stop, fixes: [{ pid: 1 }] }));
+  const lines = [];
+  const out = (line) => lines.push(line);
+  const all = () => Promise.all(stops.map((stop) => stopRecord(b, stop)));
+  const claim = ["--capability", "capability_shared", "--holder", "bbbb-other"];
+
+  assert.equal(await releaseFix(b, ["--pr", "88", "--nightly", "week-behind"], out), 0);
+  assert.equal(await releaseFix(b, ["--question", "question_q", "--nightly", "week-behind"], out), 0);
+  assert.equal(await releaseFix(b, ["--refused", "--nightly", "week-behind", ...claim], out), 0);
+  let [releaseStop, mac, week] = await all();
+  assert.deepEqual([week.pr, week.question, week.fixes[0].refused, week.fixes[0].capability, week.fixes[0].holder],
+    [88, "question_q", true, "capability_shared", "bbbb-other"], lines.join("\n"));
+  assert.deepEqual([releaseStop, mac], [{ stop: "release", fixes: [{ pid: 1 }] }, { stop: "nightly", fixes: [{ pid: 1 }] }]);
+
+  assert.equal(await releaseFix(b, ["--refused", "--nightly", ...claim], out), 0);
+  assert.equal((await stopRecord(b, "nightly")).fixes[0].refused, true, "another flag after --nightly is no name");
+
+  const before = await all();
+  for (const args of [["--pr", "90", "--nightly", "captures"], ["--question", "question_z", "--nightly", "captures"], ["--refused", "--nightly", "captures", ...claim]]) {
+    lines.length = 0;
+    assert.equal(await releaseFix(b, args, out), 2, `${args.join(" ")}: ${lines.join("\n")}`);
+    assert.match(lines.join("\n"), /captures/);
+    assert.deepEqual(await all(), before, args.join(" "));
+  }
+
+  const { b: weekly } = await weekBox(t);
+  await watchReleases(weekly.options);
+  assert.equal(weekly.fixes.length, 1, weekly.lines.join("\n"));
+  assert.ok(weekly.fixes[0].brief.includes("release-fix --refused --capability <capability> --holder <session> --nightly week-behind"), weekly.fixes[0].brief);
 });

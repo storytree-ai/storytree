@@ -428,6 +428,43 @@ test("3.19 · an ENOTSUP from linking the lock is not tried again: the work runs
   assert.deepEqual(readdirSync(gitDir), []);
 });
 
+test("3.19 · an ENOTSUP linking or an EIO reading never overtakes a live holder's standing lock: at the wait's limit the run gives up, naming the lock file, and the holder when its record can be read", (t) => {
+  answering(t, () => undefined);
+  const advance = skewedClock(t);
+  const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
+  const link = ["linkSync", "ENOTSUP"];
+  const read = ["readFileSync", "EIO"];
+  const runs = [[[link], true], [[read], false], [[link, read], false]].map(([faulted, readable]) => {
+    const what = faulted.map((fault) => fault.join(" ")).join(" and ");
+    const { gitDir, lock } = gitDirIn(t);
+    writeFileSync(lock, record(OTHER));
+    const lines = [];
+    const fault = () => {
+      const restores = faulted.map(([name, code]) => failing(t, name, lock, code, aSecondEach));
+      return () => restores.forEach((restore) => restore());
+    };
+    const from = Date.now();
+    const { heldBy, result } = install(lock, { waitMs: 30_000, log: (line) => lines.push(line), fault });
+    return { what, readable, gitDir, lock, lines, heldBy, result, waited: Date.now() - from };
+  });
+  assert.deepEqual(
+    runs.map(({ what, heldBy }) => [what, heldBy]),
+    runs.map(({ what }) => [what, []]),
+    "the work never runs beside the holder",
+  );
+  for (const { what, readable, gitDir, lock, lines, result, waited } of runs) {
+    assert.equal(result.ok, false, what);
+    assert.equal(result.code, 1, what);
+    assert.ok(waited >= 30_000 && waited < 40_000, `${what}: gave up after ${waited} ms`);
+    assert.ok(result.message.includes(lock), `${what}: ${result.message}`);
+    const said = [...lines, result.message].join(" | ");
+    if (readable) assert.match(result.message, new RegExp(`\\bprocess ${OTHER}\\b`), what);
+    else assert.doesNotMatch(said, new RegExp(`\\b(undefined|null|NaN|process ${OTHER})\\b`), what);
+    assert.equal(readFileSync(lock, "utf8"), record(OTHER), `${what}: the lock is left as it was`);
+    assert.deepEqual(readdirSync(gitDir), [LOCK], what);
+  }
+});
+
 test("3.19 · a lock let go between the waiter's failed link and its read of it is taken: the work runs holding the lock, which is then released", (t) => {
   const { gitDir, lock } = gitDirIn(t);
   writeFileSync(lock, record(OTHER));

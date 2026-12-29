@@ -62,6 +62,11 @@ const BREACHES = {
     line: 1,
     text: String.raw`export const range = /(\d+\.\d+)–(\d+\.\d+)/;`,
   },
+  "no-lost-list-entry": {
+    extension: "mjs",
+    line: 1,
+    text: String.raw`export const list = /^\d+\.\d+(?:, \d+\.\d+)*/;`,
+  },
 };
 
 for (const [name, { extension, line, text }] of Object.entries(BREACHES)) {

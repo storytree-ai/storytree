@@ -217,11 +217,11 @@ function contractsOfResult(result, prefix, prefixedOnly) {
 const LEADING_LIST_LIMIT = 256;
 
 function leadingContracts(title) {
-  const prefix = /^(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*):?(?=\s|$)/.exec(title)?.[1];
+  const prefix = /^(\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*(?:\s+·\s+\d+\.\d+(?:[–-]\d+\.\d+)?(?:(?:\s*[,/]\s*|\s+and\s+)\d+\.\d+(?:[–-]\d+\.\d+)?)*(?=\s+·\s))*):?(?=\s|$)/.exec(title)?.[1];
   if (prefix === undefined) return [];
   const ranges = [];
   let width = 0;
-  for (const [first, last] of prefix.split(/[,/]|\sand\s/).map((entry) => entry.trim().split(/[–-]/))) {
+  for (const [first, last] of prefix.split(/[,/·]|\sand\s/).map((entry) => entry.trim().split(/[–-]/))) {
     const [capability, start] = first.split(".").map(Number);
     const [endCapability, end] = (last ?? first).split(".").map(Number);
     if (capability !== endCapability || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return [];

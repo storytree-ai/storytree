@@ -132,3 +132,52 @@ export function partialEscape(call) {
   if (escaped === undefined || !literal(replacement)?.startsWith("\\") || escaped.backslash !== "misses") return undefined;
   return escapesBackslashFirst(unchained(call.callee).object) ? undefined : escaped;
 }
+
+const ATOM_ESCAPE = /^\\(?:[pP]\{[^}]*\}|k<[^>]*>|u\{[^}]*\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|c[A-Za-z]|.)/s;
+export const QUANTIFIER = /^(?:[*+?]|\{(\d+)(?:,(\d*))?\})\??/;
+export const GROUP = /^\((?:\?:|\?<(?![=!])[^>]+>|(?!\?))(.*)\)$/s;
+
+export function atomEnd(source, at) {
+  const char = source[at];
+  if (char === "\\") return at + ATOM_ESCAPE.exec(source.slice(at))[0].length;
+  if (char === "[") {
+    let end = at + 1 + (source[at + 1] === "^" ? 1 : 0);
+    while (end < source.length && source[end] !== "]") end += source[end] === "\\" ? 2 : 1;
+    return end + 1;
+  }
+  if (char !== "(") return at + 1;
+  let depth = 0;
+  for (let end = at; end < source.length; end++) {
+    if (source[end] === "\\") end++;
+    else if (source[end] === "[") end = atomEnd(source, end) - 1;
+    else if (source[end] === "(") depth++;
+    else if (source[end] === ")" && --depth === 0) return end + 1;
+  }
+  return source.length;
+}
+
+export function piecesOf(source) {
+  const pieces = [];
+  for (let at = 0; at < source.length; ) {
+    const end = atomEnd(source, at);
+    const quantifier = QUANTIFIER.exec(source.slice(end))?.[0] ?? "";
+    pieces.push({ atom: source.slice(at, end), quantifier });
+    at = end + quantifier.length;
+  }
+  return pieces;
+}
+
+export function repeats(quantifier) {
+  const [, least, most] = QUANTIFIER.exec(quantifier) ?? [];
+  if (quantifier === "" || quantifier[0] === "?") return false;
+  if (quantifier[0] !== "{") return true;
+  return most === undefined ? Number(least) > 1 : most === "" || Number(most) > 1;
+}
+
+export const compile = (source, flags) => {
+  try {
+    return new RegExp(source, flags);
+  } catch {
+    return undefined;
+  }
+};

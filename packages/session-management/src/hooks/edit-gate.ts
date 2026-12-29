@@ -118,7 +118,7 @@ async function notChecked(folder: string, locate: LocateOptions | undefined): Pr
 async function refusalFor(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, declared: DeclaredCapabilities, locate: LocateOptions | undefined, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, limitMs: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<{ reason: string; ask: boolean } | undefined> {
   const [{ editRefusal, refusalMessage }, { factoryAt, sessionFolder }] = await Promise.all([import("../claims/edit-gate.js"), import("../claims/factory-checkout.js")]);
   const factory = factoryAt(home);
-  const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path) }));
+  const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path), ...(file.from === undefined ? {} : { from: path.resolve(edit.folder, file.from) }) }));
   return gated(harness, { ...edit, folder: sessionFolder(edit.folder, factory), files }, locate, home, failed, async (context, checkout, imports) => {
     const refusal = await editRefusal(context, checkout, files, declared, imports, readsCode, isCode, factory);
     return refusal === undefined ? undefined : { reason: refusalMessage(refusal), ask: refusal.refused === "ask" };

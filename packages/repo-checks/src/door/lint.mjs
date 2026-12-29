@@ -1,8 +1,12 @@
 import { fileURLToPath } from "node:url";
 
-import { lint } from "../lint/index.mjs";
+import { lint, RULES } from "../lint/index.mjs";
+import { runAloneFilesProblems } from "../lint/run-alone-files.mjs";
 import { startedDirectly } from "./started-directly.mjs";
+import { ALONE } from "./test.mjs";
+
+export const rules = [...RULES, { name: "run-alone-files", problems: (root) => runAloneFilesProblems(root, ALONE) }];
 
 if (startedDirectly(import.meta.url)) {
-  process.exitCode = await lint({ root: fileURLToPath(new URL("../../../..", import.meta.url)), argv: process.argv.slice(2) });
+  process.exitCode = await lint({ root: fileURLToPath(new URL("../../../..", import.meta.url)), argv: process.argv.slice(2), rules });
 }

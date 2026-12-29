@@ -2966,7 +2966,7 @@
           }
         },
         {
-          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is not read), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
+          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is read for its temp-folder removals alone, 22.19), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads for waits, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change holding a testing/ script and a test file with Playwright sleeps, alone and inside a loop, and each exemption, and read which lines trip with the helper each names."
@@ -3034,6 +3034,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change whose files import each timers function under another name and wait on it, in loops and not, with each exemption, moved between files and with the name bound elsewhere, and read the tripping lines with the helper each names."
+          }
+        },
+        {
+          "title": "22.19 · The hand-written wait check also reads a tracked changed file under a testing/ folder that a src/ folder holds, however deep (a package's shared test support), for its temp-folder removals alone: an rm, rmSync, rmdir or rmdirSync of a folder the file made with mkdtemp trips at its line, naming removeTemp, wherever in the file it is written (a t.after or a process exit handler, for example), on the same lines and with the same exemptions as 22.4; a bare sleep or a polling loop there is not a trip (a retry such support exports is its own), and one sharing a line with such a removal leaves the removal's trip as it is; a file under src/ that node:test does not run and no testing/ folder holds is not read.",
+          "description": "From the test review of storytree increment_e78d35dcab75: at f9a0c9db, factory/plugins/session-manager/src/testing/private-home.ts made its home with mkdtempSync and removed it with its own rmSync in a process exit handler; the check read no helper under src/testing/, so it passed it and the part's trial restarted (increment_5481763640fa, ADR-1281 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed a change holding a src/testing/ helper with a removal, a sleep and a loop, and each exemption, and read which lines trip with the helper each names."
           }
         }
       ]

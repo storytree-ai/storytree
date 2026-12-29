@@ -87,7 +87,7 @@ function loopKind(code: string, { word, start, end }: { word: string; start: num
   return stepped(`${condition};${update}`).some((name) => compared.includes(name) && !inBody.includes(name)) ? "count" : "condition";
 }
 
-export function handWrittenWaits(text: string): { line: number; helper: WaitHelper; onlyYields: boolean; answers: number[] }[] {
+export function handWrittenWaits(text: string, removalsOnly = false): { line: number; helper: WaitHelper; onlyYields: boolean; answers: number[] }[] {
   if (text.startsWith("#!")) return [];
   const code = mask(text);
   const rows = text.split("\n");
@@ -161,5 +161,5 @@ export function handWrittenWaits(text: string): { line: number; helper: WaitHelp
     const target = call?.args[0] === undefined ? "" : code.slice(...call.args[0]).trim();
     if ((temps.has(target) || /^(?:await\s+)?(?:[\w$]+\.)?mkdtemp(?:Sync)?\s*\(/.test(target)) && !underTest(lineAt(head.index))) found.push({ at: head.index, helper: "removeTemp" });
   }
-  return [...new Map(found.sort((a, b) => a.at - b.at).map((find) => [lineAt(find.at), find] as const))].map(([line, { helper, onlyYields = false, answers = [line] }]) => ({ line, helper, onlyYields, answers }));
+  return [...new Map(found.filter(({ helper }) => !removalsOnly || helper === "removeTemp").sort((a, b) => a.at - b.at).map((find) => [lineAt(find.at), find] as const))].map(([line, { helper, onlyYields = false, answers = [line] }]) => ({ line, helper, onlyYields, answers }));
 }

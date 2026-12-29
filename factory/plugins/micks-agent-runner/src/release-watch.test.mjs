@@ -781,7 +781,7 @@ const nightlyLook = (runs, options) => ({ reruns: [], alarm: null, nightly: judg
 const overAge = { now: at + 27 * 3600_000 };
 
 async function recordNightlyFix(b, pr) {
-  assert.equal(await main(["release-fix", "--pr", String(pr), "--nightly"], { dir: b.dir, now: b.options.now, out: () => {} }), 0);
+  assert.equal(await main(["release-fix", "--pr", String(pr), "--nightly"], { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
   b.live.clear();
 }
 
@@ -916,7 +916,7 @@ test("13.4 · a nightly fix pull request that did not merge, or merged before th
     mergedAt: async (pr) => { asked.push(pr); return minutes(-100); },
   });
   await watchReleases(r.options);
-  assert.equal(await main(["release-fix", "--pr", "88"], { dir: r.dir, now: r.options.now, out: () => {} }), 0);
+  assert.equal(await main(["release-fix", "--pr", "88"], { dir: r.dir, home: r.dir, env: { LANES_DIR: r.dir }, now: r.options.now, out: () => {} }), 0);
   r.live.clear();
   await watchReleases(r.options);
   assert.deepEqual([r.fixes.length, asked, started], [2, [], []]);

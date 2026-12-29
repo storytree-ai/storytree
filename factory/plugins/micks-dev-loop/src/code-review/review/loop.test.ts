@@ -1407,6 +1407,63 @@ test("16.12 · a contract the code slice's latest review found not met stands in
   });
 });
 
+test("16.12, 17.1 · quality standing names each slice with no review of the current change, names only the other after one slice is reviewed, and reads ready after a current code and test pair or one whole-change review, with both doors agreeing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      const codeChange = qa.sliceChange(increment, "code");
+      const testChange = qa.sliceChange(increment, "test");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, worktreeChange(dir))));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+
+      await reviews.take(library.name, testChange, sliceReturn(await reviews.brief(library, testChange, worktreeChange(dir))));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      const { increment: whole } = await plan(library);
+      await reviews.take(library.name, whole, sliceReturn(await reviews.brief(library, whole, worktreeChange(dir))));
+      assertUnreviewed(await standingAt(library, storytree, dir, whole), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test("16.12, 17.1 · a production commit after the reviews reopens code only, a test commit reopens test only, and an empty commit reopens neither, each until that slice is reviewed at the current change", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      const codeChange = qa.sliceChange(increment, "code");
+      const testChange = qa.sliceChange(increment, "test");
+      await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, worktreeChange(dir))));
+      await reviews.take(library.name, testChange, sliceReturn(await reviews.brief(library, testChange, worktreeChange(dir))));
+
+      commitLane(dir, "laterProduction");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
+      await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, worktreeChange(dir))));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      writeFileSync(join(dir, "packages/library/src/a.test.ts"), "export const laterTest = 2;\n");
+      execFileSync("git", ["add", "packages/library/src/a.test.ts"], { cwd: dir });
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "later test"], { cwd: dir });
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await reviews.take(library.name, testChange, sliceReturn(await reviews.brief(library, testChange, worktreeChange(dir))));
+
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "nothing in either slice"], { cwd: dir });
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 test("17.15 · the review bound counts per slice: a slice's fourth brief is refused while a finding stands in it, naming the slice; the other slice's reviews and findings neither count toward it nor refuse it; the owner's grant, given its slice, lets only that slice's next brief run", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, checks } = await plan(library);
@@ -2112,20 +2169,37 @@ test("17.23 · the review panel and the owner's grant are the plan slice's own, 
   });
 });
 
-function doors(library: Library, storytree: Parameters<typeof openReviews>[0]) {
+function doors(library: Library, storytree: Parameters<typeof openReviews>[0], folder = process.cwd(), increment?: string) {
   const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
   const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-  const context = { folder: process.cwd(), library, project: library.name, session: "person:test", server: storytree } as unknown as SessionVerbContext;
+  const claimed = increment === undefined ? {} : { claims: async () => [{ increment, branch: execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: folder, encoding: "utf8" }).trim() }] };
+  const context = { folder, library, project: library.name, session: "person:test", server: storytree, ...claimed } as unknown as SessionVerbContext;
   const tools: Record<string, (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
   const inputs: Record<string, { parse(args: object): object }> = {};
   qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
   return {
     verb: async (name: string, args: object) => (await verbs.get(name)!.act(args as never, context, words)).text,
-    tool: async (name: string, args: object) => tools[name]!(inputs[name]!.parse(args), { library, storytree, project: library.name }),
+    tool: async (name: string, args: object) => tools[name]!(inputs[name]!.parse(args), { library, storytree, project: library.name, folder }),
   };
 }
 
 interface Left { check: string; title: string; why: string; slice?: string }
+
+async function standingAt(library: Library, storytree: Parameters<typeof openReviews>[0], folder: string, increment: string) {
+  const { verb, tool } = doors(library, storytree, folder, increment);
+  const text = await verb("standing", { increment });
+  const answer = await tool("quality_standing", { increment });
+  assert.ok(answer.data !== undefined, answer.text);
+  assert.equal(answer.text, text);
+  return { text, unreviewed: answer.data["unreviewed"] };
+}
+
+function assertUnreviewed(read: { text: string; unreviewed: unknown }, expected: readonly string[]) {
+  if (expected.length === 0) assert.equal(read.text, "No finding stands: the change is ready for the gate.");
+  else assert.doesNotMatch(read.text, /ready for the gate/);
+  assert.deepEqual(read.text.split("\n").filter((line) => line.includes("no review of the current change")), expected.map((slice) => `  ${slice} slice has no review of the current change.`), read.text);
+  assert.deepEqual(read.unreviewed, expected, read.text);
+}
 
 const leftBySlice = (left: unknown) => (left as Left[]).map(({ check, title, why, slice }) => ({ check, title, why, slice })).sort((a, b) => a.slice!.localeCompare(b.slice!));
 

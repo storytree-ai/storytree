@@ -19,6 +19,7 @@ export interface KillRun {
   readonly file: string;
   readonly line: number;
   readonly what: string;
+  readonly name?: string;
   readonly red: boolean;
   readonly failing: readonly string[];
   readonly messages: Readonly<Record<string, string>>;
@@ -159,11 +160,14 @@ async function chosenBreak(pool: Pool, project: string, of: number | string, tes
   return { change: unsliced(found.change ?? change), ...chosen };
 }
 
-export async function killRun(server: Pick<Storytree, "ownDatabase">, project: string, of: number | string, test: string, root: string, options: { run?: TestRun; scratch?: string; fallback?: string; break?: SpecifiedBreak; defaultCheckout?: boolean } = {}): Promise<KillRun> {
+export async function killRun(server: Pick<Storytree, "ownDatabase">, project: string, of: number | string, test: string, root: string, options: { run?: TestRun; scratch?: string; fallback?: string; break?: SpecifiedBreak; defaultCheckout?: boolean; name?: string } = {}): Promise<KillRun> {
   const pool: Pool = await ledgerDatabase(server);
   const hit = typeof of === "number" ? of : null;
   const chosen = await chosenBreak(pool, project, of, test, root, options.fallback, options.break, options.defaultCheckout === true);
   const { change, checkout, planting } = chosen;
+  const { name } = options;
+  const only = name === undefined ? {} : { names: [name] };
+  const what = name === undefined ? planting.what : `${planting.what}, only test "${name}"`;
   test = chosen.test;
   const scratch = options.scratch ?? tmpdir();
   TestPostgres.sweep(scratch);
@@ -177,18 +181,23 @@ export async function killRun(server: Pick<Storytree, "ownDatabase">, project: s
   let messages: Record<string, string>;
   try {
     const env = await postgres.env();
-    const unbroken = await run(copy, [test], BRIEF_BUDGET_MS, env);
-    if (!unbroken.passed && (unbroken.passing?.length ?? 0) === 0) throw new Error(`No test in ${test} passes with nothing broken, so it cannot tell ${nameOf(hit, change)}'s break apart.`);
+    const unbroken = await run(copy, [test], BRIEF_BUDGET_MS, env, only);
+    const passing = name === undefined ? unbroken.passing : (unbroken.passing ?? []).filter((one) => unbroken.tops?.[one] === name);
+    const none = (passing?.length ?? 0) === 0;
+    if (none && unbroken.timedOut === true) throw unfinished(test, name);
+    if (none && (name !== undefined || !unbroken.passed)) throw new Error(`No ${name === undefined ? "test" : `top-level test titled "${name}"`} in ${test} passes with nothing broken, so it cannot tell ${nameOf(hit, change)}'s break apart.`);
     writeFileSync(path.join(copy, planting.file), planting.text.slice(0, planting.at) + planting.replacement + planting.text.slice(planting.at + planting.length));
-    const broken = await run(copy, [test], Math.max(20_000, 3 * unbroken.ms + 5_000), env);
-    if (unbroken.passing === undefined || broken.passing === undefined) {
-      red = broken.timedOut === true || (unbroken.passed && !broken.passed);
+    const broken = await run(copy, [test], Math.max(20_000, 3 * unbroken.ms + 5_000), env, only);
+    const hung = broken.timedOut === true && unbroken.timedOut !== true;
+    if (passing === undefined || broken.passing === undefined) {
+      red = hung || (unbroken.passed && !broken.passed);
       failing = broken.failing ?? [];
     } else {
       const still = new Set(broken.passing);
-      failing = unbroken.passing.filter((name) => !still.has(name));
-      red = broken.timedOut === true || failing.length > 0;
+      failing = passing.filter((one) => !still.has(one));
+      red = hung || failing.length > 0;
     }
+    if (!red && name === undefined && unbroken.timedOut === true) throw unfinished(test, name);
     messages = Object.fromEntries(Object.entries(broken.messages ?? {}).filter(([name]) => failing.includes(name)));
   } finally {
     await postgres.stop();
@@ -196,13 +205,19 @@ export async function killRun(server: Pick<Storytree, "ownDatabase">, project: s
   }
   const { rows: [saved] } = await pool.query<{ at: Date }>(
     "INSERT INTO quality_kills (project, hit, change, test, red, failing, messages, file, line, what) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING at",
-    [project, hit, change, test, red, JSON.stringify(failing), JSON.stringify(messages), planting.file, planting.line, planting.what],
+    [project, hit, change, test, red, JSON.stringify(failing), JSON.stringify(messages), planting.file, planting.line, what],
   );
-  return { hit, change, test, file: planting.file, line: planting.line, what: planting.what, red, failing, messages, at: saved!.at.toISOString() };
+  return { hit, change, test, file: planting.file, line: planting.line, what, ...(name === undefined ? {} : { name }), red, failing, messages, at: saved!.at.toISOString() };
 }
 
 function nameOf(hit: number | null, change: string): string {
   return hit === null ? change : `hit ${hit}`;
+}
+
+function unfinished(test: string, name: string | undefined): Error {
+  const before = name === undefined ? ", and no test that passed before then was seen to fail with the break planted" : ` before the test "${name}" had passed`;
+  const next = name === undefined ? " Name one test with --name <title>." : "";
+  return new Error(`The run of ${test} did not finish: with nothing broken it met its ${BRIEF_BUDGET_MS / 60_000} minute limit${before}, so nothing was saved.${next}`);
 }
 
 function failingText(run: KillRun): string {
@@ -210,7 +225,7 @@ function failingText(run: KillRun): string {
 }
 
 export function killText(run: KillRun): string {
-  return `Kill run of ${nameOf(run.hit, run.change)} (${run.what} at ${run.file}:${run.line}) with ${run.test}: ${run.red ? `red${run.failing.length === 0 ? "" : `, failing ${failingText(run)}`}` : "not red: every test that passed with nothing broken still passes with the break planted"}. Saved with the ${run.hit === null ? "increment" : "hit"} for the next test brief.`;
+  return `Kill run of ${nameOf(run.hit, run.change)} (${run.what} at ${run.file}:${run.line}) with ${run.test}: ${run.red ? `red${run.failing.length === 0 ? "" : `, failing ${failingText(run)}`}` : `not red: ${run.name === undefined ? "every test that passed with nothing broken" : "the named test"} still passes with the break planted`}. Saved with the ${run.hit === null ? "increment" : "hit"} for the next test brief.`;
 }
 
 function killLine(run: KillRun): string {
@@ -225,8 +240,9 @@ export async function killListing(server: Pick<Storytree, "ownDatabase">, projec
 
 async function latestKills(server: Pick<Storytree, "ownDatabase">, project: string, change: string): Promise<KillRun[]> {
   const pool: Pool = await ledgerDatabase(server);
+  const apart = `CASE WHEN hit IS NULL THEN ARRAY[test, file, what] ELSE ARRAY[test || substring(what from ', only test ".*"$')] END`;
   const { rows } = await pool.query<{ hit: string | null; change: string; test: string; red: boolean; failing: string[]; messages: Record<string, string>; file: string; line: number; what: string; at: Date }>(
-    "SELECT DISTINCT ON (hit, CASE WHEN hit IS NULL THEN ARRAY[test, file, what] END) hit, change, test, red, failing, messages, file, line, what, at FROM quality_kills WHERE project = $1 AND change = $2 ORDER BY hit, CASE WHEN hit IS NULL THEN ARRAY[test, file, what] END, id DESC",
+    `SELECT DISTINCT ON (hit, ${apart}) hit, change, test, red, failing, messages, file, line, what, at FROM quality_kills WHERE project = $1 AND change = $2 ORDER BY hit, ${apart}, id DESC`,
     [project, unsliced(change)],
   );
   return rows.map((row) => ({ ...row, hit: row.hit === null ? null : Number(row.hit), at: row.at.toISOString() }));

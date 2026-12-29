@@ -245,6 +245,9 @@ function substitutionRefused(main: string, away: string, peer: string): [string,
   const inSrc = (command: string, name = "$(…).log"): [string, RegExp] => resolved(command, main, "src", name);
   const asWritten = (command: string, ...written: string[]): [string, RegExp] => resolved(command, main, ...written);
   const inner = (command: string): [string, RegExp] => resolved(command, main, "src", "cart.ts");
+  const interpreter = (command: string, name: string): [string, RegExp] => [command, new RegExp(`this ${name} one-liner writes a file.*\\bEdit or Write\\b.*\\bbuilder\\b`)];
+  const nodeWrite = `node -e 'require("fs").writeFileSync("src/a.test.ts","")'`;
+  const pythonWrite = `python3 -c "open('x.py','w').write('')"`;
   return [
     inSrc('d=src; echo x > "$d/$(date +%s).log"'),
     inSrc("d=src; echo x > $d/$(date +%s).log"),
@@ -282,6 +285,7 @@ function substitutionRefused(main: string, away: string, peer: string): [string,
     inSrc("d=src; install -m 644 a.test.ts $d/$(date).log"),
     inSrc('cp -t src "x/$(basename a/cart.test.ts)"', "$(…)"),
     inSrc("cp -t src x/$(basename a/b).log"),
+    inSrc('cp -t src "$(pwd)/$(basename a/cart.test.ts)"', "$(…)"),
 
     asWritten(`${out}; echo x > "$d/$(date)/run.log"`, "$d", "$(date)", "run.log"),
     asWritten(`${out}; echo x > $d/$(date)/run.log`, "$d", "$(date)", "run.log"),
@@ -305,6 +309,11 @@ function substitutionRefused(main: string, away: string, peer: string): [string,
     inner(`${out}; echo x > $d/\`touch src/cart.ts\`.log`),
     inner(`${out}; echo x > $d/\`echo y > src/cart.ts; date\`.log`),
     inner("L=$(tee src/cart.ts < a.txt)"),
+    interpreter(`x=$(${nodeWrite})`, "node"),
+    interpreter(`x=\`${pythonWrite}\``, "python3"),
+    interpreter(`echo $(${pythonWrite})`, "python3"),
+    interpreter(`${out}; echo x > $d/$(${nodeWrite}).log`, "node"),
+    interpreter(`${out}; echo x > $d/\`${pythonWrite}\`.log`, "python3"),
     asWritten(`${out}; echo x > $d/$(cd tests && date).log; echo x > helper.ts`, "helper.ts"),
   ];
 }

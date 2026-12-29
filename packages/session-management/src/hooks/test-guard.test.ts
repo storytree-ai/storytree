@@ -147,6 +147,32 @@ test("3.65 with --test-guard by-agent a test-writer's shell write is resolved ag
   }
 });
 
+test("3.65 · A test-writer's shell write made inside a bare substitution, in an assignment, an argument or a redirect's target, starts in the folder an earlier cd or pushd moved to: code there is refused naming the path and the builder, test code there goes through", async () => {
+  for (const harness of ["claude-code", "codex"] as const) {
+    for (const command of [
+      "cd src && x=$(touch cart.ts)",
+      "cd src && x=`touch cart.ts`",
+      "cd src && echo $(touch cart.ts)",
+      "cd src && echo x > $(touch cart.ts).test.ts",
+      "cd src; echo x > `touch cart.ts`.test.ts",
+      "pushd src && x=$(touch cart.ts)",
+      "cd src && x=$(echo $(touch cart.ts))",
+    ]) {
+      assert.match(refused(await shell(harness, "test-writer", command)), /src[\\/]cart\.ts is code.*\bbuilder\b/, `${harness}: ${command}`);
+    }
+    for (const command of [
+      "cd tests && x=$(touch helper.ts)",
+      "cd tests && x=`touch helper.ts`",
+      "cd tests && echo $(touch helper.ts)",
+      "cd tests && echo x > $(touch helper.ts).log",
+      "pushd tests && x=$(touch helper.ts)",
+      "cd tests && x=$(echo $(touch helper.ts))",
+    ]) {
+      assert.equal(await shell(harness, "test-writer", command), undefined, `${harness}: ${command} goes through`);
+    }
+  }
+});
+
 function writeAt(harness: "claude-code" | "codex", agent: string | undefined, cwd: string, file: string): Promise<string | undefined> {
   const who = agent === undefined ? {} : { agent_id: "a1", agent_type: agent };
   const tool = harness === "codex"

@@ -3527,6 +3527,26 @@ test("20.70 · a kill run naming a test that still passes planted is not red tho
   }
 });
 
+test("20.70 · `quality kill <increment> <test file> --name <title>` of a test that still passes planted, while another test of the file would fail, answers not red saying the named test still passes", async () => {
+  const dir = checkout();
+  try {
+    await withLibrary(async (library, storytree) => {
+      const increment = await plan(library);
+      write(dir, pinned(PINNED_HUGE, PINNED_SMALL));
+      const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+      const context = { folder: dir, library, project: library.name, session: "person:test", server: storytree } as never;
+      const given = typedKill([increment, PINNED], { checkout: dir, name: SMALL_TITLE, ...SOURCE_BREAK });
+
+      const { text } = await killVerb().act(given as never, context, words);
+      assert.ok(text.includes(`with ${PINNED}: not red: the named test still passes with the break planted.`), text);
+      assert.ok(text.includes(SMALL_TITLE) && !text.includes(HUGE_TITLE), text);
+      assert.deepEqual(await savedRuns(storytree, library.name), [{ hit: null, change: increment, test: PINNED, red: false, failing: [], file: GRADE, line: 2 }]);
+    });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.70 · a hit's kill run naming a second test of the file keeps the line of its earlier red run naming another, and its not-red line names its own test", async () => {
   const dir = checkout();
   try {
@@ -3549,18 +3569,22 @@ test("20.70 · a hit's kill run naming a second test of the file keeps the line 
   }
 });
 
-test("20.70 · a --name that no top-level test passing with nothing broken carries, one no test has, one only a nested test has or one whose test fails unbroken, is refused naming it, with nothing planted and nothing saved", async () => {
+test("20.70 · a --name that no top-level test passing with nothing broken carries, one no test has, one only a nested test has or one whose test or group fails unbroken though a test under it passes, is refused naming it, with nothing planted and nothing saved", async () => {
   const dir = checkout();
   try {
     await withLibrary(async (library, storytree) => {
       const increment = await plan(library);
       const nested = "3.6 · nested in a group";
       const red = "3.7 · fails with nothing broken";
+      const redSteps = "3.8 · fails though its steps pass";
+      const redGroup = "3.9 · a group with one test red";
       write(dir, pinned(
         "import { describe } from \"node:test\";",
         PINNED_HUGE,
         `describe("a group", () => { test("${nested}", () => { assert.equal(grade(101, true), "huge"); }); });`,
         `test("${red}", () => { assert.equal(grade(5), "huge"); });`,
+        `test("${redSteps}", async (t) => { await t.test("a step", () => {}); await t.test("${redSteps}", () => {}); assert.equal(grade(5), "huge"); });`,
+        `describe("${redGroup}", () => { test("holds", () => { assert.equal(grade(101, true), "huge"); }); test("breaks", () => { assert.equal(grade(5), "huge"); }); });`,
       ));
       const planted: boolean[] = [];
       const run: TestRun = (root, tests, limitMs, env, options) => {
@@ -3568,9 +3592,16 @@ test("20.70 · a --name that no top-level test passing with nothing broken carri
         return runTests(root, tests, limitMs, env, options);
       };
 
-      for (const name of ["3.5 · a title no test carries", nested, red]) {
-        await assert.rejects(codeReview.killRun(storytree, library.name, increment, PINNED, dir, { run, break: SOURCE_BREAK, name } as never), (error: Error) => error.message.includes(name), name);
+      const accepted: string[] = [];
+      for (const name of ["3.5 · a title no test carries", nested, red, redSteps, redGroup]) {
+        try {
+          await codeReview.killRun(storytree, library.name, increment, PINNED, dir, { run, break: SOURCE_BREAK, name } as never);
+          accepted.push(name);
+        } catch (error) {
+          assert.ok((error as Error).message.includes(name), (error as Error).message);
+        }
       }
+      assert.deepEqual(accepted, []);
       assert.deepEqual(planted.filter(Boolean), []);
       assert.deepEqual(await savedRuns(storytree, library.name), []);
     });

@@ -1,9 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const PEAK_LIMIT_MB = 1_640;
+const MISSED_AT_MOST = 10_000;
 
-export function weekBehindProblems({ kept, shown, deadlineMs, said, errors, ended, memory, limitMb }) {
+export function weekBehindProblems({ kept, shown, deadlineMs, said, errors, ended, hung, memory, limitMb }) {
   const problems = [];
   if (!kept) problems.push("never behind: the first start kept no reading far enough back, so the second had nothing to catch up");
   const missing = [["story", shown.story], ["session", shown.session]].filter(([, showed]) => !showed).map(([what]) => `the new ${what}`);
@@ -14,9 +15,51 @@ export function weekBehindProblems({ kept, shown, deadlineMs, said, errors, ende
   } else if (how !== undefined) problems.push(`error: the app ended by itself ${how}`);
   problems.push(...said.map((text) => `error: the page said: ${text}`));
   problems.push(...errors.map((line) => `error: the app logged: ${line}`));
+  if (hung) problems.push("error: the app did not quit when told to, and was killed");
   if (!(memory?.peakMb > 0)) problems.push("no memory reading: the app's processes were never read, so their peak is unknown");
   else if (memory.peakMb > limitMb) problems.push(`memory: the app's processes peaked at ${Math.ceil(memory.peakMb)} MB together, over the limit of ${limitMb} MB`);
   return problems;
+}
+
+export function addLook(seen, { story, session, kept, texts }) {
+  const failed = texts.filter((text) => /could not be|cannot be reached|something went wrong/i.test(text));
+  return {
+    story: seen?.story || story,
+    session: seen?.session || session,
+    kept: kept ?? seen?.kept,
+    said: [...new Set([...(seen?.said ?? []), ...failed])],
+  };
+}
+
+export function wasBehind({ kept, newest }) {
+  return kept !== undefined && newest - kept > MISSED_AT_MOST;
+}
+
+export function loggedErrors({ log, stderr }) {
+  const written = new Set(stderr.split("\n").map((line) => line.trimEnd()));
+  const entries = log.split(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /m).map((entry) => entry.trimEnd()).filter((entry) => entry !== "");
+  return [...new Set(entries.filter((entry) => written.has(entry.split("\n")[0].trimEnd())))];
+}
+
+export async function endApp(child, { quitMs }) {
+  if (child.exitCode !== null || child.signalCode !== null) return { ended: { code: child.exitCode, signal: child.signalCode }, hung: false };
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  let hung = false;
+  const timer = setTimeout(() => {
+    hung = true;
+    child.kill("SIGKILL");
+  }, quitMs);
+  child.kill("SIGTERM");
+  await exited;
+  clearTimeout(timer);
+  return { ended: undefined, hung };
+}
+
+export function keepSeen(folder, { home, outputs, memory }) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "output.txt"), outputs.map((output, n) => `--- opening ${n + 1} ---\n${output}`).join(""));
+  writeFileSync(path.join(folder, "memory.json"), JSON.stringify(memory));
+  for (const file of ["app.log", "app.log.1"]) if (existsSync(path.join(home, file))) copyFileSync(path.join(home, file), path.join(folder, file));
 }
 
 function read(file) {
@@ -44,7 +87,7 @@ function kindOf(pid) {
   const command = read(`/proc/${pid}/cmdline`) ?? "";
   const type = /(?:^|[\0 ])--type=([\w-]+)/.exec(command)?.[1];
   if (type === undefined) return read(`/proc/${pid}/comm`)?.trim() ?? "unknown";
-  const service = /--utility-sub-type=([\w-]+)/.exec(command)?.[1]?.split(".").at(-1);
+  const service = /--utility-sub-type=([\w.-]+)/.exec(command)?.[1]?.split(".").at(-1);
   return service === undefined ? type : `${type} ${service}`;
 }
 
@@ -87,6 +130,7 @@ export function appMemory({ pid, pgdata, everyMs = 100 }) {
   };
   sample();
   return {
+    readings,
     stop() {
       clearTimeout(timer);
       return { ...peak, readings };

@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
@@ -7,14 +8,13 @@ import { ACTIVITY_DATABASE, openActivityLog } from "@storytree/session-managemen
 import { chromium } from "playwright-core";
 import { startApp, throwawayApp } from "./throwaway-app.mjs";
 import { CLEAR_FIRST_LAUNCH } from "./src/main/smoke-first-launch.ts";
-import { appMemory, PEAK_LIMIT_MB, weekBehindProblems } from "./week-behind.mjs";
+import { addLook, appMemory, endApp, keepSeen, loggedErrors, PEAK_LIMIT_MB, wasBehind, weekBehindProblems } from "./week-behind.mjs";
 
 const PROJECT = "week-behind";
 const DEADLINE_MS = 180_000;
 const SETTLE_MS = 6_000;
 const QUIT_MS = 60_000;
 const DAY_MS = 86_400_000;
-const MISSED_AT_MOST = 10_000;
 
 const PLAN = { stories: 42, capabilities: 272, contracts: 4_027, arcs: 1_555, increments: 6_222, updated: 3_855, closed: 6_054 };
 const SIZES = { story: 900, capability: 900, contract: 897, arc: 964, increment: 2_216, updatedIncrement: 6_465, health: 866 };
@@ -199,6 +199,7 @@ async function addChanges(server, events) {
   const url = new URL(server);
   url.pathname = `/storytree_${PROJECT}`;
   const client = new Client({ connectionString: url.href });
+  client.on("error", (error) => console.error(`check-week-behind: the connection adding the changes failed: ${error.message}`));
   await client.connect();
   try {
     const { rows: [{ last }] } = await client.query("SELECT coalesce(max(seq), 0) AS last FROM record_event");
@@ -246,9 +247,8 @@ async function addNewSession(storytree) {
 async function look({ story, session, key }) {
   const drew = JSON.parse(document.body?.dataset.drew ?? "{}");
   const ready = document.body?.dataset.state === "ready";
-  const said = [...document.querySelectorAll('[role="status"], [role="alert"], [data-surface-id="app-message"]')]
-    .map((element) => element.textContent ?? "")
-    .filter((line) => /could not be|cannot be reached|something went wrong/i.test(line));
+  const texts = [...document.querySelectorAll('[role="status"], [role="alert"], [data-surface-id="app-message"]')]
+    .map((element) => element.textContent ?? "");
   let kept;
   if (key !== undefined && (await indexedDB.databases()).some(({ name }) => name === "storytree.kept-readings")) {
     const asked = (request) => new Promise((resolve, reject) => {
@@ -268,7 +268,7 @@ async function look({ story, session, key }) {
     story: ready && (drew.stories ?? []).includes(story),
     session: [...document.querySelectorAll("[data-session-id]")].some((element) => element.dataset.sessionId === session),
     arcs: document.querySelector(".arc-rail")?.dataset.arcState,
-    said,
+    texts,
     kept,
   };
 }
@@ -284,23 +284,23 @@ async function pageOf(browser, deadline) {
   throw new Error("the app opened no window");
 }
 
+const nothingSeen = () => addLook(undefined, { story: false, session: false, texts: [] });
+
 async function watch(page, args, done, deadline, running) {
-  const seen = { story: false, session: false, said: new Set(), kept: undefined, doneAt: undefined };
+  let seen = nothingSeen();
+  let doneAt;
   const began = Date.now();
   let asked;
-  while (running() && Date.now() < (seen.doneAt === undefined ? deadline : seen.doneAt + SETTLE_MS)) {
+  while (running() && Date.now() < (doneAt === undefined ? deadline : doneAt + SETTLE_MS)) {
     asked ??= page.evaluate(CLEAR_FIRST_LAUNCH).then(() => page.evaluate(look, args)).catch(() => null);
     const answer = await Promise.race([asked, pause(500)]);
     if (answer === undefined) continue;
     asked = undefined;
     if (answer !== null) {
-      seen.story ||= answer.story;
-      seen.session ||= answer.session;
-      seen.kept = answer.kept ?? seen.kept;
-      for (const line of answer.said) seen.said.add(line);
-      if (seen.doneAt === undefined && done(answer)) {
-        seen.doneAt = Date.now();
-        console.log(`check-week-behind: the page showed what it was watched for after ${((seen.doneAt - began) / 1000).toFixed(1)} s`);
+      seen = addLook(seen, answer);
+      if (doneAt === undefined && done(answer)) {
+        doneAt = Date.now();
+        console.log(`check-week-behind: the page showed what it was watched for after ${((doneAt - began) / 1000).toFixed(1)} s`);
       }
     }
     await pause(500);
@@ -310,11 +310,11 @@ async function watch(page, args, done, deadline, running) {
 
 async function opening(app, { args, done, screenshot }) {
   const child = startApp(["--remote-debugging-port=0"], { stdio: ["ignore", "pipe", "pipe"] });
+  if (child.pid === undefined) throw (await once(child, "error"))[0];
   const sampling = appMemory({ pid: child.pid, pgdata: app.pgdata });
   let output = "";
   let stderr = "";
-  let exit;
-  const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve((exit = { code, signal }))));
+  const exited = new Promise((resolve) => child.once("exit", resolve));
   const drained = new Promise((resolve) => child.stderr.once("end", resolve));
   child.stdout.on("data", (chunk) => { output += chunk; });
   const listening = new Promise((resolve) => child.stderr.on("data", (chunk) => {
@@ -323,10 +323,9 @@ async function opening(app, { args, done, screenshot }) {
     const found = /DevTools listening on (ws:\/\/\S+)\s/.exec(stderr);
     if (found !== null) resolve(found[1]);
   }));
-  let seen = { story: false, session: false, said: new Set(), kept: undefined };
+  let seen = nothingSeen();
   let memory;
-  let ended;
-  let hung = false;
+  let end;
   let browser;
   try {
     const deadline = Date.now() + DEADLINE_MS;
@@ -334,37 +333,22 @@ async function opening(app, { args, done, screenshot }) {
     if (endpoint === undefined) throw new Error("the app offered no debugging port");
     browser = await chromium.connectOverCDP(endpoint, { timeout: Math.max(1, deadline - Date.now()) });
     const page = await pageOf(browser, deadline);
-    seen = await watch(page, args, done, deadline, () => exit === undefined);
+    seen = await watch(page, args, done, deadline, () => child.exitCode === null && child.signalCode === null);
     memory = sampling.stop();
     await page.screenshot({ path: screenshot, timeout: 60_000 }).catch((error) => console.log(`check-week-behind: no screenshot: ${error.message}`));
   } catch (error) {
     console.log(`check-week-behind: the app could not be watched: ${error.message}`);
   } finally {
     memory ??= sampling.stop();
-    ended = exit;
-    if (exit === undefined) {
-      child.kill("SIGTERM");
-      if ((await within(exited, QUIT_MS)) === undefined) {
-        hung = true;
-        child.kill("SIGKILL");
-        await exited;
-      }
-    }
+    end = await endApp(child, { quitMs: QUIT_MS });
     await within(drained, 5_000);
     await browser?.close().catch(() => {});
   }
-  return { ...seen, memory, ended, output, stderr, hung };
+  return { ...seen, ...end, memory, output, stderr };
 }
 
 function read(file) {
   return existsSync(file) ? readFileSync(file, "utf8") : "";
-}
-
-function loggedErrors(home, stderr) {
-  const written = new Set(stderr.split("\n").map((line) => line.trimEnd()));
-  const entries = ["app.log.1", "app.log"].map((file) => read(path.join(home, file))).join("")
-    .split(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /m).map((entry) => entry.trimEnd()).filter((entry) => entry !== "");
-  return [...new Set(entries.filter((entry) => written.has(entry.split("\n")[0].trimEnd())))];
 }
 
 async function endPostgres(pgdata) {
@@ -382,7 +366,6 @@ async function endPostgres(pgdata) {
 const peakOf = (memory) => `${Math.round(memory.peakMb)} MB (${Object.entries(memory.split).map(([kind, mb]) => `${kind} ${Math.round(mb)}`).join(", ")})`;
 
 const results = path.resolve(process.env.STORYTREE_WEEK_BEHIND_OUT ?? ".pgtest/week-behind");
-mkdirSync(results, { recursive: true });
 const app = await throwawayApp("storytree-week-behind-");
 let problems;
 try {
@@ -425,21 +408,18 @@ try {
   }));
 
   const openings = [first, second];
-  const errors = loggedErrors(app.home, openings.map(({ stderr }) => stderr).join("\n"));
-  if (openings.some(({ hung }) => hung)) errors.push(`the app did not quit within ${QUIT_MS / 1000} s of being told to`);
-  writeFileSync(path.join(results, "output.txt"), openings.map(({ output }, n) => `--- opening ${n + 1} ---\n${output}`).join(""));
-  writeFileSync(path.join(results, "memory.json"), JSON.stringify({ limitMb: PEAK_LIMIT_MB, first: first.memory, second: second.memory }));
-  for (const file of ["app.log", "app.log.1"]) if (existsSync(path.join(app.home, file))) copyFileSync(path.join(app.home, file), path.join(results, file));
+  keepSeen(results, { home: app.home, outputs: openings.map(({ output }) => output), memory: { limitMb: PEAK_LIMIT_MB, first: first.memory, second: second.memory } });
   console.log(`check-week-behind: the first opening peaked at ${peakOf(first.memory)}`);
   console.log(`check-week-behind: the second opening, a week behind, peaked at ${peakOf(second.memory)}`);
 
   problems = weekBehindProblems({
-    kept: first.kept !== undefined && newest - first.kept > MISSED_AT_MOST,
+    kept: wasBehind({ kept: first.kept, newest }),
     shown: { story: second.story, session: second.session },
     deadlineMs: DEADLINE_MS,
-    said: [...new Set(openings.flatMap((one) => [...one.said]))],
-    errors,
+    said: [...new Set(openings.flatMap((one) => one.said))],
+    errors: loggedErrors({ log: ["app.log.1", "app.log"].map((file) => read(path.join(app.home, file))).join(""), stderr: openings.map(({ stderr }) => stderr).join("\n") }),
     ended: second.ended ?? first.ended,
+    hung: openings.some(({ hung }) => hung),
     memory: second.memory,
     limitMb: PEAK_LIMIT_MB,
   });

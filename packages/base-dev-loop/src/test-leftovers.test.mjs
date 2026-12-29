@@ -349,6 +349,43 @@ test("4.22 · a run's start keeps an old scratch folder whose live server's owne
   assert.deepEqual(fake.signals, [], "and no signal");
 });
 
+test("4.22 · a run's start keeps an old scratch folder whose live server's command line is never read, saying why, and removes it once a later run reads that pid as no Postgres server", (t) => {
+  const temp = folder(cleanups(t), "leftovers-temp-");
+  const used = path.join(temp, "storytree-local-postgres-HHHHHH");
+  leftServer(path.join(used, "db"));
+  const idle = path.join(temp, "storytree-cli-IIIIII");
+  mkdirSync(idle);
+  const old = new Date(Date.now() - 4 * DAY);
+  for (const at of [used, idle]) utimesSync(at, old, old);
+  let commandLine = "";
+  const fake = windowsHost({ powershell: () => commandLine });
+  const sweep = () => {
+    const logged = [];
+    const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+    return { swept, logged };
+  };
+  const saysKept = (line) => line.includes(used) && /\b(kept|keeping)\b/i.test(line);
+
+  const first = sweep();
+
+  assert.equal(existsSync(used), true, `the folder whose live pid was never read is kept:\n${first.logged.join("\n")}`);
+  assert.deepEqual(first.swept, { stopped: [], removed: [idle] }, "it is reported neither stopped nor removed, while the old folder with no server is removed");
+  assert.deepEqual(fake.calls, [], "the unread pid gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  const kept = first.logged.filter(saysKept);
+  assert.equal(kept.length, 1, `one line says the folder was kept:\n${first.logged.join("\n")}`);
+  assert.match(kept[0], /command line (could not be|was not) read|could not read .*command line/i, "and that it was because the command line was not read");
+
+  commandLine = '"C:\\postgres\\bin\\postgres.exe" "--forkbackend" "17"';
+  const later = sweep();
+
+  assert.equal(existsSync(used), false, `the folder goes once its pid is read as no Postgres server:\n${later.logged.join("\n")}`);
+  assert.deepEqual(later.swept, { stopped: [], removed: [used] });
+  assert.deepEqual(later.logged.filter(saysKept), [], "and it is no longer said to be kept");
+  assert.deepEqual(fake.calls, [], "the pid that is no server gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
+});
+
 test("4.21 · a run's start stops any Postgres server in Temp left by a run that has gone, and removes that run's temp folders", { timeout: 300_000 }, async (t) => {
   const steps = cleanups(t);
   const temp = folder(steps, "leftovers-temp-");

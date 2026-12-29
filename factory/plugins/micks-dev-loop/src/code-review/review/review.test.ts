@@ -3133,6 +3133,123 @@ test("15.91 · a same-file helper added with its calls lists the calls and not i
   }
 });
 
+test("15.47 · helper calls whose test file moves to another folder with the helper it imports, renumbered, their setup reworked or the file around them rewritten, are not new, while one whose assertion changed is", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const from = "packages/website/src";
+    const to = "packages/teaching-cards/src";
+    const setup = (word: string) => Array.from({ length: 12 }, (_, at) => `const ${word}${at} = "${word} number ${at}";`);
+    put({
+      [`${from}/testing/work-in-flight.ts`]: HELPERS,
+      [`${from}/a.test.ts`]: importingHelper([
+        ...setup("kept"),
+        'contract("5.1", "carried over", () => { check(9, 9); });',
+        'contract("5.2", "reworked", () => { const one = 1; assert.equal(total(), one); });',
+        'contract("5.3", "assertion changed", () => { assert.equal(total(), 3); });',
+      ]),
+      [`${from}/b.test.ts`]: importingHelper([...setup("before"), 'contract("5.4", "same words", () => { check(8, 8); });']),
+    });
+    git("commit", "-qm", "tests");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    mkdirSync(join(dir, to, "testing"), { recursive: true });
+    for (const file of ["testing/work-in-flight.ts", "a.test.ts", "b.test.ts"]) git("mv", `${from}/${file}`, `${to}/${file}`);
+    const moved = importingHelper([
+      ...setup("kept"),
+      'contract("6.1", "carried over", () => { check(9, 9); });',
+      'contract("6.2", "reworked", () => { const one = 2 - 1; assert.equal(total(), one); });',
+      'contract("6.3", "assertion changed", () => { assert.equal(total(), 4); });',
+    ]);
+    put({
+      [`${to}/a.test.ts`]: moved,
+      [`${to}/b.test.ts`]: importingHelper([...setup("rewritten").map((line) => line.toUpperCase().replace("CONST", "let")), 'contract("5.4", "same words", () => { check(8, 8); });']),
+    });
+    git("commit", "-qm", "move");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "origin/main"), dir), [
+      { file: `${to}/a.test.ts`, line: moved.split("\n").findIndex((line) => line.includes('"6.3"')) + 1, test: "6.3 [${backend.label}] assertion changed", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+function redsOfNewFiles(files: Record<string, string>, seen: readonly (readonly [file: string, test: string])[] = []): Promise<{ file: string; line: number; test: string; red: boolean }[]> {
+  const dir = branchCheckout();
+  const { git, put } = committing(dir);
+  put(files);
+  git("commit", "-qm", "tests");
+  mkdirSync(join(dir, ".pgtest"));
+  const head = git("rev-parse", "HEAD");
+  writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), seen.map(([file, test]) => JSON.stringify({ head, file, test })).join("\n") + "\n");
+  return Promise.resolve(redsOf(branchDiff(dir, "origin/main"), dir).filter(({ file }) => file in files)).finally(() => removeTemp(dir));
+}
+
+test("15.91 · a call of a helper that passes its title on to another helper is listed by the title it gives, red by a run naming it, and the passing line is not listed beside it, while a direct call of the other helper is", async () => {
+  const file = "packages/library/src/waits.test.ts";
+  const source = [
+    'import { test } from "node:test";',
+    'for (const backend of [{ label: "memory" }]) {',
+    "  const numbered = (number: string, title: string, body: () => void): void => {",
+    "    test(`${number} [${backend.label}] ${title}`, body);",
+    "  };",
+    '  const contract = (title: string, body: () => void): void => numbered("10.89", title, body);',
+    '  const clearing = (title: string, body: () => void): void => numbered("10.99", title, body);',
+    "  const unholding = (title: string, body: () => void): void => {",
+    '    numbered("10.100", title, body);',
+    "  };",
+    '  contract("waits added together are kept", () => {});',
+    '  clearing("a wait added beside it is kept", () => {});',
+    '  unholding("settling takes its hold off", () => {});',
+    '  numbered("10.90", "called directly", () => {});',
+    "}",
+    "",
+  ].join("\n");
+  assert.deepEqual(await redsOfNewFiles({ [file]: source }, [[file, "10.89 [memory] waits added together are kept"]]), [
+    { file, line: 11, test: "10.89 [${backend.label}] waits added together are kept", red: true },
+    { file, line: 12, test: "10.99 [${backend.label}] a wait added beside it is kept", red: false },
+    { file, line: 13, test: "10.100 [${backend.label}] settling takes its hold off", red: false },
+    { file, line: 14, test: "10.90 [${backend.label}] called directly", red: false },
+  ]);
+});
+
+test("15.91 · a call of an arrow helper whose body is an expression, or of one a concise arrow returns, declared in the file or imported, is listed by its title and not beside the helper's own test call", async () => {
+  const file = "packages/library/src/arrows.test.ts";
+  const helpers = [
+    'import { test } from "node:test";',
+    "export const short = (number: string, title: string, body: () => void) => test(`${number} · short ${title}`, body);",
+    "export const contractOn = (backend: { label: string }) => (number: string, title: string, body: () => void) => {",
+    "  test(`${number} [${backend.label}] ${title}`, body);",
+    "};",
+    "",
+  ].join("\n");
+  const source = [
+    'import { test } from "node:test";',
+    'import { contractOn, short } from "./testing/arrows.js";',
+    "const shout = (number: string, title: string) => String(number + title);",
+    "const local = (number: string, title: string, body: () => void) => test(`${number} ${title}`, body);",
+    "const madeOn = (backend: { label: string }) => (number: string, title: string, body: () => void) => {",
+    "  test(`${number} <${backend.label}> ${title}`, body);",
+    "};",
+    'const made = madeOn({ label: "here" });',
+    'const contract = contractOn({ label: "there" });',
+    'shout("10.0", "declares no test");',
+    'local("10.1", "in the file", () => {});',
+    'short("10.2", "imported", () => {});',
+    'made("10.3", "made in the file", () => {});',
+    'contract("10.4", "made by an import", () => {});',
+    'for (const how of ["a row"]) test(`${how}`, () => {});',
+    "",
+  ].join("\n");
+  assert.deepEqual(await redsOfNewFiles({ [file]: source, "packages/library/src/testing/arrows.ts": helpers }, [[file, "10.1 in the file"], [file, "10.3 <here> made in the file"]]), [
+    { file, line: 11, test: "10.1 in the file", red: true },
+    { file, line: 12, test: "10.2 · short imported", red: false },
+    { file, line: 13, test: "10.3 <${backend.label}> made in the file", red: true },
+    { file, line: 14, test: "10.4 [${backend.label}] made by an import", red: false },
+    { file, line: 15, test: "${how}", red: false },
+  ]);
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

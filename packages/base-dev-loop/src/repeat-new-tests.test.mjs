@@ -294,6 +294,136 @@ test("6.7 · a one-line helper call edited in place under the same title, of a w
   ]);
 });
 
+test("6.1 · tests declared through a helper that move to another folder with the helper they import, renumbered or with the file around them rewritten, are not new while the move is staged or committed, and a call added there is", (t) => {
+  const helpers = [
+    'import { test } from "node:test";',
+    "export function contractOn(backend) {",
+    "  return (number, title, body) => {",
+    "    test(`${number} [${backend.label}] ${title}`, body);",
+    "  };",
+    "}",
+    "",
+  ].join("\n");
+  const importing = (lines) => ['import { contractOn } from "./testing/helpers.js";', 'const contract = contractOn({ label: "memory" });', ...lines, ""].join("\n");
+  const setup = (word) => Array.from({ length: 12 }, (_, at) => `const ${word}${at} = "${word} number ${at}";`);
+  const { dir, git } = repository(t, {
+    "src/old/testing/helpers.ts": helpers,
+    "src/old/a.test.ts": importing([...setup("kept"), 'contract("5.1", "carried", () => { one(); });', 'contract("5.2", "also carried", () => { two(); });']),
+    "src/old/b.test.ts": importing([...setup("before"), 'contract("5.3", "same words", () => { three(); });']),
+  });
+  mkdirSync(path.join(dir, "src/new/testing"), { recursive: true });
+  git("mv", "src/old/testing/helpers.ts", "src/new/testing/helpers.ts");
+  git("mv", "src/old/a.test.ts", "src/new/a.test.ts");
+  git("mv", "src/old/b.test.ts", "src/new/b.test.ts");
+  write(dir, {
+    "src/new/a.test.ts": importing([...setup("kept"), 'contract("6.1", "carried", () => { one(); });', 'contract("6.2", "also carried", () => { two(); });',
+      'contract("6.9", "added there", () => { nine(); });']),
+    "src/new/b.test.ts": importing([...setup("rewritten").map((line) => line.toUpperCase().replace("CONST", "let")), 'contract("5.3", "same words", () => { three(); });']),
+  });
+  git("add", "-A");
+  const found = () => changeNewTests(dir).map(({ file, test }) => ({ file, test }));
+  const added = [{ file: "src/new/a.test.ts", test: "6.9 [${backend.label}] added there" }];
+
+  assert.deepEqual(found(), added, "staged, not committed");
+  git("commit", "-q", "-m", "move");
+  assert.deepEqual(found(), added, "committed");
+  write(dir, { "src/other.mjs": "export const other = 1;\n" });
+  git("add", "-A");
+  git("commit", "-q", "-m", "a later commit");
+  assert.deepEqual(found(), added, "committed, with a later commit on top");
+});
+
+function repeating(t, dir, tests) {
+  writeFileSync(path.join(dir, "entry.mjs"), ENTRY);
+  const lines = [];
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const status = repeatTests({ root: dir, tests, entry: [path.join(dir, "entry.mjs")], env, print: (line) => lines.push(line) });
+  assert.equal(status, 0, lines.join("\n"));
+  return readFileSync(path.join(dir, "ran.txt"), "utf8").trim().split("\n").sort();
+}
+
+const fiveEach = (names) => names.flatMap((name) => Array(5).fill(name)).sort();
+
+test("6.7 · a call of a helper that passes its title on to another helper is found by the title it gives, the passing line is not, and only the new tests repeat", (t) => {
+  const source = (after) => [
+    'import { appendFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    'const note = (name) => () => appendFileSync("ran.txt", name + "\\n");',
+    'for (const backend of [{ label: "memory" }, { label: "postgres" }]) {',
+    "  const numbered = (number, title, body) => {",
+    "    test(`${number} [${backend.label}] ${title}`, body);",
+    "  };",
+    '  numbered("10.89", "an old one", () => { throw new Error("an old test ran"); });',
+    ...after,
+    "}",
+    "",
+  ].join("\n");
+  const { dir, git } = repository(t, { "a.test.mjs": source([]) });
+  write(dir, { "a.test.mjs": source([
+    '  const contract = (title, body) => numbered("10.89", title, body);',
+    '  const clearing = (title, body) => numbered("10.99", title, body);',
+    "  const unholding = (title, body) => {",
+    '    numbered("10.100", title, body);',
+    "  };",
+    '  contract("kept together", note("contract " + backend.label));',
+    '  clearing("cleared alone", note("clearing " + backend.label));',
+    '  unholding("taken off", note("unholding " + backend.label));',
+  ]) });
+  git("add", "-A");
+
+  const found = changeNewTests(dir);
+  assert.deepEqual(found.map(({ line, test }) => ({ line, test })), [
+    { line: 14, test: "10.89 [${backend.label}] kept together" },
+    { line: 15, test: "10.99 [${backend.label}] cleared alone" },
+    { line: 16, test: "10.100 [${backend.label}] taken off" },
+  ]);
+  assert.deepEqual(repeating(t, dir, found), fiveEach(["contract", "clearing", "unholding"].flatMap((name) => [`${name} memory`, `${name} postgres`])));
+});
+
+test("6.7 · a call of an arrow helper whose body is an expression, or of one a concise arrow returns, declared in the file or imported, is found by its title and repeats", (t) => {
+  const helpers = [
+    'import { test } from "node:test";',
+    "export const short = (number, title, body) => test(`${number} · short ${title}`, body);",
+    "export const contractOn = (backend) => (number, title, body) => {",
+    "  test(`${number} [${backend.label}] ${title}`, body);",
+    "};",
+    "",
+  ].join("\n");
+  const source = (calls) => [
+    'import { appendFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    'import { contractOn, short } from "./testing/helpers.mjs";',
+    'const note = (name) => () => appendFileSync("ran.txt", name + "\\n");',
+    "const shout = (number, title) => String(number + title);",
+    "const local = (number, title, body) => test(`${number} ${title}`, body);",
+    "const madeOn = (backend) => (number, title, body) => {",
+    "  test(`${number} <${backend.label}> ${title}`, body);",
+    "};",
+    'const made = madeOn({ label: "here" });',
+    'const contract = contractOn({ label: "there" });',
+    ...calls,
+    "",
+  ].join("\n");
+  const { dir, git } = repository(t, { "testing/helpers.mjs": helpers, "a.test.mjs": source([]) });
+  write(dir, { "a.test.mjs": source([
+    'shout("4.0", "declares no test");',
+    'local("4.1", "in the file", note("local"));',
+    'short("4.2", "imported", note("short"));',
+    'made("4.3", "made in the file", note("made"));',
+    'contract("4.4", "made by an import", note("contract"));',
+  ]) });
+  git("add", "-A");
+
+  const found = changeNewTests(dir);
+  assert.deepEqual(found.map(({ line, test }) => ({ line, test })), [
+    { line: 13, test: "4.1 in the file" },
+    { line: 14, test: "4.2 · short imported" },
+    { line: 15, test: "4.3 <${backend.label}> made in the file" },
+    { line: 16, test: "4.4 [${backend.label}] made by an import" },
+  ]);
+  assert.deepEqual(repeating(t, dir, found), fiveEach(["local", "short", "made", "contract"]));
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {
@@ -371,6 +501,39 @@ test("6.5 · --moved-from writes moved-tests.json and runs no test; committed, i
   assert.equal(edited.status, 0, edited.out);
   commit();
   assert.deepEqual(found(), [], "a list the change edits excuses again");
+});
+
+test("6.5 · --moved-from lists a moved test declared through an imported helper, the other repository's helper read as its HEAD holds it, and one whose body altered is still new", (t) => {
+  const helpers = [
+    'import { test } from "node:test";',
+    "export const contract = (number: string, title: string, body: () => void) => {",
+    "  test(`${number} · ${title}`, body);",
+    "};",
+    "",
+  ].join("\n");
+  const importing = (lines) => ['import { contract } from "./testing/helpers.js";', ...lines, ""].join("\n");
+  const there = repository(t, {
+    "tools/testing/helpers.ts": helpers,
+    "tools/a.test.ts": importing(['contract("9.1", "over there", () => { carried(); });', 'contract("9.2", "over there", () => { before(); });']),
+  });
+  write(there.dir, { "tools/testing/helpers.ts": "export const contract = () => {};\n" });
+  const { dir, git } = repository(t, { "packages/base-dev-loop/package.json": "{}\n" });
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  write(dir, {
+    "packages/thing/src/testing/helpers.ts": helpers,
+    "packages/thing/src/b.test.ts": importing(['contract("1.1", "carried", () => { carried(); });', 'contract("1.2", "altered", () => { after(); });']),
+  });
+  commit();
+
+  const wrote = spawnSync(process.execPath, [COMMAND, "--moved-from", there.dir], { cwd: dir, encoding: "utf8", timeout: 120_000 });
+  assert.equal(wrote.status, 0, `${wrote.stdout}${wrote.stderr}`);
+  assert.match(wrote.stdout, /listed 1 of 2 new tests as moved/);
+  commit();
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["1.2 · altered"]);
 });
 
 test("6.5 · a test's body is the function it runs: one the other repository holds that only gained, lost or changed its options is not new, and one whose function altered still is", (t) => {

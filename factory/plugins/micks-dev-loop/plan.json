@@ -1758,8 +1758,8 @@
           }
         },
         {
-          "title": "15.72 · The quality_take tool takes a nonempty code slice's return as `quality take` does: read from a checkout, it refuses the return, recording nothing, when a checkout of the change whose diff holds a file has no test run kept at its reviewed commit, naming the folder, the commit and `pnpm test`, and otherwise records that run's test evidence in the taken review and says how many contracts it found passing and failing; it refuses a return given no `worktree` when the brief was read from one, asking for it; a brief given its diff by hand needs none and records none",
-          "description": "storytree increment_cd23d9b38e30 (arc_800ebdb0e23d): the tool took a code return with no evidence, so 15.58's refusal and record held on the command line only, while 15.64's brief, from either door, says the take will be refused.",
+          "title": "15.72 · The quality_take tool takes a nonempty code slice's return as `quality take` does: read from a checkout, it refuses the return, recording nothing, when a checkout of the change whose diff holds a file has no test run kept at its reviewed commit, naming the folder, the commit and `pnpm test`, and otherwise records that run's test evidence in the taken review and says how many contracts it found passing and failing; at both doors a return is refused, recording nothing, when its brief was read from a worktree and the take names none (no `worktree` at the tool, `--diff` in its place at the command line), asking for the worktree; a brief given its diff by hand needs none and records none",
+          "description": "storytree increment_cd23d9b38e30 (arc_800ebdb0e23d): the tool took a code return with no evidence, so 15.58's refusal and record held on the command line only, while 15.64's brief, from either door, says the take will be refused. storytree increment_5e64bcc17e09 (arc_af6da021bc28): `quality take --slice code --diff` still recorded such a return with no test evidence, so the refusal is now one rule both doors call.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can brief a code slice from a worktree through the tool, see the take refused with no run kept and with no worktree given, keep a run, and read the evidence in the taken review and the reply."
@@ -1883,6 +1883,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can brief each slice of a change whose own checkout holds no path of it, with and without another checkout's diff above, and read which checkout the line names."
+          }
+        },
+        {
+          "title": "15.88 · A plan slice's brief or take given a diff, a checkout (`worktree` at the tools, `--checkout` at the command line), another half (`also`) or a drill is refused, issuing and recording nothing, alike through the quality_brief and quality_take tools and `quality brief` and `quality take`: a plan is reviewed from its increment alone",
+          "description": "storytree increment_5e64bcc17e09 (arc_af6da021bc28, escape_efc1acc79f71): `quality brief --slice plan` refused them, while quality_brief, quality_take and `quality take --slice plan` ignored them, so a drill's plan review was issued and recorded as the increment's own live one. A drill given as false and an empty `also` are not given. The tool's twin list (15.62) is read from the folder its server runs in, as the command line's is from its own.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put each of the four inputs through both doors' brief and take, read each refusal, and read that no brief or review was recorded."
           }
         }
       ]

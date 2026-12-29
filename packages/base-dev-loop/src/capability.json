@@ -11,6 +11,7 @@
     "source-text.mjs": "2 · Test scoping",
     "test-scope.mjs": "2 · Test scoping",
     "whole-run-measures.mjs": "7 · Whole-run times measured",
-    "whole-runs.mjs": "7 · Whole-run times measured"
+    "whole-runs.mjs": "7 · Whole-run times measured",
+    "worktree-locks.mjs": "3 · Worktree setup"
   }
 }

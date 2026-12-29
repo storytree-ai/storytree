@@ -2108,6 +2108,47 @@ test("4.65 · a unit killed for a hung file reads as that file's failure alone: 
   assert.deepEqual(single.tests, [file], "a file-level ✖ line under a single-file heading whose FAIL row killed that file is dropped, though two units failed");
 });
 
+const VICTIM = "8.5 setup installs the full command beside its hooks; the launcher reads the library and runs doctor";
+const CUT_AT_COMMA = "3.11 a list field given to `new` or `edit` as comma-separated ids is written as a list";
+const MID_8_5 = `killed mid-test: packages/cli/src/launcher.test.ts › ${VICTIM}`;
+const MID_3_11 = `killed mid-test: packages/cli/src/library-writes.test.ts › ${CUT_AT_COMMA}, from any shell`;
+const HUNG_FILE = "packages/cli/src/front-door.test.ts";
+const cliRed = (listed, ...own) => {
+  const why = `failed after 363.6 s (limit 1577 s, learned), killed; ${HUNG_FILE}: its last reported test ended, and its process sat idle without exiting (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU); ${listed}`;
+  return ["=== packages/cli ===", "✖ packages\\cli\\src\\front-door.test.ts (192591.3253ms)",
+    "✔ 16.2 a word pnpm's script shell changed is refused by its place, counting from 1, and its first line; words that arrived as written are not (1.4924ms)",
+    `✖ ${VICTIM} (102717.2582ms)`, ...own, `test harness: packages/cli ${why}`, "results:", `  FAIL    packages/cli — ${why}`];
+};
+
+test("16.10 · a subtest the FAIL row lists as killed mid-test is no failing test, its whole name matched though it holds a semicolon, whatever the row prints after it", () => {
+  const cases = [
+    ["as run 47438069370 printed it, another killed test after it", `${MID_8_5}; ${MID_3_11}`, "\r\n"],
+    ["at the row's end, after another killed test", `${MID_3_11}; ${MID_8_5}`, "\r\n"],
+    ["at the row's end, in a log with bare newlines", MID_8_5, "\n"],
+    ["before the skip count", `${MID_8_5}, 51 skipped`, "\r\n"],
+    ["before a spared file", `${MID_8_5}; packages/cli/src/library.test.ts: its exit was waited on 3.2 s past its last test, spared because its unit was busy`, "\r\n"],
+    ["before the per-test limit part", `${MID_8_5}; timed out at the per-test limit of 120 s (default): packages/cli/src/journey.test.ts › 1.2 · a journey ends`, "\r\n"],
+  ];
+  for (const [where, listed, ending] of cases) {
+    const log = logged(...cliRed(listed)).split("\n").map((line) => `${line}${ending}`).join("");
+    const read = readFailures([ci([job("verify on Windows 1/2", log)])], reachOf([]));
+    assert.deepEqual(read.tests, [HUNG_FILE], `listed ${where}`);
+    assert.deepEqual(read.where, { [HUNG_FILE]: "packages/cli" }, `listed ${where}`);
+  }
+});
+
+test("16.10 · a failed subtest the FAIL row does not list is still read beside a listed one, though its name starts a listed name, and so is a listed name failing in another unit", () => {
+  const unlisted = ["15.3 the command line's status reads the plan", "8.5 setup installs the full command beside its hooks", CUT_AT_COMMA];
+  const read = readFailures([ci([job("verify on Windows 1/2", logged("=== packages/library ===", `✖ ${VICTIM} (9ms)`, "  FAIL    packages/library — 3 s",
+    ...cliRed(`${MID_8_5}; ${MID_3_11}`, ...unlisted.map((name) => `✖ ${name} (657ms)`))))])], reachOf([]));
+  for (const name of unlisted) {
+    assert.ok(read.tests.includes(name), `${name} is still a failing test: ${JSON.stringify(read.tests)}`);
+    assert.equal(read.where[name], "packages/cli", name);
+  }
+  assert.ok(read.tests.includes(VICTIM), `the listed name failed in packages/library too: ${JSON.stringify(read.tests)}`);
+  assert.equal(read.where[VICTIM], "packages/library");
+});
+
 test("16.9 · a plugin under factory/plugins/ is a unit of its own: in the pull request's reach when it changes it and outside it when it does not, with its failed tests placed under its package or single-file heading and in the repeat pass", () => {
   const changed = reachOf(["factory/plugins/session-manager/src/run.ts", "factory/plugins/README.md", "packages/library/src/a.ts"]);
   assert.deepEqual([...changed].sort(), ["factory/plugins/session-manager", "packages/library"]);

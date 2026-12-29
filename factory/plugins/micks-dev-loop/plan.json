@@ -802,7 +802,7 @@
         },
         {
           "title": "8.60 · The lag window's service pnpm lag:box install writes carries the installing shell's PATH in order, without its node_modules, corepack and Claude session rm-guard folders",
-          "description": "From friction_337c8ed08a08 (2026-12-28): run from a Claude lane, install wrote that session's ~/.claude/rm-guard/<hash> folder at the front of the installed service's PATH, and it was stripped by hand. In: the PATH of the shell that runs install. Out: the unit's Environment=PATH line, holding every folder of that PATH in its order except those under a node_modules or corepack folder, which belong to whichever worktree ran the install, and those under a .claude/rm-guard folder, which belong to one Claude session; other folders under .claude stay.",
+          "description": "From friction_337c8ed08a08 (2026-12-28): `install --dry-run` from a Claude lane printed a unit whose PATH began with that session's ~/.claude/rm-guard/<hash> folder; the real install was run with that folder taken out of PATH by hand, so the installed unit never held it. In: the PATH of the shell that runs install. Out: the unit's Environment=PATH line, holding every folder of that PATH in its order except those under a node_modules or corepack folder, which belong to whichever worktree ran the install, and those under a .claude/rm-guard folder, which belong to one Claude session; other folders under .claude stay.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can hand the unit's writer a PATH holding such folders among ordinary ones and read the unit's PATH line."

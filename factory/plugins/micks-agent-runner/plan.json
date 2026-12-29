@@ -156,7 +156,7 @@
         },
         {
           "title": "13.9 · A captures nightly that has not run on main in 30 hours is said and started by the watcher",
-          "description": "When main's newest \"Captures nightly\" run, whatever its state, was created more than 30 hours ago, or main has none, the watcher says so in its log, naming the captures nightly and the 30 hours, and starts one on main (`gh workflow run captures-nightly.yml --ref main`), as 13.2 does for macOS. Its limit is longer than the others' 26 hours because its scheduled runs have begun 26 hours 11 minutes apart (27 to 28 December 2026). A start GitHub refuses is said, and tried again at the next look. It starts no other nightly, no fix session, and asks no one. (increment_979d81976541)",
+          "description": "When main's newest \"Captures nightly\" run, whatever its state, was created more than 30 hours ago, or main has none, the watcher says so in its log, naming the captures nightly and, for a run too old, when it began and the 30 hours, and starts one on main (`gh workflow run captures-nightly.yml --ref main`), as 13.2 does for macOS. Its limit is longer than the others' 26 hours because its scheduled runs have begun 26 hours 11 minutes apart (27 to 28 December 2026). A start GitHub refuses is said, and tried again at the next look. It starts no other nightly, no fix session, and asks no one. (increment_979d81976541)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed the watcher captures runs 27 and 31 hours old, or none, beside fresh runs of the other nightlies and check which workflow is started."

@@ -7,6 +7,7 @@ import { fileSlip, slip } from "../testing/slip-kind.js";
 
 import { withLibrary } from "./testing/pg.js";
 import { worklist } from "./rounds/index.js";
+import { retire } from "./catalogue.js";
 import { brokenEdges, link, unrestedDecisions } from "./links.js";
 
 async function shelf(library: Library) {
@@ -245,5 +246,29 @@ test("35.14 · link makes an arc or an increment link a research record, appendi
 
     const born = await library.createArc({ title: "Relaunch", intent: "Ship sign-up", endState: "Visitors can sign up", links: [first.id] });
     assert.deepEqual(await linksOf(born.id), [first.id], "an arc is created already linking live research");
+  });
+});
+
+test("35.16 · a link from or to a note, a retire, and a link from an arc or increment, naming an id no live record carries, are refused naming the project whose library was searched, writing nothing", async () => {
+  await withLibrary(async (library) => {
+    const { cover } = await shelf(library);
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await library.addIncrement({ title: "Choose a mailer", arc: arc.id, objective: "o", body: "b" });
+    const gone = await wholeProject(library, "Send through Postmark");
+    await library.retire(gone.id, "overtaken");
+    const { cursor } = await library.changesSince(0);
+    const noNote = (id: string) => ({ name: "LibrarianRefusal", message: `there is no live note ${id} in project "${library.name}"` });
+    const noRecord = (id: string) => ({ name: "LibrarianRefusal", message: `there is no live record ${id} in project "${library.name}"` });
+
+    for (const missing of ["decision_000000000000", gone.id]) {
+      await assert.rejects(link(library, missing, cover.id), noNote(missing), "a link from it");
+      await assert.rejects(link(library, cover.id, missing), noNote(missing), "a link to it");
+      await assert.rejects(retire(library, missing, "no longer wanted"), noNote(missing), "a retire of it");
+    }
+    for (const missing of ["research_000000000000", gone.id]) {
+      await assert.rejects(link(library, arc.id, missing), noRecord(missing), "a link from an arc");
+      await assert.rejects(link(library, increment.id, missing), noRecord(missing), "a link from an increment");
+    }
+    assert.deepEqual((await library.changesSince(cursor)).changes, []);
   });
 });

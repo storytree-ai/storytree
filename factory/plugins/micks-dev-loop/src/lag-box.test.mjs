@@ -314,6 +314,24 @@ test("8.60 pnpm lag:box install's service carries the given PATH in its order, w
   assert.deepEqual(service.split("\n").filter((line) => line.startsWith("Environment=PATH=")), ["Environment=PATH=/home/u/.local/bin:/home/u/.claude/local:/usr/local/bin:/home/u/tools/rm-guard/bin:/usr/bin:/bin"]);
 });
 
+test("8.60 the command pnpm lag:box install --dry-run prints a service unit carrying the installing shell's PATH in its order without its .claude/rm-guard folder", { skip: process.platform === "win32" ? "platform:posix: the fake loginctl and pnpm are shell scripts, and only the Mint box has systemd" : false }, async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "lag-box-service-path-"));
+  t.after(() => removeTemp(dir));
+  const home = path.join(dir, "home");
+  const bin = path.join(dir, "bin");
+  mkdirSync(home);
+  mkdirSync(bin);
+  for (const [name, script] of [["loginctl", "echo Linger=yes"], ["pnpm", "exit 0"]]) {
+    writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(path.join(bin, name), 0o755);
+  }
+  const ordinary = [bin, path.join(home, ".local", "bin"), "/usr/local/bin", "/usr/bin", "/bin"];
+  const env = { ...process.env, HOME: home, PATH: [path.join(home, ".claude", "rm-guard", "3f9a1c0b7e2d"), ...ordinary].join(path.delimiter) };
+  const ran = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("lag-box.mjs", import.meta.url)), "install", "--dry-run"], { cwd: fileURLToPath(new URL("..", import.meta.url)), env, encoding: "utf8", timeout: 60_000 });
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(ran.stdout.split("\n").filter((line) => line.startsWith("Environment=PATH=")), [`Environment=PATH=${ordinary.join(":")}`], ran.stdout);
+});
+
 test("8.49 a window's pauses are written only where none stands, each marked as the lag window's, and released only where its mark still is, twice over without harm: an owner's pause stands", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "lag-box-pauses-"));
   t.after(() => removeTemp(dir));

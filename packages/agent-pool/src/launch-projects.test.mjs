@@ -362,3 +362,16 @@ test("3.65 · the shipped pool brief tells a cloud lane whose hour is over to wr
   assert.match(over, /\bstop\b/i);
   assert.match(over, /never\b[^.]*\bGitHub\b/i);
 });
+
+test("3.69 · the shipped pool brief has a change to a plugin in factory/plugins land by a storytree pull request handed to the watcher, keeps the factory-clone rule, and names voice in the opening line of every rule that sends a lane to the factory clone or a factory worktree", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const rules = shipped.split(/\n(?=- )/);
+  const opening = (rule) => rule.split("\n")[0];
+
+  const landing = rules.filter((rule) => rule.includes("factory/plugins") && !/push origin HEAD:main|worktree add/.test(rule) && /storytree/i.test(rule) && /pull request/i.test(rule) && /watcher/i.test(rule));
+  assert.ok(landing.length > 0, `no rule says a change to factory/plugins lands by a storytree pull request handed to the watcher:\n${shipped}`);
+
+  const clone = rules.filter((rule) => /your-factory|push origin HEAD:main|factory worktree|worktree of (the )?(old )?factory/i.test(rule));
+  assert.ok(clone.some((rule) => rule.includes("your-factory") && rule.includes("push origin HEAD:main")), `voice still lands from the factory clone:\n${shipped}`);
+  assert.deepEqual(clone.filter((rule) => !/\bvoice\b/i.test(opening(rule))).map((rule) => opening(rule).slice(0, 90)), []);
+});

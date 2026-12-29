@@ -373,7 +373,7 @@ test("3.19 · an EPERM, EACCES or EBUSY that outlasts the bound never overtakes 
         assert.ok(waited >= waitMs && waited < waitMs + 10_000, `${what}: gave up after ${waited} ms`);
         assert.ok(result.message.includes(lock), `${what}: ${result.message}`);
         const said = [...lines, result.message].join(" | ");
-        assert.doesNotMatch(said, /\bundefined\b/, what);
+        assert.doesNotMatch(said, /\b(undefined|null|NaN)\b/, what);
         const holder = new RegExp(`\\bprocess ${OTHER}\\b`);
         if (names.includes("readFileSync")) assert.doesNotMatch(said, holder, what);
         else assert.match(result.message, holder, what);

@@ -2869,6 +2869,14 @@
             "by": "test-criterion",
             "reason": "A test can give the report a fake run, a file credited to a test the change does not touch and a further test that loads it, run the time out after the first planted run, and read the break's not-run line."
           }
+        },
+        {
+          "title": "20.69 · A test file the diff edits that does not exist at the commit its old version is read from is reported not judged because it is new on the branch, with no earlier version to compare; one whose old version git fails to read still says it could not be read",
+          "description": "From a change's second review on, the diff holds only what changed since the last review while old versions are read at the branch's base, so a test file the branch added before that review reads as edited and has no version there. The report said that version could not be read, and the reviewer checked whether git was broken (increment_5bda12cc22cb's test review 2, friction_62a9b270fb0f, increment_7b795e9622e0).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can add a test file on a branch, edit it in a later commit, give the report that later commit's diff with the branch's base, and read the file named new; and give it a commit git does not hold and read that the version could not be read."
+          }
         }
       ]
     },

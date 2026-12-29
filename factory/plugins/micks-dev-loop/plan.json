@@ -2853,6 +2853,14 @@
             "by": "test-criterion",
             "reason": "A test can give the report an edited test file whose old version fails on a break in its first planted run only, one whose old version fails on it both times, and one where one test fails twice and another once, and read no catch and no weakening, a weakening, and a weakening naming the first test alone."
           }
+        },
+        {
+          "title": "20.68 · A not-run break that survived a changed file's first tests, none of them a test the change adds or edits, and that the report's time runs out on before the further tests that load its file says it survived the tests in its own package that ran its line, never the change's own tests",
+          "description": "The tests 20.54 adds run after a file's first tests, and every break the time ran out on there was named as having survived the change's own tests, although a file with no changed test among its credited tests runs all of them first (20.53), so the line named tests that never ran (increment_07055cda97ee, seen by increment_bf77dfacbb4b's code review 1).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report a fake run, a file credited to a test the change does not touch and a further test that loads it, run the time out after the first planted run, and read the break's not-run line."
+          }
         }
       ]
     },

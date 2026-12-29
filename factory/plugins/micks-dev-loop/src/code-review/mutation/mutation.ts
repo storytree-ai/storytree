@@ -885,7 +885,7 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
       later.push({ file, damage, tests: first, passing, missed, tried, passingOf, planting, rest, limitOf });
     }
     later.splice(0, later.length, ...await withLoaded(later, importing, reach.candidates, loadedBy));
-    caught += await restPasses(later, notRun);
+    caught += await restPasses(later, notRun, changedTests);
     for (const entry of later) {
       const result = await secondPass(entry, { reach, unbroken, counts });
       caught += result.caught;

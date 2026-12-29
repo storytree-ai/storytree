@@ -42,6 +42,7 @@ test("8.72 · storytree/no-lost-list-entry refuses, once at its line, a regex wh
       String.raw`export const apart = /^\d+\.\d+(?:\s*[,/]\s*\d+\.\d+)*(?:\s+and\s+\d+\.\d+)*(?:\s+·\s+\d+\.\d+)*(?:[–-]\d+\.\d+)*/;`,
       "export const names = /^[a-z]+(?:, [a-z]+)*$/;",
       String.raw`export const dotted = /^[\w.]+(?:\s*[,/]\s*[\w.]+)*$/;`,
+      String.raw`export const dottedWords = /^[a-z0-9]+\.[a-z0-9]+(?:, [a-z0-9]+\.[a-z0-9]+)*$/;`,
       String.raw`export const counts = /^\d+(?:\s*,\s*\d+)*$/;`,
       String.raw`export const decimals = /^-?\d+(?:\.\d+)?(?:\s*,\s*-?\d+(?:\.\d+)?)*$/;`,
       String.raw`export const versions = /^\d+\.\d+\.\d+(?:, \d+\.\d+\.\d+)*$/;`,

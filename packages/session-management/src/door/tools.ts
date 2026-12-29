@@ -317,7 +317,7 @@ function registerLandingTools(define: Define, landing: Landing<ToolCall> | undef
 
   define(
     "present_question",
-    "Mark an open question as being put to the owner by this session, before you ask him, so no other session asks him the same at once; another live session's mark refuses it, naming that session: skip it then. done: true when you move on without his answer. Settling it clears the mark.",
+    "Mark an open question as being put to the owner by this session, before you ask him, so no other session asks him the same at once. Refused while it waits for its assistant prep (no prep mark, or edited since); another live session's mark also refuses it, naming that session: skip it then. done: true when you move on without his answer. Settling it clears the mark.",
     z.object({ question: z.string().min(1).describe("The id of the question, as the plan shows it"), done: z.boolean().optional().describe("true to stop putting it to the owner") }),
     async ({ question, done }, call) => {
       const caller = claimContext(call);
@@ -332,6 +332,8 @@ function registerLandingTools(define: Define, landing: Landing<ToolCall> | undef
           return { text: `${question} is being put to the owner by ${answer.presenter.label} session ${answer.presenter.session} since ${answer.presenter.since}: skip it, and do not ask him again.`, refused: true };
         case "settled":
           return { text: `${question} is settled: its answer stands.`, refused: true };
+        case "unprepared":
+          return { text: `${question} waits for its assistant prep: it is put to the owner once its prep mark is current. No other session is holding it.`, refused: true };
         case "unknown-question":
           return { text: `There is no question ${question} in this project.`, refused: true };
       }

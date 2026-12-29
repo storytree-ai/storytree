@@ -1,6 +1,7 @@
 import { leaveReplaced } from "@storytree/library/message-links";
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 import { fyiLine } from "@storytree/library/fyi";
+import { prepCurrent } from "@storytree/library/prep-mark";
 import type { SchemaRecord } from "@storytree/library";
 import { refuseHoldOffArc } from "@storytree/library/commands";
 
@@ -9,8 +10,6 @@ import { wholeNumberOf } from "./verb-fields.js";
 
 const NO_TOOL = "the MCP server's own question tools do this";
 const PREP_FAILED = "Question prep failed";
-
-const prepCurrent = ({ fields: { prep } }: SchemaRecord<"question">): boolean => prep !== undefined && prep.editedAt === undefined;
 
 const raise = verb({
   baseSet: "process_19b0741af17c · Open questions",
@@ -190,10 +189,6 @@ const present = verb({
     if (done) {
       return { text: (await context.sessions.stopPresenting(context, id)) ? `${id} is no longer being put to the owner by this session.` : `This session was not putting ${id} to the owner.` };
     }
-    const asked = await context.library.get(id);
-    if (asked?.type === "question" && asked.fields.lifecycle === "open" && !prepCurrent(asked as SchemaRecord<"question">)) {
-      throw new VerbRefusal(`${id} waits for its assistant prep: it is put to the owner once its prep mark is current.`, { next: [{ command: `question list --ready`, why: "the questions that are ready to put to him" }] });
-    }
     const answer = await context.sessions.present(context, id);
     if (answer.ok) {
       return {
@@ -206,6 +201,8 @@ const present = verb({
         throw new VerbRefusal(`${id} is being put to the owner by ${answer.presenter.label} session ${answer.presenter.session} since ${answer.presenter.since}: skip it, and do not ask him again.`);
       case "settled":
         throw new VerbRefusal(`${id} is settled: its answer stands.`, { next: [{ command: `question show ${id}`, why: "read his answer" }] });
+      case "unprepared":
+        throw new VerbRefusal(`${id} waits for its assistant prep: it is put to the owner once its prep mark is current.`, { next: [{ command: `question list --ready`, why: "the questions that are ready to put to him" }] });
       case "unknown-question":
         throw new VerbRefusal(`no question "${id}" in this project`);
     }

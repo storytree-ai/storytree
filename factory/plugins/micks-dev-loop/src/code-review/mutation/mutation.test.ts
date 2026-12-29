@@ -3592,16 +3592,9 @@ test("20.70 · a --name that no top-level test passing with nothing broken carri
         return runTests(root, tests, limitMs, env, options);
       };
 
-      const accepted: string[] = [];
       for (const name of ["3.5 · a title no test carries", nested, red, redSteps, redGroup]) {
-        try {
-          await codeReview.killRun(storytree, library.name, increment, PINNED, dir, { run, break: SOURCE_BREAK, name } as never);
-          accepted.push(name);
-        } catch (error) {
-          assert.ok((error as Error).message.includes(name), (error as Error).message);
-        }
+        await assert.rejects(codeReview.killRun(storytree, library.name, increment, PINNED, dir, { run, break: SOURCE_BREAK, name } as never), (error: Error) => error.message.includes(name), name);
       }
-      assert.deepEqual(accepted, []);
       assert.deepEqual(planted.filter(Boolean), []);
       assert.deepEqual(await savedRuns(storytree, library.name), []);
     });

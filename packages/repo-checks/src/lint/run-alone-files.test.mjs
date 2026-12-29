@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -56,4 +57,26 @@ test(`14.20 · pnpm lint's rules are RULES and one more, ${RULE}, which reports 
 
   assertOneProblemEach(await rule.problems(temporaryRoot(t, []), { log: () => {} }), ALONE);
   assert.deepEqual(await rule.problems(fileURLToPath(new URL("../../../..", import.meta.url)), { log: () => {} }), []);
+});
+
+const REAL_LINT_WITH_EVERY_OTHER_RULE_SILENCED = `
+import { registerHooks } from "node:module";
+const index = ${JSON.stringify(new URL("./index.mjs", import.meta.url).href)};
+const source = \`
+import * as real from "\${index}?real";
+export const RULES = real.RULES;
+export const lint = (options) => real.lint({ ...options, rules: (options.rules ?? real.RULES).map((rule) => rule.name === "${RULE}" ? rule : { name: rule.name, problems: () => [] }) });
+\`;
+registerHooks({ load: (url, context, next) => url === index ? { format: "module", source, shortCircuit: true } : next(url, context) });
+`;
+
+test(`14.20 · the program pnpm lint runs, door/lint.mjs, hands lint() the ${RULE} rule: run on this checkout with every other rule silenced, it ends clean and names ${RULE} among the rules it ran`, () => {
+  const preload = `data:text/javascript,${encodeURIComponent(REAL_LINT_WITH_EVERY_OTHER_RULE_SILENCED)}`;
+  const run = spawnSync(process.execPath, ["--import", "tsx", "--import", preload, "packages/repo-checks/src/door/lint.mjs"],
+    { cwd: fileURLToPath(new URL("../../../..", import.meta.url)), encoding: "utf8" });
+  const output = `${run.stdout}${run.stderr}`;
+  assert.equal(run.status, 0, output);
+  const ran = /^lint: clean \((.*)\)$/m.exec(run.stdout);
+  assert.ok(ran, output);
+  assert.ok(ran[1].split(", ").includes(RULE), `lint ran no ${RULE} rule: ${ran[1]}`);
 });

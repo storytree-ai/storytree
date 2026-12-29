@@ -333,7 +333,7 @@ function registerLandingTools(define: Define, landing: Landing<ToolCall> | undef
         case "settled":
           return { text: `${question} is settled: its answer stands.`, refused: true };
         case "unprepared":
-          return { text: `${question} waits for its assistant prep: it is put to the owner once its prep mark is current. No other session is holding it.`, refused: true };
+          return { text: `${question} waits for its assistant prep: it is put to the owner once its prep mark is current. This is not another session's mark refusing it.`, refused: true };
         case "unknown-question":
           return { text: `There is no question ${question} in this project.`, refused: true };
       }

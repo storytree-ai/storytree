@@ -2,7 +2,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
@@ -388,7 +388,7 @@ export class WorkModel {
   async refuseParent(parent: unknown, story: unknown, self: string | undefined, { levels, levelsChecked, pending = [] }: CapabilityWriteOptions): Promise<void> {
     const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "parent", problem }]); };
     const named = (await liveRecord(this.#records, parent, ["capability"])) as SchemaRecord<"capability"> | null;
-    if (named === null) refuse(`${String(parent)} is no live capability${this.#records.project === undefined ? "" : ` in project ${JSON.stringify(this.#records.project)}`}`);
+    if (named === null) refuse(`${String(parent)} is no live capability${inProject(this.#records.project)}`);
     if (pending.some((change) => change.record === named!.id && "retire" in change)) refuse(`${named!.id} is pending retirement on this increment`);
     const theirs = new Map((await capabilitiesOf(this.#records, story as string, pending)).map((capability) => [capability.id, capability]));
     if (!theirs.has(named!.id)) refuse(`${named!.id} is a capability of another story: a capability sits inside one of its own story's`);

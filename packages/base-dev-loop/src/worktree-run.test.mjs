@@ -183,10 +183,11 @@ test("4.31 · a record that names no process (unreadable text, no pid, or a pid 
     const { work, file } = worktree(t);
     writeFileSync(file, text);
     const { result, said } = await contend(work);
-    outcomes.push([text, result.release && said.length === 0 ? "taken over" : "waited for"]);
+    const standing = readFileSync(file, "utf8");
+    outcomes.push([text, result.release && said.length === 0 ? "taken over" : "waited for", standing === text ? "the old record" : JSON.parse(standing).what]);
     result.release?.();
   }
-  assert.deepEqual(outcomes, records.map((text) => [text, "taken over"]));
+  assert.deepEqual(outcomes, records.map((text) => [text, "taken over", "files: b.test.mjs"]));
 });
 
 test("4.31 · of two runs that meet one dead run's record at once, only one holds the worktree and the other waits", async (t) => {

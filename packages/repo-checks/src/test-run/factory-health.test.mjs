@@ -384,7 +384,7 @@ test("7.18 · the factory-health tick with STORYTREE_TELL_FROM unset tells and r
   assert.match(none.out, /no factory clone/);
 });
 
-test("7.31 · the factory-health tick records under the heavy-run lock of its own runner checkout's factory/plugins/micks-dev-loop, for a factory folder holding no copy of that plugin and for one holding a copy of its own", { skip: process.platform === "win32" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
+test("7.31 · the factory-health tick records under the heavy-run lock of its own runner checkout's factory/plugins/micks-dev-loop, for a factory folder holding no copy of that plugin and for one holding a copy of its own", { skip: process.platform !== "linux" ? "platform:linux: the tick is the Mint box's bash" : false }, async (t) => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "factory-health-lock-")));
   t.after(() => removeTemp(root));
   const runner = path.join(root, "runner");

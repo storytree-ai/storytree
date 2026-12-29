@@ -2,7 +2,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
-import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
@@ -45,7 +45,7 @@ export interface CapabilityWriteOptions extends WriteOptions {
 
 export class WorkModel {
   readonly #records: SchemaRecords;
-  #lastWrite: Promise<unknown> = Promise.resolve();
+  readonly #serially = inTurn();
 
   constructor(records: SchemaRecords) {
     this.#records = records;
@@ -531,12 +531,6 @@ export class WorkModel {
       throw new SchemaError("contract", [{ field: "title", problem: `contract number ${number} is taken: ${holder.id} carries it in this story` }]);
     }
     await this.#refusePended(number, owners, self);
-  }
-
-  #serially<T>(write: () => Promise<T>): Promise<T> {
-    const result = this.#lastWrite.then(() => write());
-    this.#lastWrite = result.catch(() => undefined);
-    return result;
   }
 }
 

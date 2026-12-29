@@ -234,7 +234,7 @@ function builtInto(roles, id, fields, baseFiles) {
   } catch {
     return false;
   }
-  const made = [...sourcesOf(swapped)].filter(([file, ids]) => ids.includes(id) && baseFiles.has(file)).map(([file]) => file);
+  const made = [...sourcesOf(swapped)].filter(([file, ids]) => ids[0] === id && baseFiles.has(file)).map(([file]) => file);
   return made.length > 0 && made.every((file) => lf(files.get(file) ?? "") === lf(baseFiles.get(file)));
 }
 

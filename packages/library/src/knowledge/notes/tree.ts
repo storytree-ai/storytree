@@ -20,6 +20,12 @@ export interface TreeHit {
   readonly hits: number;
   readonly story?: string;
   readonly capability?: string;
+  readonly alsoOn?: readonly TreeNode[];
+}
+
+interface Place {
+  readonly story: string;
+  readonly capability?: string;
 }
 
 export interface TreeCounts {
@@ -94,24 +100,30 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
   }
   const ranked = await rankedSearch(library, query, { limit: EVERY_RANKED, ...(options.history === undefined ? {} : { history: options.history }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) });
 
-  const onCapability = (id: string): { story?: string; capability?: string } => {
+  const onCapability = (id: string): Place[] => {
     const story = capabilities.get(id)?.fields.story;
-    return story !== undefined && stories.has(story) ? { story, capability: id } : {};
+    return story !== undefined && stories.has(story) ? [{ story, capability: id }] : [];
   };
-  const placement = (note: Findable): { story?: string; capability?: string } => {
-    if (note.type === "story") return { story: note.id };
+  const placement = (note: Findable): Place[] => {
+    if (note.type === "story") return [{ story: note.id }];
     if (note.type === "capability") return onCapability(note.id);
-    if (note.type === "contract") return note.fields.capability === undefined ? {} : onCapability(note.fields.capability);
-    if (note.type === "decision" && note.fields.frontCoverOf !== undefined) {
-      const covered = note.fields.frontCoverOf[0]!;
+    if (note.type === "contract") return note.fields.capability === undefined ? [] : onCapability(note.fields.capability);
+    if (note.type !== "decision") return [];
+    return [...new Set(note.fields.frontCoverOf)].flatMap((covered) => {
       if (capabilities.has(covered)) return onCapability(covered);
-      if (stories.has(covered)) return { story: covered };
-    }
-    return {};
+      return stories.has(covered) ? [{ story: covered }] : [];
+    });
   };
+  const nodeOf = (record: SchemaRecord<"story" | "capability">): TreeNode => ({ id: record.id, title: titleOf(record) });
+  const nodeAt = ({ story, capability }: Place): TreeNode => nodeOf(capability === undefined ? stories.get(story)! : capabilities.get(capability)!);
 
-  const placed = ranked.hits.map((hit) => ({ ...hit, ...placement(hit.note) }));
-  const scoped = under === undefined ? placed : placed.filter((hit) => hit.story === under || hit.capability === under);
+  const scoped = ranked.hits.flatMap((hit) => {
+    const places = placement(hit.note);
+    const at = places.find((place) => under === undefined || place.story === under || place.capability === under);
+    if (at === undefined && under !== undefined) return [];
+    const others = places.filter((place) => place !== at);
+    return [{ ...hit, ...at, ...(others.length === 0 ? {} : { alsoOn: others.map(nodeAt) }) }];
+  });
 
   const words = wordsOf(query);
   const need = Math.min(2, words.length);
@@ -129,7 +141,6 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
     hits: records.reduce((sum, hit) => sum + hit.hits, 0),
     more: moreIn(belongs),
   });
-  const nodeOf = (record: SchemaRecord<"story" | "capability">): TreeNode => ({ id: record.id, title: titleOf(record) });
 
   const byStory = new Map<string, TreeHit[]>();
   const unplacedRecords: TreeHit[] = [];
@@ -164,11 +175,12 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
 }
 
 const said = ({ shown, hits, more }: TreeCounts): string => `${shown} shown, ${hits} hits, +${more} more`;
+const alsoSaid = ({ alsoOn }: TreeHit): string => (alsoOn === undefined ? "" : `  also on ${alsoOn.map(({ title, id }) => `${title} ${id}`).join(", ")}`);
 
 export function treeLines(tree: TreeSearch, form: "drawn" | "free", recordLine: (hit: TreeHit) => string): string[] {
   const lines: string[] = [];
   const records = (branch: TreeBranch, indent: string): void => {
-    for (const hit of branch.records) lines.push(`${indent}${recordLine(hit)}  hits ${hit.hits}`);
+    for (const hit of branch.records) lines.push(`${indent}${recordLine(hit)}  hits ${hit.hits}${alsoSaid(hit)}`);
   };
   for (const entry of tree.order) {
     if (!("story" in entry)) {

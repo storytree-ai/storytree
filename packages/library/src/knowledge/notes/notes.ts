@@ -117,7 +117,7 @@ const searchNotes = verb({
         : `ranked by words: ${tree.why}; the records holding every word of ${quoted(query)}${scope}:`;
       const lines = tree.shown.length === 0 ? ["(none)"] : treeLines(tree, "free", ({ note, narrowedBy }: TreeHit) => `${spineText(note)}${narrowedSaid(narrowedBy)}`);
       sections.push([...(named === undefined ? [] : [`project ${reached.project}:`]), heading, ...lines].join("\n"));
-      found.push(...tree.shown.map(({ note, narrowedBy, hits, story, capability }) => ({ ...spineData(note), hits, ...(story === undefined ? {} : { story }), ...(capability === undefined ? {} : { capability }), ...(narrowedBy === undefined ? {} : { narrowedBy }), ...(named === undefined ? {} : { project: reached.project }) })));
+      found.push(...tree.shown.map(({ note, narrowedBy, hits, story, capability, alsoOn }) => ({ ...spineData(note), hits, ...(story === undefined ? {} : { story }), ...(capability === undefined ? {} : { capability }), ...(alsoOn === undefined ? {} : { alsoOn }), ...(narrowedBy === undefined ? {} : { narrowedBy }), ...(named === undefined ? {} : { project: reached.project }) })));
     }
     return { text: sections.join("\n\n"), data: { by: by ?? "meaning", notes: found } };
   },

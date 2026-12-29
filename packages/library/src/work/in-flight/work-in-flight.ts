@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type FieldsOf, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type FieldsOf, inTurn, liveRecord, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import * as overlap from "./capability-overlap.js";
 import { handedClosingSteps } from "./closing-steps.js";
@@ -32,7 +32,7 @@ export class WorkInFlight {
   readonly #records: SchemaRecords;
   readonly #work: WorkModel;
   readonly #project: string | undefined;
-  #lastWrite: Promise<unknown> = Promise.resolve();
+  readonly #serially = inTurn();
   readonly #knowledge: Knowledge;
   readonly #telling: VerdictTelling;
 
@@ -666,11 +666,5 @@ export class WorkInFlight {
     if (unnamed !== undefined) {
       throw new SchemaError("increment", [{ field: "leavesOut", problem: `field "leavesOut" names ${unnamed}, which no agent role's rules name: an increment leaves out only a default rule some agent role carries` }]);
     }
-  }
-
-  #serially<T>(write: () => Promise<T>): Promise<T> {
-    const result = this.#lastWrite.then(() => write());
-    this.#lastWrite = result.catch(() => undefined);
-    return result;
   }
 }

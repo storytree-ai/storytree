@@ -1130,3 +1130,69 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
   assert.equal(saidOf(numbered.text, emails), `  ${emails}  keeps its number`);
   assert.deepEqual((await pendingOf()).at(-1), [emails, { edge: sends.id }], "no title is pended");
 });
+
+async function planRecordsToEdit(t: { after: (fn: () => Promise<void>) => void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const editAs = (session: string, id: string, fields: Record<string, string>, read?: string) =>
+    edit.act({ "<id>": id, "<fields>": fields, ...(read === undefined ? {} : { read }) } as never, { library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) }, WORDS);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+  const records = [{ id: increment.id, field: "objective" }, { id: arc.id, field: "intent" }];
+  const seqsOf = async (id: string) => (await library.history({ id })).map((entry) => entry.seq);
+  const valueOf = async (id: string, field: string) => ((await library.get(id))!.fields as Record<string, unknown>)[field];
+  return { editAs, records, seqsOf, valueOf };
+}
+
+test("17.96 · library edit of an increment or an arc given --read <seq> naming an older entry is refused, naming the newest entry and its writer and writing nothing, even when the newer change is the caller's own; given the newest entry's seq, or no --read, the edit is written", async (t) => {
+  const { editAs, records, seqsOf, valueOf } = await planRecordsToEdit(t);
+  for (const { id, field } of records) {
+    await editAs("A", id, { [field]: "A first" });
+    const older = (await seqsOf(id)).at(-1)!;
+    await editAs("A", id, { [field]: "A second" });
+    const before = await seqsOf(id);
+    const newest = before.at(-1)!;
+
+    for (const session of ["B", "A"]) {
+      await assert.rejects(
+        editAs(session, id, { [field]: "Over it unread" }, String(older)),
+        (error: unknown) => error instanceof VerbRefusal && error.misuse !== true && new RegExp(`entry ${newest}\\b`).test(error.message) && error.message.includes("session:A"),
+        `${id}: session ${session} read entry ${older}, the newest is ${newest}`,
+      );
+      assert.deepEqual(await seqsOf(id), before, `${id}: nothing is written`);
+      assert.equal(await valueOf(id, field), "A second");
+    }
+
+    await editAs("B", id, { [field]: "B, having read A's" }, String(newest));
+    assert.equal(await valueOf(id, field), "B, having read A's", `${id}: the newest entry's seq writes`);
+    await editAs("A", id, { [field]: "A, naming no entry" });
+    assert.equal(await valueOf(id, field), "A, naming no entry", `${id}: with no --read it writes over another writer's newest entry`);
+  }
+});
+
+test("17.96 · library edit of an increment or an arc given a --read that is no whole number above 0 is refused as misuse, writing nothing", async (t) => {
+  const { editAs, records, seqsOf, valueOf } = await planRecordsToEdit(t);
+  for (const { id, field } of records) {
+    const value = await valueOf(id, field);
+    const before = await seqsOf(id);
+    const newest = before.at(-1)!;
+    for (const read of ["latest", "0", "-1", "1.5", "", `${newest}abc`]) {
+      await assert.rejects(
+        editAs("B", id, { [field]: "Over it unread" }, read),
+        (error: unknown) => error instanceof VerbRefusal && error.misuse === true && error.message.includes("--read"),
+        `${id}: --read ${JSON.stringify(read)}`,
+      );
+      assert.deepEqual(await seqsOf(id), before, `${id}: nothing is written`);
+      assert.equal(await valueOf(id, field), value);
+    }
+  }
+});

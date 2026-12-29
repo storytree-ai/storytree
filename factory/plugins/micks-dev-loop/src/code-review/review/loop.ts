@@ -5,6 +5,7 @@ import type { Library } from "@storytree/library";
 import type { Slice } from "../checks/checks.js";
 import { HIT_COLUMNS, hitRow, type HitRecord } from "../ledger/hit-rows.js";
 import { apartChange, incrementOf, inTransaction, isDrill, sliceChange, sliceLabel, sliceOf, unsliced, type HitRow, type ledgerDatabase } from "../ledger/ledger.js";
+import { outsideCheckouts } from "./review-returns.js";
 import type { PlanEntry, RecordEntry, SinceRecord } from "./review-types.js";
 import type { Brief, Failed, Inconclusive, OnMain, ReviewReturn, WorktreeChange } from "./review.js";
 
@@ -69,6 +70,7 @@ export interface PanelBrief {
   readonly failed: readonly Failed[];
   readonly contracts: readonly { readonly id: string; readonly title: string }[];
   readonly diff: string;
+  readonly outside?: readonly Outside[];
 }
 
 export interface Mark {
@@ -488,7 +490,7 @@ export async function panelBriefOf(pool: Pool, found: Found): Promise<PanelBrief
   const { project, change, standing, unmet, failed } = found;
   const latest = await lastTaken(pool, project, change);
   if (latest === undefined) throw new Error(`No review of ${change} has been taken: a review panel judges a capped change's standing findings.`);
-  return { change, after: latest.iteration, standing, unmet, failed, contracts: latest.contracts.map(({ id, title }) => ({ id, title })), diff: latest.diff };
+  return { change, after: latest.iteration, standing, unmet, failed, contracts: latest.contracts.map(({ id, title }) => ({ id, title })), diff: latest.whole ?? latest.diff, outside: outsideCheckouts(latest) };
 }
 
 export function grantLine(grant: Grant): string {
@@ -513,6 +515,7 @@ export function panelBriefText(brief: PanelBrief): string {
     "",
     "Diff:",
     brief.diff,
+    ...(brief.outside ?? []).flatMap(({ folder, diff }) => ["", `Diff of the checkout ${folder}:`, diff]),
     "",
     `Record the verdict: quality panel ${held}${slice === undefined ? "" : ` --slice ${slice}`} --members '[{"role": …, "verdict": "grant" | "escalate", "reason": …}, …]', ${PANEL_SIZE} or more members. To grant over a contract not met, each member adds "ground": {"kind": "main-gap", "contract": …, "gap": …, "test": …} or "ground": {"kind": "own-gap", "contract": …, "fix": …, "test": …}.`,
   ].join("\n");

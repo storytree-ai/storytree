@@ -247,7 +247,7 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
   const { addedByPlan } = fields as { addedByPlan?: string[] };
   const { noneNeeded } = increment.fields as { noneNeeded?: string };
   const brief: Brief = {
-    project, change, iteration: all + 1, diff: newer ?? cut(diff), ...(slice === undefined ? {} : { files }), ...(isDrill(change) ? { drill: true as const } : {}), ...(typeof read === "string" ? { given: true as const } : {}), ...(slice === undefined ? {} : { slice }), ...(base === undefined ? {} : { base }),
+    project, change, iteration: all + 1, diff: newer ?? cut(diff), ...(newer === undefined ? {} : { whole: cut(diff) }), ...(slice === undefined ? {} : { files }), ...(isDrill(change) ? { drill: true as const } : {}), ...(typeof read === "string" ? { given: true as const } : {}), ...(slice === undefined ? {} : { slice }), ...(base === undefined ? {} : { base }),
     ...(mark === undefined ? {} : { mark }), ...(since === undefined ? {} : { since }),
     ...(Object.keys(rules).length === 0 ? {} : { rules }),
     pass: "full", packages, capabilities: listed, contracts, touched, retired,

@@ -15,6 +15,7 @@ export interface Brief {
   readonly given?: true;
   readonly slice?: Slice;
   readonly diff: string;
+  readonly whole?: string;
   readonly unverified?: readonly Unverified[];
   readonly passed?: readonly PassedDrive[];
   readonly files?: readonly string[];

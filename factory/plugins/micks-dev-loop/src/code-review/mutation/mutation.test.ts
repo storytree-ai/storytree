@@ -1797,6 +1797,34 @@ test("20.69 · an edited test file that does not exist at the commit its old ver
   }
 });
 
+test("20.69 · an edited test file that is listed at the commit its old version is read from, but that git cannot show there, is not judged, saying its version there could not be read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-lost-blob-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const file = "packages/demo/src/grade.test.mjs";
+    git("init", "-q");
+    write(dir, WEAKENED);
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, { [file]: WEAKENED[file]!.replace("  assert.equal(grade(5), \"small\");\n", "") });
+    git("commit", "-qam", "edit the test");
+    const diff = git("diff", from, "HEAD");
+    const blob = git("rev-parse", `${from}:${file}`).trim();
+    rmSync(join(dir, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+    assert.equal(git("ls-tree", "--name-only", from, "--", file).trim(), file);
+    const report = await mutationReport(dir, diff, [], { from });
+    assert.ok(report.ran);
+    const why = `its version at ${from.slice(0, 12)} could not be read`;
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, weakened, notRun, why }) => ({ test, planted, caught, weakened: weakened.length, notRun, why })), [
+      { test: file, planted: 0, caught: 0, weakened: 0, notRun: 0, why },
+    ]);
+    assert.ok(mutationText(report).includes(`edited test  ${file}: not judged: ${why}`), mutationText(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.15 · with an edited test's breaks under way, a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
   const dir = weakenedCheckout();
   try {

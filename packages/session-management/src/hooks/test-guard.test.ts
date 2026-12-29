@@ -402,7 +402,6 @@ function nameUnreadRefused(main: string, away: string, peer: string): [string, R
     asWritten(`${out}; n="a b"; touch $d/$n`, "$d", "$n"),
     asWritten(`${out}; n="*.log"; touch $d/$n`, "$d", "$n"),
     asWritten(`${out}; n="a b"; for p in one two; do :; touch $d/$n-$p; done`, "$d", "$n-$p"),
-    asWritten(`${out}; echo x > "$d/$(date +%s).log"`, "$d", "$(date +%s).log"),
     asWritten(`${out}; for p in one two; do echo x > "$d/\${p%.ts}.log"; done`, "$d", "${p%.ts}.log"),
   ];
 }
@@ -427,6 +426,140 @@ test("3.87 · The test guard judges a test writer's shell write by its folder wh
         if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
       }
       for (const [command, expected] of nameUnreadRefused(main, away, peer)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        const reason = answer === undefined ? "it went through" : refused(answer);
+        if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+});
+
+function substitutionThrough(away: string): string[] {
+  const out = `d="${away}"`;
+  return [
+    'L=$(mktemp -d); for f in a b; do pnpm test $f > "$L/$(basename $f).log" 2>&1; done',
+    "L=$(mktemp -d); for f in a b; do pnpm test $f > $L/$(basename $f).log 2>&1; done",
+    `${out}; echo x > "$d/$(date +%s).log"`,
+    `${out}; echo x > $d/$(date +%s).log`,
+    `${out}; echo x > "$d/\`date +%s\`.log"`,
+    `${out}; echo x > $d/\`date +%s\`.log`,
+    `${out}; echo x > "$d/$(basename "$(dirname "a b/c d")").log"`,
+    `${out}; echo x > $d/$(basename "my file/a b.sh").log`,
+    `${out}; echo x >> "$d/$(echo ')/x' | tr / _).log"`,
+    `${out}; echo x > $d/$(cat ../names/x).log`,
+    `${out}; echo x > "$d/$(date)-$(hostname).log"`,
+    `${out}; for p in one two; do echo x > "$d/$p-$(basename a/b).log"; done`,
+    `${out}; for p in one two; do echo x > $d/$(date)-$p.log; done`,
+    `echo x 2> "${away}/$(date).err"`,
+    `cd "${away}" && echo x > $(date +%s).log`,
+    'echo x > "src/$(date +%s).test.ts"',
+    "echo x > src/$(date +%s).test.ts",
+    "echo x > src/`date +%s`.test.ts",
+    'echo x > "tests/$(basename src/a).ts"',
+    "d=tests; echo x > $d/$(cat ../x).log",
+    "sh -c 'd=tests; echo x > $d/$(date).log'",
+    `${out}; echo x | tee $d/$(date).log`,
+    `${out}; touch "$d/$(date).log"`,
+    `${out}; sed -i s/a/b/ $d/$(date).conf`,
+    `${out}; perl -i -pe s/a/b/ "$d/$(ls a | head -1).conf"`,
+    `${out}; cp src/cart.ts $d/$(date).log`,
+    `${out}; mv "$d/x.tmp" "$d/$(date).log"`,
+    `${out}; install -m 644 src/cart.ts $d/$(date).log`,
+  ];
+}
+
+function substitutionRefused(main: string, away: string, peer: string): [string, RegExp][] {
+  const out = `d="${away}"`;
+  const lane = path.resolve(peer);
+  const resolved = (command: string, ...at: string[]): [string, RegExp] => [command, new RegExp(`${literally(path.join(...at))} is code`)];
+  const inSrc = (command: string, name = "$(…).log"): [string, RegExp] => resolved(command, main, "src", name);
+  const asWritten = (command: string, ...written: string[]): [string, RegExp] => resolved(command, main, ...written);
+  const inner = (command: string): [string, RegExp] => resolved(command, main, "src", "cart.ts");
+  return [
+    inSrc('d=src; echo x > "$d/$(date +%s).log"'),
+    inSrc("d=src; echo x > $d/$(date +%s).log"),
+    inSrc('d=src; echo x >> "$d/`date +%s`.log"'),
+    inSrc("d=src; echo x > $d/`date +%s`.log"),
+    inSrc('echo x > "src/$(basename a/b).log"'),
+    inSrc("echo x > src/$(basename a/b).log"),
+    inSrc("echo x > src/`basename a/b`.log"),
+    inSrc('echo x > "src/$(basename "$(dirname "a b/c d")").log"'),
+    inSrc('echo x > src/$(basename "my file/a b.sh").log'),
+    inSrc(`echo x > "src/$(echo ')/x' | tr / _).log"`),
+    inSrc('echo x > "src/$(cat x/tests/name)"', "$(…)"),
+    inSrc('echo x > "src/$(basename a.test.ts)"', "$(…)"),
+    inSrc("echo x > src/$(basename a/cart.test.ts)", "$(…)"),
+    inSrc('echo x > "src/$(cat x/../../../y).ts"', "$(…).ts"),
+    inSrc("echo x > src/$(cat x/../../../y).ts", "$(…).ts"),
+    inSrc('echo x > "src/$(date)-`hostname`.log"', "$(…)-$(…).log"),
+    inSrc('d=src; for p in one two; do echo x > "$d/$p-$(basename a/b).log"; done', "$p-$(…).log"),
+    inSrc("d=src; for p in one two; do echo x > $d/$(date)-$p.log; done", "$(…)-$p.log"),
+    inSrc('d=src; n=run; echo x > "$d/$n-$(date).log"', "run-$(…).log"),
+    inSrc("cd src && echo x > $(date +%s).log"),
+    inSrc('cd src && echo x > "$(date +%s).log"'),
+    inSrc("sh -c 'd=src; echo x > \"$d/$(date).log\"'"),
+    resolved(`d="${peer}/src"; echo x > "$d/$(date).log"`, lane, "src", "$(…).log"),
+    asWritten('echo x > "$(date +%s).log"', "$(…).log"),
+    asWritten("touch $(date).log", "$(…).log"),
+
+    inSrc('d=src; echo x | tee "$d/$(date).log"'),
+    inSrc("d=src; echo x | tee -a src/cart.test.ts $d/$(date).log"),
+    inSrc("d=src; touch $d/$(date).log"),
+    inSrc("d=src; sed -i s/a/b/ $d/$(date).log"),
+    inSrc('d=src; perl -i -pe s/a/b/ "$d/$(date).log"'),
+    inSrc("d=src; cp a.test.ts $d/$(date).log"),
+    inSrc("d=src; mv a.test.ts $d/$(date).log"),
+    inSrc("d=src; install -m 644 a.test.ts $d/$(date).log"),
+    inSrc('cp -t src "x/$(basename a/cart.test.ts)"', "$(…)"),
+    inSrc("cp -t src x/$(basename a/b).log"),
+
+    asWritten(`${out}; echo x > "$d/$(date)/run.log"`, "$d", "$(date)", "run.log"),
+    asWritten(`${out}; echo x > $d/$(date)/run.log`, "$d", "$(date)", "run.log"),
+    asWritten(`${out}; echo x > "$d/\`date\`/run.log"`, "$d", "`date`", "run.log"),
+    asWritten(`${out}; echo x > $d/\`date\`/run.log`, "$d", "`date`", "run.log"),
+    asWritten(`${out}; echo x | tee $d/run-$(date)/x.log`, "$d", "run-$(date)", "x.log"),
+    asWritten('echo x > "$(pwd)/src/cart.ts"', "$(pwd)", "src", "cart.ts"),
+    asWritten("echo x > $(pwd)/src/cart.ts", "$(pwd)", "src", "cart.ts"),
+    asWritten(`${out}; cd "$d/$(date)" && echo x > run.mjs`, "$d", "$(date)", "run.mjs"),
+    asWritten(`${out}; cd $d/$(date) && echo x > run.mjs`, "$d", "$(date)", "run.mjs"),
+    asWritten(`${out}; echo x > "$d/$(date.log"`, "$d", "$(date.log"),
+    asWritten(`${out}; echo x > "$d/\`date.log"`, "$d", "`date.log"),
+    asWritten(`${out}; echo x > $d/\`date.log`, "$d", "`date.log"),
+    [`${out}; echo x > $d/$(date.log`, new RegExp(`${literally(path.join(main, "$d", "$"))}(\\(date\\.log)? is code`)],
+    asWritten(`${out}; echo x > '$d/$(date).log'`, "$d", "$(date).log"),
+
+    inner(`${out}; echo x > $d/$(touch src/cart.ts).log`),
+    inner(`${out}; echo x > $d/$(cd src && touch cart.ts; date).log`),
+    inner(`f=src/cart.ts; echo x > ${away}/$(touch $f).log`),
+    inner(`${out}; echo x > $d/$(echo $(echo y > src/cart.ts)).log`),
+    inner(`${out}; echo x > $d/\`touch src/cart.ts\`.log`),
+    inner(`${out}; echo x > $d/\`echo y > src/cart.ts; date\`.log`),
+    inner("L=$(tee src/cart.ts < a.txt)"),
+    asWritten(`${out}; echo x > $d/$(cd tests && date).log; echo x > helper.ts`, "helper.ts"),
+  ];
+}
+
+test("3.92 · The test guard judges a test writer's shell write by its folder when only the file name holds a command substitution: outside every checkout or in a tests folder it goes through, in a code folder of a checkout or worktree it is refused naming the resolved folder and the name with each substitution as $(…), a substitution's own text neither moves the folder nor makes the file test code, one before the last slash, in a cd or never closed leaves the path judged as written, and a write made inside a bare substitution is judged as its own", async () => {
+  await withTempDir(async (dir) => {
+    const main = path.join(dir, "main");
+    const lane = path.join(dir, "lane");
+    const outside = path.join(dir, "storytree-lanes");
+    mkdirSync(main);
+    mkdirSync(outside);
+    git(main, "init", "-q", "-b", "main");
+    git(main, "commit", "-q", "--allow-empty", "-m", "start");
+    git(main, "worktree", "add", "-q", "-b", "lane", lane);
+    const away = outside.replaceAll("\\", "/");
+    const peer = lane.replaceAll("\\", "/");
+
+    const wrong: string[] = [];
+    for (const harness of ["claude-code", "codex"] as const) {
+      for (const command of substitutionThrough(away)) {
+        const answer = await shell(harness, "test-writer", command, main);
+        if (answer !== undefined) wrong.push(`${harness}: ${command} should go through, but: ${refused(answer)}`);
+      }
+      for (const [command, expected] of substitutionRefused(main, away, peer)) {
         const answer = await shell(harness, "test-writer", command, main);
         const reason = answer === undefined ? "it went through" : refused(answer);
         if (!expected.test(reason)) wrong.push(`${harness}: ${command} should be refused matching ${expected.source}, but: ${reason}`);

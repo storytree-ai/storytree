@@ -1103,6 +1103,14 @@
             "by": "test-criterion",
             "reason": "A test can plant a plugin beside a package and read both among the folders surveyed."
           }
+        },
+        {
+          "title": "13.26 · A run started under a whole run that still holds the heavy-run lease on this machine and storytree home starts without opening the shared library and takes nothing; once that whole run has released the lease, or its process has gone, the run takes its own hold as a run started alone does",
+          "description": "Each planted mutation run opened the shared library to learn whether its inherited ticket was still held, about 5 s a time from a cloud container, so tests with a 60 s limit timed out. An inherited ticket this machine's home has no live record of is looked up in the library, as before. (increment_e75de7652de1, friction_c41eb00b9e71)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give a nested run a library opener that refuses its calls, and see it start under a live holder and take its own hold once the holder released or was killed."
+          }
         }
       ]
     },

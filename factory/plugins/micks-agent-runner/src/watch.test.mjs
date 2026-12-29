@@ -3497,6 +3497,7 @@ test("16.12 · the red a merge-queue removal for failed checks reads as carries 
     { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [], removedAt: minutes(-20), requeue: "PR_41" });
   const twice = [ejectedAt(-50), ejectedAt(-20, "FAILED_CHECKS")];
   assert.equal(read([verifiedAt(-30)], twice).requeue, "PR_41", "a removal before verify finished does not count");
+  assert.equal(read([verifiedAt(-15)], [ejectedAt(-20)]).requeue, "PR_41", "a verify that passed again after the only removal still allows the put-back");
   assert.equal(read([verifiedAt(-60), verifiedAt(-30)], twice).requeue, "PR_41", "the latest verify, listed last, decides");
   assert.equal(read([verifiedAt(-30), verifiedAt(-60)], twice).requeue, "PR_41", "the latest verify, listed first, decides");
   assert.equal(read([verifiedAt(-60)], [ejectedAt(-40, "merge_conflict"), ejectedAt(-20)]).requeue, "PR_41", "a removal for another reason does not count");

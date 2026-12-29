@@ -543,6 +543,43 @@ test("6.7 · a helper whose file imports the helper it passes its title to from 
   assert.deepEqual({ oneWay: read([]), eachWay: read(['import { mark } from "../testing/helpers.js";']) }, { oneWay: listed, eachWay: listed });
 });
 
+test("6.7 · a helper declared in the test file or imported, with a type annotation or a written-out function type on its name, is read as that helper", (t) => {
+  const declared = (name, type, mark) => [
+    `const ${name}: ${type} = (number, title, body) => {`,
+    `  test(\`\${number} ${mark} \${title}\`, body);`,
+    "};",
+  ];
+  const spelt = "(number: string, title: string, body: () => void) => void";
+  const type = `type Contract = ${spelt};`;
+  const source = (calls) => [
+    'import { test } from "node:test";',
+    'import { theirs, theirsSpelt } from "./testing/work.js";',
+    type,
+    ...declared("named", "Contract", "named"),
+    ...declared("full", spelt, "full"),
+    ...calls,
+    "",
+  ].join("\n");
+  const { dir, git } = repository(t, {
+    "src/testing/work.ts": moduleOf(type, ...declared("theirs", "Contract", "theirs"), ...declared("theirsSpelt", spelt, "spelt")).replace(/^const /gm, "export const "),
+    "src/a.test.ts": source([]),
+  });
+  write(dir, { "src/a.test.ts": source([
+    'named("8.1", "typed by name", () => {});',
+    'full("8.2", "typed in full", () => {});',
+    'theirs("8.3", "imported, typed by name", () => {});',
+    'theirsSpelt("8.4", "imported, typed in full", () => {});',
+  ]) });
+  git("add", "-A");
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), [
+    "8.1 named typed by name",
+    "8.2 full typed in full",
+    "8.3 theirs imported, typed by name",
+    "8.4 spelt imported, typed in full",
+  ]);
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {

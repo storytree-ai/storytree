@@ -141,7 +141,7 @@ test("1.6: a !command that could not reach its host is marked unreachable, one r
   });
 });
 
-test("with no home given, a save in this process or a child lands under the test file's throwaway folder", async () => {
+test("1.1: with no home given, a save in this process or a child lands under the test file's throwaway folder", async () => {
   const tsx = import.meta.resolve("tsx");
   const index = new URL("./index.ts", import.meta.url).href;
   const inChild = (name: string) => new Promise<void>((resolve, reject) => {

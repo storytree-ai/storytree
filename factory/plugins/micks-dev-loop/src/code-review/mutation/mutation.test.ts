@@ -1797,7 +1797,7 @@ test("20.69 · an edited test file that does not exist at the commit its old ver
   }
 });
 
-test("20.15 · with an edited test's breaks under way,a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
+test("20.15 · with an edited test's breaks under way, a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
   const dir = weakenedCheckout();
   try {
     const from = execFileSync("git", ["rev-parse", "origin/main"], { cwd: dir, encoding: "utf8" }).trim();

@@ -428,19 +428,22 @@ test("3.19 · an ENOTSUP from linking the lock is not tried again: the work runs
   assert.deepEqual(readdirSync(gitDir), []);
 });
 
-test("3.19 · an ENOTSUP linking or an EIO reading never overtakes a live holder's standing lock: at the wait's limit the run gives up, naming the lock file, and the holder when its record can be read", (t) => {
+test("3.19 · an ENOTSUP linking, an EIO reading or an ENOSPC writing the run's scratch file never overtakes a live holder's standing lock: at the wait's limit the run gives up, naming the lock file, and the holder when its record can be read", (t) => {
   answering(t, () => undefined);
   const advance = skewedClock(t);
   const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
   const link = ["linkSync", "ENOTSUP"];
   const read = ["readFileSync", "EIO"];
-  const runs = [[[link], true], [[read], false], [[link, read], false]].map(([faulted, readable]) => {
+  const write = ["writeFileSync", "ENOSPC"];
+  const runs = [[[link], true], [[read], false], [[link, read], false], [[write], true]].map(([faulted, readable]) => {
     const what = faulted.map((fault) => fault.join(" ")).join(" and ");
     const { gitDir, lock } = gitDirIn(t);
     writeFileSync(lock, record(OTHER));
     const lines = [];
+    const beside = (target) => target.startsWith(`${lock}.`);
     const fault = () => {
-      const restores = faulted.map(([name, code]) => failing(t, name, lock, code, aSecondEach));
+      const restores = faulted.map(([name, code]) => failing(t, name, name === "writeFileSync" ? beside : lock, code, aSecondEach));
+      if (faulted.includes(write)) restores.push(failing(t, "readFileSync", lock, "EIO", () => (advance(1_000), false)));
       return () => restores.forEach((restore) => restore());
     };
     const from = Date.now();

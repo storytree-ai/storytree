@@ -301,6 +301,126 @@ test("13.13 HOLDER_ENV carries only the granted ticket while it is held, so a ne
   assert.deepEqual(await tickets(), []);
 });
 
+async function wholeRunInAnotherProcess(t) {
+  const { dir, env, start } = commandMachine(t);
+  const machine = heavyLock.machineLabel({ env, home: dir });
+  const reader = await leaseReader(t, dir, machine);
+  const stopFile = path.join(dir, "stop-holder");
+  const holder = start(["--input-type=module", "-e", `
+    import { existsSync } from 'node:fs';
+    import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
+    const release = await acquireHeavyLock({ root: process.cwd(), what: 'holder' });
+    console.log('under ' + JSON.stringify(process.env));
+    let released = false;
+    setInterval(async () => {
+      if (released || !existsSync(${JSON.stringify(stopFile)})) return;
+      released = true;
+      await release();
+      console.log('released');
+    }, 25);
+  `]);
+  await until(() => /^under .*\n/m.test(holder.output()));
+  const under = JSON.parse(holder.output().match(/^under (.*)$/m)[1]);
+  const [held] = await reader.tickets();
+  assert.ok(held?.heldAt, "the whole run holds the lease");
+  assert.equal(under[HOLDER_ENV], held.ticket, "what it starts carries its ticket");
+  return { dir, machine, reader, holder, stopFile, under, ticket: held.ticket };
+}
+
+function startedAlone(env) {
+  const alone = { ...env };
+  delete alone[HOLDER_ENV];
+  return alone;
+}
+
+async function freeLightSlots(dir, env) {
+  const releases = [];
+  try {
+    for (;;) releases.push(await acquireHeavyLock({ root: dir, what: "probe", scope: "files", waitMs: 0, pollMs: 10, env: startedAlone(env), leases: leaseOpener(), log: () => {} }));
+  } catch (error) {
+    assert.match(error.message, /waiting for a light slot/);
+    return releases.length;
+  } finally {
+    for (const release of releases) release();
+  }
+}
+
+for (const [which, scope] of [["a whole run", undefined], ["a run of named test files", "files"]]) {
+  test(`13.26 · ${which} started under a whole run that still holds the lease starts without opening the shared library, takes no ticket and no light slot, and releases nothing`, { timeout: 60_000 }, async (t) => {
+    const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t);
+    const queued = async () => (await reader.tickets()).map((entry) => entry.ticket);
+    let opened = 0;
+    const leases = async () => {
+      opened += 1;
+      throw new Error("the shared library was opened");
+    };
+    const env = { ...under };
+    let release;
+    await assert.doesNotReject(async () => {
+      release = await acquireHeavyLock({ root: dir, what: "nested", scope, waitMs: 0, env, leases, log: () => {} });
+    }, "the nested run starts though the library opener refuses every call");
+    assert.equal(opened, 0, "the shared library was never opened");
+    assert.deepEqual(await queued(), [ticket]);
+    assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS);
+    await release();
+    assert.equal(env[HOLDER_ENV], ticket);
+    assert.deepEqual(await queued(), [ticket]);
+  });
+}
+
+test("13.26 · a run carrying the ticket of a whole run takes its own hold under another machine's label, and once that whole run has released the lease while its process lives on", { timeout: 60_000 }, async (t) => {
+  const { dir, machine, reader, holder, stopFile, under, ticket } = await wholeRunInAnotherProcess(t);
+  const elsewhere = await leaseReader(t, dir, `${machine}-elsewhere`);
+  const run = (env, extra) => acquireHeavyLock({ root: dir, what: "later", waitMs: 0, pollMs: 10, env, leases: leaseOpener(), headroom: cramped, log: () => {}, ...extra });
+  const held = async (queue) => (await queue.tickets()).filter((entry) => entry.heldAt !== undefined).map((entry) => entry.ticket);
+
+  const foreign = { ...under };
+  const releaseForeign = await run(foreign, { machine: `${machine}-elsewhere` });
+  assert.notEqual(foreign[HOLDER_ENV], ticket);
+  assert.deepEqual(await held(elsewhere), [foreign[HOLDER_ENV]]);
+  await releaseForeign();
+
+  writeFileSync(stopFile, "stop");
+  await until(() => holder.output().includes("released"));
+  assert.equal(holder.child.exitCode, null, "the released run's process lives on");
+  assert.deepEqual(await reader.tickets(), []);
+  const other = startedAlone(under);
+  const releaseOther = await run(other);
+  const late = { ...under };
+  const releaseLate = await run(late, { headroom: roomy });
+  assert.notEqual(late[HOLDER_ENV], ticket);
+  assert.deepEqual(await held(reader), [other[HOLDER_ENV], late[HOLDER_ENV]]);
+  await releaseLate();
+  await releaseOther();
+  assert.deepEqual(await reader.tickets(), []);
+
+  const files = { ...under };
+  const releaseFiles = await run(files, { scope: "files" });
+  assert.notEqual(files[HOLDER_ENV], ticket);
+  assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS - 1);
+  releaseFiles();
+});
+
+test("13.26 · a run carrying the ticket of a whole run whose process was killed takes its own hold", { timeout: 60_000 }, async (t) => {
+  const { dir, reader, holder, under, ticket } = await wholeRunInAnotherProcess(t);
+  holder.child.kill("SIGKILL");
+  await holder.done;
+  const run = (env, scope) => acquireHeavyLock({ root: dir, what: "later", scope, waitMs: 0, pollMs: 10, env, leases: leaseOpener(), headroom: cramped, log: () => {} });
+
+  const files = { ...under };
+  const releaseFiles = await run(files, "files");
+  assert.notEqual(files[HOLDER_ENV], ticket);
+  assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS - 1);
+  releaseFiles();
+
+  const whole = { ...under };
+  const releaseWhole = await run(whole);
+  assert.notEqual(whole[HOLDER_ENV], ticket);
+  assert.deepEqual((await reader.tickets()).map((entry) => ({ ticket: entry.ticket, pid: entry.pid, held: entry.heldAt !== undefined })), [{ ticket: whole[HOLDER_ENV], pid: process.pid, held: true }]);
+  await releaseWhole();
+  assert.deepEqual(await reader.tickets(), []);
+});
+
 test("13.15 cancelling a waiting capture starts no command, removes its waiting ticket and leaves the current holder alone", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Windows cannot send a catchable signal to another Node process" }, async (t) => {
   const { dir, start, wrapper } = commandMachine(t);
   const { tickets } = await leaseReader(t, dir);

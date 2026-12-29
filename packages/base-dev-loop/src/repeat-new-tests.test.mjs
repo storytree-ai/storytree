@@ -580,6 +580,104 @@ test("6.7 · a helper declared in the test file or imported, with a type annotat
   ]);
 });
 
+const checksModule = (mark) => [
+  'import { appendFileSync } from "node:fs";',
+  'import { test } from "node:test";',
+  'const note = (name) => appendFileSync("ran.txt", name + "\\n");',
+  `export const check = (number, title, data) => test(\`\${number} \${title}\`, () => note(\`${mark}\${number} \${title}\`));`,
+  "export const named = (name) => test(`1.1 ${name}`, () => note(`1.1 ${name}`));",
+  "export const held = (number, title, body) => test(`${number} ${title}`, body);",
+  "",
+].join("\n");
+const checking = (names, calls, from = "checks") => [`import { ${names} } from "./testing/${from}.mjs";`, "const rows = [];", "const columns = [];", "const shared = () => {};", ...calls, ""].join("\n");
+
+test("6.7 · a helper call holding no function of its own is not new only when its title after the number, its other arguments and the helper's test body match one the change takes away, while a call holding its own function is matched by that function", (t) => {
+  const { dir, git } = repository(t, {
+    "testing/checks.mjs": checksModule(""),
+    "testing/loose.mjs": checksModule("loose "),
+    "old/testing/checks.mjs": checksModule(""),
+    "old/b.test.mjs": checking("check", ['check("5.4", "kept when moved with its helper");', 'check("5.41", "kept with its data when moved", "rows");']),
+    "a.test.mjs": checking("check, named, held", [
+      'check("5.1", "reads a row");',
+      'named("opens the door");',
+      'named("kept in another file");',
+      'check("5.3", "kept when renumbered");',
+      'check("5.5", "holds nothing", null);',
+      'check("5.7", "holds a shared function", shared);',
+      'check("5.9", "kept with nothing", null);',
+      'check("5.10", "swaps its names", rows);',
+      'check("5.12", "swaps its text", "rows");',
+      'check("5.21", "turns a => b");',
+      'held("5.30", "old words", () => { kept(1); });',
+      'held("5.31", "older words", function () { kept(2); });',
+    ]),
+    "c.test.mjs": checking("check", ['check("5.11", "checked by another body");']),
+  });
+  mkdirSync(path.join(dir, "new"));
+  git("mv", "old/testing", "new/testing");
+  git("mv", "old/b.test.mjs", "new/b.test.mjs");
+  write(dir, {
+    "new/b.test.mjs": checking("check", ['check("6.4", "kept when moved with its helper");', 'check("6.41", "kept with its data when moved", "rows");']),
+    "a.test.mjs": checking("check, named, held", [
+      'check("5.2", "writes a row");',
+      'named("shuts the door");',
+      'check("6.3", "kept when renumbered");',
+      'check("5.6", "holds nothing either", null);',
+      'check("5.8", "holds that function too", shared);',
+      'check("6.9", "kept with nothing", null);',
+      'check("6.10", "swaps its names", columns);',
+      'check("6.12", "swaps its text", "columns");',
+      'check("5.22", "turns a function into c");',
+      'held("5.32", "new words", () => { kept(1); });',
+      'held("5.33", "newer words", function () { kept(2); });',
+    ]),
+    "c.test.mjs": checking("check", ['check("6.11", "checked by another body");'], "loose"),
+    "e.test.mjs": checking("named", ['named("kept in another file");']),
+  });
+  git("add", "-A");
+
+  const found = changeNewTests(dir);
+  assert.deepEqual(found.map(({ file, test }) => `${file} › ${test}`).sort(), [
+    "a.test.mjs › 1.1 shuts the door",
+    "a.test.mjs › 5.2 writes a row",
+    "a.test.mjs › 5.22 turns a function into c",
+    "a.test.mjs › 5.6 holds nothing either",
+    "a.test.mjs › 5.8 holds that function too",
+    "a.test.mjs › 6.10 swaps its names",
+    "a.test.mjs › 6.12 swaps its text",
+    "c.test.mjs › 6.11 checked by another body",
+  ]);
+  assert.deepEqual(repeating(t, dir, found), fiveEach(["1.1 shuts the door", "5.2 writes a row", "5.22 turns a function into c", "5.6 holds nothing either",
+    "5.8 holds that function too", "6.10 swaps its names", "6.12 swaps its text", "loose 6.11 checked by another body"]));
+});
+
+test("6.5 · --moved-from lists a title-only helper call the other folder holds, and not one whose title, other argument or helper test body differs there", (t) => {
+  const there = repository(t, {
+    "tools/testing/checks.mjs": checksModule(""),
+    "tools/a.test.mjs": checking("check", ['check("9.1", "over there");', 'check("9.4", "takes text", "rows");']),
+    "tools/b.test.mjs": checking("check", ['check("9.3", "checked differently");']),
+  });
+  const { dir, git } = repository(t, { "packages/base-dev-loop/package.json": "{}\n" });
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  write(dir, {
+    "packages/thing/src/testing/checks.mjs": checksModule(""),
+    "packages/thing/src/testing/loose.mjs": checksModule("loose "),
+    "packages/thing/src/b.test.mjs": checking("check", ['check("1.1", "something else");', 'check("1.2", "over there");', 'check("1.4", "takes text", "columns");']),
+    "packages/thing/src/c.test.mjs": checking("check", ['check("1.3", "checked differently");'], "loose"),
+  });
+  commit();
+
+  const wrote = spawnSync(process.execPath, [COMMAND, "--moved-from", there.dir], { cwd: dir, encoding: "utf8", timeout: 120_000 });
+  assert.equal(wrote.status, 0, `${wrote.stdout}${wrote.stderr}`);
+  commit();
+
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test).sort(), ["1.1 something else", "1.3 checked differently", "1.4 takes text"]);
+  assert.match(wrote.stdout, /listed 1 of 4 new tests as moved/);
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {

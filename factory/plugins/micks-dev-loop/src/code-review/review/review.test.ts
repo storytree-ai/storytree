@@ -3341,6 +3341,80 @@ test("15.47 · after a branch merges an origin/main that added a helper to a mod
   }
 });
 
+const checksModule = (use: string) => [
+  'import { test } from "node:test";',
+  `export const check = (number: string, title: string, data?: unknown) => test(\`\${number} \${title}\`, () => { ${use}(data); });`,
+  "export const named = (name: string) => test(`1.1 ${name}`, () => { use(name); });",
+  "export const held = (number: string, title: string, body: () => void) => test(`${number} ${title}`, body);",
+  "",
+].join("\n");
+
+const checking = (names: string, calls: readonly string[], from = "checks") => [`import { ${names} } from "./testing/${from}.js";`, "const rows = [];", "const columns = [];", "const shared = () => {};", ...calls, ""].join("\n");
+
+test("15.91 · a helper call holding no function of its own is not new only when its title after the number, its other arguments and the helper's test body match one the change takes away, so a different one is listed unred, while a call holding its own function is matched by that function", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const at = "packages/library/src";
+    put({
+      [`${at}/testing/checks.ts`]: checksModule("use"),
+      [`${at}/testing/loose.ts`]: checksModule("skip"),
+      [`${at}/old/testing/checks.ts`]: checksModule("use"),
+      [`${at}/old/b.test.ts`]: checking("check", ['check("5.4", "kept when moved with its helper");', 'check("5.41", "kept with nothing when moved", null);']),
+      [`${at}/a.test.ts`]: checking("check, named, held", [
+        'check("5.1", "reads a row");',
+        'named("opens the door");',
+        'named("kept in another file");',
+        'check("5.3", "kept when renumbered");',
+        'check("5.5", "holds nothing", null);',
+        'check("5.7", "holds a shared function", shared);',
+        'check("5.9", "kept with nothing", null);',
+        'check("5.10", "swaps its names", rows);',
+        'check("5.21", "turns a => b");',
+        'held("5.30", "old words", () => { kept(1); });',
+        'held("5.31", "older words", function () { kept(2); });',
+      ]),
+      [`${at}/c.test.ts`]: checking("check", ['check("5.11", "checked by another body");']),
+    });
+    git("commit", "-qm", "tests");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    mkdirSync(join(dir, at, "new"));
+    git("mv", `${at}/old/testing`, `${at}/new/testing`);
+    git("mv", `${at}/old/b.test.ts`, `${at}/new/b.test.ts`);
+    put({
+      [`${at}/new/b.test.ts`]: checking("check", ['check("6.4", "kept when moved with its helper");', 'check("6.41", "kept with nothing when moved", null);']),
+      [`${at}/a.test.ts`]: checking("check, named, held", [
+        'check("5.2", "writes a row");',
+        'named("shuts the door");',
+        'check("6.3", "kept when renumbered");',
+        'check("5.6", "holds nothing either", null);',
+        'check("5.8", "holds that function too", shared);',
+        'check("6.9", "kept with nothing", null);',
+        'check("6.10", "swaps its names", columns);',
+        'check("5.22", "turns a function into c");',
+        'held("5.32", "new words", () => { kept(1); });',
+        'held("5.33", "newer words", function () { kept(2); });',
+      ]),
+      [`${at}/c.test.ts`]: checking("check", ['check("6.11", "checked by another body");'], "loose"),
+      [`${at}/e.test.ts`]: checking("named", ['named("kept in another file");']),
+    });
+    git("commit", "-qm", "swap and move");
+
+    const listed = redsOf(branchDiff(dir, "origin/main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => `${a.file} ${a.test}`.localeCompare(`${b.file} ${b.test}`, "en"));
+    assert.deepEqual(listed, [
+      { file: `${at}/a.test.ts`, test: "1.1 shuts the door", red: false },
+      { file: `${at}/a.test.ts`, test: "5.2 writes a row", red: false },
+      { file: `${at}/a.test.ts`, test: "5.22 turns a function into c", red: false },
+      { file: `${at}/a.test.ts`, test: "5.6 holds nothing either", red: false },
+      { file: `${at}/a.test.ts`, test: "5.8 holds that function too", red: false },
+      { file: `${at}/a.test.ts`, test: "6.10 swaps its names", red: false },
+      { file: `${at}/c.test.ts`, test: "6.11 checked by another body", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

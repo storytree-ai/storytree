@@ -3,6 +3,7 @@ export { LaterWriterError, NumberTakenError, StaleRevertError, listed, pickField
 export { PgTransactions, WRITE_LOCK, hasQuietSeq, marksOutsideRead, takeWriteLock } from "./pg.js";
 export { WAIT_MS, seconds, waitsOf, type PoolWaits } from "./waits.js";
 export { SEED_CONNECTION } from "./seed-connection.js";
+export { inTurn } from "./turns.js";
 export type {
   EditInput,
   HistoryEntry,

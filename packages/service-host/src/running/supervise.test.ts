@@ -117,3 +117,30 @@ test("1.4 · Stopping the host signals each service, and kills any still running
   await clock.move(3_600_000);
   assert.equal(kids.started.length, 2, "a stopped host starts nothing again");
 });
+
+test("1.4 · Stopping the host while a restart waits for the old run to end starts nothing again", async () => {
+  const clock = handClock();
+  const kids = children();
+  kids.hold();
+  const host = new Supervisor({ clock, start: kids.start(clock), log: () => {} });
+  host.set([{ id: "voice/listen", run: "always" }]);
+  assert.equal(host.restart("voice/listen"), true);
+  const stopping = host.stop();
+  kids.started[0]!.end(0);
+  await stopping;
+  await clock.move(3_600_000);
+  assert.equal(kids.started.length, 1, "the waiting restart starts nothing once the host has stopped");
+});
+
+test("1.4 · Switching a service off while its restart waits for the old run to end starts nothing again", async () => {
+  const clock = handClock();
+  const kids = children();
+  kids.hold();
+  const host = new Supervisor({ clock, start: kids.start(clock), log: () => {} });
+  host.set([{ id: "voice/listen", run: "always" }]);
+  assert.equal(host.restart("voice/listen"), true);
+  host.set([]);
+  kids.started[0]!.end(0);
+  await clock.move(3_600_000);
+  assert.equal(kids.started.length, 1, "the waiting restart starts nothing once the service is switched off");
+});

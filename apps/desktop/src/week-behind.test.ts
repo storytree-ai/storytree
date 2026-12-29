@@ -199,10 +199,14 @@ test("1.54 · an app that had already ended by itself is given with its exit cod
   assert.equal(result.hung, false);
 });
 
-test("1.54 · an app is ended by SIGTERM, one still there after its time to quit is killed and hung, and one a signal had ended is given with that signal", {
+const QUITS = 'process.on("SIGTERM", () => process.exit(7)); setInterval(() => {}, 1000); console.log("ready")';
+const STAYS = 'process.on("SIGTERM", () => console.log("told")); setInterval(() => {}, 1000); console.log("ready")';
+const SIGNALS = {
   skip: process.platform === "win32" && "platform:win32: Windows delivers no SIGTERM to a process",
   timeout: scaled(60_000),
-}, async (t) => {
+};
+
+test("1.54 · an app is ended by SIGTERM, one still there after its time to quit is killed and hung, and one a signal had ended is given with that signal", SIGNALS, async (t) => {
   const endApp = await exported("endApp");
 
   const killed = running(t, 'process.kill(process.pid, "SIGKILL")');
@@ -211,22 +215,44 @@ test("1.54 · an app is ended by SIGTERM, one still there after its time to quit
   assert.deepEqual(already.ended, { code: null, signal: "SIGKILL" });
   assert.equal(already.hung, false);
 
-  const quits = running(t, 'process.on("SIGTERM", () => process.exit(7)); setInterval(() => {}, 1000); console.log("ready")');
+  const quits = running(t, QUITS);
   await once(quits.stdout!, "data");
-  const quit = await endApp(quits, { quitMs: scaled(20_000) });
+  const quit = await endApp(quits, { quitMs: scaled(20_000), wait: () => new Promise<void>(() => {}) });
   assert.equal(quit.ended, undefined);
   assert.equal(quit.hung, false);
   assert.equal(quits.exitCode, 7, "it was sent SIGTERM and had ended when the answer came");
 
-  const stays = running(t, 'process.on("SIGTERM", () => console.log("told")); setInterval(() => {}, 1000); console.log("ready")');
-  let said = "";
-  stays.stdout!.on("data", (chunk) => { said += chunk; });
-  await waitUntil(() => said.includes("ready"), 10_000, "the app that ignores SIGTERM to start");
-  const hung = await endApp(stays, { quitMs: scaled(2_000) });
+  const stays = running(t, STAYS);
+  const says = talking(stays);
+  assert.equal(await says(), "ready");
+  const asked: number[] = [];
+  let heard: string | undefined;
+  const hung = await endApp(stays, {
+    quitMs: 4_321,
+    wait: async (ms: number) => {
+      asked.push(ms);
+      heard = await says();
+    },
+  });
+  assert.deepEqual(asked, [4_321], "the wait it was given is asked, once, for the time to quit");
+  assert.equal(heard, "told", "it was told to quit and was still there when its time ran out");
   assert.equal(hung.ended, undefined);
   assert.equal(hung.hung, true);
   assert.equal(stays.signalCode, "SIGKILL", "it was killed and had ended when the answer came");
-  assert.match(said, /told/);
+});
+
+test("1.54 · given no wait, an app that quits within its time to quit is not hung, and one that ignores SIGTERM is killed and hung", SIGNALS, async (t) => {
+  const endApp = await exported("endApp");
+
+  const quits = running(t, QUITS);
+  await once(quits.stdout!, "data");
+  assert.deepEqual(await endApp(quits, { quitMs: scaled(20_000) }), { ended: undefined, hung: false });
+  assert.equal(quits.exitCode, 7);
+
+  const stays = running(t, STAYS);
+  await once(stays.stdout!, "data");
+  assert.deepEqual(await endApp(stays, { quitMs: 50 }), { ended: undefined, hung: true });
+  assert.equal(stays.signalCode, "SIGKILL");
 });
 
 test("1.56 · what a run saw is kept in the folder, made if missing: every output, the memory readings and the app's logs", async (t) => {

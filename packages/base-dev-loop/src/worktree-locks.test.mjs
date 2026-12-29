@@ -481,7 +481,7 @@ test("3.19 · a lock let go between the waiter's failed link and its read of it 
   assert.deepEqual(readdirSync(gitDir), []);
 });
 
-test("3.19 · a takeover claim of the run's own that cannot be removed does not make it wait on itself: it takes the dead holder's lock and runs its work", (t) => {
+test("3.19 · a takeover claim of the run's own that cannot be removed does not make it wait on itself: it takes the dead holder's lock and runs its work, and never empties that claim under a process reading it", (t) => {
   answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
   const { gitDir, lock } = gitDirIn(t);
   writeFileSync(lock, record(DEAD));
@@ -489,8 +489,24 @@ test("3.19 · a takeover claim of the run's own that cannot be removed does not 
   let lockRemovals = 0;
   const lockOnceClaimAlways = (_, target) => target !== lock || ++lockRemovals === 1;
   const lines = [];
-  const fault = () => failing(t, "rmSync", lockOrClaim, "EPERM", lockOnceClaimAlways);
+  const readMidRewrite = [];
+  const readingAsARewriteTruncates = (_, target) => {
+    if (existsSync(target)) {
+      fs.truncateSync(target);
+      const claims = readdirSync(gitDir).filter((name) => name !== LOCK && !name.includes(`.${process.pid}.`));
+      readMidRewrite.push(...claims.map((name) => readUnfailed(path.join(gitDir, name), "utf8")));
+    }
+    return false;
+  };
+  const fault = () => {
+    const restores = [
+      failing(t, "rmSync", lockOrClaim, "EPERM", lockOnceClaimAlways),
+      failing(t, "writeFileSync", (target) => target.startsWith(`${lock}.${process.pid}.`), "EIO", readingAsARewriteTruncates),
+    ];
+    return () => restores.forEach((restore) => restore());
+  };
   const { heldBy, result } = install(lock, { waitMs: 100, log: (line) => lines.push(line), fault });
+  assert.deepEqual(readMidRewrite, [], "the claim is never emptied under a process reading it");
   assert.deepEqual(heldBy, [process.pid], result.message);
   assert.equal(result, "done");
   assert.deepEqual(lines, [], "nothing is waited for");

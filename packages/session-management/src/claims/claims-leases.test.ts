@@ -11,6 +11,7 @@ import { closeOut } from "../sessions/index.js";
 import { openActivityLog } from "../activity/index.js";
 import { readClaims } from "../index.js";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { claim, closed, holdForPull, land, letGo, release, releaseFor, type MergeWatch } from "./index.js";
 import { endMergedClaims } from "./merges.js";
 import { arcOf, clockPastLastLine, withWorld } from "../testing/claims-world.js";
@@ -233,7 +234,7 @@ test("5.96 · a successful claim of an increment waiting on a capability no othe
   await withWorld(async ({ library, emailForm, as }) => {
     const { park } = await arcOf(library);
     const fix = await park("speed fix");
-    await library.addWait(fix, emailForm, "refused: another session holds it");
+    await workRecords(library).addWait(fix, emailForm, "refused: another session holds it");
     assert.deepEqual(await storedWaitsOn(library, fix), [emailForm], "the earlier refused start left its wait");
 
     const answer = await claim(as("B"), fix, "fixing speed");
@@ -246,7 +247,7 @@ test("5.96 · while another live session holds the capability the increment clai
   await withWorld(async ({ library, emailForm, as }) => {
     const { park } = await arcOf(library);
     const fix = await park("speed fix");
-    await library.addWait(fix, emailForm, "refused: another session holds it");
+    await workRecords(library).addWait(fix, emailForm, "refused: another session holds it");
     assert.equal((await claim(as("C"), emailForm, "building the form")).ok, true);
 
     const answer = await claim(as("B"), fix, "fixing speed");

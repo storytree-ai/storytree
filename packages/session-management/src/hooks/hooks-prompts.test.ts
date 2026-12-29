@@ -11,6 +11,7 @@ import { frictionParts } from "@storytree/friction/closing";
 import { readSettings, setSetting } from "@storytree/project-and-caller";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { recorded, runHook, storytreeHome, projectFolder, addedContext, prompted, useHookBuild } from "../testing/hook-world.js";
 
 useHookBuild();
@@ -90,8 +91,8 @@ test("3.58 at each prompt, a session whose claims lapsed without its asking (the
     const library = await storytree.openProject(project);
     const story = (await library.addStory({ title: "Viewer" })).id;
     const page = (await library.addCapability({ title: "Stats page", story })).id;
-    const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [story] });
-    const work = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [page] })).id;
+    const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [story] });
+    const work = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [page] })).id;
     await withTempDir(async (dir) => {
       const folder = await projectFolder(dir, project);
       const home = storytreeHome(dir, true);
@@ -128,7 +129,7 @@ test("3.58 at each prompt, a session whose claims lapsed without its asking (the
       assert.equal((await claim({ ...as, session: `${project}-other` }, work, "taking up the stats page")).ok, true);
       assert.equal(await ask(), undefined, "work another session claimed since is not offered to claim again");
 
-      const next = (await library.addIncrement({ arc: arc.id, title: "stats chart", objective: "stats chart", body: "stats chart" })).id;
+      const next = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats chart", objective: "stats chart", body: "stats chart" })).id;
       assert.equal((await claim(as, next, "driving the stats chart")).ok, true);
       await log.append(project, { session, harness: "claude-code", source: "hook", folder, kind: "session-ended", reason: "other" });
       const taker = `${project}-taker`;

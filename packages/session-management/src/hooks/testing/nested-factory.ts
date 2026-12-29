@@ -4,6 +4,7 @@ import path from "node:path";
 import { connect } from "@storytree/library";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { openActivityLog } from "../../activity/index.js";
 import { claim } from "../../claims/index.js";
 import { projectFolder, storytreeHome } from "../../testing/hook-world.js";
@@ -56,8 +57,8 @@ export async function inNestedFactory(body: (world: NestedFactory) => Promise<vo
       const voice = (await library.projectTree()).stories.find((story) => story.id === imported.story)!;
       const idOf = (title: string) => voice.capabilities.find((one) => one.title === title)!.id;
       const [listen, tools, speak] = [idOf("1 · Listening"), idOf("2 · The read tools"), idOf("3 · Speaking")];
-      const arc = await library.createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
-      const park = async (title: string, capability: string) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities: [capability] })).id;
+      const arc = await workRecords(library).createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
+      const park = async (title: string, capability: string) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities: [capability] })).id;
       const held = await park("listening", listen);
       const mine = await park("speaking", speak);
       assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, held, "driving listening")).ok, true);

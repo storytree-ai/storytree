@@ -8,6 +8,7 @@ import { readClaims } from "../index.js";
 import { runHook } from "../hooks/index.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, testServerDataDir } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { claim, claimRefusal, holdForPull, release, type MergedPull, type MergeWatch } from "./index.js";
 import { allMergedPullsThrough, allOpenPullsThrough, boardClaims, queuedPullsThrough, due, endMergedClaims, mergedPullsThrough, projectTempFile } from "./merges.js";
 import { NOTICEBOARD_BOARD } from "./board-verbs.js";
@@ -165,10 +166,10 @@ test("5.115 · a capability claim refused under 5.76 records the held capability
 
 test("5.37 when a claim on an increment ends because its branch's pull request merged, that increment's pending plan changes are applied first, marked with the pull request and written by the session that saw the merge", async () => {
   await withWorld(async ({ log, library, project, emailForm, as }) => {
-    const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors can sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Rename the email form." });
+    const arc = await workRecords(library).createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Rename the email form." });
     assert.equal((await claim(as("A", { branch: "feature/signup" }), increment.id, "renaming the form")).ok, true);
-    await library.pendChange(increment.id, { record: emailForm, fields: { title: "Address form" } });
+    await workRecords(library).pendChange(increment.id, { record: emailForm, fields: { title: "Address form" } });
 
     const mergedAt = new Date(Date.now() + 60_000).toISOString();
     const merges: MergeWatch = { mergedPulls: async (_folder, branch) => (branch === "feature/signup" ? [{ number: 7, mergedAt }] : []), everyMs: 0 };
@@ -176,7 +177,7 @@ test("5.37 when a claim on an increment ends because its branch's pull request m
     const reach = async () => ({
       applyPending: async (id: string, pr?: string, options?: WriteOptions) => {
         assert.deepEqual((await readClaims(log, project)).map(({ increment }) => increment), [increment.id], "applied before the claim ends");
-        const done = await library.applyPending(id, pr, options);
+        const done = await workRecords(library).applyPending(id, pr, options);
         applied = done?.applied;
         return done;
       },
@@ -198,7 +199,7 @@ test("5.37 the noticeboard, which the box's runner and watcher read from the mai
       const { park } = await arcOf(library);
       const work = await park("email form", [emailForm]);
       assert.ok((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok);
-      await library.pendChange(work, { record: emailForm, fields: { title: "Address form" } });
+      await workRecords(library).pendChange(work, { record: emailForm, fields: { title: "Address form" } });
       await holdForPull(as("C"), "A", 12, "feature/signup");
       const bin = path.join(dir, "bin");
       mkdirSync(bin);

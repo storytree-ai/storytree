@@ -10,6 +10,7 @@ import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-f
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { withLibrary } from "../testing/library.js";
@@ -148,7 +149,7 @@ test("18.2 · `schedule ran` records a scheduled process's run with its outcome,
     const feedback = await library.writeKnowledge("process", { ...PROCESS, title: "Route the feedback", schedule: "every run", precheck: "feedback-waiting" });
     const note = await sendFeedback(library, NOTE);
     await assert.rejects(ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS), VerbRefusal, "skipped is refused while its precheck finds work");
-    const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
+    const own = await workRecords(library).createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
     await routeFeedback(library, note.id, { route: "closed", arc: own.id, routeReason: "covered" });
     assert.match((await ran.act({ process: feedback.id, outcome: "skipped" }, context, WORDS)).text, /: skipped, no feedback note waits to be routed\.$/);
     const [skippedLine] = await log.lines(context.project, { kinds: ["process-ran"], latestBy: ["process"] }).then((lines) => lines.filter((line) => line.kind === "process-ran" && line.process === feedback.id));
@@ -195,34 +196,34 @@ test("18.4 · a process with the precheck questions-to-prep is due only while an
     assert.equal(await skippedFor(), "no question waits to be prepped or scored");
 
     const ask = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-    const parkedArc = await library.createArc({ title: "Later", intent: "Some day", endState: "Done" });
-    await library.raiseQuestion({ ...ask, arc: parkedArc.id, title: "Parked provider" });
+    const parkedArc = await workRecords(library).createArc({ title: "Later", intent: "Some day", endState: "Done" });
+    await workRecords(library).raiseQuestion({ ...ask, arc: parkedArc.id, title: "Parked provider" });
     assert.equal(await isDue(), true, "an open question with no prep mark is work");
-    await library.parkArc(parkedArc.id);
+    await workRecords(library).parkArc(parkedArc.id);
     assert.equal(await isDue(), false, "a question on a parked arc waits for no prep");
 
-    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
-    const question = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
+    const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+    const question = (await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
     assert.equal(await isDue(), true);
     await assert.rejects(ran.act({ process: prep.id, outcome: "skipped" }, context, WORDS), VerbRefusal, "skipped is refused while a question waits");
-    await library.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
-    await library.prepQuestion(question, { stance: "agrees" });
+    await workRecords(library).predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+    await workRecords(library).prepQuestion(question, { stance: "agrees" });
     assert.equal(await isDue(), false, "a prepped question is not work again");
-    await library.editQuestion(question, { context: "We send mail, and SES is already set up" });
+    await workRecords(library).editQuestion(question, { context: "We send mail, and SES is already set up" });
     assert.equal(await isDue(), true, "a question edited after its mark reads unprepared");
-    await library.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
-    await library.prepQuestion(question, { stance: "agrees" });
+    await workRecords(library).predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+    await workRecords(library).prepQuestion(question, { stance: "agrees" });
     assert.equal(await isDue(), false);
 
-    await library.settleQuestion(question, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(question, { answer: "Mailgun" });
     assert.equal(await isDue(), true, "a settled question carrying a would-be answer is unscored, so it is work");
     const scoring = await due.act({}, context, WORDS);
     assert.equal((scoring.data?.due as { id: string; found?: string }[]).find((one) => one.id === prep.id)?.found, `1 question to score (${question})`, "it names the questions waiting, for the prep session to take");
     assert.match(scoring.text, new RegExp(`\\n  ${prep.id}  Prep the questions  \\(never run; its precheck found 1 question to score \\(${question}\\)\\)`));
-    await library.scoreQuestion(question, { prediction: "match", recommendation: "match", by: "runner" });
+    await workRecords(library).scoreQuestion(question, { prediction: "match", recommendation: "match", by: "runner" });
     assert.equal(await isDue(), false, "once scored, nothing waits");
-    const unpredicted = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
-    await library.settleQuestion(unpredicted, { answer: "Mick" });
+    const unpredicted = (await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
+    await workRecords(library).settleQuestion(unpredicted, { answer: "Mick" });
     assert.equal(await isDue(), false, "a settled question with no would-be answer is left to its raiser's score");
     assert.match((await ran.act({ process: prep.id, outcome: "skipped" }, context, WORDS)).text, /: skipped, no question waits to be prepped or scored\.$/);
   });
@@ -256,16 +257,16 @@ test("18.4 · a process with the precheck questions-to-prep is due for an open u
         };
         assert.equal(await found(), undefined, "nothing waits in either project");
 
-        const arc = await other.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
-        const question = (await other.raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
+        const arc = await workRecords(other).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+        const question = (await workRecords(other).raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
         assert.equal(await found(), `1 question to prep (${other.name}:${question})`);
 
-        await other.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
-        await other.prepQuestion(question, { stance: "agrees" });
+        await workRecords(other).predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+        await workRecords(other).prepQuestion(question, { stance: "agrees" });
         assert.equal(await found(), undefined, "a prepped question in the other project is not work again");
 
-        const ownArc = await library.createArc({ title: "Own", intent: "Own work", endState: "Done" });
-        const own = (await library.raiseQuestion({ ...ASK, arc: ownArc.id, title: "Own provider" })).id;
+        const ownArc = await workRecords(library).createArc({ title: "Own", intent: "Own work", endState: "Done" });
+        const own = (await workRecords(library).raiseQuestion({ ...ASK, arc: ownArc.id, title: "Own provider" })).id;
         assert.equal(await found(), `1 question to prep (${own})`, "the own project's question is named by its id alone");
       });
     });
@@ -274,15 +275,15 @@ test("18.4 · a process with the precheck questions-to-prep is due for an open u
 
 test("18.5 · questions-to-prep selects no open question a later question, open or settled, replaces, so the replacing question alone waits to be prepped", async () => {
   await withLibrary(async (library) => {
-    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
-    const replaced = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer first?" })).id;
-    const kept = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which sender?" })).id;
-    const later = (await library.raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer now?", replaces: [replaced] } as Parameters<Library["raiseQuestion"]>[0])).id;
+    const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+    const replaced = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer first?" })).id;
+    const kept = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which sender?" })).id;
+    const later = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer now?", replaces: [replaced] } as Parameters<Library["raiseQuestion"]>[0])).id;
 
     assert.deepEqual([...(await questionsToPrep(library)).toPrep].sort(), [kept, later].sort(), "the replaced question is not prepped");
-    assert.equal((await library.list("question")).find(({ id }) => id === replaced)?.fields.lifecycle, "open", "the replaced question's record is not edited");
+    assert.equal((await workRecords(library).listQuestions()).find(({ id }) => id === replaced)?.fields.lifecycle, "open", "the replaced question's record is not edited");
 
-    await library.settleQuestion(later, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(later, { answer: "Mailgun" });
     assert.deepEqual((await questionsToPrep(library)).toPrep, [kept], "a settled replacing question still hides the one it replaced");
   });
 });

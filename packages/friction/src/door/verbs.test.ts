@@ -8,6 +8,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import type { Library } from "@storytree/library";
 import { consumersOf, mounted, VerbRefusal, type DoorWords, type VerbContext } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { recordFriction } from "../filing/capture.js";
 import { withLibrary, withProduct } from "../testing/pg.js";
@@ -253,8 +254,8 @@ test("2.9 · A friction report names the increment it happened in: record_fricti
   await withLibrary(async (library) => {
     await onBranch(library, "fix/health", async (context) => {
       const story = await library.addStory({ title: "Local health" });
-      const arc = await library.createArc({ title: "Health", intent: "Read health locally", endState: "Health reads", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "health local", objective: "health local", body: "health local" })).id;
+      const arc = await workRecords(library).createArc({ title: "Health", intent: "Read health locally", endState: "Health reads", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "health local", objective: "health local", body: "health local" })).id;
       const report = { title: "Health local hangs", description: "It hangs", statement: "It never answers", evidence: "`storytree health local` exit code 1", impact: "No reading", "none-match": true };
 
       await assert.rejects(verbNamed("new").act({ ...report, links: increment }, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(increment) && /"increment"/.test(error.message));
@@ -294,8 +295,8 @@ test("2.11 · A re-steer names the increment it redirected: record_resteer takes
   await withLibrary(async (library) => {
     await onBranch(library, "main", async (context) => {
       const story = await library.addStory({ title: "Checkout" });
-      const arc = await library.createArc({ title: "Checkout", intent: "Check out", endState: "It checks out", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "checkout", objective: "checkout", body: "checkout" })).id;
+      const arc = await workRecords(library).createArc({ title: "Checkout", intent: "Check out", endState: "It checks out", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "checkout", objective: "checkout", body: "checkout" })).id;
       const call = { redirect: "Fix the checkbox before the list", evidence: '"Do the checkbox first, please"' };
 
       await assert.rejects(resteer.act({ ...call, links: increment } as never, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(increment) && /"increment"/.test(error.message));
@@ -314,8 +315,8 @@ test("2.12 · Friction filed in a product project is written to its factory's li
     const principle = await factory.writeKnowledge("principle", { title: "Test first", description: "Test first.", statement: "Write the test first.", why: "It helps.", howToApply: "Do it." });
     const memory = await product.recordDecision({ title: "Prices in pounds", text: "The site shows pounds.", status: "accepted" });
     const story = await product.addStory({ title: "Checkout" });
-    const arc = await product.createArc({ title: "Checkout", intent: "Pay", endState: "Paid", stories: [story.id] });
-    const increment = (await product.addIncrement({ arc: arc.id, title: "pay", objective: "pay", body: "pay" })).id;
+    const arc = await workRecords(product).createArc({ title: "Checkout", intent: "Pay", endState: "Paid", stories: [story.id] });
+    const increment = (await workRecords(product).addIncrement({ arc: arc.id, title: "pay", objective: "pay", body: "pay" })).id;
     const report = { title: "Gate hides the failing unit", description: "The gate hid it", statement: "The table said PASS", evidence: "`pnpm gate` exit code 1", impact: "An hour lost", "none-match": true };
     await onBranch(product, "fix/pay", async (context) => {
       await assert.rejects(verbNamed("new").act({ ...report, links: memory.id }, context, WORDS), (error: Error) => error instanceof VerbRefusal && error.message.includes(memory.id) && error.message.includes(factory.name));

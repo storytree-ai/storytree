@@ -7,7 +7,10 @@ import { test } from "node:test";
 import { fc, propertyCheck } from "@storytree/property-checks";
 
 import { asRun, HOME, isFixSession, onMain, failedOnQueue, queueOutcome, queueRemovals, readFailures, readPull, reachOf, jobFields, lookOnGitHub, readScan, scanSetup, watchOnce } from "./watch.mjs";
-import { at, minutes, box, pull, failed, passed, red, handOff, saved, logged, job, ci, verifiedAt, ejectedAt } from "./testing/watch-box.mjs";
+import { at, minutes, box, pull, failed, passed, red, handOff, saved, logged, job, ci } from "./testing/watch-box.mjs";
+
+const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
+const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: minutes(minute), reason });
 
 test("4.2 · a red check, or the queue's ejection the requeue left out, is red; a pending, queued or older ejection is not", () => {
   const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };

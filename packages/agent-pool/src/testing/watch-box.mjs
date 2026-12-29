@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { hand, readPull, watchOnce } from "../watch.mjs";
+import { hand, readPull } from "../watch.mjs";
 
 export const at = Date.parse("2026-10-10T12:00:00Z");
 export const minutes = (n) => new Date(at + n * 60_000).toISOString();
@@ -58,20 +58,3 @@ export const job = (name, log, conclusion = "failure") => ({ name, conclusion, s
 export const ci = (jobs, id = 5, attempt = 1) => ({ id, attempt, repo: "storytree-ai/storytree", jobs });
 export const flaky = ({ head = "h1", tests = ["4.17 · a browser draws"], units = ["packages/forest-world"], run = 5, attempt = 1, outside = true } = {}) => ({ ...red, head,
   failures: { outside, units, tests, runs: [{ id: run, attempt, repo: "storytree-ai/storytree" }], key: `${run}:${attempt}` } });
-
-export const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
-export const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: minutes(minute), reason });
-export async function queueBox(t) {
-  const b = await box(t);
-  const queue = { ...b, enqueued: [], tried: [], refuse: false, shows: pull() };
-  b.options.look = async (pr, record) => readPull(queue.shows, { since: record.fixes.at(-1)?.at ?? record.handedAt, now: b.options.now(), graceMs: 10 * 60_000 });
-  b.options.enqueue = async (id, head) => {
-    queue.tried.push(head);
-    if (queue.refuse) throw new Error("not mergeable yet");
-    queue.enqueued.push([id, head]);
-  };
-  queue.look = async (after = 0) => { b.tick(after * 60_000); await watchOnce(b.options); };
-  await handOff(b);
-  b.calls.length = 0;
-  return queue;
-}

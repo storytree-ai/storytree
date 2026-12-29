@@ -10,7 +10,24 @@ import { promisify } from "node:util";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { boxDefaults, hand, main, projectOf, readPull, recordVerdict, RESTART, scanSetup, watchOnce } from "./watch.mjs";
-import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky, conflictOn, verifiedAt, ejectedAt, queueBox } from "./testing/watch-box.mjs";
+import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky, conflictOn } from "./testing/watch-box.mjs";
+
+const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
+const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: minutes(minute), reason });
+async function queueBox(t) {
+  const b = await box(t);
+  const queue = { ...b, enqueued: [], tried: [], refuse: false, shows: pull() };
+  b.options.look = async (pr, record) => readPull(queue.shows, { since: record.fixes.at(-1)?.at ?? record.handedAt, now: b.options.now(), graceMs: 10 * 60_000 });
+  b.options.enqueue = async (id, head) => {
+    queue.tried.push(head);
+    if (queue.refuse) throw new Error("not mergeable yet");
+    queue.enqueued.push([id, head]);
+  };
+  queue.look = async (after = 0) => { b.tick(after * 60_000); await watchOnce(b.options); };
+  await handOff(b);
+  b.calls.length = 0;
+  return queue;
+}
 
 test("4.21 · the watcher's status says when its look loop runs code other than the checkout's", async (t) => {
   const b = await box(t);

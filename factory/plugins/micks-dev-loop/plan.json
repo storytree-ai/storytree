@@ -2893,6 +2893,22 @@
             "by": "test-criterion",
             "reason": "A test can add a test file on a branch, edit it in a later commit, give the report that later commit's diff with the branch's base, and read the file named new; and give it a commit git does not hold and read that the version could not be read."
           }
+        },
+        {
+          "title": "20.70 · `quality kill … --name <title>` runs only the top-level test of that title in the test file, with nothing broken and with the break planted: red when it passes unbroken and fails or hangs planted, not red when it still passes, whatever the file's other tests do; the run is saved naming that test beside the break, so a later run naming another test of the file replaces neither its line nor its red evidence; a title that no top-level test passing with nothing broken carries is refused, naming it, with nothing planted and nothing saved",
+          "description": "A kill run took no test name, so killing one test of a long file ran all of it: 25 minutes for a 56-test file (friction_a3a6603c0bf1). The name is kept in the saved run's words for the break, so the QA ledger's table is unchanged (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a scratch checkout with a test file of several tests and read the answer, the saved runs, the next test brief's red evidence and the refusal."
+          }
+        },
+        {
+          "title": "20.71 · A kill run whose run with nothing broken meets its time limit before the test it is for has passed (the test --name gives, or any test of the file when none is named) is refused saying it did not finish, naming the test file and the limit and, when no test was named, --name, with nothing saved, and never answers not red; it still answers red when a test that did pass before the limit fails with the break planted",
+          "description": "A test the limit cut off dropped out of the tests that passed unbroken, so the run answered not red for a test it never ran, and that answer stayed as evidence under the hit (friction_a3a6603c0bf1). When the unbroken run timed out, a planted run that times out too is no sign of a hang, so only a test that passed unbroken and no longer passes makes it red (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the kill run a test run that times out unbroken and read the refusal, that nothing was saved, and the red answer when a test that passed before the limit fails planted."
+          }
         }
       ]
     },

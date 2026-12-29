@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const PEAK_LIMIT_MB = Infinity;
+export const PEAK_LIMIT_MB = 1_640;
 
 export function weekBehindProblems({ kept, shown, deadlineMs, said, errors, ended, memory, limitMb }) {
   const problems = [];

@@ -5,7 +5,7 @@ import type { Library, PendingChange } from "@storytree/library";
 import { checks as liveChecks } from "../checks/checks.js";
 import { stillAsked } from "../graduation/graduation.js";
 import { incrementOf, inTransaction, isDrill, sliceOf, unsliced, type ledgerDatabase } from "../ledger/ledger.js";
-import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Mark, type Outside, type Unmet } from "./loop.js";
+import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, recordsSince, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Mark, type Outside, type Unmet } from "./loop.js";
 import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords } from "./review-contracts.js";
 import { AGENTIC, driveStates, failedIn, passedIn, unread } from "./review-drives.js";
 import { propertiesOf, redsOf } from "./review-reds.js";
@@ -47,7 +47,7 @@ export async function issueBrief(source: BriefSource, library: Library, change: 
   const listing = await listContracts(library, state, bound);
   const digest = nothingNew(state, bound, listing);
   const rest = await listRest(library, state, bound, listing);
-  const since = await readSince(source.pool, state, bound, listing);
+  const since = await readSince(source.pool, state, bound, listing, rest);
   return assemble(source.pool, library, state, bound, listing, rest, since, digest);
 }
 
@@ -201,13 +201,14 @@ async function listRest(library: Library, { pendingChanges, named }: Change, { h
   return { handed, retired, plan };
 }
 
-async function readSince(pool: Pool, { change, read, diff, slice, project }: Change, { taken }: Bound, { cut, ownFactory, ownHalves }: Listing) {
+async function readSince(pool: Pool, { change, read, diff, slice, project, records }: Change, { taken }: Bound, { cut, ownFactory, ownHalves }: Listing, { plan }: Rest) {
   const mark = typeof read === "string" ? undefined : read.mark;
   const last = mark === undefined || taken === 0 ? undefined : await lastTaken(pool, project, change);
   const outsideNow = outsideCheckouts({ ...(ownFactory === undefined ? {} : { factory: ownFactory }), also: ownHalves });
   const later = last === undefined ? undefined : sinceLast(last, read as WorktreeChange, diffFiles(diff), outsideCheckouts(last), outsideNow);
   const newer = later === undefined ? undefined : cut(later.diff);
-  const since = later?.since;
+  const written = last === undefined || later === undefined || slice === "test" ? [] : recordsSince(last, plan, records);
+  const since = later === undefined || written.length === 0 ? later?.since : { ...later.since, records: written };
   const kills = await killedReds(pool, project, change);
   const own = typeof read === "string" || read.root === undefined || slice === "code" ? undefined : redsOf(newer ?? cut(diff), read.root, diff, kills);
   const outside = slice === "code" ? [] : outsideNow.flatMap(({ folder, diff }) => redsOf(diff, folder, diff, kills).map((red) => ({ folder, ...red })));

@@ -44,7 +44,8 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
     const verify = checks.filter((check) => check.name === "verify" && check.completedAt).sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
     const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > Date.parse(verify?.completedAt));
-    const mayPutBack = removal.reason.toUpperCase() === "FAILED_CHECKS" && !held && verify?.conclusion === "SUCCESS" && !again && pull.id;
+    const rerunning = checks.some((check) => check.name === "verify" && check.status !== "COMPLETED");
+    const mayPutBack = removal.reason.toUpperCase() === "FAILED_CHECKS" && !held && (rerunning || (verify?.conclusion === "SUCCESS" && !again)) && pull.id;
     if (mayPutBack && (!finished || pull.mergeable === "UNKNOWN")) return { state: "pending", head };
     return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt,
       ...(mayPutBack && pull.mergeable === "MERGEABLE" ? { requeue: pull.id } : {}) };

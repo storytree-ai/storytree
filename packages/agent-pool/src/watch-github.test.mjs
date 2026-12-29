@@ -542,20 +542,22 @@ test("4.76 · a removal's red carries no put-back for a draft or held pull reque
   }
 });
 
-for (const [what, also, mergeable] of [
+for (const [what, also, mergeable, only = verifiedAt(-60)] of [
   ["a check still runs", [{ ...passed, name: "verify on Windows", status: "IN_PROGRESS", conclusion: null }], "MERGEABLE"],
   ["a commit status is still pending", [{ __typename: "StatusContext", context: "deploy", state: "PENDING" }], "MERGEABLE"],
   ["mergeability is not yet known", [], "UNKNOWN"],
+  ["its only verify is running again", [], "MERGEABLE", { ...passed, status: "IN_PROGRESS", conclusion: null }],
 ]) {
   test(`4.76 · while ${what}, a removal that could otherwise be put back reads as pending, and one that could not stays red`, () => {
     const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
-    const read = ({ verify = verifiedAt(-60), ...change } = {}) => readPull(pull({ checks: [verify, ...also], mergeable, removed: [ejectedAt(-20)], ...change }), options);
+    const read = ({ verify = only, ...change } = {}) => readPull(pull({ checks: [verify, ...also], mergeable, removed: [ejectedAt(-20)], ...change }), options);
     assert.deepEqual(read(), { state: "pending", head: "h1" });
     for (const [blocked, change] of Object.entries({
       "a draft": { draft: true },
       "the hold label": { labels: ["hold"] },
       "no passed verify": { verify: verifiedAt(-30, { conclusion: "SKIPPED" }) },
-      "a second removal since verify": { removed: [ejectedAt(-40), ejectedAt(-20)] },
+      "no verify at all": { verify: verifiedAt(-60, { name: "verify on Windows" }) },
+      ...(only.completedAt && { "a second removal since verify": { removed: [ejectedAt(-40), ejectedAt(-20)] } }),
       "a branch_protection_failure": { removed: [ejectedAt(-20, "branch_protection_failure")] },
     })) {
       const found = read(change);

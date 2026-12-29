@@ -799,6 +799,14 @@
             "by": "test-criterion",
             "reason": "A test can list a benchmark's processes, or only lanes' engines, as a window opens and read whether a pause was ever written, the NOT RUN reason, and that lanes alone are still waited for."
           }
+        },
+        {
+          "title": "8.60 · The lag window's service pnpm lag:box install writes carries the installing shell's PATH in order, without its node_modules, corepack and Claude session rm-guard folders",
+          "description": "From friction_337c8ed08a08 (2026-12-28): `install --dry-run` from a Claude lane printed a unit whose PATH began with that session's ~/.claude/rm-guard/<hash> folder; the real install was run with that folder taken out of PATH by hand, so the installed unit never held it. In: the PATH of the shell that runs install. Out: the unit's Environment=PATH line, holding every folder of that PATH in its order except those under a node_modules or corepack folder, which belong to whichever worktree ran the install, and those under a .claude/rm-guard folder, which belong to one Claude session; other folders under .claude stay.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the unit's writer a PATH holding such folders among ordinary ones and read the unit's PATH line."
+          }
         }
       ]
     },
@@ -1868,6 +1876,14 @@
             "by": "test-criterion",
             "reason": "A test can declare tests in a loop, save red runs whose names do and do not fit the title's fixed parts, and read which the brief lists as red and which the take records as a hit."
           }
+        },
+        {
+          "title": "15.87 · A code or test slice's brief whose change's own checkout holds no path of that slice says so naming that checkout by its project, in the words the brief's index of diffs names it by, never as 'this checkout'",
+          "description": "storytree increment_5cf30bfd4e60 (arc_800ebdb0e23d, friction_0a1913098c51): increment_28eb996efaf9's change was in its factory worktree only, and its code brief printed that worktree's diff, four non-test files, and then 'No path outside the test code changed in this checkout.', which its reviewer read as denying the diff just above. The line is about the change's own checkout alone, whether or not another checkout's diff stands above it; what each slice's line says after that (15.54) is unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief each slice of a change whose own checkout holds no path of it, with and without another checkout's diff above, and read which checkout the line names."
+          }
         }
       ]
     },
@@ -2877,6 +2893,14 @@
             "by": "test-criterion",
             "reason": "A test can give the report a fake run, a file credited to a test the change does not touch and a further test that loads it, run the time out after the first planted run, and read the break's not-run line."
           }
+        },
+        {
+          "title": "20.69 · A test file the diff edits that does not exist at the commit its old version is read from is reported not judged because it is new on the branch, with no earlier version to compare; one whose old version git fails to read still says it could not be read",
+          "description": "From a change's second review on, the diff holds only what changed since the last review while old versions are read at the branch's base, so a test file the branch added before that review reads as edited and has no version there. The report said that version could not be read, and the reviewer checked whether git was broken (increment_5bda12cc22cb's test review 2, friction_62a9b270fb0f, increment_7b795e9622e0).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can add a test file on a branch, edit it in a later commit, give the report that later commit's diff with the branch's base, and read the file named new; and give it a commit git does not hold and read that the version could not be read."
+          }
         }
       ]
     },
@@ -2950,7 +2974,7 @@
           }
         },
         {
-          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is not read), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
+          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is read for its temp-folder removals alone, 22.19), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads for waits, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change holding a testing/ script and a test file with Playwright sleeps, alone and inside a loop, and each exemption, and read which lines trip with the helper each names."
@@ -3018,6 +3042,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change whose files import each timers function under another name and wait on it, in loops and not, with each exemption, moved between files and with the name bound elsewhere, and read the tripping lines with the helper each names."
+          }
+        },
+        {
+          "title": "22.19 · The hand-written wait check also reads a tracked changed file under a testing/ folder that a src/ folder holds, however deep (a package's shared test support), for its temp-folder removals alone: an rm, rmSync, rmdir or rmdirSync of a folder the file made with mkdtemp trips at its line, naming removeTemp, wherever in the file it is written (a t.after or a process exit handler, for example), on the same lines and with the same exemptions as 22.4; a bare sleep or a polling loop there is not a trip (a retry such support exports is its own), and one sharing a line with such a removal leaves the removal's trip as it is; a file under src/ that node:test does not run and no testing/ folder holds is not read.",
+          "description": "From the test review of storytree increment_e78d35dcab75: at f9a0c9db, factory/plugins/session-manager/src/testing/private-home.ts made its home with mkdtempSync and removed it with its own rmSync in a process exit handler; the check read no helper under src/testing/, so it passed it and the part's trial restarted (increment_5481763640fa, ADR-1281 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed a change holding a src/testing/ helper with a removal, a sleep and a loop, and each exemption, and read which lines trip with the helper each names."
           }
         }
       ]

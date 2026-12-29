@@ -4332,12 +4332,13 @@ const ASKS_EACH_OF = /\b(?:each|every)(?: of (?:its|the|their|these))?(?: listed
 const ONLY_ANSWERED = /\byou answer\b|\banswered\b|\brequire[sd]?\b/i;
 
 test("15.54 · a test slice's brief with an answer list, of a factory change whose own checkout changed no test-code path, says so asking for the covering test of only the contracts answered, not of each contract", async () => {
-  await withVoiceChange(false, async ({ kept, change }) => {
+  await withVoiceChange(false, async ({ library, kept, change }) => {
     const said = async (answer: string[]) => {
       const brief = await change("test", addingTo("plugins/voice/src/a.ts", "export const a = 1;"));
       assert.deepEqual(brief.answer, answer);
-      const line = briefText(brief).split("\n").find((each) => each.startsWith("No test-code path changed in this checkout")) ?? "";
-      assert.match(line, /^No test-code path changed in this checkout/);
+      const line = briefText(brief).split("\n").find((each) => each.startsWith("No test-code path changed in ")) ?? "";
+      assert.match(line, /^No test-code path changed in the change's own checkout \(project /);
+      assert.ok(line.includes(`(project ${library.name})`), line);
       assert.doesNotMatch(line, ASKS_EACH_OF);
       assert.match(line, ONLY_ANSWERED);
       assert.match(line, /\bcover(?:s|ing)?\b/i);
@@ -4346,6 +4347,40 @@ test("15.54 · a test slice's brief with an answer list, of a factory change who
     const brief = await said([kept]);
     writeFileSync(join(brief.factory!.folder!, "plugins/voice/src/door.test.ts"), 'import { test } from "node:test";\ntest("the door times out", () => {});\n');
     await said([]);
+  });
+});
+
+const emptySliceLines = (text: string) => text.split("\n").filter((line) => /^No (?:test-code path|path outside the test code) changed /.test(line));
+
+const noTestPathIn = (project: string) => `No test-code path changed in the change's own checkout (project ${project}): judge the contracts you answer for the test covering each on the branch as it stands.`;
+
+const noOtherPathIn = (project: string) => `No path outside the test code changed in the change's own checkout (project ${project}).`;
+
+test("15.87 · with no other checkout's diff above, a test slice's and a code slice's brief whose change's own checkout holds no path of that slice each name that checkout by its project, not as this checkout", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const said = async (slice: "test" | "code", diff: string) => emptySliceLines(briefText(await reviews.brief(library, qa.sliceChange(increment, slice), diff)));
+    assert.deepEqual(
+      [await said("test", addingTo("packages/library/src/a.ts", "export const a = 1;")), await said("code", addingTo("packages/library/src/a.test.ts", "assert.ok(a);"))],
+      [[noTestPathIn(library.name)], [noOtherPathIn(library.name)]],
+    );
+  });
+});
+
+test("15.87 · under a factory worktree's diff, a test slice's and a code slice's brief of a change whose own checkout changed nothing each name the change's own checkout by its project, not as this checkout", async () => {
+  await withVoiceChange(false, async ({ library, change }) => {
+    const said = async (slice: "test" | "code", above: string) => {
+      const text = briefText(await change(slice, ""));
+      const lines = text.split("\n");
+      const diffAt = lines.indexOf(`diff --git a/${above} b/${above}`);
+      assert.ok(diffAt !== -1 && diffAt < lines.findIndex((line) => line.startsWith("No ")), text);
+      return emptySliceLines(text);
+    };
+    assert.deepEqual(
+      [await said("test", "plugins/voice/src/door.test.ts"), await said("code", "plugins/voice/src/door.ts")],
+      [[noTestPathIn(library.name)], [noOtherPathIn(library.name)]],
+    );
   });
 });
 

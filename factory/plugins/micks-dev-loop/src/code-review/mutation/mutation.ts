@@ -21,6 +21,7 @@ import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, r
 import { readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
+import { textAt } from "./old-text.js";
 
 export type { Reach } from "./reach.js";
 export { TestPostgres };
@@ -422,14 +423,6 @@ function addedTests(diff: string): string[] {
   return added;
 }
 
-function textAt(root: string, commit: string, file: string): string | undefined {
-  try {
-    return execFileSync("git", ["show", `${commit}:./${file}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-  } catch {
-    return undefined;
-  }
-}
-
 const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;
 
 export function unitOf(file: string): string | undefined {
@@ -766,7 +759,7 @@ function judgingOf(root: string, diff: string, editing: readonly (readonly [stri
       return fileBreaks(file, text, Array.from({ length: text.split("\n").length }, (_, index) => index + 1), arid);
     });
     const old = from === undefined ? undefined : textAt(root, from, test);
-    const moved = old === undefined ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
+    const moved = old == null ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
     return { test, at, old, moved, breaks: spread(all, share) };
   });
 }

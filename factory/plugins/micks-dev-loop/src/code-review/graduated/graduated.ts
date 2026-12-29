@@ -32,6 +32,7 @@ const SOURCE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__)\/|\.test\.[cm]?[jt]sx?$/;
 const RUN_TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const TESTING_SCRIPT = /^(?:(?!src\/)[^/]+\/)*testing\//;
+const TESTING_FOLDER = /(?:^|\/)testing\//;
 const BARE_CALL = /(?<![\w$.])[\w$]+(?:\s*\.\s*(?:wait|yield))?\s*\(/;
 
 const git = (root: string, ...args: string[]) =>
@@ -55,6 +56,7 @@ export function graduatedChecks(root: string, from = "origin/main"): GraduatedRe
     const text = readFileSync(path.join(root, file), "utf8");
     const numbered = TEST_FILE.test(file) && inStoryPackage(root, file);
     const rows = text.split("\n");
+    const removalsOnly = !RUN_TEST_FILE.test(file) && !TESTING_SCRIPT.test(file);
     const movedCode = (counts: Map<string, number>, row: string) => {
       const key = codeKey(row);
       const count = counts.get(key) ?? 0;
@@ -63,7 +65,7 @@ export function graduatedChecks(root: string, from = "origin/main"): GraduatedRe
       return true;
     };
     const moved = (line: number, onlyYields: boolean) => {
-      const calls = waitCalls(rows[line - 1] ?? "", timerNames(text));
+      const calls = waitCalls(rows[line - 1] ?? "", timerNames(text)).filter((call) => !removalsOnly || call?.startsWith("rm") !== false);
       if (calls.length === 0) return onlyYields && movedCode((unmatchedRows ??= counted(removedRows.map((row) => codeKey(asImported(row.code, namesOf(row)))))), asImported(rows[line - 1] ?? "", timerNames(text)));
       const left = new Map((unmatched ??= counted(removedRows.flatMap((row) => waitCalls(row.code, namesOf(row)).filter((call) => call !== null)))));
       for (const call of calls) {
@@ -79,7 +81,7 @@ export function graduatedChecks(root: string, from = "origin/main"): GraduatedRe
     return [
       ...selfEqualAssertions(text).map((line) => ({ check: "self-equal-assertion" as const, file, line })),
       ...(TEST_FILE.test(file) ? unkindedSkips(text).map(({ line, test }) => ({ check: "unkinded-skip" as const, file, line, ...(test === undefined ? {} : { test }) })) : []),
-      ...(RUN_TEST_FILE.test(file) || TESTING_SCRIPT.test(file) ? handWrittenWaits(text).filter(({ line, onlyYields, answers }) => isAdded(file, line) && answers.some((at) => !exempt(at, onlyYields))).map(({ line, helper }) => ({ check: "hand-written-wait" as const, file, line, helper })) : []),
+      ...(RUN_TEST_FILE.test(file) || TESTING_FOLDER.test(file) ? handWrittenWaits(text, removalsOnly).filter(({ line, onlyYields, answers }) => isAdded(file, line) && answers.some((at) => !exempt(at, onlyYields))).map(({ line, helper }) => ({ check: "hand-written-wait" as const, file, line, helper })) : []),
       ...(numbered ? unnumberedTitles(text, before).map(({ line, test }) => ({ check: "unnumbered-test-title" as const, file, line, test })) : []),
       ...(TEST_FILE.test(file) ? unlockedRoleDrops(text).map((line) => ({ check: "unlocked-role-drop" as const, file, line })) : []),
       ...unlistenedPgClients(text).filter((line) => isAdded(file, line) && !movedCode(removedCode, rows[line - 1] ?? "")).map((line) => ({ check: "unlistened-pg-client" as const, file, line })),

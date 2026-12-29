@@ -2865,6 +2865,211 @@ test("15.86 · a saved red kill run of the change naming a test that fits a temp
   });
 });
 
+const HELPERS = [
+  'import { test } from "node:test";',
+  "export function contractOn(backend: { label: string }) {",
+  "  return (number: string, title: string, body: () => void) => {",
+  "    test(`${number} [${backend.label}] ${title}`, body);",
+  "  };",
+  "}",
+  "export const pinned = (number: string, title: string, body: () => void) => {",
+  "  test(`${number} · pinned ${title}`, body);",
+  "};",
+  "",
+].join("\n");
+
+function sameFileHelper(calls: readonly string[]): string {
+  return [
+    'import { test } from "node:test";',
+    "function madeOn(backend: { label: string }) {",
+    "  return (number: string, title: string, body: () => void) => {",
+    "    test(`${number} <${backend.label}> ${title}`, body);",
+    "  };",
+    "}",
+    'for (const backend of [{ label: "memory" }]) {',
+    "  const contract = (number: string, title: string, body: () => void) => {",
+    "    test(`${number} [${backend.label}] ${title}`, body);",
+    "  };",
+    "  const made = madeOn(backend);",
+    ...calls,
+    "}",
+    "",
+  ].join("\n");
+}
+
+function importingHelper(calls: readonly string[], from = "./testing/work-in-flight.js"): string {
+  return ['import assert from "node:assert/strict";', `import { contractOn } from "${from}";`, 'const contract = contractOn({ label: "memory" });', ...calls, ""].join("\n");
+}
+
+function committing(dir: string): { git: (...args: string[]) => string; put: (files: Record<string, string>) => void } {
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const put = (files: Record<string, string>) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+    git("add", "--", ...Object.keys(files));
+  };
+  return { git, put };
+}
+
+test("15.91 · a new call of a helper declared in the test's file or imported by it, under an alias too, or returned by such a function, is listed by the title the call gives, red when a saved red run or kill run names it and otherwise taken as a red-run hit, while a call of an import that cannot be read lists nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    try {
+      const { git, put } = committing(dir);
+      const same = "packages/library/src/same.test.ts";
+      const imported = "packages/library/src/imported.test.ts";
+      put({ "packages/library/src/testing/work-in-flight.ts": HELPERS, [same]: sameFileHelper([]) });
+      git("commit", "-qm", "helpers");
+      git("update-ref", "refs/remotes/origin/main", "HEAD");
+      put({
+        [same]: sameFileHelper([
+          '  contract("10.1", "reads a row", () => {});',
+          '  contract("10.2", "never seen red", () => {});',
+          '  made("10.3", "returned here", () => {});',
+        ]),
+        [imported]: [
+          'import { contractOn, pinned as held } from "./testing/work-in-flight.js";',
+          'import { gone } from "./testing/missing.js";',
+          'const contract = contractOn({ label: "memory" });',
+          'contract("10.4", "reads from the import", () => {});',
+          'contract("10.5", "no run from the import", () => {});',
+          'held("10.6", "aliased", () => {});',
+          'contract("10.7", "killed", () => {});',
+          'gone("10.8", "through a helper that cannot be read", () => {});',
+          "",
+        ].join("\n"),
+      });
+      const head = git("rev-parse", "HEAD");
+      mkdirSync(join(dir, ".pgtest"));
+      writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), [
+        { file: same, test: "10.1 [memory] reads a row" },
+        { file: same, test: "10.2 [memory] seen red under other words" },
+        { file: same, test: "suite › 10.3 <memory> returned here" },
+        { file: imported, test: "10.4 [memory] reads from the import" },
+        { file: imported, test: "10.6 · pinned aliased" },
+      ].map((row) => JSON.stringify({ head, ...row })).join("\n") + "\n");
+      await savedKill(storytree, library.name, increment, 1, { test: imported, red: true, failing: [`${imported}:7:1 10.7 [memory] killed`] });
+
+      const brief = await reviews.brief(library, increment, worktreeChange(dir));
+      assert.deepEqual(brief.reds, [
+        { file: imported, line: 4, test: "10.4 [${backend.label}] reads from the import", red: true },
+        { file: imported, line: 5, test: "10.5 [${backend.label}] no run from the import", red: false },
+        { file: imported, line: 6, test: "10.6 · pinned aliased", red: true },
+        { file: imported, line: 7, test: "10.7 [${backend.label}] killed", red: true },
+        { file: same, line: 12, test: "10.1 [${backend.label}] reads a row", red: true },
+        { file: same, line: 13, test: "10.2 [${backend.label}] never seen red", red: false },
+        { file: same, line: 14, test: "10.3 <${backend.label}> returned here", red: true },
+      ]);
+      assert.ok(briefText(brief).split("\n").includes(`  ${imported}:5  10.5 [\${backend.label}] no run from the import  no saved red run`), briefText(brief));
+
+      const taken = await reviews.take(library.name, increment, clean(checks, contracts));
+      const asked = (name: string) => `new test ${name}: no saved red run names it failing; run it red against the code without the change, or say why it could not fail first`;
+      assert.deepEqual(taken.hits.filter(({ check }) => check === RED_RUN).map(({ file, line, found }) => ({ file, line, found })), [
+        { file: imported, line: 5, found: asked("10.5 [${backend.label}] no run from the import") },
+        { file: same, line: 13, found: asked("10.2 [${backend.label}] never seen red") },
+      ]);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("15.91 · a helper call edited in place under the same title is not new, nor is one moved to another file with its body unchanged or its assertions unchanged, while one given new words or a changed assertion is listed", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const edited = "packages/library/src/edited.test.ts";
+    const from = "packages/library/src/from.test.ts";
+    const to = "packages/library/src/moved.test.ts";
+    put({
+      "packages/library/src/testing/work-in-flight.ts": HELPERS,
+      [edited]: sameFileHelper([
+        '  contract("10.10", "edited in place", () => { check(1, 1); });',
+        '  contract("10.11", "old words", () => { check(2, 2); });',
+      ]),
+      [from]: importingHelper([
+        'contract("10.12", "edited through the import", () => { check(3, 3); });',
+        'contract("5.1", "carried over", () => { check(9, 9); });',
+        'contract("5.2", "reworked", () => { const one = 1; assert.equal(total(), one); });',
+        'contract("5.3", "assertion changed", () => { assert.equal(total(), 3); });',
+      ]),
+    });
+    git("commit", "-qm", "tests");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    put({
+      [edited]: sameFileHelper([
+        '  contract("10.10", "edited in place", () => { check(1, 2); });',
+        '  contract("10.11", "new words", () => { check(4, 4); });',
+      ]),
+      [from]: importingHelper(['contract("10.12", "edited through the import", () => { check(3, 4); });']),
+      [to]: importingHelper([
+        'contract("6.1", "carried over", () => { check(9, 9); });',
+        'contract("6.2", "reworked", () => { const one = 2 - 1; assert.equal(total(), one); });',
+        'contract("6.3", "assertion changed", () => { assert.equal(total(), 4); });',
+      ]),
+    });
+    git("commit", "-qm", "edit and move");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "origin/main"), dir), [
+      { file: edited, line: 13, test: "10.11 [${backend.label}] new words", red: false },
+      { file: to, line: 6, test: "6.3 [${backend.label}] assertion changed", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("15.91 · a helper call renumbered in place or moved to another file after its red run keeps that run, its imported helper read as it stood at the earlier commit, while a new call beside it does not", async () => {
+  const dir = branchCheckout();
+  try {
+    const { git, put } = committing(dir);
+    const renumbered = "packages/library/src/c.test.ts";
+    const from = "packages/website/src/d.test.ts";
+    const to = "packages/teaching-cards/src/e.test.ts";
+    put({
+      ".gitignore": ".pgtest/\n",
+      "packages/library/src/testing/work-in-flight.ts": HELPERS,
+      "packages/website/src/testing/flight.ts": HELPERS,
+      [renumbered]: importingHelper([
+        'contract("2.23", "renumbered in place", () => { check(1, 1); });',
+      ]),
+      [from]: importingHelper(['contract("3.4", "moves with its file", () => { check(2, 2); });'], "./testing/flight.js"),
+    });
+    git("commit", "-qm", "tests");
+    const head = git("rev-parse", "HEAD");
+    mkdirSync(join(dir, ".pgtest"));
+    writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), [
+      { file: renumbered, test: "2.23 [memory] renumbered in place" },
+      { file: from, test: "suite › 3.4 [memory] moves with its file" },
+    ].map((row) => JSON.stringify({ head, ...row })).join("\n") + "\n");
+
+    mkdirSync(join(dir, "packages/teaching-cards/src/testing"), { recursive: true });
+    git("mv", from, to);
+    git("mv", "packages/website/src/testing/flight.ts", "packages/teaching-cards/src/testing/shared.ts");
+    git("mv", "packages/library/src/testing/work-in-flight.ts", "packages/library/src/testing/contracts.ts");
+    put({
+      [renumbered]: importingHelper([
+        'contract("2.24", "renumbered in place", () => { check(1, 1); });',
+        'contract("2.31", "a new sibling", () => { check(3, 3); });',
+      ], "./testing/contracts.js"),
+      [to]: importingHelper(['contract("1.2", "moves with its file", () => { check(2, 2); });'], "./testing/shared.js"),
+    });
+    git("commit", "-qm", "move and renumber");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "origin/main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => a.test.localeCompare(b.test)), [
+      { file: to, test: "1.2 [${backend.label}] moves with its file", red: true },
+      { file: renumbered, test: "2.24 [${backend.label}] renumbered in place", red: true },
+      { file: renumbered, test: "2.31 [${backend.label}] a new sibling", red: false },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);

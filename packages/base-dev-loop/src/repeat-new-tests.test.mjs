@@ -152,6 +152,106 @@ test("6.3 · a numbered test titled through a local wrapper over two backends is
   assert.ok(!readFileSync(path.join(dir, ".pgtest", "red-runs.jsonl"), "utf8").includes("4.1"));
 });
 
+test("6.7 · a numbered test titled through a wrapper imported by name or alias, or one an imported or same-file function returns, is found from its added call and not its older one, every variant runs every repeat, one variant's red repeat names it flaky, and an import that cannot be read lists nothing and stops nothing", (t) => {
+  const file = "src/flight/a.test.ts";
+  const unread = "src/flight/b.test.ts";
+  const maker = (name, mark) => [
+    `export function ${name}(backend) {`,
+    "  return (number, title, body) => {",
+    `    test(\`\${number} ${mark[0]}\${backend.label}${mark[1]} \${title}\`, body);`,
+    "  };",
+    "}",
+  ];
+  const helpers = [
+    'import { test } from "node:test";',
+    ...maker("contractOn", "[]"),
+    ...maker("storedOn", "{}"),
+    "export function named(number, title, body) {",
+    "  test(`${number} · named ${title}`, body);",
+    "}",
+    "export function plain(number, title, body) {",
+    "  body();",
+    "}",
+    "",
+  ].join("\n");
+  const pinned = [
+    'import { test } from "node:test";',
+    "export const pinned = (number, title, body) => {",
+    "  test(`${number} · pinned ${title}`, body);",
+    "};",
+    "",
+  ].join("\n");
+  const written = (inLoop, after) => [
+    'import { appendFileSync, readFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    'import { pinned as held } from "../testing/pinned.mjs";',
+    'import { contractOn, named, plain, storedOn as keptOn } from "./testing/work-in-flight.js";',
+    'const note = (name) => appendFileSync("ran.txt", name + "\\n");',
+    'const runsOf = (name) => readFileSync("ran.txt", "utf8").split("\\n").filter((line) => line === name).length;',
+    ...maker("madeHere", "<>").map((line) => line.replace("export ", "")),
+    'for (const backend of [{ label: "memory" }, { label: "postgres" }]) {',
+    "  const contract = contractOn(backend);",
+    "  const kept = keptOn(backend);",
+    "  const local = madeHere(backend);",
+    '  contract("4.1", "old on the imported maker", () => { throw new Error("an old test ran"); });',
+    ...inLoop,
+    "}",
+    ...after,
+    "",
+  ].join("\n");
+  const added = [
+    '  contract("4.2", "new on the imported maker", () => {',
+    '    note("4.2 " + backend.label);',
+    '    if (backend.label === "postgres" && runsOf("4.2 postgres") === 2) throw new Error("the postgres variant fails on its second run");',
+    "  });",
+    '  kept("4.3", "new on the aliased maker", () => { note("4.3 " + backend.label); });',
+    '  local("4.4", "new on the local maker", () => { note("4.4 " + backend.label); });',
+  ];
+  const outside = [
+    'held("4.5", "new under an alias", () => { note("4.5"); });',
+    'named("4.6", "new by name", () => { note("4.6"); });',
+    'plain("4.7", "no test of its own", () => {});',
+  ];
+  const { dir, git } = repository(t, {
+    "package.json": '{ "type": "module" }\n',
+    "src/flight/testing/work-in-flight.ts": helpers,
+    "src/testing/pinned.mjs": pinned,
+    [file]: written([], []),
+  });
+  writeFileSync(path.join(dir, "entry.mjs"), ENTRY.replace('"a.test.mjs"', JSON.stringify(file)));
+  write(dir, {
+    [file]: written(added, outside),
+    [unread]: [
+      'import { test } from "node:test";',
+      'import { gone } from "./testing/missing.js";',
+      'gone("9.1", "through a helper that cannot be read", () => {});',
+      'test("9.2 · beside it", () => {});',
+      "",
+    ].join("\n"),
+  });
+  git("add", "-A");
+
+  const found = changeNewTests(dir);
+  const lineOf = (call) => written(added, outside).split("\n").findIndex((line) => line.includes(call)) + 1;
+  assert.deepEqual(found.map(({ file, line, test }) => ({ file, line, test })).sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line), [
+    { file, line: lineOf('contract("4.2"'), test: "4.2 [${backend.label}] new on the imported maker" },
+    { file, line: lineOf('kept("4.3"'), test: "4.3 {${backend.label}} new on the aliased maker" },
+    { file, line: lineOf('local("4.4"'), test: "4.4 <${backend.label}> new on the local maker" },
+    { file, line: lineOf('held("4.5"'), test: "4.5 · pinned new under an alias" },
+    { file, line: lineOf('named("4.6"'), test: "4.6 · named new by name" },
+    { file: unread, line: 4, test: "9.2 · beside it" },
+  ]);
+
+  const lines = [];
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const entry = ["--import", import.meta.resolve("tsx"), path.join(dir, "entry.mjs")];
+  assert.equal(repeatTests({ root: dir, tests: found.filter((one) => one.file === file), entry, env, print: (line) => lines.push(line) }), 1, lines.join("\n"));
+  assert.deepEqual(readFileSync(path.join(dir, "ran.txt"), "utf8").trim().split("\n").sort(),
+    ["4.2 memory", "4.2 postgres", "4.3 memory", "4.3 postgres", "4.4 memory", "4.4 postgres", "4.5", "4.6"].flatMap((name) => Array(5).fill(name)), lines.join("\n"));
+  assert.deepEqual(lines.filter((line) => line.startsWith("flaky:")),
+    [`flaky: ${file} › 4.2 [\${backend.label}] new on the imported maker failed 1 of 5 repeats. A new test that does not pass every time is weak: investigate it (ADR-1352), never file it as friction.`]);
+});
+
 const COMMAND = fileURLToPath(new URL("./repeat-new-tests.mjs", import.meta.url));
 
 function noting(cases) {

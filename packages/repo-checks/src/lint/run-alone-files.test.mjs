@@ -38,7 +38,7 @@ test("14.20 · runAloneFilesProblems reports each entry that names no file under
   const missing = [
     "packages/a/src/deleted.test.ts",
     "factory/plugins/b/src/there.test.ts",
-    "packages/a/src",
+    "factory/plugins/b/src/moved",
     "packages/repo-checks/src/lint/run-alone-files.test.mjs",
   ];
   const root = temporaryRoot(t, present);

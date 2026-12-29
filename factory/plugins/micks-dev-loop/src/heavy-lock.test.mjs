@@ -13,7 +13,7 @@ import { reach } from "./reach.mjs";
 import { storytree } from "./testing.mjs";
 
 const { quietFor, removeTemp, scaled, waitUntil } = await reach(storytree, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
-const { killTree } = await reach(storytree, "@storytree/base-dev-loop/unit-run");
+const { killTree, laneFreeEnv } = await reach(storytree, "@storytree/base-dev-loop/unit-run");
 const { connect } = await reach(storytree, "@storytree/library");
 const { leasesPool, queueOf, takeLease } = await reach(storytree, "@storytree/leases", ["@storytree/session-management"]);
 
@@ -301,8 +301,10 @@ test("13.13 HOLDER_ENV carries only the granted ticket while it is held, so a ne
   assert.deepEqual(await tickets(), []);
 });
 
-async function wholeRunInAnotherProcess(t) {
+async function wholeRunInAnotherProcess(t, container = {}) {
   const { dir, env, start } = commandMachine(t);
+  delete env.CLAUDE_CODE_REMOTE;
+  Object.assign(env, container);
   const machine = heavyLock.machineLabel({ env, home: dir });
   const reader = await leaseReader(t, dir, machine);
   const stopFile = path.join(dir, "stop-holder");
@@ -345,16 +347,22 @@ async function freeLightSlots(dir, env) {
   }
 }
 
-for (const [which, scope] of [["a whole run", undefined], ["a run of named test files", "files"]]) {
-  test(`13.26 · ${which} started under a whole run that still holds the lease starts without opening the shared library, takes no ticket and no light slot, and releases nothing`, { timeout: 60_000 }, async (t) => {
-    const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t);
+const nestedSurroundings = [
+  { where: "", container: {}, handedOn: (under) => ({ ...under }) },
+  { where: " in a cloud container, with the environment the test runner hands its tests,", container: { CLAUDE_CODE_REMOTE: "true" }, handedOn: laneFreeEnv },
+];
+
+for (const [[which, scope], { where, container, handedOn }] of [["a whole run", undefined], ["a run of named test files", "files"]].flatMap((run) => nestedSurroundings.map((surrounding) => [run, surrounding]))) {
+  test(`13.26 · ${which} started under a whole run that still holds the lease${where} starts without opening the shared library, takes no ticket and no light slot, and releases nothing`, { timeout: 60_000 }, async (t) => {
+    const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t, container);
     const queued = async () => (await reader.tickets()).map((entry) => entry.ticket);
     let opened = 0;
     const leases = async () => {
       opened += 1;
       throw new Error("the shared library was opened");
     };
-    const env = { ...under };
+    const env = handedOn(under);
+    assert.equal(env[HOLDER_ENV], ticket, "the nested run carries the whole run's ticket");
     let release;
     await assert.doesNotReject(async () => {
       release = await acquireHeavyLock({ root: dir, what: "nested", scope, waitMs: 0, env, leases, log: () => {} });

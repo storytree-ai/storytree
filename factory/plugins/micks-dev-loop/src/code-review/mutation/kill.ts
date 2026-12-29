@@ -229,7 +229,8 @@ export function killText(run: KillRun): string {
 }
 
 function killLine(run: KillRun): string {
-  const planted = run.hit === null ? `${run.what.replace(/\s+/g, " ")} at ${run.file}:${run.line}  ` : "";
+  const only = /, (only test ".*")$/s.exec(run.what)?.[1];
+  const planted = run.hit === null ? `${run.what.replace(/\s+/g, " ")} at ${run.file}:${run.line}  ` : only === undefined ? "" : `${only}  `;
   return `  ${nameOf(run.hit, run.change)}  ${run.test}  ${planted}${run.red ? `red${run.failing.length === 0 ? "" : `: ${failingText(run)}`}` : "not red"}`;
 }
 

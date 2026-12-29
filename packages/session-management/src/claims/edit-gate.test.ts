@@ -10,6 +10,7 @@ import { patchEdits } from "../hooks/patch-files.js";
 import { declaredInTests } from "../testing/declared.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { claim, closed, release, releaseFor } from "./claims.js";
 import { editRefusal, refusalMessage, shellEditRefusals, type EditRefusal } from "./edit-gate.js";
 
@@ -23,8 +24,8 @@ test("5.31 an edit tool aimed at a capability its session's claimed increment do
       const story = await library.addStory({ title: "Visitor can sign up" });
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
       const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const park = async (title: string, capabilities: string[]) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
       const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
       writeFileSync(path.join(src, "form.ts"), "/**\n * Capability 1 · Email form: the form.\n */\nexport const form = 1;\n");
@@ -49,7 +50,7 @@ test("5.31 an edit tool aimed at a capability its session's claimed increment do
 
       const theirs = await park("password reset", [reset]);
       assert.equal((await claim(as("B"), theirs, "driving the reset")).ok, true);
-      await library.editIncrement(mine, { capabilities: [form, reset] });
+      await workRecords(library).editIncrement(mine, { capabilities: [form, reset] });
       const held = await gate("A", "reset.ts");
       assert.equal(held?.refused, "held");
       assert.equal(held?.refused === "held" ? [held.holder.session, held.on].join(" ") : undefined, `B ${theirs}`, "held on the list of B's increment");
@@ -86,8 +87,8 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
       writeFileSync(path.join(src, "capability.json"), "{}\n");
@@ -129,7 +130,7 @@ test("5.31 an edit placed on several capabilities is refused in one message nami
 
       assert.equal((await release(as("B"), reset)).ok, true);
       assert.equal((await release(as("C"), terms)).ok, true);
-      const theirs = (await library.addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
+      const theirs = (await workRecords(library).addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
       assert.equal((await claim(as("D"), theirs, "driving the reset")).ok, true);
       const listed = await gate();
       assert.match(listed, new RegExp(`2 · Password reset.*session D on the capabilities list of ${theirs}`));
@@ -155,8 +156,8 @@ test("5.116 · an edit the gate refuses because another live session's held incr
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const driving = (await library.addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const driving = (await workRecords(library).addIncrement({ arc: arc.id, title: "password reset", objective: "password reset", body: "password reset", capabilities: [reset] })).id;
       const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
       writeFileSync(path.join(src, "reset.ts"), "/**\n * Capability 2 · Password reset: the link.\n */\nexport const reset = 1;\n");
@@ -232,8 +233,8 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
       const voice = (await library.projectTree()).stories.find((story) => story.id === imported.story)!;
       const listen = voice.capabilities.find(({ title }) => title === "1 · Listening")!.id;
       const tools = voice.capabilities.find(({ title }) => title === "2 · The read tools")!.id;
-      const arc = await library.createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
-      const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+      const arc = await workRecords(library).createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
+      const park = async (title: string, capabilities: string[]) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
       const gate = (session: string, folder: string, file: string) =>
         editRefusal(as(session), checkout, [{ path: path.join(folder, "plugins", "voice", "src", file) }], declaredInTests, [], undefined, undefined, factory);
@@ -256,7 +257,7 @@ test("5.80 an edit tool aimed at a file under plugins/<plugin>/ in the factory f
 
       const theirs = await park("read tools", [tools]);
       assert.equal((await claim(as("B"), theirs, "driving the read tools")).ok, true);
-      await library.editIncrement(mine, { capabilities: [listen, tools] });
+      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] });
       const held = await gate("A", lane, "tools.ts");
       assert.equal(held?.refused, "held");
       assert.equal(held?.refused === "held" ? [held.holder.session, held.on, held.file].join(" ") : undefined, `B ${theirs} plugins/voice/src/tools.ts`, "held on the list of B's increment");
@@ -308,8 +309,8 @@ test("5.80 · an edit tool aimed at a file under factory/plugins/<plugin>/ in th
       const voice = (await library.projectTree()).stories.find((story) => story.id === imported.story)!;
       const listen = voice.capabilities.find(({ title }) => title === "1 · Listening")!.id;
       const tools = voice.capabilities.find(({ title }) => title === "2 · The read tools")!.id;
-      const arc = await library.createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
-      const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+      const arc = await workRecords(library).createArc({ title: "Voice", intent: "Talk by voice", endState: "Voice reads", stories: [voice.id] });
+      const park = async (title: string, capabilities: string[]) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: main });
       const gate = (session: string, folder: string, file: string) => editRefusal(as(session), main, [{ path: src(folder, file) }], declaredInTests);
       const unlisted = { refused: "unlisted", capability: tools, title: "2 · The read tools", file: "factory/plugins/voice/src/tools.ts", listed: [listen] };
@@ -324,7 +325,7 @@ test("5.80 · an edit tool aimed at a file under factory/plugins/<plugin>/ in th
 
       const theirs = await park("read tools", [tools]);
       assert.equal((await claim(as("B"), theirs, "driving the read tools")).ok, true);
-      await library.editIncrement(mine, { capabilities: [listen, tools] });
+      await workRecords(library).editIncrement(mine, { capabilities: [listen, tools] });
       for (const folder of [main, lane]) {
         const held = await gate("A", folder, "tools.ts");
         assert.deepEqual(held?.refused === "held" ? [held.holder.session, held.on, held.file] : held, ["B", theirs, "factory/plugins/voice/src/tools.ts"], `held on the list of B's increment, in ${path.basename(folder)}`);
@@ -352,11 +353,11 @@ test("5.52 a file is placed by its session's increment's pending moves before th
       await library.addCapability({ title: "1 · Test scoping", story: loop.id });
       const guidance = (await library.addCapability({ title: "2 · Guidance", story: loop.id })).id;
       const engine = (await library.addCapability({ title: "10 · Pool engine", story: loop.id })).id;
-      const arc = await library.createArc({ title: "Fold", intent: "Move the pool", endState: "Agent runner holds the pool", stories: [loop.id, runner.id] });
-      const fold = (await library.addIncrement({ arc: arc.id, title: "The pool is its own story", objective: "o", body: "b", capabilities: [engine] })).id;
+      const arc = await workRecords(library).createArc({ title: "Fold", intent: "Move the pool", endState: "Agent runner holds the pool", stories: [loop.id, runner.id] });
+      const fold = (await workRecords(library).addIncrement({ arc: arc.id, title: "The pool is its own story", objective: "o", body: "b", capabilities: [engine] })).id;
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: checkout });
       assert.equal((await claim(as("A"), fold, "driving the fold")).ok, true);
-      await library.pendChange(fold, { record: engine, fields: { story: runner.id, title: "1 · Pool engine" } });
+      await workRecords(library).pendChange(fold, { record: engine, fields: { story: runner.id, title: "1 · Pool engine" } });
       const header = (number: number) => `/**\n * Capability ${number} · the pool.\n */\n`;
       const gate = (file: string, number: number) => editRefusal(as("A"), checkout, [{ path: path.join(checkout, file), text: header(number) }], declaredInTests);
 
@@ -388,8 +389,8 @@ test("5.70 a session whose claims lapsed without its asking (the session manager
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
       const imports = [{ folder: viewer, repository: "https://github.com/someone/viewer.git" }];
       const as = (session: string, more: { quietMs?: number } = {}) => ({ log, library, project, session, harness: "claude-code", folder: checkout, ...more });
       const gate = () => editRefusal(as("A"), checkout, [{ path: path.join(viewer, "app/stats/page.tsx") }], declaredInTests, imports);
@@ -440,7 +441,7 @@ test("5.70 a session whose claims lapsed without its asking (the session manager
       await closed(as("B"), mine, "withdrawn");
       assert.equal((await gate())?.lapsed, undefined, "work closed after it lapsed is not offered to claim again");
 
-      const next = (await library.addIncrement({ arc: arc.id, title: "stats chart", objective: "stats chart", body: "stats chart" })).id;
+      const next = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats chart", objective: "stats chart", body: "stats chart" })).id;
       assert.equal((await claim(as("A"), next, "driving the stats chart")).ok, true);
       assert.equal((await claim(as("A"), stats, "the stats chart itself")).ok, true);
       await log.append(project, { session: "A", harness: "claude-code", source: "hook", folder: checkout, kind: "session-ended", reason: "other" });
@@ -492,8 +493,8 @@ const seeded = async <T>(body: (where: { main: string; lane: string; elsewhere: 
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       const as = (session: string) => ({ log, library, project, session, harness: "claude-code", folder: main });
       const claimIncrement = async () => {
         assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
@@ -571,8 +572,8 @@ test("5.113 a Codex apply_patch to a capability.json is refused only for the cap
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       const src = path.join(checkout, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
       const json = path.join(src, "capability.json");
@@ -592,7 +593,7 @@ test("5.113 a Codex apply_patch to a capability.json is refused only for the cap
       assert.doesNotMatch(said, /2 · Password reset/, "the entry the patch leaves as it was is not asked for");
       assert.match(said, new RegExp(`storytree arc increment edit ${mine} --capabilities ${form},${terms}(?![\\w,])`));
 
-      await library.editIncrement(mine, { capabilities: [form, terms] });
+      await workRecords(library).editIncrement(mine, { capabilities: [form, terms] });
       assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);
       assert.equal(await gate("A", adding), undefined, "terms is listed; reset, held by B, is named only by an entry the patch leaves as it was");
 
@@ -619,8 +620,8 @@ test("5.114 a shell change to a capability.json is refused only for the capabili
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const mine = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       const as = { log, library, project, session: "A", harness: "claude-code", folder: checkout };
       const json = path.join(checkout, "packages", "visitor-can-sign-up", "src", "capability.json");
       const fresh = path.join(checkout, "packages", "visitor-can-sign-up", "docs", "capability.json");

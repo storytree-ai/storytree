@@ -6,6 +6,7 @@ import { openActivityLog, type LockedLog } from "../activity/index.js";
 import { lineText, readClaims } from "../index.js";
 import { claimsFrom, LONGEST_COMMAND_MS, QUIET_MS, STOPPED_MS } from "../fold/readings.js";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { readSessions } from "../sessions/index.js";
 import { claim, claimRefusal, land, readAttribution, release, releaseFor } from "./index.js";
 import { withWorld, arcOf, clockPastLastLine } from "../testing/claims-world.js";
@@ -510,9 +511,9 @@ for (const target of ["capability", "active increment"] as const) {
     await withWorld(async ({ library, log, project, emailForm, as }) => {
       let id = emailForm;
       if (target === "active increment") {
-        const arc = await library.createArc({ title: "Signup", intent: "Build signup", endState: "Signup works" });
-        id = (await library.addIncrement({ arc: arc.id, title: "Form", objective: "Build form", body: "Red then green" })).id;
-        await library.advanceIncrement(id, "active");
+        const arc = await workRecords(library).createArc({ title: "Signup", intent: "Build signup", endState: "Signup works" });
+        id = (await workRecords(library).addIncrement({ arc: arc.id, title: "Form", objective: "Build form", body: "Red then green" })).id;
+        await workRecords(library).advanceIncrement(id, "active");
       }
       const before = await library.get(id);
       const history = await library.history({ id });

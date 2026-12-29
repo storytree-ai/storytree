@@ -6,6 +6,7 @@ import { git, withTempDir } from "@storytree/project-and-caller/testing/folders"
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { type ClaimContext } from "../claims/index.js";
 import type { DoorWords } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 export const WORDS: DoorWords = { door: "command", say: (step) => step.command === undefined ? step.tool! : `storytree ${step.command}` };
 
@@ -55,7 +56,7 @@ export async function withWorld(body: (world: World) => Promise<void>): Promise<
     const log = await openActivityLog(testServerUrl());
     try {
       const library = await storytree.openProject(project);
-      const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+      const arc = await workRecords(library).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
       const harnessOf = { A: "claude-code", B: "codex" } as const;
       process.env.STORYTREE_HOME = path.join(dir, "default-settings");
       await body({
@@ -65,7 +66,7 @@ export async function withWorld(body: (world: World) => Promise<void>): Promise<
         project,
         site,
         fresh,
-        park: async (title) => (await library.addIncrement({ arc: arc.id, title, objective: `Build ${title}`, body: `${title}, red then green` })).id,
+        park: async (title) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: `Build ${title}`, body: `${title}, red then green` })).id,
         as: (session, folder = site) => ({ log, library, project, session, harness: harnessOf[session], folder }),
       });
     } finally {
@@ -95,7 +96,7 @@ export function branches(folder: string): string[] {
 export async function statusOf(library: Library, increment: string): Promise<string | undefined> {
   const { arcs } = await library.projectTree();
   for (const arc of arcs) {
-    const found = (await library.arcView(arc.id))?.increments.find((one) => one.id === increment);
+    const found = (await workRecords(library).arcView(arc.id))?.increments.find((one) => one.id === increment);
     if (found !== undefined) return found.fields.status;
   }
   return undefined;

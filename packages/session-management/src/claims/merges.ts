@@ -1,4 +1,5 @@
 import type { Line } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { due, projectTempFile, type MergeContext } from "../activity/due.js";
 export { due, projectTempFile };
@@ -63,7 +64,7 @@ async function endMergedOn(context: MergeContext, watch: MergeWatch, asked: (bra
         const reach = context.library;
         const actor = context.session.startsWith("person:") ? context.session : `session:${context.session}`;
         await Promise.resolve(typeof reach === "function" ? reach() : reach)
-          .then((library) => library.applyPending(increment, `#${pull.number}`, { actor }))
+          .then((library) => workRecords(library).applyPending(increment, `#${pull.number}`, { actor }))
           .catch(() => undefined);
       }
       const ender = { session: context.session, ...(context.harness === undefined ? {} : { harness: context.harness }), source: context.source, folder: context.folder };

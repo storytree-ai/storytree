@@ -1,6 +1,7 @@
 import type { Library, Storytree } from "@storytree/library";
 
 import { liveReadings, planUsageStore } from "@storytree/plan-usage";
+import { workRecords } from "@storytree/work-records";
 import { frictionWeek } from "@storytree/friction";
 
 import { readCiOnRefresh, type CiLook } from "../read-ci/on-refresh.js";
@@ -58,7 +59,7 @@ async function reviewsOf(frame: CiTimesPageFrame, server: Pick<Storytree, "ownDa
   const keepers = frame.projectRecords?.() ?? [];
   if (!keepers.some((one) => one.reviewSlices !== undefined)) return undefined;
   const library = await openOnce(server, project);
-  return reviewsToMerge(db, server, keepers, project, await library.list("increment"), now);
+  return reviewsToMerge(db, server, keepers, project, await workRecords(library).listIncrements(), now);
 }
 
 async function frictionOf(server: Pick<Storytree, "openProject">, project: string, now: Date) {

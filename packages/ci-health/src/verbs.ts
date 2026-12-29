@@ -1,4 +1,5 @@
 import { verb, VerbRefusal, type VerbFamily } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 const worklist = verb({
   baseSet: "process_529c2dd67bbf · Pre-merge librarian pass",
@@ -98,7 +99,7 @@ const tell = verb({
   tool: { absent: "a step for the Mint box's schedule, under the library owner's account (factory-health.sh)" },
   inputs: { hours: { kind: "count", optional: true, describe: "how many hours back to look for verdicts told to no one; 12 when not given" } },
   async act({ hours = 12 }, { library }) {
-    const turns = await library.tellUntold(new Date(Date.now() - hours * 3_600_000).toISOString());
+    const turns = await workRecords(library).tellUntold(new Date(Date.now() - hours * 3_600_000).toISOString());
     if (turns.length === 0) return { text: `Nothing untold: every verified verdict turn of the last ${hours} hours was already told.` };
     return {
       text: [`Told ${turns.length} verdict ${turns.length === 1 ? "turn" : "turns"} its writer could not:`, ...turns.map(({ title, at, released, investigated = [] }) => `  ${title} (verdict at ${at})${released.length === 0 ? "" : `; released ${released.join(", ")}`}${investigated.length === 0 ? "" : `; its flaky tests investigated by ${investigated.join(", ")}`}`)].join("\n"),

@@ -36,6 +36,7 @@
   },
   "dependencies": {
     "@storytree/file-replacement": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/leases": "workspace:*",
     "pg": "^8.23.0",

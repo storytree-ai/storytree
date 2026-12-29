@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { connect, type Line, type NewLine } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { withLibrary } from "../testing/library.js";
 import { laneRows } from "../session-measurement/lanes/lanes.js";
@@ -24,9 +25,9 @@ type Library = Awaited<ReturnType<Awaited<ReturnType<typeof connect>>["openProje
 async function seedHistory(log: Log, project: string, library: Library): Promise<{ increment: string; gone: Line[] }> {
   const story = (await library.addStory({ title: "Sign up" })).id;
   const capability = (await library.addCapability({ title: "Email form", story })).id;
-  const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
-  const increment = (await library.addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [capability] })).id;
-  await library.closeIncrement(increment, { pr: "#5", disposition: "landed", date: "2026-11-10" });
+  const arc = await workRecords(library).createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [capability] })).id;
+  await workRecords(library).closeIncrement(increment, { pr: "#5", disposition: "landed", date: "2026-11-10" });
 
   const claimed = "capability_000000000001";
   const write = (session: string, at: string, line: Record<string, unknown>): Promise<Line> =>

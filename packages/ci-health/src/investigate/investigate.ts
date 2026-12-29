@@ -1,7 +1,10 @@
-import type { FlakeSeen, Library, WriteOptions } from "@storytree/library";
+import type { Library, WriteOptions } from "@storytree/library";
 import { packageFolders } from "@storytree/map/package-of";
+import { workRecords } from "@storytree/work-records";
 
 import { countingName, type PlanTree } from "../verdicts/verdicts.js";
+
+type FlakeSeen = Parameters<ReturnType<typeof workRecords<Library>>["investigateFlake"]>[0];
 
 export type FlakyTest = Omit<FlakeSeen, "story" | "of" | "contract"> & { readonly unit?: string };
 
@@ -17,5 +20,5 @@ export function placeOf(tree: PlanTree, { unit }: Pick<FlakyTest, "unit">, test:
 }
 
 export async function investigateFlakyTest(library: Library, { unit, ...flake }: FlakyTest, write: WriteOptions = {}): Promise<string | undefined> {
-  return library.investigateFlake({ ...flake, ...placeOf(await library.projectTree(), { ...(unit === undefined ? {} : { unit }) }, flake.test) }, write);
+  return workRecords(library).investigateFlake({ ...flake, ...placeOf(await library.projectTree(), { ...(unit === undefined ? {} : { unit }) }, flake.test) }, write);
 }

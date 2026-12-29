@@ -6,6 +6,7 @@ import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
 import { readClaim, readClaims } from "../index.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { claim, claimClearingOwnerWait, closed, closeRefusal, release, releaseAsked, releaseFor, type ClaimContext } from "./index.js";
 import { type OpenPull } from "./merges.js";
 import { staleClaims } from "./stale-claims.js";
@@ -226,14 +227,14 @@ test("5.77 · a session clearing an owner wait from a checkout whose folder name
     await withOtherProject(async (mono) => {
       const { park } = await arcOf(mono);
       const work = await park("mark assessments");
-      await mono.addWaitFor(work, { releaser: "owner", note: "run the install", why: "it unblocks the work" });
+      await workRecords(mono).addWaitFor(work, { releaser: "owner", note: "run the install", why: "it unblocks the work" });
       const before = (await log.since(project, 0)).lines;
 
       const cleared = await claimClearingOwnerWait({ ...as("A"), library: mono }, work, "finishing it");
       assert.ok(cleared.ok, JSON.stringify(cleared));
       assert.equal((await readClaim(log, mono.name, work))?.session, "A", "A holds it in mono-assessment");
       assert.equal(await readClaim(log, project, work), undefined, "the folder's project holds no claim on it");
-      assert.deepEqual(await mono.waitsFor(work), [], "the owner wait is cleared in mono-assessment");
+      assert.deepEqual(await workRecords(mono).waitsFor(work), [], "the owner wait is cleared in mono-assessment");
       assert.deepEqual((await log.since(project, 0)).lines, before, "nothing is written to the folder's project");
     });
   });
@@ -303,7 +304,7 @@ test("5.79 · a claim standing on a closed increment is on the stale-claim workl
     const [done, open] = [await park("done"), await park("open")];
     assert.ok((await claim(as("A", { branch: "a-branch" }), done, "driving it")).ok);
     assert.ok((await claim(as("B", { branch: "b-branch" }), open, "driving it")).ok);
-    await library.closeIncrement(done, { disposition: "landed", pr: "#5", date: "2026-11-20" });
+    await workRecords(library).closeIncrement(done, { disposition: "landed", pr: "#5", date: "2026-11-20" });
     const pulls = async () => new Map<string, OpenPull>([["a-branch", { number: 5, draft: false, queued: false }], ["b-branch", { number: 6, draft: false, queued: false }]]);
 
     const worklist = await staleClaims({ log, project, folder: ".", library } as never, { quietMs, allOpenPulls: pulls });

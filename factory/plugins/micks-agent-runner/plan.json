@@ -424,6 +424,14 @@
           }
         },
         {
+          "title": "16.10 · A unit killed for a hung file reads to the plugin's watcher as that file's failure alone: neither a file the kill cut short, whose ✖ line has no failed subtest of its own, nor a subtest the FAIL row lists as killed mid-test is a failing test",
+          "description": "The factory's twin of storytree's agent-pool contract 4.65. A subtest is a victim when its whole name is the one the row lists after \"killed mid-test: <file> › \", even when the name holds \"; \"; a failed subtest the row does not list, or one of the same name in another unit, is still read. (increment_a2b77c89b37b)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "readFailures returns the tests it read from a log string, which a plain test can compare."
+          }
+        },
+        {
           "title": "16.11 · In the factory's copy of the watcher, a flake retry covers only the red it was made for: a conflict, or a merge-queue removal made after the retry, on the same head gets the watcher's usual handling",
           "description": "The factory's twin of storytree's agent-pool contract 4.75. A handed-over pull request whose last session record is a flake retry on its current head: a conflict with main starts its fix session as any conflict does, and a merge-queue removal dated after the retry is handled as any queue red is: put back once where contract 16.12 allows it, otherwise its fix session starts. A removal dated before the retry, or a failed check whose failing tests could not be read, still waits for the retried run. The red a merge-queue removal reads as says when the queue removed it (removedAt). (increment_067cc3c8fa31)",
           "proof": {

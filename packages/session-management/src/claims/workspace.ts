@@ -3,7 +3,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
-import { readOnlyReason } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
+import { readOnlyReason } from "@storytree/work-records/read-only";
 import { NO_REPOSITORY_COMMANDS } from "../activity/git.js";
 import { claim, claimAll, claimRefusal, readClaim, readClaims, release, type Claim, type ClaimAllAnswer, type ClaimAnswer, type ClaimContext, type Held } from "./claims.js";
 import { endIfMerged, ghAllOpenPulls, inMergeQueue, type MergeWatch } from "./merges.js";
@@ -283,7 +284,7 @@ async function listedCapabilities(context: WorkspaceContext, id: string, reason:
 }
 
 async function writeFill(context: WorkspaceContext, id: string, fill: string[] | undefined): Promise<void> {
-  if (fill !== undefined) await context.library.editIncrement(id, { capabilities: fill }, { ...context.writer, actor: `session:${context.session}` });
+  if (fill !== undefined) await workRecords(context.library).editIncrement(id, { capabilities: fill }, { ...context.writer, actor: `session:${context.session}` });
 }
 
 async function fillCapabilities(context: WorkspaceContext, body: string, links: string[]): Promise<{ capabilities: string[]; ambiguous: AmbiguousContractNumber[] }> {

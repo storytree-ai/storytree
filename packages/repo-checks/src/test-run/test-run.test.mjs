@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { checkStory } from "./record-run.mjs";
 import { contractsCoveredBy, contractsOf, judge, markPending, packageOf, recordHealth } from "./test-run.mjs";
@@ -340,7 +341,7 @@ test("7.1, 7.2 · storytree's own check of a story records a contract not checke
     const run = async () => ({ code: 1, results: [{ name, suites: [], file, status: "failed", message: "test failed", exitCode: 1 }] });
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
     const { state, was } = (await lib.health(contractIds.get("1.1"))).verified;
-    const fyis = (await lib.unplacedFyis()).map(({ fields }) => fields.title);
+    const fyis = (await workRecords(lib).unplacedFyis()).map(({ fields }) => fields.title);
     assert.deepEqual({ state, was: was?.state, fyis }, { state: "not-checked", was: "passing", fyis: [] });
   });
 });

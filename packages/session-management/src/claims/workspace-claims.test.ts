@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { git } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
 import { sessionTools, type ToolCall } from "../door/tools.js";
@@ -15,12 +16,12 @@ test("5.92 · claiming an increment with an explicit none-needed reason claims n
     const form = (await library.addCapability({ title: "Form", story: story.id })).id;
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
     const sends = (await library.addContract({ title: "7.1 · Sends the welcome", capability: mail })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const body = `Studies ${form}, the contract ${sends} and its number 7.1.`;
     const fieldsOf = async (id: string) => (await library.get(id))?.fields as { capabilities?: string[]; noneNeeded?: string };
     const claimed = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
 
-    const explicit = (await library.addIncrement({ arc, title: "Explicit none", objective: "Study", body, links: [sends], noneNeeded: "Library research only" })).id;
+    const explicit = (await workRecords(library).addIncrement({ arc, title: "Explicit none", objective: "Study", body, links: [sends], noneNeeded: "Library research only" })).id;
     const made = await makeWorkspace(as("A"), explicit, "studying the explicit none");
     assert.ok(made.ok && made.status === "ready", JSON.stringify(made));
     assert.deepEqual((await fieldsOf(explicit)).capabilities ?? [], []);
@@ -29,8 +30,8 @@ test("5.92 · claiming an increment with an explicit none-needed reason claims n
     await release(as("A"), explicit);
 
     const legacy = async (title: string, capabilities?: string[]) => {
-      const { id } = await library.addIncrement({ arc, title, objective: "Build", body, links: [sends] });
-      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: "Build", body, links: [sends] });
+      if (capabilities !== undefined) await workRecords(library).editIncrement(id, { capabilities });
       return id;
     };
     const legacyStates: Array<[string, string[] | undefined]> = [["Legacy omitted", undefined], ["Legacy empty", []]];
@@ -79,10 +80,10 @@ test("5.82 · claiming an increment with an empty capabilities list fills it, as
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
     const stray = "capability_000000000000";
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const increment = async (title: string, body: string, capabilities?: string[]) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body });
-      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body });
+      if (capabilities !== undefined) await workRecords(library).editIncrement(id, { capabilities });
       return id;
     };
     const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
@@ -112,8 +113,8 @@ test("5.82 · claiming an increment whose body names a capability another live s
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const increment = async (title: string, body: string) => (await library.addIncrement({ arc, title, objective: title, body })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string, body: string) => (await workRecords(library).addIncrement({ arc, title, objective: title, body })).id;
     const mine = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
 
     assert.equal((await claim({ ...as("B"), branch: "codex/mail" }, second, "the mail")).ok, true);
@@ -140,11 +141,11 @@ test("5.112 · a workspace claim refused because a capability its body names is 
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
 
     assert.equal((await claim({ ...as("B"), branch: "codex/mail" }, second, "the mail")).ok, true);
-    const { id } = await library.addIncrement({ arc, title: "blocked", objective: "blocked", body: `Touches ${first} and ${second}.` });
+    const { id } = await workRecords(library).addIncrement({ arc, title: "blocked", objective: "blocked", body: `Touches ${first} and ${second}.` });
     const held = await makeWorkspace(as("A"), id, "building the blocked one");
 
     assert.ok(!held.ok && held.refused === "held" && held.holder.session === "B" && "listed" in held && held.listed === second, JSON.stringify(held));
@@ -158,8 +159,8 @@ test("5.112 · a Codex workspace that is only prepared leaves the increment's em
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({ arc, title: "codex", objective: "codex", body: `Touches ${second} and ${first}.` });
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({ arc, title: "codex", objective: "codex", body: `Touches ${second} and ${first}.` });
     const listOf = async () => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
 
     const prepared = await makeWorkspace(as("B"), id, "building the codex one");
@@ -179,8 +180,8 @@ test("5.112 · an attach refused because a capability its body names is held by 
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({ arc, title: "codex blocked", objective: "codex blocked", body: `Touches ${first} and ${second}.` });
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({ arc, title: "codex blocked", objective: "codex blocked", body: `Touches ${first} and ${second}.` });
     const listOf = async () => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
 
     const prepared = await makeWorkspace(as("B"), id, "building the codex blocked one");
@@ -201,10 +202,10 @@ test("5.112 · a workspace claim on an increment whose capabilities list is alre
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const listed = (await library.addIncrement({ arc, title: "listed", objective: "listed", body: `Touches ${first} and ${second}.` })).id;
-    await library.editIncrement(listed, { capabilities: [second] });
-    const bare = (await library.addIncrement({ arc, title: "bare", objective: "bare", body: "Nothing named here." })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const listed = (await workRecords(library).addIncrement({ arc, title: "listed", objective: "listed", body: `Touches ${first} and ${second}.` })).id;
+    await workRecords(library).editIncrement(listed, { capabilities: [second] });
+    const bare = (await workRecords(library).addIncrement({ arc, title: "bare", objective: "bare", body: "Nothing named here." })).id;
     const seqOf = async (id: string) => (await library.history({ id })).at(-1)!.seq;
     const [listedBefore, bareBefore] = [await seqOf(listed), await seqOf(bare)];
 
@@ -228,8 +229,8 @@ test("5.83 · claiming an increment with an empty capabilities list fills it, as
     const contract = async (of: string, title: string) => (await library.addContract({ title, capability: of })).id;
     const secondContracts = [await contract(second!, "Sends the welcome"), await contract(second!, "Retries a bounce")];
     const firstContract = await contract(first!, "Rejects a bad email");
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({ arc, title: "linked", objective: "linked", body: "Build it.", links: [...secondContracts, firstContract, story.id, unlinked!] });
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({ arc, title: "linked", objective: "linked", body: "Build it.", links: [...secondContracts, firstContract, story.id, unlinked!] });
     const listOf = async () => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
     const mine = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
 
@@ -246,10 +247,10 @@ test("5.83 · a linked contract's capability is merged with the capabilities the
     const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
     const [first, second, third] = (await Promise.all([capability("Form"), capability("Mail"), capability("Audit")])).sort();
     const contract = async (of: string) => (await library.addContract({ title: `Pins ${of}`, capability: of })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const increment = async (title: string, body: string, links: string[], capabilities?: string[]) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body, links });
-      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body, links });
+      if (capabilities !== undefined) await workRecords(library).editIncrement(id, { capabilities });
       return id;
     };
     const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
@@ -288,8 +289,8 @@ test("5.85 · claiming an increment with an empty capabilities list fills it, as
     await contract(decoy!, "118.7 · Is another contract");
     await contract(decoy!, "18.70 · Is yet another contract");
     await contract(fourth!, "18.8 · Retries a bounce");
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({
       arc, title: "named contracts", objective: "named contracts",
       body: `Pin contract 18.7's leak-undo behavior, and ${byId}, and 18.8 · again; ${third} is touched too, and ${second} again.`,
     });
@@ -310,10 +311,10 @@ test("5.85 · a number or contract id that resolves to no contract fills nothing
     const [first, second] = (await Promise.all([capability("Form"), capability("Mail")])).sort();
     const contract = async (of: string, title: string) => (await library.addContract({ title, capability: of })).id;
     const named = await contract(first!, "18.7 · Undoes the leak");
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
     const increment = async (title: string, body: string, capabilities?: string[]) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body });
-      if (capabilities !== undefined) await library.editIncrement(id, { capabilities });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body });
+      if (capabilities !== undefined) await workRecords(library).editIncrement(id, { capabilities });
       return id;
     };
     const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
@@ -345,8 +346,8 @@ test("5.85 · an N.M number carried by live contracts in two stories fills and c
     const second = (await library.addCapability({ title: "Reset", story: secondStory.id })).id;
     const firstContract = (await library.addContract({ title: "18.7 · Rejects a bad email", capability: first })).id;
     const secondContract = (await library.addContract({ title: "18.7 · Rejects an expired token", capability: second })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const increment = async (title: string) => (await library.addIncrement({ arc, title, objective: title, body: "Pin contract 18.7." })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const increment = async (title: string) => (await workRecords(library).addIncrement({ arc, title, objective: title, body: "Pin contract 18.7." })).id;
     const fromTool = await increment("ambiguous through the tool");
     const fromCommand = await increment("ambiguous through the command");
     const tools = new Map<string, (args: Record<string, unknown>, call: ToolCall) => Promise<{ text: string; refused?: boolean }>>();
@@ -387,8 +388,8 @@ test("5.85 · beside an ambiguous N.M number, explicit capability and contract i
     await library.addContract({ title: "18.7 · Rejects an expired token", capability: ambiguousSecond });
     const byId = (await library.addContract({ title: "18.8 · Sends the welcome", capability: byIdCapability })).id;
     const linked = (await library.addContract({ title: "18.9 · Retries a bounce", capability: linkedCapability })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({
       arc,
       title: "mixed with an ambiguous number",
       objective: "mixed with an ambiguous number",
@@ -415,8 +416,8 @@ test("5.85 · attaching a Codex workspace whose increment body names only an amb
     const second = (await library.addCapability({ title: "Reset", story: secondStory.id })).id;
     const firstContract = (await library.addContract({ title: "18.7 · Rejects a bad email", capability: first })).id;
     const secondContract = (await library.addContract({ title: "18.7 · Rejects an expired token", capability: second })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const { id } = await library.addIncrement({ arc, title: "attached ambiguity", objective: "attached ambiguity", body: "Pin contract 18.7." });
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const { id } = await workRecords(library).addIncrement({ arc, title: "attached ambiguity", objective: "attached ambiguity", body: "Pin contract 18.7." });
 
     const prepared = await makeWorkspace(as("B"), id, "building the attached ambiguous one");
     assert.ok(prepared.ok && prepared.status === "prepared", JSON.stringify(prepared));
@@ -434,15 +435,15 @@ test("5.89 · a workspace for work made read-only by its arc's rules claims the 
     const story = await library.addStory({ title: "Visitor can sign up" });
     const form = (await library.addCapability({ title: "Form", story: story.id })).id;
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
-    const arcs = await Promise.all(["Plain", "Reading", "Library"].map(async (title) => (await library.createArc({ title, intent: "Many parts", endState: "All built" })).id));
+    const arcs = await Promise.all(["Plain", "Reading", "Library"].map(async (title) => (await workRecords(library).createArc({ title, intent: "Many parts", endState: "All built" })).id));
     const [plain, reading, libraryOnly] = arcs as [string, string, string];
     const listing = async (arc: string, title: string, rules?: string) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body: `${title}, read` });
-      await library.editIncrement(id, { capabilities: [form, mail] });
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body: `${title}, read` });
+      await workRecords(library).editIncrement(id, { capabilities: [form, mail] });
       if (rules !== undefined) {
         const listed = (await library.history({ id })).at(-1)!.seq;
-        await library.editIncrement(id, { capabilities: [] });
-        await library.editArc(arc, { rules });
+        await workRecords(library).editIncrement(id, { capabilities: [] });
+        await workRecords(library).editArc(arc, { rules });
         await library.revert(id, listed, (await library.history({ id })).at(-1)!.seq);
       }
       return id;
@@ -472,9 +473,9 @@ test("5.89 · a workspace for an increment whose leavesOut names its read-only a
     const story = await library.addStory({ title: "Visitor can sign up" });
     const form = (await library.addCapability({ title: "Form", story: story.id })).id;
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
-    const arc = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: study the form." })).id;
-    const { id: carved } = await library.addIncrement({ arc, title: "carved out", objective: "Build", body: "Build the form", leavesOut: [arc] });
-    await library.editIncrement(carved, { capabilities: [form, mail] });
+    const arc = (await workRecords(library).createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: study the form." })).id;
+    const { id: carved } = await workRecords(library).addIncrement({ arc, title: "carved out", objective: "Build", body: "Build the form", leavesOut: [arc] });
+    await workRecords(library).editIncrement(carved, { capabilities: [form, mail] });
     const claimed = async (session: string) => (await readClaims(log, project)).filter((one) => one.session === session).map((one) => one.increment ?? one.capability).sort();
 
     const made = await makeWorkspace(as("A"), carved, "building it");
@@ -487,12 +488,12 @@ test("5.89 · an attached Codex workspace for read-only work claims the incremen
   await withWorld(async ({ dir, log, library, project, site, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
-    const arc = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied" })).id;
-    const { id: increment } = await library.addIncrement({ arc, title: "study the mail", objective: "study", body: "Read the mail" });
-    await library.editIncrement(increment, { capabilities: [mail] });
+    const arc = (await workRecords(library).createArc({ title: "Reading", intent: "Many parts", endState: "All studied" })).id;
+    const { id: increment } = await workRecords(library).addIncrement({ arc, title: "study the mail", objective: "study", body: "Read the mail" });
+    await workRecords(library).editIncrement(increment, { capabilities: [mail] });
     const listed = (await library.history({ id: increment })).at(-1)!.seq;
-    await library.editIncrement(increment, { capabilities: [] });
-    await library.editArc(arc, { rules: "- Read-only: study the mail." });
+    await workRecords(library).editIncrement(increment, { capabilities: [] });
+    await workRecords(library).editArc(arc, { rules: "- Read-only: study the mail." });
     await library.revert(increment, listed, (await library.history({ id: increment })).at(-1)!.seq);
     assert.equal((await claim({ ...as("A"), branch: "claude/mail" }, mail, "the mail")).ok, true);
 
@@ -514,11 +515,11 @@ test("5.89 · a workspace for read-only work fills no empty capabilities list fr
     const form = (await library.addCapability({ title: "Form", story: story.id })).id;
     const mail = (await library.addCapability({ title: "Mail", story: story.id })).id;
     const sends = (await library.addContract({ title: "7.1 · Sends the welcome", capability: mail })).id;
-    const arc = (await library.createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
-    const reading = (await library.createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: this arc studies." })).id;
+    const arc = (await workRecords(library).createArc({ title: "Wide", intent: "Many parts", endState: "All built" })).id;
+    const reading = (await workRecords(library).createArc({ title: "Reading", intent: "Many parts", endState: "All studied", rules: "- Read-only: this arc studies." })).id;
     const text = `Studies ${form}, the contract ${sends} and its number 7.1.`;
     type Fields = { arc?: string; rules?: string; body: string; links?: string[] };
-    const increment = async (title: string, fields: Fields) => (await library.addIncrement({ arc, title, objective: title, ...fields })).id;
+    const increment = async (title: string, fields: Fields) => (await workRecords(library).addIncrement({ arc, title, objective: title, ...fields })).id;
     const listOf = async (id: string) => ((await library.get(id))?.fields as { capabilities?: string[] }).capabilities ?? [];
     const claimed = async () => (await readClaims(log, project)).filter((one) => one.session === "A").map((one) => one.increment ?? one.capability).sort();
 

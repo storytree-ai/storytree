@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { Library } from "@storytree/library";
 import { packageFolders, packagesOf } from "@storytree/map/package-of";
+import { workRecords } from "@storytree/work-records";
 
 import type { MutationPart, Sampled } from "./measures.js";
 
@@ -20,7 +21,7 @@ const run = promisify(execFile);
 
 export const SIBLING_CYCLES = "measure_95b08bc74a9e";
 
-type RecordLibrary = Pick<Library, "projectTree" | "createArc" | "addIncrement" | "editIncrement" | "arcView">;
+type RecordLibrary = Pick<Library, "projectTree"> & Pick<ReturnType<typeof workRecords<Library>>, "createArc" | "addIncrement" | "editIncrement" | "arcView">;
 
 type Cards = ReadonlyMap<string, { readonly title: string; readonly card: Scorecard }>;
 
@@ -173,6 +174,7 @@ async function queueLoopRises({ project, machine, rows, cards, db, library, shor
 }): Promise<string | undefined> {
   const loops = rows.filter(({ measure }) => measure === SIBLING_CYCLES);
   if (loops.length === 0 || library === undefined) return undefined;
+  const work = workRecords(library);
   const queued: string[] = [];
   for (const { story, value, version } of loops) {
     const { rows: [last] } = await db.query<{ value: number }>(
@@ -183,10 +185,10 @@ async function queueLoopRises({ project, machine, rows, cards, db, library, shor
     if (last === undefined || value <= last.value || found === undefined) continue;
     const reading = loopReading(found, last.value, value, short);
     const arc = shapeArcOf(story);
-    let view = await library.arcView(arc);
+    let view = await work.arcView(arc);
     if (view === null) {
       try {
-        await library.createArc({
+        await work.createArc({
           title: `${found.title}'s shape is kept free of new sibling loops`,
           intent: `Each rise in ${found.title}'s sibling-loop reading on a machine queues one increment here for a lane to judge; a later rise while it is open adds its reading to that increment.`,
           endState: "Every increment on it is closed: landed, or withdrawn with a reason.",
@@ -194,16 +196,16 @@ async function queueLoopRises({ project, machine, rows, cards, db, library, shor
         }, { id: arc, onlyIfNew: true });
       } catch (error) {
         if (!(error instanceof RangeError)) throw error;
-        view = await library.arcView(arc);
+        view = await work.arcView(arc);
       }
     }
     const open = view?.increments.find(({ fields }) => fields.status !== "closed");
     if (open !== undefined) {
-      await library.editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${reading}` }));
+      await work.editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${reading}` }));
       queued.push(`added the new reading to ${open.id} (${found.title})`);
       continue;
     }
-    const added = await library.addIncrement({
+    const added = await work.addIncrement({
       arc,
       title: `Judge the new sibling loop in ${found.title}`,
       objective: `Judge the rise in ${found.title}'s sibling-loop reading, and cut the edge it names when the loop should go.`,

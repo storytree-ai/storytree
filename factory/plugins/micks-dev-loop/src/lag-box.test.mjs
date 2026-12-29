@@ -297,6 +297,23 @@ test("8.48 pnpm lag:box install's timer starts the window on Sunday and Wednesda
   assert.ok(seconds(timeout[0].slice("TimeoutStartSec=".length)) >= 7 * 3600, timeout[0]);
 });
 
+test("8.60 pnpm lag:box install's service carries the given PATH in its order, without its node_modules, corepack and .claude/rm-guard folders", () => {
+  const given = [
+    "/home/u/.claude/rm-guard/3f9a1c0b7e2d",
+    "/home/u/.local/bin",
+    "/home/u/code/storytree/node_modules/.bin",
+    "/home/u/.claude/local",
+    "/usr/local/bin",
+    "/home/u/.cache/node/corepack/v1/pnpm/10.0.0/bin",
+    "/home/u/.claude/rm-guard/b81d44e09a5c",
+    "/home/u/tools/rm-guard/bin",
+    "/usr/bin",
+    "/bin",
+  ].join(":");
+  const { service } = lagBox.units({ runner: "/home/u/storytree-lanes/lag-box/runner", box: "/home/u/storytree-lanes/lag-box", pnpm: "/usr/bin/pnpm", path: given, execPath: "/usr/bin/node", script: "/home/u/factory/plugins/micks-dev-loop/src/lag-box.mjs" });
+  assert.deepEqual(service.split("\n").filter((line) => line.startsWith("Environment=PATH=")), ["Environment=PATH=/home/u/.local/bin:/home/u/.claude/local:/usr/local/bin:/home/u/tools/rm-guard/bin:/usr/bin:/bin"]);
+});
+
 test("8.49 a window's pauses are written only where none stands, each marked as the lag window's, and released only where its mark still is, twice over without harm: an owner's pause stands", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "lag-box-pauses-"));
   t.after(() => removeTemp(dir));

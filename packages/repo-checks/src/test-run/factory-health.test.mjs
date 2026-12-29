@@ -279,7 +279,7 @@ test("7.21 · the factory-health tick holds the heavy-run lock for at most its l
 
   await waitUntil(() => exit, 30000, "the tick to end within its recording limit, not hang on the recording");
   assert.notEqual(exit.code, 0, output);
-  assert.match(output, /limit/i);
+  assert.match(output, /passed its limit of 2s/);
 
   const hung = pidIn(path.join(root, "pnpm.pid"));
   const hungChild = pidIn(path.join(root, "child.pid"));

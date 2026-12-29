@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import type { Library } from "@storytree/library";
+import type { DoorWords } from "@storytree/library/verbs";
 
 import { briefWithReport, MUTATION_SURVIVOR, openLedger, openReviews, qualityTools, recordSurvivors, worktreeChange, type HitRow, type ReviewReturn, type TestRun } from "../../index.js";
 import * as codeReview from "../../index.js";
@@ -159,9 +162,42 @@ export function killVerb() {
   return kill;
 }
 
+export const PINNED = "packages/demo/src/pinned.test.mjs";
+export const HUGE_TITLE = "3.1 · a strict 101 is huge";
+export const PINNED_HUGE = `test("${HUGE_TITLE}", () => { assert.equal(grade(101, true), "huge"); });`;
+
+export const SMALL_TITLE = "3.2 · 5 is small";
+export const PINNED_SMALL = `test("${SMALL_TITLE}", () => { assert.equal(grade(5), "small"); });`;
+export const HUGE_FAILS = `${PINNED}:4:1 ${HUGE_TITLE}`;
+
+export function pinned(...tests: string[]): Record<string, string> {
+  return { [PINNED]: ["import assert from \"node:assert/strict\";", "import { test } from \"node:test\";", "import { grade } from \"./grade.mjs\";", ...tests].join("\n") + "\n" };
+}
+
+export async function killByVerb(folder: string, library: Library, storytree: Parameters<typeof openReviews>[0], args: Record<string, string>, claims?: () => Promise<{ increment: string; branch: string }[]>): Promise<string> {
+  const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+  const context = { folder, library, project: library.name, session: "person:test", server: storytree, ...(claims === undefined ? {} : { claims }) } as never;
+  return (await killVerb().act(args as never, context, words)).text;
+}
+
 export async function savedRuns(storytree: Parameters<typeof openReviews>[0], project: string): Promise<unknown[]> {
   await openLedger(storytree);
   return (await (await storytree.ownDatabase(codeReview.LEDGER_DATABASE)).query("SELECT hit, change, test, red, failing, file, line FROM quality_kills WHERE project = $1 ORDER BY id", [project])).rows;
 }
+
+export const hugeRun = (increment: string) => ({ hit: null, change: increment, test: PINNED, red: true, failing: [HUGE_FAILS], file: GRADE, line: 2 });
+
+export const runLines = (text: string | undefined, increment: string): string[] => (text ?? "").split("\n").filter((line) => line.includes(increment) && line.includes(".test.mjs"));
+
+export function assertHolds(line: string | undefined, parts: readonly string[], listing: string | undefined): void {
+  let from = 0;
+  for (const part of parts) {
+    const at = line?.indexOf(part, from) ?? -1;
+    assert.ok(at !== -1, `no ${JSON.stringify(part)} in order on the line ${JSON.stringify(line)} of\n${listing}`);
+    from = at + part.length;
+  }
+}
+
+export const TSX = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
 
 export const MINUTE = 60_000;

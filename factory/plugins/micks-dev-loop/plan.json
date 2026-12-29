@@ -1790,7 +1790,7 @@
           }
         },
         {
-          "title": "15.76 · A slice's next brief names each check its last review taken left unverified, with the reason that review gave, to be judged on the whole change and not only on what changed since",
+          "title": "15.76 · A slice's next brief names each check its last review taken left unverified, with the reason that review gave, to be judged on the whole change and not only on what changed since; one its passed drives cleared (17.29) is left out only while the commit under review is the one they were driven on",
           "description": "friction_adf1cc8acee2: a check nobody could run was recorded as not tripped and the take read ready for the gate, against principle_c1855a8e6514. Planned by storytree increment_5b470c5030b3 (arc_800ebdb0e23d).",
           "proof": {
             "by": "test-criterion",
@@ -1891,6 +1891,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can put each of the four inputs through both doors' brief and take, read each refusal, and read that no brief or review was recorded."
+          }
+        },
+        {
+          "title": "15.89 · A code slice's or whole change's brief names each drive its last review taken had judged passed on the very commit now under review, in every checkout of the change, with that review and its pictures, as evidence a check asking whether the app was looked at may rest on; a drive judged otherwise, not yet answered, or passed on another commit is not named",
+          "description": "friction_80b31261e405: the drive runs after the review is taken, so the next code review on the same commit could not see that it had passed. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a code review of a worktree, record its drives, and read the next brief on the same commit and on a later one."
+          }
+        },
+        {
+          "title": "15.90 · A return may leave a check to its brief's drives: beside \"unverified\" it gives \"drives\", the ids of the listed drives whose passing would answer the check; a brief listing drives says so, and a return is refused, recording nothing, when \"drives\" is empty, names a drive the brief does not list, or stands beside a check not answered unverified",
+          "description": "friction_80b31261e405: the reviewer drives nothing (15.12), so it says which drives a check waits on and quality standing can clear it (17.29). The reviewer names them, so a drive never clears a check about a surface it does not show. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take returns naming listed, unlisted and no drives, through both doors, and read which are refused."
           }
         }
       ]
@@ -2233,7 +2249,7 @@
           }
         },
         {
-          "title": "17.24 · `quality take` and `quality standing` name each check the latest review of a slice left unverified, with its slice and its reason, in place of reading ready for the gate; it is never a standing finding and never counts toward the review bound, and a later review answering it tripped or not clears it; the command line and the agent link's tools say the same",
+          "title": "17.24 · `quality take` and `quality standing` name each check the latest review of a slice left unverified, with its slice and its reason, in place of reading ready for the gate; it is never a standing finding and never counts toward the review bound, and a later review answering it tripped or not clears it, as do the passed drives it was left to (17.29); the command line and the agent link's tools say the same",
           "description": "friction_adf1cc8acee2: a check nobody could run was recorded as not tripped and the take read ready for the gate, against principle_c1855a8e6514. Planned by storytree increment_5b470c5030b3 (arc_800ebdb0e23d).",
           "proof": {
             "by": "test-criterion",
@@ -2270,6 +2286,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can cap a change with one contract not met, record a panel whose members state this ground and see the next brief run, see a ground missing the fix or the test recorded as escalate, and read the rule in the panel's brief and in the refusal."
+          }
+        },
+        {
+          "title": "17.29 · A check the latest review left to drives (15.90) is no longer named unverified once every drive it named is judged passed on that review, so a change with nothing else standing reads ready for the gate and its slice, unchanged, has nothing new to review; while any of them is failed, inconclusive, could not run or is not yet answered, the check stays named as 17.24 says",
+          "description": "friction_80b31261e405: quality standing kept saying the change was not ready after the drive the check waited on had passed. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can leave a check to two drives, record each verdict in turn, and read standing through both doors and the next brief."
           }
         }
       ]
@@ -2908,6 +2932,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can add a test file on a branch, edit it in a later commit, give the report that later commit's diff with the branch's base, and read the file named new; and give it a commit git does not hold and read that the version could not be read."
+          }
+        },
+        {
+          "title": "20.70 · `quality kill … --name <title>` runs only the top-level test of that title in the test file, with nothing broken and with the break planted: red when it passes unbroken and fails or hangs planted, not red when it still passes, whatever the file's other tests do; the run is saved naming that test beside the break, so a later run naming another test of the file replaces neither its line nor its red evidence; a title that no top-level test passing with nothing broken carries is refused, naming it, with nothing planted and nothing saved",
+          "description": "A kill run took no test name, so killing one test of a long file ran all of it: 25 minutes for a 56-test file (friction_a3a6603c0bf1). The name is kept in the saved run's words for the break, so the QA ledger's table is unchanged (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a scratch checkout with a test file of several tests and read the answer, the saved runs, the next test brief's red evidence and the refusal."
+          }
+        },
+        {
+          "title": "20.71 · A kill run whose run with nothing broken meets its time limit before the test it is for has passed (the test --name gives, or any test of the file when none is named) is refused saying it did not finish, naming the test file and the limit and, when no test was named, --name, with nothing saved, and never answers not red; it still answers red when a test that did pass before the limit fails with the break planted",
+          "description": "A test the limit cut off dropped out of the tests that passed unbroken, so the run answered not red for a test it never ran, and that answer stayed as evidence under the hit (friction_a3a6603c0bf1). When the unbroken run timed out, a planted run that times out too is no sign of a hang, so only a test that passed unbroken and no longer passes makes it red (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the kill run a test run that times out unbroken and read the refusal, that nothing was saved, and the red answer when a test that passed before the limit fails planted."
           }
         }
       ]

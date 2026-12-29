@@ -14,7 +14,7 @@ import type { SessionVerbContext } from "@storytree/session-management/verbs";
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 
 import { withLibrary } from "../testing/pg.js";
-import { branchCheckout, clean, codeCheck, cutNextLane, DIFF, LANE_FILE, plan, planReturn, lineNaming, sliceReturn, unverifying, type PlanHit } from "../testing/review-fixtures.js";
+import { branchCheckout, clean, codeCheck, commitLane, cutNextLane, DIFF, drivenCheckout, drivenStory, judged, leftToDrives, LANE_FILE, plan, planReturn, lineNaming, sliceReturn, unverifying, type PlanHit } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
 import { RED_RUN } from "./review.js";
 import * as qa from "../index.js";
@@ -2151,6 +2151,105 @@ test("17.24, 15.76 · two checks one review leaves unverified are each named wit
     assert.deepEqual(named(read.unverified), left);
     assert.deepEqual(named(second.unverified), left);
     for (const text of [takenText(taken), standing, briefText(second)]) for (const { check, why } of left) lineNaming(text, check, why);
+  });
+});
+
+test("17.29, 17.24 · a check left to two drives stays named by both doors while either is unanswered, failed, inconclusive or could not run, or passed only on an earlier review; once both pass on its review it is named no longer and its unchanged slice has nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability } = await plan(library);
+    const code = await codeCheck(library);
+    const [panel, menu] = await drivenStory(library, capability, ["Drive the real app", "Drive the menu"]) as [string, string];
+    const reviews = await openReviews(storytree);
+    const { verb, tool } = doors(library, storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const why = "the app had not been driven yet";
+    const left = { [code]: { why, drives: [panel, menu] } };
+    const drove = (review: number, ...drives: object[]) => reviews.drove(library.name, increment, { review, drives } as never);
+    const stillNamed = async (when: string) => {
+      const standing = await verb("standing", { increment });
+      lineNaming(standing, code, why);
+      assert.doesNotMatch(standing, /ready for the gate/, when);
+      assert.equal((await tool("quality_standing", { increment })).text, standing, when);
+    };
+    const dir = drivenCheckout();
+    try {
+      const first = await reviews.brief(library, codeChange, worktreeChange(dir));
+      assert.deepEqual(first.guardrails?.map(({ id }) => id), [panel, menu]);
+      await reviews.take(library.name, codeChange, leftToDrives(sliceReturn(first), left));
+      await stillNamed("neither drive answered");
+
+      await drove(1, judged(panel, "passed", "panel.png"), judged(menu, "failed", "menu.png"));
+      await stillNamed("one drive failed");
+
+      const second = await reviews.brief(library, codeChange, worktreeChange(dir));
+      await tool("quality_take", { increment, slice: "code", worktree: dir, return: leftToDrives(sliceReturn(second), left) });
+      await stillNamed("the panel passed on review 1 only");
+
+      await drove(2, judged(panel, "passed", "panel-2.png"), judged(menu, "inconclusive", "menu-2.png"));
+      await stillNamed("one drive inconclusive");
+
+      await drove(2, { guardrail: menu, fault: "the build broke" });
+      await stillNamed("one drive could not run");
+
+      await drove(2, judged(menu, "passed", "menu-3.png"));
+      const standing = await verb("standing", { increment });
+      assert.ok(!standing.includes(why), standing);
+      assert.match(standing, /ready for the gate/);
+      const answered = await tool("quality_standing", { increment });
+      assert.equal(answered.text, standing);
+      assert.deepEqual(answered.data!["unverified"], []);
+      await assert.rejects(reviews.brief(library, codeChange, worktreeChange(dir)), (error: Error) => /code slice[^]*nothing new to review/.test(error.message));
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("15.76, 15.89 · a code slice's brief on the commit a drive passed on names it with its review and pictures and leaves out the check it cleared, still naming one left with no drives; on a later commit it names both checks and no passed drive; the test slice's names none", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability } = await plan(library);
+    const code = await codeCheck(library);
+    const [panel, menu] = await drivenStory(library, capability, ["Drive the real app", "Drive the menu"]) as [string, string];
+    const reviews = await openReviews(storytree);
+    const { verb } = doors(library, storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const whys = { driven: "the app had not been driven yet", other: "the cited decision would not open" };
+    const named = (list: readonly { check: string; why: string }[] = []) => list.map(({ check, why }) => ({ check, why })).sort((a, b) => a.why.localeCompare(b.why));
+    const dir = drivenCheckout();
+    try {
+      const first = await reviews.brief(library, codeChange, worktreeChange(dir));
+      const other = first.checks.find(({ id }) => id !== code)!.id;
+      const otherLeft = { check: other, why: whys.other };
+      await reviews.take(library.name, codeChange, leftToDrives(unverifying(sliceReturn(first), { [other]: whys.other }), { [code]: { why: whys.driven, drives: [panel] } }));
+      await reviews.drove(library.name, increment, { review: 1, drives: [judged(panel, "passed", "panel-open.png", "panel-after.png"), judged(menu, "failed", "menu.png")] } as never);
+
+      const standing = await verb("standing", { increment });
+      lineNaming(standing, other, whys.other);
+      assert.ok(!standing.includes(whys.driven), standing);
+
+      const second = await reviews.brief(library, codeChange, worktreeChange(dir));
+      assert.deepEqual(named(second.unverified), [otherLeft]);
+      assert.deepEqual(second.passed, [{ guardrail: panel, review: 1, pictures: ["panel-open.png", "panel-after.png"] }]);
+      const text = briefText(second);
+      assert.ok(!text.includes(whys.driven), text);
+      assert.ok(!text.includes("menu.png"), text);
+      const paragraph = text.split("\n\n").find((part) => part.includes("panel-open.png")) ?? "";
+      assert.ok(paragraph.includes(panel) && paragraph.includes("panel-after.png"), text);
+      assert.match(paragraph, /review 1\b/i);
+
+      const tests = await reviews.brief(library, qa.sliceChange(increment, "test"), worktreeChange(dir));
+      assert.deepEqual(tests.passed ?? [], []);
+      assert.ok(!briefText(tests).includes("panel-open.png"), briefText(tests));
+
+      commitLane(dir, "c");
+      const third = await reviews.brief(library, codeChange, worktreeChange(dir));
+      assert.deepEqual(named(third.unverified), [{ check: code, why: whys.driven }, otherLeft]);
+      assert.deepEqual(third.passed ?? [], []);
+      assert.ok(!briefText(third).includes("panel-open.png"), briefText(third));
+      lineNaming(briefText(third), code, whys.driven);
+    } finally {
+      await removeTemp(dir);
+    }
   });
 });
 

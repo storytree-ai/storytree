@@ -11,7 +11,7 @@ import {
 import { issueBrief, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
-import { driveRefusals, driveStates, drivesBrief } from "./review-drives.js";
+import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
 import { droveText } from "./review-text.js";
 import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
 import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
@@ -177,7 +177,7 @@ class PgReviews implements Reviews {
   async unverified(project: string, change: string): Promise<Unverified[]> {
     const latest = (await this.#reviewsTaken(project, change)).at(-1);
     const apart = await apartOf(this.#pool, project, change);
-    return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief);
+    return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief, new Set(passedIn(latest).map(({ guardrail }) => guardrail)));
   }
 
   async failed(project: string, change: string): Promise<Failed[]> {

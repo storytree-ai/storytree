@@ -114,3 +114,28 @@ export function cutNextLane(dir: string): () => void {
   git("commit", "-qam", "this lane's change");
   return () => { git("checkout", "-q", first); };
 }
+
+export async function drivenStory(library: Library, capability: string, drives: readonly string[]): Promise<string[]> {
+  const { story } = (await library.get(capability))!.fields as { story: string };
+  await library.editStory(story, { title: "Library", guardrails: drives.map((check) => ({ check, trigger: "change" as const })) });
+  return drives.map((_, index) => `${story}#${index + 1}`);
+}
+
+export function drivenCheckout(): string {
+  const dir = branchCheckout();
+  writeFileSync(join(dir, "packages/library/src/capability.json"), JSON.stringify({ capability: "1 · Email form" }));
+  return dir;
+}
+
+export function judged(guardrail: string, verdict: "passed" | "failed" | "inconclusive", ...pictures: string[]) {
+  return { guardrail, verdict, ...(verdict === "passed" ? {} : { why: `the panel was judged ${verdict}` }), pictures, trace: "opened the panel" };
+}
+
+export function leftToDrives(review: ReviewReturn, left: Readonly<Record<string, { why: string; drives: readonly string[] }>>): ReviewReturn {
+  return { ...review, checks: review.checks.map((answer) => (answer.check in left ? { check: answer.check, unverified: left[answer.check]!.why, drives: left[answer.check]!.drives } : answer)) as never };
+}
+
+export function commitLane(dir: string, name: string): void {
+  writeFileSync(join(dir, LANE_FILE), `export const a = 1;\nexport const b = 2;\nexport const ${name} = 3;\n`);
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", name], { cwd: dir });
+}

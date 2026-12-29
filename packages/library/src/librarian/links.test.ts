@@ -272,3 +272,26 @@ test("35.16 · a link from or to a note, a retire, and a link from an arc or inc
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
   });
 });
+
+test("35.16 · a link from a question, a note, an arc or an increment whose record is gone when the write reaches it is refused naming the project whose library was searched", async () => {
+  await withLibrary(async (library) => {
+    const { cover } = await shelf(library);
+    const spec = await wholeProject(library, "The MVP spec");
+    const research = await library.writeKnowledge("research", { title: "Cookie behaviour", description: "Cookies, measured", researched: "2026-12-03", findings: "Blocked in embedded views." });
+    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const increment = await library.addIncrement({ title: "Choose a mailer", arc: arc.id, objective: "o", body: "b" });
+    const question = await library.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    const vanished: Library = { ...library, editQuestion: async () => null, editNote: async () => null, editArc: async () => null, editIncrement: async () => null };
+
+    const outcome = (from: string, to: string) => link(vanished, from, to).then(
+      () => "linked",
+      (error: Error) => `${error.name}: ${error.message}`,
+    );
+    const refusal = (kind: string, id: string) => `LibrarianRefusal: there is no live ${kind} ${id} in project "${library.name}"`;
+
+    assert.deepEqual(
+      [await outcome(question.id, spec.id), await outcome(cover.id, spec.id), await outcome(arc.id, research.id), await outcome(increment.id, research.id)],
+      [refusal("question", question.id), refusal("note", cover.id), refusal("arc", arc.id), refusal("increment", increment.id)],
+    );
+  });
+});

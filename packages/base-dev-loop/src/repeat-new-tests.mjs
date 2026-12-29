@@ -19,12 +19,14 @@ const LITERAL = {
   "/": /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]?|[^/\\\r\n[])*(\/[a-z]*)?/y,
 };
 const CALLED = /\b(?:test|it)(?:\.only)?\s*\(\s*$/;
-const WRAPPER = /(?<![\w$.])(?:(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?|function\s+([\w$]+)\s*|(?:return\s|=>)\s*(?:async\s*)?(?:function\s*)?)\(/g;
+const ASSIGNED = /\s*(?::(?:=>|[^;=])*)?=\s*/.source;
+const WRAPPER = new RegExp(`(?<![\\w$.])(?:(?:const|let|var)\\s+([\\w$]+)${ASSIGNED}(?:async\\s*)?|function\\s+([\\w$]+)\\s*|(?:return\\s|=>)\\s*(?:async\\s*)?(?:function\\s*)?)\\(`, "g");
 const IMPORT = /\bimport\s*\{([^}]*)\}\s*from\b/g;
 const BODY = /^\s*(?::[^={]*)?(?:=>(?:\s*\{)?|\{)/;
 const COOKED = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
 
 const escaped = (value) => value.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
+const callsNamed = (name) => new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\(`, "g");
 const hashOf = (body) => createHash("sha256").update(body).digest("hex").slice(0, 16);
 
 function take(list, item) {
@@ -101,7 +103,7 @@ function helpersIn(text, helpers) {
     const around = enclosing(at);
     if (around.name !== undefined) define(around, value.split(/\$\{([^{}]*)\}/).map((part, slot) => (slot % 2 === 0 ? cooked(part) : part)), lineAt(at));
   }
-  const callsOf = ([name, { params, parts, own }]) => [...code.matchAll(new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\(`, "g"))]
+  const callsOf = ([name, { params, parts, own }]) => [...code.matchAll(callsNamed(name))]
     .filter(({ index }) => !/\bfunction\s+$/.test(code.slice(Math.max(0, index - 20), index)))
     .map(({ index, 0: call }) => {
       const close = closeOf(code, index + call.length);
@@ -136,7 +138,7 @@ function helpersIn(text, helpers) {
     size = helpers.size;
     for (const [name, { made, ...helper }] of helpers) {
       if (!made) continue;
-      for (const [, into] of code.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+([\\w$]+)\\s*=\\s*${escaped(name)}\\s*\\(`, "g"))) if (!helpers.has(into)) helpers.set(into, helper);
+      for (const [, into] of code.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+([\\w$]+)${ASSIGNED}${escaped(name)}\\s*\\(`, "g"))) if (!helpers.has(into)) helpers.set(into, helper);
     }
     calls = [...helpers].filter(([, { made }]) => !made).flatMap(callsOf);
     for (const { passes, own } of calls) if (passes?.name !== undefined && !helpers.has(passes.name)) define(passes, passes.filled, own);
@@ -144,20 +146,28 @@ function helpersIn(text, helpers) {
   return { helpers, calls: calls.filter(({ passes }) => passes === undefined).sort((a, b) => a.line - b.line) };
 }
 
-export function helperTests(text, readImport) {
+function importedBy(text, readImport, folder, seen) {
   const { code, strings } = inert(text);
   const imported = new Map();
   for (const match of code.matchAll(IMPORT)) {
     const specifier = strings.find(({ at }) => at >= match.index + match[0].length)?.value;
     if (!specifier?.startsWith(".")) continue;
-    const source = readImport(specifier) ?? readImport(specifier.replace(/\.([cm]?)js$/, ".$1ts"));
-    if (source === undefined) continue;
-    const { helpers } = helpersIn(source, new Map());
-    for (const [, name, as = name] of match[1].matchAll(/([\w$]+)(?:\s+as\s+([\w$]+))?/g)) {
-      if (helpers.has(name)) imported.set(as, { ...helpers.get(name), own: undefined });
+    const called = [...match[1].matchAll(/([\w$]+)(?:\s+as\s+([\w$]+))?/g)].filter(([, name, as = name]) => callsNamed(as).test(code));
+    if (called.length === 0) continue;
+    const at = path.posix.join(folder, specifier);
+    if (!seen.has(at)) {
+      seen.set(at, new Map());
+      const source = readImport(at) ?? readImport(at.replace(/\.([cm]?)js$/, ".$1ts"));
+      if (source !== undefined) seen.set(at, helpersIn(source, importedBy(source, readImport, path.posix.dirname(at), seen)).helpers);
     }
+    const helpers = seen.get(at);
+    for (const [, name, as = name] of called) if (helpers.has(name)) imported.set(as, { ...helpers.get(name), own: undefined });
   }
-  return helpersIn(text, imported).calls;
+  return imported;
+}
+
+export function helperTests(text, readImport) {
+  return helpersIn(text, importedBy(text, readImport, ".", new Map())).calls;
 }
 
 function inert(text) {
@@ -247,7 +257,7 @@ export function newTests(diff, { readFile, readBlob, readBefore }) {
   for (const { blob, lines, was, now } of gone) {
     const text = readBlob(blob);
     if (text === undefined) continue;
-    const readImport = beside(was, readBefore);
+    const readImport = beside(was, readBefore(blob, was));
     for (const { line, test } of helperTests(text, readImport)) if (lines.has(line)) removed.add(`${now}\0${test}`);
     for (const { line, body } of titlesIn(text, readImport)) if (lines.has(line)) moved.set(body, (moved.get(body) ?? 0) + 1);
   }
@@ -280,16 +290,29 @@ function quiet(read) {
   }
 }
 
-export function beforeChange(root) {
+export function heldBefore(root, blob, file) {
   const git = gitIn(root);
-  const at = (commit, file) => quiet(() => git("cat-file", "blob", `${commit}:${file}`));
-  return (file) => quiet(() => readFileSync(path.join(root, file), "utf8")) ?? at("HEAD", file)
-    ?? at(`${quiet(() => git("log", "-1", "--no-renames", "--diff-filter=D", "--format=%H", "--", file).trim())}^`, file);
+  const holds = (commit) => quiet(() => git("rev-parse", `${commit}:${file}`))?.startsWith(blob);
+  const texts = new Map();
+  let state;
+  const stateOf = () => {
+    const found = quiet(() => git("log", "-1", "-m", "--format=%H %P", `--find-object=${blob}`, "--", file)) ?? "";
+    const [commit, ...parents] = found.split("\n")[0].split(" ");
+    if (commit === "") return "";
+    return holds(commit) ? "HEAD" : parents.find(holds) ?? "";
+  };
+  return (imported) => {
+    if (!texts.has(imported)) {
+      state ??= stateOf();
+      texts.set(imported, quiet(() => (state === "" ? readFileSync(path.join(root, imported), "utf8") : git("cat-file", "blob", `${state}:${imported}`))));
+    }
+    return texts.get(imported);
+  };
 }
 
 export function diffTests(root, diff) {
   const git = gitIn(root);
-  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)), readBefore: beforeChange(root) });
+  const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)), readBefore: (blob, file) => heldBefore(root, blob, file) });
   const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
   const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
   return { tests, kept: tests.filter(({ body }) => !take(listed, hashOf(body))) };

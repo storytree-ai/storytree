@@ -118,6 +118,13 @@ export function judgeNightly(runs, { now, limitMs = NIGHTLY_LIMIT_MS } = {}) {
   return { reruns: [], alarm: { why: said, run: named(head), since: head.created }, green: false, ...start };
 }
 
+export function nightlyOnGitHub({ exec, repo, home }) {
+  return {
+    startNightly: () => exec("gh", ["workflow", "run", "macos-nightly.yml", "--ref", "main", "-R", home], { cwd: repo }),
+    mergedAt: async (pr) => JSON.parse((await exec("gh", ["api", `repos/${home}/pulls/${pr}`], { cwd: repo })).stdout).merged_at ?? undefined,
+  };
+}
+
 const statePath = (dir, stop = "release") => join(dir, `${stop}.json`);
 export async function writeWhole(path, text) {
   await writeFile(`${path}.tmp`, text);
@@ -189,7 +196,7 @@ export async function raisedSince(storytree, { arc = RELEASE_ARC, title, since }
   return undefined;
 }
 
-export async function watchReleases({ dir, readReleases, rerun, startNightly, tail, alive, room, questionOpen, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
+export async function watchReleases({ dir, readReleases, rerun, startNightly, tail, alive, room, questionOpen, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, mergedAt = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
   const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} releases: ${message}`);
   const { release, reruns, alarm, shortage, nightly } = await readReleases();
   let state = await settleStart({ dir, state: await load(dir), file: "release", startedAs, dated });
@@ -210,8 +217,9 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
     try { await storytree?.(["workspace", "rerun", String(run.id), "--repo", run.repo, "--attempt", String(run.attempt + 1), "--what", what]); }
     catch (error) { dated(`recording the rerun of ${run.id} failed (${error.message.split("\n")[0]})`); }
   }
+  let started = false;
   if (nightly?.start && startNightly) {
-    try { await startNightly(); dated(`${nightly.start.why}: started one on main`); }
+    try { await startNightly(); started = true; dated(`${nightly.start.why}: started one on main`); }
     catch (error) { dated(`${nightly.start.why}: starting one was refused (${error.message.split("\n")[0]})`); }
   }
   if (shortage && !alarm) dated(`releases are stopped by GitHub's Mac runner shortage, the owner's call (question_0428a44ba8e1): ${shortage}`);
@@ -228,7 +236,7 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
   }
   if (nightly?.alarm) {
     const since = (night ??= { stop: "nightly", since: nightly.alarm.since, fixes: [], fixing: null, pr: null, question: null }).since;
-    await answerStop({ ...stop, state: night, alarm: nightly.alarm, file: "nightly", arc: NIGHTLY_ARC, name: nightlyName(since),
+    await answerStop({ ...stop, mergedAt, startNightly, started, state: night, alarm: nightly.alarm, file: "nightly", arc: NIGHTLY_ARC, name: nightlyName(since),
       brief: (fix) => nightlyBrief({ alarm: nightly.alarm, ...fix }),
       owner: {
         title: `${nightlyName(since)}, and ${limit} fix sessions could not move it`,
@@ -272,10 +280,27 @@ async function ownerQuestion({ owner, counted, backoffs, alarm, tail }) {
   };
 }
 
-async function answerStop({ dir, state, alarm, file, arc, name, brief, owner, tail, alive, room, questionOpen, raise, raised, startFix, limit, storytree, folders, now, dated }) {
+async function awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, dated }) {
+  let merged;
+  try { merged = await mergedAt(state.pr); }
+  catch (error) { dated(`nightly: asking GitHub whether #${state.pr} merged failed (${error.message.split("\n")[0]})`); return true; }
+  if (!merged || Date.parse(alarm.since) >= Date.parse(merged)) return false;
+  if (state.proving === state.pr) return true;
+  const said = `nightly: #${state.pr} merged after the red run began`;
+  if (!started) {
+    try { await startNightly(); dated(`${said}: started one on main`); }
+    catch (error) { dated(`${said}: starting one on main was refused (${error.message.split("\n")[0]})`); return true; }
+  }
+  state.proving = state.pr;
+  await save(dir, state, file);
+  return true;
+}
+
+async function answerStop({ dir, state, alarm, file, arc, name, brief, owner, tail, alive, room, questionOpen, raise, raised, startFix, mergedAt, startNightly, started, limit, storytree, folders, now, dated }) {
   if (state.fixing && await alive(state.fixing.pid)) return;
   if (state.fixing) { state.fixing = null; await save(dir, state, file); }
   if (state.pr && existsSync(join(dir, `${state.pr}.json`))) return;
+  if (state.pr && mergedAt && await awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, dated })) return;
   if (state.pr) { state.pr = null; await save(dir, state, file); }
   if (state.asking) {
     const { title, since } = state.asking;

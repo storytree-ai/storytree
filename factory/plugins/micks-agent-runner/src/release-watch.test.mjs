@@ -774,3 +774,164 @@ test("19.2 · a refused release fix with no stop says so and fails, and one on a
   assert.deepEqual(lines, ["Recorded the claim refusal on the release stop: it does not count against the fix limit."]);
   assert.deepEqual(JSON.parse(await readFile(join(b.dir, "release.json"), "utf8")).fixes, []);
 });
+
+const nightlyRun = ({ id = 70, created = -400, conclusion = "failure", status = "completed" } = {}) =>
+  mainRun({ id, sha: "c9", created, conclusion, status, job: "verify on macOS" });
+const nightlyLook = (runs, options) => ({ reruns: [], alarm: null, nightly: judgeNightly(runs, options) });
+const overAge = { now: at + 27 * 3600_000 };
+
+async function recordNightlyFix(b, pr) {
+  assert.equal(await main(["release-fix", "--pr", String(pr), "--nightly"], { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
+  b.live.clear();
+}
+
+async function nightlyFixRecorded(t, { limit = 2 } = {}) {
+  const b = await box(t, { judged: nightlyLook([nightlyRun()]) });
+  const started = [], asked = [], merged = new Map();
+  Object.assign(b.options, {
+    limit,
+    startNightly: async () => { started.push(1); },
+    mergedAt: async (pr) => { asked.push(pr); return merged.get(pr); },
+  });
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1);
+  await recordNightlyFix(b, 88);
+  return { ...b, started, asked, merged };
+}
+
+const counts = (b) => ({ nightlies: b.started.length, fixSessions: b.fixes.length, questions: b.questions.length });
+
+test("13.4 · a nightly fix that merged after the red run was created starts one nightly on main and says so, with no second one, fix session or question while no newer nightly has ended; a green one ends the stop", async (t) => {
+  const b = await nightlyFixRecorded(t, { limit: 1 });
+  await writeFile(join(b.dir, "88.json"), JSON.stringify({ pr: 88 }));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 0, fixSessions: 1, questions: 0 }, "quiet while the pull request is handed over");
+
+  await rm(join(b.dir, "88.json"));
+  b.merged.set(88, minutes(-390));
+  b.lines.length = 0;
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 }, b.lines.join("\n"));
+  assert.deepEqual([...new Set(b.asked)], [88]);
+  assert.ok(b.lines.some((line) => /\bstart/i.test(line) && /\bmain\b/.test(line)), b.lines.join("\n"));
+
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 }, "later looks that still see the old red");
+  b.set(nightlyLook([nightlyRun({ id: 71, created: -90, status: "in_progress", conclusion: null }), nightlyRun()]));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 }, "while the proving nightly runs");
+
+  b.set(nightlyLook([nightlyRun({ id: 71, created: -90, conclusion: "success" }), nightlyRun()]));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 });
+  await assert.rejects(readFile(join(b.dir, "nightly.json"), "utf8"), { code: "ENOENT" });
+});
+
+test("13.4 · a nightly created after the merge that ends red starts the next fix session, whose own merge is proved by one nightly too, and past the fix limit the question", async (t) => {
+  const b = await nightlyFixRecorded(t, { limit: 2 });
+  b.merged.set(88, minutes(-100));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 });
+
+  const proof = nightlyRun({ id: 71, created: -90 });
+  b.set(nightlyLook([proof, nightlyRun()]));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 2, questions: 0 });
+  assert.match(b.fixes[1].brief, /https:\/\/ci\/run\/71/);
+
+  await recordNightlyFix(b, 89);
+  b.merged.set(89, minutes(-30));
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 2, fixSessions: 2, questions: 0 });
+
+  b.set(nightlyLook([nightlyRun({ id: 72, created: -20 }), proof, nightlyRun()]));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 2, fixSessions: 2, questions: 1 });
+  assert.equal(b.questions[0].arc, NIGHTLY_ARC);
+  assert.match(b.questions[0].statement, /https:\/\/ci\/run\/72/);
+});
+
+test("13.4 · a red nightly over 26 hours old whose fix has merged starts one nightly in all, not one for its age and another for the merge", async (t) => {
+  const b = await nightlyFixRecorded(t);
+  b.merged.set(88, minutes(-100));
+  b.set(nightlyLook([nightlyRun()], overAge));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 }, b.lines.join("\n"));
+  b.set(nightlyLook([nightlyRun()]));
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 }, "the one its age started is the merge's proof");
+});
+
+test("13.4 · a merge GitHub cannot be asked about, or a nightly it refuses to start, is said and tried again at the next look, with no fix session or question meanwhile", async (t) => {
+  const b = await nightlyFixRecorded(t, { limit: 1 });
+  const { mergedAt, startNightly } = b.options;
+  const said = async (pattern) => {
+    b.lines.length = 0;
+    await watchReleases(b.options);
+    assert.deepEqual(counts(b), { nightlies: 0, fixSessions: 1, questions: 0 }, b.lines.join("\n"));
+    assert.ok(b.lines.some((line) => pattern.test(line)), b.lines.join("\n"));
+  };
+  b.merged.set(88, minutes(-100));
+  b.options.mergedAt = async () => { throw new Error("HTTP 502: Bad Gateway"); };
+  await said(/HTTP 502: Bad Gateway/);
+  await said(/HTTP 502: Bad Gateway/);
+  b.options.mergedAt = mergedAt;
+  b.options.startNightly = async () => { throw new Error("HTTP 403: Resource not accessible"); };
+  await said(/HTTP 403: Resource not accessible/);
+  await said(/HTTP 403: Resource not accessible/);
+  b.options.startNightly = startNightly;
+  await watchReleases(b.options);
+  await watchReleases(b.options);
+  assert.deepEqual(counts(b), { nightlies: 1, fixSessions: 1, questions: 0 });
+
+  const old = await nightlyFixRecorded(t, { limit: 1 });
+  const start = old.options.startNightly;
+  old.merged.set(88, minutes(-100));
+  old.set(nightlyLook([nightlyRun()], overAge));
+  old.options.startNightly = async () => { throw new Error("HTTP 403: Resource not accessible"); };
+  await watchReleases(old.options);
+  assert.deepEqual(counts(old), { nightlies: 0, fixSessions: 1, questions: 0 }, old.lines.join("\n"));
+  old.options.startNightly = start;
+  old.set(nightlyLook([nightlyRun()]));
+  await watchReleases(old.options);
+  await watchReleases(old.options);
+  assert.deepEqual(counts(old), { nightlies: 1, fixSessions: 1, questions: 0 }, "a refused start for its age proves nothing");
+});
+
+test("13.4 · a nightly fix pull request that did not merge, or merged before the red run was created, starts the next fix session with no nightly, and the release stop asks about no merge and starts no nightly", async (t) => {
+  for (const [merged, what] of [[undefined, "not merged"], [minutes(-401), "merged before the red run was created"]]) {
+    const b = await nightlyFixRecorded(t);
+    b.merged.set(88, merged);
+    await watchReleases(b.options);
+    assert.deepEqual(counts(b), { nightlies: 0, fixSessions: 2, questions: 0 }, what);
+    assert.deepEqual([...new Set(b.asked)], [88], what);
+  }
+
+  const r = await box(t, { judged: { reruns: [], alarm } });
+  const asked = [], started = [];
+  Object.assign(r.options, {
+    startNightly: async () => { started.push(1); },
+    mergedAt: async (pr) => { asked.push(pr); return minutes(-100); },
+  });
+  await watchReleases(r.options);
+  assert.equal(await main(["release-fix", "--pr", "88"], { dir: r.dir, home: r.dir, env: { LANES_DIR: r.dir }, now: r.options.now, out: () => {} }), 0);
+  r.live.clear();
+  await watchReleases(r.options);
+  assert.deepEqual([r.fixes.length, asked, started], [2, [], []]);
+});
+
+test("13.4 · the watcher reads when a fix pull request merged from GitHub: the time it merged, nothing when it has not, and an error when GitHub cannot be asked", async (t) => {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  const calls = [];
+  let answer = async () => ({ stdout: JSON.stringify({ number: 88, state: "closed", merged_at: "2026-10-13T10:20:00Z" }) });
+  const watcher = boxDefaults({ home: b.dir, env: { LANES_DIR: b.dir }, exec: async (...call) => { calls.push(call); return answer(); } });
+  assert.equal(typeof watcher.mergedAt, "function", "the box gives the watcher a way to ask when a pull request merged");
+  assert.equal(await watcher.mergedAt(88), "2026-10-13T10:20:00Z");
+  assert.deepEqual(calls.map(([command, args]) => [command, ...args]), [["gh", "api", `repos/${HOME}/pulls/88`]]);
+  answer = async () => ({ stdout: JSON.stringify({ number: 88, state: "closed", merged_at: null }) });
+  assert.equal(await watcher.mergedAt(88), undefined);
+  answer = async () => { throw new Error("HTTP 502: Bad Gateway"); };
+  await assert.rejects(watcher.mergedAt(88), /HTTP 502: Bad Gateway/);
+});

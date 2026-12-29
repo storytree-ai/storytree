@@ -2076,14 +2076,16 @@ test("22.9 · the pool names its lanes the always-on engine from the box's confi
   const b = await box(t, { survey: async () => poolWork(ids), count: async () => 0, maxLanes: async () => 5 });
   await alwaysOnPool(b, { codex: { model: "c" }, claude: { model: "x" }, kimi: { model: "k" } });
   b.runLane = async (options) => { got.push(options.engine); return 0; };
-  let looks = 0;
+  let looks = 0, queueing = false;
   const configs = [{ alwaysOn: { engine: "kimi", lanes: 1 }, kimi: { model: "k" } }, { alwaysOn: { engine: "kimi", lanes: 1 } }, { alwaysOn: { engine: "kimi", lanes: 1 }, kimi: { model: "k", active: false } }];
   b.sleep = async () => {
     await new Promise((go) => setImmediate(go));
     looks += 1;
-    if (got.length === ids.length && got.length <= configs.length) {
+    if (!queueing && got.length === ids.length && got.length <= configs.length) {
+      queueing = true;
       await alwaysOnPool(b, { codex: { model: "c" }, claude: { model: "x" }, ...configs[got.length - 1] });
       ids.push(`lane${ids.length}`);
+      queueing = false;
     }
     if (got.length >= 4 || looks > 400) await writeFile(join(b.lanesDir, "pool-stop"), "");
   };

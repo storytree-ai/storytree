@@ -281,15 +281,19 @@ test("3.19 · a passing EPERM, EACCES or EBUSY from linking or reading a live ho
   assert.deepEqual(heldBy, [process.pid], "two passing errors further apart than the bound, the holder seen alive between them, do not add up");
 });
 
-test("3.19 · a passing EPERM, EACCES or EBUSY removing a dead holder's lock is tried again: the work runs holding the lock, and no file is left", (t) => {
+test("3.19 · a passing EPERM, EACCES or EBUSY removing a dead holder's lock, or the takeover claim on it, is tried again: the work runs holding the lock, and no file is left", (t) => {
   answering(t, (pid) => (pid === DEAD ? "ESRCH" : undefined));
   for (const code of PASSING) {
-    const { gitDir, lock } = gitDirIn(t);
-    writeFileSync(lock, record(DEAD));
-    const { heldBy, result } = install(lock, { fault: () => failing(t, "rmSync", lock, code, passing) });
-    assert.deepEqual(heldBy, [process.pid], `${code}: the work runs once, holding its own lock`);
-    assert.equal(result, "done", code);
-    assert.deepEqual(readdirSync(gitDir), [], `${code}: released`);
+    for (const removed of ["lock", "claim"]) {
+      const what = `${removed} ${code}`;
+      const { gitDir, lock } = gitDirIn(t);
+      writeFileSync(lock, record(DEAD));
+      const target = removed === "lock" ? lock : (file) => file !== lock && lockOrClaimOf(lock)(file);
+      const { heldBy, result } = install(lock, { fault: () => failing(t, "rmSync", target, code, passing) });
+      assert.deepEqual(heldBy, [process.pid], `${what}: the work runs once, holding its own lock`);
+      assert.equal(result, "done", what);
+      assert.deepEqual(readdirSync(gitDir), [], `${what}: released`);
+    }
   }
 });
 

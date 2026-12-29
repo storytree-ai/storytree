@@ -318,7 +318,7 @@ const edit = verb({
     if (Object.keys(fields).length === 0) return { text: `No fields given: ${id} is unchanged.` };
     if (record.type === "decision" && typeof fields.frontCoverOf === "string") fields.frontCoverOf = idList(fields.frontCoverOf, "frontCoverOf");
     const writer = context.writer!;
-    if (!isPlanRecordType(record.type)) await refuseStaleEdit(library, id, writer, readGiven);
+    if (!PLAN_TYPES.has(record.type) && (readGiven !== undefined || !isPlanRecordType(record.type))) await refuseStaleEdit(library, id, writer, readGiven);
     const nesting = record.type === "capability" && typeof fields.parent === "string";
     if (nesting && fields.parent === "none") fields.parent = undefined;
     const parent = nesting ? (fields.parent as string | undefined) : undefined;

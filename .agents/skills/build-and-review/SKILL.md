@@ -18,6 +18,7 @@ An increment is claimed and you are about to build it. Use it again at each revi
 1. Focus the map on the files you will change (the `focus` tool or `storytree map --select file:<path>`). Update or retire any contract the change overtakes, or raise it for the owner when it needs his decision.
 2. **Plan review** (ADR-1594, ADR-1595):
    - Append to the increment's body each function or job you will add or change, and where: the story node, the package and the capability (`edit_plan`'s `append_body`).
+   - Check that the body quotes the owner's own words that asked for the work, or the request it came from; add them if not. The reviewer compares the plan with what it finds there (ADR-1650).
    - Spawn a fresh `plan-reviewer`, briefed only with the increment and the worktree.
    - Fix the plan, or reject each hit with a reason (`storytree quality answer <hit> fixed|rejected [--reason …] --increment <increment>`).
    - Review again while `storytree quality standing <increment>` lists a plan finding.

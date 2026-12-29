@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { ALONE } from "../door/test.mjs";
-import { RULES } from "./index.mjs";
+import { lint, RULES } from "./index.mjs";
 
 const RULE = "run-alone-files";
 
@@ -59,24 +58,11 @@ test(`14.20 · pnpm lint's rules are RULES and one more, ${RULE}, which reports 
   assert.deepEqual(await rule.problems(fileURLToPath(new URL("../../../..", import.meta.url)), { log: () => {} }), []);
 });
 
-const REAL_LINT_WITH_EVERY_OTHER_RULE_SILENCED = `
-import { registerHooks } from "node:module";
-const index = ${JSON.stringify(new URL("./index.mjs", import.meta.url).href)};
-const source = \`
-import * as real from "\${index}?real";
-export const RULES = real.RULES;
-export const lint = (options) => real.lint({ ...options, rules: (options.rules ?? real.RULES).map((rule) => rule.name === "${RULE}" ? rule : { name: rule.name, problems: () => [] }) });
-\`;
-registerHooks({ load: (url, context, next) => url === index ? { format: "module", source, shortCircuit: true } : next(url, context) });
-`;
-
-test(`14.20 · the program pnpm lint runs, door/lint.mjs, hands lint() the ${RULE} rule: run on this checkout with every other rule silenced, it ends clean and names ${RULE} among the rules it ran`, () => {
-  const preload = `data:text/javascript,${encodeURIComponent(REAL_LINT_WITH_EVERY_OTHER_RULE_SILENCED)}`;
-  const run = spawnSync(process.execPath, ["--import", "tsx", "--import", preload, "packages/repo-checks/src/door/lint.mjs"],
-    { cwd: fileURLToPath(new URL("../../../..", import.meta.url)), encoding: "utf8" });
-  const output = `${run.stdout}${run.stderr}`;
-  assert.equal(run.status, 0, output);
-  const ran = /^lint: clean \((.*)\)$/m.exec(run.stdout);
-  assert.ok(ran, output);
-  assert.ok(ran[1].split(", ").includes(RULE), `lint ran no ${RULE} rule: ${ran[1]}`);
+test(`14.20 · storytreeLint, the door's own run of pnpm lint, hands its run the root and rules under which the real lint(), narrowed to ${RULE}, ends clean with exit 0`, async () => {
+  const { storytreeLint } = await import("../door/lint.mjs");
+  assert.equal(typeof storytreeLint, "function", "packages/repo-checks/src/door/lint.mjs exports no storytreeLint");
+  const lines = [];
+  const code = await storytreeLint((options) => lint({ ...options, rules: (options.rules ?? RULES).filter(({ name }) => name === RULE), log: (line) => lines.push(line) }));
+  assert.equal(code, 0, lines.join("\n"));
+  assert.deepEqual(lines, [`lint: clean (${RULE})`]);
 });

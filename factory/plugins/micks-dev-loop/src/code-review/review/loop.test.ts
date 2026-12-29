@@ -1043,7 +1043,8 @@ test("17.13 · an owner's settled answer granting one more review lets the cappe
       await reviews.brief(library, increment, DIFF);
       await reviews.take(library.name, increment, notMet(iteration));
     }
-    await assert.rejects(reviews.brief(library, increment, DIFF), /Raise an open question/);
+    const toPanel = (error: Error) => error.message.includes(arc) && error.message.includes(`contract ${contracts[0]} not met`) && error.message.includes(`quality panel ${increment}`) && !/Raise an open question/.test(error.message);
+    await assert.rejects(reviews.brief(library, increment, DIFF), toPanel);
 
     const question = await library.raiseQuestion({ arc, title: "One more review?", stakes: "The form is capped", statement: "Let it run one more review?", context: "The finding came from a stale branch", options: "A. One more review. B. Start over.", links: [increment] });
     const elsewhere = await library.raiseQuestion({ arc, title: "Another thing?", stakes: "s", statement: "s", context: "c", options: "A. B." });
@@ -1059,7 +1060,7 @@ test("17.13 · an owner's settled answer granting one more review lets the cappe
     assert.deepEqual(granted.grant, grant);
     assert.match(briefText(granted), new RegExp(`${question.id}.*Yeah, sure: option A`));
     await reviews.take(library.name, increment, notMet(REVIEW_LIMIT + 1));
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes(arc) && /Raise an open question/.test(error.message));
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => toPanel(error) && /reviews 1, 2, 3, 4 counted/.test(error.message));
     await assert.rejects(reviews.grant(library, increment, question.id), /settled before review 4/);
   });
 });
@@ -1387,8 +1388,10 @@ test("17.3, 17.20 · capped with a hit standing, the refusal sends the session t
     await review(2);
     await review(3);
 
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) =>
-      error.message.includes(arc) && error.message.includes(`hit ${open!.id}`) && error.message.includes(`quality panel ${increment}`) && !error.message.includes(`quality panel ${increment} --slice`) && !error.message.includes("Raise an open question"));
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
+      assert.doesNotMatch(error.message, /ADR-1643|origin\/main/);
+      return error.message.includes(arc) && error.message.includes(`hit ${open!.id}`) && error.message.includes(`quality panel ${increment}`) && !error.message.includes(`quality panel ${increment} --slice`) && !error.message.includes("Raise an open question");
+    });
     assert.equal((await library.questions(arc)).length, 0);
 
     const brief = qa.panelBriefText(await reviews.panelBrief(library, increment));
@@ -1456,21 +1459,178 @@ test("17.20 · a panel is refused, writing nothing, before three reviews are tak
   });
 });
 
-test("17.3, 17.20 · capped with a contract standing not met, the refusal goes straight to the owner, and a unanimous panel's verdict is escalate", async () => {
+const WHY_UNMET = ["a bad email is kept", "a good email is lost"];
+const GRANT_ONLY_ON_MAINS_GAP = /\bgrant\b[^.]*\bonly\b[^.]*\borigin\/main\b[^.]*\bfix[^.]*\btest that failed before the fix\b/i;
+
+async function cappedNotMet(library: Library, storytree: Parameters<typeof openReviews>[0], change: string, contracts: readonly string[], checks: readonly string[], unmet = 1) {
+  const reviews = await openReviews(storytree);
+  const review = (iteration: number): ReviewReturn => ({ ...clean(checks, contracts, {}, iteration), contracts: contracts.map((contract, index) => (index < unmet ? { contract, met: false, why: WHY_UNMET[index]! } : { contract, met: true, touched: false })) });
+  for (let iteration = 1; iteration <= REVIEW_LIMIT; iteration += 1) {
+    await reviews.brief(library, change, DIFF);
+    await reviews.take(library.name, change, review(iteration));
+  }
+  return review;
+}
+
+async function another(library: Library, arc: string, capability: string, number: number) {
+  const story = ((await library.get(capability))!.fields as { story: string }).story;
+  const own = await library.addCapability({ title: `${number} · Sign-up case ${number}`, story });
+  const first = await library.addContract({ capability: own.id, title: `${number}.1 · A bad email is refused in case ${number}` });
+  const second = await library.addContract({ capability: own.id, title: `${number}.2 · A good email is kept in case ${number}` });
+  const increment = await library.addIncrement({ arc, title: `Case ${number}`, objective: `Build case ${number}`, body: `Case ${number}`, capabilities: [own.id] });
+  return { change: increment.id, contracts: [first.id, second.id] };
+}
+
+function onMainsGap(contract: string): PanelMember[] {
+  return GRANTING.map((member, index) => ({ ...member, ground: { kind: "main-gap", contract, gap: `origin/main keeps a bad email at signup.ts:${index + 7}`, test: `signup.test.ts › refuses bad email ${index + 1}, red before the fix` } }));
+}
+
+test("17.3, 17.20 · capped with one contract standing not met the refusal sends the session to the review panel, not the owner; with two not met it goes straight to the owner, and a unanimous panel's verdict is escalate", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { arc, increment, capability, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    await cappedNotMet(library, storytree, increment, contracts, checks);
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
+      assert.ok(error.message.includes(arc) && error.message.includes(`contract ${contracts[0]} not met`), error.message);
+      assert.ok(error.message.includes(`quality panel ${increment}`), error.message);
+      assert.match(error.message, GRANT_ONLY_ON_MAINS_GAP);
+      assert.doesNotMatch(error.message, /Raise an open question/);
+      return true;
+    });
+
+    const twice = await another(library, arc, capability, 3);
+    await cappedNotMet(library, storytree, twice.change, twice.contracts, checks, 2);
+    await assert.rejects(reviews.brief(library, twice.change, DIFF), (error: Error) => error.message.includes(arc) && error.message.includes("Raise an open question") && !error.message.includes("quality panel"));
+    const expected: PanelVerdict = { verdict: "escalate", after: REVIEW_LIMIT, findings: twice.contracts.map((contract) => `contract ${contract}`), members: GRANTING };
+    assert.deepEqual(await reviews.panel(library, twice.change, GRANTING), expected);
+    assert.deepEqual(await reviews.panels(library.name, twice.change), [expected]);
+    await assert.rejects(reviews.brief(library, twice.change, DIFF), (error: Error) => error.message.includes("Raise an open question") && error.message.includes("escalated"));
+  });
+});
+
+test("17.27, 17.3 · over one contract not met, a panel whose every member grants and states main's gap, what shows it and the test records grant, each ground read back, and the next brief runs once; with it still not met after that, the refusal goes to the owner and a second panel is refused", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, contracts, checks } = await plan(library);
     const reviews = await openReviews(storytree);
-    const notMet = (iteration: number): ReviewReturn => ({ ...clean(checks, contracts, {}, iteration), contracts: [{ contract: contracts[0]!, met: false, why: "a bad email is kept" }, { contract: contracts[1]!, met: true, touched: false }] });
-    for (let iteration = 1; iteration <= REVIEW_LIMIT; iteration += 1) {
-      await reviews.brief(library, increment, DIFF);
-      await reviews.take(library.name, increment, notMet(iteration));
-    }
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes(arc) && error.message.includes("Raise an open question") && !error.message.includes("quality panel"));
+    const review = await cappedNotMet(library, storytree, increment, contracts, checks);
+    const members = onMainsGap(contracts[0]!);
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => {
+      assert.match(error.message, GRANT_ONLY_ON_MAINS_GAP);
+      return true;
+    });
 
-    const expected: PanelVerdict = { verdict: "escalate", after: REVIEW_LIMIT, findings: [`contract ${contracts[0]}`], members: GRANTING };
-    assert.deepEqual(await reviews.panel(library, increment, GRANTING), expected);
+    const verdict = await reviews.panel(library, increment, members);
+    const expected: PanelVerdict = { verdict: "grant", after: REVIEW_LIMIT, findings: [`contract ${contracts[0]}`], members };
+    assert.deepEqual(verdict, expected);
     assert.deepEqual(await reviews.panels(library.name, increment), [expected]);
-    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes("Raise an open question") && error.message.includes("escalated"));
+
+    const granted = await reviews.brief(library, increment, DIFF);
+    assert.equal(granted.iteration, REVIEW_LIMIT + 1);
+    assert.deepEqual(granted.grant, { panel: expected, after: REVIEW_LIMIT });
+    await reviews.take(library.name, increment, review(REVIEW_LIMIT + 1));
+
+    await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes(arc) && error.message.includes("Raise an open question") && !error.message.includes("quality panel"));
+    await assert.rejects(reviews.panel(library, increment, members), /already granted/);
+    assert.deepEqual(await reviews.panels(library.name, increment), [expected]);
+  });
+});
+
+test("17.27 · a panel over a contract not met records escalate, never refusing, however its reasons argue main's gap, when a member gives no ground, no test, no gap, another contract or another kind of ground, when one member escalates, or when a second contract stands not met; each ground given reads back and the next brief goes to the owner", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { arc, increment, capability, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    type Case = (at: { unmet: string; other: string }) => PanelMember[];
+    const argued = (unmet: string) => (member: PanelMember): PanelMember => ({ ...member, reason: `contract ${unmet} is not met only through a gap origin/main already has, shown at signup.ts:7, and the change now fixes it with signup.test.ts, red before the fix` });
+    const complete: Case = ({ unmet }) => onMainsGap(unmet).map(argued(unmet));
+    const last = (at: { unmet: string; other: string }, change: (member: PanelMember) => PanelMember) => [...complete(at).slice(0, 2), change(complete(at)[2]!)];
+    const ground = (fields: (other: string) => Record<string, unknown>): Case => (at) => last(at, (member) => ({ ...member, ground: { ...member.ground, ...fields(at.other) } as never }));
+    const without = (key: string): Case => (at) => last(at, (member) => ({ ...member, ground: Object.fromEntries(Object.entries(member.ground!).filter(([name]) => name !== key)) as never }));
+    const cases: readonly (readonly [string, Case, number?])[] = [
+      ["no member gives a ground", ({ unmet }) => GRANTING.map(argued(unmet))],
+      ["one member gives no ground", (at) => last(at, () => argued(at.unmet)(GRANTING[2]!))],
+      ["one ground has no test", without("test")],
+      ["one ground has a blank test", ground(() => ({ test: "   " }))],
+      ["one ground has no gap", without("gap")],
+      ["one ground has a blank gap", ground(() => ({ gap: "   " }))],
+      ["one ground names another contract", ground((other) => ({ contract: other }))],
+      ["one ground is of another kind", ground(() => ({ kind: "something-else" }))],
+      ["one member escalates", (at) => last(at, (member) => ({ ...member, verdict: "escalate" }))],
+      ["a second contract stands not met", complete, 2],
+    ];
+
+    for (const [index, [name, gives, count = 1]] of cases.entries()) {
+      const capped = index === 0 ? { change: increment, contracts } : await another(library, arc, capability, index + 3);
+      await cappedNotMet(library, storytree, capped.change, capped.contracts, checks, count);
+      const members = gives({ unmet: capped.contracts[0]!, other: capped.contracts[1]! });
+      const expected: PanelVerdict = { verdict: "escalate", after: REVIEW_LIMIT, findings: capped.contracts.slice(0, count).map((contract) => `contract ${contract}`), members };
+      const verdict = await reviews.panel(library, capped.change, members);
+      assert.equal(verdict.verdict, "escalate", name);
+      assert.deepEqual(verdict, expected, name);
+      assert.deepEqual(await reviews.panels(library.name, capped.change), [expected], name);
+      await assert.rejects(reviews.brief(library, capped.change, DIFF), (error: Error) => error.message.includes("Raise an open question") && error.message.includes("escalated"), name);
+    }
+  });
+});
+
+test("17.27 · the review panel's brief tells its members they may grant when the only contract not met is left by a gap origin/main already has and the change now fixes it with a test that failed before the fix, naming the contract, what shows the gap and the test in a ground, and that the change's own gap, a second contract not met, a gap not fixed or fixed with no such test, a contract change beside it, or a member who cannot show the gap on main still escalates (ADR-1643 D1)", () => {
+  const brief = qa.panelBriefText({ change: "increment_x", after: REVIEW_LIMIT, standing: [], unmet: [{ contract: "contract_x", why: "a bad email is kept" }], failed: [], contracts: [{ id: "contract_x", title: "1.1 · A bad email is refused" }], diff: DIFF });
+  const sentences = brief.split("Findings standing:")[0]!.replace(/\s+/g, " ").trim().split(/(?<=\.) (?=[A-Z])/);
+  const all = sentences.join(" ");
+  assert.match(all, /ADR-1643 D1\b/);
+
+  const granting = sentences.filter((sentence) => /\bgrant/i.test(sentence) && /origin\/main already has/i.test(sentence)).join(" ");
+  assert.ok(granting, `no sentence grants over a gap origin/main already has: ${all}`);
+  assert.match(granting, /only (contract (judged |found )?(not met|unmet)|unmet contract)/i);
+  assert.match(granting, /fix(es|ed)/i);
+  assert.match(granting, /test that failed before the fix/i);
+
+  const naming = sentences.find((sentence) => /\bnam(es|ing)\b/i.test(sentence) && /what shows the gap/i.test(sentence)) ?? "";
+  assert.ok(naming, `no sentence says what a granting member names: ${all}`);
+  assert.match(naming, /\bcontract\b/i);
+  assert.match(naming, /\btest\b/i);
+
+  const escalating = sentences.filter((sentence) => /\bescalat/i.test(sentence) && !/(not|never) (be )?escalate/i.test(sentence)).join(" ");
+  assert.match(escalating, /change's own (code|gap)/i);
+  assert.match(escalating, /(second|another|more than one) (contract (judged |found )?(not met|unmet)|unmet contract)/i);
+  assert.match(escalating, /gap not (yet )?fixed/i);
+  assert.match(escalating, /no such test|without (such )?a test/i);
+  assert.match(escalating, /(?<!second )contract change beside/i);
+  assert.match(escalating, /(cannot|can't|can not) show the gap on (origin\/)?main/i);
+
+  const record = brief.split("Record the verdict:")[1] ?? "";
+  for (const part of [/"ground"/, /"main-gap"/, /"contract"/, /"gap"/, /"test"/]) assert.match(record, part);
+});
+
+test("17.27 · the `quality panel` verb and the quality_panel tool both carry each member's ground through to the record, and the text each returns shows it", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { arc, increment, capability, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    await cappedNotMet(library, storytree, increment, contracts, checks);
+    const other = await another(library, arc, capability, 3);
+    await cappedNotMet(library, storytree, other.change, other.contracts, checks);
+
+    const verbs = new Map(QUALITY_FAMILIES.flatMap((family) => family.verbs).map((one) => [(one.command as { name: string }).name, one]));
+    const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
+    const context = { folder: process.cwd(), library, project: library.name, session: "person:test", server: storytree } as never;
+    const tools: Record<string, (args: object, call: { library: Library; storytree: typeof storytree; project: string }) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
+    const inputs: Record<string, { parse: (input: object) => object }> = {};
+    qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
+    const call = { library, storytree, project: library.name };
+
+    const members = onMainsGap(contracts[0]!);
+    const byVerb = (await verbs.get("panel")!.act({ increment, members: JSON.stringify(members) } as never, context, words)).text;
+    const granted: PanelVerdict = { verdict: "grant", after: REVIEW_LIMIT, findings: [`contract ${contracts[0]}`], members };
+    assert.deepEqual(await reviews.panels(library.name, increment), [granted], byVerb);
+    assert.equal(byVerb, qa.panelText(increment, granted));
+    for (const { ground } of members) assert.ok(byVerb.includes(ground!.gap) && byVerb.includes(ground!.test), byVerb);
+
+    const grounded = onMainsGap(other.contracts[0]!);
+    const mixed = [grounded[0]!, { ...grounded[1]!, ground: { ...grounded[1]!.ground!, test: "" } }, { ...grounded[2]!, ground: { ...grounded[2]!.ground!, contract: other.contracts[1]! } }];
+    const byTool = await tools.quality_panel!(inputs.quality_panel!.parse({ increment: other.change, members: mixed }), call);
+    const escalated: PanelVerdict = { verdict: "escalate", after: REVIEW_LIMIT, findings: [`contract ${other.contracts[0]}`], members: mixed };
+    assert.deepEqual(await reviews.panels(library.name, other.change), [escalated], byTool.text);
+    assert.deepEqual(byTool, { text: qa.panelText(other.change, escalated), data: { ...escalated } });
+    for (const { ground } of mixed) assert.ok(byTool.text.includes(ground!.contract) && byTool.text.includes(ground!.gap) && byTool.text.includes(ground!.test), byTool.text);
   });
 });
 
@@ -1574,7 +1734,7 @@ test("17.20 · the `quality panel` verb and the quality_panel tool give the pane
     const call = { library, storytree, project: library.name };
 
     assert.equal((await verbs.get("panel")!.act({ increment } as never, context, words)).text, qa.panelBriefText(await reviews.panelBrief(library, increment)));
-    await assert.rejects(verbs.get("panel")!.act({ increment, members: "[{role: judge}" } as never, context, words), (error: unknown) => error instanceof VerbRefusal && error.misuse === true && /JSON array of \{role, verdict, reason\}/.test(error.message));
+    await assert.rejects(verbs.get("panel")!.act({ increment, members: "[{role: judge}" } as never, context, words), (error: unknown) => error instanceof VerbRefusal && error.misuse === true && /JSON array of \{role, verdict, reason\b[^\n]*\bground\b/.test(error.message));
     assert.deepEqual(await reviews.panels(library.name, increment), []);
     const byVerb = (await verbs.get("panel")!.act({ increment, members: JSON.stringify(SPLIT) } as never, context, words)).text;
     const [recorded] = await reviews.panels(library.name, increment);

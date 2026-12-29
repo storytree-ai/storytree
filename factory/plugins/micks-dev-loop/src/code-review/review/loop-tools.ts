@@ -3,7 +3,7 @@ import { z } from "zod";
 import { restartOnLeaks } from "../graduation/graduation.js";
 import { drillChange, openLedger, sliceChange } from "../ledger/ledger.js";
 import { AGENT, AGENT_WRITES, type DefineTool } from "../tools.js";
-import { grantText, panelBriefText, panelText, standingText } from "./loop.js";
+import { grantText, panelBriefText, panelText, standingText, type PanelMember } from "./loop.js";
 import { openReviews, standingOf } from "./review.js";
 
 export function loopTools(define: DefineTool): void {
@@ -43,12 +43,13 @@ export function loopTools(define: DefineTool): void {
       role: z.string().min(1).describe("The member's role, as the panel's make-up names it"),
       verdict: z.enum(["grant", "escalate"]),
       reason: z.string().min(1).describe("Why it grants or escalates"),
+      ground: z.object({ kind: z.string(), contract: z.string(), gap: z.string(), test: z.string() }).partial().optional().describe("To grant over the one contract not met: kind main-gap, that contract's id as the findings list it, what shows the gap on origin/main, and the test that failed before the fix"),
     })).optional().describe("The panel's members, three or more; with none, the panel's brief"),
   }), async ({ increment, slice, members }, { library, storytree }) => {
     const change = slice === undefined ? increment : sliceChange(increment, slice);
     const reviews = await openReviews(storytree);
     if (members === undefined) return { text: panelBriefText(await reviews.panelBrief(library, change)) };
-    const verdict = await reviews.panel(library, change, members);
+    const verdict = await reviews.panel(library, change, members as readonly PanelMember[]);
     return { text: panelText(change, verdict), data: { ...verdict } };
   }, AGENT_WRITES);
 }

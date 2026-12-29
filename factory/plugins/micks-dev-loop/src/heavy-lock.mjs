@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants, homedir, hostname } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -58,6 +58,28 @@ function alive({ pid, gone }) {
   if (gone) return false;
   if (!Number.isInteger(pid) || pid <= 0) return true;
   return pidAlive(pid);
+}
+
+const RECORD_PREFIX = "heavy-run.whole-";
+const recordFile = (file, ticket) => path.join(path.dirname(file), `${RECORD_PREFIX}${ticket}.json`);
+
+function readRecord(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function recordHeld(file, ticket, key) {
+  try {
+    writeFileSync(recordFile(file, ticket), JSON.stringify({ key, pid: process.pid }));
+    for (const name of readdirSync(path.dirname(file)).filter((entry) => entry.startsWith(RECORD_PREFIX))) {
+      const other = path.join(path.dirname(file), name);
+      const record = readRecord(other);
+      if (record && !pidAlive(record.pid)) unlinkSync(other);
+    }
+  } catch {}
 }
 
 function branchOf(root) {
@@ -205,6 +227,10 @@ export async function acquireHeavyLock({ root, what, log = console.log, waitMs =
   const key = leaseKey(home, label);
   const inherited = env[HOLDER_ENV];
   if (inherited && lightSlots(file).some((held) => readHolder(held)?.id === inherited)) return () => {};
+  if (/^\d+$/.test(inherited)) {
+    const record = readRecord(recordFile(file, inherited));
+    if (record?.key === key && pidAlive(record.pid)) return () => {};
+  }
   const me = { id: randomUUID(), pid: process.pid, branch: branchOf(root), root, what };
   if (scope === "files" && (!inherited || !/^\d+$/.test(inherited))) return acquireLightSlot({ file, me, log, waitMs, pollMs, stopped, env });
   const opened = await openLeases(home, leases);
@@ -253,9 +279,13 @@ export async function acquireHeavyLock({ root, what, log = console.log, waitMs =
   }
   if (lease.inUse >= 1) log(`heavy-run lock: a second whole run, admitted on the machine's headroom (${said})`);
   env[HOLDER_ENV] = lease.ticket;
+  recordHeld(file, lease.ticket, key);
   let released;
   return () => {
     if (env[HOLDER_ENV] === lease.ticket) delete env[HOLDER_ENV];
+    try {
+      unlinkSync(recordFile(file, lease.ticket));
+    } catch {}
     return released ??= lease.release().catch(() => {}).then(() => close()).catch(() => {});
   };
 }

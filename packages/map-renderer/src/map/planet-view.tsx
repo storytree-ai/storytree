@@ -123,7 +123,7 @@ export function PlanetView({ core, scene, places, wisps: live, selected, selecte
     surface surfaces={shownSurfaces} framing={cameraFraming} floor={floor} sideOffset={cameraOffset} sheet={layout.extent} hollow={outlines}
     globe={globe} offset={turned.current.centre} inside={inside}
     rotation={turned.current.rotation.toArray()} plateChildren={overlays} lanes={lanes} growth={growth} onLanesNotice={onLanesNotice}>
-    <Navigation islands={layout.islands} radius={layout.radius} titles={titles}
+    <Navigation islands={layout.islands} spots={moving} radius={layout.radius} titles={titles}
       rotation={turned.current.rotation} onRotate={onRotate} onPose={setPose} onControls={onControls} onPick={pick} onGate={setGate} onNote={onNote} onStore={onStore} mode={mode} sheet={layout.extent} arcSelected={circledList !== undefined}
       sideOffset={sideOffset ?? 0} aside={aside} selected={selected}
       showFailures={shownSurfaces.grounds || shownSurfaces.territories !== false || shownSurfaces.nameplates || shownSurfaces.roads} />

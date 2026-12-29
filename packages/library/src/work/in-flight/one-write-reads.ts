@@ -45,5 +45,5 @@ export async function readsOfOneWrite(records: SchemaRecords, increment: string,
   const found = await records.list(["story", "capability", "contract", "edge"], { ids: changed });
   remember(found);
   if (found.some((record) => record.type === "contract")) await load(["story", "capability", "edge"]);
-  return { get, list, select, create } as unknown as SchemaRecords;
+  return { project: records.project, get, list, select, create } as unknown as SchemaRecords;
 }

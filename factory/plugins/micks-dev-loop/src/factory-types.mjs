@@ -13,12 +13,12 @@ export function pluginsOutside(root, factory) {
   const plugins = path.join(factory, "plugins");
   if (!existsSync(plugins)) return [];
   return readdirSync(plugins, { withFileTypes: true })
-    .filter((entry) => !entry.isFile() && !existsSync(path.join(root, "factory", "plugins", entry.name)))
+    .filter((entry) => !entry.isFile() && !existsSync(path.join(root, "factory", "plugins", entry.name)) && typeof readManifest(path.join(plugins, entry.name))?.frozen !== "string")
     .map((entry) => entry.name)
     .sort();
 }
 
-export const noneOutside = (factory) => ({ run: false, reason: `the factory folder ${factory} holds no plugin that does not also stand in this checkout's factory/plugins` });
+export const noneOutside = (factory) => ({ run: false, reason: `the factory folder ${factory} holds no plugin to check: what is left there is frozen copies or plugins that also stand in this checkout's factory/plugins` });
 
 export function factoryTypesFor(root, changed, factory) {
   if (factory !== undefined && pluginsOutside(root, factory).length === 0) return noneOutside(factory);
@@ -388,7 +388,7 @@ export function checkFactoryTypes(root, factory, { log = console.log, error = co
   const typed = typecheckPaths(paths);
   const fresh = [];
   for (const name of names) {
-    const plugin = path.join(plugins, name);
+    const plugin = realpathSync(path.join(plugins, name));
     const before = typecheck(plugin, plugin);
     const temp = mkdtempSync(path.join(tmpdir(), "factory-types-"));
     let after;

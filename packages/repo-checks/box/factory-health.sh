@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Mint box's factory health (increment_c2f2555808ec, contract 7.9): records the owner's factory plugins' own test
-# runs as their stories' verified health once per factory commit and storytree commit, so nobody runs
+# The Mint box's factory health (increment_c2f2555808ec, contract 7.9): records the tests of factory plugins the
+# checkout lacks as their stories' verified health once per factory and storytree commit, so nobody runs
 # `pnpm check:factory-health` by hand. The voice committer's tick (voice-commit.service) pulls the factory clone to main,
 # and the box's refresh moves the storytree checkout the factory's `storytree` link names to storytree's main; this, on
 # factory-health.timer, notices either new commit and records it, so a storytree merge that breaks a plugin's tests is
@@ -8,7 +8,7 @@
 # fetches it), never from a lane's.
 #   - An unchanged factory and storytree cost nothing more than the telling: the last pair recorded is kept in
 #     factory-health.last, and a tick at the same pair stops before locking anything.
-#   - A new one is recorded with --unrecorded, under the machine's heavy-run lock (the factory's own micks-dev-loop
+#   - A new one is recorded with --unrecorded, under the machine's heavy-run lock (the runner's own micks-dev-loop
 #     plugin's, which plain node starts), so a plugin the library already holds
 #     at that commit (a hand run, an earlier tick that recorded part of it) is not run again.
 #   - The recording runs under `timeout` inside the lock's holder, so its limit (STORYTREE_FACTORY_HEALTH_LIMIT, sixty minutes)
@@ -30,9 +30,9 @@ LIMIT=${STORYTREE_FACTORY_HEALTH_LIMIT:-60m}
 
 cd "$RUNNER"
 "${PNPM[@]}" install --frozen-lockfile --prefer-offline >/dev/null
-# The telling runs from the box's main checkout, the one the factory's `storytree` link names (contract 7.18): storytree
+# The telling runs from the box's approved checkout, ~/code/storytree03 by default (contract 7.18): storytree
 # approves one checkout of a project per machine (ADR-0942), and this runner, cloned for the service, is not it.
-TELL_FROM=${STORYTREE_TELL_FROM:-$FACTORY/storytree}
+TELL_FROM=${STORYTREE_TELL_FROM:-$HOME/code/storytree03}
 if [ -d "$TELL_FROM" ]; then
   (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree health tell) || echo "factory-health: telling the verdict turns CI could not failed; the next tick tries again"
   (cd "$TELL_FROM" && "${PNPM[@]}" -s storytree session prune-transcripts) || echo "factory-health: the transcript retention pass (storytree session prune-transcripts) failed; the next tick tries again"
@@ -88,7 +88,7 @@ fi
 
 echo "factory-health: the factory is at $commit, not yet recorded; recording it from storytree $(git -C "$RUNNER" rev-parse --short HEAD)"
 status=0
-node "$FACTORY/plugins/micks-dev-loop/src/heavy-lock.mjs" -- timeout --kill-after=1m "$LIMIT" "${PNPM[@]}" -s check:factory-health "$FACTORY" --unrecorded || status=$?
+node "$RUNNER/factory/plugins/micks-dev-loop/src/heavy-lock.mjs" -- timeout --kill-after=1m "$LIMIT" "${PNPM[@]}" -s check:factory-health "$FACTORY" --unrecorded || status=$?
 if [ "$status" = 124 ] || [ "$status" = 137 ]; then
   echo "factory-health: the recording passed its limit of $LIMIT and was ended; the lock is free and the next tick tries again"
   exit 1

@@ -16,6 +16,7 @@ on:
       - apps/desktop/release.mjs
       - apps/desktop/release-assets.mjs
       - apps/desktop/dist.mjs
+      - apps/desktop/download-failure.mjs
       - apps/desktop/mac-signing.mjs
       - apps/desktop/started-directly.mjs
       - apps/desktop/delivery-assets.mjs

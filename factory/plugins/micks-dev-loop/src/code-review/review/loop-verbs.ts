@@ -50,7 +50,7 @@ const grantVerb = verb({
   writes: true,
   inputs: {
     increment: { kind: "text", word: 0, describe: "the increment whose change is capped" },
-    question: { kind: "text", word: 1, describe: "the question the owner settled granting one more review, linking the increment" },
+    question: { kind: "text", word: 1, describe: "the question the owner settled granting one more review, linking or holding the increment" },
     slice: SLICE_INPUT,
   },
   async act({ increment, question, slice: word }, context: QualityVerbContext) {
@@ -64,13 +64,13 @@ const grantVerb = verb({
 
 const panelVerb = verb({
   consumers: ["agent"],
-  command: { family: "quality", name: "panel", summary: "the review panel past the bound: its brief, or, given its members' verdicts, record its verdict, granting one more review or escalating to the owner", usage: "quality panel <increment> [--slice code|test|plan] [--members '<JSON array of {role, verdict, reason}>']" },
+  command: { family: "quality", name: "panel", summary: "the review panel past the bound: its brief, or, given its members' verdicts, record its verdict, granting one more review or escalating to the owner", usage: "quality panel <increment> [--slice code|test|plan] [--members '<JSON array of {role, verdict, reason, ground?}>']" },
   tool: servedAs("quality_panel"),
   writes: true,
   inputs: {
     increment: { kind: "text", word: 0, describe: "the increment whose change is capped" },
     slice: SLICE_INPUT,
-    members: { kind: "text", optional: true, describe: "the panel's members, a JSON array of {role, verdict: grant or escalate, reason}; with none, the panel's brief" },
+    members: { kind: "text", optional: true, describe: "the panel's members, a JSON array of {role, verdict: grant or escalate, reason, ground?: {kind: main-gap, contract, gap, test} or {kind: own-gap, contract, fix, test}}, the ground for granting over a contract not met; with none, the panel's brief" },
   },
   async act({ increment, slice: word, members }, context: QualityVerbContext) {
     const slice = sliceOfWord(word);
@@ -82,7 +82,7 @@ const panelVerb = verb({
     try {
       parsed = JSON.parse(members);
     } catch {
-      throw new VerbRefusal("--members is a JSON array of {role, verdict, reason}", { misuse: true });
+      throw new VerbRefusal("--members is a JSON array of {role, verdict, reason, ground?}", { misuse: true });
     }
     const verdict = await reviews.panel(context.library, change, parsed as never);
     return { text: panelText(change, verdict), ...(verdict.verdict === "grant" ? { next: [{ command: `quality brief ${increment}${slice === undefined ? "" : ` --slice ${slice}`}`, why: "the granted review" }] } : {}) };

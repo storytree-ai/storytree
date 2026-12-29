@@ -138,7 +138,7 @@ test("4.2 · a red check, or the queue's ejection the requeue left out, is red; 
   assert.equal(readPull(pull({ checks: [passed, { ...failed, status: "IN_PROGRESS", conclusion: null }] }), options).state, "pending");
   const ejected = { createdAt: minutes(-20), reason: "failed_checks" };
   assert.deepEqual(readPull(pull({ checks: [passed], removed: [ejected] }), options),
-    { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [] });
+    { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [], removedAt: minutes(-20) });
   assert.equal(readPull(pull({ checks: [passed], removed: [ejected], queued: true }), options).state, "pending", "requeued");
   assert.equal(readPull(pull({ checks: [passed], removed: [{ ...ejected, createdAt: minutes(-5) }] }), options).state, "pending", "the requeue's grace");
   assert.equal(readPull(pull({ checks: [passed], removed: [{ ...ejected, createdAt: minutes(-90) }] }), options).state, "pending", "before the hand-off");
@@ -2216,6 +2216,44 @@ test("4.35 · a test that fails again on the same pull request counts, wherever 
   assert.equal(b.fixes.length, 2, "a red in reach counts as before");
 });
 
+test("16.11 · after a flake retry, a failed check with no readable failing tests on that head still waits, and a conflict with main starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  assert.equal((await saved(b)).fixes.at(-1).flake, true, "the head's red was retried as a flake");
+  b.tick(10 * 60_000);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "an unread red on the retried head waits for the retried run");
+  b.looks[41] = conflictOn("h1");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a conflict on the retried head starts its fix session");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 3: [^]*it conflicts with main/);
+});
+
+test("16.11 · after a flake retry, a merge-queue removal dated before the retry still waits, and one dated after it on that head starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.tick(30 * 60_000);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  const retried = (await saved(b)).fixes.at(-1);
+  assert.deepEqual([retried.flake, retried.head, retried.at], [true, "h1", minutes(30)]);
+  b.tick(40 * 60_000);
+  const removedOn = (minute) => readPull(pull({ checks: [passed], removed: [{ createdAt: minutes(minute), reason: "failed_checks" }] }), { since: minutes(0), now: at + 70 * 60_000, graceMs: 10 * 60_000 });
+  b.looks[41] = removedOn(20);
+  assert.equal(b.looks[41].state, "red");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "a removal from before the retry is the red the retry was made for");
+  b.looks[41] = removedOn(50);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a removal after the retry is a fresh queue red");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
+});
+
 test("4.36 · a pull request whose session cap is spent on flakes goes to the owner naming its flaky tests, each queued on or added to the one investigation of that test and none filed as friction, never back on its arc", async (t) => {
   const b = await box(t);
   b.options.cap = 3;
@@ -2896,7 +2934,8 @@ test("4.60 · a check cancelled because a newer run of its concurrency group too
   assert.deepEqual(read.checks, ["verify on Windows"], "only the cancel no newer run explains");
 });
 
-test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's", () => {
+test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's; ./watch hands those follower jobs as FOLLOWERS, verify and automerge", () => {
+  assert.deepEqual(watching.FOLLOWERS, new Set(["verify", "automerge"]), "the follower jobs ./watch hands");
   const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
   const check = (name, run, conclusion, ...messages) => ({ __typename: "CheckRun", name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion,
     detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/9${run}${name.length}`, annotations: { nodes: messages.map((message) => ({ message })) } });

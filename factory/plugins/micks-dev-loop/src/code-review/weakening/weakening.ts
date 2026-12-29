@@ -12,12 +12,14 @@ import { amendmentsOf, foldAmended, libraryAmendmentsIn, type LibraryAmendment }
 import { confirmedNote, keptConfirmer, withReplayed, type Confirms } from "./confirms.js";
 import { NUMBERED, sameWeakening, weakeningFound, type Quotes } from "./found.js";
 import { countTexts, unmoved, type Lost } from "./moved.js";
+import { impliedBy } from "./implied.js";
 import { rewordedWords, shapeOf } from "./reworded.js";
 import { declaredIn, reshapes, type Pins } from "./reshaped.js";
 import { MIN_REPLAY_MS, replayEdited, type FailsOnChange, type Replay } from "./replay.js";
 import { deletedNames, isSource } from "./deleted.js";
 import { helpersIn, localsIn, readGathered, readThrough, throughCall, throughReturn, type Locals } from "./followed.js";
 import { namesIn, normal, parseProgram, SKIPPED_KEYS, UNPLACED_KEYS, type Node } from "./syntax.js";
+import { sameValue } from "./valued.js";
 
 export const TEST_WEAKENING = "test-weakening";
 
@@ -260,6 +262,17 @@ function holds(outer: string, inner: string): boolean {
   return new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])`).test(outer);
 }
 
+function unpaired(was: readonly Assertion[], now: readonly Assertion[]): { readonly added: Assertion[]; readonly removed: readonly Assertion[] } {
+  const added = [...now];
+  const removed: Assertion[] = [];
+  for (const assertion of was) {
+    const at = added.findIndex(({ text }) => text === assertion.text);
+    if (at === -1) removed.push(assertion);
+    else added.splice(at, 1);
+  }
+  return { added, removed };
+}
+
 export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
   const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
   const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
@@ -296,18 +309,15 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
     }
     paired.add(match);
     if (!one.skipped && match.skipped) found.push({ file: match.file, line: match.line, kind: "skipped", test: match.title, ...under, what: `"${match.title}" is now skipped or todo` });
-    const added = [...match.assertions];
-    const removed: Assertion[] = [];
-    for (const assertion of one.assertions) {
-      const at = added.findIndex(({ text }) => text === assertion.text);
-      if (at === -1) removed.push(assertion);
-      else added.splice(at, 1);
-    }
+    const { added, removed } = unpaired(one.assertions, match.assertions);
+    const gained = [...added];
     const take = (candidate: Assertion | undefined): Assertion | undefined => {
       if (candidate !== undefined) added.splice(added.indexOf(candidate), 1);
       return candidate;
     };
-    const unkept = removed.filter((gone) => take(added.find(({ subject, method, expected }) => subject === gone.subject && method === gone.method && expected === gone.expected)) === undefined);
+    const unkept = removed.filter((gone) => take(added.find(({ subject, method, expected }) => subject === gone.subject && method === gone.method && expected === gone.expected)) === undefined)
+      .filter((gone) => take(added.find(({ subject, method, expected, parts }) => subject === gone.subject && method === gone.method && expected !== undefined && gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!))) === undefined)
+      .filter((gone) => !gained.some((now) => impliedBy(gone, now, before[one.file]!, after[match.file]!)));
     for (const gone of unkept) {
       const same = take(added.find(({ subject, method }) => subject === gone.subject && method === gone.method));
       if (same !== undefined) {

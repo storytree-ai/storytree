@@ -9,10 +9,15 @@ export const REVIEW_LIMIT = 3;
 
 export const PANEL_SIZE = 3;
 
+export type PanelGround =
+  | { readonly kind: "main-gap"; readonly contract: string; readonly gap: string; readonly test: string }
+  | { readonly kind: "own-gap"; readonly contract: string; readonly fix: string; readonly test: string };
+
 export interface PanelMember {
   readonly role: string;
   readonly verdict: "grant" | "escalate";
   readonly reason: string;
+  readonly ground?: PanelGround;
 }
 
 export interface PanelVerdict {
@@ -279,12 +284,12 @@ export function boundRefusal(at: { change: string; arc: string; branch: boolean;
     ...failed.map(({ guardrail, why }) => `  guardrail ${guardrail} failed: ${why}`),
     mainsOwn(at)
       ? `Each finding standing is a defect origin/main has too, so raise no owner question (ADR-1325 D1): ${(at.waitsOn ?? []).length === 0 ? "" : `${held} waits on ${at.waitsOn!.join(", ")}; if that is not the fix, `}name the increment that fixes it, or park one on the arc that owns the defect, set ${held} waiting on it (arc increment wait ${held} --on <fix>) and release the claims. Once the fix lands the review bound resets (ADR-1325 D2): re-drive on top of it and review again.`
-      : unmet.length > 0 || at.panelGranted === true || at.panel?.verdict === "escalate"
+      : unmet.length > 1 || at.panelGranted === true || at.panel?.verdict === "escalate"
         ? [
           ...(at.panel?.verdict === "escalate" ? [`The review panel escalated after review ${at.panel.after} (ADR-1423 D1); carry its verdict and reasons in the question: ${at.panel.members.map(({ role, verdict, reason }) => `${role}, ${verdict}: ${reason}`).join("; ")}.`] : []),
           `Raise an open question on arc ${arc} holding ${held}, in ADR-0944 D4's order: land what is green, push the rest and name its branch in the residue, raise the question, release the claims.${slice === undefined ? "" : ` The owner's grant of one more review is given its slice: quality grant ${held} <question> --slice ${slice}.`}`,
         ].join("\n")
-        : `Convene the review panel before the owner is asked (ADR-1423 D1): read its brief with quality panel ${held}${slice === undefined ? "" : ` --slice ${slice}`}, have ${PANEL_SIZE} or more fresh-context agents each judge it, grant or escalate with a reason, and record their verdict with the same command and --members '<JSON array of {role, verdict, reason}>'. A unanimous grant lets one more review run; any other verdict goes to the owner, as an open question on arc ${arc} holding ${held}.`,
+        : `Convene the review panel before the owner is asked (ADR-1423 D1): read its brief with quality panel ${held}${slice === undefined ? "" : ` --slice ${slice}`}, have ${PANEL_SIZE} or more fresh-context agents each judge it, grant or escalate with a reason, and record their verdict with the same command and --members '<JSON array of {role, verdict, reason, ground?}>'. A unanimous grant lets one more review run; any other verdict goes to the owner, as an open question on arc ${arc} holding ${held}.${unmet.length === 0 ? "" : " Over the contract not met the panel may grant only when every member states a ground, that its gap was already origin/main's (ADR-1643 D1) or that the change's own code left it unmet (ADR-1660 D1), and in either that the change now fixes it with a test that failed before the fix."}`,
   ].join("\n");
 }
 
@@ -304,6 +309,13 @@ export function unansweredRefusal(change: string, standing: readonly HitRow[], i
     ...unanswered.map((hit) => `  hit ${hit.id}  ${hit.check}  ${hit.file}:${hit.line}  unanswered`),
     `Record each answer first: storytree quality answer <hit> fixed|rejected --reason … --increment ${held}`,
   ].join("\n");
+}
+
+export async function heldWhenSettled(library: Pick<Library, "history">, increment: string, question: string): Promise<boolean> {
+  const settled = (await library.history({ id: question })).find(({ record }) => (record.fields as { lifecycle?: string }).lifecycle === "settled");
+  if (settled === undefined) return false;
+  const [then] = await library.history({ id: increment, upTo: settled.seq - 1, newest: 1 });
+  return (then?.record.fields as { heldOn?: string[] } | undefined)?.heldOn?.includes(question) === true;
 }
 
 export async function fixWaits(library: Pick<Library, "get" | "history">, change: string, since: Date | undefined): Promise<{ waitsOn: string[]; landed?: string }> {
@@ -416,6 +428,12 @@ export function panelState(rows: readonly PanelRow[]): { panel?: PanelVerdict; p
   return { ...(panel === undefined ? {} : { panel }), panelGranted: rows.some(({ granted }) => granted != null && "panel" in granted) };
 }
 
+function groundsGrant(ground: unknown, contract: string): boolean {
+  const given = (ground ?? {}) as Partial<Record<"kind" | "contract" | "gap" | "fix" | "test", unknown>>;
+  const evidence = given.kind === "main-gap" ? given.gap : given.kind === "own-gap" ? given.fix : undefined;
+  return given.contract === contract && [evidence, given.test].every((part) => typeof part === "string" && part.trim() !== "");
+}
+
 export async function recordPanel(pool: Pool, found: Found, members: readonly PanelMember[]): Promise<PanelVerdict> {
   const { project, change, standing, unmet, failed } = found;
   if (!Array.isArray(members) || members.length < PANEL_SIZE) throw new Error(`A review panel has ${PANEL_SIZE} or more members, each with a verdict and a reason (ADR-1423); nothing is recorded.`);
@@ -434,10 +452,10 @@ export async function recordPanel(pool: Pool, found: Found, members: readonly Pa
     if (latest.granted !== null) throw new Error(`Review ${latest.iteration} of ${change} already holds a grant of one more review, so a review panel has nothing to decide.`);
     if (findings.length === 0) throw new Error(`No finding stands on ${change}: there is nothing for a review panel to judge.`);
     const verdict: PanelVerdict = {
-      verdict: unmet.length === 0 && members.every(({ verdict }) => verdict === "grant") ? "grant" : "escalate",
+      verdict: members.every(({ verdict, ground }) => verdict === "grant" && (unmet.length === 0 || (unmet.length === 1 && groundsGrant(ground, unmet[0]!.contract)))) ? "grant" : "escalate",
       after: latest.iteration,
       findings,
-      members: members.map(({ role, verdict, reason }) => ({ role, verdict, reason })),
+      members: members.map(({ role, verdict, reason, ground }) => ({ role, verdict, reason, ...(ground === undefined ? {} : { ground }) })),
     };
     await client.query("UPDATE quality_briefs SET panel = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(verdict)]);
     if (verdict.verdict === "grant") await client.query("UPDATE quality_briefs SET granted = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify({ panel: verdict, after: latest.iteration })]);
@@ -467,7 +485,7 @@ export function panelBriefText(brief: PanelBrief): string {
   const slice = sliceOf(brief.change);
   const held = unsliced(brief.change);
   return [
-    `The review panel on ${slice === undefined ? brief.change : `the ${slice} slice of ${held}`}, capped after review ${brief.after} (ADR-1423). Read the findings standing with their answers, the contracts and the diff, and return one verdict with a reason: grant one more review, or escalate to the owner. Escalate when a contract is not met by the change's own code, or the call is the owner's: a trade-off, a contract change other than the two exceptions below, anything the library does not settle (ADR-1423 D2). The first exception is for contract 7.3 only (the library package's exact public API): an addition to its lists which a new numbered contract of the same change defines, queued as a pending change, is bookkeeping, not a contract change to escalate; removing or renaming a public name, or adding one no new contract of the same change defines, still escalates (ADR-1484 D1) unless the next exception covers it. The second exception: when the only contract change is one a decision of the owner's already calls for, on 7.3 as on any contract, and no contract is unmet, a member may grant, naming that decision in its reason (ADR-1630 D1). A contract change no decision of his calls for still escalates, and so does a second contract change beside it. A member who cannot name the decision escalates too. The panel checks nothing about whether 7.3's text matches its test. The panel grants only when every member grants.`,
+    `The review panel on ${slice === undefined ? brief.change : `the ${slice} slice of ${held}`}, capped after review ${brief.after} (ADR-1423). Read the findings standing with their answers, the contracts and the diff, and return one verdict with a reason: grant one more review, or escalate to the owner. Escalate when a contract stands not met and neither rule for a contract not met, below, lets a member grant, or when the call is the owner's: a trade-off, a contract change other than the two exceptions below, anything the library does not settle (ADR-1423 D2). The first exception is for contract 7.3 only (the library package's exact public API): an addition to its lists which a new numbered contract of the same change defines, queued as a pending change, is bookkeeping, not a contract change to escalate; removing or renaming a public name, or adding one no new contract of the same change defines, still escalates (ADR-1484 D1) unless the next exception covers it. The second exception: when the only contract change is one a decision of the owner's already calls for, on 7.3 as on any contract, and no contract is unmet, a member may grant, naming that decision in its reason (ADR-1630 D1). A contract change no decision of his calls for still escalates, and so does a second contract change beside it. A member who cannot name the decision escalates too. The panel checks nothing about whether 7.3's text matches its test. The first rule for a contract not met: when the only contract judged not met is left unmet by a gap origin/main already has, and the change now fixes it with a test that failed before the fix, a member may grant on that ground (ADR-1643 D1). That member names in the ground the contract, what shows the gap on origin/main and the test. The second rule: when the only contract judged not met was left unmet by the change's own code, and the change now fixes it with a test that failed before the fix, a member may grant on that ground (ADR-1660 D1). That member names in the ground the contract, the fix and the test. In either ground the contract is its id exactly as the findings list it, and a member's reason does not stand for the ground. These still escalate: a second contract not met beside the first, a gap not fixed or fixed with no such test, a contract change beside it (one a decision of the owner's calls for included, ADR-1660 D2), and a member who can show neither ground. The panel grants only when every member grants.`,
     "",
     "Findings standing:",
     ...brief.standing.map((hit) => `  hit ${hit.id}  ${hit.check}  ${hit.file}:${hit.line}${hit.found === undefined ? "" : `  ${hit.found}`}  ${hit.answer === "rejected" ? `rejected: ${hit.reason}` : "unanswered"}`),
@@ -480,7 +498,7 @@ export function panelBriefText(brief: PanelBrief): string {
     "Diff:",
     brief.diff,
     "",
-    `Record the verdict: quality panel ${held}${slice === undefined ? "" : ` --slice ${slice}`} --members '[{"role": …, "verdict": "grant" | "escalate", "reason": …}, …]', ${PANEL_SIZE} or more members.`,
+    `Record the verdict: quality panel ${held}${slice === undefined ? "" : ` --slice ${slice}`} --members '[{"role": …, "verdict": "grant" | "escalate", "reason": …}, …]', ${PANEL_SIZE} or more members. To grant over a contract not met, each member adds "ground": {"kind": "main-gap", "contract": …, "gap": …, "test": …} or "ground": {"kind": "own-gap", "contract": …, "fix": …, "test": …}.`,
   ].join("\n");
 }
 
@@ -490,7 +508,7 @@ export function panelText(change: string, panel: PanelVerdict): string {
       ? `Recorded the review panel's grant of one more review of ${change} after review ${panel.after}. The next brief runs once past the bound (ADR-1423); with a finding standing after it, the brief after goes to the owner.`
       : `Recorded the review panel's escalation of ${change} after review ${panel.after} (ADR-1423): raise the owner's question, carrying its verdict and reasons.`,
     `Findings judged: ${panel.findings.join(", ")}.`,
-    ...panel.members.map(({ role, verdict, reason }) => `  ${role}, ${verdict}: ${reason}`),
+    ...panel.members.map(({ role, verdict, reason, ground }) => `  ${role}, ${verdict}: ${reason}${ground === undefined ? "" : `  ground: ${JSON.stringify(ground)}`}`),
   ].join("\n");
 }
 

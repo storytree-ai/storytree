@@ -62,8 +62,8 @@ export class InheritedRecords extends SchemaRecords {
   readonly #factory: SchemaRecords;
   readonly #transactions: Transactions;
 
-  constructor(transactions: Transactions, factory: SchemaRecords, schema: LibrarySchema) {
-    super(transactions, schema);
+  constructor(transactions: Transactions, factory: SchemaRecords, schema: LibrarySchema, project: string) {
+    super(transactions, schema, project);
     this.#factory = factory;
     this.#transactions = transactions;
   }

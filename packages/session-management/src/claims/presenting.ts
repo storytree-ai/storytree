@@ -1,4 +1,5 @@
 import type { Library, SchemaRecord } from "@storytree/library";
+import { prepCurrent } from "@storytree/library/prep-mark";
 import { holdLease, queueOf, releaseLease } from "@storytree/leases";
 
 import { readSessions } from "../sessions/sessions.js";
@@ -13,7 +14,7 @@ export interface Presenter {
 export type PresentAnswer =
   | { ok: true; since: string }
   | { ok: false; refused: "presenting"; presenter: Presenter }
-  | { ok: false; refused: "settled" | "unknown-question"; question: string };
+  | { ok: false; refused: "settled" | "unprepared" | "unknown-question"; question: string };
 
 type PresentContext = Pick<ClaimContext, "log" | "library" | "project" | "session" | "writer">;
 
@@ -23,6 +24,7 @@ export async function presentQuestion(context: PresentContext, id: string): Prom
   const question = await questionNamed(context.library, id);
   if (question === undefined) return { ok: false, refused: "unknown-question", question: id };
   if (question.fields.lifecycle === "settled") return { ok: false, refused: "settled", question: id };
+  if (!prepCurrent(question)) return { ok: false, refused: "unprepared", question: id };
   const answer = await holdLease({
     db: await context.log.leases(),
     key: keyOf(context.project, id),

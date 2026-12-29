@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
-import { servedAs, server, sliceOfWord, SLICE_INPUT, type QualityVerbContext } from "../verb-parts.js";
+import { refusePlanInputs, servedAs, server, sliceOfWord, SLICE_INPUT, type QualityVerbContext } from "../verb-parts.js";
 import { readable } from "./review-reading.js";
 import type { ReviewReturn } from "./review.js";
 
@@ -57,7 +57,7 @@ const briefVerb = verb({
     if (diff !== undefined && checkout !== undefined) throw new VerbRefusal("give the change's diff or its checkout, not both", { misuse: true });
     const slice = sliceOfWord(word);
     if (slice === "plan") {
-      if (diff !== undefined || checkout !== undefined || (also ?? []).length > 0 || drill) throw new VerbRefusal("the plan slice reads no diff and no checkout: give the increment alone", { misuse: true });
+      refusePlanInputs({ diff, checkout, also, drill });
       const { briefText, openReviews, sliceChange } = await import("../index.js");
       const text = briefText(await (await openReviews(server(context))).brief(context.library, sliceChange(increment, slice), context.folder));
       const files = reviewFiles(increment, slice, context, context.folder);
@@ -112,6 +112,7 @@ const takeVerb = verb({
     }
     if (diff !== undefined && checkout !== undefined) throw new VerbRefusal("give the change's diff or its checkout, not both", { misuse: true });
     const slice = sliceOfWord(word);
+    if (slice === "plan") refusePlanInputs({ diff, checkout, also, drill });
     const { drillChange, evidenceText, factoryHalf, graduatedFindings, heldRef, openLedger, openReviews, relocateMiscited, restartOnLeaks, sliceChange, takenText, takenWithReports, testEvidence, undoLeaks } = await import("../index.js");
     let text = given;
     if (text === undefined) {

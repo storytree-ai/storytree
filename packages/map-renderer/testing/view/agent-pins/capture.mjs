@@ -3,7 +3,6 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
-import { freshFromCheckout } from '../../../../../apps/desktop/src/capture/fresh-seed.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { DETAIL_ZOOM } from '../../../src/map/zoom-detail.ts';
 import { sceneParts } from '@storytree/forest';
@@ -11,12 +10,12 @@ import { sceneParts } from '@storytree/forest';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/map/evidence', 'agent-pins');
 const name = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'after';
-const fresh = await freshFromCheckout();
-const plainParts = story => { const nested = new Set(story.capabilities.flatMap(c => c.parent === undefined || c.parent === null ? [] : [c.id, c.parent])); return sceneParts({ [story.id]: fresh.survey[story.id] }).filter(p => p.story === story.id && !nested.has(p.capability) && p.shares.some(share => share.capability.includes('/'))).map(p => ({ ...p, nested })); };
-const candidates = fresh.seed.tree.stories.filter(s => fresh.survey[s.id] !== undefined).map(story => ({ story, plain: plainParts(story) })).filter(c => c.plain.length > 0 && c.story.capabilities.some(cap => !c.plain[0].nested.has(cap.id) && cap.id !== c.plain[0].capability)).sort((a, b) => a.story.capabilities.length - b.story.capabilities.length || (a.story.title < b.story.title ? -1 : 1));
+const committed = captureSeed('code-rows');
+const plainParts = story => { const nested = new Set(story.capabilities.flatMap(c => c.parent === undefined || c.parent === null ? [] : [c.id, c.parent])); return sceneParts({ [story.id]: committed.survey[story.id] }).filter(p => p.story === story.id && !nested.has(p.capability) && p.shares.some(share => share.capability.includes('/'))).map(p => ({ ...p, nested })); };
+const candidates = committed.seed.tree.stories.filter(s => committed.survey[s.id] !== undefined).map(story => ({ story, plain: plainParts(story) })).filter(c => c.plain.length > 0 && c.story.capabilities.some(cap => !c.plain[0].nested.has(cap.id) && cap.id !== c.plain[0].capability)).sort((a, b) => a.story.capabilities.length - b.story.capabilities.length || (a.story.title < b.story.title ? -1 : 1));
 assert.ok(candidates.length > 0, 'no story holds a plain capability with surveyed parts and a plain neighbour');
 const { story: island, plain } = candidates[0];
-const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [island] } }, survey = { [island.id]: fresh.survey[island.id] };
+const seed = { ...committed.seed, tree: { ...committed.seed.tree, stories: [island] } }, survey = { [island.id]: committed.survey[island.id] };
 const titles = new Map(island.capabilities.map(c => [c.id, c.title]));
 const [opened] = plain.sort((a, b) => b.shares.length - a.shares.length);
 const capability = opened.capability, part = opened.shares.find(share => share.capability.includes('/')).capability;
@@ -62,7 +61,7 @@ const results = {};
 const own = `${capability}/`, onPart = `${capability}/${part}`, onOther = `${other}/`, onStore = `store:${STORE}`;
 
 await runCapture({
-  folder: pictures, dist, seed, survey, name, layouts: captureSeed('code-rows').layouts,
+  folder: pictures, dist, seed, survey, name, layouts: committed.layouts,
   answers: { pins: async () => pins },
   prepare: async ({ page }) => {
     await until(page, 'the ready map', () => document.body.dataset.state === 'ready');

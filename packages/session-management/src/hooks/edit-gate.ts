@@ -31,7 +31,7 @@ export function editIn(harness: string, input: unknown): { session: string; fold
       : harness === "claude-code" && tool === "NotebookEdit" && isText(given.notebook_path)
         ? [{ path: given.notebook_path }]
         : harness === "codex" && tool === "apply_patch" && typeof given.command === "string"
-          ? patchEdits(given.command)
+          ? patchEdits(given.command, folder)
           : [];
   return files.length === 0 ? undefined : { session, folder, files };
 }
@@ -71,7 +71,7 @@ function cursorEditIn(input: Record<string, unknown>): ReturnType<typeof editIn>
   const { hook_event_name: event, tool_name: tool, tool_input: toolInput } = input;
   if (event !== "preToolUse" || about === undefined || !isText(tool)) return undefined;
   if (tool === "ApplyPatch") {
-    const files = typeof toolInput === "string" ? patchEdits(toolInput) : [];
+    const files = typeof toolInput === "string" ? patchEdits(toolInput, about.folder) : [];
     return files.length === 0 ? undefined : { ...about, files };
   }
   if (!CURSOR_EDITS.has(tool) || typeof toolInput !== "object" || toolInput === null) return undefined;
@@ -118,7 +118,7 @@ async function notChecked(folder: string, locate: LocateOptions | undefined): Pr
 async function refusalFor(harness: string, edit: NonNullable<ReturnType<typeof editIn>>, declared: DeclaredCapabilities, locate: LocateOptions | undefined, home: string, failed: (stage: HookFailure["stage"], error: unknown) => void, limitMs: number, readsCode?: ReadsCode, isCode?: ReadsCode): Promise<{ reason: string; ask: boolean } | undefined> {
   const [{ editRefusal, refusalMessage }, { factoryAt, sessionFolder }] = await Promise.all([import("../claims/edit-gate.js"), import("../claims/factory-checkout.js")]);
   const factory = factoryAt(home);
-  const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path) }));
+  const files = edit.files.map((file) => ({ ...file, path: path.resolve(edit.folder, file.path), ...(file.from === undefined ? {} : { from: path.resolve(edit.folder, file.from) }) }));
   return gated(harness, { ...edit, folder: sessionFolder(edit.folder, factory), files }, locate, home, failed, async (context, checkout, imports) => {
     const refusal = await editRefusal(context, checkout, files, declared, imports, readsCode, isCode, factory);
     return refusal === undefined ? undefined : { reason: refusalMessage(refusal), ask: refusal.refused === "ask" };

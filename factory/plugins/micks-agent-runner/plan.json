@@ -288,6 +288,14 @@
             "by": "test-criterion",
             "reason": "A test can read, in the brief a lane is given, the pull-request rule for factory/plugins and voice alone under the clone rule."
           }
+        },
+        {
+          "title": "14.22 · An increment whose code lives in a plugin that stands in the checkout's own factory/plugins is not kept off a cloud lane for that plugin, whether its stories or its text name it; one whose code lives in a plugin that does not stand there still is, and only that plugin is named",
+          "description": "A cloud lane's checkout holds those plugins, so it can change and land them as any storytree pull request; voice's code is still only in the old factory repository, which it cannot fetch or push. It narrows storytree's agent-pool contract 3.49 for this runner; every other reason that keeps work off the cloud stands. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask whyNotCloud about an increment naming a plugin the checkout holds, one it does not, and both, and read the reason."
+          }
         }
       ]
     },
@@ -405,6 +413,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can give the watcher a red naming a plugin the pull request changes and one it does not, and read the reach, the test's place and the brief."
+          }
+        },
+        {
+          "title": "16.11 · In the factory's copy of the watcher, a flake retry covers only the red it was made for: a conflict, or a merge-queue removal made after the retry, on the same head gets the watcher's usual handling",
+          "description": "The factory's twin of storytree's agent-pool contract 4.75. A handed-over pull request whose last session record is a flake retry on its current head: a conflict with main starts its fix session as any conflict does, and a merge-queue removal dated after the retry starts its fix session as any queue red does. A removal dated before the retry, or a failed check whose failing tests could not be read, still waits for the retried run. The red a merge-queue removal reads as says when the queue removed it (removedAt). (increment_067cc3c8fa31)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can retry a flake, then show a conflict or a queue removal on the same head and check whether a fix session starts."
           }
         }
       ]
@@ -838,6 +854,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can dry-run the sweep on a fixture folder and compare the folder before and after."
+          }
+        },
+        {
+          "title": "27.5 · Given --help, the sweep's command prints its usage and changes nothing",
+          "description": "`node src/sweep.mjs --help`, alone or beside other arguments, `install --help` included, prints the usage naming the sweep, its --dry-run and --lanes options and install, exits 0, sweeps no file and installs no timer.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a fixture folder holding files a sweep would delete, and compare the folder, the output and the exit code."
+          }
+        },
+        {
+          "title": "27.6 · Given an argument it does not know, the sweep's command refuses with its usage and changes nothing",
+          "description": "Any argument but install, --dry-run and --lanes with its folder (for install, any but --dry-run), or a --lanes with no folder after it, makes the command name that argument and print the usage on the error stream, exit 1, sweep no file and install no timer. With no argument, as the daily timer runs it, it still sweeps the lanes folder.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command with each such argument on a fixture folder holding files a sweep would delete, and compare the folder, the error and the exit code."
           }
         }
       ]

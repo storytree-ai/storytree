@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
 import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
@@ -290,14 +291,14 @@ export class WorkModel {
     return { ...record.fields };
   }
 
-  setAnchor(fields: AnchorEdit, options?: WriteOptions): Promise<SchemaRecord<"anchor">> {
+  setAnchor(fields: AnchorEdit, options?: WriteOptions): Promise<SchemaRecord<"anchor"> | null> {
     return this.#serially(async () => {
       if ((await liveRecord(this.#records, ANCHOR_ID, ["anchor"])) === null) {
         const given = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
         return this.#records.create("anchor", given as Anchor, { ...options, id: ANCHOR_ID });
       }
-      return (await this.#records.edit(ANCHOR_ID, fields, options)) as SchemaRecord<"anchor">;
-    });
+      return (await this.#records.edit(ANCHOR_ID, fields, options)) as SchemaRecord<"anchor"> | null;
+    }).catch(nullIfForbidden);
   }
 
   async prCutover(): Promise<PrCutover | undefined> {
@@ -305,14 +306,14 @@ export class WorkModel {
     return record === null ? undefined : { ...record.fields };
   }
 
-  setPrCutover(fields: Partial<PrCutover>, options?: WriteOptions): Promise<SchemaRecord<"prCutover">> {
+  setPrCutover(fields: Partial<PrCutover>, options?: WriteOptions): Promise<SchemaRecord<"prCutover"> | null> {
     return this.#serially(async () => {
       if ((await liveRecord(this.#records, PR_CUTOVER_ID, ["prCutover"])) === null) {
         const before = fields.before !== undefined ? fields.before : fields.repository === undefined ? undefined : historyOf(fields.repository);
         return this.#records.create("prCutover", { ...fields, before } as PrCutover, { ...options, id: PR_CUTOVER_ID });
       }
-      return (await this.#records.edit(PR_CUTOVER_ID, fields, options)) as SchemaRecord<"prCutover">;
-    });
+      return (await this.#records.edit(PR_CUTOVER_ID, fields, options)) as SchemaRecord<"prCutover"> | null;
+    }).catch(nullIfForbidden);
   }
 
   async #numbered(title: string, capability: string, tested: readonly string[], self?: string): Promise<string> {
@@ -387,7 +388,7 @@ export class WorkModel {
   async refuseParent(parent: unknown, story: unknown, self: string | undefined, { levels, levelsChecked, pending = [] }: CapabilityWriteOptions): Promise<void> {
     const refuse = (problem: string): never => { throw new SchemaError("capability", [{ field: "parent", problem }]); };
     const named = (await liveRecord(this.#records, parent, ["capability"])) as SchemaRecord<"capability"> | null;
-    if (named === null) refuse(`${String(parent)} is no live capability`);
+    if (named === null) refuse(`${String(parent)} is no live capability${this.#records.project === undefined ? "" : ` in project ${JSON.stringify(this.#records.project)}`}`);
     if (pending.some((change) => change.record === named!.id && "retire" in change)) refuse(`${named!.id} is pending retirement on this increment`);
     const theirs = new Map((await capabilitiesOf(this.#records, story as string, pending)).map((capability) => [capability.id, capability]));
     if (!theirs.has(named!.id)) refuse(`${named!.id} is a capability of another story: a capability sits inside one of its own story's`);
@@ -537,6 +538,11 @@ export class WorkModel {
     this.#lastWrite = result.catch(() => undefined);
     return result;
   }
+}
+
+function nullIfForbidden(error: unknown): null {
+  if (!isInsufficientPrivilege(error)) throw error;
+  return null;
 }
 
 function ownerOf(edit: ContractEdit): ContractEdit {

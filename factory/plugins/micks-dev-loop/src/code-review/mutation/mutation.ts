@@ -12,6 +12,7 @@ import type { Storytree } from "@storytree/library";
 import { inTransaction, ledgerDatabase, writeReview, type HitRow } from "../ledger/ledger.js";
 import { briefText, outsideCheckouts, packageOf, reportedOf, type Brief, type Reviews, type Taken } from "../review/review.js";
 import { folderOf, PackageGraph, readPackages } from "./packages.js";
+import { loadedFiles } from "./loaded-files.js";
 import { heapCeilingMb, runSlots, TEST_HEAP_MB } from "./memory.js";
 import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
@@ -20,6 +21,7 @@ import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, r
 import { readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
+import { textAt } from "./old-text.js";
 
 export type { Reach } from "./reach.js";
 export { TestPostgres };
@@ -421,14 +423,6 @@ function addedTests(diff: string): string[] {
   return added;
 }
 
-function textAt(root: string, commit: string, file: string): string | undefined {
-  try {
-    return execFileSync("git", ["show", `${commit}:./${file}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-  } catch {
-    return undefined;
-  }
-}
-
 const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;
 
 export function unitOf(file: string): string | undefined {
@@ -746,25 +740,6 @@ function killBelow(pid: number): void {
   }
 }
 
-function loadedFiles(coverage: string, real: string): Set<string> {
-  const found = new Set<string>();
-  for (const name of readdirSync(coverage).filter((one) => one.endsWith(".json"))) {
-    try {
-      const { result: scripts, "source-map-cache": cache } = JSON.parse(readFileSync(path.join(coverage, name), "utf8")) as { result?: { url?: string }[]; "source-map-cache"?: Record<string, { data?: { sources?: string[] } }> };
-      for (const { url } of scripts ?? []) {
-        for (const at of [url, ...(url === undefined ? [] : (cache?.[url] ?? (url.startsWith("file:") ? cache?.[pathToFileURL(fileURLToPath(url)).href] : undefined))?.data?.sources ?? [])]) {
-          if (!at?.startsWith("file:")) continue;
-          const relative = path.relative(real, fileURLToPath(at));
-          if (!relative.startsWith("..") && !path.isAbsolute(relative)) found.add(relative.split(path.sep).join("/"));
-        }
-      }
-    } catch {
-      continue;
-    }
-  }
-  return found;
-}
-
 function defaultReach(root: string, breaks: readonly Break[], editing: readonly (readonly [string, number])[]): Reach {
   const packages = readPackages(root);
   const graph = new PackageGraph(packages);
@@ -784,7 +759,7 @@ function judgingOf(root: string, diff: string, editing: readonly (readonly [stri
       return fileBreaks(file, text, Array.from({ length: text.split("\n").length }, (_, index) => index + 1), arid);
     });
     const old = from === undefined ? undefined : textAt(root, from, test);
-    const moved = old === undefined ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
+    const moved = old == null ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
     return { test, at, old, moved, breaks: spread(all, share) };
   });
 }
@@ -833,7 +808,7 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
     try {
       const result = await run(copy, [test], left(), { ...env, NODE_V8_COVERAGE: coverage });
       if (!result.timedOut || left() > 0) unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
-      for (const one of loadedFiles(coverage, realpathSync(copy))) found.add(one);
+      for (const one of loadedFiles(coverage, realpathSync(copy), byFile.keys())) found.add(one);
     } finally {
       try {
         rmSync(coverage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -903,7 +878,7 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
       later.push({ file, damage, tests: first, passing, missed, tried, passingOf, planting, rest, limitOf });
     }
     later.splice(0, later.length, ...await withLoaded(later, importing, reach.candidates, loadedBy));
-    caught += await restPasses(later, notRun);
+    caught += await restPasses(later, notRun, changedTests);
     for (const entry of later) {
       const result = await secondPass(entry, { reach, unbroken, counts });
       caught += result.caught;

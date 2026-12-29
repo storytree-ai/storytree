@@ -14,10 +14,12 @@
     "./connection-error": "./src/project/shared/connection-error.ts",
     "./message-links": "./src/work/questions/message-links.ts",
     "./fyi": "./src/work/questions/fyi.ts",
+    "./prep-mark": "./src/work/questions/prep-mark.ts",
     "./reads": "./src/project/shared/reads.ts",
     "./printable": "./src/door/api/printable.ts",
     "./outside-writer": "./src/project/shared/outside-writer.ts",
-    "./testing/pg": "./src/testing/pg.ts"
+    "./testing/pg": "./src/testing/pg.ts",
+    "./testing/cloud-account": "./src/testing/cloud-account.ts"
   },
   "scripts": {
     "test": "pnpm -w test",

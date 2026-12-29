@@ -23,7 +23,7 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
-export { reachOf, readFailures };
+export { reachOf, readFailures, FOLLOWERS };
 export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
@@ -75,7 +75,7 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   const removal = pull.timelineItems?.nodes?.at(-1);
   const removedAt = Date.parse(removal?.createdAt);
   if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [] };
+    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt };
   }
   const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
   const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
@@ -736,7 +736,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     }
     const last = record.fixes.at(-1);
     const failures = pull.failures;
-    if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head)) continue;
+    if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)))) continue;
     const flake = failures?.outside && !repeats(record.fixes, failures);
     if (flake && record.fixes.length < cap && (refresh || rerun)) {
       if (await retry(record, pull)) dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);

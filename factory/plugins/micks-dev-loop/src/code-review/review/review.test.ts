@@ -2319,6 +2319,468 @@ test("15.57 · a test seen red and then moved to another file or renumbered in p
   }
 });
 
+test("15.85 · a test renumbered with a package name added whose assertions differ only in contract numbers cited in their messages is not listed; one whose expected value, expected string's number, message words or non-Node helper's third argument changed, is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-cited-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const file = "packages/session-management/src/claims.test.ts";
+    const cases: [words: string, before: string, after: string][] = [
+      ["equal, third", 'assert.equal(claim.state, "released", "released, not closed (11.11)");', 'assert.equal(claim.state, "released", "released, not closed (5.111)");'],
+      ["nested arguments", 'assert.deepEqual(\n    claimsOf(1, [2, 3]),\n    [],\n    "as 11.12, and 11.13 say",\n  );', 'assert.deepEqual(\n    claimsOf(1, [2, 3]),\n    [],\n    "as session-management 5.112, and 5.113 say",\n  );'],
+      ["ok, second", 'assert.ok(claim.at, "11.14 stamps it");', 'assert.ok(claim.at, "5.114 stamps it");'],
+      ["bare assert, second", "assert(claim.at, 'stamped (11.15)');", "assert(claim.at, 'stamped (5.115)');"],
+      ["expect, second", 'expect(claim.by, "the holder, 11.16").toBe("a");', 'expect(claim.by, "the holder, 5.116").toBe("a");'],
+      ["throws, third", 'assert.throws(() => release(claim), /held/, "11.17 refuses");', 'assert.throws(() => release(claim), /held/, "5.117 refuses");'],
+      ["expected value", 'assert.equal(claim.count, 2, "counts (11.21)");', 'assert.equal(claim.count, 3, "counts (5.121)");'],
+      ["expected string", 'assert.equal(claim.version, "1.5");', 'assert.equal(claim.version, "1.6");'],
+      ["expected string beside a message", 'assert.equal(claim.version, "1.5", "the version (11.23)");', 'assert.equal(claim.version, "1.6", "the version (5.123)");'],
+      ["expected string under a matcher", 'expect(claim.version).toBe("1.5");', 'expect(claim.version).toBe("1.6");'],
+      ["message words", 'assert.equal(claim.state, "released", "kept 11.24");', 'assert.equal(claim.state, "released", "dropped 5.124");'],
+      ["helper on assert", 'assert.row(claim, 1, "1.5");', 'assert.row(claim, 1, "1.6");'],
+      ["helper of its own", 'assertRow(claim, 1, "1.5");', 'assertRow(claim, 1, "1.6");'],
+      ["substituted template", 'assert.equal(claim.state, "released", `${claim.by} kept (11.25)`);', 'assert.equal(claim.state, "released", `${claim.by} kept (5.125)`);'],
+      ["value given to fail", 'assert.fail("v 1.2", claim.version);', 'assert.fail("v 9.9", claim.version);'],
+      ["expected string after an angle cast", 'assert.equal(<string>claim.version, "v 1.2");', 'assert.equal(<string>claim.version, "v 9.9");'],
+    ];
+    const tests = (title: (at: number) => string, side: 1 | 2) => ['import assert from "node:assert/strict";', 'import { test } from "node:test";', ...cases.map((one, at) => `test("${title(at)} · ${one[0]}", () => {\n  ${one[side]}\n});`), ""].join("\n");
+    mkdirSync(join(dir, "packages/session-management/src"), { recursive: true });
+    writeFileSync(join(dir, file), tests((at) => `11.${at + 1}`, 1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "before");
+
+    writeFileSync(join(dir, file), tests((at) => `session-management 5.${at + 101}`, 2));
+    git("add", "-A");
+    assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ test }) => test), [
+      "session-management 5.107 · expected value",
+      "session-management 5.108 · expected string",
+      "session-management 5.109 · expected string beside a message",
+      "session-management 5.110 · expected string under a matcher",
+      "session-management 5.111 · message words",
+      "session-management 5.112 · helper on assert",
+      "session-management 5.113 · helper of its own",
+      "session-management 5.114 · substituted template",
+      "session-management 5.115 · value given to fail",
+      "session-management 5.116 · expected string after an angle cast",
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+async function listedOnceRenumbered(cases: [words: string, before: string, after: string][]): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "qa-cited-in-place-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const file = "packages/session-management/src/claims.test.ts";
+    const tests = (first: number, side: 1 | 2) => ['import assert from "node:assert/strict";', 'import { test } from "node:test";', ...cases.map((one, at) => `test("${first}.${at + 1} · ${one[0]}", () => {\n  ${one[side]}\n});`), ""].join("\n");
+    mkdirSync(join(dir, "packages/session-management/src"), { recursive: true });
+    writeFileSync(join(dir, file), tests(11, 1));
+    git("add", "-A");
+    git("commit", "-q", "-m", "before");
+
+    writeFileSync(join(dir, file), tests(5, 2));
+    git("add", "-A");
+    return redsOf(branchDiff(dir, "main"), dir).map(({ test }) => test);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+test("15.85 · a test renumbered in place whose expected string's number changed is listed though an earlier argument holds a comma between TypeScript type arguments", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["a call's type arguments", 'assert.equal(read<Record<string, string>>(), "v 1.2");', 'assert.equal(read<Record<string, string>>(), "v 9.9");'],
+    ["a constructor's type arguments", 'assert.equal(new Map<string, number>().label, "v 1.2");', 'assert.equal(new Map<string, number>().label, "v 9.9");'],
+    ["a cast's type arguments", 'assert.equal(claim as Record<string, string>, "v 1.2");', 'assert.equal(claim as Record<string, string>, "v 9.9");'],
+  ]), [
+    "5.1 · a call's type arguments",
+    "5.2 · a constructor's type arguments",
+    "5.3 · a cast's type arguments",
+  ]);
+});
+
+test("15.85 · a test renumbered in place whose only change is the number cited in the string message of assert.fail, or of throws, rejects, doesNotThrow or doesNotReject with or without an error matcher before it, is not listed", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["fail", 'assert.fail("late (11.11)");', 'assert.fail("late (5.111)");'],
+    ["throws, second", 'assert.throws(release, "late (11.11)");', 'assert.throws(release, "late (5.111)");'],
+    ["rejects, second", 'await assert.rejects(release, "late (11.11)");', 'await assert.rejects(release, "late (5.111)");'],
+    ["doesNotThrow, second", 'assert.doesNotThrow(release, "late (11.11)");', 'assert.doesNotThrow(release, "late (5.111)");'],
+    ["doesNotReject, second", 'await assert.doesNotReject(release, "late (11.11)");', 'await assert.doesNotReject(release, "late (5.111)");'],
+    ["doesNotThrow, third", 'assert.doesNotThrow(release, TypeError, "late (11.11)");', 'assert.doesNotThrow(release, TypeError, "late (5.111)");'],
+    ["doesNotReject, third", 'await assert.doesNotReject(release, TypeError, "late (11.11)");', 'await assert.doesNotReject(release, TypeError, "late (5.111)");'],
+    ["throws, a template with no substitution", 'assert.throws(release, `late (11.11)`);', 'assert.throws(release, `late (5.111)`);'],
+  ]), []);
+});
+
+test("15.85 · a test renumbered in place whose only change is the number cited in a message after arguments holding commas between TypeScript type arguments, or < and > comparisons, is not listed", async () => {
+  assert.deepEqual(await listedOnceRenumbered([
+    ["third, after type arguments", 'assert.equal(read<Record<string, string>>(), 1, "late (11.11)");', 'assert.equal(read<Record<string, string>>(), 1, "late (5.111)");'],
+    ["second, after type arguments", 'assert.ok(read<Map<string, number>>(), "late (11.11)");', 'assert.ok(read<Map<string, number>>(), "late (5.111)");'],
+    ["third, after comparisons", 'assert.equal(low < high, high > low, "ordered (11.11)");', 'assert.equal(low < high, high > low, "ordered (5.111)");'],
+  ]), []);
+});
+
+async function listedTemplates(lines: readonly string[], saved: readonly (string | null)[], unchanged: readonly number[] = []): Promise<{ line: number; test: string; red: boolean }[]> {
+  const dir = mkdtempSync(join(tmpdir(), "qa-template-"));
+  try {
+    const file = "packages/library/src/a.test.ts";
+    mkdirSync(join(dir, "packages/library/src"), { recursive: true });
+    writeFileSync(join(dir, file), ['import { test } from "node:test";', ...lines, ""].join("\n"));
+    mkdirSync(join(dir, ".pgtest"));
+    writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), saved.map((name) => JSON.stringify({ head: "abc", file, test: name })).join("\n") + "\n");
+    const all = ['import { test } from "node:test";', ...lines];
+    const diff = [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`, `@@ -1,${unchanged.length} +1,${all.length} @@`, ...all.map((line, at) => `${unchanged.includes(at + 1) ? " " : "+"}${line}`)].join("\n");
+    return redsOf(diff, dir).map(({ line, test, red }) => ({ line, test, red }));
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+test("15.86 · a test declared in a loop with a template title is listed by its source title, red when a saved run's name, bare or under a suite, fits its fixed parts in order or its file failed to load, and not red when the name misses a part, holds them out of order or overlapping, or has text outside them", async () => {
+  assert.deepEqual(await listedTemplates([
+    'for (const how of ["a comma", "a quote"]) {',
+    '  test(`1.1 · with ${how} it reads`, () => {});',
+    '  test(`1.2 · under ${how.toUpperCase()} it reads`, () => {});',
+    '  test(`1.3 · ${how === "a comma" ? "one" : "two"} then ${how} ends`, () => {});',
+    '  test(`1.4 · reads the file${how.slice(99)}`, () => {});',
+    '  test(`1.5 · misses ${how} at its end`, () => {});',
+    '  test(`1.6 · runs on ${how} to the end`, () => {});',
+    '  test(`1.7 · starts ${how} here`, () => {});',
+    '  test(`1.8 · ${how} alpha ${how} beta ${how} gamma`, () => {});',
+    '  test(`1.9 · from ${how} to end`, () => {});',
+    "}",
+  ], [
+    "1.1 · with a comma it reads",
+    "outer › inner › 1.2 · under A QUOTE it reads",
+    "1.3 · two then a quote ends",
+    "1.4 · reads the file",
+    "1.5 · misses a comma at its",
+    "1.6 · runs on a comma to the end and more",
+    "again 1.7 · starts a comma here",
+    "1.8 · x beta y alpha z gamma",
+    "1.9 · from to end",
+  ]), [
+    { line: 3, test: "1.1 · with ${how} it reads", red: true },
+    { line: 4, test: "1.2 · under ${how.toUpperCase()} it reads", red: true },
+    { line: 5, test: '1.3 · ${how === "a comma" ? "one" : "two"} then ${how} ends', red: true },
+    { line: 6, test: "1.4 · reads the file${how.slice(99)}", red: true },
+    { line: 7, test: "1.5 · misses ${how} at its end", red: false },
+    { line: 8, test: "1.6 · runs on ${how} to the end", red: false },
+    { line: 9, test: "1.7 · starts ${how} here", red: false },
+    { line: 10, test: "1.8 · ${how} alpha ${how} beta ${how} gamma", red: false },
+    { line: 11, test: "1.9 · from ${how} to end", red: false },
+  ]);
+  assert.deepEqual(await listedTemplates(['test(`1.10 · never loaded ${how}`, () => {});'], [null]), [{ line: 2, test: "1.10 · never loaded ${how}", red: true }]);
+});
+
+test("15.86 · a template title's fixed parts are matched as text with their escapes read, not as a pattern", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test(`2.1 · matches (.*) for ${how}`, () => {});',
+    'test(`2.2 · reads a.ts for ${how}`, () => {});',
+    'test(`2.3 · is [x]+ ${how}? (yes)`, () => {});',
+    'test(`2.4 · says \\"${how}\\" \\u00b7 \\x41 \\`tick\\``, () => {});',
+    'test(`2.5 · prints \\${HOME} for ${how}`, () => {});',
+    'test(`2.6 · prints \\${HOME}`, () => {});',
+  ], [
+    "2.1 · matches anything for a comma",
+    "2.2 · reads axts for a comma",
+    "2.3 · is [x]+ a comma? (yes)",
+    '2.4 · says "a comma" · A `tick`',
+    "2.5 · prints ${HOME} for a comma",
+    "2.6 · prints ${HOME}",
+  ]), [
+    { line: 2, test: "2.1 · matches (.*) for ${how}", red: false },
+    { line: 3, test: "2.2 · reads a.ts for ${how}", red: false },
+    { line: 4, test: "2.3 · is [x]+ ${how}? (yes)", red: true },
+    { line: 5, test: '2.4 · says \\"${how}\\" \\u00b7 \\x41 \\`tick\\`', red: true },
+    { line: 6, test: "2.5 · prints \\${HOME} for ${how}", red: true },
+    { line: 7, test: "2.6 · prints ${HOME}", red: true },
+  ]);
+});
+
+test("15.86 · a template title is not red on a saved name that is another test's own literal title in its file, nor on any name when it has no letter or digit outside its expressions", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test("3.1 · with a literal twin", () => {});',
+    'test(`3.1 · with ${how}`, () => {});',
+    'test("3.2 · with a new literal", () => {});',
+    'test(`3.2 · with ${how}`, () => {});',
+    'test("3.3 · with the literal sibling", () => {});',
+    'test(`3.3 · with ${how}`, () => {});',
+    "test(`${how}`, () => {});",
+    "test(`${how} → (${what})!`, () => {});",
+    "test(`${how} is kept`, () => {});",
+    "test(`${how} 4`, () => {});",
+  ], [
+    "3.1 · with a literal twin",
+    "outer › 3.2 · with a new literal",
+    "3.3 · with the literal sibling",
+    "3.3 · with a loop",
+    "left → (right)!",
+    "suite › row is kept",
+    "row 4",
+  ], [2, 6]), [
+    { line: 3, test: "3.1 · with ${how}", red: false },
+    { line: 4, test: "3.2 · with a new literal", red: true },
+    { line: 5, test: "3.2 · with ${how}", red: false },
+    { line: 7, test: "3.3 · with ${how}", red: true },
+    { line: 8, test: "${how}", red: false },
+    { line: 9, test: "${how} → (${what})!", red: false },
+    { line: 10, test: "${how} is kept", red: true },
+    { line: 11, test: "${how} 4", red: true },
+  ]);
+});
+
+test("15.86 · a template title whose expression holds a nested template string, braces or quotes is listed by its source title at its line, red when a saved name fits its fixed parts and not when none does, and tests declared after it keep their lines", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test(`9.1 · adds ${n > 1 ? `${n} items` : "one"} to it`, () => {});',
+    'test(`9.2 · drops ${n > 1 ? `${n} items` : "one"} from it`, () => {});',
+    'test(`9.3 · says ${ok ? `it\'s {${n}` : "}"} aloud`, () => {});',
+    'test(`9.4 · quotes ${how === "}" ? `"${ok ? `{` : ""}` : \'`\'} back`, () => {});',
+    'test("9.5 · comes after them", () => {',
+    "  check(1);",
+    "});",
+    'test(`9.6 · ends ${how} too`, () => {});',
+  ], [
+    "9.1 · adds 2 items to it",
+    "9.2 · drops 2 items from them",
+    "suite › 9.3 · says it's {2 aloud",
+    '9.4 · quotes "{ back',
+    "9.5 · comes after them",
+    "9.6 · ends this too",
+  ]), [
+    { line: 2, test: '9.1 · adds ${n > 1 ? `${n} items` : "one"} to it', red: true },
+    { line: 3, test: '9.2 · drops ${n > 1 ? `${n} items` : "one"} from it', red: false },
+    { line: 4, test: '9.3 · says ${ok ? `it\'s {${n}` : "}"} aloud', red: true },
+    { line: 5, test: '9.4 · quotes ${how === "}" ? `"${ok ? `{` : ""}` : \'`\'} back', red: true },
+    { line: 6, test: "9.5 · comes after them", red: true },
+    { line: 9, test: "9.6 · ends ${how} too", red: true },
+  ]);
+});
+
+test("15.86 · a suite's name never supplies part of a template title, whose expressions cross no suite separator, while its test's own name under a suite counts, as does a title whose own fixed text holds that separator", async () => {
+  assert.deepEqual(await listedTemplates([
+    'test(`reads ${what} twice`, () => {});',
+    'test(`${what} loads ${how} fast`, () => {});',
+    'test(`sorts ${up ? "a › z" : "z › a"} rows`, () => {});',
+    'test(`go ${where} › then ${how} rests`, () => {});',
+    'test(`menu › ${item} opens`, () => {});',
+    'test(`opens ${what} › shuts ${how}`, () => {});',
+  ], [
+    "reads a file › writes nothing twice",
+    "a page loads › saves fast",
+    "sorts › by name rows",
+    "go home › away › then it rests",
+    "menu › File opens",
+    "outer › inner › opens a door › shuts it",
+  ]), [
+    { line: 2, test: "reads ${what} twice", red: false },
+    { line: 3, test: "${what} loads ${how} fast", red: false },
+    { line: 4, test: 'sorts ${up ? "a › z" : "z › a"} rows', red: false },
+    { line: 5, test: "go ${where} › then ${how} rests", red: false },
+    { line: 6, test: "menu › ${item} opens", red: true },
+    { line: 7, test: "opens ${what} › shuts ${how}", red: true },
+  ]);
+  assert.deepEqual(await listedTemplates(['test(`reads ${what} twice`, () => {});'], ["suite › reads a file twice"]), [{ line: 2, test: "reads ${what} twice", red: true }]);
+});
+
+test("15.86 · a template title renumbered, reworded or moved after its red run keeps that run, while a copy or a new test beside a template still holding its number or words does not", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-template-moved-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const from = "packages/website/src/a.test.ts";
+    const to = "packages/teaching-cards/src/b.test.ts";
+    const renumbered = "packages/library/src/c.test.ts";
+    const reworded = "packages/library/src/g.test.ts";
+    mkdirSync(join(dir, "packages/library/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/website/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/teaching-cards/src"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), ".pgtest/\n");
+    writeFileSync(join(dir, "packages/library/src/a.ts"), "export const a = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "work");
+    const tests = (titles: string[], bodies: string[]) => ['import { test } from "node:test";', ...titles.map((title, at) => `test(\`${title}\`, () => {\n  ${bodies[at]}\n});`), ""].join("\n");
+    writeFileSync(join(dir, from), tests(["website 3.4 · moves ${what} with its file"], ["check(1, 1);"]));
+    writeFileSync(join(dir, renumbered), tests(["2.23 · renumbered ${what}", "2.30 · kept ${what}"], ["check(2, 2);", "check(3, 3);"]));
+    writeFileSync(join(dir, reworded), tests(["2.60 · reads ${what}"], ["check(6, 6);"]));
+    git("add", "-A");
+    git("commit", "-q", "-m", "tests");
+    const seen = git("rev-parse", "HEAD");
+    mkdirSync(join(dir, ".pgtest"));
+    writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), [
+      { file: from, test: "website 3.4 · moves a row with its file" },
+      { file: renumbered, test: "suite › 2.23 · renumbered a row" },
+      { file: renumbered, test: "2.30 · kept a row" },
+      { file: reworded, test: "2.60 · reads a row" },
+    ].map((row) => JSON.stringify({ head: seen, ...row })).join("\n") + "\n");
+
+    git("mv", from, to);
+    writeFileSync(join(dir, to), tests(["teaching-cards 1.2 · moves ${what} with its file"], ["check(1, 1);"]));
+    writeFileSync(join(dir, renumbered), tests(
+      ["2.24 · renumbered ${what}", "2.30 · kept ${what}", "2.30 · a new sibling", "2.31 · kept ${what}"],
+      ["check(2, 2);", "check(3, 3);", "check(4, 4);", "check(5, 5);"],
+    ));
+    writeFileSync(join(dir, reworded), tests(["2.60 · now reads ${what} again"], ["check(6, 6);"]));
+    git("add", "-A");
+    git("commit", "-q", "-m", "move and renumber");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => a.test.localeCompare(b.test)), [
+      { file: renumbered, test: "2.24 · renumbered ${what}", red: true },
+      { file: renumbered, test: "2.30 · a new sibling", red: false },
+      { file: renumbered, test: "2.30 · kept ${what}", red: true },
+      { file: renumbered, test: "2.31 · kept ${what}", red: false },
+      { file: reworded, test: "2.60 · now reads ${what} again", red: true },
+      { file: to, test: "teaching-cards 1.2 · moves ${what} with its file", red: true },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("15.86 · a template title whose fixed text holds \" › \", renumbered in place or moved to another file after its red run, keeps a run saved bare or under a suite, while a moved one does not take another test's run whose earlier segment differs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-template-separator-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    git("config", "commit.gpgsign", "false");
+    const from = "packages/website/src/a.test.ts";
+    const to = "packages/teaching-cards/src/b.test.ts";
+    const renumbered = "packages/library/src/c.test.ts";
+    mkdirSync(join(dir, "packages/library/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/website/src"), { recursive: true });
+    mkdirSync(join(dir, "packages/teaching-cards/src"), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), ".pgtest/\n");
+    writeFileSync(join(dir, "packages/library/src/a.ts"), "export const a = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    git("checkout", "-q", "-b", "work");
+    const tests = (...cases: [title: string, body: string][]) => ['import { test } from "node:test";', ...cases.map(([title, body]) => `test(\`${title}\`, () => {\n  ${body}\n});`), ""].join("\n");
+    writeFileSync(join(dir, renumbered), tests(
+      ["2.1 · opens ${what} › shuts ${how}", "check(1, 1);"],
+      ["2.3 · lifts ${what} › drops ${how}", "check(2, 2);"],
+      ["2.5 · tray › ${item} folds", "check(7, 7);"],
+    ));
+    writeFileSync(join(dir, from), tests(
+      ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
+      ["website 3.2 · packs ${what} › ships ${how}", "check(4, 4);"],
+      ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
+      ["3.4 · unwinds ${what} › rests ${how}", "check(6, 6);"],
+      ["3.5 · tabs › ${item} closes", "check(8, 8);"],
+      ["3.6 · menu › ${item} opens", "check(9, 9);"],
+      ["3.7 · page › ${item} opens", "check(10, 10);"],
+    ));
+    git("add", "-A");
+    git("commit", "-q", "-m", "tests");
+    const seen = git("rev-parse", "HEAD");
+    mkdirSync(join(dir, ".pgtest"));
+    writeFileSync(join(dir, ".pgtest/red-runs.jsonl"), [
+      { file: renumbered, test: "2.1 · opens a door › shuts it" },
+      { file: renumbered, test: "suite › 2.3 · lifts a lid › drops it" },
+      { file: from, test: "3.1 · fills a cup › drains it" },
+      { file: from, test: "outer › inner › website 3.2 · packs a box › ships it" },
+      { file: from, test: "3.4 · unwinds a spring › rests it" },
+      { file: renumbered, test: "2.5 · tray › File folds" },
+      { file: from, test: "outer › 3.5 · tabs › File closes" },
+      { file: from, test: "3.7 · page › File opens" },
+    ].map((row) => JSON.stringify({ head: seen, ...row })).join("\n") + "\n");
+
+    git("mv", from, to);
+    writeFileSync(join(dir, renumbered), tests(
+      ["2.2 · opens ${what} › shuts ${how}", "check(1, 1);"],
+      ["2.4 · lifts ${what} › drops ${how}", "check(2, 2);"],
+      ["2.6 · tray › ${item} folds", "check(7, 7);"],
+    ));
+    writeFileSync(join(dir, to), tests(
+      ["3.1 · fills ${what} › drains ${how}", "check(3, 3);"],
+      ["teaching-cards 1.2 · packs ${what} › ships ${how}", "check(4, 4);"],
+      ["3.3 · winds ${what} › rests ${how}", "check(5, 5);"],
+      ["teaching-cards 1.3 · tabs › ${item} closes", "check(8, 8);"],
+      ["3.6 · menu › ${item} opens", "check(9, 9);"],
+    ));
+    git("add", "-A");
+    git("commit", "-q", "-m", "move and renumber");
+
+    assert.deepEqual(redsOf(branchDiff(dir, "main"), dir).map(({ file, test, red }) => ({ file, test, red })).sort((a, b) => a.test.localeCompare(b.test)), [
+      { file: renumbered, test: "2.2 · opens ${what} › shuts ${how}", red: true },
+      { file: renumbered, test: "2.4 · lifts ${what} › drops ${how}", red: true },
+      { file: renumbered, test: "2.6 · tray › ${item} folds", red: true },
+      { file: to, test: "3.1 · fills ${what} › drains ${how}", red: true },
+      { file: to, test: "3.3 · winds ${what} › rests ${how}", red: false },
+      { file: to, test: "3.6 · menu › ${item} opens", red: false },
+      { file: to, test: "teaching-cards 1.2 · packs ${what} › ships ${how}", red: true },
+      { file: to, test: "teaching-cards 1.3 · tabs › ${item} closes", red: true },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("15.86 · a saved red kill run of the change naming a test that fits a template title makes it red in the change's own checkout and an outside one; one that is not red or names another test's literal title leaves it listed with no saved red run and taken as a red-run hit", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts, checks } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const dir = branchCheckout();
+    const other = branchCheckout();
+    try {
+      const file = "packages/library/src/a.test.ts";
+      writeFileSync(join(dir, file), [
+        'import { describe, test } from "node:test";',
+        'describe("a", () => {',
+        '  for (const what of ["a row", "a card"]) {',
+        '    test(`1.1 · killed for ${what}`, () => {});',
+        '    test(`1.2 · never red for ${what}`, () => {});',
+        '    test(`1.3 · keeps ${what}`, () => {});',
+        "  }",
+        '  test("1.3 · keeps its literal", () => {});',
+        "});",
+        "",
+      ].join("\n"));
+      execFileSync("git", ["add", "--", file], { cwd: dir });
+      const there = "plugins/voice/src/door.test.ts";
+      mkdirSync(join(other, "plugins/voice/src"), { recursive: true });
+      writeFileSync(join(other, there), 'import { test } from "node:test";\nfor (const what of ["a row"]) test(`2.1 · killed there for ${what}`, () => {});\n');
+      execFileSync("git", ["add", "--", there], { cwd: other });
+      await savedKill(storytree, library.name, increment, 1, { test: file, red: true, failing: [`${file}:4:5 a › 1.1 · killed for a card`] });
+      await savedKill(storytree, library.name, increment, 2, { test: file, red: false, failing: [`${file}:5:5 a › 1.2 · never red for a row`] });
+      await savedKill(storytree, library.name, increment, 3, { test: file, red: true, failing: [`${file}:8:3 a › 1.3 · keeps its literal`] });
+      await savedKill(storytree, library.name, increment, 4, { test: there, red: true, failing: [`${there}:2:32 2.1 · killed there for a row`] });
+
+      const brief = await reviews.brief(library, increment, worktreeChange(dir), undefined, undefined, [worktreeChange(other)]);
+      assert.deepEqual(brief.reds, [
+        { file, line: 4, test: "1.1 · killed for ${what}", red: true },
+        { file, line: 5, test: "1.2 · never red for ${what}", red: false },
+        { file, line: 6, test: "1.3 · keeps ${what}", red: false },
+        { file, line: 8, test: "1.3 · keeps its literal", red: true },
+        { folder: other, file: there, line: 2, test: "2.1 · killed there for ${what}", red: true },
+      ]);
+      assert.ok(briefText(brief).split("\n").includes(`  ${file}:5  1.2 · never red for \${what}  no saved red run`), briefText(brief));
+
+      const taken = await reviews.take(library.name, increment, clean(checks, contracts));
+      const asked = (name: string) => `new test ${name}: no saved red run names it failing; run it red against the code without the change, or say why it could not fail first`;
+      assert.deepEqual(taken.hits.filter(({ check }) => check === RED_RUN).map(({ file: hitFile, line, found }) => ({ file: hitFile, line, found })), [
+        { file, line: 5, found: asked("1.2 · never red for ${what}") },
+        { file, line: 6, found: asked("1.3 · keeps ${what}") },
+      ]);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+    }
+  });
+});
+
 test("15.20 · a test an outside checkout's diff adds is listed under its checkout, with whether that checkout's saved red runs name it failing, and one none names is taken as a hit", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);
@@ -3495,7 +3957,7 @@ test("15.54 · a return of that test slice leaving the required contract unanswe
   });
 });
 
-test("15.54 · on a factory change that also lists storytree contracts, the test slice requires the storytree contract a diff names by number and not the one no diff names, and the code slice, whose diffs name none, requires none", async () => {
+test("15.54 · 15.56 · on a factory change that also lists storytree contracts, the test slice requires the storytree contract a diff names by number and not the one no diff names, and the code slice requires it too, with the plugin contract only the factory worktree's test names, though neither diff it shows holds a test file", async () => {
   await withVoiceChange(true, async ({ library, storytree, increment, kept, dropped, other, untouched, change, reviews }) => {
     const ledger = await openLedger(storytree);
     const testChange = qa.sliceChange(increment, "test");
@@ -3509,11 +3971,18 @@ test("15.54 · on a factory change that also lists storytree contracts, the test
     const answered = { ...sliceReturn(brief), contracts: sliceReturn(brief).contracts.filter(({ contract }) => contract === kept || other.includes(contract)) };
     assert.equal((await reviews.take(library.name, testChange, answered)).review, `${testChange}#1`);
 
-    const code = await change("code");
-    assert.deepEqual(code.answer, [], "the code slice's diffs name no contract, and its brief still lists every one");
-    assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [kept, dropped, ...other, ...untouched].sort());
-    const left = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => contract !== untouched[0]) };
-    assert.equal((await reviews.take(library.name, qa.sliceChange(increment, "code"), left)).review, `${qa.sliceChange(increment, "code")}#1`);
+    const codeChange = qa.sliceChange(increment, "code");
+    const code = await change("code", NAMING_DIFF);
+    assert.deepEqual(filesOf(code.diff), ["packages/visitor-can-sign-up/src/a.ts"]);
+    assert.deepEqual(filesOf(code.factory?.diff ?? ""), ["plugins/voice/src/door.ts"]);
+    assert.deepEqual([...(code.answer ?? [])].sort(), [kept, ...other].sort());
+    assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [kept, dropped, ...other, ...untouched].sort(), "every contract is still listed");
+    const unread = await ledger.rows(library.name);
+    const onlyStorytree = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => other.includes(contract)) };
+    await assert.rejects(reviews.take(library.name, codeChange, onlyStorytree), new RegExp(`contract ${kept} is in the brief and the return does not answer it`));
+    assert.deepEqual(await ledger.rows(library.name), unread);
+    const both = { ...sliceReturn(code), contracts: sliceReturn(code).contracts.filter(({ contract }) => contract === kept || other.includes(contract)) };
+    assert.equal((await reviews.take(library.name, codeChange, both)).review, `${codeChange}#1`);
   });
 });
 
@@ -3533,7 +4002,7 @@ const NAMING_DIFF = [
   "+export const a = 1;",
 ].join("\n");
 
-test("15.54 · a nonempty test slice of a storytree-only change whose test names contract 1.1 by number lists in its answer that contract alone, saying the other contracts need none, and the code slice, given a diff with no checkout whose code names none, requires none", async () => {
+test("15.54 · 15.56 · a nonempty test slice of a storytree-only change whose test names contract 1.1 by number lists in its answer that contract alone, saying the other contracts need none, and the code slice, given the same diff with no checkout, requires it too, though the diff it shows leaves the test file out", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts } = await plan(library);
     const reviews = await openReviews(storytree);
@@ -3545,7 +4014,8 @@ test("15.54 · a nonempty test slice of a storytree-only change whose test names
     assert.match(briefText(brief), /15\.54/);
 
     const code = await reviews.brief(library, qa.sliceChange(increment, "code"), NAMING_DIFF);
-    assert.deepEqual(code.answer, []);
+    assert.deepEqual(filesOf(code.diff), ["packages/visitor-can-sign-up/src/a.ts"]);
+    assert.deepEqual(code.answer, [contracts[0]]);
     assert.deepEqual([...code.contracts.map(({ id }) => id)].sort(), [...contracts].sort(), "every contract is still listed");
   });
 });
@@ -3773,6 +4243,57 @@ test("15.56 · a code slice whose factory change is crossed requires only the co
   }, true);
 });
 
+test("15.56 · a code slice requires a contract whose number stands only on a test line the change adds or removes, and none whose number stands only on an unchanged line of that test file, though the diff it shows leaves the test file out; a return leaving a required one out is refused, recording nothing, and one answering just those is taken", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, opens, closes, menus, required } = await codeScopedStory(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const unchanged = 'test("2.1 · The menu lists each action", () => {});\n';
+    const dir = driveCheckout(
+      { "packages/reviewing/src/panel/open.ts": "export const open = 2;\n", [PANEL_FILE]: `${unchanged}test("1.2 · The panel closes on escape", () => {});\n` },
+      { [PANEL_FILE]: `${unchanged}test("1.1 · The panel opens on a story", () => {});\n` },
+    );
+    try {
+      const change = worktreeChange(dir);
+      assert.match(change.diff, /^-test\("1\.1 · /m);
+      assert.match(change.diff, /^\+test\("1\.2 · /m);
+      assert.match(change.diff, /^ test\("2\.1 · /m);
+      const brief = await reviews.brief(library, codeChange, change);
+      assert.deepEqual(filesOf(brief.diff), ["packages/reviewing/src/panel/open.ts"]);
+      assert.deepEqual([...(brief.answer ?? [])].sort(), required);
+      const text = briefText(brief);
+      assert.deepEqual([opens, closes, menus].filter((id) => lineOf(text, id).endsWith(MARK)), [opens, closes]);
+      const without = (left: string) => ({ ...sliceReturn(brief), contracts: sliceReturn(brief).contracts.filter(({ contract }) => contract !== left) });
+      const before = await ledger.rows(library.name);
+      for (const left of required) {
+        await assert.rejects(reviews.take(library.name, codeChange, without(left)), new RegExp(`contract ${left} is in the brief and the return does not answer it`));
+      }
+      assert.deepEqual(await ledger.rows(library.name), before);
+      assert.equal((await reviews.take(library.name, codeChange, without(menus))).review, `${codeChange}#1`);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("15.56 · a code slice requires a contract whose number stands only on a changed test line of an outside checkout given as also, though the diff it shows of that checkout leaves the test file out", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, opens } = await codeScopedStory(library);
+    const reviews = await openReviews(storytree);
+    const dir = driveCheckout({ "packages/reviewing/src/panel/open.ts": "export const open = 2;\n" });
+    const other = driveCheckout({ "packages/reviewing/src/menu/list.ts": "export const list = 2;\n", [PANEL_FILE]: 'test("1.1 · The panel opens on a story", () => {});\n' });
+    try {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, "code"), worktreeChange(dir), undefined, undefined, [worktreeChange(other)]);
+      assert.deepEqual(brief.also?.map((half) => filesOf(half.diff)), [["packages/reviewing/src/menu/list.ts"]]);
+      assert.deepEqual(brief.answer, [opens]);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+    }
+  });
+});
+
 test("15.56 · a code slice's brief with an answer list heads its contracts asking only for those the brief requires and any other the reviewer finds the change bears on, not for each listed, and its slice line says, without asking for each contract, that one is answered met or not, never touched; one with no answer list still asks for each", async () => {
   await withVoiceChange(false, async ({ change }) => {
     const brief = await change("code", addingTo("plugins/voice/src/a.ts", 'export const a = "1.1";'));
@@ -3811,12 +4332,13 @@ const ASKS_EACH_OF = /\b(?:each|every)(?: of (?:its|the|their|these))?(?: listed
 const ONLY_ANSWERED = /\byou answer\b|\banswered\b|\brequire[sd]?\b/i;
 
 test("15.54 · a test slice's brief with an answer list, of a factory change whose own checkout changed no test-code path, says so asking for the covering test of only the contracts answered, not of each contract", async () => {
-  await withVoiceChange(false, async ({ kept, change }) => {
+  await withVoiceChange(false, async ({ library, kept, change }) => {
     const said = async (answer: string[]) => {
       const brief = await change("test", addingTo("plugins/voice/src/a.ts", "export const a = 1;"));
       assert.deepEqual(brief.answer, answer);
-      const line = briefText(brief).split("\n").find((each) => each.startsWith("No test-code path changed in this checkout")) ?? "";
-      assert.match(line, /^No test-code path changed in this checkout/);
+      const line = briefText(brief).split("\n").find((each) => each.startsWith("No test-code path changed in ")) ?? "";
+      assert.match(line, /^No test-code path changed in the change's own checkout \(project /);
+      assert.ok(line.includes(`(project ${library.name})`), line);
       assert.doesNotMatch(line, ASKS_EACH_OF);
       assert.match(line, ONLY_ANSWERED);
       assert.match(line, /\bcover(?:s|ing)?\b/i);
@@ -3825,6 +4347,40 @@ test("15.54 · a test slice's brief with an answer list, of a factory change who
     const brief = await said([kept]);
     writeFileSync(join(brief.factory!.folder!, "plugins/voice/src/door.test.ts"), 'import { test } from "node:test";\ntest("the door times out", () => {});\n');
     await said([]);
+  });
+});
+
+const emptySliceLines = (text: string) => text.split("\n").filter((line) => /^No (?:test-code path|path outside the test code) changed /.test(line));
+
+const noTestPathIn = (project: string) => `No test-code path changed in the change's own checkout (project ${project}): judge the contracts you answer for the test covering each on the branch as it stands.`;
+
+const noOtherPathIn = (project: string) => `No path outside the test code changed in the change's own checkout (project ${project}).`;
+
+test("15.87 · with no other checkout's diff above, a test slice's and a code slice's brief whose change's own checkout holds no path of that slice each name that checkout by its project, not as this checkout", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const said = async (slice: "test" | "code", diff: string) => emptySliceLines(briefText(await reviews.brief(library, qa.sliceChange(increment, slice), diff)));
+    assert.deepEqual(
+      [await said("test", addingTo("packages/library/src/a.ts", "export const a = 1;")), await said("code", addingTo("packages/library/src/a.test.ts", "assert.ok(a);"))],
+      [[noTestPathIn(library.name)], [noOtherPathIn(library.name)]],
+    );
+  });
+});
+
+test("15.87 · under a factory worktree's diff, a test slice's and a code slice's brief of a change whose own checkout changed nothing each name the change's own checkout by its project, not as this checkout", async () => {
+  await withVoiceChange(false, async ({ library, change }) => {
+    const said = async (slice: "test" | "code", above: string) => {
+      const text = briefText(await change(slice, ""));
+      const lines = text.split("\n");
+      const diffAt = lines.indexOf(`diff --git a/${above} b/${above}`);
+      assert.ok(diffAt !== -1 && diffAt < lines.findIndex((line) => line.startsWith("No ")), text);
+      return emptySliceLines(text);
+    };
+    assert.deepEqual(
+      [await said("test", "plugins/voice/src/door.test.ts"), await said("code", "plugins/voice/src/door.ts")],
+      [[noTestPathIn(library.name)], [noOtherPathIn(library.name)]],
+    );
   });
 });
 
@@ -4094,7 +4650,7 @@ test("15.70 · a slice's brief requiring only some contracts ends each required 
 
     await library.advanceIncrement(increment, "active");
     await library.pendChange(increment, { record: write, fields: { title: "3.3 · A write keeps its history, dated" } });
-    for (const [change, required] of [[testChange, [read, write]], [codeChange, [search, write]]] as const) {
+    for (const [change, required] of [[testChange, [read, write]], [codeChange, [read, search, write]]] as const) {
       const brief = await reviews.brief(library, change, diff);
       const text = briefText(brief);
       assert.deepEqual(marksOn(text), required, `the lines marked in ${change}`);
@@ -6390,7 +6946,7 @@ test("15.82 · an increment naming only a storytree capability, whose change add
         assert.deepEqual(brief.contracts.map(({ id }) => id), [opens, ...given.contracts, "voice:1.3"]);
         assert.equal(brief.factory?.unread, undefined, brief.factory?.unread);
         assert.equal(brief.factory?.crossed, undefined, brief.factory?.crossed);
-        assert.deepEqual(brief.answer, ["voice:1.3"]);
+        assert.deepEqual([...(brief.answer ?? [])].sort(), [given.contracts[0]!, "voice:1.3"].sort());
       } finally {
         await removeTemp(own);
       }

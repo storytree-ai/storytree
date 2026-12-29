@@ -24,3 +24,8 @@ export function sliceOfWord(word: string | undefined): Slice | undefined {
   if (word === undefined || word === "code" || word === "test" || word === "plan") return word;
   throw new VerbRefusal(`--slice is code or test, not ${word}`, { misuse: true });
 }
+
+export function refusePlanInputs({ diff, checkout, also, drill }: { diff?: string | undefined; checkout?: string | undefined; also?: readonly string[] | undefined; drill?: boolean | undefined }): void {
+  if (diff === undefined && checkout === undefined && (also ?? []).length === 0 && drill !== true) return;
+  throw new VerbRefusal("the plan slice is reviewed from its increment alone: give no diff, no checkout, no other half (also) and no drill", { misuse: true });
+}

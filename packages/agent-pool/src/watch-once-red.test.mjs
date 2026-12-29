@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { boxDefaults, hand, main, projectOf, readPull, recordVerdict, RESTART, scanSetup, watchOnce } from "./watch.mjs";
-import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky } from "./testing/watch-box.mjs";
+import { at, minutes, SESSION, box, pull, failed, passed, red, handOff, saved, job, ci, flaky, conflictOn } from "./testing/watch-box.mjs";
 
 test("4.21 · the watcher's status says when its look loop runs code other than the checkout's", async (t) => {
   const b = await box(t);
@@ -286,6 +286,44 @@ test("4.35 · a test that fails again on the same pull request counts, wherever 
   b.looks[41] = flaky({ head: "h3", run: 8, tests: ["9.1 · another"], outside: false });
   await watchOnce(b.options);
   assert.equal(b.fixes.length, 2, "a red in reach counts as before");
+});
+
+test("4.75 · after a flake retry, a failed check with no readable failing tests on that head still waits, and a conflict with main starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  assert.equal((await saved(b)).fixes.at(-1).flake, true, "the head's red was retried as a flake");
+  b.tick(10 * 60_000);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "an unread red on the retried head waits for the retried run");
+  b.looks[41] = conflictOn("h1");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a conflict on the retried head starts its fix session");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 3: [^]*it conflicts with main/);
+});
+
+test("4.75 · after a flake retry, a merge-queue removal dated before the retry still waits, and one dated after it on that head starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.tick(30 * 60_000);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  const retried = (await saved(b)).fixes.at(-1);
+  assert.deepEqual([retried.flake, retried.head, retried.at], [true, "h1", minutes(30)]);
+  b.tick(40 * 60_000);
+  const removedOn = (minute) => readPull(pull({ checks: [passed], removed: [{ createdAt: minutes(minute), reason: "failed_checks" }] }), { since: minutes(0), now: at + 70 * 60_000, graceMs: 10 * 60_000 });
+  b.looks[41] = removedOn(20);
+  assert.equal(b.looks[41].state, "red");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "a removal from before the retry is the red the retry was made for");
+  b.looks[41] = removedOn(50);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a removal after the retry is a fresh queue red");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
 });
 
 test("4.36 · a pull request whose session cap is spent on flakes goes to the owner naming its flaky tests, each parked on or added to the one investigation of that test and none filed as friction, never back on its arc", async (t) => {

@@ -2,7 +2,6 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
-import { seedHolding } from '../../../../../apps/desktop/src/capture/fresh-seed.ts';
 import { topId } from '@storytree/forest';
 import { DETAIL_ZOOM } from '../../../src/map/zoom-detail.ts';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
@@ -11,9 +10,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/map/evidence', 'panel-shaped');
 const arg = flag => (process.argv.includes(flag) ? process.argv[process.argv.indexOf(flag) + 1] : undefined);
 const name = process.argv.slice(2).find(a => !a.startsWith('--') && a !== arg('--prefix') && a !== arg('--zoom')) ?? 'after';
-const fresh = await seedHolding(['The library'], { committed: () => ({ seed: { tree: { stories: [] } }, survey: {} }) });
-const library = fresh.seed.tree.stories.find(story => story.title === 'The library');
-const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library] } }, survey = { [library.id]: fresh.survey[library.id] };
+const committed = captureSeed('code-rows', { islands: ['The library'] });
+const library = committed.seed.tree.stories.find(story => story.title === 'The library');
+const seed = { ...committed.seed, tree: { ...committed.seed.tree, stories: [library] } }, survey = { [library.id]: committed.survey[library.id] };
 const capability = library.capabilities.find(c => c.title.startsWith(arg('--prefix') ?? '33 '));
 const opened = topId(library.id, capability.id);
 const dist = buildFolder(here);
@@ -45,7 +44,7 @@ const shape = page => page.evaluate(() => {
 });
 
 await runCapture({
-  folder: pictures, dist, seed, survey, name, viewport: { width: 2400, height: 1700 }, layouts: captureSeed('code-rows').layouts,
+  folder: pictures, dist, seed, survey, name, viewport: { width: 2400, height: 1700 }, layouts: committed.layouts,
   prepare: async ({ page }) => {
     await until(page, () => document.body.dataset.state === 'ready');
     await until(page, () => document.querySelector('[data-layout="laying-out"]') === null, undefined, 1_200_000);

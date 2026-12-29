@@ -2,7 +2,7 @@ import { buildBins, buildLauncher, ENTRY_BANNER, LAUNCHER_PROGRAM, stageNativePr
 import { linuxRuntime, macRuntime, NODE_VERSION, stageRuntime, windowsRuntime, writePayloadManifest } from "@storytree/app-setup/deliver";
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -131,14 +131,16 @@ export async function stageTools(platform = process.platform) {
       buildLauncher(path.join(dir, LAUNCHER_PROGRAM), arch);
       await stageRuntime(path.join(dir, "node.exe"), windowsRuntime(arch));
     } else await stageRuntime(path.join(dir, "node"), platform === "darwin" ? macRuntime(arch) : linuxRuntime(arch));
-    const license = await fetch(`https://raw.githubusercontent.com/nodejs/node/v${NODE_VERSION}/LICENSE`, { signal: AbortSignal.timeout(30_000) });
-    if (!license.ok) throw new Error(`Could not download the Node ${NODE_VERSION} license`);
-    writeFileSync(path.join(dir, "NODE-LICENSE"), await license.text());
+    stageNodeLicense(dir);
     if (platform === "darwin") signMachO(dir);
     writePayloadManifest(dir, arch, NODE_VERSION, platform);
     console.log(`staged ${platform} ${arch}: Node ${NODE_VERSION} (SHA-256 verified), licenses, complete buildBins output, target Koffi probes, ${platform === "win32" ? "command launcher, " : ""}embedding runtime and delivery helper`);
   }
   rmSync(common, { recursive: true, force: true });
+}
+
+export function stageNodeLicense(dir) {
+  cpSync(path.join(here, "licenses", `node-v${NODE_VERSION}-LICENSE`), path.join(dir, "NODE-LICENSE"));
 }
 
 export function signMachO(dir, identity = "-") {

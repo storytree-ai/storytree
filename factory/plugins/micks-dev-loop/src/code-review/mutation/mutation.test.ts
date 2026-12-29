@@ -1769,6 +1769,62 @@ test("20.15 · an edited test is not judged, saying why, when its new version fa
   }
 });
 
+test("20.69 · an edited test file that does not exist at the commit its old version is read from is not judged, saying it is new on the branch, with no earlier version to compare", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-new-on-branch-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const { "packages/demo/src/grade.test.mjs": graded, ...source } = WEAKENED;
+    git("init", "-q");
+    write(dir, source);
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, { "packages/demo/src/grade.test.mjs": graded! });
+    git("add", ".");
+    git("commit", "-qm", "add the test");
+    const added = git("rev-parse", "HEAD").trim();
+    write(dir, { "packages/demo/src/grade.test.mjs": graded!.replace("  assert.equal(grade(5), \"small\");\n", "") });
+    git("commit", "-qam", "edit the test");
+    const report = await mutationReport(dir, git("diff", added, "HEAD"), [], { from });
+    assert.ok(report.ran);
+    const why = `new on the branch: not in ${from.slice(0, 12)}, so there is no earlier version to compare`;
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, weakened, notRun, why }) => ({ test, planted, caught, weakened: weakened.length, notRun, why })), [
+      { test: "packages/demo/src/grade.test.mjs", planted: 0, caught: 0, weakened: 0, notRun: 0, why },
+    ]);
+    assert.ok(mutationText(report).includes(`edited test  packages/demo/src/grade.test.mjs: not judged: ${why}`), mutationText(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.69 · an edited test file that is listed at the commit its old version is read from, but that git cannot show there, is not judged, saying its version there could not be read", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-lost-blob-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const file = "packages/demo/src/grade.test.mjs";
+    git("init", "-q");
+    write(dir, WEAKENED);
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, { [file]: WEAKENED[file]!.replace("  assert.equal(grade(5), \"small\");\n", "") });
+    git("commit", "-qam", "edit the test");
+    const diff = git("diff", from, "HEAD");
+    const blob = git("rev-parse", `${from}:${file}`).trim();
+    rmSync(join(dir, ".git", "objects", blob.slice(0, 2), blob.slice(2)));
+    assert.equal(git("ls-tree", "--name-only", from, "--", file).trim(), file);
+    const report = await mutationReport(dir, diff, [], { from });
+    assert.ok(report.ran);
+    const why = `its version at ${from.slice(0, 12)} could not be read`;
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, weakened, notRun, why }) => ({ test, planted, caught, weakened: weakened.length, notRun, why })), [
+      { test: file, planted: 0, caught: 0, weakened: 0, notRun: 0, why },
+    ]);
+    assert.ok(mutationText(report).includes(`edited test  ${file}: not judged: ${why}`), mutationText(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
 test("20.15 · with an edited test's breaks under way, a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
   const dir = weakenedCheckout();
   try {
@@ -1834,6 +1890,44 @@ test("20.43 · a test the change moves, unchanged, out of an edited test file in
   } finally {
     await removeTemp(dir);
   }
+});
+
+test("20.66 · a test the change moves, unchanged, into an added test file while another test under its contract number stays is judged against its moved self: the edited file reports its breaks caught, none weakened and none not run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-moved-shared-number-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const head = [
+      "import assert from \"node:assert/strict\";",
+      "import { test } from \"node:test\";",
+      "import { grade } from \"./grade.mjs\";",
+    ];
+    const stays = ["test(\"20.1 · grades big\", () => {", "  assert.equal(grade(11), \"big\");", "});"];
+    const moves = ["test(\"20.1 · grades small and negative\", () => {", "  assert.equal(grade(5), \"small\");", "  assert.equal(grade(-1), \"negative\");", "});"];
+    git("init", "-q");
+    write(dir, { ...WEAKENED, "packages/demo/src/grade.test.mjs": [...head, ...stays, ...moves].join("\n") + "\n" });
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, {
+      "packages/demo/src/grade.test.mjs": [...head, ...stays].join("\n") + "\n",
+      "packages/demo/src/grade-small.test.mjs": [...head, ...moves].join("\n") + "\n",
+    });
+    git("add", ".");
+    git("commit", "-qm", "move one of the two tests into its own file");
+    const diff = git("diff", from, "HEAD");
+    const report = await mutationReport(dir, diff, [], { from });
+    assert.ok(report.ran);
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, notRun, weakened, why }) => ({ test, planted, caught, notRun, weakened: weakened.length, why })), [
+      { test: "packages/demo/src/grade.test.mjs", planted: 3, caught: 3, notRun: 0, weakened: 0, why: undefined },
+    ]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.66 · a test retitled in place under its number is not paired by that number with an added file's differently worded test", () => {
+  const titled = (title: string) => `test("${title}", () => {});`;
+  assert.deepEqual(movedInto("old.test.mjs", titled("20.1 · grades small"), titled("20.1 · grades little numbers"), new Map([["added.test.mjs", titled("20.1 · reads a negative")]])), []);
 });
 
 async function helperMoved(retainedSameWords: boolean): Promise<void> {
@@ -4341,7 +4435,8 @@ const ESBUILT = "plugins/bundle/src/over.ts";
 const ESBUILT_LINES = ["export const LIMIT = 10;", "export function over(n: number): boolean {", "  return n > LIMIT;", "}"];
 const ESBUILD = pathToFileURL(createRequire(createRequire(import.meta.url).resolve("tsx")).resolve("esbuild")).href;
 
-function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Record<string, string> {
+function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm", into: "folder" | "link" = "folder"): Record<string, string> {
+  const bin = format === "esm" ? "bin.mjs" : "bin.cjs";
   return {
     "package.json": JSON.stringify({ name: "storytree-factory", private: true, type: "module" }),
     "pnpm-workspace.yaml": "packages:\n  - \"plugins/*\"\n",
@@ -4350,7 +4445,7 @@ function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Rec
     "plugins/bundle/src/bin.test.ts": [
       "import assert from \"node:assert/strict\";",
       "import { execFileSync } from \"node:child_process\";",
-      "import { mkdtempSync, rmSync } from \"node:fs\";",
+      "import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from \"node:fs\";",
       "import { tmpdir } from \"node:os\";",
       "import { join } from \"node:path\";",
       "import { test } from \"node:test\";",
@@ -4359,7 +4454,11 @@ function esbuilt(prefix = "qa-bundled-run-", format: "esm" | "cjs" = "esm"): Rec
       `  const { build } = await import(${JSON.stringify(ESBUILD)});`,
       `  const folder = mkdtempSync(join(tmpdir(), ${JSON.stringify(prefix)}));`,
       "  try {",
-      `    const outfile = join(folder, ${JSON.stringify(format === "esm" ? "bin.mjs" : "bin.cjs")});`,
+      ...(into === "link" ? [
+        "    mkdirSync(join(folder, \"deeper\", \"real\"), { recursive: true });",
+        "    symlinkSync(join(folder, \"deeper\", \"real\"), join(folder, \"link\"), \"junction\");",
+      ] : []),
+      `    const outfile = join(folder, ${(into === "link" ? ["link", bin] : [bin]).map((part) => JSON.stringify(part)).join(", ")});`,
       `    await build({ stdin: { contents: 'import { over } from \"./over.ts\";\\nprocess.stdout.write(String(over(Number(process.argv[2]))));\\n', resolveDir: fileURLToPath(new URL(\".\", import.meta.url)), sourcefile: \"bin.ts\", loader: \"ts\" }, outfile, bundle: true, platform: \"node\", format: ${JSON.stringify(format)}, sourcemap: true, logLevel: \"silent\" });`,
       "    const over = (n: number) => execFileSync(process.execPath, [outfile, String(n)], { encoding: \"utf8\" });",
       "    assert.equal(over(11), \"true\");",
@@ -4393,6 +4492,18 @@ test("20.36 · a break on a line of a file no test imports, which the only test 
   const dir = mkdtempSync(join(tmpdir(), "qa-bundled-tilde-"));
   try {
     write(dir, esbuilt("qa-bundled~run-", "cjs"));
+    const report = await mutationReport(dir, esbuiltDiff);
+    assert.ok(report.ran);
+    assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.36 · a break on a line of a file no test imports, which the only test runs from an esbuild bundle in a folder reached through a symlink at another depth than its target, so the bundle's source map holds the file's text while its paths resolve elsewhere, is caught by that test, not reported untried", { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-bundled-link-"));
+  try {
+    write(dir, esbuilt("qa-bundled-link-run-", "esm", "link"));
     const report = await mutationReport(dir, esbuiltDiff);
     assert.ok(report.ran);
     assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { planted: 1, caught: 1, survivors: [], notRun: [] }, JSON.stringify(report, null, 2));
@@ -4743,6 +4854,37 @@ test("20.53 · a break the change's own test file misses, with the report's time
       notRun: [{ file: CHANGED_FILE, line: 1, why: "the report's time ran out first; it survived the change's own tests that reach its file" }],
     });
     assert.equal(mutationTs.OUT_OF_TIME_AFTER_CHANGED, "the report's time ran out first; it survived the change's own tests that reach its file");
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.68 · a not-run break that survived a changed file's first tests, none of them the change's, with the report's time out before the further test that loads its file judges it, says it survived the tests in its own package that ran its line, not the change's own tests", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-further-out-"));
+  try {
+    const diff = changeWithTest(dir, "adds");
+    const reach = { tests: () => [OTHER_TEST], candidates: () => [CHANGED_TEST], downstream: () => [], damage: () => 0 };
+    let clock = 0;
+    const runs: string[] = [];
+    const run: TestRun = async (root, tests, _limitMs, env) => {
+      const coverage = env?.NODE_V8_COVERAGE;
+      const broken = readFileSync(join(root, CHANGED_FILE), "utf8") !== TWO_TEXT("first");
+      const one = `${coverage !== undefined ? "measured" : broken ? "planted" : "unbroken"} ${tests.join(",")}`;
+      if (runs.at(-1) !== one) runs.push(one);
+      if (coverage !== undefined) {
+        writeFileSync(join(coverage, "run.json"), JSON.stringify({ result: [{ url: pathToFileURL(join(realpathSync(root), CHANGED_FILE)).href }] }));
+        clock = 2 * MINUTE;
+      }
+      return { passed: true, ms: 1 };
+    };
+    const report = await mutationReport(dir, diff, [], { run, now: () => clock, deadline: MINUTE, reach });
+    assert.ok(report.ran);
+    assert.deepEqual(runs, [`unbroken ${OTHER_TEST}`, `planted ${OTHER_TEST}`, `measured ${CHANGED_TEST}`]);
+    assert.deepEqual({ caught: report.caught, survivors: report.survivors, notRun: report.notRun }, {
+      caught: 0,
+      survivors: [],
+      notRun: [{ file: CHANGED_FILE, line: 1, why: "the report's time ran out first; it survived the tests in its own package that ran its line" }],
+    });
   } finally {
     await removeTemp(dir);
   }
@@ -5125,6 +5267,125 @@ test("20.59 · where the new version of an edited test file holds tests and none
     assert.deepEqual(judgedEdits(report), [
       { test: TOUCHED_TEST, planted: 3, caught: 0, notRun: 3, weakened: [], why: "its new version fails with nothing broken; the report's time ran out first" },
     ]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
+const TOUCHED_OLD = "packages/halfred/src/touched.mutation-old.test.mjs";
+const TOUCHED_UNBROKEN = TOUCHED_LINES.join("\n") + "\n";
+
+function replantedRun(runs: TouchedRun[], first: typeof TOUCHED_BEHAVES, again: typeof TOUCHED_BEHAVES): TestRun {
+  const opening = touchedRun(runs, first);
+  const repeating = touchedRun(runs, again);
+  const planted = new Set<string>();
+  return (root, tests, limit, env, given) => {
+    const source = readFileSync(join(root, TOUCHED_SOURCE), "utf8");
+    const old = tests.includes(TOUCHED_OLD) && source !== TOUCHED_UNBROKEN;
+    const repeat = old && planted.has(source);
+    if (old) planted.add(source);
+    return (repeat ? repeating : opening)(root, tests, limit, env, given);
+  };
+}
+
+const plantedAt = (runs: readonly TouchedRun[], line: number) => runs.filter(({ brokenLine }) => brokenLine === line).map(({ tests, names }) => ({ tests, names }));
+
+test("20.67 · an old test that fails when a break is first planted and passes when it is planted again neither catches it nor is weakened by it, and no run of the new version is made to confirm it, while one that fails both times still is weakened; the second run runs the old version alone, naming the first run's tests, and only where the old version fails and the new passes", async () => {
+  const checkout = touchedCheckout(touchedText(TOUCHED_KEEPS, "test(\"edited\", () => { same(1, 1); });"));
+  try {
+    const reads = [1, 2, 3];
+    const first: typeof TOUCHED_BEHAVES = { "old:edited": { catches: [1, 2, 3], reads }, "new:edited": { catches: [3], reads }, keeps: { catches: [], reads } };
+    const runs: TouchedRun[] = [];
+    const report = await touchedReport(checkout, touchedText(TOUCHED_KEEPS, "test(\"edited\", () => { same(1, 2); });"), replantedRun(runs, first, { ...first, "old:edited": { catches: [2, 3], reads } }));
+    assert.deepEqual(judgedEdits(report), [
+      { test: TOUCHED_TEST, planted: 3, caught: 2, notRun: 0, weakened: [{ line: 2, titles: ["edited"] }], why: undefined },
+    ]);
+    const both = { tests: [TOUCHED_OLD, TOUCHED_TEST], names: ["edited"] };
+    const oldAlone = { tests: [TOUCHED_OLD], names: ["edited"] };
+    assert.deepEqual(plantedAt(runs, 1), [both, oldAlone]);
+    assert.deepEqual(plantedAt(runs, 2), [both, oldAlone, { tests: [TOUCHED_TEST], names: ["keeps"] }, { tests: [TOUCHED_TEST], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 3), [both]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
+test("20.67 · of the old tests run with a break, a weakening names only the one that failed both times, not one that passes when the break is planted again or one that fails only then; a break no old test fails on twice is neither caught nor weakened, on a line run as its file loads too", async () => {
+  const titles = ["flaky", "steady", "late", "elsewhere"];
+  const holding = titles.map((title) => `test("${title}", () => { same(1, LIMIT); });`);
+  const checkout = touchedCheckout(touchedText("const LIMIT = 1;", ...holding));
+  try {
+    const reads = [1, 2, 3];
+    const passes = { catches: [], reads };
+    const behaves: typeof TOUCHED_BEHAVES = { flaky: passes, steady: passes, late: passes, elsewhere: { catches: [], reads: [] } };
+    const runs: TouchedRun[] = [];
+    const inner = replantedRun(
+      runs,
+      { ...behaves, "old:flaky": { catches: [1, 2], reads }, "old:steady": { catches: [1], reads } },
+      { ...behaves, "old:steady": { catches: [1], reads }, "old:late": { catches: [1, 2], reads } },
+    );
+    const lineTwoAtLoad: TestRun = async (root, tests, limit, env, given) => {
+      const outcome = await inner(root, tests, limit, env, given);
+      const reading = Object.entries(outcome.reading ?? {}).map(([file, read]) => [file, { ...read, loose: [`${TOUCHED_SOURCE}:2`] }] as const);
+      return outcome.reading === undefined ? outcome : { ...outcome, reading: Object.fromEntries(reading) };
+    };
+    const report = await touchedReport(checkout, touchedText("const LIMIT = 2;", ...holding), lineTwoAtLoad);
+    assert.deepEqual(judgedEdits(report), [
+      { test: TOUCHED_TEST, planted: 3, caught: 1, notRun: 0, weakened: [{ line: 1, titles: ["steady"] }], why: undefined },
+    ]);
+    const names = ["flaky", "late", "steady"];
+    assert.deepEqual(plantedAt(runs, 1), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names }, { tests: [TOUCHED_OLD], names }, { tests: [TOUCHED_TEST], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 2), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names: undefined }, { tests: [TOUCHED_OLD], names: undefined }]);
+    assert.deepEqual(plantedAt(runs, 3), [{ tests: [TOUCHED_OLD, TOUCHED_TEST], names }]);
+  } finally {
+    await removeTemp(checkout.dir);
+  }
+});
+
+test("20.67 · the second run of the old version, limited as the first is, leaves a break caught and not weakened when it times out within the report's time, and not run when it cannot name its tests or the report's time runs out during it; with the report's time out before it, it is not made and the break is not run", async () => {
+  const { before, after } = UNCREDITED_CASES["an edited test file run whole"];
+  const checkout = touchedCheckout(before);
+  try {
+    let clock = 0;
+    const judgedWith = async (second: (limit: number) => Awaited<ReturnType<TestRun>>, firstTakes = 0) => {
+      clock = 0;
+      const planted: { alone: boolean; limit: number }[] = [];
+      const inner = touchedRun([], CONFIRM_BEHAVES);
+      const run: TestRun = async (root, tests, limit, env, given) => {
+        const outcome = await inner(root, tests, limit, env, given);
+        if (!tests.includes(TOUCHED_OLD) || readFileSync(join(root, TOUCHED_SOURCE), "utf8") === TOUCHED_UNBROKEN) return outcome;
+        const alone = tests.length === 1;
+        planted.push({ alone, limit });
+        if (alone) return second(limit);
+        clock += firstTakes;
+        return outcome;
+      };
+      const report = await mutationReport(checkout.dir, checkout.git("diff", checkout.from, "HEAD"), [], { from: checkout.from, run, reach: touchedReach, budgetMs: 60_000, now: () => clock });
+      assert.ok(report.ran);
+      return { judged: judgedEdits(report)!, planted };
+    };
+    write(checkout.dir, { [TOUCHED_TEST]: after });
+    checkout.git("commit", "-qam", "edit the test");
+
+    const hung = await judgedWith((limit) => ({ passed: false, ms: limit, timedOut: true }));
+    assert.deepEqual(hung.judged, [{ test: TOUCHED_TEST, planted: 3, caught: 2, notRun: 0, weakened: [], why: undefined }]);
+    const limit = hung.planted[0]!.limit;
+    assert.deepEqual(hung.planted, [false, true, false, true, false].map((alone) => ({ alone, limit })));
+
+    const notRunForTime = [{ test: TOUCHED_TEST, planted: 3, caught: 0, notRun: 3, weakened: [], why: "the report's time ran out first" }];
+    const cut = await judgedWith((ms) => {
+      clock = 2 * 60_000;
+      return { passed: false, ms, timedOut: true };
+    });
+    assert.deepEqual(cut.judged, notRunForTime);
+    assert.deepEqual(cut.planted.map(({ alone }) => alone), [false, true]);
+
+    const late = await judgedWith(() => assert.fail("a second run was made with the report's time out"), 2 * 60_000);
+    assert.deepEqual(late.judged, notRunForTime);
+    assert.deepEqual(late.planted.map(({ alone }) => alone), [false]);
+
+    const unnamed = await judgedWith(() => ({ passed: true, ms: 1 }));
+    assert.deepEqual(unnamed.judged.map(({ planted, caught, notRun, weakened }) => ({ planted, caught, notRun, weakened })), [{ planted: 3, caught: 0, notRun: 2, weakened: [] }]);
   } finally {
     await removeTemp(checkout.dir);
   }

@@ -31,11 +31,16 @@ export async function hookTimes(log: Pick<ActivityLog, "lines">, project: string
       const group = groups.get(key) ?? { harness: reading.harness, event: reading.event, machine, totals: [] as number[], parts: new Map<string, number[]>() };
       groups.set(key, group);
       group.totals.push(reading.total);
-      for (const [part, ms] of Object.entries(reading.parts)) if (ms !== undefined) group.parts.set(part, [...(group.parts.get(part) ?? []), ms]);
+      for (const [part, ms] of Object.entries(reading.parts)) {
+        if (ms === undefined) continue;
+        const readings = group.parts.get(part) ?? [];
+        readings.push(ms);
+        group.parts.set(part, readings);
+      }
     }
   }
   const rows: Row[] = [...groups.values()].map(({ harness, event, machine, totals, parts }) => ({
-    harness, event, machine, count: totals.length, median: percentile(totals, 0.5), p75: percentile(totals, 0.75), worst: Math.max(...totals),
+    harness, event, machine, count: totals.length, median: percentile(totals, 0.5), p75: percentile(totals, 0.75), worst: totals.reduce((worst, total) => Math.max(worst, total)),
     parts: Object.fromEntries([...parts].map(([part, values]) => [part, percentile(values, 0.5)])),
   })).sort((a, b) => b.worst - a.worst);
   if (json) return JSON.stringify(rows);

@@ -8,6 +8,7 @@ import type { AnnotatedStory, AnnotatedTree, Library, PendingChange, SchemaRecor
 import { readClaims, type Claim, type ClaimContext } from "./claims.js";
 import { factoryCheckoutOf, gitRootOf, isWithin, realOf } from "./factory-checkout.js";
 import { lapseMessage, lapsesOf, type Lapse } from "./lapses.js";
+import { patched, type PatchHunk } from "./patch-hunks.js";
 
 export interface Replacement {
   readonly old_string: string;
@@ -18,7 +19,9 @@ export interface Replacement {
 export interface EditedFile {
   readonly path: string;
   readonly text?: string;
+  readonly from?: string;
   readonly replacements?: readonly Replacement[];
+  readonly sections?: readonly (readonly PatchHunk[])[];
 }
 
 export type DeclaredCapabilities = (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string, readBase?: (file: string) => string | undefined) => Promise<ReadonlyMap<string, string | readonly string[]>>;
@@ -323,17 +326,16 @@ async function declaredOwners(tree: AnnotatedTree, moves: readonly PendingChange
   for (const root of new Set(files.map((file) => file.root))) {
     const edited = new Map(files.filter((file) => file.root === root).map((file) => [file.relative, file] as const));
     const texts = new Map([...edited].map(([relative, file]) => [relative, file.text] as const));
-    const onDisk = (file: string) => readFileSync(path.join(root, file), "utf8");
+    const onDisk = (file: string) => readFileSync(path.resolve(root, file), "utf8");
     const readText = (file: string) => {
       const given = edited.get(file);
-      if (given?.text !== undefined) return given.text;
-      const text = onDisk(file);
-      return isCapabilityJsonFile(file) && given?.replacements !== undefined ? replaced(text, given.replacements) : text;
+      if (!isCapabilityJsonFile(file)) return given?.text ?? onDisk(file);
+      return replaced(patched(given?.text ?? onDisk(given?.from ?? file), given?.sections ?? []), given?.replacements ?? []);
     };
     const readBase = (file: string) => {
       const given = edited.get(file);
       if (!isCapabilityJsonFile(file)) return undefined;
-      const viaTool = given?.text !== undefined || given?.replacements !== undefined;
+      const viaTool = given?.text !== undefined || given?.replacements !== undefined || given?.sections !== undefined || given?.from !== undefined;
       if (!viaTool && !afterShell) return undefined;
       try {
         return viaTool ? onDisk(file) : execFileSync("git", ["show", `HEAD:./${file}`], { cwd: root, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });

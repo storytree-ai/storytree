@@ -278,7 +278,7 @@ test("18.5 · questions-to-prep selects no open question a later question, open 
     const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
     const replaced = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer first?" })).id;
     const kept = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which sender?" })).id;
-    const later = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer now?", replaces: [replaced] } as Parameters<Library["raiseQuestion"]>[0])).id;
+    const later = (await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title: "Which mailer now?", replaces: [replaced] } as Parameters<ReturnType<typeof workRecords<Library>>["raiseQuestion"]>[0])).id;
 
     assert.deepEqual([...(await questionsToPrep(library)).toPrep].sort(), [kept, later].sort(), "the replaced question is not prepped");
     assert.equal((await workRecords(library).listQuestions()).find(({ id }) => id === replaced)?.fields.lifecycle, "open", "the replaced question's record is not edited");

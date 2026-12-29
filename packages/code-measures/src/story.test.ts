@@ -283,7 +283,7 @@ test("4.4 · storytree code-measures story prints each story's lane cost as the 
   const alphaCap = (await library.addCapability({ title: "Alpha cap", story: alpha })).id;
   const betaCap = (await library.addCapability({ title: "Beta cap", story: beta })).id;
   const arc = await workRecords(library).createArc({ title: "Lanes", intent: "Drive lanes", endState: "Lanes closed" });
-  const lane = async (title: string, capability: string, session: string, input: number, output: number, closing: Parameters<Library["closeIncrement"]>[1]) => {
+  const lane = async (title: string, capability: string, session: string, input: number, output: number, closing: Parameters<ReturnType<typeof workRecords<Library>>["closeIncrement"]>[1]) => {
     const id = (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities: [capability] })).id;
     await workRecords(library).closeIncrement(id, closing);
     await log.append(context.project, { source: "hook", folder: "/work", harness: "claude-code", session, kind: "claimed", increment: id, reason: title });

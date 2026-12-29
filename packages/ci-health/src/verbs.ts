@@ -13,16 +13,13 @@ const worklist = verb({
     const listed = all.filter(({ waits }) => waits === undefined);
     if (listed.length === 0) return { text: ["Nothing waits on the health worklist: every capability is healthy or already routed.", ...(held === undefined ? [] : [held])].join("\n") };
     const shown = listed.slice(0, 3);
-    const lines = shown.map(({ capability, title, status, why, since, contractsPass, failure }) =>
+    const lines = shown.map(({ capability, title, status, why, since, failure }) =>
       `${title}  [${capability}]  ${status} — ${why.reason}, the ${why.mover}'s to move${why.contracts.length === 0 ? "" : `: ${why.contracts.join(", ")}`}; since ${since.slice(0, 10)}` +
-      (contractsPass ? "; its tests already pass on main; only its proposed flag is left" : "") +
       (failure === undefined ? "" : `; its verified note: ${failure}`),
     );
     if (listed.length > shown.length) lines.push(`${listed.length - shown.length} more wait.`);
     if (held !== undefined) lines.push(held);
-    const built = shown.filter(({ contractsPass }) => contractsPass).map(({ capability }) => ({ command: `capability built ${capability}`, why: "its tests already pass: switch its proposed flag off (ADR-0744 D2)" }));
-    const unbuilt = shown.find(({ contractsPass }) => !contractsPass);
-    return { text: lines.join("\n"), next: [...built, ...(unbuilt === undefined ? [] : [{ command: `library read ${unbuilt.capability}`, why: "read it whole before routing it" }])] };
+    return { text: lines.join("\n"), next: [{ command: `library read ${shown[0]!.capability}`, why: "read it whole before routing it" }] };
   },
 });
 

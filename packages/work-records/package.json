@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./read-only": "./src/read-only.ts"
   },
   "scripts": {
     "test": "pnpm -w test",

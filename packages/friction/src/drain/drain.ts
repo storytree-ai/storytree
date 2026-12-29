@@ -1,5 +1,6 @@
 import type { FieldsOf, Library, Note, SchemaRecord, WriteOptions } from "@storytree/library";
 import { VerbRefusal } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { closestFriction, type EarlierFriction } from "../filing/capture.js";
 
@@ -91,7 +92,7 @@ export async function route(library: Library, id: string, to: Route, reason: str
     refuseAnotherRoute(report, to);
   }
   if (to !== "nothing") {
-    const remedied = new Set((await library.list("increment"))
+    const remedied = new Set((await workRecords(library).listIncrements())
       .filter((increment) => increment.fields.status !== "closed")
       .flatMap((increment) => increment.fields.remedies ?? []));
     const owed = (reports as SchemaRecord<"friction">[])

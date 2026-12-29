@@ -1,4 +1,3 @@
-import type { SchemaRecord } from "@storytree/library";
 import type { VerbContext } from "@storytree/library/verbs";
 
 import type { ActivityLog } from "../activity/index.js";
@@ -45,7 +44,7 @@ export function arcSessions(log: ActivityLog) {
     stopPresenting(context: VerbContext, question: string): Promise<boolean> {
       return stopPresenting({ ...context, log }, question);
     },
-    presenters(context: VerbContext, questions: readonly SchemaRecord<"question">[]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>> {
+    presenters(context: VerbContext, questions: Parameters<typeof presentersOf>[2]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>> {
       return presentersOf(log, context.project, questions);
     },
     async reading({ project }: VerbContext, now: number): Promise<LogReading> {

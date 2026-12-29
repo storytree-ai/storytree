@@ -1,4 +1,5 @@
 import { isTestCode } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 export const REVIEW_LEDGER = "storytree-quality";
 
@@ -13,7 +14,7 @@ export function touchedSlices(files) {
 export async function handedContracts(library, increment) {
   const own = new Set((await library.get(increment))?.fields.links ?? []);
   const handed = new Set();
-  for (const other of await library.list("increment")) {
+  for (const other of await workRecords(library).listIncrements()) {
     if (other.id === increment || other.fields.status === "closed") continue;
     const links = other.fields.links ?? [];
     if (!links.includes(increment) && !own.has(other.id)) continue;

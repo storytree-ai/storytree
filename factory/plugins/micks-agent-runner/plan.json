@@ -414,6 +414,14 @@
             "by": "test-criterion",
             "reason": "A test can give the watcher a red naming a plugin the pull request changes and one it does not, and read the reach, the test's place and the brief."
           }
+        },
+        {
+          "title": "16.10 · A unit killed for a hung file reads to the plugin's watcher as that file's failure alone: neither a file the kill cut short, whose ✖ line has no failed subtest of its own, nor a subtest the FAIL row lists as killed mid-test is a failing test",
+          "description": "The factory's twin of storytree's agent-pool contract 4.65. A subtest is a victim when its whole name is the one the row lists after \"killed mid-test: <file> › \", even when the name holds \"; \"; a failed subtest the row does not list, or one of the same name in another unit, is still read. (increment_a2b77c89b37b)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "readFailures returns the tests it read from a log string, which a plain test can compare."
+          }
         }
       ]
     },

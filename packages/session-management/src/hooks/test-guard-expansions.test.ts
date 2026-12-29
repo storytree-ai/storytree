@@ -50,6 +50,14 @@ function unreadWrites(main: string, away: string): [string, RegExp][] {
     asWritten("D=(src); echo x > $D/cart.ts", "$D", "cart.ts"),
     asWritten(`D="${away}"; if true; then . ./env.sh; fi; echo x > $D/cart.ts`, "$D", "cart.ts"),
     asWritten(`D="${away}"; { source ./env.sh; }; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; y=$(D=src); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; y=\`D=src\`; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; : $(D=src); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; : \`D=src\`; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; echo x > ${away}/$(D=src).log; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; echo x > ${away}/\`D=src\`.log; echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; : $(echo $(D=src)); echo x > $D/cart.ts`, "$D", "cart.ts"),
+    asWritten(`D="${away}"; : $(echo \`D=src\`); echo x > $D/cart.ts`, "$D", "cart.ts"),
   ];
 }
 

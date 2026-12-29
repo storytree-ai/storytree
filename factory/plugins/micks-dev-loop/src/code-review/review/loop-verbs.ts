@@ -70,7 +70,7 @@ const panelVerb = verb({
   inputs: {
     increment: { kind: "text", word: 0, describe: "the increment whose change is capped" },
     slice: SLICE_INPUT,
-    members: { kind: "text", optional: true, describe: "the panel's members, a JSON array of {role, verdict: grant or escalate, reason, ground?: {kind: main-gap, contract, gap, test}}, the ground for granting over a contract not met; with none, the panel's brief" },
+    members: { kind: "text", optional: true, describe: "the panel's members, a JSON array of {role, verdict: grant or escalate, reason, ground?: {kind: main-gap, contract, gap, test} or {kind: own-gap, contract, fix, test}}, the ground for granting over a contract not met; with none, the panel's brief" },
   },
   async act({ increment, slice: word, members }, context: QualityVerbContext) {
     const slice = sliceOfWord(word);

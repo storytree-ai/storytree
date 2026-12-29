@@ -43,7 +43,7 @@ export function loopTools(define: DefineTool): void {
       role: z.string().min(1).describe("The member's role, as the panel's make-up names it"),
       verdict: z.enum(["grant", "escalate"]),
       reason: z.string().min(1).describe("Why it grants or escalates"),
-      ground: z.object({ kind: z.string(), contract: z.string(), gap: z.string(), test: z.string() }).partial().optional().describe("To grant over the one contract not met: kind main-gap, that contract's id as the findings list it, what shows the gap on origin/main, and the test that failed before the fix"),
+      ground: z.object({ kind: z.string(), contract: z.string(), gap: z.string(), fix: z.string(), test: z.string() }).partial().optional().describe("To grant over the one contract not met: that contract's id as the findings list it, the test that failed before the fix, and either kind main-gap with what shows the gap on origin/main, or kind own-gap with the fix"),
     })).optional().describe("The panel's members, three or more; with none, the panel's brief"),
   }), async ({ increment, slice, members }, { library, storytree }) => {
     const change = slice === undefined ? increment : sliceChange(increment, slice);

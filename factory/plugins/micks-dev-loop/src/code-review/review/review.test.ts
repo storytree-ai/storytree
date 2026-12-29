@@ -4277,6 +4277,23 @@ test("15.56 · a code slice requires a contract whose number stands only on a te
   });
 });
 
+test("15.56 · a code slice requires a contract whose number stands only on a changed test line of an outside checkout given as also, though the diff it shows of that checkout leaves the test file out", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, opens } = await codeScopedStory(library);
+    const reviews = await openReviews(storytree);
+    const dir = driveCheckout({ "packages/reviewing/src/panel/open.ts": "export const open = 2;\n" });
+    const other = driveCheckout({ "packages/reviewing/src/menu/list.ts": "export const list = 2;\n", [PANEL_FILE]: 'test("1.1 · The panel opens on a story", () => {});\n' });
+    try {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, "code"), worktreeChange(dir), undefined, undefined, [worktreeChange(other)]);
+      assert.deepEqual(brief.also?.map((half) => filesOf(half.diff)), [["packages/reviewing/src/menu/list.ts"]]);
+      assert.deepEqual(brief.answer, [opens]);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+    }
+  });
+});
+
 test("15.56 · a code slice's brief with an answer list heads its contracts asking only for those the brief requires and any other the reviewer finds the change bears on, not for each listed, and its slice line says, without asking for each contract, that one is answered met or not, never touched; one with no answer list still asks for each", async () => {
   await withVoiceChange(false, async ({ change }) => {
     const brief = await change("code", addingTo("plugins/voice/src/a.ts", 'export const a = "1.1";'));

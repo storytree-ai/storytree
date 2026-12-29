@@ -422,11 +422,16 @@ function addedTests(diff: string): string[] {
   return added;
 }
 
-function textAt(root: string, commit: string, file: string): string | undefined {
+function textAt(root: string, commit: string, file: string): string | null | undefined {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   try {
-    return execFileSync("git", ["show", `${commit}:./${file}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    return git("show", `${commit}:./${file}`);
   } catch {
-    return undefined;
+    try {
+      return git("ls-tree", "--name-only", commit, "--", `./${file}`) === "" ? null : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }
 
@@ -766,7 +771,7 @@ function judgingOf(root: string, diff: string, editing: readonly (readonly [stri
       return fileBreaks(file, text, Array.from({ length: text.split("\n").length }, (_, index) => index + 1), arid);
     });
     const old = from === undefined ? undefined : textAt(root, from, test);
-    const moved = old === undefined ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
+    const moved = old == null ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
     return { test, at, old, moved, breaks: spread(all, share) };
   });
 }

@@ -324,7 +324,7 @@ export async function judgeEdited(at: Judging, test: string, line: number, old: 
 export interface EditedJudging {
   readonly test: string;
   readonly at: number;
-  readonly old: string | undefined;
+  readonly old: string | null | undefined;
   readonly moved: readonly string[];
   readonly breaks: readonly Break[];
 }
@@ -335,6 +335,7 @@ export async function judgeEachEdited(scene: Judging, from: string | undefined, 
     const none = { test, at, planted: 0, caught: 0, weakened: [], notRun: 0 };
     if (from === undefined) edited.push({ ...none, why: "no commit to read its version before the change from" });
     else if (old === undefined) edited.push({ ...none, why: `its version at ${from.slice(0, 12)} could not be read` });
+    else if (old === null) edited.push({ ...none, why: `new on the branch: not in ${from.slice(0, 12)}, so there is no earlier version to compare` });
     else if (some.length === 0) edited.push({ ...none, why: "the source it reaches has no line a break fits" });
     else if (standsWhole(test, old, readFileSync(path.join(scene.root, test), "utf8"))) edited.push({ ...none, why: STANDS_WHOLE });
     else edited.push(await judgeEdited(scene, test, at, old, some, moved));

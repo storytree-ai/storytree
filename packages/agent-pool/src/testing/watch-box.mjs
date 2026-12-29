@@ -64,7 +64,7 @@ export const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: min
 export async function queueBox(t) {
   const b = await box(t);
   const queue = { ...b, enqueued: [], tried: [], refuse: false, shows: pull() };
-  b.options.look = async () => readPull(queue.shows, { since: minutes(-60), now: b.options.now(), graceMs: 10 * 60_000 });
+  b.options.look = async (pr, record) => readPull(queue.shows, { since: record.fixes.at(-1)?.at ?? record.handedAt, now: b.options.now(), graceMs: 10 * 60_000 });
   b.options.enqueue = async (id, head) => {
     queue.tried.push(head);
     if (queue.refuse) throw new Error("not mergeable yet");

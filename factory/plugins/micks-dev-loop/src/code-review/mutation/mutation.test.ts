@@ -3197,7 +3197,7 @@ test("20.56 · runs saved before any review are listed naming the increment and,
       await kill(PINNED, SPANNING_BREAK);
       const spanning = await killListing(storytree, library.name, increment);
       assert.equal(spanning?.split("\n").length, 5, spanning);
-      const spanned = runLines(spanning, increment).find((one) => one.includes("999"));
+      const spanned = runLines(spanning, increment).find((one) => one.includes("n >= 999"));
       assertHolds(spanned, ["strict) {", "if (n > 100", "strict) {", "if (n >= 999"], spanning);
       assertHolds(spanned, [`${GRADE}:1`], spanning);
       assertHolds(spanned, [`red: ${HUGE_FAILS}`], spanning);

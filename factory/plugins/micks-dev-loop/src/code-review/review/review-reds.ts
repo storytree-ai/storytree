@@ -246,7 +246,7 @@ function titlesIn(text: string, readImport: ReadImport = () => undefined): (Titl
       if (title === undefined) return [];
       return [{ line: text.slice(0, at).split("\n").length, ...title, ...run(title.test, end, closeOf(code, end)) }];
     });
-  const helped = helperTests(text, readImport).map(({ line, test, parts, from, to, own }) => ({ line, test, parts, own, ...run(test, from, to) }));
+  const helped = helperTests(text, readImport).map(({ line, test, parts, from, to, own, bare, body }) => ({ line, test, parts, own, ...run(test, from, to), ...(bare && { body }) }));
   return [...written, ...helped].sort((a, b) => a.line - b.line);
 }
 

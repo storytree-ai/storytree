@@ -10,6 +10,7 @@ const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const NUMBERED = /^\d+\.\d+/;
+const NUMBER = /^(?:[\w-]+ )?\d+\.\d+(?: · )?/;
 const OPENER = /\/\/[^\r\n]*|\/\*|["'`]|\/(?<=(?:^|=>|[(,=:[!&|?{};+\-*%~^]|\breturn|\btypeof|\bcase)[ \t]*\/)/gm;
 const LITERAL = {
   "/*": /\/\*(?:[\s\S]*?(\*\/)|[\s\S]*)/y,
@@ -97,13 +98,13 @@ function helpersIn(text, helpers) {
     const around = wrappers.filter(({ from, to }) => from <= at && at < to);
     return { wrapper: around.at(-1), name: around.findLast(({ name }) => name !== undefined)?.name };
   };
-  const define = ({ wrapper, name }, parts, own) => helpers.set(name, { made: wrapper.name === undefined, params: wrapper.params, parts, own });
-  for (const { at, value, template } of strings) {
+  const define = ({ wrapper, name }, parts, own, runs) => helpers.set(name, { made: wrapper.name === undefined, params: wrapper.params, parts, own, runs });
+  for (const { at, end, value, template } of strings) {
     if (!template || !value.includes("${") || !CALLED.test(code.slice(Math.max(0, at - 40), at))) continue;
     const around = enclosing(at);
-    if (around.name !== undefined) define(around, value.split(/\$\{([^{}]*)\}/).map((part, slot) => (slot % 2 === 0 ? cooked(part) : part)), lineAt(at));
+    if (around.name !== undefined) define(around, value.split(/\$\{([^{}]*)\}/).map((part, slot) => (slot % 2 === 0 ? cooked(part) : part)), lineAt(at), bodyOf(text, code, end, closeOf(code, end)));
   }
-  const callsOf = ([name, { params, parts, own }]) => [...code.matchAll(callsNamed(name))]
+  const callsOf = ([name, { params, parts, own, runs }]) => [...code.matchAll(callsNamed(name))]
     .filter(({ index }) => !/\bfunction\s+$/.test(code.slice(Math.max(0, index - 20), index)))
     .map(({ index, 0: call }) => {
       const close = closeOf(code, index + call.length);
@@ -114,22 +115,29 @@ function helpersIn(text, helpers) {
       });
       const around = enclosing(index);
       const filled = [parts[0]];
+      const titled = new Set();
       let last = 0;
       let passing = false;
       for (let slot = 1; slot < parts.length; slot += 2) {
         const param = params.indexOf(parts[slot].trim());
         last = Math.max(last, param);
-        if (values[param] !== undefined) filled[filled.length - 1] += values[param] + parts[slot + 1];
-        else {
+        if (values[param] !== undefined) {
+          titled.add(param);
+          filled[filled.length - 1] += values[param] + parts[slot + 1];
+        } else {
           const arg = code.slice(...(args[param] ?? [0, 0])).trim();
           const passed = around.wrapper?.params.includes(arg) === true;
           passing ||= passed;
           filled.push(passed ? arg : parts[slot], parts[slot + 1]);
         }
       }
+      const test = filled.map((part, slot) => (slot % 2 === 0 ? part : `\${${part}}`)).join("");
+      const bare = !/=>|\bfunction\b/.test(code.slice(index + call.length, close));
+      const others = () => args.filter((_, at) => !titled.has(at)).map(([from, to]) => text.slice(from, to).replace(/\s+/g, " ").trim()).filter(Boolean);
       return {
-        line: lineAt(index), test: filled.map((part, slot) => (slot % 2 === 0 ? part : `\${${part}}`)).join(""), parts: filled.filter((_, slot) => slot % 2 === 0),
-        body: bodyOf(text, code, args[0][1], close), from: args[last]?.[1] ?? close, to: close, own, passes: passing ? { ...around, filled } : undefined,
+        line: lineAt(index), test, parts: filled.filter((_, slot) => slot % 2 === 0), bare,
+        body: bare ? JSON.stringify([test.replace(NUMBER, ""), others(), runs]) : bodyOf(text, code, args[0][1], close),
+        from: args[last]?.[1] ?? close, to: close, own, passes: passing ? { ...around, filled, runs } : undefined,
       };
     });
   let size;
@@ -141,7 +149,7 @@ function helpersIn(text, helpers) {
       for (const [, into] of code.matchAll(new RegExp(`(?<![\\w$.])(?:const|let|var)\\s+([\\w$]+)${ASSIGNED}${escaped(name)}\\s*\\(`, "g"))) if (!helpers.has(into)) helpers.set(into, helper);
     }
     calls = [...helpers].filter(([, { made }]) => !made).flatMap(callsOf);
-    for (const { passes, own } of calls) if (passes?.name !== undefined && !helpers.has(passes.name)) define(passes, passes.filled, own);
+    for (const { passes, own } of calls) if (passes?.name !== undefined && !helpers.has(passes.name)) define(passes, passes.filled, own, passes.runs);
   } while (helpers.size > size);
   return { helpers, calls: calls.filter(({ passes }) => passes === undefined).sort((a, b) => a.line - b.line) };
 }

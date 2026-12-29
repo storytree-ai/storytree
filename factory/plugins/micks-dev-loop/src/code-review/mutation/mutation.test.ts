@@ -1769,7 +1769,35 @@ test("20.15 · an edited test is not judged, saying why, when its new version fa
   }
 });
 
-test("20.15 · with an edited test's breaks under way, a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
+test("20.69 · an edited test file that does not exist at the commit its old version is read from is not judged, saying it is new on the branch, with no earlier version to compare", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-new-on-branch-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const { "packages/demo/src/grade.test.mjs": graded, ...source } = WEAKENED;
+    git("init", "-q");
+    write(dir, source);
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, { "packages/demo/src/grade.test.mjs": graded! });
+    git("add", ".");
+    git("commit", "-qm", "add the test");
+    const added = git("rev-parse", "HEAD").trim();
+    write(dir, { "packages/demo/src/grade.test.mjs": graded!.replace("  assert.equal(grade(5), \"small\");\n", "") });
+    git("commit", "-qam", "edit the test");
+    const report = await mutationReport(dir, git("diff", added, "HEAD"), [], { from });
+    assert.ok(report.ran);
+    const why = `new on the branch: not in ${from.slice(0, 12)}, so there is no earlier version to compare`;
+    assert.deepEqual(report.edited?.map(({ test, planted, caught, weakened, notRun, why }) => ({ test, planted, caught, weakened: weakened.length, notRun, why })), [
+      { test: "packages/demo/src/grade.test.mjs", planted: 0, caught: 0, weakened: 0, notRun: 0, why },
+    ]);
+    assert.ok(mutationText(report).includes(`edited test  packages/demo/src/grade.test.mjs: not judged: ${why}`), mutationText(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.15 · with an edited test's breaks under way,a break that makes its tests hang is caught, one whose run names no passing tests is not run, and once time runs out the rest are not run, saying so", async () => {
   const dir = weakenedCheckout();
   try {
     const from = execFileSync("git", ["rev-parse", "origin/main"], { cwd: dir, encoding: "utf8" }).trim();

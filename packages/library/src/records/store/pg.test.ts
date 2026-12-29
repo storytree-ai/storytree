@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { Pool } from "pg";
+
 import { connect } from "../../project/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { assertPgWarningStillAudible, warningsDuring } from "../../testing/warnings.js";
@@ -91,6 +93,52 @@ test("2.22 [postgres] each history entry read back names the account the server 
     await store.edit({ id: "p-1", fields: { v: 2 }, actor: "session:one" });
     assert.deepEqual((await store.history({ id: "p-1" })).map((entry) => [entry.actor, entry.recordedBy]),
       [["storytree_voice", rows[0]!.account], ["session:one", rows[0]!.account]]);
+  } finally {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});
+
+test("2.32 [postgres] when the first of the reads started together inside one inOneWrite fails, the write rejects with that read's own error, the reads already asked reach the database before ROLLBACK and none after the connection is released, and the store answers normally afterwards", async () => {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const project = await storytree.openProject(name);
+    const sent: string[] = [];
+    const watched = {
+      query: project.pool.query.bind(project.pool),
+      connect: async () => {
+        const client = await project.pool.connect();
+        return {
+          query: (sql: string, params?: unknown[]) => {
+            sent.push(params === undefined ? sql : String(params[0]));
+            return client.query(sql, params);
+          },
+          release: (broken?: boolean) => {
+            sent.push("release");
+            client.release(broken);
+          },
+        };
+      },
+    } as unknown as Pool;
+    const store = new PgTransactions(watched);
+    const principle = await store.save({ id: "p-1", type: "principle", fields: { v: 1 } });
+    const note = await store.save({ id: "n-1", type: "note", fields: { v: 2 } });
+    const unreadable = "principle\u0000";
+    sent.length = 0;
+    let reads: Promise<unknown>[] = [];
+    await assert.rejects(store.inOneWrite(() => {
+      reads = [store.list(unreadable), store.get("p-1"), store.get("n-1")];
+      return Promise.all(reads);
+    }), { code: "22021", message: /invalid byte sequence/ });
+    const outcomes = await Promise.allSettled(reads);
+    assert.deepEqual(outcomes.map((outcome) => (outcome.status === "rejected" ? (outcome.reason as { code?: string }).code : outcome.value)),
+      ["22021", "25P02", "25P02"]);
+    assert.deepEqual(sent.slice(sent.indexOf(unreadable)), [unreadable, "p-1", "n-1", "ROLLBACK", "release"]);
+    assert.deepEqual(await store.inOneWrite(() => Promise.all([store.get("p-1"), store.get("n-1")])), [principle, note]);
   } finally {
     try {
       await storytree.close();

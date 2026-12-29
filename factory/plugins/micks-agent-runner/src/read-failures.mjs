@@ -16,11 +16,22 @@ function between(line, opening, end) {
   return found ? part.slice(found.index + found[0].length) || undefined : undefined;
 }
 
+const KILLED = "killed mid-test: ";
+const ENTRY_END = /^(?:$|; killed mid-test: |, \d+ skipped|; [^;]*: its exit was waited on|; timed out at the per-test limit)/;
+
+function listedKilled(row, name) {
+  for (let at = row.indexOf(KILLED); at >= 0; at = row.indexOf(KILLED, at + 1)) {
+    const named = row.indexOf(" › ", at) + 3;
+    if (row.startsWith(name, named) && ENTRY_END.test(row.slice(named + name.length))) return true;
+  }
+  return false;
+}
+
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
   let outside = true;
   for (const job of runs.flatMap((one) => one.jobs).filter(redJob)) {
-    const failed = new Set(), killed = new Map(), found = [];
+    const failed = new Set(), killed = new Map(), midTest = new Map(), found = [];
     let heading, raw, listed;
     for (const line of (job.log ?? "").split("\n")) {
       const ended = line.trimEnd();
@@ -39,6 +50,7 @@ export function readFailures(runs, reach) {
         const files = line.split("; ").filter((part) => part.includes(": its last reported test ended"))
           .map((part) => part.slice(0, part.indexOf(": its last reported test ended")).split(" ").pop());
         if (files.length) killed.set(unit, files);
+        if (line.includes(KILLED)) midTest.set(unit, line.trimEnd());
       }
       const timed = / \(\d+(?:\.\d+)?ms\)$/.exec(ended);
       const test = timed ? between(ended, /✖ /, timed.index) : undefined;
@@ -53,6 +65,7 @@ export function readFailures(runs, reach) {
     for (const [test, placed, file, repeated] of found) {
       const unit = placed ?? (repeated ? undefined : only);
       if ((killed.has(unit) || killed.has(file)) && !/\s/.test(test) && /[\\/]/.test(test)) continue;
+      if (listedKilled(midTest.get(unit) ?? "", test)) continue;
       tests.add(test);
       if (unit) where[test] ??= unit;
     }

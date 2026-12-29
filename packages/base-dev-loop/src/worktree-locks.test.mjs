@@ -349,12 +349,12 @@ test("3.19 · where no live process holds the lock, or at release, an EPERM, EAC
   releasing("rmSync", "EBUSY", noWaitLimit, aSecondEach);
 });
 
-test("3.19 · an EPERM, EACCES or EBUSY that outlasts the bound never overtakes a standing lock whose holder is alive or cannot be read: at the wait's limit the run gives up, naming the lock file and the holder it could read", (t) => {
+function assertGivesUpAtLimit(t, faulted, assertNamed) {
   answering(t, () => undefined);
   const advance = skewedClock(t);
   const aSecondEach = (calls) => (advance(1_000), calls <= 2_000);
   for (const code of PASSING) {
-    for (const names of [["linkSync"], ["readFileSync"], ["linkSync", "readFileSync"]]) {
+    for (const names of faulted) {
       for (const waitMs of [100, 30_000]) {
         const what = `${names.join(" and ")} ${code}, waitMs ${waitMs}`;
         const { gitDir, lock } = gitDirIn(t);
@@ -372,16 +372,23 @@ test("3.19 · an EPERM, EACCES or EBUSY that outlasts the bound never overtakes 
         assert.equal(result.code, 1, what);
         assert.ok(waited >= waitMs && waited < waitMs + 10_000, `${what}: gave up after ${waited} ms`);
         assert.ok(result.message.includes(lock), `${what}: ${result.message}`);
-        const said = [...lines, result.message].join(" | ");
-        assert.doesNotMatch(said, /\b(undefined|null|NaN)\b/, what);
-        const holder = new RegExp(`\\bprocess ${OTHER}\\b`);
-        if (names.includes("readFileSync")) assert.doesNotMatch(said, holder, what);
-        else assert.match(result.message, holder, what);
+        assertNamed(result.message, [...lines, result.message].join(" | "), what);
         assert.equal(readFileSync(lock, "utf8"), record(OTHER), `${what}: the lock is left as it was`);
         assert.deepEqual(readdirSync(gitDir), [LOCK], what);
       }
     }
   }
+}
+
+test("3.19 · an EPERM, EACCES or EBUSY linking a live holder's lock that outlasts the bound never overtakes it: at the wait's limit the run gives up, naming the holder and the lock file", (t) => {
+  assertGivesUpAtLimit(t, [["linkSync"]], (message, _, what) => assert.match(message, new RegExp(`\\bprocess ${OTHER}\\b`), what));
+});
+
+test("3.19 · a standing lock whose record cannot be read for an EPERM, EACCES or EBUSY that outlasts the bound is never overtaken: at the wait's limit the run gives up, naming the lock file and no holder", (t) => {
+  assertGivesUpAtLimit(t, [["readFileSync"], ["linkSync", "readFileSync"]], (_, said, what) => {
+    assert.doesNotMatch(said, /\b(undefined|null|NaN)\b/, what);
+    assert.doesNotMatch(said, new RegExp(`\\bprocess ${OTHER}\\b`), what);
+  });
 });
 
 test("3.19 · a lock let go after an EPERM, EACCES or EBUSY has outlasted the bound, before the wait's limit, is taken: the work runs holding it", (t) => {

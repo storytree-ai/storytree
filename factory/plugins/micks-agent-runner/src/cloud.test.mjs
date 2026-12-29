@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -322,11 +323,11 @@ test("3.47 · switched on while a cloud lane cannot run the change-reviewer (the
 });
 
 test("3.49 · an increment naming a factory plugin, or a plugin's source path in its text, is not eligible for the cloud, and one with no plugins and plain text stays eligible", async () => {
-  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "quality take's mechanical checks read the brief's --diff range", body: "Make quality take read the range.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "quality take's mechanical checks read the brief's --diff range", body: "Make quality take read the range.", plugins: ["voice"] }), /factory.*voice|voice.*factory/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "x", plugins: ["other-plugin"] }), /other-plugin/);
-  const path = whyNotCloud({ id: "x", capabilities: LISTED, title: "Fix take", body: "Change plugins/micks-dev-loop/src/code-review/review/take.ts", plugins: [] });
+  const path = whyNotCloud({ id: "x", capabilities: LISTED, title: "Fix take", body: "Change plugins/voice/src/commit.ts", plugins: [] });
   assert.match(path, /factory/);
-  assert.match(path, /micks-dev-loop/);
+  assert.match(path, /voice/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Edit plugins/other-plugin/src/a.ts", body: "" }), /other-plugin/);
   assert.equal(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort arcs", body: "Make the CLI's arc list sort by priority.", plugins: [] }), undefined);
 });
@@ -362,7 +363,7 @@ test("3.49 · the overflow fires only picks whose plugins read empty, and a pick
   const { cloud, fires, lines } = overflowOf({ config: { enabled: true, cap: 2, trigger: "trig_01abc", reviews: true }, plugins: async (one) => {
     asked.push(one.id);
     if (one.id === "throws") throw new Error("library down");
-    return one.id === "plug" ? ["micks-dev-loop"] : [];
+    return one.id === "plug" ? ["voice"] : [];
   } });
   await poolRun({ found, cloud });
   assert.deepEqual(fires.map((fire) => fire.text), ["fine", "other"], "the plugin-bound and the unread are not fired");
@@ -387,7 +388,7 @@ test("3.51 · an increment whose capabilities list is empty is refused for the c
   assert.equal(await cloudModule.readPlugins(library, "increment_97c4475f2d00"), null, "nothing on the arc says where the code lives");
   assert.equal(await cloudModule.readPlugins(arcLibrary({ lone: { id: "lone", type: "increment", fields: {} } }), "lone"), null, "no arc: nothing says where the code lives");
   const plain = { id: "x", title: "Sort arcs", body: "Make the CLI's arc list sort by priority." };
-  for (const plugins of [null, [], ["micks-dev-loop"], undefined]) {
+  for (const plugins of [null, [], ["voice"], undefined]) {
     assert.match(whyNotCloud({ ...plain, capabilities: [], plugins }) ?? "", /capabilities list is empty/, `plugins ${JSON.stringify(plugins)} do not make an empty list eligible`);
   }
   assert.equal(whyNotCloud({ ...plain, capabilities: LISTED, plugins: [] }), undefined, "a listed capability keeps it eligible");
@@ -418,7 +419,7 @@ test("3.51 · an increment with no capabilities and no contract links reads its 
   records.sib.fields.capabilities = [];
   records.arc1.fields.stories = ["storyA"];
   assert.deepEqual(await cloudModule.readPlugins(library, "inc"), ["micks-dev-loop"], "an arc story alone");
-  assert.match(whyNotCloud({ id: "inc", capabilities: LISTED, title: "Sort", body: "x", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop|micks-dev-loop.*factory/);
+  assert.match(whyNotCloud({ id: "inc", capabilities: LISTED, title: "Sort", body: "x", plugins: ["voice"] }), /factory.*voice|voice.*factory/);
 });
 
 test("3.51 · an increment that lists capabilities or links a contract reads its plugins from them alone, not from its arc's other work", async () => {
@@ -510,7 +511,7 @@ test("3.56 · an increment whose plugins read empty keeps its other reasons: a m
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory logged it.", machine: "laptop", plugins: [] }), /needs laptop/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "Change .claude/agents/explorer.md for the factory.", plugins: [] }), /agent roles/);
   assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "needs: read-only. The factory.", plugins: [] }), /read-only or blind/);
-  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory.", plugins: ["micks-dev-loop"] }), /factory.*micks-dev-loop/);
+  assert.match(whyNotCloud({ id: "x", capabilities: LISTED, title: "Sort", body: "The factory.", plugins: ["voice"] }), /factory.*voice/);
 });
 
 const LOOK_WORK = [
@@ -906,4 +907,59 @@ test("3.68 · a look that fires something, whose fire fails, or that finds the c
   preps = WIDE.cap - 2;
   await full.cloud.overflow(only, {});
   assert.deepEqual(placesLines(full.lines), said(2), full.lines.join("\n"));
+});
+
+const stays = (plugins) => `factory work: its code lives in the factory's ${plugins} plugin, which a cloud lane cannot fetch or push`;
+const askCloud = ({ title = "Sort arcs", body = "Make the CLI's arc list sort by priority.", plugins = [], ...rest }, ask = whyNotCloud) => ask({ id: "x", capabilities: LISTED, title, body, plugins, ...rest });
+const HELD_PLUGINS = ["experiments", "micks-agent-runner", "micks-dev-loop", "session-manager"];
+
+test("14.22 · an increment whose code lives in a plugin that stands in the checkout's own factory/plugins is not kept off a cloud lane for that plugin, whether its stories or its text name it, and every other reason stands", () => {
+  for (const name of HELD_PLUGINS) {
+    assert.equal(askCloud({ plugins: [name] }), undefined, `${name} named by a story`);
+    assert.equal(askCloud({ body: `Change factory/plugins/${name}/src/a.mjs.` }), undefined, `${name} named by a path in the body`);
+    assert.equal(askCloud({ title: `Edit plugins/${name}/src/a.mjs` }), undefined, `${name} named by a path in the title`);
+  }
+  assert.equal(askCloud({ plugins: HELD_PLUGINS }), undefined, "all the held plugins at once");
+  const held = { plugins: ["micks-dev-loop"] };
+  assert.equal(askCloud({ ...held, machine: "laptop" }), "it needs laptop");
+  assert.equal(askCloud({ ...held, body: "Run it under systemd." }), "box-only: it names systemd");
+  assert.equal(askCloud({ ...held, body: "Change .claude/agents/explorer.md." }), "it may edit agent roles: it names .claude/agents");
+  assert.equal(askCloud({ ...held, body: "Done: take a picture of the map." }), "look work: it names take a picture");
+});
+
+test("14.22 · an increment whose code lives in a plugin that does not stand in the checkout's factory/plugins is still kept off a cloud lane, and only such plugins are named", () => {
+  assert.equal(askCloud({ plugins: ["voice"] }), stays("voice"));
+  assert.equal(askCloud({ body: "Change plugins/voice/src/commit.ts." }), stays("voice"));
+  for (const name of ["gcp-spend", "micks-dev", "session-manager-old"]) assert.equal(askCloud({ plugins: [name] }), stays(name), `${name} does not stand there`);
+  assert.equal(askCloud({ plugins: ["micks-dev-loop", "voice"] }), stays("voice"), "both named by stories");
+  assert.equal(askCloud({ plugins: ["micks-dev-loop"], body: "Change plugins/voice/src/commit.ts." }), stays("voice"), "the held one by a story, the other by a path");
+  assert.equal(askCloud({ plugins: ["voice"], body: "Change factory/plugins/session-manager/src/run.js." }), stays("voice"), "the held one by a path, the other by a story");
+  assert.equal(askCloud({ plugins: ["voice", "micks-dev-loop", "other-plugin"] }), stays("voice, other-plugin"), "every absent one is named");
+});
+
+test("14.22 · the plugins that keep no increment off a cloud lane are those of the checkout the runner stands in, not of the folder it is run from", async (t) => {
+  const elsewhere = await mkdtemp(join(tmpdir(), "cloud-elsewhere-"));
+  await mkdir(join(elsewhere, "factory", "plugins", "voice"), { recursive: true });
+  const standing = await mkdtemp(join(tmpdir(), "cloud-standing-"));
+  const plugins = join(standing, "factory", "plugins");
+  const runner = join(plugins, "micks-agent-runner", "src");
+  await mkdir(join(plugins, "made-up-plugin"), { recursive: true });
+  const target = join(standing, "linked-target");
+  await mkdir(target);
+  await symlink(target, join(plugins, "linked-plugin"), "junction");
+  await cp(new URL(".", import.meta.url), runner, { recursive: true });
+  const copy = await import(pathToFileURL(join(runner, "cloud.mjs")).href);
+  const from = process.cwd();
+  t.after(() => removeTemp(elsewhere));
+  t.after(() => removeTemp(standing));
+  try {
+    process.chdir(elsewhere);
+    assert.equal(askCloud({ plugins: ["micks-agent-runner"] }), undefined);
+    assert.equal(askCloud({ plugins: ["voice"] }), stays("voice"));
+    assert.equal(askCloud({ plugins: ["made-up-plugin"] }, copy.whyNotCloud), undefined, "a plugin that stands beside the copied runner");
+    assert.equal(askCloud({ plugins: ["linked-plugin"] }, copy.whyNotCloud), undefined, "a linked plugin folder that stands beside the copied runner");
+    assert.equal(askCloud({ plugins: ["micks-dev-loop"] }, copy.whyNotCloud), stays("micks-dev-loop"), "a plugin the copied runner's factory/plugins lacks");
+  } finally {
+    process.chdir(from);
+  }
 });

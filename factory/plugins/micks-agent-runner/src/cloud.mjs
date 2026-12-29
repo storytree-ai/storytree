@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 
 import { blind, HANDED, pickPool, readOnly } from "./feed.mjs";
@@ -15,6 +16,7 @@ export const FIRE_BACKOFF_MS = 30 * 60_000;
 const BOX_ONLY = /\binfra\/|\bsystemd\b|\bssh mint\b|\bmint box\b|\bthe box\b|\bwatcher\b|\bdispatcher\b|\blag runs?\b|\bgpu\b|\bdesktop app\b|\bapps\/desktop\b|\blaptop\b|\bwindows\b|\bmacos\b|\bfactory\b/i;
 const BOX_NEEDS = /\binfra\/|\bsystemd\b|\bssh mint\b|\blag runs?\b|\bgpu\b|\bapps\/desktop\b/i;
 const PLUGIN_PATH = /\bplugins\/([\w.-]+)\//g;
+const HELD_PLUGINS = new URL("../../", import.meta.url);
 const ROLES = /\bagent roles?\b|\.claude\/agents\b|\bguidance\b|\bhabits card\b/i;
 
 const LOOK_WORK = /\b(?:take|takes|taking|took|compare|compares|comparing)\s+(?:(?:a|an|the|its|their|some|two|three)\s+)?(?:pictures?|screenshots?)\b|\blook checks?\b/i;
@@ -26,7 +28,8 @@ export function whyNotCloud(one) {
   if (readOnly(one.body ?? "") || blind(one.body ?? "")) return "read-only or blind work: the cloud task briefs builds only";
   if (!one.capabilities?.length) return "its capabilities list is empty: nothing tells what it writes";
   const text = `${one.title ?? ""}\n${one.body ?? ""}`;
-  const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])];
+  const held = new Set(readdirSync(HELD_PLUGINS, { withFileTypes: true }).filter((entry) => !entry.isFile()).map((entry) => entry.name));
+  const plugins = [...new Set([...(one.plugins ?? []), ...[...text.matchAll(PLUGIN_PATH)].map((found) => found[1])])].filter((name) => !held.has(name));
   if (plugins.length) return `factory work: its code lives in the factory's ${plugins.join(", ")} plugin, which a cloud lane cannot fetch or push`;
   const box = text.match(Array.isArray(one.plugins) ? BOX_NEEDS : BOX_ONLY);
   if (box) return `box-only: it names ${box[0]}`;

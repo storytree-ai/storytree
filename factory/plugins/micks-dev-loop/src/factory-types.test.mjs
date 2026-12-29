@@ -615,6 +615,27 @@ test("7.39 · check:factory-types reads STORYTREE_FACTORY's folder, not the sett
   assert.doesNotMatch(checked.stdout + checked.stderr, /shared|settled/);
 });
 
+test("7.39 · check:factory-types leaves out a plugin whose package.json names in `frozen` where it lives now, reads one with no or an unreadable package.json, and is NOT RUN with the reason when only shared and frozen plugins are left", async (t) => {
+  const { root, factory } = sharingFixture(t, ["bare", "shared", "spend", "thawed", "torn", "voice"]);
+  const plugin = (name, file) => path.join(factory, "plugins", name, file);
+  put(factory, "plugins/spend/package.json", JSON.stringify({ name: "spend", type: "module", frozen: "factory/plugins/session-manager/src/spend" }));
+  put(factory, "plugins/thawed/package.json", JSON.stringify({ name: "thawed", type: "module", frozen: false }));
+  put(factory, "plugins/torn/package.json", "{ torn");
+  await Promise.all([plugin("bare", "package.json"), plugin("bare", "tsconfig.json"), plugin("torn", "tsconfig.json")].map(removeTemp));
+  const home = settingsNaming(t, factory);
+
+  const checked = scriptIn(root, home);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.deepEqual([...new Set(failedPlugins(checked.stderr))].sort(), ["bare", "thawed", "torn", "voice"], checked.stderr);
+  assert.doesNotMatch(checked.stdout + checked.stderr, /spend/);
+
+  await Promise.all(["bare", "thawed", "torn", "voice"].map((name) => removeTemp(path.join(factory, "plugins", name))));
+  const only = decisionIn(root, home);
+  assert.equal(only.run, false, JSON.stringify(only));
+  assert.ok(only.reason.includes(factory), `the reason names the folder with no plugin to read: ${only.reason}`);
+  assert.match(only.reason, /frozen/);
+});
+
 test("7.41 · check:factory-types reads an export typed by a .d.mts beside its .mjs through that declaration, so a typechecked plugin importing it gets no missing-declaration error", async (t) => {
   const side = {
     "packages/widget/package.json": widget({ "./test-scope": "./src/test-scope.mjs" }),

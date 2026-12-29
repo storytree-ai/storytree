@@ -601,7 +601,10 @@ function lastLines(file: string, offset: number): string {
 }
 
 export function saysPortInUse(log: string, port: number): boolean {
-  return log.includes(`Is another postmaster already running on port ${port}?`);
+  return (
+    log.includes(`Is another postmaster already running on port ${port}?`) ||
+    log.includes('could not bind IPv4 address "127.0.0.1": Permission denied')
+  );
 }
 
 function isCode(error: unknown, code: string): boolean {

@@ -153,11 +153,11 @@ test("with no home given, a save in this process or a child lands under the test
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`the child saving ${name} exited ${code}: ${stderr}`))));
   });
   const landsInThrowaway = async (route: string) => {
-    saveKey(`${route}-here`, "placeholder");
-    await inChild(`${route}-child`);
     const file = authFile();
     const within = path.relative(throwaway, file);
-    assert.ok(!within.startsWith("..") && !path.isAbsolute(within), `with STORYTREE_HOME ${route}, the writes landed in ${file}, outside the test file's throwaway folder ${throwaway}`);
+    assert.ok(!within.startsWith("..") && !path.isAbsolute(within), `with STORYTREE_HOME ${route}, a save would land in ${file}, outside the test file's throwaway folder ${throwaway}: nothing was saved`);
+    saveKey(`${route}-here`, "placeholder");
+    await inChild(`${route}-child`);
     const saved = Object.keys(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>);
     assert.deepEqual(saved.filter((name) => name.startsWith(`${route}-`)).sort(), [`${route}-child`, `${route}-here`]);
   };

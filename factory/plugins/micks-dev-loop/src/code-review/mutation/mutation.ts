@@ -21,6 +21,7 @@ import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, r
 import { readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
+import { textAt } from "./old-text.js";
 
 export type { Reach } from "./reach.js";
 export { TestPostgres };
@@ -420,19 +421,6 @@ function addedTests(diff: string): string[] {
     }
   }
   return added;
-}
-
-function textAt(root: string, commit: string, file: string): string | null | undefined {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-  try {
-    return git("show", `${commit}:./${file}`);
-  } catch {
-    try {
-      return git("ls-tree", "--name-only", commit, "--", `./${file}`) === "" ? null : undefined;
-    } catch {
-      return undefined;
-    }
-  }
 }
 
 const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;

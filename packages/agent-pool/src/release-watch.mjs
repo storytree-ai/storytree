@@ -104,7 +104,7 @@ Your job is to get releases moving and nothing else. Work from {checkout} and fo
   Then record it, so no second session starts while it lands: \`node packages/agent-pool/src/watch.mjs release-fix --pr <pr>\`.
   Never force-push, squash or \`gh pr merge\`.
 - A stop no session can move and no one chooses about (an outside outage, such as GitHub Actions or Apple down): queue an
-  increment for it on ${RELEASE_ARC} and set an event wait on it, not an owner question (ADR-0938 D1):
+  increment for it on ${RELEASE_ARC} and set an event wait on it, not an owner question (ADR-1654 D1, D4):
   \`pnpm storytree arc increment wait <increment> --for event --note "<what it waits on>" --check-back <day>\`. An act only the
   owner can take with no choice in it (a secret only he sets, a sign-in) is an owner wait on it instead (\`--for owner --note … --why …\`).
   Record it: \`node packages/agent-pool/src/watch.mjs release-fix --wait <increment>\`. The alarm stays quiet while the wait holds,

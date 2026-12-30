@@ -204,4 +204,21 @@ const onMainVerb = verb({
   },
 });
 
-export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb];
+const falseAlarmVerb = verb({
+  consumers: ["agent"],
+  command: { family: "quality", name: "false-alarm", summary: "mark a line of the owner's words judged failed as a false alarm, with why: kept with the verdict for the count, clearing nothing", usage: "quality false-alarm <increment> <drive> --reason <why>" },
+  tool: servedAs("quality_false_alarm"),
+  writes: true,
+  inputs: {
+    increment: { kind: "text", word: 0, describe: "the increment whose change was reviewed" },
+    drive: { kind: "text", word: 1, describe: "the drive of his line judged failed, as the brief names it" },
+    reason: { kind: "text", describe: "why the failure was a false alarm" },
+  },
+  async act({ increment, drive, reason }, context: QualityVerbContext) {
+    const { falseAlarmText, openReviews } = await import("../index.js");
+    await (await openReviews(server(context))).falseAlarm(context.library.name, increment, drive, reason);
+    return { text: falseAlarmText(drive) };
+  },
+});
+
+export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb, falseAlarmVerb];

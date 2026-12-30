@@ -47,7 +47,7 @@ test("14.2 · the tool this package registers answers the checks reading as data
 
     const tools: Record<string, (args: object, call: { library: typeof library }) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
     qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
-    assert.deepEqual(Object.keys(tools), ["quality_checks", "quality_ledger", "quality_load", "quality_brief", "quality_take", "quality_drives", "quality_on_main", "quality_answer", "quality_standing", "quality_grant", "quality_panel", "graduate_check"]);
+    assert.deepEqual(Object.keys(tools), ["quality_checks", "quality_ledger", "quality_load", "quality_brief", "quality_take", "quality_drives", "quality_on_main", "quality_false_alarm", "quality_answer", "quality_standing", "quality_grant", "quality_panel", "graduate_check"]);
     const answer = await tools.quality_checks!({}, { library });
 
     assert.equal(answer.text, [

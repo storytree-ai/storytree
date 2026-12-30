@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const SRC = fileURLToPath(new URL("./", import.meta.url));
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
@@ -62,18 +62,7 @@ function repository(name, files) {
   return { root, commit };
 }
 
-function start(program, { imports = [], args = [], cwd = temp, extra = {}, input = "" } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports, program, ...args], { cwd, env: { ...env, ...extra }, timeout: 60_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status, signal) => resolve({ status, signal, stdout, stderr }));
-    child.stdin.end(input);
-  });
-}
+const start = (program, { imports = [], args = [], cwd = temp, extra = {}, input = "" } = {}) => runNode([...imports, program, ...args], { cwd, env: { ...env, ...extra }, timeout: 60_000, input });
 
 const said = ({ stdout, stderr }) => stdout + stderr;
 

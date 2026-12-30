@@ -3,6 +3,7 @@
   "exceptions": {
     "factor.ts": "1 · The environment's factor",
     "remove.ts": "3 · Removing a test's folders",
-    "retry.ts": "4 · Retrying a test's step"
+    "retry.ts": "4 · Retrying a test's step",
+    "start-node.ts": "5 · Starting a Node program"
   }
 }

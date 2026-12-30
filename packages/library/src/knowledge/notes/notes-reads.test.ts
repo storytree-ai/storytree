@@ -243,7 +243,7 @@ test("6.46 · library search and read, and the search_notes and open tools, read
   assert.ok(searched.text.includes(sitePlan.id) && !searched.text.includes(howToWork.id), "the product's decision, not the factory's");
   const read = await verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: productName }, fromFactory, WORDS);
   assert.match(read.text, new RegExp(`^project ${productName}:[\\s\\S]*${sitePlan.id}`));
-  await assert.rejects(verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: undefined }, fromFactory, WORDS), /no record .* in this project/, "named nowhere, it reads the folder's own");
+  await assert.rejects(verbOf("read").act({ ids: [sitePlan.id], linked: false, field: undefined, out: undefined, project: undefined }, fromFactory, WORDS), new RegExp(`no record .* in project "${factoryName}"`), "named nowhere, it reads the folder's own");
 
   const all = await verbOf("search").act({ words: ["land", "by", "pull", "request"], limit: undefined, history: false, kind: ["decision"], project: ["all"] }, fromProduct, WORDS);
   const own = all.text.indexOf(`project ${productName}:`);

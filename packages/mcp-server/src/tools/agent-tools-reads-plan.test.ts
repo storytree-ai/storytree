@@ -425,7 +425,7 @@ test("9.39 · A bare show_plan whose whole answer, text and data, runs past 40,0
 });
 
 test("9.40 · show_plan given a story's, a capability's or an arc's id gives that part whole; a story too large to give whole lists its capabilities with their contracts counted; an id the plan lacks, or one given with a closing window, is refused", async () => {
-  await withProject(async ({ folder, library }) => {
+  await withProject(async ({ project, folder, library }) => {
     const signup = await library.addStory({ title: "Visitor can sign up" });
     const form = await library.addCapability({ title: "Postcode form", story: signup.id, description: "A postcode form. ".repeat(3000) });
     await library.addContract({ title: "Rejects letters only", capability: form.id });
@@ -463,7 +463,7 @@ test("9.40 · show_plan given a story's, a capability's or an arc's id gives tha
 
       const missing = await agent.call("show_plan", { id: "story_000000000000" });
       assert.equal(missing.isError, true);
-      assert.match(missing.text, /Nothing in the plan has the id story_000000000000/);
+      assert.equal(missing.text, `Nothing in project "${project}" has the id story_000000000000: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`);
       const both = await agent.call("show_plan", { id: arc.id, closed: "today" });
       assert.equal(both.isError, true);
       assert.match(both.text, /not both/);

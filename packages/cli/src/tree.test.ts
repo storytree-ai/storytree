@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { connect } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 
-import { BuiltCommand, inWorld } from "./testing/cli.js";
+import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
@@ -67,6 +68,41 @@ test("10.3 `capability built` switches a capability's proposed flag off, `capabi
     const unknown = await world.run(["capability", "built", "capability_000000000000", "--project", world.project]);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stderr, /no capability "capability_000000000000"/);
+  });
+});
+
+test("10.20 · tree, contract and capability commands given a part the plan does not hold are refused naming the project searched", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    await library.addStory({ title: "Visitor can sign up" });
+    const other = uniqueProjectName();
+    const server = await connect({ url: testServerUrl() });
+    try {
+      await library.markFactory();
+      await (await server.openProject(other)).recordFactory(world.project);
+      const capability = "capability_000000000000";
+      const cases: [string[], string][] = [
+        [["tree", "No such story"], `no story "No such story" in project "${world.project}"`],
+        [["contract", "list", "No such story"], `no story or capability "No such story" in project "${world.project}"`],
+        [["contract", "show", "contract_000000000000"], `no contract "contract_000000000000" in project "${world.project}"`],
+        [["capability", "built", capability, "--project", world.project], `no capability "${capability}" in project "${world.project}"`],
+        [["capability", "proposed", capability, "--project", other], `no capability "${capability}" in project "${other}"`],
+      ];
+
+      const said: [string, number | null, string][] = [];
+      for (const [args] of cases) {
+        const ran = await world.run(args);
+        said.push([args.join(" "), ran.code, ran.stderr.split(/\r?\n/)[0]!]);
+      }
+
+      assert.deepEqual(said, cases.map(([args, message]) => [args.join(" "), 1, message]));
+    } finally {
+      try {
+        await server.close();
+      } finally {
+        await dropTestProjects([other]);
+      }
+    }
   });
 });
 
@@ -282,7 +318,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
     }
     const nowhere = await world.run(["contract", "list", "No such story"]);
     assert.equal(nowhere.code, 1);
-    assert.match(nowhere.stderr, /no story or capability "No such story" in this project/);
+    assert.match(nowhere.stderr, new RegExp(`no story or capability "No such story" in project "${world.project}"`));
 
     const unchecked = await world.run(["contract", "show", made!.id]);
     assert.match(unchecked.stdout, /reported: not checked/);
@@ -291,7 +327,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
     for (const id of ["contract_000000000000", capability.id]) {
       const unknown = await world.run(["contract", "show", id]);
       assert.equal(unknown.code, 1);
-      assert.match(unknown.stderr, new RegExp(`no contract "${id}" in this project`));
+      assert.match(unknown.stderr, new RegExp(`no contract "${id}" in project "${world.project}"`));
     }
   });
 });

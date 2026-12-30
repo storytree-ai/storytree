@@ -30,7 +30,7 @@ type Step =
 const NOTE_ID = /\b[a-z]+_[0-9a-f]{12}\b/;
 const NOTE_IDS = new RegExp(NOTE_ID.source, "g");
 const LIBRARY_READ = new RegExp(`storytree\\s+library\\s+read\\s+(${NOTE_ID.source})`, "g");
-const SEGMENTS = /(?<=^|[|;&(])(?=((?:[ \t]*[^\s|;&>]+)+))/gm;
+const SEGMENTS = /(?<=^|[|;&(])(?=([ \t]*[^\s|;&>]+(?:[ \t]+[^\s|;&>]+)*))/gm;
 const FILE_READERS = new Set(["cat", "head", "tail", "less", "more"]);
 const HEREDOC = /^<<(-?)[ \t]*(['"]?)([A-Za-z_][\w-]*)\2/;
 

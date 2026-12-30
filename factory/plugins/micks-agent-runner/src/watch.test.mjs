@@ -2302,6 +2302,87 @@ test("16.11 · after a flake retry, a merge-queue removal dated before the retry
   assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
 });
 
+const securityCheck = (name, run, completedAt) => ({ __typename: "CheckRun", name, status: "COMPLETED", conclusion: "FAILURE", completedAt,
+  detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/${run}0` });
+const redChecks = (...checks) => readPull(pull({ checks: [passed, ...checks] }), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+
+test("16.13 · after a flake retry that merged main, a security check that finished no later than the retry waits on that head, and one that finished after it starts the security fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.tick(30 * 60_000);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  const retried = (await saved(b)).fixes.at(-1);
+  assert.deepEqual([retried.flake, retried.head, retried.at], [true, "h1", minutes(30)]);
+  b.tick(40 * 60_000);
+  for (const finished of [minutes(20), "2026-10-10T12:30:00Z"]) {
+    b.looks[41] = redChecks(securityCheck("CodeQL", 7, finished));
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 0, `a check that finished ${finished}, no later than the merge of main, is covered by it, whatever its run`);
+  }
+  b.looks[41] = redChecks(securityCheck("CodeQL", 7, minutes(50)), securityCheck("secret-check", 8, minutes(20)));
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "the last of its security checks finished after the retry, so the retry does not cover the red");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*CodeQL, secret-check failed[^]*code-scanning\/alerts/);
+  assert.equal((await saved(b)).fixes.at(-1).security, true);
+});
+
+test("16.13 · after a flake retry that reran failed runs, a security check that finished before it waits only when its own run was rerun: one of another run or naming no run, or one that finished after it, starts the security fix session", async (t) => {
+  const retriedByRerun = async () => {
+    const b = await box(t);
+    const reruns = [];
+    b.options.refresh = async () => { throw new Error("the branch is up to date with main"); };
+    b.options.rerun = async (one) => { reruns.push(one.id); };
+    await handOff(b);
+    b.looks[41] = flaky();
+    await watchOnce(b.options);
+    assert.deepEqual(reruns, [5], "the retry reran run 5");
+    b.tick(10 * 60_000);
+    return b;
+  };
+  const own = await retriedByRerun();
+  own.looks[41] = redChecks(securityCheck("CodeQL", 5, minutes(-5)));
+  await watchOnce(own.options);
+  assert.equal(own.fixes.length, 0, "the rerun replaces that check, so the red is the one the retry was made for");
+  const uncovered = {
+    "the rerun run's check finished again after the retry": [securityCheck("CodeQL", 5, minutes(5))],
+    "a check of a run the retry did not rerun": [securityCheck("CodeQL", 7, minutes(-5))],
+    "one of two checks is of a run the retry did not rerun": [securityCheck("CodeQL", 5, minutes(-5)), securityCheck("secret-check", 7, minutes(-6))],
+    "a check that names no Actions run": [{ ...securityCheck("CodeQL", 5, minutes(-5)), detailsUrl: "https://github.com/storytree-ai/storytree/runs/5" }],
+  };
+  for (const [why, checks] of Object.entries(uncovered)) {
+    const b = await retriedByRerun();
+    b.looks[41] = redChecks(...checks);
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 1, `${why}: the retry does not cover it`);
+    assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*code-scanning\/alerts/, why);
+  }
+});
+
+test("16.13 · after a flake retry, a scan that analysed nothing on that head is rerun with no session while it has reruns left, and once they are spent starts an ordinary fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  const reruns = [];
+  b.options.refresh = async () => {};
+  b.options.rerun = async (one) => { reruns.push(one.id); };
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  b.tick(10 * 60_000);
+  const scan = redChecks(securityCheck("Analyze (c-cpp)", 7, minutes(5)));
+  const job = { name: "Analyze (c-cpp)", conclusion: "failure", steps: 4, failed: "Initialize CodeQL" };
+  const runs = (attempt) => [{ id: 7, attempt, status: "completed", repo: "storytree-ai/storytree", jobs: [job] }];
+  b.looks[41] = scanSetup(scan, runs(1), 0);
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [7], "the scan is rerun");
+  assert.equal(b.fixes.length, 0, "with no model session");
+  b.looks[41] = scanSetup(scan, runs(3), 0);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "its reruns are spent, and it finished after the retry");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*failed before analysing[^]*an infrastructure red/);
+  assert.doesNotMatch(b.fixes[0].brief, /code-scanning\/alerts/, "not the security brief");
+});
+
 test("4.36 · a pull request whose session cap is spent on flakes goes to the owner naming its flaky tests, each queued on or added to the one investigation of that test and none filed as friction, never back on its arc", async (t) => {
   const b = await box(t);
   b.options.cap = 3;
@@ -2436,6 +2517,17 @@ test("4.41 · a failed code-scanning or secret check is a security red, whatever
   assert.doesNotMatch(JSON.stringify(conflicting), /https?:/);
   assert.equal(readPull(pull({ checks: [passed, { ...scan("CodeQL"), conclusion: "SUCCESS" }, failed] }), options).security, undefined);
   assert.equal(readPull(pull({ checks: [scan("Analyze the logs")] }), options).security, undefined);
+});
+
+test("16.13 · the red a failed security check reads as says when the last of those security checks finished, and says nothing when none of them names a time", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const check = (name, completedAt = null) => ({ ...failed, name, completedAt });
+  const read = readPull(pull({ checks: [check("CodeQL", minutes(30)), check("secret-check", minutes(10)), check("Analyze (actions)"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(read.security, ["CodeQL", "secret-check", "Analyze (actions)"]);
+  assert.equal(read.failedAt, minutes(30));
+  const untimed = readPull(pull({ checks: [check("CodeQL"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(untimed.security, ["CodeQL"]);
+  assert.equal("failedAt" in untimed, false);
 });
 
 test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check queued on the linter arc with its capability prediction and an FYI, with no question", async (t) => {

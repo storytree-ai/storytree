@@ -1972,6 +1972,14 @@
             "by": "test-criterion",
             "reason": "A test can change a file of a capability its increment does not name, in a checkout, ask for a brief at both front doors and read the refusal with no brief recorded or saved, then list the capability and see the brief issued."
           }
+        },
+        {
+          "title": "15.99 · A code slice's or whole change's brief names each evidence bucket link its increment's body or outcome holds, once each and whole, as evidence a check asking whether a surface was looked at may rest on, and says how to open one; it carries none of the body's or outcome's other text, and with no such link says nothing of evidence links; a test slice's brief names none",
+          "description": "friction_80b31261e405: when a review lists no drive, the pictures a lane uploaded with `pnpm evidence:upload` and linked on its increment could not reach the code reviewer, who may not read the increment, so its frontend-QA check stayed unverified. Planned by storytree increment_0f63c592bd4d (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
+          }
         }
       ]
     },

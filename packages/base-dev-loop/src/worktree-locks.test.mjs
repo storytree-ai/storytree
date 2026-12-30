@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -158,7 +158,7 @@ test("3.19 · a takeover claim left by a process that has since died does not bl
 test("3.19 · several processes that meet one dead holder's lock at once each run their work, one at a time", async (t) => {
   const { gitDir, lock } = gitDirIn(t);
   const events = path.join(gitDirIn(t).gitDir, "events");
-  writeFileSync(lock, record(spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid));
+  writeFileSync(lock, record(2 ** 31 - 1));
   const script = `
 import { appendFileSync } from "node:fs";
 import { withInstallLock } from ${JSON.stringify(new URL("./worktree-locks.mjs", import.meta.url).href)};

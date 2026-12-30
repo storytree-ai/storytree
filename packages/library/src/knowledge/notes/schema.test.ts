@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, OWNER_TIME_ZONE, parseSchedule, SchemaError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 
 interface Library {
   readonly records: SchemaRecords;
@@ -46,19 +47,8 @@ const postgres: Backend = {
   },
 };
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("6.33", "a process's schedule, time zone and precheck are validated: good words (a daily schedule's grace among them) are kept, bad words, a grace on any but a daily schedule, an unknown time zone, a precheck not on the fixed list, or a time zone or precheck with no schedule are refused and named", async ({ records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("6.33 a process's schedule, time zone and precheck are validated: good words (a daily schedule's grace among them) are kept, bad words, a grace on any but a daily schedule, an unknown time zone, a precheck not on the fixed list, or a time zone or precheck with no schedule are refused and named", () => withLibrary(backend, async ({ records, transactions }) => {
     const process = { title: "Read the spend", description: "Daily spend reading", statement: "S", trigger: "T", steps: "1. Read", surfaces: "GCP", failureModes: "None" };
     const good = ["every run", "every hour", "every 2 hours", "Every 30 minutes", "every 1 day", "daily at 09:15", "daily at 09:15 and 21:15", "daily at 06:00, 12:00 and 18:00", "daily at 09:15, grace 2 hours", "daily at 06:00, 18:00, grace 90 minutes"];
     for (const [index, schedule] of good.entries()) {
@@ -96,9 +86,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), before, "nothing refused was written");
     await records.edit("process-0", { schedule: "every 4 hours", timeZone: "Australia/Perth" });
     assert.deepEqual(await records.get("process-0").then((record) => record?.fields), { ...process, schedule: "every 4 hours", timeZone: "Australia/Perth" });
-  });
+  }));
 
-  contract("6.34", "a process's schedule reads back as written and as its rule, a daily schedule's grace in minutes, its times in its own time zone or the owner's, and its precheck as written; one with no schedule reads as before", async ({ records }) => {
+  test("6.34 a process's schedule reads back as written and as its rule, a daily schedule's grace in minutes, its times in its own time zone or the owner's, and its precheck as written; one with no schedule reads as before", () => withLibrary(backend, async ({ records }) => {
     const process = { title: "Check the backups", description: "Backup check", statement: "S", trigger: "When the box starts", steps: "1. Look", surfaces: "Drive", failureModes: "None" };
     await records.create("process", process, { id: "process-plain" });
     await records.create("process", { ...process, schedule: "daily at 21:15 and 09:15" }, { id: "process-daily" });
@@ -120,9 +110,9 @@ for (const backend of [memory, postgres]) {
     assert.ok("refused" in parseSchedule("daily at 09:15, grace 2 hours grace 1 hour"), "the grace is everything after the first");
     await records.create("process", { ...process, schedule: "every run", precheck: "feedback-waiting" }, { id: "process-checked" });
     assert.equal(((await records.get("process-checked"))?.fields as { precheck?: string } | undefined)?.precheck, "feedback-waiting");
-  });
+  }));
 
-  contract("6.35", "a write to a principle, guardrail, pattern, process, agent role or decision carries the mark of the outside text its writer had read; a write of any other kind carries none", async ({ records, transactions }) => {
+  test("6.35 a write to a principle, guardrail, pattern, process, agent role or decision carries the mark of the outside text its writer had read; a write of any other kind carries none", () => withLibrary(backend, async ({ records, transactions }) => {
     const read = ["gh issue view 7"];
     let asked = 0;
     const writer = { actor: "session:one", outsideRead: async () => { asked += 1; return read; } };
@@ -144,8 +134,8 @@ for (const backend of [memory, postgres]) {
       ["principle", "updated", undefined],
       ["principle", "retired", read],
     ]);
-  });
-}
+  }));
+});
 
 function untyped(value: unknown): never {
   return value as never;

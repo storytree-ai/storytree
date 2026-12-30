@@ -35,7 +35,7 @@ export async function pageStorage(page: Page): Promise<Record<string, string>> {
 
 const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".map": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".glb": "model/gltf-binary" };
 
-export async function withCapture<T>({ folder, name, dist, softwareGL = true, closeGraceMs }: CaptureOptions, run: (context: PageContext) => Promise<T>): Promise<T> {
+export async function withCapture<T>({ folder, name, dist, softwareGL, closeGraceMs }: CaptureOptions, run: (context: PageContext) => Promise<T>): Promise<T> {
   const out = captureOutput(folder, name === undefined ? {} : { name });
   const server = dist === undefined ? undefined : createServer((request, response) => {
     try {
@@ -57,7 +57,7 @@ export async function withCapture<T>({ folder, name, dist, softwareGL = true, cl
     });
     const address = server?.address();
     const origin = address && typeof address === "object" ? `http://127.0.0.1:${address.port}` : undefined;
-    browser = await launch(undefined, { softwareGL });
+    browser = await launch(undefined, softwareGL === undefined ? {} : { softwareGL });
     return await run({ browser, origin, out });
   } finally {
     try { if (browser !== undefined) await closeBrowser(browser, { afterDisconnectMs: closeGraceMs }); }

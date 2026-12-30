@@ -1,5 +1,5 @@
 import type { Line, Precheck, SchemaRecord, Storytree } from "@storytree/library";
-import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
 import { dueAt } from "./due.js";
@@ -120,7 +120,7 @@ const ran = verb({
   async act({ process, outcome, note }, context: SessionVerbContext) {
     if (!(OUTCOMES as readonly string[]).includes(outcome)) throw new VerbRefusal(`A run's outcome is ok, concern, failed, missed or skipped, not "${outcome}".`, { misuse: true });
     const record = await context.library.get(process);
-    if (record === null || record === undefined || record.type !== "process") throw new VerbRefusal(`${process} is no process record: give a scheduled process's id, as schedule due lists it.`);
+    if (record === null || record === undefined || record.type !== "process") throw new VerbRefusal(`${process} is no process record${record ? "" : inProject(context.library.name)}: give a scheduled process's id, as schedule due lists it.`);
     const fields = record.fields as SchemaRecord<"process">["fields"];
     if (fields.schedule === undefined) throw new VerbRefusal(`${process} (${fields.title}) has no schedule, so no run of it is recorded: an agent runs it when its trigger applies.`);
     let found: string | undefined;

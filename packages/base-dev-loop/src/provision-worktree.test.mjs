@@ -383,7 +383,7 @@ test("3.19 · an install that throws releases its lock, and the next provision i
 
 test("3.19 · a lock whose process has ended is taken over at once, though just made, and released after the install", async (t) => {
   const { root, gitDir, lockFile } = await gitWorktree(t, "fresh");
-  const gone = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
+  const gone = 2 ** 31 - 1;
   writeFileSync(lockFile, JSON.stringify({ pid: gone }));
   const ran = [];
   const result = provision({ root, install: linkingInstall(ran), lock: { waitMs: 500, pollMs: 10 } });

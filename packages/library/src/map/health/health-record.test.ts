@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect } from "../../project/index.js";
 import { MissingReferenceError, NewerSchemaError, type RecordType } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { healthId, type HealthEntry } from "./index.js";
 import {
   assertTimestamp,
@@ -12,7 +13,6 @@ import {
   byColumn,
   byWriter,
   columnOf,
-  contractOn,
   countNodes,
   healthFields,
   healthInTree,
@@ -31,10 +31,8 @@ import {
   withHealth,
 } from "./testing/health-record.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("5.1", "a node with no health entries reads reported: not-checked, verified: not-checked", async ({ health, work, flight, records, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("5.1 a node with no health entries reads reported: not-checked, verified: not-checked", () => withLibrary(backend, async ({ health, work, flight, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
     const contract = await work.addContract({ title: "Rejects a bad email", capability: capability.id });
@@ -67,9 +65,9 @@ for (const backend of BACKENDS) {
       assert.deepEqual(await health.healthHistory(id), [], `healthHistory(${JSON.stringify(id)})`);
     }
     assert.deepEqual(await transactions.history(), history, "reading health writes nothing");
-  });
+  }));
 
-  contract("5.2", "after an agent reports a contract passing, it reads reported: passing, verified: not-checked", async ({ health, work, transactions }) => {
+  test("5.2 after an agent reports a contract passing, it reads reported: passing, verified: not-checked", () => withLibrary(backend, async ({ health, work, transactions }) => {
     const { contract, sibling } = await smallPlan(work);
 
     const start = Date.now();
@@ -119,9 +117,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(health.recordVerified(contract.id, "failing", { by: "story\u0000tree" }), schemaError("health", ["by"]));
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
     assert.deepEqual(await health.health(contract.id), latest, "the contract still reads its last entry");
-  });
+  }));
 
-  contract("5.3", "after storytree records the same contract verified failing, both columns are kept side by side (reported: passing, verified: failing)", async ({ health, work, transactions }) => {
+  test("5.3 after storytree records the same contract verified failing, both columns are kept side by side (reported: passing, verified: failing)", () => withLibrary(backend, async ({ health, work, transactions }) => {
     const { contract, sibling } = await smallPlan(work);
 
     const reported = await health.reportHealth(contract.id, "passing", { by: "agent" });
@@ -157,9 +155,9 @@ for (const backend of BACKENDS) {
       reported: { state: "not-checked" },
       verified: { state: "passing", by: "storytree", at: seen.at },
     });
-  });
+  }));
 
-  contract("5.4", "a capability or story's health is rolled up from its contracts, column by column: failing if any is failing, passing only if there is one and all are passing, otherwise not-checked", async ({ health, work, records }) => {
+  test("5.4 a capability or story's health is rolled up from its contracts, column by column: failing if any is failing, passing only if there is one and all are passing, otherwise not-checked", () => withLibrary(backend, async ({ health, work, records }) => {
     const S = await work.addStory({ title: "Visitor can sign up" });
     const A = await work.addCapability({ title: "Email form", story: S.id });
     const A1 = await work.addContract({ title: "Rejects a bad email", capability: A.id });
@@ -231,9 +229,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await health.health(B.id), { reported: { state: "failing" }, verified: { state: "passing" } });
     assert.deepEqual(await health.health(F.id), UNCHECKED);
     assert.deepEqual(await health.health(S.id), { reported: { state: "passing" }, verified: { state: "passing" } });
-  });
+  }));
 
-  contract("5.5", "every reported or verified health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", async ({ health, work, flight, records, transactions }) => {
+  test("5.5 every reported or verified health entry is kept in history with who wrote it and when, and an entry for a node that does not exist is refused", () => withLibrary(backend, async ({ health, work, flight, records, transactions }) => {
     const { story, capability, contract, sibling } = await smallPlan(work);
 
     const start = Date.now();
@@ -304,9 +302,9 @@ for (const backend of BACKENDS) {
     await transactions.save({ id: siblingRecord.id, type: "health", version: 2, fields: { ...siblingRecord.fields, state: "failing" } });
     await assert.rejects(health.health(sibling.id), NewerSchemaError);
     await assert.rejects(health.healthHistory(sibling.id), NewerSchemaError);
-  });
+  }));
 
-  contract("5.7", "a verified entry carries the kind of skip that left it not checked and the earlier verdict it did not reproduce, read back as written", async ({ health, work }) => {
+  test("5.7 a verified entry carries the kind of skip that left it not checked and the earlier verdict it did not reproduce, read back as written", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     await work.setProposed(capability.id, false);
     const failed = await health.recordVerified(contract.id, "failing", { by: "storytree test run" });
@@ -330,9 +328,9 @@ for (const backend of BACKENDS) {
     assert.equal("skip" in plain, false, "an entry without a skip has none");
     assert.equal("was" in plain, false, "an entry without an earlier verdict has none");
     await assert.rejects(health.recordVerified(sibling.id, "not-checked", { skip: untyped("because") }), schemaError("health", ["skip"]));
-  });
+  }));
 
-  contract("5.17", "a verified entry carries where it was seen, verified locally or read from CI, read back as written; one written without it has none", async ({ health, work }) => {
+  test("5.17 a verified entry carries where it was seen, verified locally or read from CI, read back as written; one written without it has none", () => withLibrary(backend, async ({ health, work }) => {
     const { contract, sibling } = await smallPlan(work);
     const local = await health.recordVerified(contract.id, "passing", { by: "factory plugin's tests", source: "local" });
     assert.equal(local.source, "local");
@@ -347,9 +345,9 @@ for (const backend of BACKENDS) {
     await health.recordVerified(sibling.id, "passing", { by: "storytree test run" });
     assert.equal("source" in (await health.health(sibling.id)).verified, false, "an entry written without a source has none");
     await assert.rejects(health.recordVerified(sibling.id, "passing", { source: untyped("laptop") }), schemaError("health", ["source"]));
-  });
+  }));
 
-  contract("5.25", "a verified entry keeps the names of the tests that judged it, read back as written; one written without them has none", async ({ health, work }) => {
+  test("5.25 a verified entry keeps the names of the tests that judged it, read back as written; one written without them has none", () => withLibrary(backend, async ({ health, work }) => {
     const { contract, sibling } = await smallPlan(work);
     const tests = ["4.47 · the fold names its tests", "4.47 · a contract no run judged says neither"];
     const written = await health.recordVerified(contract.id, "passing", { by: "storytree test run", source: "local", tests });
@@ -361,9 +359,9 @@ for (const backend of BACKENDS) {
 
     await health.recordVerified(sibling.id, "passing", { by: "storytree test run" });
     assert.equal("tests" in (await health.health(sibling.id)).verified, false, "an entry written without test names has none");
-  });
+  }));
 
-  contract("5.27", "a contract's newest verified entry read from CI is kept beside its newest verified entry, so a later local entry never replaces it; one CI never read carries none", async ({ health, work }) => {
+  test("5.27 a contract's newest verified entry read from CI is kept beside its newest verified entry, so a later local entry never replaces it; one CI never read carries none", () => withLibrary(backend, async ({ health, work }) => {
     const { contract, sibling } = await smallPlan(work);
     const ci = await health.recordVerified(contract.id, "failing", { by: "the project's CI", source: "ci" });
     const local = await health.recordVerified(contract.id, "passing", { by: "storytree test run", source: "local" });
@@ -378,9 +376,9 @@ for (const backend of BACKENDS) {
 
     await health.recordVerified(sibling.id, "passing", { by: "storytree test run", source: "local" });
     assert.equal("ci" in (await health.health(sibling.id)), false, "CI never read it: none");
-  });
+  }));
 
-  contract("5.29", "recordVerifiedAll writes in one write each verdict that tells nothing, as recordVerified would, leaves each that would tell for recordVerified, and refuses them all for one that names no live contract", async ({ health, work, records, transactions }) => {
+  test("5.29 recordVerifiedAll writes in one write each verdict that tells nothing, as recordVerified would, leaves each that would tell for recordVerified, and refuses them all for one that names no live contract", () => withLibrary(backend, async ({ health, work, records, transactions }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const failing = await work.addContract({ title: "Refuses a blank email", capability: capability.id });
     const mended = await work.addContract({ title: "Trims the email", capability: capability.id });
@@ -407,9 +405,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(health.recordVerifiedAll([{ contractId: contract.id, state: "passing" }, { contractId: capability.id, state: "passing" }]), MissingReferenceError);
     await assert.rejects(health.recordVerifiedAll([{ contractId: contract.id, state: "passing" }, { contractId: contract.id, state: "failing" }]), RangeError);
     assert.deepEqual(await transactions.history(), before, "a refusal writes nothing");
-  });
+  }));
 
-  contract("5.38", "single and batched CI writes keep the second ci verdict current, only the created ci history row, and both verified entries", async ({ health, work, transactions }) => {
+  test("5.38 single and batched CI writes keep the second ci verdict current, only the created ci history row, and both verified entries", () => withLibrary(backend, async ({ health, work, transactions }) => {
     const { contract, sibling } = await smallPlan(work);
     const ci = { by: "the project's CI", source: "ci" as const };
 
@@ -435,9 +433,9 @@ for (const backend of BACKENDS) {
       );
       assert.deepEqual(await health.healthHistory(nodeId), [firstWrite, secondWrite], "verified history still holds both writes");
     }
-  });
+  }));
 
-  contract("5.39", "a single write whose state, tests and source equal the column's current ones, any state failing included, updates the current entry but adds no history entry; changing any one of the three adds one", async ({ health, work, transactions }) => {
+  test("5.39 a single write whose state, tests and source equal the column's current ones, any state failing included, updates the current entry but adds no history entry; changing any one of the three adds one", () => withLibrary(backend, async ({ health, work, transactions }) => {
     const { contract, sibling } = await smallPlan(work);
     const verifiedRows = async (id: string): Promise<number> => (await transactions.history({ id: healthId(id, "verified") })).length;
 
@@ -485,9 +483,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await health.healthHistory(sibling.id), [bare, withTests], "naming tests where there were none: an entry");
     const dropped = await health.recordVerified(sibling.id, "passing", { by: "run 4" });
     assert.deepEqual(await health.healthHistory(sibling.id), [bare, withTests, dropped], "naming none where there were some: an entry");
-  });
+  }));
 
-  contract("5.39", "a repeated report adds no history entry while the reported column reads the newest, and the other column's entries never count as its current", async ({ health, work }) => {
+  test("5.39 a repeated report adds no history entry while the reported column reads the newest, and the other column's entries never count as its current", () => withLibrary(backend, async ({ health, work }) => {
     const { contract } = await smallPlan(work);
     const reported = await health.reportHealth(contract.id, "passing", { by: "agent-a", note: "3 of 3 pass" });
     await later();
@@ -508,9 +506,9 @@ for (const backend of BACKENDS) {
     const failingOnceMore = await health.reportHealth(contract.id, "failing", { by: "agent-d", note: "and again" });
     assert.deepEqual(await health.healthHistory(contract.id), [reported, verified, failing, back, failingAgain], "a repeated failing report adds no entry: the turn to failing is the one");
     assert.deepEqual((await health.health(contract.id)).reported, columnOf(failingOnceMore));
-  });
+  }));
 
-  contract("5.39", "recordVerifiedAll adds a history entry for each verdict that changes its contract's state, tests or source and none for one that repeats them, updating every current entry", async ({ health, work, transactions }) => {
+  test("5.39 recordVerifiedAll adds a history entry for each verdict that changes its contract's state, tests or source and none for one that repeats them, updating every current entry", () => withLibrary(backend, async ({ health, work, transactions }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const third = await work.addContract({ title: "Trims the email", capability: capability.id });
     const ci = { by: "storytree test run on CI", source: "ci" as const };
@@ -544,8 +542,8 @@ for (const backend of BACKENDS) {
     await later();
     await health.recordVerifiedAll([{ contractId: contract.id, state: "passing", options: { by: "a local run", source: "local", tests: ["1.1 · a"] } }]);
     assert.deepEqual((await health.healthHistory(contract.id)).map(({ source }) => source), ["ci", "local"], "a changed source adds one");
-  });
-}
+  }));
+});
 
 async function raceReports({ health, transactions }: Pick<Library, "health" | "transactions">, contract: { readonly id: string }, history: readonly HealthEntry[]): Promise<HealthEntry[]> {
   await warmUp(transactions);

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
@@ -237,7 +236,7 @@ test("6.2 · the production prep-wake door takes each question's own capacity-1 
       assert.ok(held.rows[0]!.reason.includes(journal.unit), "the lease holder is keyed by the attempt's exact systemd unit");
       assert.ok(held.rows[0]!.held_at instanceof Date);
 
-      const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
+      const exited = 2 ** 31 - 1;
       await db.query("UPDATE lease_tickets SET pid = $1 WHERE ticket = $2", [exited, journal.leaseTicket]);
       try {
         const otherDir = path.join(box.home, "other-prep");

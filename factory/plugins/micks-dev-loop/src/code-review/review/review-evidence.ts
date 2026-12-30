@@ -10,6 +10,14 @@ import type { Brief, TestEvidence } from "./review-types.js";
 
 const PLUGIN_FILE = /^(?:factory\/)?plugins\/([^/]+)\/(.+)$/;
 
+const EVIDENCE_ADDRESS = String.raw`https://storage\.cloud\.google\.com/[a-z0-9-]+-evidence/`;
+const EVIDENCE_LINK = new RegExp(String.raw`\]\((${EVIDENCE_ADDRESS}(?:[^()\r\n]|\([^()\r\n]*\))*)\)|${EVIDENCE_ADDRESS}(?:[^\s<>"\x60()[\]]|\([^\s()]*\)|\[[^\s[\]]*\])*(?<![.,;:!?'*])`, "g");
+
+export function evidenceLinks(increment: Readonly<Record<string, unknown>>): string[] {
+  const { body, outcome } = increment as { body?: string; outcome?: { note?: string } };
+  return [...new Set([body, outcome?.note].flatMap((text) => [...(text ?? "").matchAll(EVIDENCE_LINK)].map(([bare, linked]) => linked ?? bare)))];
+}
+
 function checkouts(brief: Brief, root: string | undefined): { folder: string; head: string }[] {
   const own = root !== undefined && brief.mark !== undefined && diffFiles(brief.diff).length > 0 ? [{ folder: root, head: brief.mark.head }] : [];
   const factory = brief.factory?.folder !== undefined && brief.factory.mark !== undefined && diffFiles(brief.factory.diff ?? "").length > 0 ? [{ folder: brief.factory.folder, head: brief.factory.mark.head }] : [];

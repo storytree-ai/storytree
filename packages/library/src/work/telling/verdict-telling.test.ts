@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { HealthRecord } from "../../map/index.js";
-import { BACKENDS, contractOn, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
+import { BACKENDS, later, onlyHealth, smallPlan } from "../../map/health/testing/health-record.js";
 import type { FieldsOf } from "../../records/index.js";
 import { arcMessages } from "../in-flight/arc-messages.js";
 import { WorkInFlight } from "../in-flight/work-in-flight.js";
 import { fyiMethods } from "../questions/fyi-inbox.js";
 import { VerdictTelling } from "./verdict-telling.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("32.5", "a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause, what is being done and the reason broken; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own, with no reason; a verdict that stays as it was records none", async ({ work, flight, records }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("32.5 a contract's verified verdict that turns failing, or stays failing after a fix it was waiting on, records an FYI with its cause, what is being done and the reason broken; an unheard still-red FYI folds a later still-red for the same contract and released work into itself with the count and latest time; a turn to passing records its own, with no reason; a verdict that stays as it was records none", () => withLibrary(backend, async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const { capability, contract, sibling } = await smallPlan(work);
     const told = async (act: () => Promise<unknown>) => {
@@ -107,9 +107,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await told(() => health.recordVerified(contract.id, "passing", { by: "run 9" })), [], "a verdict that stays green tells nothing more");
     assert.deepEqual(await told(() => health.reportHealth(sibling.id, "failing")), [], "an agent's report is no verdict");
     assert.equal(((await records.get(fix.id))?.fields as { waitsFor?: unknown }).waitsFor, undefined, "the release 10.44 does is unchanged");
-  });
+  }));
 
-  contract("32.5", "an unheard still-red FYI written with no reason names the reason broken, and reaches the owner, once a later still-red folds into it", async ({ work, flight, records }) => {
+  test("32.5 an unheard still-red FYI written with no reason names the reason broken, and reaches the owner, once a later still-red folds into it", () => withLibrary(backend, async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const { capability, contract } = await smallPlan(work);
     await health.recordVerified(contract.id, "failing", { by: "run 1" });
@@ -135,9 +135,9 @@ for (const backend of BACKENDS) {
     assert.ok(folded[0]!.fields.what.includes("retry still accepts bad@"), folded[0]!.fields.what);
     assert.equal(folded[0]!.fields.reason, "broken", "the fold names what is broken");
     assert.deepEqual(await offered(), [first!.id], "so it reaches the owner");
-  });
+  }));
 
-  contract("32.11", "a verdict FYI the telling writes about a contract (Red, Green again, Still red after a fix) names as replaces every earlier verdict FYI about that contract not already replaced, heard or not, and a Green again also every other FYI about the contract, from any writer, written at or after the Red that opened the run of verdicts (that Red live or replaced), so the arc's messages hold only the newest verdict; one already replaced is not named again, and a Red or Still red after a fix replaces only verdict FYIs, an FYI about the contract written before that Red and a verdict or other FYI on another contract are untouched", async ({ work, flight, records, transactions }) => {
+  test("32.11 a verdict FYI the telling writes about a contract (Red, Green again, Still red after a fix) names as replaces every earlier verdict FYI about that contract not already replaced, heard or not, and a Green again also every other FYI about the contract, from any writer, written at or after the Red that opened the run of verdicts (that Red live or replaced), so the arc's messages hold only the newest verdict; one already replaced is not named again, and a Red or Still red after a fix replaces only verdict FYIs, an FYI about the contract written before that Red and a verdict or other FYI on another contract are untouched", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const health = new HealthRecord(records, work, flight);
     const inbox = fyiMethods(records);
     const { capability, contract, sibling } = await smallPlan(work);
@@ -211,9 +211,9 @@ for (const backend of BACKENDS) {
     const named = (await records.list("fyi")).flatMap(({ fields }) => fields.replaces ?? []);
     assert.ok(![sibRed.id, elsewhere.id, note.id, afterGreen.id].some((id) => named.includes(id)), "and no verdict FYI names it, an FYI on it, or an FYI about the contract from before the run's Red as replaced");
     assert.equal((await replacesOf(sibRed.id)).replaces, undefined);
-  });
+  }));
 
-  contract("32.6", "a verified verdict's turn since a given time that told nothing, its writer's role refusing the FYI (3.20), is told at the verdict's own time: red, green again, and a fix it was waiting on released as still red; a turn told when it was written, a verdict that stayed as it was and a second telling tell nothing more", async ({ work, flight, records }) => {
+  test("32.6 a verified verdict's turn since a given time that told nothing, its writer's role refusing the FYI (3.20), is told at the verdict's own time: red, green again, and a fix it was waiting on released as still red; a turn told when it was written, a verdict that stayed as it was and a second telling tell nothing more", () => withLibrary(backend, async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", by: string) =>
@@ -288,9 +288,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await foldedFyis(), folded, "and changes no FYI");
     assert.deepEqual(await flight.tellUntold(after), [], "told again, nothing");
     assert.deepEqual(await foldedFyis(), folded);
-  });
+  }));
 
-  contract("32.9", "a failing verified verdict naming a flaky test parks one investigation increment for that test, on that test's own arc, or attaches the flake as evidence to the investigation already open for it; telling again adds nothing, and a failing verdict naming no flaky test parks none", async ({ work, flight, records }) => {
+  test("32.9 a failing verified verdict naming a flaky test parks one investigation increment for that test, on that test's own arc, or attaches the flake as evidence to the investigation already open for it; telling again adds nothing, and a failing verdict naming no flaky test parks none", () => withLibrary(backend, async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", note: string, flaky?: string[]) =>
@@ -355,9 +355,9 @@ for (const backend of BACKENDS) {
     const parked = (await open()).find(({ id }) => id === fresh)!;
     assert.ok(parked.fields.body.includes("the watcher") && parked.fields.links?.includes(contract.id), "a test first found elsewhere parks its investigation, saying who parked it");
     assert.notEqual(parked.fields.arc, fields.arc, "on that test's own arc");
-  });
+  }));
 
-  contract("32.9", "a flake of a test whose file name an open increment on another arc names in its title joins that increment, once, and parks no arc; once the test has an open investigation on its own arc, that one is joined instead", async ({ work, flight, records }) => {
+  test("32.9 a flake of a test whose file name an open increment on another arc names in its title joins that increment, once, and parks no arc; once the test has an open investigation on its own arc, that one is joined instead", () => withLibrary(backend, async ({ work, flight, records }) => {
     const { story } = await smallPlan(work);
     const file = "packages/forms/src/email.test.ts";
     const seen = (at: string) => ({ test: file, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
@@ -384,18 +384,18 @@ for (const backend of BACKENDS) {
     assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333")), own, "the test's own open investigation is joined, not another arc's increment naming the file");
     assert.ok((await bodyOf(own!)).body.includes("PR #3 at ccc3333"));
     assert.ok(!(await bodyOf(other.id)).body.includes("PR #3 at ccc3333"), "the other arc's increment gets no evidence");
-  });
+  }));
 
-  contract("32.9", "a flake investigation parked in storytree's own project carries a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", async ({ work, records }) => {
+  test("32.9 a flake investigation parked in storytree's own project carries a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, where an open parking naming neither is refused", () => withLibrary(backend, async ({ work, records }) => {
     const { story } = await smallPlan(work);
     const own = new WorkInFlight(records, work, "storytree");
     const id = await own.investigateFlake({ test: "packages/forms/src/email.test.ts", story: story.id, seen: "PR #1 at aaa1111", evidence: "PR #1 at aaa1111: timed out", found: "The watcher retried it", by: "the watcher" });
     assert.ok(id !== undefined, "the investigation is parked");
     const fields = (await records.get(id))!.fields as { noneNeeded?: string; capabilities?: string[] };
     assert.ok((fields.noneNeeded ?? "").trim() !== "" || (fields.capabilities ?? []).length > 0, `the parked increment carries a prediction: ${JSON.stringify(fields)}`);
-  });
+  }));
 
-  contract("32.12", "the one investigation of a flaky test records the test it fixes: a newly parked one has fixesTest equal to the flake's test, an unmarked open increment on the test's own arc that is joined is marked with it, and an increment joined only because its title names the test is not marked", async ({ work, flight, records }) => {
+  test("32.12 the one investigation of a flaky test records the test it fixes: a newly parked one has fixesTest equal to the flake's test, an unmarked open increment on the test's own arc that is joined is marked with it, and an increment joined only because its title names the test is not marked", () => withLibrary(backend, async ({ work, flight, records }) => {
     const { story } = await smallPlan(work);
     const file = "packages/forms/src/email.test.ts";
     const seen = (at: string, test = file) => ({ test, story: story.id, seen: at, evidence: `${at}: timed out`, found: "The watcher retried it", by: "the watcher" });
@@ -416,9 +416,9 @@ for (const backend of BACKENDS) {
     const named = await flight.addIncrement({ arc: otherArc.id, title: "Stop phone.test.ts timing out", objective: "Do it", body: "The steps.", noneNeeded: "Test work" });
     assert.equal(await flight.investigateFlake(seen("PR #3 at ccc3333", otherFile)), named.id, "the increment whose title names the test is joined");
     assert.equal((await markOf(named.id)).fixesTest, undefined, "an increment joined only by its title is not marked: another arc's work is not the test's investigation");
-  });
+  }));
 
-  contract("32.12", "no way to set an increment's fixesTest is offered: parking one and editing one with it leave it unmarked", async ({ work, flight, records }) => {
+  test("32.12 no way to set an increment's fixesTest is offered: parking one and editing one with it leave it unmarked", () => withLibrary(backend, async ({ work, flight, records }) => {
     await smallPlan(work);
     const arc = await flight.createArc({ title: "Fix sign-up", intent: "An intent", endState: "An end state" });
     const fields = { arc: arc.id, objective: "Do it", body: "The steps.", noneNeeded: "Test work" };
@@ -428,9 +428,9 @@ for (const backend of BACKENDS) {
     await flight.editIncrement(plain.id, { fixesTest: test } as never).catch(() => undefined);
     const marked = (await records.list("increment")).filter(({ fields: stored }) => (stored as { fixesTest?: string }).fixesTest !== undefined);
     assert.deepEqual(marked.map(({ id }) => id), [], "neither parking with fixesTest nor editing with it marks an increment");
-  });
+  }));
 
-  contract("32.10", "a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", async ({ work, flight, records }) => {
+  test("32.10 a flake whose verdict predates the landed close of its test's investigation parks nothing and adds no evidence when told again; a flake verdict after that close parks a new investigation on the same arc", () => withLibrary(backend, async ({ work, flight, records }) => {
     const health = new HealthRecord(records, work, flight);
     const ci = new HealthRecord(onlyHealth(records), work);
     const onCi = (id: string, state: "passing" | "failing", note: string, flaky?: string[]) =>
@@ -472,5 +472,5 @@ for (const backend of BACKENDS) {
     const body = next!.fields.body;
     assert.ok(body.includes(third), "its evidence is the flake after the close");
     assert.ok(!body.includes(first) && !body.includes(second), "and no flake that predates the close");
-  });
-}
+  }));
+});

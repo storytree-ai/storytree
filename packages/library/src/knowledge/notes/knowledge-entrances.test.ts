@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
 import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { Knowledge, type NewDefinition } from "../index.js";
 
 interface Library {
@@ -56,19 +57,8 @@ const NO_CAPABILITY = "capability_000000000000";
 
 const UNSTORABLE = ["story_\u0000", "story_\uD83C"];
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("6.30", "a decision can be the front cover of a story or a capability, and frontCovers lists a node's covers, founding first", async ({ knowledge, records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("6.30 a decision can be the front cover of a story or a capability, and frontCovers lists a node's covers, founding first", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const form = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
     const login = await records.create("capability", { title: "Login", story: story.id, proposed: true });
@@ -117,9 +107,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(unshelved?.fields, { status: "accepted", number: founding.fields.number, title: titles[0], text: "Chosen for the email form" }, "the mark is gone, and nothing else changed");
     assert.deepEqual(await knowledge.frontCovers(form.id), [...kept.slice(1), moved, replacement]);
     assert.deepEqual(await knowledge.relatedNotes(founding.id), [inside, replacement]);
-  });
+  }));
 
-  contract("31.22", "a front cover any of whose ids names anything but a live story or capability is refused, and nothing is written", async ({ knowledge, records, transactions }) => {
+  test("31.22 a front cover any of whose ids names anything but a live story or capability is refused, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const capability = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
     const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -175,9 +165,9 @@ for (const backend of [memory, postgres]) {
     await assertCreated(transactions, storyCover, "decision", { title: "Signup is one page", text: "Nothing to click through", frontCoverOf: [story.id] });
     const covered = await knowledge.editNote(decision.id, { frontCoverOf: capability.id });
     assert.deepEqual(covered?.fields, { ...decision.fields, frontCoverOf: [capability.id] });
-  });
+  }));
 
-  contract("6.31", "a note linking to a story, capability, contract, arc or health entry is refused, and nothing is written", async ({ knowledge, records, transactions }) => {
+  test("6.31 a note linking to a story, capability, contract, arc or health entry is refused, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const capability = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
     const arc = await records.create("arc", { title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -212,9 +202,9 @@ for (const backend of [memory, postgres]) {
     await assertCreated(transactions, defined, "definition", { term: "Everything", meaning: "All of it", links: notes });
     const relinked = await knowledge.editNote(note.id, { links: [decision.id, definition.id] });
     assert.deepEqual(relinked?.fields, { term: "Delivery", meaning: "Mailgun needs a verified domain", links: [decision.id, definition.id] });
-  });
+  }));
 
-  contract("6.28", "a link that would close a loop between notes, a note linking to itself included, is refused, naming the chain it closes, and nothing is written", async ({ knowledge, records, transactions }) => {
+  test("6.28 a link that would close a loop between notes, a note linking to itself included, is refused, naming the chain it closes, and nothing is written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const cover = await knowledge.recordDecision({ status: "accepted", title: "Use Mailgun", text: "Its API is the simplest", frontCoverOf: story.id });
     const below = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun needs a verified domain", links: [cover.id] });
@@ -236,8 +226,8 @@ for (const backend of [memory, postgres]) {
     const also = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun bills per message", links: [cover.id, below.id, deepest.id] });
     const relinked = await knowledge.editNote(role.id, { context: [deepest.id, below.id, also.id], rules: [cover.id] });
     assert.deepEqual(relinked?.type === "agent" && [relinked.fields.context, relinked.fields.rules], [[deepest.id, below.id, also.id], [cover.id]]);
-  });
-}
+  }));
+});
 
 function linkLoop(chain: readonly string[]): (error: unknown) => true {
   return (error) => {

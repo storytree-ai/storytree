@@ -2403,7 +2403,7 @@
           }
         },
         {
-          "title": "18.6 · A leak past a part on trial is written into its check's examples, and its place put on the part's open triage (18.13, 18.14), only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples is not written or put on a triage again (ADR-1281 D4, ADR-1677 D1).",
+          "title": "18.6 · A leak past a part on trial is written into its check's examples, on one line, and its place put on the part's open triage (18.13, 18.14), only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples, however a later review words its finding, is not written or put on a triage again (ADR-1281 D4, ADR-1677 D1).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can take a review whose reviewer hit leaks, read nothing written, then answer it fixed, or reject it and take a return accepting or not accepting the rejection, and read the example and the triage's place written only for the settled leak, once."

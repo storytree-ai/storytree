@@ -66,6 +66,8 @@ export interface Inversion {
   readonly to: string;
   readonly fanIn: { readonly from: number; readonly to: number };
   readonly imports: readonly Boundary[];
+  readonly planned: boolean | null;
+  readonly reexports: readonly string[];
 }
 
 export interface OutsideImport {
@@ -178,6 +180,12 @@ export function exportsOf(files: readonly SourceText[]): Map<string, string[]> {
   const byPath = new Map(files.map((file) => [file.path, file]));
   const known = new Map<string, Exported>();
   return new Map(files.map((file) => [file.path, [...exportedOf(file, byPath, known).names]]));
+}
+
+export function reexportsOf(files: readonly SourceText[]): Set<string> {
+  const isExport = (node: Node): boolean => node.type === "ExportAllDeclaration" || (node.type === "ExportNamedDeclaration" && !node.declaration);
+  const onlyPasses = (body: readonly Node[]): boolean => body.some(isExport) && body.every((node) => node.type === "ImportDeclaration" || isExport(node));
+  return new Set(files.filter((file) => onlyPasses(bodyOf(file))).map((file) => file.path));
 }
 
 export function importsOf(files: readonly SourceText[]): Import[] {
@@ -311,6 +319,21 @@ function beneathOf(met: readonly Met[], from: string, to: string): Boundary[] {
   return [...found.values()].map(({ from, to, types }) => ({ from, to, types: [...types].sort() })).sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 }
 
+function plannedReader(tree: Tree, chains: Chains): (from: string, to: string) => boolean | null {
+  const standsFor = (end: string): string[] => tree.nodes.flatMap(({ id }) => (chains.get(id)!.includes(end) ? tree.planned?.capabilitiesOf[id] ?? [] : []));
+  return (from, to) => {
+    const first = standsFor(from);
+    const second = new Set(standsFor(to));
+    if (first.length === 0 || second.size === 0) return null;
+    return first.some((capability) => (tree.planned?.dependsOn[capability] ?? []).some((on) => second.has(on)));
+  };
+}
+
+function reexportsBack(met: readonly Met[], from: string, to: string, reexports: ReadonlySet<string>): string[] {
+  const back = [...new Set(met.flatMap((edge) => (edge.mine === to && edge.sibling === from ? [edge.from] : [])))];
+  return back.every((file) => reexports.has(file)) ? back.sort() : [];
+}
+
 function levelsOf(sets: readonly string[][], siblingEdges: SiblingEdges, level: Map<string, number>): void {
   const setOf = new Map(sets.flatMap((set, which) => set.map((id) => [id, which] as const)));
   const setLevel = new Map<number, number>();
@@ -325,7 +348,7 @@ function levelsOf(sets: readonly string[][], siblingEdges: SiblingEdges, level: 
   }
 }
 
-function layersOf(tree: Tree, parentOf: ReadonlyMap<string, string>, siblingEdges: SiblingEdges, met: readonly Met[], fanInOf: (id: string) => number): { cycles: Cycle[]; inversions: Inversion[]; level: Map<string, number> } {
+function layersOf(tree: Tree, parentOf: ReadonlyMap<string, string>, siblingEdges: SiblingEdges, met: readonly Met[], fanInOf: (id: string) => number, plannedOf: (from: string, to: string) => boolean | null, reexports: ReadonlySet<string>): { cycles: Cycle[]; inversions: Inversion[]; level: Map<string, number> } {
   const groups = new Map<string | null, string[]>();
   for (const { id } of tree.nodes) {
     const parent = parentOf.get(id) ?? null;
@@ -341,7 +364,7 @@ function layersOf(tree: Tree, parentOf: ReadonlyMap<string, string>, siblingEdge
       cycles.push({ parent, members: set });
       for (const from of set) for (const to of siblingEdges.get(from) ?? []) {
         if (!set.includes(to) || fanInOf(from) <= fanInOf(to)) continue;
-        inversions.push({ parent, from, to, fanIn: { from: fanInOf(from), to: fanInOf(to) }, imports: beneathOf(met, from, to) });
+        inversions.push({ parent, from, to, fanIn: { from: fanInOf(from), to: fanInOf(to) }, imports: beneathOf(met, from, to), planned: plannedOf(from, to), reexports: reexportsBack(met, from, to, reexports) });
       }
     }
     levelsOf(sets, siblingEdges, level);
@@ -482,14 +505,14 @@ function technicalNamesOf(tree: Tree, parentOf: ReadonlyMap<string, string>): { 
   });
 }
 
-export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?: ReadonlyMap<string, readonly string[]>, outside: readonly OutsideImport[] = [], lines: ReadonlyMap<string, number> = new Map()): TreeStructure {
+export function treeStructureOf(tree: Tree, imports: readonly Import[], exports?: ReadonlyMap<string, readonly string[]>, outside: readonly OutsideImport[] = [], lines: ReadonlyMap<string, number> = new Map(), reexports: ReadonlySet<string> = new Set()): TreeStructure {
   const ids = new Set(tree.nodes.map(({ id }) => id));
   const parentOf = new Map(tree.nodes.flatMap(({ id, parent }) => (parent !== undefined && ids.has(parent) ? [[id, parent] as const] : [])));
   const chains = chainsOf(tree, parentOf);
   const owned = ownedOf(tree, imports, chains);
   const met = metOf(owned, chains);
   const siblingEdges = siblingEdgesOf(met);
-  const { cycles, inversions, level } = layersOf(tree, parentOf, siblingEdges, met, fanInCounter(tree, owned, outside, chains));
+  const { cycles, inversions, level } = layersOf(tree, parentOf, siblingEdges, met, fanInCounter(tree, owned, outside, chains), plannedReader(tree, chains), reexports);
   const lookups = lookupsOf(tree, chains, imports, exports);
   return {
     nodes: nodeStructuresOf(tree, chains, owned, level),

@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 const TSX = import.meta.resolve("tsx");
@@ -26,17 +25,7 @@ function link(target, at) {
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|NODE_TEST_CONTEXT$)/i.test(name)));
 
-function start(program, { cwd, imports = [] }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports, program], { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (program, { cwd, imports = [] }) => runNode([...imports, program], { cwd, env, timeout: 90_000 });
 
 test("16.4 · bins/build.ts started through a linked folder builds a command that runs into its package's dist and says so, as by its real path", async () => {
   const checkout = path.join(temp, "checkout");
@@ -58,8 +47,8 @@ test("16.4 · bins/build.ts started through a linked folder builds a command tha
 
   const real = await build(checkout);
   assert.deepEqual(real, {
-    said: { status: 0, stdout: `built ${path.join("packages", "cli", "dist", "storytree.mjs")}\n`, stderr: "" },
-    ran: { status: 0, stdout: "planted command\n", stderr: "" },
+    said: { status: 0, signal: null, stdout: `built ${path.join("packages", "cli", "dist", "storytree.mjs")}\n`, stderr: "" },
+    ran: { status: 0, signal: null, stdout: "planted command\n", stderr: "" },
   });
   assert.deepEqual(await build(linked), real);
 });

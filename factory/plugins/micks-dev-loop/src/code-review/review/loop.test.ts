@@ -989,10 +989,10 @@ test("14.4 · the quality tools and verbs that write the library are declared as
       tools[name] = act as never;
       if (options?.writes === true) writes.push(name);
     });
-    const writing = ["graduate_check", "quality_answer", "quality_grant", "quality_on_main", "quality_panel", "quality_take"];
+    const writing = ["graduate_check", "quality_answer", "quality_false_alarm", "quality_grant", "quality_on_main", "quality_panel", "quality_take"];
     assert.deepEqual(writes.sort(), writing, "every tool that writes, and no reader, is declared as writing");
     const verbs = QUALITY_FAMILIES.flatMap((family) => family.verbs).filter((verb) => "writes" in verb && verb.writes === true).map((verb) => ("name" in verb.command ? verb.command.name : ""));
-    for (const name of ["take", "on-main", "answer", "grant", "panel", "graduate"]) assert.ok(verbs.includes(name), `quality ${name} is declared as writing`);
+    for (const name of ["take", "on-main", "false-alarm", "answer", "grant", "panel", "graduate"]) assert.ok(verbs.includes(name), `quality ${name} is declared as writing`);
 
     await tools.quality_answer!({ hit: hit!.id, answer: "fixed" }, { library, storytree, project: "the-folders-own" });
     assert.deepEqual(await reviews.standing(library.name, increment), [], "the answer is kept under the named project's ledger");

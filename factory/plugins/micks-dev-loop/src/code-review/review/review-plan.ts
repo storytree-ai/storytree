@@ -13,6 +13,7 @@ import { boundRefusal, earlierHits, landedWaits, panelState, toJudge, unanswered
 import { briefedContract, byTitle, leftOutRules, linkedFields, listCapabilities, namedContracts } from "./review-contracts.js";
 import { PLAN_CHECKS, PLAN_PACKAGE, rulesCheck } from "./review-returns.js";
 import type { Brief, PlanRecord } from "./review-types.js";
+import { wordLines, wordsLive } from "./review-words.js";
 
 interface IncrementFields {
   readonly arc: string;
@@ -53,6 +54,8 @@ export async function issuePlanBrief(source: BriefSource, library: Library, chan
   if (record === null || record.type !== "increment") throw new Error(`${id} is not an increment in project "${project}": a plan is reviewed by its increment.`);
   const fields = record.fields as IncrementFields;
   if (fields.status === "closed") throw new Error(`${id} is closed: a plan is reviewed while its increment is open, so no plan brief is issued.`);
+  const { faults } = wordLines(fields.body);
+  if (wordsLive(source.now()) && faults.length > 0) throw new Error(`The plan of ${id} is not briefed: its "His words to drive" section must be a list of his quoted lines, each with every place it applies indented under it:\n${faults.map((fault) => `  ${fault}`).join("\n")}`);
 
   const rows = await source.reviewsTaken(project, change);
   const earlier = await earlierHits(source.pool, project, change);

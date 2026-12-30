@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { generateKeyPairSync, verify } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -10,7 +9,7 @@ import { join } from "node:path";
 import { mock, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const load = () => import("./lane-report.mjs").catch((error) => assert.fail(`lane-report.mjs does not load: ${error.message}`));
 
@@ -283,8 +282,8 @@ net.Socket.prototype.connect = function (...args) {
   env.HTTPS_PROXY = proxy;
   const script = fileURLToPath(new URL("./lane-report.mjs", import.meta.url));
   const cwd = fileURLToPath(new URL("../../..", import.meta.url));
-  const done = await new Promise((settled) => execFile(process.execPath, ["--import", "tsx", "--import", pathToFileURL(guard).href, script, ...args()], { cwd, env, timeout: 45_000 },
-    (error, stdout, stderr) => settled({ code: error ? error.code : 0, stdout, stderr, text: `${stdout}${stderr}` })));
+  const { status, stdout, stderr } = await runNode(["--import", "tsx", "--import", pathToFileURL(guard).href, script, ...args()], { cwd, env, timeout: 45_000 });
+  const done = { code: status, stdout, stderr, text: `${stdout}${stderr}` };
   return { done, direct };
 }
 

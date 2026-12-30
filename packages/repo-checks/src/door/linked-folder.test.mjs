@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const DOOR = "packages/repo-checks/src/door";
@@ -83,18 +83,7 @@ registerHooks({ load(url, context, nextLoad) {
   return `data:text/javascript,${encodeURIComponent(code)}`;
 }
 
-function start(folder, door, { args = [], imports = [], cwd = ROOT, input = "", vars = {} }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), path.join(folder, DOOR, door), ...args], { cwd, env: { ...env, ...vars }, timeout: 120_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-    child.stdin.end(input);
-  });
-}
+const start = (folder, door, { args = [], imports = [], cwd = ROOT, input = "", vars = {} }) => runNode([...imports.flatMap((each) => ["--import", each]), path.join(folder, DOOR, door), ...args], { cwd, env: { ...env, ...vars }, timeout: 120_000, input });
 
 const CASES = [
   {

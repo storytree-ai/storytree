@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 import { reportLockfileAdditions } from "./lockfile-additions.mjs";
 
@@ -48,7 +48,7 @@ test("3.1 · CI's lockfile report lists each external package a branch adds to p
   assert.equal(readFileSync(summary, "utf8").trim(), text.trim(), "the report is also the run's summary");
 });
 
-test("3.1 · run as a script from the repository's door, the lockfile report prints the packages the checkout's branch adds against origin/main on stdout and exits 0", (t) => {
+test("3.1 · run as a script from the repository's door, the lockfile report prints the packages the checkout's branch adds against origin/main on stdout and exits 0", async (t) => {
   const repo = mkdtempSync(path.join(tmpdir(), "lockfile-door-"));
   t.after(() => removeTemp(repo));
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -61,7 +61,7 @@ test("3.1 · run as a script from the repository's door, the lockfile report pri
   writeFileSync(path.join(repo, "pnpm-lock.yaml"), lock("tsx@4.20.0", "left-pad@1.0.0"));
   git("commit", "-qam", "branch");
   const door = fileURLToPath(new URL("../door/lockfile-additions.mjs", import.meta.url));
-  const run = spawnSync(process.execPath, [door], { encoding: "utf8", env: { ...process.env, GIT_DIR: path.join(repo, ".git"), GITHUB_STEP_SUMMARY: "" } });
+  const run = await runNode([door], { env: { ...process.env, GIT_DIR: path.join(repo, ".git"), GITHUB_STEP_SUMMARY: "" } });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stderr, "");
   assert.equal(run.stdout, "1 external package added to pnpm-lock.yaml:\n- left-pad@1.0.0 (new package)\n");

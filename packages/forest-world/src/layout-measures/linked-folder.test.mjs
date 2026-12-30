@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,7 +6,7 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const TSX = import.meta.resolve("tsx");
@@ -31,17 +30,7 @@ const linked = link(ROOT, path.join(temp, "linked"));
 
 const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"));
 
-function start(folder, program, { args = [], imports = [], cwd = ROOT }) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), path.join(folder, program), ...args], { cwd, env: ownEnv, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (folder, program, { args = [], imports = [], cwd = ROOT }) => runNode([...imports.flatMap((each) => ["--import", each]), path.join(folder, program), ...args], { cwd, env: ownEnv, timeout: 90_000 });
 
 function plantedCheckout() {
   const checkout = path.join(temp, "checkout");

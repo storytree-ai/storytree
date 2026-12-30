@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const PROGRAM = "packages/plugin-loader/src/compose/parts-list.ts";
@@ -30,17 +29,7 @@ const host = path.join(temp, "host");
 write(path.join(host, "package.json"), { name: "host", imports: { "#parts/verbs": "./verbs.ts" }, dependencies: { "@s/voice": "*" } });
 write(path.join(host, "node_modules", "@s", "voice", "package.json"), { name: "@s/voice", exports: { "./verbs": "./verbs.js" }, storytree: { verbs: [{ from: "./verbs", export: "VOICE_VERBS" }] } });
 
-function start(folder, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join(folder, PROGRAM), ...args], { cwd: ROOT, env: ownEnv, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (folder, args) => runNode(["--import", import.meta.resolve("tsx"), path.join(folder, PROGRAM), ...args], { cwd: ROOT, env: ownEnv, timeout: 90_000 });
 
 async function listInto(folder, name) {
   const file = path.join(temp, name);

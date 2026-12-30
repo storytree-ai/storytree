@@ -959,8 +959,7 @@
       "description": "The dispatcher actually running on the Mint box uses base storytree's pool-policy step before each survey, its pool health reads the same outage marker, and the stand-in mounts the base pool verbs while agent-pool is switched off. src/launch.mjs, src/health.mjs, src/policy-verbs.mjs and package.json (increment_c2f9b01a2419, ADR-1455 D1, D2; ADR-1216 D4).",
       "proposed": false,
       "dependsOn": [
-        "capability_1ff838825ebe",
-        "capability_7aecfc858e32"
+        "capability_1ff838825ebe"
       ],
       "contracts": [
         {

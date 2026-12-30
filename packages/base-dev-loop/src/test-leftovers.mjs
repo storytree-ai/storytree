@@ -43,11 +43,11 @@ export function killWindowsTree(pid, host) {
   }
 }
 
-export function stopServersUnder(folder, { keep = () => false, onUnread = () => {}, log = () => {}, host } = {}) {
+export function stopServersUnder(folder, { keep = () => false, onLeft = () => {}, log = () => {}, host } = {}) {
   const on = hostWith(host);
   const stopped = [];
   for (const server of serversUnder(folder, log, on)) {
-    if (server.unread) onUnread(server);
+    if (server.unread) onLeft(server);
     if (server.unread || keep(server)) continue;
     let failure = "";
     try {
@@ -57,10 +57,24 @@ export function stopServersUnder(folder, { keep = () => false, onUnread = () => 
       failure = `: ${error.message}`;
     }
     for (const until = on.now() + 10_000; isAlive(server.pid, on) && on.now() < until; ) on.pause(50);
-    if (isAlive(server.pid, on)) log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}${failure}`);
-    stopped.push(server);
+    if (isAlive(server.pid, on)) {
+      log(`could not stop the Postgres (pid ${server.pid}) on ${server.dataDir}${failure}`);
+      onLeft(server);
+    } else stopped.push(server);
   }
   return stopped;
+}
+
+export function endUnitTemp(temp, { log = () => {}, host } = {}) {
+  const left = [];
+  stopServersUnder(temp, { onLeft: (server) => left.push(server), log, host });
+  if (left.length > 0) log(keptLine(temp, left));
+  else void removeWhenFree(temp, { log: (message) => log(`the unit's temp folder: ${message}`) });
+}
+
+function keptLine(at, servers) {
+  const why = servers.some((server) => server.unread) ? "a live Postgres may use it, as its command line could not be read" : "its Postgres is still running, as it could not be stopped";
+  return `kept ${at}: ${why}`;
 }
 
 export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {}, host } = {}) {
@@ -78,10 +92,10 @@ export function sweepLeftovers({ tmp = tmpdir(), now = Date.now(), log = () => {
     const run = UNIT_TEMP.exec(entry.name);
     if (run !== null && isAlive(Number(run[1]), on)) continue;
     const goneRun = run !== null;
-    const unread = [];
-    swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir, on), onUnread: (server) => unread.push(server), log, host: on }));
-    const servers = goneRun ? unread : serversUnder(at, log, on);
-    if (servers.some((server) => server.unread)) log(`kept ${at}: a live Postgres may use it, as its command line could not be read`);
+    const left = [];
+    swept.stopped.push(...stopServersUnder(at, { keep: (server) => !goneRun && ownerAlive(server.dataDir, on), onLeft: (server) => left.push(server), log, host: on }));
+    const servers = goneRun ? left : serversUnder(at, log, on);
+    if (servers.some((server) => goneRun || server.unread)) log(keptLine(at, servers));
     if (servers.length > 0 || (!goneRun && now - modified(at) < SWEEP_AGE_MS)) continue;
     void removeWhenFree(at, { log });
     if (!existsSync(at)) swept.removed.push(at);

@@ -43,6 +43,23 @@ test("2.1 · when the Chromium Playwright pins is missing, a capture launches th
   assert.equal(fallbackChromium(plain, pinned), undefined);
 });
 
+test("2.1 · a launch that takes another Chromium in the pinned one's place says on stderr which executable it launched", async t => {
+  const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
+  t.after(() => removeTemp(browsers));
+  const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
+  const installed = path.join(browsers, "chromium-1243", "chrome-linux64", "chrome");
+  mkdirSync(path.dirname(installed), { recursive: true });
+  writeFileSync(installed, "");
+  const stand = path.join(browsers, "playwright.mjs");
+  writeFileSync(stand, `export const chromium = { executablePath: () => ${JSON.stringify(pinned)}, launch: async options => ({ executablePath: options.executablePath }) };`);
+  const said: string[] = [];
+  const write = t.mock.method(process.stderr, "write", (chunk: string | Uint8Array) => { said.push(String(chunk)); return true; });
+  const launched = await launch({ env: { CAPTURE_PLAYWRIGHT: stand }, platform: process.platform });
+  write.mock.restore();
+  assert.deepEqual(launched, { executablePath: installed });
+  assert.ok(said.join("").includes(`launching ${installed}\n`), JSON.stringify(said));
+});
+
 test("2.2 · a launch that finds no Chromium in the pinned one's place fails naming CAPTURE_CHROMIUM and what the browsers folder holds", async t => {
   const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
   t.after(() => removeTemp(browsers));
@@ -136,6 +153,18 @@ test("2.5 · a capture launches an installed browser channel when one is named, 
   const named = launchPlan({ env: { CAPTURE_CHANNEL: "chrome", CAPTURE_CHROMIUM: "/opt/chromium" }, platform: "linux" }).options;
   assert.equal(named.executablePath, "/opt/chromium");
   assert.equal(named.channel, undefined);
+});
+
+test("2.5 · the older PLANET_ and STORYTREE_ names name the Playwright and the Chromium too, and a CAPTURE_ name wins over them", () => {
+  const plan = (env: Record<string, string>) => launchPlan({ env, platform: "linux" });
+  const older = { PLANET_PLAYWRIGHT: "/planet/playwright.mjs", STORYTREE_PLAYWRIGHT: "/storytree/playwright.mjs" };
+  assert.equal(plan({ PLANET_PLAYWRIGHT: older.PLANET_PLAYWRIGHT }).module, "file:///planet/playwright.mjs");
+  assert.equal(plan({ STORYTREE_PLAYWRIGHT: older.STORYTREE_PLAYWRIGHT }).module, "file:///storytree/playwright.mjs");
+  assert.equal(plan(older).module, "file:///planet/playwright.mjs");
+  assert.equal(plan({ ...older, CAPTURE_PLAYWRIGHT: "/capture/playwright.mjs" }).module, "file:///capture/playwright.mjs");
+  assert.equal(plan({ PLANET_CHROMIUM: "/planet/chrome" }).options.executablePath, "/planet/chrome");
+  assert.equal(plan({ PLANET_CHROMIUM: "/planet/chrome", CAPTURE_CHROMIUM: "/capture/chrome" }).options.executablePath, "/capture/chrome");
+  assert.equal(plan({ PLANET_CHROMIUM: "/planet/chrome", CAPTURE_CHANNEL: "chrome" }).options.channel, undefined);
 });
 
 test("2.6 · a software-GL capture keeps GPU work in the browser process, and a hardware capture leaves it to Chromium", () => {

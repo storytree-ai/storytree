@@ -18,6 +18,10 @@ const WRAPPERS = new Map<string, readonly [short: string, long: readonly string[
   ["ionice", ["cnpPu", ["class", "classdata", "pid", "pgid", "uid"]]],
 ]);
 
+export function commandWords(text: string): string[] {
+  return text.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
+}
+
 export function commandAt(words: readonly string[]): { at: number; wrappers: string[]; external: boolean } {
   const wrappers: string[] = [];
   const found = (at: number) => ({ at: Math.min(at, words.length), wrappers, external: wrappers.some((name) => !NOT_PROGRAMS.has(name)) });

@@ -41,12 +41,16 @@ export interface SaveInput {
   readonly sequenceNeverHeld?: boolean;
 }
 
+export type ListEntries = Readonly<Record<string, readonly unknown[]>>;
+
 export interface EditInput {
   readonly signal?: AbortSignal;
   readonly sequence?: string;
   readonly sequenceNeverHeld?: boolean;
   readonly id: string;
   readonly fields: Record<string, unknown>;
+  readonly add?: ListEntries;
+  readonly remove?: ListEntries;
   readonly actor?: string;
   readonly outsideRead?: OutsideRead;
   readonly reason?: string;

@@ -93,3 +93,29 @@ test("2.5 · `activity observe --record` records its reading as the contract's l
     });
   });
 });
+
+test("2.27 · a live reading recorded on an id the library does not hold, never there or a retired contract, is refused naming the project searched and no reading is recorded; an id of another kind keeps its words", async () => {
+  await twoMachines(async ({ laptop, mint }, project) => {
+    await laptop.append(project, line("a", "one"));
+    await mint.append(project, line("b", "two"));
+    await withLibrary(async (library) => {
+      const story = await library.addStory({ title: "Session management" });
+      const capability = await library.addCapability({ title: "Activity log", story: story.id });
+      const retired = await library.addContract({ title: "Two machines' lines read back", capability: capability.id });
+      await library.editContract(retired.id, { proof: { by: "observability-as-proof", reason: "Only both machines working show it.", freshness: "1d", watcher: "the activity watcher" } });
+      await library.retire(retired.id, "covered elsewhere");
+      const context = { library, log: mint, project, session: "watcher", folder: process.cwd() };
+      const refused = async (record: string): Promise<string> => {
+        const error = await observe.act({ record }, context, WORDS).then((answer) => answer.text, (thrown: unknown) => thrown);
+        assert.ok(error instanceof VerbRefusal, String(error));
+        return error.message;
+      };
+
+      for (const id of ["contract_000000000000", retired.id]) {
+        assert.equal(await refused(id), `${id} is no contract in project "${library.name}": give the id of a contract proved by observability as proof.`);
+      }
+      assert.equal(await refused(story.id), `${story.id} is no contract: give the id of a contract proved by observability as proof.`);
+      for (const id of ["contract_000000000000", retired.id, story.id]) assert.deepEqual(await library.healthHistory(id), [], id);
+    });
+  });
+});

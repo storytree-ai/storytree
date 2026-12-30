@@ -14,6 +14,7 @@ function shelf(): PinShelf & { retired: Map<string, string> } {
   let next = 0;
   return {
     retired,
+    project: "orchard",
     list: async () => [...pins.values()],
     async record(fields) {
       const pin = { id: `pin_${String(++next).padStart(12, "0")}`, type: "pin", fields: { ...fields, at: "2026-11-15T09:00:00.000Z" } } as unknown as Pin;
@@ -174,7 +175,7 @@ test("9.5 · any agent may retire a pin with a reason: it leaves the list and fr
   assert.ok(four.ok, "its place is free again");
   assert.deepEqual([four.pin.fields.anchor, four.pin.fields.label], [{ capability: CACHE }, "Four"]);
   assert.deepEqual((await pins.list()).map(({ fields }) => fields.label), ["One", "Three", "Four"]);
-  assert.deepEqual(await retirePin(pins, ids[1]!, "again"), { ok: false, refused: `${ids[1]} is no live pin.` });
+  assert.deepEqual(await retirePin(pins, ids[1]!, "again"), { ok: false, refused: `${ids[1]} is no live pin in project "orchard".` });
 });
 
 test("9.2 · a checkout's pin world gives each capability its own files and parts from its story's survey, from the folder a mapped story's paths are from, and the stores its capabilities link", async () => {

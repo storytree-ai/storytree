@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { useStoryKinds } from "../../index.js";
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import { slip, slipFields } from "../../testing/slip-kind.js";
 import { type KnowledgeKind } from "../index.js";
-import { BACKENDS, type Library } from "./testing/knowledge-library.js";
+import { BACKENDS } from "./testing/knowledge-library.js";
+import { withLibrary } from "../../testing/with-library.js";
 
 function fullKinds(noteId: string): Record<string, Record<string, unknown>> {
   const head = { title: "A title", description: "One line" };
@@ -28,19 +29,8 @@ const REQUIRED: Record<string, readonly string[]> = {
   agent: ["title", "description", "oneLine", "role", "outcome", "context", "tools", "workflow"],
 };
 
-for (const backend of BACKENDS) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("33.2", "each of the six kinds is saved with its required fields, and refused, naming the field, without one", async ({ knowledge, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("33.2 each of the six kinds is saved with its required fields, and refused, naming the field, without one", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
     const kinds = fullKinds(reading.id);
     assert.deepEqual(Object.keys(kinds).sort(), Object.keys(REQUIRED).sort());
@@ -62,9 +52,9 @@ for (const backend of BACKENDS) {
         assert.deepEqual(await transactions.history(), before, `${kind} without ${field}: nothing written`);
       }
     }
-  });
+  }));
 
-  contract("33.5", "an agent role's allowed-tools list is saved and edited as given, removed when unset, and refused when empty or not a list of non-empty names", async ({ knowledge, transactions }) => {
+  test("33.5 an agent role's allowed-tools list is saved and edited as given, removed when unset, and refused when empty or not a list of non-empty names", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
     const agent = fullKinds(reading.id).agent!;
     const tools = ["Read", "Grep", "mcp__storytree__search_notes"];
@@ -99,9 +89,9 @@ for (const backend of BACKENDS) {
       );
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("33.6", "an agent role's skills list and omit-CLAUDE.md flag are saved and edited as given, removed when unset, and refused when the list is empty or not a list of non-empty names or the flag is not true or false", async ({ knowledge, transactions }) => {
+  test("33.6 an agent role's skills list and omit-CLAUDE.md flag are saved and edited as given, removed when unset, and refused when the list is empty or not a list of non-empty names or the flag is not true or false", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const reading = await knowledge.defineTerm({ term: "Delivery", meaning: "Read the story first" });
     const agent = fullKinds(reading.id).agent!;
     const skills = ["drive-and-capture-the-map", "plan-work"];
@@ -146,9 +136,9 @@ for (const backend of BACKENDS) {
       );
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("6.12", "a quality control check is saved with its question, the principles or guardrails it enforces and what graduated, each part with the day its trial started or it was struck and the arc a leak parks on, and refused without its question or enforcing none or anything else", async ({ knowledge, transactions }) => {
+  test("6.12 a quality control check is saved with its question, the principles or guardrails it enforces and what graduated, each part with the day its trial started or it was struck and the arc a leak parks on, and refused without its question or enforcing none or anything else", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const { principle, guardrail } = fullKinds("unused");
     const rule = await knowledge.writeKnowledge("principle", principle as never);
     const guard = await knowledge.writeKnowledge("guardrail", guardrail as never);
@@ -200,9 +190,9 @@ for (const backend of BACKENDS) {
       "a check enforcing a definition, not a principle or guardrail, is refused",
     );
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("6.15", "a research note is saved with its title, description, the day the research was done and its findings, and refused without its findings or day, or with a day that is not one", async ({ knowledge, transactions }) => {
+  test("6.15 a research note is saved with its title, description, the day the research was done and its findings, and refused without its findings or day, or with a day that is not one", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const research = {
       title: "Product-analytics services",
       description: "Hosted analytics services compared",
@@ -230,9 +220,9 @@ for (const backend of BACKENDS) {
       "the day the research was done is a real day",
     );
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("6.16", "an artifact refiled as another kind keeps its id, creation date and links, reads as the new kind, and its history keeps what it was; fields that do not fit the new kind, a kind marked captured, or an id that is no live artifact are refused with nothing written", async ({ knowledge, transactions }) => {
+  test("6.16 an artifact refiled as another kind keeps its id, creation date and links, reads as the new kind, and its history keeps what it was; fields that do not fit the new kind, a kind marked captured, or an id that is no live artifact are refused with nothing written", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const cited = await knowledge.defineTerm({ term: "Standing delegation", meaning: "A lane acts without asking" });
     const term = await knowledge.defineTerm({ term: "OpenSpec: dated research (2026-10-10)", meaning: "OpenSpec keeps specs beside code", links: [cited.id] });
     const research = { title: "OpenSpec", description: "OpenSpec looked at", researched: "2026-10-10", findings: "OpenSpec keeps specs beside code", links: [cited.id] };
@@ -263,9 +253,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await knowledge.relatedNotes(cited.id)).map(({ id }) => id), [term.id], "it still links where it did");
     const written = (await transactions.history({ id: term.id })).map(({ record }) => record.type);
     assert.deepEqual(written, ["definition", "research"], "its history keeps what it was");
-  });
+  }));
 
-  contract("6.20", "a research note written, or refiled as research, also records an FYI about it, so it is offered to the owner until heard", async ({ knowledge, transactions }) => {
+  test("6.20 a research note written, or refiled as research, also records an FYI about it, so it is offered to the owner until heard", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
     const research = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
     await assert.rejects(knowledge.writeKnowledge("research", { ...research, findings: "" }), SchemaError);
@@ -287,9 +277,9 @@ for (const backend of BACKENDS) {
     assert.equal((await fyis()).length, 2, "refiling research as research offers it no second time");
     await knowledge.writeKnowledge("principle", { title: "A title", description: "One line", statement: "S", why: "W", howToApply: "H" } as never);
     assert.equal((await fyis()).length, 2, "another kind records none");
-  });
+  }));
 
-  contract("6.29", "an experiment written frozen, or edited to freeze it, records one FYI \"Plan frozen: <title> (no results yet)\" about it, by its writer; an unfrozen write, a refused one or the later outcome edit records none", async ({ knowledge, transactions }) => {
+  test("6.29 an experiment written frozen, or edited to freeze it, records one FYI \"Plan frozen: <title> (no results yet)\" about it, by its writer; an unfrozen write, a refused one or the later outcome edit records none", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
     const experiment = {
       title: "Twin build of nextjs-vite-rewrite",
@@ -338,8 +328,8 @@ for (const backend of BACKENDS) {
     await knowledge.editNote(open.id, { outcome: "Inconclusive: the off arm stopped at 12 merges" }, { actor: "session:lane" });
     await knowledge.editNote(written.id, { outcome: "The Map helped" });
     assert.equal((await fyis()).length, 2, "the outcome edit records none");
-  });
-}
+  }));
+});
 
 for (const backend of BACKENDS) {
   test(`6.17 [${backend.label}] an experiment record is saved with its arms, hypotheses, measures, criteria, budget and stop rules; once frozen, only an outcome may be added`, async () => {

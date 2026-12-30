@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { SchemaError } from "../../records/index.js";
 import type { PluginPlan } from "./index.js";
-import { BACKENDS, contractOn, missingReference, type Library } from "./testing/work-model.js";
+import { BACKENDS, missingReference, type Library } from "./testing/work-model.js";
+import { withLibrary } from "../../testing/with-library.js";
 
 type Capability = PluginPlan["capabilities"][number];
 type Contract = Capability["contracts"][number];
@@ -39,10 +41,8 @@ const WRONG_PATH = "1.1 · A wrong path is answered 404";
 const WRONG_METHOD = "1.2 · A wrong method is answered 405";
 const SLOW = "1.3 · A slow request is cut off";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("4.72", "importPluginPlan given a branch's changes adds, edits and retires only the touched records and fields; a missing, differing or dropped record or field the branch did not touch is answered apart and left as it was, on a re-import too", async (library) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("4.72 importPluginPlan given a branch's changes adds, edits and retires only the touched records and fields; a missing, differing or dropped record or field the branch did not touch is answered apart and left as it was, on a re-import too", () => withLibrary(backend, async (library) => {
     const { work, records, transactions } = library;
     const listens = { description: "Where it listens." };
     const oldNotes = capability("4 · Old notes", ["4.1 · A note is kept"]);
@@ -97,9 +97,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual([again.added, again.edited, again.retired], [[], [], []]);
     assert.deepEqual(sorted(again.apart), apart);
     assert.deepEqual(await transactions.history(), history, "a second import writes nothing");
-  });
+  }));
 
-  contract("4.72", "a plugin with no story yet is imported whole whatever the changes say; once it has one, an empty list of changes writes nothing and answers every difference apart", async (library) => {
+  test("4.72 a plugin with no story yet is imported whole whatever the changes say; once it has one, an empty list of changes writes nothing and answers every difference apart", () => withLibrary(backend, async (library) => {
     const { work, transactions } = library;
     const first = planOf({}, capability("1 · The address", [WRONG_PATH, WRONG_METHOD]), capability("2 · Speech", ["2.1 · It speaks"]));
 
@@ -115,9 +115,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual([done.added, done.edited, done.retired, done.left, done.stood], [[], [], [], [], []]);
     assert.deepEqual(sorted(done.apart), sorted([whole.story, id("1 · The address"), id(WRONG_PATH), id(WRONG_METHOD), SLOW, id("2 · Speech"), id("2.1 · It speaks"), "3 · Notes", "3.1 · A note is kept"]));
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("4.72", "dependsOn is written only where the branch changed it, as edges and stored ids, and a capability's other changed field is written without its untouched dependsOn", async (library) => {
+  test("4.72 dependsOn is written only where the branch changed it, as edges and stored ids, and a capability's other changed field is written without its untouched dependsOn", () => withLibrary(backend, async (library) => {
     const { work, records, transactions } = library;
     const other = await work.addStory({ title: "Desktop app" });
     const window = await work.addCapability({ title: "Window", story: other.id });
@@ -141,9 +141,9 @@ for (const backend of BACKENDS) {
     assert.equal((await fields(three)).description, "It notes.");
     assert.deepEqual((await fields(three)).dependsOn, [window.id, tray.id]);
     assert.deepEqual((await records.list("edge")).map((edge) => edge.fields), [{ from: three, to: one }]);
-  });
+  }));
 
-  contract("4.72", "a record added, retitled, then dropped or put back across several of the branch's changes is retired or put back, though the first and last versions agree", async (library) => {
+  test("4.72 a record added, retitled, then dropped or put back across several of the branch's changes is retired or put back, though the first and last versions agree", () => withLibrary(backend, async (library) => {
     const { work } = library;
     const speech = capability("2 · Speech", ["2.1 · It speaks"]);
     const address = capability("1 · The address", [`${WRONG_PATH} with its reason`, WRONG_METHOD]);
@@ -159,9 +159,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(done.added, []);
     assert.deepEqual(done.apart, ["2.1 · It speaks"]);
     assert.deepEqual(await titlesOf(library, story), [["1 · The address", [WRONG_PATH]], ["2 · Speech", []]]);
-  });
+  }));
 
-  contract("4.72", "a touched record another lane changed since the branch's versions is still reported stood, or left, and not written", async (library) => {
+  test("4.72 a touched record another lane changed since the branch's versions is still reported stood, or left, and not written", () => withLibrary(backend, async (library) => {
     const { work, transactions } = library;
     const cut = planOf({}, capability("1 · The address", [WRONG_PATH, WRONG_METHOD]));
     const { story } = await work.importPluginPlan("voice", cut);
@@ -177,9 +177,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(done.left, [id("1.2 · A wrong verb is answered 405")]);
     assert.deepEqual([done.added, done.edited, done.retired, done.apart], [[], [], [], []]);
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("4.72", "an untouched dependsOn naming a retired capability, or an untouched contract number another lane took, does not refuse the import; the branch's own such dependsOn or number still does, writing nothing", async (library) => {
+  test("4.72 an untouched dependsOn naming a retired capability, or an untouched contract number another lane took, does not refuse the import; the branch's own such dependsOn or number still does, writing nothing", () => withLibrary(backend, async (library) => {
     const { work, records, transactions } = library;
     const other = await work.addStory({ title: "Desktop app" });
     const window = await work.addCapability({ title: "Window", story: other.id });
@@ -216,9 +216,9 @@ for (const backend of BACKENDS) {
       },
     );
     assert.deepEqual(await transactions.history(), history, "neither refusal wrote anything");
-  });
+  }));
 
-  contract("4.73", "a branch's added or retitled contract on a capability the library does not hold and the branch did not add is refused naming the capability, with none of the branch's other changes written; on a capability the branch adds it is written", async (library) => {
+  test("4.73 a branch's added or retitled contract on a capability the library does not hold and the branch did not add is refused naming the capability, with none of the branch's other changes written; on a capability the branch adds it is written", () => withLibrary(backend, async (library) => {
     const { work, transactions } = library;
     const address = capability("1 · The address", [WRONG_PATH]);
     const reads = capability("2 · The read tools", ["2.1 · catch_up says what needs the owner"]);
@@ -246,5 +246,5 @@ for (const backend of BACKENDS) {
     assert.deepEqual(sorted(done.added), sorted([id("3 · Notes"), id("3.1 · A note is kept"), id("3.2 · A note is listed")]));
     assert.deepEqual(sorted(done.apart), ["2 · The read tools", "2.1 · catch_up says what needs the owner"]);
     assert.deepEqual(await titlesOf(library, story), [["1 · The address", [WRONG_PATH]], ["3 · Notes", ["3.1 · A note is kept", "3.2 · A note is listed"]]]);
-  });
-}
+  }));
+});

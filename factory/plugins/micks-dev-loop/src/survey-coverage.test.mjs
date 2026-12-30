@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -258,4 +258,49 @@ test("13.25 · storytree coverage survey with no package named surveys the check
   const packagesOnly = survey(plain);
   assert.equal(packagesOnly.status, 0, packagesOnly.stderr);
   assert.deepEqual(map(plain, "packages/keys"), { "src/work.mjs": { 3: 1 } });
+});
+
+test("13.27 · storytree coverage survey leaves the map of a package with a test file that did not pass as it was, writes none where there was none, names each file that did not pass, still writes the map of a package surveyed after them and exits non-zero", (t) => {
+  const passing = (number) => `import { test } from "node:test";\nimport { work } from "./work.mjs";\ntest("${number}.1 works", () => { if (work() !== 1) throw Error("no"); });\n`;
+  const failing = (number) => `import { test } from "node:test";\ntest("${number}.1 fails", () => { throw Error("proof failed"); });\n`;
+  const source = "export function work() {\n  return 1;\n}\n";
+  const before = '{"src/work.mjs":{"3":1},"src/hooks.mjs":{"22":1}}';
+  const { root } = checkout(t, {
+    "packages/kept/src/work.mjs": source,
+    "packages/kept/src/pass.test.mjs": passing(3),
+    "packages/kept/src/a-fail.test.mjs": failing(22),
+    "packages/kept/src/z-fail.test.mjs": failing(23),
+    "packages/kept/survey-coverage.json": before,
+    "packages/fresh/src/work.mjs": source,
+    "packages/fresh/src/pass.test.mjs": passing(3),
+    "packages/fresh/src/fail.test.mjs": failing(22),
+    ...BREW,
+  });
+  const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
+  const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const run = spawnSync(process.execPath, ["--import", tsx, script, "--", "kept", "fresh", "factory/plugins/brew"], { cwd: root, env: { ...process.env, ...leaseHome(t), STORYTREE_CHECKOUT: storytree }, encoding: "utf8" });
+  const said = `${run.stdout}${run.stderr}`;
+  const errors = run.stderr.replaceAll("\\", "/");
+  const written = (file) => existsSync(path.join(root, file)) ? readFileSync(path.join(root, file), "utf8") : null;
+  const brew = written("factory/plugins/brew/survey-coverage.json");
+  assert.deepEqual({
+    exitedNonZero: run.status > 0,
+    kept: written("packages/kept/survey-coverage.json"),
+    fresh: written("packages/fresh/survey-coverage.json"),
+    brew: brew === null ? null : JSON.parse(brew),
+    named: [
+      "packages/kept/src/a-fail.test.mjs",
+      "packages/kept/src/pass.test.mjs",
+      "packages/kept/src/z-fail.test.mjs",
+      "packages/fresh/src/fail.test.mjs",
+      "packages/fresh/src/pass.test.mjs",
+      "factory/plugins/brew/src/steep.test.mjs",
+    ].filter((file) => errors.includes(file)),
+  }, {
+    exitedNonZero: true,
+    kept: before,
+    fresh: null,
+    brew: { "src/steep.mjs": { 4: 1 } },
+    named: ["packages/kept/src/a-fail.test.mjs", "packages/kept/src/z-fail.test.mjs", "packages/fresh/src/fail.test.mjs"],
+  }, said);
 });

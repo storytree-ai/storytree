@@ -1119,6 +1119,14 @@
             "by": "test-criterion",
             "reason": "A test can give a nested run a library opener that refuses its calls, and see it start under a live holder and take its own hold once the holder released or was killed."
           }
+        },
+        {
+          "title": "13.27 · When any numbered test file of a package does not pass, storytree coverage survey leaves that package's survey-coverage.json as it was, writing none where there was none, names each file that did not pass, still surveys the other packages of the run and writes theirs, and exits non-zero",
+          "description": "A failed file was only logged and left out of the tally, and the map was written without its entries, looking like a valid update: packages/session-management's map lost contract 22's entries when hooks-recording.test.ts did not pass (friction_170f077238d4, increment_c0c6c4a2e0c4). coverageOf still counts nothing for a failed file (13.2); the command refuses the write. Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can survey a throwaway checkout holding a package with a failing numbered test file beside one whose files pass, and read the first's map unchanged, the second's written, the failed file named and the exit code."
+          }
         }
       ]
     },

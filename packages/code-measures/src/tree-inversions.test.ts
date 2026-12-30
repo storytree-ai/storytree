@@ -176,38 +176,63 @@ test("5.21 · an inverted edge whose edge back comes only from files of re-expor
   assert.deepEqual(named([...forth, ["p/z.ts", "rest.ts"]], ["p/z.ts", "rest.ts", "hub.ts"]), [["H", "P", []]], "Hub to Part to Rest to Hub has no edge straight from Part back to Hub");
 });
 
-test("5.21 · a proposed tree's moves, splits and retargets keep a file of re-exports one unless a name moves into it from an ordinary file", () => {
-  const tree = flat({ H: ["hub.ts"], P: ["p/index.ts", "p/moved.ts", "p/one.ts", "p/two.ts", "p/plain.ts", "p/other.ts"], R: ["rest.ts"] });
-  const link = (from: string, to: string, used: readonly string[] = []): Import => ({ from: at(from), to: at(to), used, types: [] });
-  const named = (back: readonly Import[], exports: Readonly<Record<string, readonly string[]>>, reexports: readonly string[], refactor: NonNullable<Parameters<typeof scorecardOf>[0]["refactor"]>) =>
-    scorecardOf({
-      tree,
-      units: [],
-      imports: [link("hub.ts", "p/other.ts"), link("rest.ts", "hub.ts"), ...back],
-      exports: new Map(Object.entries(exports).map(([file, held]) => [at(file), held])),
-      reexports: new Set(reexports.map(at)),
-      outside: [{ story: "story_other", to: at("hub.ts") }],
-      refactor,
-    }).readings.inversions.map(({ from, to, reexports: found }) => [from, to, found]);
-  assert.deepEqual(named([link("p/old.ts", "hub.ts")], {}, ["p/old.ts"], { moves: [{ from: at("p/old.ts"), to: at("p/moved.ts") }] }), [["H", "P", [at("p/moved.ts")]]], "moved");
+const REFACTORED = flat({ H: ["hub.ts"], P: ["p/index.ts", "p/moved.ts", "p/one.ts", "p/two.ts", "p/plain.ts", "p/other.ts", "p/new.ts"], R: ["rest.ts"] });
+const link = (from: string, to: string, used: readonly string[] = []): Import => ({ from: at(from), to: at(to), used, types: [] });
+const namedAfter = (back: readonly Import[], exports: Readonly<Record<string, readonly string[]>>, reexports: readonly string[], refactor: NonNullable<Parameters<typeof scorecardOf>[0]["refactor"]>) =>
+  scorecardOf({
+    tree: REFACTORED,
+    units: [],
+    imports: [link("hub.ts", "p/other.ts"), link("rest.ts", "hub.ts"), ...back],
+    exports: new Map(Object.entries(exports).map(([file, held]) => [at(file), held])),
+    reexports: new Set(reexports.map(at)),
+    outside: [{ story: "story_other", to: at("hub.ts") }],
+    refactor,
+  }).readings.inversions.map(({ from, to, reexports: found }) => [from, to, found]);
+
+test("5.21 · a proposed tree's moves, splits and retargets keep a file of re-exports one unless a split moves any name into it from an ordinary file or a retarget brings it one it did not already export from one", () => {
+  assert.deepEqual(namedAfter([link("p/old.ts", "hub.ts")], {}, ["p/old.ts"], { moves: [{ from: at("p/old.ts"), to: at("p/moved.ts") }] }), [["H", "P", [at("p/moved.ts")]]], "moved");
   assert.deepEqual(
-    named([link("p/index.ts", "hub.ts")], { "p/index.ts": ["alpha", "beta"] }, ["p/index.ts"], { splits: [{ file: at("p/index.ts"), into: { [at("p/one.ts")]: ["alpha"], [at("p/two.ts")]: ["beta"] } }] }),
+    namedAfter([link("p/index.ts", "hub.ts")], { "p/index.ts": ["alpha", "beta"] }, ["p/index.ts"], { splits: [{ file: at("p/index.ts"), into: { [at("p/one.ts")]: ["alpha"], [at("p/two.ts")]: ["beta"] } }] }),
     [["H", "P", [at("p/one.ts"), at("p/two.ts")]]],
     "both parts of a split re-export file",
   );
   assert.deepEqual(
-    named([link("p/plain.ts", "hub.ts"), link("p/index.ts", "hub.ts")], { "p/plain.ts": ["gamma"] }, ["p/index.ts"], { splits: [{ file: at("p/plain.ts"), into: { [at("p/index.ts")]: ["gamma"] } }] }),
+    namedAfter([link("p/plain.ts", "hub.ts"), link("p/index.ts", "hub.ts")], { "p/plain.ts": ["gamma"] }, ["p/index.ts"], { splits: [{ file: at("p/plain.ts"), into: { [at("p/index.ts")]: ["gamma"] } }] }),
     [["H", "P", []]],
     "an ordinary file split into a re-export file",
   );
   assert.deepEqual(
-    named([link("p/index.ts", "hub.ts"), link("rest.ts", "p/plain.ts", ["gamma"])], { "p/plain.ts": ["gamma"] }, ["p/index.ts"], { retargets: [{ file: at("rest.ts"), from: at("p/plain.ts"), to: at("p/index.ts") }] }),
+    namedAfter([link("p/index.ts", "hub.ts"), link("rest.ts", "p/plain.ts", ["gamma"])], { "p/plain.ts": ["gamma"] }, ["p/index.ts"], { retargets: [{ file: at("rest.ts"), from: at("p/plain.ts"), to: at("p/index.ts") }] }),
     [["H", "P", []]],
     "a name retargeted from an ordinary file",
   );
   assert.deepEqual(
-    named([link("p/index.ts", "hub.ts"), link("rest.ts", "p/two.ts", ["beta"])], { "p/two.ts": ["beta"] }, ["p/index.ts", "p/two.ts"], { retargets: [{ file: at("rest.ts"), from: at("p/two.ts"), to: at("p/index.ts") }] }),
+    namedAfter([link("p/index.ts", "hub.ts"), link("rest.ts", "p/two.ts", ["beta"])], { "p/two.ts": ["beta"] }, ["p/index.ts", "p/two.ts"], { retargets: [{ file: at("rest.ts"), from: at("p/two.ts"), to: at("p/index.ts") }] }),
     [["H", "P", [at("p/index.ts")]]],
     "a name retargeted from another re-export file",
+  );
+  assert.deepEqual(
+    namedAfter([link("p/plain.ts", "hub.ts"), link("p/index.ts", "p/plain.ts", ["gamma"])], { "p/plain.ts": ["gamma"], "p/index.ts": ["gamma"] }, ["p/index.ts"], { splits: [{ file: at("p/plain.ts"), into: { [at("p/index.ts")]: ["gamma"] } }] }),
+    [["H", "P", []]],
+    "an ordinary file split into the re-export file that already exports the name",
+  );
+  assert.deepEqual(
+    namedAfter([link("p/index.ts", "hub.ts"), link("rest.ts", "p/plain.ts", ["gamma"])], { "p/plain.ts": ["gamma"], "p/index.ts": ["gamma"] }, ["p/index.ts"], { retargets: [{ file: at("rest.ts"), from: at("p/plain.ts"), to: at("p/index.ts") }] }),
+    [["H", "P", [at("p/index.ts")]]],
+    "a name retargeted to a re-export file that already exports it",
+  );
+});
+
+test("5.21 · a proposed tree's new file first given names from an ordinary file does not become a file of re-exports when a later split or retarget brings it names from one", () => {
+  const ordinaryFirst = { file: at("p/plain.ts"), into: { [at("p/new.ts")]: ["gamma"] } };
+  assert.deepEqual(
+    namedAfter([link("p/plain.ts", "hub.ts"), link("p/index.ts", "hub.ts")], { "p/plain.ts": ["gamma"], "p/index.ts": ["alpha"] }, ["p/index.ts"], { splits: [ordinaryFirst, { file: at("p/index.ts"), into: { [at("p/new.ts")]: ["alpha"] } }] }),
+    [["H", "P", []]],
+    "a new file given an ordinary file's name, then a re-export file's by a split",
+  );
+  assert.deepEqual(
+    namedAfter([link("p/plain.ts", "hub.ts"), link("rest.ts", "p/two.ts", ["beta"])], { "p/plain.ts": ["gamma"], "p/two.ts": ["beta"] }, ["p/two.ts"], { splits: [ordinaryFirst], retargets: [{ file: at("rest.ts"), from: at("p/two.ts"), to: at("p/new.ts") }] }),
+    [["H", "P", []]],
+    "a new file given an ordinary file's name, then a re-export file's by a retarget",
   );
 });

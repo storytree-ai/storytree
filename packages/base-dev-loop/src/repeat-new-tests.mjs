@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { startedDirectly } from "./started-directly.mjs";
 
 export const TIMES = 5;
+const PATTERN_LIMIT = 16_000;
 const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -200,6 +201,16 @@ export function namePattern(tests) {
   return `^(?:${[...new Set(tests.map(({ test, pattern }) => pattern ?? escaped(test)))].join("|")})$`;
 }
 
+function batched(tests) {
+  const batches = [];
+  for (const alike of Map.groupBy(tests, (test) => namePattern([test])).values()) {
+    const last = batches.at(-1);
+    if (last !== undefined && namePattern([...last, ...alike]).length <= PATTERN_LIMIT) last.push(...alike);
+    else batches.push(alike);
+  }
+  return batches;
+}
+
 function gitIn(cwd) {
   return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
@@ -245,20 +256,24 @@ export function repeatTests({ root, tests, times = TIMES, entry, env = process.e
     print("repeat: this change adds no numbered test, so nothing repeats");
     return 0;
   }
-  const files = [...new Set(tests.map(({ file }) => file))];
   print(`repeat: ${tests.length} new test${tests.length === 1 ? "" : "s"}, ${times} times each: ${tests.map(({ file, test }) => `${file} › ${test}`).join("; ")}`);
+  const batches = batched(tests);
   const counts = new Map();
-  const count = (key) => counts.set(key, (counts.get(key) ?? 0) + 1);
   for (let round = 1; round <= times; round += 1) {
-    const before = reds(root).length;
     const started = Date.now();
-    const run = spawnSync(process.execPath, [...entry, ...files, `--test-name-pattern=${namePattern(tests)}`], { cwd: root, env, stdio: "inherit", windowsHide: true });
-    print(`repeat ${round} of ${times}: ${run.status === 0 ? "passed" : "FAILED"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
-    if (run.status === 0) continue;
-    const seen = reds(root).slice(before);
-    const named = tests.filter(({ file, test, pattern }) => seen.some((red) => red.file === file && new RegExp(`(?:^| › )(?:${pattern ?? escaped(test)})$`).test(red.test ?? "")));
-    if (named.length > 0) for (const { file, test } of named) count(`${file}\0${test}`);
-    else for (const file of files) count(`${file}\0`);
+    const failed = new Set();
+    for (const batch of batches) {
+      const files = [...new Set(batch.map(({ file }) => file))];
+      const before = reds(root).length;
+      const run = spawnSync(process.execPath, [...entry, ...files, `--test-name-pattern=${namePattern(batch)}`], { cwd: root, env, stdio: "inherit", windowsHide: true });
+      if (run.status === 0) continue;
+      const seen = reds(root).slice(before);
+      const named = batch.filter(({ file, test, pattern }) => seen.some((red) => red.file === file && new RegExp(`(?:^| › )(?:${pattern ?? escaped(test)})$`).test(red.test ?? "")));
+      if (named.length > 0) for (const { file, test } of named) failed.add(`${file}\0${test}`);
+      else for (const file of files) failed.add(`${file}\0`);
+    }
+    print(`repeat ${round} of ${times}: ${failed.size === 0 ? "passed" : "FAILED"} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    for (const key of failed) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   if (counts.size === 0) {
     print(`repeat: every new test passed all ${times} times`);

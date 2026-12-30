@@ -33,17 +33,19 @@ const inPlugin = (plugin: string, files: Record<string, string>): Record<string,
   Object.fromEntries(Object.entries({ "package.json": manifest(plugin), ...files }).map(([file, text]) => [`plugins/${plugin}/${file}`, text]));
 
 const HARNESS = "import subprocess\n\ndef run(source):\n    return subprocess.run([\"node\", \"-e\", source], capture_output=True, text=True)\n";
+const GYP = "import subprocess\n\ndef build():\n    return subprocess.call([\"make\"])\n";
+const GYP_TEST = "def test_gyp():\n    assert 1 == 1\n";
 const HARNESS_TEST = "from harness import run\n\ndef test_runtime():\n    assert run(\"process.stdout.write('1')\").stdout == \"1\"\n";
 
 const why = (report: MutationReport, file: string): string => (report.ran ? report.notRun.find((one) => one.file === file)?.why : undefined) ?? "";
 
-test("20.73 · a break in a file no JavaScript or TypeScript test was seen to reach, in a plugin whose Python tests stand beside a Python helper or product file that starts a process, is not run, saying reach is not known and naming those Python tests, never a survivor; where the plugin's Python starts none, or only another plugin has any, it survives untried, and a file a JavaScript test does run is still judged", { timeout: 300_000 }, async () => {
+test("20.73 · a break in a file no JavaScript or TypeScript test was seen to reach, in a plugin whose Python tests stand beside a Python helper or product file that starts a process, is not run, saying reach is not known and naming those Python tests, never a survivor; where the plugin's Python starts none, or only another plugin has any, or what starts a process or tests stands only in node_modules, it survives untried, and a file a JavaScript test does run is still judged", { timeout: 300_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-python-"));
   const files = {
     ...inPlugin("bench", { ...SPAWNS_ANOTHER, "src/runtime.js": ONE, "tests/harness.py": HARNESS, "tests/test_runtime.py": HARNESS_TEST, "tests/runtime_test.py": HARNESS_TEST }),
-    ...inPlugin("calm", { "src/idle.mjs": ONE, "tests/test_idle.py": "def test_idle():\n    assert 1 == 1\n" }),
-    ...inPlugin("product", { "src/view.js": ONE, "engine.py": "import subprocess\n\ndef engine():\n    return subprocess.check_output([\"node\", \"-v\"])\n", "tests/test_engine.py": "from engine import engine\n\ndef test_engine():\n    assert engine()\n" }),
-    ...inPlugin("still", { "src/still.mjs": ONE }),
+    ...inPlugin("calm", { "src/idle.mjs": ONE, "tests/test_idle.py": "def test_idle():\n    assert 1 == 1\n", "node_modules/node-gyp/gyp.py": GYP }),
+    ...inPlugin("product", { "src/view.js": ONE, "engine.py": "import subprocess\n\ndef engine():\n    return subprocess.check_output([\"node\", \"-v\"])\n", "tests/test_engine.py": "from engine import engine\n\ndef test_engine():\n    assert engine()\n", "node_modules/node-gyp/test_gyp.py": GYP_TEST }),
+    ...inPlugin("still", { "src/still.mjs": ONE, "node_modules/node-gyp/gyp.py": GYP, "node_modules/node-gyp/test_gyp.py": GYP_TEST }),
   };
   try {
     write(dir, files);
@@ -64,7 +66,7 @@ test("20.73 · a break in a file no JavaScript or TypeScript test was seen to re
     const view = why(report, "plugins/product/src/view.js");
     assert.match(view, NOT_KNOWN);
     assert.ok(view.includes("plugins/product/tests/test_engine.py"), view);
-    assert.doesNotMatch(view, /test_runtime\.py|test_idle\.py|product\/engine\.py/);
+    assert.doesNotMatch(view, /test_runtime\.py|test_idle\.py|product\/engine\.py|node_modules/);
   } finally {
     await removeTemp(dir);
   }
@@ -155,6 +157,32 @@ test("20.75 · when the report's time runs out with a test that might load a fil
     const report = await mutationReport(dir, timedDiff, [], { run, now, budgetMs: 500 });
     assert.ok(report.ran);
     assert.deepEqual(ran, ["plugins/timed/src/a.test.mjs"]);
+    assert.deepEqual({ survivors: report.survivors, notRun: report.notRun }, {
+      survivors: [],
+      notRun: [
+        { file: "plugins/timed/src/first.mjs", line: 1, why: "the report's time ran out first" },
+        { file: "plugins/timed/src/second.mjs", line: 1, why: "the report's time ran out first" },
+      ],
+    });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.75 · when the last test that might load a file is cut off as the report's time runs out, the breaks of each file it was to show are not run for lack of time, never untried survivors", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-cut-off-"));
+  try {
+    write(dir, TIMED);
+    const ran: string[] = [];
+    let clock = 0;
+    const run: TestRun = async (_root, tests) => {
+      ran.push(...tests);
+      clock += 1_000;
+      return clock > 1_500 ? { passed: false, ms: 1_000, timedOut: true } : { passed: true, ms: 1_000 };
+    };
+    const report = await mutationReport(dir, timedDiff, [], { run, now: () => clock, budgetMs: 1_500 });
+    assert.ok(report.ran);
+    assert.deepEqual(ran, ["plugins/timed/src/a.test.mjs", "plugins/timed/src/b.test.mjs"]);
     assert.deepEqual({ survivors: report.survivors, notRun: report.notRun }, {
       survivors: [],
       notRun: [

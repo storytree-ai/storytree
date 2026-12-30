@@ -1,6 +1,7 @@
 import type { Line } from "@storytree/library";
 import { watchedHarness } from "@storytree/project-and-caller/caller";
 import { labelOf } from "../../activity/labels.js";
+import { commandAt } from "../../hooks/leading-words.js";
 import { NOTHING_STORED, readTranscriptFile, transcriptOf, type TranscriptReader } from "./context.js";
 import { isRecord, jsonLines, type JsonRecord } from "./transcript.js";
 
@@ -29,8 +30,8 @@ type Step =
 const NOTE_ID = /\b[a-z]+_[0-9a-f]{12}\b/;
 const NOTE_IDS = new RegExp(NOTE_ID.source, "g");
 const LIBRARY_READ = new RegExp(`storytree\\s+library\\s+read\\s+(${NOTE_ID.source})`, "g");
-const FILE_READERS = /(?:^|[|;&(])[ \t]*(?:cat|head|tail|less|more)((?:[ \t]+[^\s|;&>]+)+)/gm;
-const SED_PRINT = /(?:^|[|;&(])[ \t]*sed[ \t]+-n[ \t]+\S+[ \t]+([^\s|;&>]+)/gm;
+const SEGMENTS = /(?<=^|[|;&(])(?=((?:[ \t]*[^\s|;&>]+)+))/gm;
+const FILE_READERS = new Set(["cat", "head", "tail", "less", "more"]);
 const HEREDOC = /^<<(-?)[ \t]*(['"]?)([A-Za-z_][\w-]*)\2/;
 
 function hideQuoted(command: string): string {
@@ -71,14 +72,21 @@ function hideQuoted(command: string): string {
 function shellOpens(command: string): WindowTarget[] {
   const opens: WindowTarget[] = [...command.matchAll(LIBRARY_READ)].map(([, id]) => ({ kind: "note", id: id! }));
   const hidden = hideQuoted(command);
-  const words = (match: RegExpMatchArray): string[] => {
-    const start = match.index! + match[0].length - match[1]!.length;
-    return [...match[1]!.matchAll(/\S+/g)].map((word) => command.slice(start + word.index!, start + word.index! + word[0].length).replace(/^["']|["']$/g, ""));
-  };
-  for (const match of hidden.matchAll(FILE_READERS)) {
-    for (const word of words(match)) if (!/^[-<]/.test(word) && !/^\d+$/.test(word)) opens.push({ kind: "file", id: word });
+  for (const segment of hidden.matchAll(SEGMENTS)) {
+    const found = [...segment[1]!.matchAll(/\S+/g)];
+    const words = found.map(([word]) => word);
+    const { at, wrappers } = commandAt(words);
+    if (wrappers.includes("xargs")) continue;
+    const args = found.slice(at + 1).map((match) => {
+      const start = segment.index + match.index;
+      return command.slice(start, start + match[0].length).replace(/^["']|["']$/g, "");
+    });
+    if (FILE_READERS.has(words[at]!)) {
+      for (const word of args) if (!/^[-<]/.test(word) && !/^\d+$/.test(word)) opens.push({ kind: "file", id: word });
+    } else if (words[at] === "sed" && words[at + 1] === "-n" && args[2] !== undefined) {
+      opens.push({ kind: "file", id: args[2] });
+    }
   }
-  for (const match of hidden.matchAll(SED_PRINT)) opens.push({ kind: "file", id: words(match)[0]! });
   return opens;
 }
 

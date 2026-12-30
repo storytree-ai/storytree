@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { AnnotatedTree, Library } from "@storytree/library";
+import { commandAt, commandWords } from "@storytree/session-management/leading-words";
 
 import { commitOf, filesIn, runTests, type RunTests } from "../plugin-run/plugin-run.js";
 import { recordHealth, recordUnclaimed } from "../read-ci/record.js";
@@ -47,7 +48,8 @@ const CMD_NOT_FOUND = /is not recognized as an internal or external command/;
 function unreadWhy(command: string, reads: string, output: string, code: number | null): string {
   const last = output.trimEnd().split(/\r?\n/).slice(-10).map((line) => `  ${line}`).join("\n");
   const printed = last.trim() === "" ? "It printed nothing." : `It printed:\n${last}`;
-  const runner = command.trim().split(/\s+/)[0];
+  const words = commandWords(command);
+  const runner = words[commandAt(words).at] ?? words[0];
   const said = (code !== null && NOT_FOUND.has(code)) || CMD_NOT_FOUND.test(output)
     ? `This project's test command (${command}) could not be started: ${runner} is not a command this computer's shell can find (is it on PATH?). ${printed}`
     : `This project's test command (${command}) reported no test results storytree can read (${reads}). ${printed}`;

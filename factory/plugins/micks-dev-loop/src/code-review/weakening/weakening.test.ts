@@ -1792,6 +1792,39 @@ test("25.26 · a weakening is not recorded again when a quoted title is retitled
   });
 });
 
+const MOVES = `5.19 · moves are not [{"from", "to"}] is refused`;
+const NO_ROOM = "5.19 · a move naming no room is refused";
+const NO_ROOM_NOW = "5.19 · a move naming no room or target is refused";
+
+test(`25.26 · a weakening is not recorded again when an unchanged quoted title holds '", "', quoted beside a retitled one`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES, ONE_LINE_NOW], [MOVES, NO_ROOM, ONE_LINE_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when its only quoted title is an unchanged one holding '", "', a subset of the earlier quotes`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES], [MOVES, NO_ROOM, ONE_LINE_THEN])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when a title is retitled and the other test of its number the earlier hit quoted holds '", "'`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, NO_ROOM])], [failsOn([NO_ROOM_NOW], [MOVES, NO_ROOM_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is still recorded when its quoted title is only the part before '", "' of a title the earlier hit quoted`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const fragment = `5.19 · moves are not [{"from`;
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([fragment], [MOVES, fragment, ONE_LINE_THEN])]);
+    assert.deepEqual(recordedFiles(later), [COMMANDS_TEST]);
+  });
+});
+
 test("25.26 · a weakening is still recorded when it quotes another failing test (another number, one more, swapped, unnumbered, a sibling of a title still held, or one of two unquoted titles of its number), is on another file, or repeats one answered fixed", async () => {
   await withLibrary(async (library, storytree) => {
     const earlier = failsOn([REFUSES, ONE_LINE_THEN]);

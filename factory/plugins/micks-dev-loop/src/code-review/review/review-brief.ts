@@ -38,6 +38,7 @@ type Bound = Awaited<ReturnType<typeof boundOf>>;
 type Listing = Awaited<ReturnType<typeof listContracts>>;
 type Rest = Awaited<ReturnType<typeof listRest>>;
 type Since = Awaited<ReturnType<typeof readSince>>;
+type Asked = Awaited<ReturnType<typeof readAsked>>;
 
 const BILLED = /Subscription-billed/;
 
@@ -47,10 +48,11 @@ export async function issueBrief(source: BriefSource, library: Library, change: 
   const state = await readChange(library, change, read, given, plugins, also, writers, checkout);
   const bound = await boundOf(source, library, state);
   const listing = await listContracts(source, library, state, bound);
-  const digest = nothingNew(state, bound, listing);
+  const asked = await readAsked(library, state, listing);
+  const digest = nothingNew(state, bound, listing, asked);
   const rest = await listRest(library, state, bound, listing);
   const since = await readSince(source.pool, state, bound, listing, rest);
-  return assemble(source.pool, library, state, bound, listing, rest, since, digest);
+  return assemble(source.pool, library, state, bound, listing, rest, since, asked, digest);
 }
 
 async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined) {
@@ -193,11 +195,23 @@ async function listContracts(source: BriefSource, library: Library, state: Chang
   return { cut, ownFactory, ownHalves, listed, guardrails, words, marked, reached, crossesNoCapability, planned, briefed, contracts };
 }
 
-function nothingNew({ change, diff, slice, factory, halves, pendingChanges, records }: Change, { rows, standing, unmet, unverified, failed }: Bound, { cut, ownFactory, ownHalves, contracts, words }: Listing): string | undefined {
+async function readAsked(library: Library, { slice, diff, factory, halves, pendingChanges, records, readings, planEdits, promised }: Change, { cut, contracts, ownFactory, ownHalves }: Listing) {
+  const empty = slice !== undefined && diffFiles(cut(diff)).length === 0 && diffFiles(ownFactory?.diff ?? "").length === 0 && ownHalves.every((half) => diffFiles(half.diff).length === 0)
+    && (slice === "test" || (pendingChanges.length === 0 && records.length === 0 && readings.length === 0));
+  const whole = [diff, factory?.diff ?? "", ...halves.map((half) => half.diff)];
+  const diffs = slice === "code" ? whole : [cut(diff), ownFactory?.diff ?? "", ...ownHalves.map((half) => half.diff)];
+  const touched = touchedContracts(diffs, contracts, (await library.projectTree()).stories, planEdits, promised);
+  const answer = !empty && (slice === "test" || slice === "code") && ownFactory?.unread === undefined && (slice === "code" || ownFactory?.crossed === undefined)
+    ? touched
+    : undefined;
+  return { empty, whole, touched, answer };
+}
+
+function nothingNew({ change, diff, slice, factory, halves, pendingChanges, records }: Change, { rows, standing, unmet, unverified, failed }: Bound, { cut, ownFactory, ownHalves, contracts, words }: Listing, { answer }: Asked): string | undefined {
   const ids = [...contracts, ...words].map(({ id }) => id).sort();
   const digest = slice === undefined ? undefined : createHash("sha256").update(JSON.stringify(isDrill(change)
-    ? [diff, factory?.diff ?? "", halves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids]
-    : [cut(diff), ownFactory?.diff ?? "", ownHalves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids])).digest("hex");
+    ? [diff, factory?.diff ?? "", halves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids, answer?.toSorted()]
+    : [cut(diff), ownFactory?.diff ?? "", ownHalves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids, answer?.toSorted()])).digest("hex");
   const latest = rows.at(-1);
   if (digest !== undefined && latest?.digest === digest && standing.length + unmet.length + failed.length + unverified.length === 0) {
     throw new Error(`The ${slice} slice of ${unsliced(change)} has nothing new to review: its change is as review ${latest.iteration}, the last taken, read it, and no finding stands in it.`);
@@ -251,16 +265,8 @@ async function killedReds(pool: Pool, project: string, change: string): Promise<
   return killed;
 }
 
-async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, planEdits, halves, records, readings, promised }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified, passed }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, digest: string | undefined): Promise<Brief> {
+async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, halves, records, readings }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified, passed }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, { empty, whole, touched, answer }: Asked, digest: string | undefined): Promise<Brief> {
   const coded = slice !== "test";
-  const empty = slice !== undefined && diffFiles(cut(diff)).length === 0 && diffFiles(ownFactory?.diff ?? "").length === 0 && ownHalves.every((half) => diffFiles(half.diff).length === 0)
-    && (!coded || (plan.length === 0 && records.length === 0 && readings.length === 0));
-  const whole = [diff, factory?.diff ?? "", ...halves.map((half) => half.diff)];
-  const diffs = slice === "code" ? whole : [cut(diff), ownFactory?.diff ?? "", ...ownHalves.map((half) => half.diff)];
-  const touched = touchedContracts(diffs, contracts, (await library.projectTree()).stories, planEdits, promised);
-  const answer = !empty && (slice === "test" || slice === "code") && ownFactory?.unread === undefined && (slice === "code" || ownFactory?.crossed === undefined)
-    ? touched
-    : undefined;
   const files = [...new Set(whole.flatMap(diffFiles))].sort();
   const { addedByPlan } = fields as { addedByPlan?: string[] };
   const { noneNeeded } = increment.fields as { noneNeeded?: string };

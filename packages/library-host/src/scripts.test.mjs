@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { removeTemp } from '@storytree/test-waits';
+import { removeTemp, runNode } from '@storytree/test-waits';
 
 const scripts = [
   {
@@ -26,8 +25,7 @@ async function runIn(t, script, args) {
   const home = await mkdtemp(path.join(tmpdir(), 'library-host-script-home-'));
   t.after(() => removeTemp(home));
   const file = fileURLToPath(new URL(`./${script.name}`, import.meta.url));
-  const run = spawnSync(process.execPath, [...script.loader, file, ...args],
-    { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const run = await runNode([...script.loader, file, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home } });
   return { ...run, homeAfter: await readdir(home) };
 }
 
@@ -57,7 +55,7 @@ test("plugin-loader 3.3 · smoke.mjs's real branch hands Session management's fr
   const smoke = new URL('./smoke.mjs', import.meta.url).href;
   const registry = new URL('../../library/src/work/in-flight/closing-steps.ts', import.meta.url).href;
   const parts = new URL('../../friction/src/closing.ts', import.meta.url).href;
-  const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', `
+  const run = await runNode(['--import', 'tsx', '--input-type=module', '--eval', `
 import assert from 'node:assert/strict';
 try { await import(${JSON.stringify(smoke)}); }
 catch {
@@ -65,7 +63,7 @@ catch {
   assert.deepEqual(handedClosingSteps(), frictionParts.filter((part) => !('kind' in part)));
   console.log('friction closing step registered');
 }
-`], { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 30_000 });
-  assert.equal(run.status, 0, run.stderr || run.error?.message);
+`], { env: { ...process.env, HOME: home, USERPROFILE: home }, timeout: 30_000 });
+  assert.equal(run.status, 0, run.stderr || `ended by ${run.signal}`);
   assert.equal(run.stdout, 'friction closing step registered\n');
 });

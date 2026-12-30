@@ -6,7 +6,7 @@ export { countTrial, graduate, graduatedFindings, relocateMiscited, restartOnLea
 export type { GraduatedFindings, Place, Trial } from "./graduation/graduation.js";
 export { drillChange, forgetProjectQuality, incrementOf, isDrill, LEDGER_DATABASE, ledgerText, listedText, loadText, openLedger, sliceChange, sliceOf, unsliced, type ListFilter } from "./ledger/ledger.js";
 export type { Agent, Answer, Count, FoundBy, Hit, HitRow, Ledger, Load, Of, Review, RunRow } from "./ledger/ledger.js";
-export { branchBase, branchDiff, briefText, changeFolder, claimingWriters, COVERING_TEST, diffPackages, evidenceText, factoryHalf, factoryPlugins, heldRef, drivesPrompt, drivesText, droveText, onMainText, openReviews, OUT_OF_KIND, packageOf, recordDrives, standingOf, takenText, testEvidence, worktreeChange } from "./review/review.js";
+export { branchBase, branchDiff, briefText, changeFolder, claimingWriters, COVERING_TEST, diffPackages, evidenceText, factoryHalf, factoryPlugins, heldRef, drivesPrompt, drivesText, droveText, falseAlarmText, onMainText, openReviews, OUT_OF_KIND, packageOf, recordDrives, standingOf, takenText, testEvidence, worktreeChange } from "./review/review.js";
 export { grantText, panelBriefText, panelText, REVIEW_LIMIT, standingText } from "./review/loop.js";
 export type { Base, Brief, BriefGuardrail, DriveAnswer, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Grant, Inconclusive, Main, OnMain, OnMainAnswer, OwnerGrant, Read, Reviews, ReviewReturn, Taken, TestEvidence, Verdict, WorktreeChange } from "./review/review.js";
 export type { Mark, PanelBrief, PanelMember, PanelVerdict, Unmet } from "./review/loop.js";

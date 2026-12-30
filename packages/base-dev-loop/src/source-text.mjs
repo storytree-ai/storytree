@@ -14,7 +14,7 @@ export const LITERAL = /["'`]([^"'`$\r\n]*)["'`]/g;
 const UNREADABLE_CALL = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*[,)])[^)\s]/;
 const UNREADABLE_URL = /\bnew\s+URL\s*\(\s*`\.{1,2}\/[^`]*\$\{/;
 export const OUTSIDE_WORKSPACE_IMPORTS = {
-  "apps/desktop/src/capture/launch.ts": ["import(launchPlan(machine).module)"],
+  "packages/browser-pictures/src/browser/launch.ts": ["import(launchPlan(machine).module)"],
   "apps/desktop/src/renderer/plugin-views.ts": ["import(url)"],
 };
 export const SPECIFIER = /["'`](@?[\w.-]+(?:\/[\w.-]+)*)["'`]/g;

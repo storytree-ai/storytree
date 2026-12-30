@@ -2,7 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Page } from "playwright-core";
 
-import { pageStorage, runCapture, settledMap } from "./runner.js";
+import { pageStorage } from "@storytree/browser-pictures";
+
+import { runCapture, settledMap } from "./runner.js";
 import { captureSeed, seedLayoutsFile, type CaptureSeedName } from "./seeds.js";
 
 export interface RefreshSeedLayoutsOptions {

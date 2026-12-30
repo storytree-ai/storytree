@@ -1,0 +1,24 @@
+{
+  "name": "@storytree/browser-pictures",
+  "story": "story_8dd59263ecea",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Browser pictures: lets any story's test open a page or an app window in a real browser, picture it, and have the result read as health.",
+  "exports": {
+    ".": "./src/door/index.ts",
+    "./runner": "./src/door/runner.ts",
+    "./health-reporter": "./src/door/health-reporter.ts"
+  },
+  "scripts": { "typecheck": "tsc -p .", "test": "pnpm -w test" },
+  "dependencies": {
+    "@playwright/test": "1.66.1",
+    "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

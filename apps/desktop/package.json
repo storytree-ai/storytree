@@ -23,6 +23,7 @@
     "dist": "node --import tsx build.mjs && node --import tsx dist.mjs"
   },
   "devDependencies": {
+    "@storytree/browser-pictures": "workspace:*",
     "@storytree/file-replacement": "workspace:*",
     "@babel/parser": "^7.29.9",
     "@electron/asar": "3.4.1",
@@ -51,7 +52,7 @@
     "electron": "44.9.3",
     "electron-builder": "26.15.3",
     "esbuild": "^0.28.2",
-    "playwright-core": "1.60.0",
+    "playwright-core": "1.66.1",
     "typescript": "~7.0.2",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",

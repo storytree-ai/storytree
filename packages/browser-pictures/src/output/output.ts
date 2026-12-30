@@ -8,7 +8,11 @@ export interface CaptureRun {
   readonly name?: string;
 }
 
-const CHECKOUT = path.resolve(import.meta.dirname, "../../../..");
+function checkoutAbove(folder: string): string {
+  return existsSync(path.join(folder, "pnpm-workspace.yaml")) || path.dirname(folder) === folder ? folder : checkoutAbove(path.dirname(folder));
+}
+
+const CHECKOUT = checkoutAbove(import.meta.dirname);
 
 export function outputFolder(folder: string, { argv = process.argv, tmp = tmpdir() }: Partial<CaptureRun> = {}): string {
   if (argv.includes("--retake")) return folder;

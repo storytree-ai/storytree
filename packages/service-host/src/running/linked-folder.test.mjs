@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const RUNNING = "packages/service-host/src/running";
@@ -35,17 +34,7 @@ write(path.join(host, "package.json"), JSON.stringify({ name: "host", dependenci
 write(path.join(part, "package.json"), JSON.stringify({ name: "@s/voice", type: "module", exports: { "./services": "./services.js" }, storytree: { services: [{ name: "listen", from: "./services", export: "listen", run: "always" }] } }));
 write(path.join(part, "services.js"), 'export const listen = { start({ folder, log }) { log("stand-in service started in " + folder); } };\n');
 
-function start(folder, program, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join(folder, RUNNING, program), ...args], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (folder, program, args) => runNode(["--import", import.meta.resolve("tsx"), path.join(folder, RUNNING, program), ...args], { cwd: ROOT, env, timeout: 90_000 });
 
 const service = { id: "voice/listen", part: "voice", name: "listen", run: "always", folder: part, from: { module: "@s/voice/services", export: "listen", host } };
 
@@ -53,7 +42,7 @@ describe("a service host program started through a linked folder", { concurrency
   test("1.6 · child.ts started through a linked folder runs its service, as by its real path", async () => {
     const args = [JSON.stringify({ service, home })];
     const [real, through] = await Promise.all([start(ROOT, "child.ts", args), start(linked, "child.ts", args)]);
-    assert.deepEqual(real, { status: 0, stdout: `stand-in service started in ${part}\n`, stderr: "" });
+    assert.deepEqual(real, { status: 0, signal: null, stdout: `stand-in service started in ${part}\n`, stderr: "" });
     assert.deepEqual(through, real);
   });
 

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+import { runNode } from "@storytree/test-waits";
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -16,7 +17,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 function pnpmStorytree(...words: string[]) {
   const pnpm = process.env.npm_execpath;
   assert.ok(pnpm !== undefined, "run these tests through pnpm (pnpm test), which names itself in npm_execpath");
-  return spawnSync(process.execPath, [pnpm, "-s", "storytree", ...words], { cwd: checkout, encoding: "utf8", timeout: 50_000 });
+  return runNode([pnpm, "-s", "storytree", ...words], { cwd: checkout, timeout: 50_000 });
 }
 
 test("16.1 a word given to `pnpm storytree` arrives as written, holding double quotes, >, &, |, ^, %, backslashes or backticks, and nothing else runs or is written on its way", async () => {
@@ -26,7 +27,7 @@ test("16.1 a word given to `pnpm storytree` arrives as written, holding double q
   const answered: string[] = [];
   await run([word], { cwd: checkout, out: () => {}, err: (text) => answered.push(text) });
   try {
-    const ran = pnpmStorytree(word);
+    const ran = await pnpmStorytree(word);
 
     assert.equal(ran.stderr, answered.join(""), "the door's own answer for the word, and nothing else");
     assert.deepEqual(strays(), [], "the > in the word wrote a file");
@@ -35,9 +36,9 @@ test("16.1 a word given to `pnpm storytree` arrives as written, holding double q
   }
 });
 
-test("16.2 a word the script shell would change on its way, a line break or a $, is refused on Windows before the command runs, saying to pass it from a file, and arrives as written elsewhere", () => {
+test("16.2 a word the script shell would change on its way, a line break or a $, is refused on Windows before the command runs, saying to pass it from a file, and arrives as written elsewhere", async () => {
   const word = "a word that\nruns over $HOME two lines";
-  const ran = pnpmStorytree(word);
+  const ran = await pnpmStorytree(word);
 
   if (process.platform === "win32") {
     assert.notEqual(ran.status, 0, ran.stderr);

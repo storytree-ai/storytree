@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp, waitUntil } from "@storytree/test-waits";
+import { removeTemp, startNode, waitUntil } from "@storytree/test-waits";
 
 import * as capabilityList from "./capability-list.mjs";
 import { cloudBranch } from "./testing/fixtures.mjs";
@@ -101,7 +101,7 @@ async function runQueuedCheck(t, { stalls, settings = {}, firstDeadlinePassesOnS
   const clock = firstDeadlinePassesOnStall
     ? { imports: ["--import", new URL("./testing/held-deadline.mjs", import.meta.url).href], channel: ["ipc"], deadlineMs: "987654" }
     : { imports: [], channel: [], deadlineMs: "5000" };
-  child = spawn(process.execPath, ["--import", "tsx", ...clock.imports, script], {
+  child = startNode(["--import", "tsx", ...clock.imports, script], {
     cwd: path.resolve(path.dirname(script), "../../../.."),
     stdio: ["ignore", "pipe", "pipe", ...clock.channel],
     env: {
@@ -367,7 +367,7 @@ test("4.1 run as a script outside CI against a library that stops answering, the
   const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
 
   const run = async (args) => {
-    const child = spawn(process.execPath, ["--import", "tsx", script, ...args], {
+    const child = startNode(["--import", "tsx", script, ...args], {
       cwd: path.resolve(path.dirname(script), "../../../.."),
       stdio: ["ignore", "pipe", "pipe"],
       env: {

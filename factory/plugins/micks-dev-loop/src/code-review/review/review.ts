@@ -1,4 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
 import type { Library, Storytree } from "@storytree/library";
 import { isTestCode } from "@storytree/session-management";
 
@@ -8,14 +10,15 @@ import {
   acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, heldWhenSettled, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
   type GraduatedMark, type OwnerGrant, type PanelBrief, type PanelMember, type PanelVerdict, type Unmet, type Unverified,
 } from "./loop.js";
-import { issueBrief, type Pool } from "./review-brief.js";
+import { issueBrief, realCheckout, sliceDigests, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
 import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
 import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
-import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords, slicer } from "./review-returns.js";
-import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
+import { changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
+import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
+import type { Base, Brief, Doors, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, ReadCheckout, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
 export type { Grant, Mark, Moved, OwnerGrant, PanelBrief, PanelMember, PanelVerdict, Rounds, Unmet } from "./loop.js";
 export { reportedOf } from "./review-brief.js";
@@ -30,7 +33,7 @@ export type {
   DrivesBrief, DrivesPrompt, DrivesReturn, Read, RecordEntry, Reviews, ReviewReturn, Standing, Taken, TestEvidence, Verdict, WorktreeChange, Writer,
 } from "./review-types.js";
 
-export async function standingOf(reviews: Reviews, library: Library, change: string, read?: WorktreeChange): Promise<Standing> {
+export async function standingOf(reviews: Reviews, library: Library, change: string, doors?: Doors): Promise<Standing> {
   const project = library.name;
   const all: Standing = { standing: [], unmet: [], unverified: [], unreviewed: [], failed: [], inconclusive: [], onMain: [] };
   const increment = await library.get(incrementOf(change));
@@ -43,7 +46,7 @@ export async function standingOf(reviews: Reviews, library: Library, change: str
     all.inconclusive.push(...await reviews.inconclusive(project, one));
     all.onMain.push(...await reviews.onMain(project, one));
   }
-  if (read !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change) && !isDrill(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, read));
+  if (doors !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change) && !isDrill(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, doors));
   return all;
 }
 
@@ -65,6 +68,24 @@ export async function recordDrives(reviews: Reviews, project: string, increment:
 
 export async function openReviews(server: Pick<Storytree, "ownDatabase">, now: () => Date = () => new Date()): Promise<Reviews> {
   return new PgReviews(await ledgerDatabase(server), now);
+}
+
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { folder, factory }: Doors): string[] {
+  const kept = stored.flatMap((checkout) => {
+    if (existsSync(checkout.folder)) return [checkout.folder];
+    const resumed = checkout.own ? attempt(() => changeFolder(folder, undefined, increment)) : undefined;
+    return resumed === undefined ? [] : [resumed];
+  });
+  const half = attempt(() => factoryHalf(factory, increment, kept));
+  return [...new Set([...kept, ...(half === undefined ? [] : [half])].map(realCheckout))];
 }
 
 class PgReviews implements Reviews {
@@ -185,8 +206,14 @@ class PgReviews implements Reviews {
     return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief, new Set(passedIn(latest).map(({ guardrail }) => guardrail)));
   }
 
-  async unreviewed(project: string, change: string, read: WorktreeChange): Promise<("code" | "test")[]> {
+  async unreviewed(project: string, change: string, doors: Doors): Promise<("code" | "test")[]> {
     const whole = await this.#ownReviewsTaken(project, change);
+    const digests = await sliceDigests();
+    const reads = new Map<string, ReturnType<typeof digests> | undefined>();
+    const readAt = (folder: string) => {
+      if (!reads.has(folder)) reads.set(folder, attempt(() => digests(worktreeChange(folder).diff)));
+      return reads.get(folder);
+    };
     const missing: ("code" | "test")[] = [];
     for (const slice of ["code", "test"] as const) {
       const own = await this.#ownReviewsTaken(project, sliceChange(change, slice));
@@ -195,9 +222,11 @@ class PgReviews implements Reviews {
         missing.push(slice);
         continue;
       }
-      if (latest.brief.mark === undefined) continue;
-      const since = read.since(latest.brief.mark);
-      if (since === undefined || (await slicer(slice))(since).trim() !== "") missing.push(slice);
+      const stored = latest.brief.checkouts;
+      if (stored === undefined) continue;
+      const changed = (all: readonly string[]) => all.filter((digest) => digest !== "").sort();
+      const now = checkoutsNow(stored, change, doors).map((folder) => readAt(folder)?.[slice] ?? "");
+      if (!isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
     }
     return missing;
   }

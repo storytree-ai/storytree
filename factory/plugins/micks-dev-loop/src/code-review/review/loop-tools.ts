@@ -4,7 +4,7 @@ import { restartOnLeaks } from "../graduation/graduation.js";
 import { drillChange, openLedger, sliceChange } from "../ledger/ledger.js";
 import { AGENT, AGENT_WRITES, type DefineTool } from "../tools.js";
 import { grantText, panelBriefText, panelText, standingText, type PanelMember } from "./loop.js";
-import { openReviews, standingOf, changeFolder, worktreeChange } from "./review.js";
+import { openReviews, standingOf } from "./review.js";
 
 export function loopTools(define: DefineTool): void {
   define("quality_answer", "The implementer's answer to a review's hit: fixed, or rejected with a reason; a rejection of a weakened-test hit may claim it is no weakening at all (noWeakening), recorded only when the weakened-test report confirms it.", z.object({
@@ -19,15 +19,14 @@ export function loopTools(define: DefineTool): void {
     const leaks = answer === "fixed" ? await restartOnLeaks(library, ledger, [hit]) : [];
     return { text: [`Answered hit ${hit}: ${answer}.`, ...leaks].join("\n"), data: { hit, answer } };
   }, AGENT_WRITES);
-  define("quality_standing", "The findings that still stand on an increment's change, in every slice it is reviewed in, each with its slice and the agent that answers it, or that it is ready for the gate.", z.object({
+  define("quality_standing", "The findings that still stand on an increment's change, in every slice it is reviewed in, each with its slice and the agent that answers it, and each code or test slice with no review of the current change, or that it is ready for the gate.", z.object({
     increment: z.string().min(1).describe("The increment whose change is reviewed"),
     drill: z.boolean().optional().describe("The findings standing on the increment's red-team drill instead of its own change"),
     worktree: z.string().optional().describe("With drill, the scratch worktree whose drill's findings stand"),
   }), async ({ increment, drill, worktree }, { library, storytree, folder }) => {
-    const change = drill === true ? drillChange(increment, worktree) : increment;
-    const read = drill === true ? undefined : worktreeChange(changeFolder(folder ?? process.cwd(), undefined, increment));
-    const { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } = await standingOf(await openReviews(storytree), library, change, read);
-    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified, unreviewed), data: { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } };
+    const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
+    const { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } = await standingOf(await openReviews(storytree), library, drill === true ? drillChange(increment, worktree) : increment, { folder: folder ?? process.cwd(), factory });
+    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified, unreviewed), data: { standing, unmet, failed, inconclusive, onMain, unverified, ...(unreviewed.length === 0 ? {} : { unreviewed }) } };
   }, AGENT);
   define("quality_grant", "Record the owner's settled answer granting a capped change one more review: the next brief runs once past the review bound, naming the grant (contract 17.13).", z.object({
     increment: z.string().min(1).describe("The increment whose change is capped"),

@@ -2092,7 +2092,7 @@
           }
         },
         {
-          "title": "16.12 · `quality standing <increment>` lists every slice's findings standing, each with its slice and the agent that answers it, names each code or test slice with no review of the current change, and reads the change ready for the gate only when none stands in any slice, no check is left unverified in one (17.24), and both slices have a current review; for each slice the newest applicable review is its own or the whole change's, a later commit changing a file in that slice leaves it unreviewed, and one changing no file there does not",
+          "title": "16.12 · `quality standing <increment>` lists every slice's findings standing, each with its slice and the agent that answers it, names each code or test slice with no review of the current change, and reads the change ready for the gate only when none stands in any slice, no check is left unverified in one (17.24), and both slices have a review of the current change: the slice's newest review, its own or the whole change's, still matches the branch's own change to that slice's files in every checkout of the change, a factory worktree made since included; a merge of main that leaves those files' change as it was does not reopen a slice, a checkout that can no longer be found does until the slice is briefed again, and a review given only a diff counts until the slice is reviewed again",
           "description": "ADR-1355 D3 (decision_3046496230d3), as designed by research_ffcadcc87bc3 §2, §3 and §5 (storytree increment_c6c626c64d7b) §3: a change reaches the gate when nothing stands in either slice. The quality_standing tool gives the same.",
           "proof": {
             "by": "test-criterion",
@@ -2155,7 +2155,7 @@
       "proposed": false,
       "contracts": [
         {
-          "title": "17.1 · A change's standing findings are the hits nobody has answered, the rejections no later review has accepted with its why, and the contracts the latest review found not met; a hit answered fixed, a rejection a later review accepted giving its why, or a contract a later review found met, does not stand, and a change with none, no check left unverified (17.24), and a current review of each code and test slice reads ready for the gate; for each slice the newest applicable review is its own or the whole change's, a later commit changing a file in that slice leaves it unreviewed, and one changing no file there does not.",
+          "title": "17.1 · A change's standing findings are the hits nobody has answered, the rejections no later review has accepted with its why, and the contracts the latest review found not met; a hit answered fixed, a rejection a later review accepted giving its why, or a contract a later review found met, does not stand, and a change with none, no check left unverified (17.24), and a review of the current change in each of the code and test slices (16.12) reads ready for the gate; the take of one slice never does, saying only that none stands in that slice.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the standing findings for each mix of answers and later reviews, and ready when none stand."

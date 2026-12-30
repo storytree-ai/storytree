@@ -9,7 +9,6 @@ import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
 import { APP_FAMILIES } from "@storytree/app/lifecycle/verbs";
 import { SETTINGS_FAMILIES } from "@storytree/app/surfaces/verbs";
 import { HEALTH_FAMILIES } from "@storytree/ci-health/verbs";
-import { IDENTITY_FAMILIES } from "@storytree/project-and-caller/identity/verbs";
 import { JOURNEY_FAMILIES } from "@storytree/app-setup/journey-events/verbs";
 import { FEEDBACK_FAMILIES } from "@storytree/surface-feedback/verbs";
 import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
@@ -42,7 +41,7 @@ import unbundled from "./parts/verbs.js";
 import { BuiltCommand, inWorld } from "./testing/cli.js";
 
 const command = new BuiltCommand();
-const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
+const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 before(() => command.build());
@@ -126,8 +125,6 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
     const quit = await world.run(["app", "quit", "extra"]);
     assert.equal(quit.code, 2, quit.stderr);
     assert.match(quit.stderr, /^this takes no words\nusage: storytree app quit$/m, "the app's declared quit refuses a word it does not take");
-    const signIn = await world.run(["sign-in", "--help"]);
-    assert.match(signIn.stdout, /^  storytree sign-in$/m, signIn.stdout + signIn.stderr);
     const verbs = await world.run(["machine"]);
     assert.match(verbs.stdout, /^  storytree machine this$/m, verbs.stdout + verbs.stderr);
     const guessed = await world.run(["adr", "read", "ADR-0001"]);

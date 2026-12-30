@@ -5,7 +5,7 @@ import { setImmediate } from "node:timers/promises";
 
 import type { LagReading } from "./bridge.js";
 
-const waitedOn = { smoke: false, startCheck: false, callbackCheck: false, background: false };
+const waitedOn = { smoke: false, startCheck: false, background: false };
 
 const stall = (longestFrame: number) => ({ name: "freeze", response: 0, longFrames: 1, longestFrame, settled: 0, progress: false, freeze: { side: "main", kind: "stall" } });
 const unresponsive = { name: "freeze", response: 0, longFrames: 0, longestFrame: 0, settled: 0, progress: false, freeze: { side: "main", kind: "unresponsive" } };
@@ -154,7 +154,7 @@ test("5.2 · a stopped watch answers only once the stall it hands over has been 
   await stopping;
 });
 
-test("5.13 · a smoke run, a start check, a callback check or a start with the lag recorder off records no stall and no unresponsive window, where every other start, one in the background included, records both", async (t) => {
+test("5.13 · a smoke run, a start check or a start with the lag recorder off records no stall and no unresponsive window, where every other start, one in the background included, records both", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const read = async (start: typeof waitedOn, recorder?: string) => {
     const { watch, calls, second, seconds } = await watching(t, { start, recorder });
@@ -171,7 +171,6 @@ test("5.13 · a smoke run, a start check, a callback check or a start with the l
   const silent: [string, typeof waitedOn, string?][] = [
     ["a smoke run", { ...waitedOn, smoke: true }],
     ["a start check", { ...waitedOn, startCheck: true }],
-    ["a callback check", { ...waitedOn, callbackCheck: true }],
     ["a start with the lag recorder off", waitedOn, "off"],
     ["a background start with the lag recorder off", { ...waitedOn, background: true }, "off"],
   ];

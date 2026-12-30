@@ -42,32 +42,37 @@ test("4.37 · the main process bundles whole into main.cjs: it loads nothing fro
   assert.ok(outside.has("electron"));
 });
 
-test("8.10 · the preload script, bundled as the app bundles it, gives the page the bridge as `storytree` and nothing else, with the main process's answers on sign-in for feedback and stand-ins", { timeout: 60_000 }, async () => {
+test("8.10 · the preload script, bundled as the app bundles it, gives the page the bridge as `storytree` and nothing else, asking the main process only for stand-ins, with no sign-in for feedback even when a main process answers yes to the old question", { timeout: 60_000 }, async () => {
   const { text, outside } = await bundled({ ...preloadBuild(dist), entryPoints: [fileURLToPath(new URL("../door/preload.ts", import.meta.url))] });
   assert.deepEqual([...outside].filter((name) => !SANDBOX_LOADABLE.includes(name)), [], "the page's preload runs sandboxed, where any other module is not found and the bridge is never set");
   assert.ok(outside.has("electron"));
   const opened = (answers: Record<string, unknown>) => {
     const exposed: Record<string, Record<string, unknown>> = {};
+    const asked: string[] = [];
     const invoked: unknown[][] = [];
     run(text, {
       contextBridge: { exposeInMainWorld: (name: string, api: Record<string, unknown>) => { exposed[name] = api; } },
-      ipcRenderer: { sendSync: (channel: string) => answers[channel], invoke: async (...args: unknown[]) => { invoked.push(args); } },
+      ipcRenderer: {
+        sendSync: (channel: string) => { asked.push(channel); return answers[channel]; },
+        invoke: async (...args: unknown[]) => { invoked.push(args); },
+      },
     });
-    return { exposed, invoked };
+    return { exposed, asked, invoked };
   };
+  const yesToSignIn = { "storytree:feedback-identity-offered": true };
   const views = [{ part: "keys", title: "Keys", url: "storytree-plugin://keys/index.html" }];
-  const offered = opened({ "storytree:page-stand-ins": { channels: [{ askKeys: "keys:ask" }], views } });
+  const offered = opened({ ...yesToSignIn, "storytree:page-stand-ins": { channels: [{ askKeys: "keys:ask" }], views } });
+  assert.deepEqual(offered.asked, ["storytree:page-stand-ins"]);
   assert.deepEqual(Object.keys(offered.exposed), ["storytree"]);
   const bridge = offered.exposed.storytree!;
-  assert.equal(bridge.feedbackIdentity, undefined, "a build the main process says offers no sign-in gives the page none");
+  assert.equal("feedbackIdentity" in bridge, false);
   assert.deepEqual(bridge.pluginViews, views);
   await (bridge.askKeys as (...args: unknown[]) => Promise<unknown>)("one");
   assert.deepEqual(offered.invoked, [["keys:ask", "one"]], "a stand-in's channel is the main process's to answer");
 
-  const { FEEDBACK_IDENTITY_OFFERED } = await import("@storytree/app-setup/bridge");
-  const signIn = opened({ [FEEDBACK_IDENTITY_OFFERED]: true });
-  assert.equal(typeof signIn.exposed.storytree!.feedbackIdentity, "object");
-  assert.deepEqual(signIn.exposed.storytree!.pluginViews, []);
+  const withoutStandIns = opened(yesToSignIn);
+  assert.equal("feedbackIdentity" in withoutStandIns.exposed.storytree!, false);
+  assert.deepEqual(withoutStandIns.exposed.storytree!.pluginViews, []);
 });
 
 test("4.39 · a packaged build names the commit its checkout had when it was bundled, in its label from the first moment, so each main-process error it records points at that commit", { timeout: 60_000 }, async (t) => {
@@ -167,7 +172,7 @@ test("library 3.5 · the packaged main process registers the running version for
   });
   const isolated = new Proxy(process, {
     get(target, property) {
-      if (property === "argv") return [process.execPath, path.join(dist, "main.cjs"), "--callback-check", "--quit"];
+      if (property === "argv") return [process.execPath, path.join(dist, "main.cjs"), "--quit"];
       if (property === "env") return { ...process.env, CI: "1", STORYTREE_HOME: dist };
       if (property === "on" || property === "once") return () => isolated;
       const value = Reflect.get(target, property, target) as unknown;

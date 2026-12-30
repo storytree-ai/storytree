@@ -12,7 +12,7 @@ import { createLagRuntime } from "./runtime.js";
 import { startReading } from "./start.js";
 
 const now = Date.parse("2026-12-23T09:00:00Z");
-const waitedOn = { smoke: false, startCheck: false, callbackCheck: false, background: false };
+const waitedOn = { smoke: false, startCheck: false, background: false };
 
 function launch(t: TestContext, start = waitedOn, recorder?: string) {
   const home = mkdtempSync(path.join(tmpdir(), "lag-start-"));
@@ -91,11 +91,10 @@ test("5.6 · a start whose window closes before it settles records no open-app r
   assert.deepEqual(await inFile(), []);
 });
 
-test("5.8 · a smoke run, a start check, a callback check, a background start and a start with the recorder off record nothing, where any other start records its reading", async (t) => {
+test("5.8 · a smoke run, a start check, a background start and a start with the recorder off record nothing, where any other start records its reading", async (t) => {
   const unwaited: [string, typeof waitedOn, string?][] = [
     ["a smoke run", { ...waitedOn, smoke: true }],
     ["a start check", { ...waitedOn, startCheck: true }],
-    ["a callback check", { ...waitedOn, callbackCheck: true }],
     ["a start in the background", { ...waitedOn, background: true }],
     ["a start with the lag recorder off", waitedOn, "off"],
   ];
@@ -112,12 +111,11 @@ test("5.8 · a smoke run, a start check, a callback check, a background start an
   }
 });
 
-test("5.13 · the one switch both halves read is off for a smoke run, a start check, a callback check and a start with the lag recorder off, and on for every other start, one in the background included", async () => {
+test("5.13 · the one switch both halves read is off for a smoke run, a start check and a start with the lag recorder off, and on for every other start, one in the background included", async () => {
   const { recordsLag } = await import("./start.js");
   const starts: [string, typeof waitedOn, string | undefined][] = [
     ["a smoke run", { ...waitedOn, smoke: true }, undefined],
     ["a start check", { ...waitedOn, startCheck: true }, undefined],
-    ["a callback check", { ...waitedOn, callbackCheck: true }, undefined],
     ["the recorder off", waitedOn, "off"],
     ["a background start with the recorder off", { ...waitedOn, background: true }, "off"],
     ["a start its user waits on", waitedOn, undefined],
@@ -127,7 +125,6 @@ test("5.13 · the one switch both halves read is off for a smoke run, a start ch
   assert.deepEqual(starts.map(([what, start, recorder]) => [what, recordsLag(start, recorder)]), [
     ["a smoke run", false],
     ["a start check", false],
-    ["a callback check", false],
     ["the recorder off", false],
     ["a background start with the recorder off", false],
     ["a start its user waits on", true],

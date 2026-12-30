@@ -737,7 +737,7 @@ async function openChromium({ from = root, snapshot, url, storytree, project, ot
   const { answers: wrapped, calls, failed } = countedReads(answers);
   const bridge = kit.fakeBridge(wrapped);
   try {
-    await kit.withCapture({ folder: path.join(out, "capture"), dist }, async ({ browser, origin }) => {
+    await kit.withCapture({ folder: path.join(out, "capture"), dist, softwareGL: true }, async ({ browser, origin }) => {
     const began = Date.now();
     const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: "dark" });
     await bridge.install(page);

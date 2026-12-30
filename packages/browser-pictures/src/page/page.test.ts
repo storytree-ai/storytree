@@ -38,6 +38,16 @@ function withoutHostPlaywright(t: TestContext): void {
   }
 }
 
+function askingGraphics(t: TestContext, value: string | undefined): void {
+  const before = process.env.CAPTURE_GRAPHICS;
+  const set = (next: string | undefined) => {
+    if (next === undefined) delete process.env.CAPTURE_GRAPHICS;
+    else process.env.CAPTURE_GRAPHICS = next;
+  };
+  set(value);
+  t.after(() => set(before));
+}
+
 test("3.1 · a capture whose browser disconnects but whose close never returns still ends, its server closed", { timeout: 10_000 }, async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-hung-close-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
@@ -68,19 +78,40 @@ test("4.2 · a capture named by its prefix or label keeps the other side-by-side
   assert.deepEqual(readdirSync(scratch), ["after-tunnel-1.png"]);
 });
 
-test("2.6 · a capture that names no drawing launches its browser to draw in software, and one that asks for the graphics card leaves drawing to Chromium", async t => {
+test("2.6 · a whole capture asked to draw in software launches its browser to draw so in its own process, and one asked not to leaves drawing to Chromium", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-drawing-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
   t.mock.method(console, "error", () => {});
   const asked: string[][] = [];
   withoutHostPlaywright(t);
+  askingGraphics(t, undefined);
+  t.mock.method(chromium, "launch", async (options: LaunchOptions) => {
+    asked.push(options.args ?? []);
+    return Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;
+  });
+  await withCapture({ folder, softwareGL: true }, async () => {});
+  await withCapture({ folder, softwareGL: false }, async () => {});
+  assert.deepEqual(asked.map(args => ["--use-angle=swiftshader-webgl", "--in-process-gpu"].map(flag => args.includes(flag))), [[true, true], [false, false]]);
+});
+
+test("2.7 · with the environment asking for the graphics card, a whole capture that names no drawing launches its browser to draw on it; unasked, or asked for software, it draws in software", async t => {
+  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-card-"));
+  t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
+  t.mock.method(console, "error", () => {});
+  const asked: string[][] = [];
+  withoutHostPlaywright(t);
+  askingGraphics(t, "card");
   t.mock.method(chromium, "launch", async (options: LaunchOptions) => {
     asked.push(options.args ?? []);
     return Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;
   });
   await withCapture({ folder }, async () => {});
-  await withCapture({ folder, softwareGL: false }, async () => {});
-  assert.deepEqual(asked.map(args => ["--use-angle=swiftshader-webgl", "--in-process-gpu"].map(flag => args.includes(flag))), [[true, true], [false, false]]);
+  await withCapture({ folder, softwareGL: true }, async () => {});
+  delete process.env.CAPTURE_GRAPHICS;
+  await withCapture({ folder }, async () => {});
+  const software = ["--enable-unsafe-swiftshader", "--in-process-gpu", "--use-angle=swiftshader-webgl", "--use-gl=angle"];
+  assert.deepEqual(asked.map(args => args.filter(arg => !["--no-sandbox", "--disable-dev-shm-usage"].includes(arg)).toSorted()),
+    [["--ignore-gpu-blocklist", "--use-angle=gl-egl", "--use-gl=angle"], software, software]);
 });
 
 const CHROME_HERE = { env: { CAPTURE_CHANNEL: "chrome", ...process.env }, platform: process.platform };

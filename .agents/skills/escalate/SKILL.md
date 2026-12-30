@@ -17,7 +17,7 @@ A choice only the owner can make becomes a question on its arc, written so he ca
 
 ## Steps
 
-1. **Decision or act?** If there are real options he must choose between, it is a question. A step only he can take, with no choice in it (a sign-in, a sudo command, a GitHub setting, a key), is an owner wait (ADR-0938 D1). Before asking about a machine or a setting, check that machine's own record (its config files, its sudo log) for whether he already did it.
+1. **Decision or act?** If there are real options he must choose between, it is a question. A step only he can take, with no choice in it (a sign-in, a sudo command, a GitHub setting, a key), is an owner wait (ADR-1654 D1, D5). Before asking about a machine or a setting, check that machine's own record (its config files, its sudo log) for whether he already did it.
 2. **Owner wait.** Set it with `set_wait` (with `why`), or `storytree arc increment wait <increment> --for owner --note … --why … [--rank <n>]`. When nothing holds it yet, use `storytree arc increment new … --wait-for owner --wait-note … --wait-why …`.
    - The note says how to do it. It leaves out readiness ("once X merges"): that is a wait on the work, or an event wait.
    - The why says in a line what it protects or unblocks, never why it outranks his others.

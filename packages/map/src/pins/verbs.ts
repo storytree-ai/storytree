@@ -13,6 +13,7 @@ async function refuse(message: string, misuse = false): Promise<never> {
 
 function shelfOf(library: Library, context: VerbContext): PinShelf {
   return {
+    project: library.name,
     list: () => pinRecords(library),
     record: (pin) => library.createStoryRecord("pin", { ...pin, at: new Date().toISOString() }, context.writer),
     get: (id) => library.get(id),

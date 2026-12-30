@@ -6,7 +6,8 @@ import type { Agent, Line } from "@storytree/library";
 import { knowledge } from "../ghosts/ghosts.js";
 import { ReadRecord } from "../reads/reads.js";
 import { History } from "../testing/changes.js";
-import { DOT_CEILING, DOT_FLOOR, curvePoint, dotSizes, fillAt, growthPlan, heldNotes, legend, lighting, noteCard, trails, replayAt, traversalTrails, windowView, type CodePlaces } from "./look-inside.js";
+import { curvePoint, growthPlan, heldNotes, legend, lighting, noteCard, trails, traversalTrails, windowView, type CodePlaces } from "../index.js";
+import { DOT_CEILING, DOT_FLOOR, dotSizes, fillAt, replayAt } from "./look-inside.js";
 
 let seq = 0;
 const read = (session: string, note: string, how: "peek" | "whole", agent?: Agent): Line => ({

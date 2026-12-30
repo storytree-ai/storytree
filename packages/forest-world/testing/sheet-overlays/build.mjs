@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, stop } from 'esbuild';
-import { buildFolder } from '../../../../apps/desktop/src/capture/output.ts';
+import { buildFolder } from '@storytree/browser-pictures';
 const here = path.dirname(fileURLToPath(import.meta.url));
+export const waitFrames = (page, count) => page.evaluate(async frames => {
+  for (let i = 0; i < frames; i++) await new Promise(requestAnimationFrame);
+}, count);
 export async function buildPage(out) {
   mkdirSync(out, { recursive: true });
   try {

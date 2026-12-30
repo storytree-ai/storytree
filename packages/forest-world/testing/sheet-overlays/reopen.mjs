@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPage } from './build.mjs';
-import { buildFolder, pageErrors, settle, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, pageErrors, withCapture } from '@storytree/browser-pictures';
+import { buildPage, waitFrames } from './build.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = buildFolder(here, 'reopen');
@@ -19,14 +19,14 @@ try {
     await page.evaluate(() => window.proof.close());
     await page.evaluate(() => window.proof.open());
     await shown();
-    await settle(page, 2);
+    await waitFrames(page, 2);
     const notices = await page.evaluate(() => window.proof.notices());
     assert.deepEqual(errors, [], 'no page errors, and no root unmounted mid-render');
     assert.deepEqual(notices, ['Some lanes could not be drawn. Island health and selection are still available.'], 'the reopened sheet shows its lanes notice');
     await page.evaluate(() => window.proof.close());
     await page.evaluate(() => window.proof.openReporting());
     await page.waitForFunction(() => window.proof.reported().some(notice => notice !== null), null, { timeout: 30_000 }).catch(() => {});
-    await settle(page, 2);
+    await waitFrames(page, 2);
     const laid = await page.evaluate(() => window.proof.notices());
     await page.evaluate(() => window.proof.close());
     const reported = await page.evaluate(() => window.proof.reported());

@@ -342,3 +342,48 @@ test("6.7 · new tests whose titles overrun one Windows command line all run in 
   assert.equal(small.commands, 2, "tests that fit one command start one per repeat");
   assert.deepEqual(small.ran, ["3.1", "3.1", "3.1", "3.1"]);
 });
+
+const GIVEN = `import { appendFileSync } from "node:fs";
+appendFileSync("given.txt", JSON.stringify({ length: [process.execPath, ...process.argv.slice(1)].join(" ").length, args: process.argv.slice(2) }) + "\\n");
+`;
+
+const longPath = (number) => `packages/library/src/${"a-deeply-nested-folder/".repeat(6)}case-${number}.test.ts`;
+
+function commandsFit(t, tests) {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "repeat-paths-")));
+  t.after(() => removeTemp(dir));
+  write(dir, { "entry.mjs": GIVEN });
+  const given = path.join(dir, "given.txt");
+  const repeats = [];
+  let seen = 0;
+  const print = (line) => {
+    if (!/^repeat \d/.test(line)) return;
+    const commands = existsSync(given) ? readFileSync(given, "utf8").split("\n").filter(Boolean).map((one) => JSON.parse(one)) : [];
+    repeats.push(commands.slice(seen));
+    seen = commands.length;
+  };
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const status = repeatTests({ root: dir, tests, times: 2, entry: [path.join(dir, "entry.mjs")], env, print });
+
+  const lengths = repeats.flat().map(({ length }) => length);
+  assert.ok(lengths.every((length) => length < 32_767), `a command reached Windows' 32,767 characters: ${lengths.join(", ")}`);
+  assert.equal(status, 0);
+  assert.equal(repeats.length, 2);
+  for (const [round, commands] of repeats.entries()) {
+    const named = commands.map(({ args }) => {
+      const pattern = args.find((arg) => arg.startsWith("--test-name-pattern="));
+      assert.ok(pattern, "a command with no name pattern would run old tests");
+      return { files: new Set(args.filter((arg) => !arg.startsWith("--"))), pattern: new RegExp(pattern.slice(20)) };
+    });
+    const missed = tests.filter(({ file, test }) => !named.some(({ files, pattern }) => files.has(file) && pattern.test(test)));
+    assert.deepEqual(missed.map(({ file, test }) => `${file} › ${test}`), [], `repeat ${round + 1} left new tests out`);
+  }
+}
+
+test("6.7 · many short-titled new tests, each in its own file with a long path, start only commands under 32,767 characters, and every repeat names each test's file and title in one command", (t) => {
+  commandsFit(t, Array.from({ length: 300 }, (_, at) => ({ file: longPath(at + 1), test: `1.${at + 1} · short` })));
+});
+
+test("6.7 · one title that is new in many files with long paths starts only commands under 32,767 characters, and every repeat names each of the files with the title in one command", (t) => {
+  commandsFit(t, Array.from({ length: 300 }, (_, at) => ({ file: longPath(at + 1), test: "7.1 · shared by every backend file" })));
+});

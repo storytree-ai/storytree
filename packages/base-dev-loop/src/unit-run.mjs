@@ -8,7 +8,7 @@ import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/ca
 
 import { parseJunit } from "./junit.mjs";
 
-import { killWindowsTree, removeWhenFree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
+import { endUnitTemp, killWindowsTree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
 import { storytreeHome as defaultHome } from "./whole-runs.mjs";
 import { defaultUnitLimit, LEARN_FROM_PASSES, readJsonLines, RECENT_PASSES, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_MS, unitLimit } from "./unit-limit.mjs";
@@ -81,9 +81,7 @@ function makeUnitTemp() {
   liveTemps.add(temp);
   const removeTemp = () => {
     liveTemps.delete(temp);
-    const log = (message) => console.error(`test harness: ${message}`);
-    stopServersUnder(temp, { log });
-    void removeWhenFree(temp, { log: (message) => log(`the unit's temp folder: ${message}`) });
+    endUnitTemp(temp, { log: (message) => console.error(`test harness: ${message}`) });
   };
   return { temp, removeTemp };
 }

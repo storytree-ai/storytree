@@ -181,6 +181,40 @@ for (const backend of BACKENDS) {
     assert.equal((await flight.addIncrement({ arc: other.id, title: "Route the form", ...BARE_WORK, capabilities: [form.id] })).fields.status, "proposal");
   });
 
+  contract("10.35", "the refusal of a capability two open increments list names each shared capability's claim once, and names --waits-on and waits_on as where that wait goes", async ({ work, flight, transactions }) => {
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ story: story.id, title: "Form" });
+    const plans = await work.addCapability({ story: story.id, title: "Plans" });
+    const arc = await flight.createArc(ARC);
+    const onClaims = [{ on: form.id, reason: "its claim is held" }, { on: plans.id, reason: "its claim is held" }];
+    await flight.addIncrement({ arc: arc.id, title: "Route the form", ...BARE_WORK, capabilities: [form.id, plans.id] });
+    await flight.addIncrement({ arc: arc.id, title: "Price the form", ...BARE_WORK, capabilities: [form.id, plans.id], waits: onClaims });
+    const history = await transactions.history();
+
+    const refusal = async (capabilities: string[]): Promise<string> => {
+      let message = "";
+      await assert.rejects(flight.addIncrement({ arc: arc.id, title: "Route the form again", ...BARE_WORK, capabilities }), (error: unknown) => {
+        assert.ok(error instanceof RangeError, String(error));
+        message = error.message;
+        return message.startsWith("refused");
+      });
+      return message;
+    };
+    const times = (message: string, part: string): number => message.split(part).length - 1;
+
+    const one = await refusal([form.id]);
+    assert.equal(times(one, `${form.id}'s claim`), 1, one);
+    assert.ok(one.includes("--waits-on"), one);
+    assert.ok(one.includes("waits_on"), one);
+
+    const both = await refusal([form.id, plans.id]);
+    assert.equal(times(both, `${form.id}'s claim`), 1, both);
+    assert.equal(times(both, `${plans.id}'s claim`), 1, both);
+    assert.ok(both.includes("--waits-on"), both);
+    assert.ok(both.includes("waits_on"), both);
+    assert.deepEqual(await transactions.history(), history, "nothing was written");
+  });
+
   contract("10.36", "an increment is made to wait for the owner or an outside event with a note, one per releaser, the latest replacing it: an event wait needs a check-back day not before today, an owner wait takes none, and a closed increment waits for nothing; a refused wait is not written", async ({ work, flight, transactions }) => {
     const arc = await flight.createArc({ title: "Installer", ...BARE_ARC });
     const install = await flight.addIncrement({ arc: arc.id, title: "Real install", ...BARE_WORK });

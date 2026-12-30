@@ -1,3 +1,4 @@
+import { commandAt, commandWords } from "../../hooks/leading-words.js";
 import { isCount, isRecord, jsonLines, SYNTHETIC, type JsonRecord } from "./transcript.js";
 
 export const CHARS_PER_TOKEN = 3.8;
@@ -48,6 +49,7 @@ const READING_COMMANDS = new Set([
 const READING_GIT = new Set(["log", "show", "diff", "status", "blame", "grep", "ls-files", "rev-parse", "branch", "remote", "fetch", "worktree"]);
 const READING_GH = new Set(["view", "list", "checks", "diff", "status"]);
 const READING_STORYTREE = new Set(["read", "search", "show", "list", "links", "history", "noticeboard", "tree", "context", "processes", "own"]);
+const SHELL_SYNTAX = new Set(["fi", "done", "esac", "}", "then", "do", "else", "{"]);
 const READING_MCP = /(^|_)(read|search|list|get|open|find|show|query|fetch|notes?|page|text|screenshot|status|context|history)(_|$)/;
 
 export function callGroup(name: string, input: JsonRecord): CompositionGroup | undefined {
@@ -60,19 +62,28 @@ export function callGroup(name: string, input: JsonRecord): CompositionGroup | u
 
 export function readsOnly(line: string): boolean {
   const parts = line.split(/\|\||&&|[|;\n]/).map((part) => part.trim()).filter((part) => part !== "");
-  return parts.length > 0 && parts.every((part) => {
-    const words = [...part.matchAll(/[^\s"']+|"[^"]*"|'[^']*'/g)].map(([word]) => word).filter((word) => !/^\w+=/.test(word));
-    const [head, ...rest] = words;
-    if (head === undefined || /[^2]>|^>/.test(part.replace(/2>&1|2>\/dev\/null|2>\$null/g, ""))) return false;
-    const verb = head.replace(/\\/g, "/").slice(head.lastIndexOf("/") + 1);
-    const args = rest.filter((word) => !word.startsWith("-"));
-    if (verb === "sed") return !rest.some((word) => word.startsWith("-i"));
-    if (verb === "git") return READING_GIT.has(args[0] ?? "");
-    if (verb === "gh") return args[0] === "api" ? !rest.some((word) => /^(-X|--method)$/.test(word)) : READING_GH.has(args[1] ?? "");
-    if (verb === "pnpm" || verb === "npx") return args[0] === "storytree" && storytreeReads(args.slice(1));
-    if (verb === "storytree") return storytreeReads(args);
-    return READING_COMMANDS.has(verb);
-  });
+  const read = parts.map(partReads);
+  return read.includes(true) && !read.includes(false);
+}
+
+function partReads(part: string): boolean | undefined {
+  if (/[^2]>|^>/.test(part.replace(/2>&1|2>\/dev\/null|2>\$null/g, ""))) return false;
+  const words = commandWords(part);
+  const { at } = commandAt(words);
+  const head = words[at];
+  if (SHELL_SYNTAX.has(head ?? words.at(-1)!)) return undefined;
+  if (head === "for" && words[at + 2] === "in" && !/\$\(|`/.test(part)) return undefined;
+  if (head === undefined) return false;
+  const rest = words.slice(at + 1);
+  const verb = head.replace(/\\/g, "/").slice(head.lastIndexOf("/") + 1);
+  const args = rest.filter((word) => !word.startsWith("-"));
+  if (verb === "sed") return !rest.some((word) => word.startsWith("-i"));
+  if (verb === "git") return READING_GIT.has(args[0] ?? "");
+  if (verb === "gh") return args[0] === "api" ? !rest.some((word) => /^(-X|--method)$/.test(word)) : READING_GH.has(args[1] ?? "");
+  const run = verb === "pnpm" && args[0] === "exec" ? args.slice(1) : args;
+  if (verb === "pnpm" || verb === "npx") return run[0] === "storytree" && storytreeReads(run.slice(1));
+  if (verb === "storytree") return storytreeReads(args);
+  return READING_COMMANDS.has(verb);
 }
 
 function storytreeReads(args: readonly string[]): boolean {

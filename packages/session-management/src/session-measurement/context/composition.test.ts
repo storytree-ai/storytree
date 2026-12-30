@@ -149,12 +149,14 @@ test("9.8 · a shell command behind a keyword, a NAME=value word or a wrapper is
     "A=1 rm a", `A="x cat y" rm a`, "env A=1 rm a", "time sed -i s/a/b/ f", "timeout 5 pnpm test", "timeout 600 git push", "sudo rm a", "then rm a", "do rm $f",
     "if grep -q x y; then rm a; fi", "for f in a b; do rm $f; done", "for f in a b; do cat $f; done > out", "timeout 5 cat a > b", "find . -name a | xargs rm",
     "for f in $(pnpm test); do cat $f; done", "for f in `pnpm test`; do cat $f; done", "pnpm exec vitest",
+    "for f in a b\ndo\n  rm $f\ndone",
   ];
   const syntaxOnly = ["fi", "done", "esac", "}", "for f in a b", "done; fi"];
   const reading = [
     "A=1 cat a", `A="x y" cat a`, "A='x y' cat a", "env A=1 cat a", `env A="x y" cat a`, "time grep x y", "timeout 5 cat a", "timeout 600 cat a", "timeout -s KILL 5 cat a",
     "sudo cat a", "sudo -u root cat a", "then cat a", "do cat $f", "if grep -q x y; then cat a; fi", "for f in a b; do cat $f; done", "{ cat a; }", "cat a; esac",
     "time sed -n 1,5p f", "sudo git log --oneline", "timeout 600 pnpm storytree library read x", "find . -name a | xargs cat", "pnpm exec storytree library read x",
+    "for f in a b\ndo\n  cat $f\ndone", "if grep -q x y\nthen\n  cat a\nfi",
   ];
   assert.deepEqual(sorted(changing), all(changing, "implementation"));
   assert.deepEqual(sorted(syntaxOnly), all(syntaxOnly, "implementation"));

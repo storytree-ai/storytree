@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { chromium, errors, type Browser } from "playwright-core";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { browserProcess, closeBrowser, fallbackChromium, launch, launchFailure, launchPlan } from "./index.js";
 
@@ -23,7 +24,7 @@ async function launchChrome(): Promise<Browser> {
 
 test("2.1 · when the Chromium Playwright pins is missing, a capture launches the newest one its browsers folder holds, unless one is named", t => {
   const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
-  t.after(() => rmSync(browsers, { recursive: true, force: true }));
+  t.after(() => removeTemp(browsers));
   const install = (relative: string) => {
     mkdirSync(path.dirname(path.join(browsers, relative)), { recursive: true });
     writeFileSync(path.join(browsers, relative), "");
@@ -44,7 +45,7 @@ test("2.1 · when the Chromium Playwright pins is missing, a capture launches th
 
 test("2.2 · a launch that finds no Chromium in the pinned one's place fails naming CAPTURE_CHROMIUM and what the browsers folder holds", async t => {
   const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
-  t.after(() => rmSync(browsers, { recursive: true, force: true }));
+  t.after(() => removeTemp(browsers));
   const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
   const plain = launchPlan({ env: {}, platform: "linux" }).options;
   const playwrights = new Error("browserType.launch: Executable doesn't exist");
@@ -99,14 +100,21 @@ test("2.3 · a capture's browser launch that dies before any page loads is tried
   assert.equal(fallbackTwice.calls(), 2);
 });
 
-test("2.4 · a real capture browser whose close hangs after disconnect is killed, so its pipes no longer hold the run open", async () => {
+test("2.4 · a real capture browser whose close hangs after disconnect is killed, so its pipes no longer hold the run open", async t => {
   const browser = await launchChrome();
   const child = browserProcess(browser);
-  assert.ok(child?.pid, "the kit finds the process Playwright launched");
   const close = browser.close.bind(browser);
-  browser.close = () => { void close().catch(() => {}); return new Promise<void>(() => {}); };
+  t.after(async () => {
+    if (child?.pid === undefined) await close();
+    else if (child.exitCode === null && child.signalCode === null) process.kill(process.platform === "win32" ? child.pid : -child.pid, "SIGKILL");
+  });
+  assert.ok(child?.pid, "the kit finds the process Playwright launched");
+  browser.close = () => { setImmediate(() => (browser as unknown as EventEmitter).emit("disconnected")); return new Promise<void>(() => {}); };
   assert.equal(await closeBrowser(browser, { afterDisconnectMs: 0 }), "killed");
   assert.ok(child.stdio.every(stream => stream == null || stream.destroyed), "the browser's pipes are let go");
+  await waitUntil(() => child.exitCode !== null || child.signalCode !== null, 10_000, "the browser process to end");
+  if (process.platform === "win32") assert.notEqual(child.exitCode, 0, "the browser process was ended, and did not leave of its own accord");
+  else assert.equal(child.signalCode, "SIGKILL", "the browser process was killed, and did not leave of its own accord");
 });
 
 test("2.5 · on Windows, launch finds Playwright and Chromium from the checkout, with no /home path", () => {

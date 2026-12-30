@@ -9,7 +9,8 @@ import { removeTemp } from "@storytree/test-waits";
 
 interface StandIn {
   readonly events: string[];
-  readonly launches: { executablePath?: string; args?: string[]; env?: Record<string, string> }[];
+  readonly launches: { executablePath?: string; args?: string[]; env?: Record<string, string>; timeout?: number }[];
+  readonly waits: unknown[];
   readonly app: object;
   readonly window: object;
 }
@@ -20,9 +21,10 @@ async function standInElectron(t: TestContext, firstWindow = "return window;"): 
   const module = path.join(folder, "playwright.mjs");
   writeFileSync(module, `export const events = [];
 export const launches = [];
+export const waits = [];
 export const window = { name: "the first window" };
 export const app = {
-  firstWindow: async () => { events.push("window"); ${firstWindow} },
+  firstWindow: async options => { events.push("window"); waits.push(options); ${firstWindow} },
   close: async () => { await new Promise(setImmediate); events.push("closed"); },
   process: () => ({ pid: undefined, stdio: [] }),
   on() {}, once() {}, off() {},
@@ -79,4 +81,13 @@ test("7.1 · an app that shows no window is closed and that failure comes back, 
   await assert.rejects(experimentalAppWindow({ executablePath: "electron" }, async () => { started = true; }), /no window appeared/);
   assert.equal(started, false);
   assert.deepEqual(electron.events, ["launched", "window", "closed"]);
+});
+
+test("7.1 · a time limit the caller names bounds both the app's launch and the wait for its first window, and neither is given one when the caller names none", async t => {
+  const electron = await standInElectron(t);
+  const { experimentalAppWindow } = await import("./index.js");
+  await experimentalAppWindow({ executablePath: "electron", timeoutMs: 4321 }, async () => {});
+  await experimentalAppWindow({ executablePath: "electron" }, async () => {});
+  assert.deepEqual(electron.launches.map(launched => [launched.timeout, "timeout" in launched]), [[4321, true], [undefined, false]]);
+  assert.deepEqual(electron.waits, [{ timeout: 4321 }, {}]);
 });

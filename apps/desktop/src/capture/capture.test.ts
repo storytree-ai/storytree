@@ -137,7 +137,7 @@ test("seeding a capability landed makes the work states read it landed", async (
   assert.equal(states.part("capability_c"), "planned");
 });
 
-test("an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
+test("browser-pictures 4.1 · an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
   const files = (folder: string) => readdirSync(folder, { recursive: true }).map(String).sort();
   for (const [name, args, build] of [["sessions-list", [], "production"], ["view/pathway-repair", [checkout, "2-18-check"], "2-18-check"]] as const) {
     const folder = path.join(checkout, "packages", "map-renderer", "testing", name);

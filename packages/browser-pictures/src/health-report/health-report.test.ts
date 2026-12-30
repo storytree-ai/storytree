@@ -30,13 +30,15 @@ async function reported(files: Record<string, string>, env: Record<string, strin
 
 const REASON = 'platform:win32: only <Windows> has a "shell" & more';
 const SUITE = 'a <group> & its "suite"';
+const UNFIXED = 'until:#12 the <pane> "flickers" & jumps';
 
 const finished = once(() => reported({
   "first.browser.test.ts": `
 test('holds <b> & "quotes"', async () => {});
 test("breaks", async () => { expect(1, 'wanted <two> & "three"').toBe(2); });
 test.describe(${JSON.stringify(SUITE)}, () => { test.describe("inner", () => { test("nested", async () => {}); }); });
-test("left out", async () => { test.skip(true, ${JSON.stringify(REASON)}); });`,
+test("left out", async () => { test.skip(true, ${JSON.stringify(REASON)}); });
+test("to be fixed", async () => { test.fixme(true, ${JSON.stringify(UNFIXED)}); });`,
   "second.browser.test.ts": `test("in another file", async () => {});`,
 }, { FORCE_COLOR: "1" }));
 
@@ -51,18 +53,27 @@ test("6.1 · the results file asked for holds one testcase a browser test, with 
     { name: "breaks", file: first, suites: [], status: "failed" },
     { name: "nested", file: first, suites: [SUITE, "inner"], status: "passed" },
     { name: "left out", file: first, suites: [], status: "skipped" },
+    { name: "to be fixed", file: first, suites: [], status: "skipped" },
     { name: "in another file", file: second, suites: [], status: "passed" },
   ]));
 });
 
-test("6.1 · a skipped test's reason is written as given and a failed test's message with its text kept, in well-formed XML with no colour codes", async () => {
+test("6.1 · a skipped test's reason, a fixme's too, is written as given and a failed test's message with its text kept, in well-formed XML with no colour codes", async () => {
   const { cases } = await finished();
   const written = cases();
   assert.equal(written.find(({ name }) => name === "left out")?.message, REASON);
+  assert.equal(written.find(({ name }) => name === "to be fixed")?.message, UNFIXED);
   const failed = written.find(({ name }) => name === "breaks");
   assert.ok(failed, JSON.stringify(written));
   assert.ok(failed.message?.includes('wanted <two> & "three"'), JSON.stringify(failed));
   assert.doesNotMatch(`${failed.message}${failed.body}`, /\[\d+m/);
+});
+
+test("6.1 · a run asked for a results file still names each failed test and its message on the terminal", async () => {
+  const { ran } = await finished();
+  const said = ran.output.replace(/\u001b\[[0-9;]*m/g, "");
+  assert.match(said, /first\.browser\.test\.ts:\d+:\d+ › breaks/, ran.output);
+  assert.ok(said.includes('wanted <two> & "three"'), ran.output);
 });
 
 const THROWN = 'boom as <it> "loads" & dies';

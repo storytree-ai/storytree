@@ -191,7 +191,7 @@ export class PgTransactions implements Transactions {
     return this.#write(async (client) => {
       const current = await lockCurrent(client, input.id);
       if (current === undefined) return null;
-      const record = editedRecord(current, input.fields, now(), input.upgrade);
+      const record = editedRecord(current, input, now());
       if (input.sequence !== undefined) {
         record.fields = (await numberedIn(client, { ...record, sequence: input.sequence, sequenceNeverHeld: input.sequenceNeverHeld === true })).fields;
       }

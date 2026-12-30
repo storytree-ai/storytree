@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { z } from "zod";
 
-import { pickFields, writtenBy, type HistoryEntry, type HistoryFilter, type ListFilter, type OutsideRead, type RecordEnvelope, type RevertedWrite, type Transactions } from "../store/index.js";
+import { pickFields, writtenBy, type HistoryEntry, type HistoryFilter, type ListEntries, type ListFilter, type OutsideRead, type RecordEnvelope, type RevertedWrite, type Transactions } from "../store/index.js";
 import { MissingUpgradeError, NewerSchemaError, SchemaError, UnknownTypeError, type FieldProblem } from "./errors.js";
 import type { FieldsOf, LibrarySchema, RecordType } from "./schema.js";
 import { isPluginKind } from "./plugin-kinds.js";
@@ -105,10 +105,12 @@ export class SchemaRecords {
     });
   }
 
-  async edit(id: string, fields: FieldEdit, options: WriteOptions & { sequence?: string; sequenceNeverHeld?: boolean; reason?: string; checkCurrent?: (record: SchemaRecord) => void } = {}): Promise<SchemaRecord | null> {
+  async edit(id: string, fields: FieldEdit, options: WriteOptions & { sequence?: string; sequenceNeverHeld?: boolean; reason?: string; add?: ListEntries; remove?: ListEntries; checkCurrent?: (record: SchemaRecord) => void } = {}): Promise<SchemaRecord | null> {
     const record = await this.#transactions.edit({
       id,
       fields,
+      ...(options.add === undefined ? {} : { add: options.add }),
+      ...(options.remove === undefined ? {} : { remove: options.remove }),
       upgrade: (stored) => {
         const current = this.current(stored);
         options.checkCurrent?.(current);

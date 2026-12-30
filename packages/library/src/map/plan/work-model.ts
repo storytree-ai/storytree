@@ -1,10 +1,9 @@
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { isInsufficientPrivilege } from "../../project/shared/connection-error.js";
 import { byCreation, checkReference, checkReferences, couldBeId, DependencyLoopError, type FieldsOf, inProject, inTurn, liveRecord, loopThrough, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
-import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, type PendingPlanChange, relink, split, withFace } from "./plan-links.js";
+import { applyRelink, capabilitiesOf, contractsOf, dependentsOf, faceOf, faces, isNew, linksNow, type PendingPlanChange, relink, relisted, split, withFace } from "./plan-links.js";
 import { capabilityNumber, contractNumber, nextFree, numberedAs, separated, within } from "./plan-numbers.js";
 import { type Anchor, ANCHOR_ID, type AnchorEdit, type ProjectTree, treeOf } from "./plan-tree.js";
 import { type ImportedPluginPlan, PLUGIN_CAPABILITY_FIELDS, PLUGIN_STORY_FIELDS, type PluginPlan, type PluginPlanOptions, pluginsOwn, syncPluginPlan } from "./plugin-plan.js";
@@ -135,12 +134,13 @@ export class WorkModel {
     const relinks = listed && ("dependsOn" in fields || ("story" in fields && fields.story !== stored.fields.story));
     if (!relinks) return (await this.#records.edit(id, edit, options)) as SchemaRecord<"capability"> | null;
     const story = fields.story ?? stored.fields.story;
-    const own = { id, story, face: "dependsOn" in fields ? (fields.dependsOn ?? []) : await faceOf(this.#records, id) };
+    const links = "dependsOn" in fields ? { face: fields.dependsOn ?? [], listed: stored.fields.dependsOn ?? [] } : await linksNow(this.#records, id);
+    const own = { ...links, id, story };
     const dependents = story === stored.fields.story ? [] : await dependentsOf(this.#records, id);
     const plans = [await relink(this.#records, own, own), ...(await Promise.all(dependents.map(async (dependent) => relink(this.#records, dependent, own))))];
     const { dependsOn: _given, ...rest } = edit;
-    const change = { ...rest, ...(isDeepStrictEqual(stored.fields.dependsOn ?? [], plans[0]!.cross) ? {} : { dependsOn: plans[0]!.cross }) };
-    const written = Object.keys(change).length === 0 ? stored : ((await this.#records.edit(id, change, options)) as SchemaRecord<"capability"> | null);
+    const lists = relisted(plans[0]!.listed, plans[0]!.cross);
+    const written = Object.keys(rest).length === 0 && lists === undefined ? stored : ((await this.#records.edit(id, rest, { ...options, ...lists })) as SchemaRecord<"capability"> | null);
     for (const plan of plans) await applyRelink(this.#records, plan, options);
     return written === null ? null : withFace(written, await faceOf(this.#records, id));
   }
@@ -208,7 +208,7 @@ export class WorkModel {
           if (edges.some((edge) => edge.fields.from === capability.id && edge.fields.to === to)) continue;
           moved.edges.push((await this.#records.create("edge", { from: capability.id, to }, options)).id);
         }
-        await this.#records.edit(capability.id, { dependsOn: stored.filter((to) => !same.includes(to)) }, options);
+        await this.#records.edit(capability.id, {}, { ...options, remove: { dependsOn: same } });
         moved.capabilities.push(capability.id);
       }
       return moved;

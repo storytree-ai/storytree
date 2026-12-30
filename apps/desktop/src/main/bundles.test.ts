@@ -175,6 +175,7 @@ test("library 3.5 · the packaged main process registers the running version for
       if (property === "argv") return [process.execPath, path.join(dist, "main.cjs"), "--quit"];
       if (property === "env") return { ...process.env, CI: "1", STORYTREE_HOME: dist };
       if (property === "on" || property === "once") return () => isolated;
+      if (property === "resourcesPath") return path.join(dist, "resources");
       const value = Reflect.get(target, property, target) as unknown;
       return typeof value === "function" ? value.bind(target) : value;
     },

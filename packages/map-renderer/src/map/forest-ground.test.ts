@@ -6,12 +6,14 @@ import type { AnnotatedCapability, AnnotatedStory, Change, NewLine } from "@stor
 import { forestDescriptors, GROUND_PER_PLACE, GROUND_PER_WORLD_UNIT, islandReach, statusOf, type Descriptor3D, type InstanceDescriptor } from "@storytree/forest-world";
 
 import { parcelCellsFrom } from "@storytree/forest-world/geometry";
+import { PLACE_WIDTH } from "@storytree/forest-world/scene";
 
-import { forestScene, PLACE_WIDTH, type ForestScene } from "../index.js";
+import { forestScene } from "@storytree/forest";
+import { drawnScene } from "./drawn-scene.js";
 
 const NO_HEALTH = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 
-function scene(sizes: number[], lines: NewLine[] = [], contracts = 0): ForestScene {
+function scene(sizes: number[], lines: NewLine[] = [], contracts = 0): ReturnType<typeof drawnScene> {
   const stories = sizes.map((size, s): AnnotatedStory => ({
     id: `story_${s}`,
     title: `Story ${s}`,
@@ -29,7 +31,7 @@ function scene(sizes: number[], lines: NewLine[] = [], contracts = 0): ForestSce
     return { seq: index + 1, recordId: id, type: "story", action: "created", record: { id, type: "story", version: 1, fields: { title }, createdAt: at, updatedAt: at } };
   });
   const log = lines.map((line, index) => ({ ...line, seq: index + 1, project: "shop", at: new Date(0).toISOString() }));
-  return forestScene({ stories, arcs: [] }, history, workStates(log));
+  return drawnScene(forestScene({ stories, arcs: [] }, history, workStates(log)));
 }
 
 const ground = (descriptors: Descriptor3D[], island: string): InstanceDescriptor[] =>

@@ -138,10 +138,19 @@ function ticking(): { ran: string[]; run: TestRun; now: () => number } {
   return { ran, run, now: () => clock };
 }
 
-test("20.75 · when the report's time runs out with a test that might load a file not yet run and none that ran loads it, the file's breaks are not run for lack of time, never untried survivors, even where Python tests that start a process stand beside it", async () => {
+test("20.75 · when the report's time runs out with a test that might load a file not yet run and none that ran loads it, the file's breaks are not run for lack of time, never untried survivors, even where Python tests that start a process stand beside it; where the last of those tests is run as the time runs out, each file they were run for survives untried", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-cut-short-"));
   try {
-    write(dir, { ...TIMED, "plugins/timed/tests/harness.py": HARNESS, "plugins/timed/tests/test_timed.py": HARNESS_TEST });
+    write(dir, TIMED);
+    const enough = ticking();
+    const whole = await mutationReport(dir, timedDiff, [], { run: enough.run, now: enough.now, budgetMs: 1_500 });
+    assert.ok(whole.ran);
+    assert.deepEqual(enough.ran, ["plugins/timed/src/a.test.mjs", "plugins/timed/src/b.test.mjs"]);
+    assert.deepEqual({ survivors: whole.survivors.map(({ file, untried }) => ({ file, untried })), notRun: whole.notRun }, {
+      survivors: [{ file: "plugins/timed/src/first.mjs", untried: true }, { file: "plugins/timed/src/second.mjs", untried: true }],
+      notRun: [],
+    });
+    write(dir, { "plugins/timed/tests/harness.py": HARNESS, "plugins/timed/tests/test_timed.py": HARNESS_TEST });
     const { ran, run, now } = ticking();
     const report = await mutationReport(dir, timedDiff, [], { run, now, budgetMs: 500 });
     assert.ok(report.ran);

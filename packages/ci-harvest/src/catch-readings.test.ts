@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { useStoryKinds, type Library } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { drillKinds } from "./drill.js";
 import { escapeKinds } from "./kind.js";
@@ -43,9 +44,9 @@ async function withWorld(body: (world: World) => Promise<void>): Promise<void> {
     const mail = (await library.addStory({ title: "Mail" })).id;
     const emailForm = (await library.addCapability({ title: "Email form", story: signUp })).id;
     const sender = (await library.addCapability({ title: "Sender", story: mail })).id;
-    const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const built = await library.addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [emailForm] });
-    await library.closeIncrement(built.id, { pr: "#5", disposition: "landed", date: "2026-11-10" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const built = await workRecords(library).addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [emailForm] });
+    await workRecords(library).closeIncrement(built.id, { pr: "#5", disposition: "landed", date: "2026-11-10" });
 
     const escape = (title: string, instance: Record<string, unknown>, caughtAt: "ci" | "escaped") =>
       library.writeKnowledge("escape", { title, description: `${title}, harvested`, instance, caughtAt, reasoning: "It failed at the head and passed once the pull request changed the unit it is in" } as never);

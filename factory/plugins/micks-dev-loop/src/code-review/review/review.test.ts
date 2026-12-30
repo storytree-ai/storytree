@@ -4486,6 +4486,54 @@ test("15.56 · a code slice's brief with an answer list, of a factory plugin cro
   }, true);
 });
 
+async function voiceSlices(change: (slice: "code" | "test", diff: string) => Promise<Brief>, empty?: true): Promise<Brief[]> {
+  const inTest = addingTo("plugins/voice/src/a.test.ts", 'test("a case", () => {});');
+  const inSource = addingTo("plugins/voice/src/a.ts", "export const a = 1;");
+  const briefs = [await change("code", empty ? inTest : inSource), await change("test", empty ? inSource : inTest)];
+  assert.deepEqual(briefs.map((brief) => [brief.slice, brief.empty]), [["code", empty], ["test", empty]]);
+  return briefs;
+}
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only ask in the factory paragraph for no verdict on each of its contracts, only on those the reviewer answers", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const lines = (await voiceSlices(change, true)).map((brief) => briefText(brief).split("\n").find((line) => line.startsWith("Factory plugins (voice): voice is crossed only")) ?? "");
+    assert.deepEqual(lines.filter((line) => ASKS_EACH_OF.test(line) || /\banswer them\b/i.test(line)), []);
+    for (const line of lines) assert.match(line, ONLY_ANSWERED);
+  }, true);
+});
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin crossed only head their contracts asking for no verdict for each, only on one the reviewer answers, and say once that the contracts need no answer", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const briefs = await voiceSlices(change, true);
+    const headings = briefs.map(contractsHeading);
+    assert.deepEqual(headings.filter((heading) => ASKS_EACH.test(heading)), []);
+    for (const heading of headings) assert.match(heading, ONLY_ANSWERED);
+    assert.match(headings[0]!, /^Contracts \(2\): .*"met"/);
+    assert.match(headings[1]!, /^Contracts \(2\): .*"touched"/);
+    assert.deepEqual(briefs.map((brief) => briefText(brief).match(/contracts need no answer/g)?.length), [1, 1]);
+  }, true);
+});
+
+test("15.49 · an empty code slice's and an empty test slice's brief of a factory plugin whose change was not read asks in the factory paragraph for no answer on each of its contracts, only on those the reviewer answers, still saying one answered met is refused, while a nonempty slice's still asks for each", async () => {
+  await withVoiceChange(false, async ({ change }) => {
+    const paragraph = (brief: Brief) => briefText(brief).split("\n").find((line) => line.startsWith("Factory plugins (voice): voice's change was not read: ")) ?? "";
+    for (const brief of await voiceSlices(change)) {
+      assert.equal(paragraph(brief), `Factory plugins (voice): voice's change was not read: ${brief.factory?.unread}. Answer each of their contracts not met, saying so: a return answering one met is refused.`);
+    }
+    const empties = await voiceSlices(change, true);
+    for (const brief of empties) {
+      assert.match(brief.factory?.unread ?? "", /no worktree/);
+      assert.ok(paragraph(brief).includes(brief.factory!.unread!), paragraph(brief));
+    }
+    const lines = empties.map(paragraph);
+    assert.deepEqual(lines.filter((line) => ASKS_EACH_OF.test(line) || /\banswer them\b/i.test(line)), []);
+    for (const line of lines) {
+      assert.match(line, ONLY_ANSWERED);
+      assert.match(line, /\bmet is refused\b/i);
+    }
+  }, "unread");
+});
+
 async function numberedStories(library: Library, planned: Record<string, string[]>, imported: Record<string, string[]> = {}) {
   const names = new Map<string, string>();
   const stories: string[] = [];
@@ -4607,6 +4655,58 @@ test("15.54 · a `<package> N.M · …` title on a changed line requires that pa
     const brief = await reviews.brief(library, qa.sliceChange(increment, "test"), fileDiff("packages/reviewing/src/a.test.ts", '+test("library 4.3 · 5.15 · the panel lists what a search returns", () => {});'));
     assert.deepEqual(required(brief), ["Library 4.3 · A search finds the record", "Library 5.15 · A record is read whole"]);
   });
+});
+
+async function prefixedTitles(numbers: readonly string[], named: string, titles: readonly string[]) {
+  let required: string[] = [];
+  await withLibrary(async (library, storytree) => {
+    const contracts = numbers.map((number) => `${number} · a guarantee`);
+    const stories = await numberedStories(library, { [named]: contracts, Checkout: contracts });
+    const reviews = await openReviews(storytree);
+    const brief = await reviews.brief(library, qa.sliceChange(stories.increment, "test"), fileDiff("packages/checkout/src/a.test.ts", ...titles.map((title) => `+test("${title} · words", () => {});`)));
+    required = stories.required(brief);
+  });
+  return required;
+}
+
+function guaranteesOf(story: string, numbers: readonly string[]): string[] {
+  return numbers.map((number) => `${story} ${number} · a guarantee`).sort();
+}
+
+const numbersOf = (capability: number, last: number) => Array.from({ length: last }, (_, at) => `${capability}.${at + 1}`);
+
+test("15.54 · after another story's package name, a list joined by a comma, a slash bare or spaced, `and` or ` · `, a range by an en dash or a hyphen with its middle, and a mix of them require every number of that story and none of the same numbers of the file's own story", async () => {
+  const numbers = [...numbersOf(1, 2), ...numbersOf(2, 2), ...numbersOf(3, 2), ...numbersOf(4, 2), ...numbersOf(5, 2), ...numbersOf(6, 12), ...numbersOf(7, 4), ...numbersOf(8, 15)];
+  const required = await prefixedTitles(numbers, "Catalogue", [
+    "catalogue 1.1, 1.2",
+    "catalogue 2.1/2.2",
+    "catalogue 3.1 / 3.2",
+    "catalogue 4.1 and 4.2",
+    "catalogue 5.1 · 5.2",
+    "catalogue 6.9–6.11",
+    "catalogue 7.1-7.3",
+    "catalogue 8.1–8.3, 8.5 / 8.7-8.9 and 8.11/8.13 · 8.15",
+  ]);
+  assert.deepEqual(required, guaranteesOf("Catalogue", [
+    "1.1", "1.2",
+    "2.1", "2.2",
+    "3.1", "3.2",
+    "4.1", "4.2",
+    "5.1", "5.2",
+    "6.9", "6.10", "6.11",
+    "7.1", "7.2", "7.3",
+    "8.1", "8.2", "8.3", "8.5", "8.7", "8.8", "8.9", "8.11", "8.13", "8.15",
+  ]));
+});
+
+test('15.54 · a changed test titled "app-setup 2.1 / 2.4 · words" in another package requires app-setup\'s 2.1 and 2.4 and no 2.1 or 2.4 of the file\'s own story', async () => {
+  const required = await prefixedTitles(["2.1", "2.2", "2.4"], "App setup", ["app-setup 2.1 / 2.4"]);
+  assert.deepEqual(required, guaranteesOf("App setup", ["2.1", "2.4"]));
+});
+
+test("15.54 · after another story's package name, a backwards range and a range across two capabilities require that story's two ends alone, and neither end of the file's own story", async () => {
+  const required = await prefixedTitles(["1.1", "1.2", "1.3", "2.3", "3.1", "3.2", "4.1", "5.1", "5.3", "6.3", "7.3", "7.5"], "Catalogue", ["catalogue 1.3–1.1", "catalogue 2.3-4.1", "catalogue 5.1-7.5"]);
+  assert.deepEqual(required, guaranteesOf("Catalogue", ["1.1", "1.3", "2.3", "4.1", "5.1", "7.5"]));
 });
 
 test("15.54 · a contract with no number is required when the change rewords it, or a changed line in its story's package holds its id or whole title, and not by part of the title, an unchanged line, another package's line or an unrelated change", async () => {

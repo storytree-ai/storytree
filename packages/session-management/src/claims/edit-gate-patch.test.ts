@@ -7,6 +7,7 @@ import { connect, type Library } from "@storytree/library";
 import { fc, propertyCheck } from "@storytree/property-checks";
 import { git, withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { openActivityLog, type ActivityLog } from "../activity/index.js";
 import { editGate, editIn } from "../hooks/edit-gate.js";
@@ -296,8 +297,8 @@ async function withSignUp(body: (world: { checkout: string; project: string; res
   await withCheckout(async ({ checkout, library, project, as }) => {
     const story = await library.addStory({ title: "Visitor can sign up" });
     const [form, reset, terms] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Terms"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string];
-    const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-    const park = async (title: string, capabilities: string[]) => (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
+    const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+    const park = async (title: string, capabilities: string[]) => (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities })).id;
     const mine = await park("email form", [form]);
     assert.equal((await claim(as("A"), mine, "driving the email form")).ok, true);
     assert.equal((await claim(as("B"), reset, "the reset link")).ok, true);

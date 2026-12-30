@@ -323,6 +323,33 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), history);
   });
 
+  contract("3.28", "an edit adding a list entry of the wrong shape, or adding to a field the type does not have, is refused naming the field, with nothing written", async ({ records, transactions }) => {
+    const decision = await records.create("decision", FULL.decision, { id: "decision-1" });
+    const before = await transactions.history();
+
+    const refused: [add: Record<string, unknown[]>, field: string][] = [
+      [{ supersedes: [42] }, "supersedes"],
+      [{ supersedesClauses: [{ clauses: ["D1"] }] }, "supersedesClauses"],
+      [{ supersedesClauses: [{ decision: "decision-2", clauses: ["one"], extra: true }] }, "supersedesClauses"],
+      [{ links: ["story\u0000two"] }, "links"],
+      [{ lnks: ["story-2"] }, "lnks"],
+      [{ links: ["story-2"], lnks: ["story-3"] }, "lnks"],
+    ];
+    for (const [add, field] of refused) {
+      await assert.rejects(records.edit("decision-1", {}, { add }), (error: unknown) => {
+        assert.ok(error instanceof SchemaError, `expected a SchemaError, got: ${String(error)}`);
+        assert.deepEqual([...new Set(error.fields)], [field], `the field at fault: ${error.message}`);
+        assert.ok(error.message.startsWith("decision: ") && error.message.includes(JSON.stringify(field)), `the message names ${field}: ${error.message}`);
+        return true;
+      }, `adding ${JSON.stringify(add)} is refused`);
+    }
+    assert.deepEqual(await transactions.get("decision-1"), decision, "no record change");
+    assert.deepEqual(await transactions.history(), before, "no history entry was written");
+
+    const added = await records.edit("decision-1", {}, { add: { links: ["story-2"] } });
+    assert.deepEqual(added?.fields, { ...FULL.decision, links: ["story-1", "story-2"] }, "an entry of the right shape is written");
+  });
+
   contract("robustness", "a NUL character or a lone UTF-16 surrogate in any field is refused and named, so both backends agree", async ({ records, transactions }) => {
     const unstorable: [text: string, what: RegExp][] = [
       ["Visitor\u0000can sign up", /NUL/],

@@ -1,6 +1,5 @@
 import type { Library, Precheck, RecordType } from "@storytree/library";
-import { leaveReplaced } from "@storytree/library/message-links";
-import { prepCurrent } from "@storytree/library/prep-mark";
+import { leaveReplaced, prepCurrent, workRecords } from "@storytree/work-records";
 
 import type { NamedLibrary } from "./pool-record.js";
 
@@ -11,9 +10,9 @@ type FeedbackStatus = { readonly fields: { readonly status?: unknown } };
 type ToPrep = { readonly toPrep: readonly string[]; readonly toScore: readonly string[] };
 
 async function questionsIn(library: Library): Promise<ToPrep> {
-  const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
+  const [questions, predictions] = await Promise.all([workRecords(library).listQuestions(), workRecords(library).listPredictions()]);
   const unprepped = leaveReplaced(questions).filter((question) => question.fields.lifecycle === "open" && !prepCurrent(question));
-  const views = await Promise.all([...new Set(unprepped.map(({ fields }) => fields.arc))].map((arc) => library.arcView(arc)));
+  const views = await Promise.all([...new Set(unprepped.map(({ fields }) => fields.arc))].map((arc) => workRecords(library).arcView(arc)));
   const active = new Set(views.flatMap((view) => (view?.state === "active" ? [view.arc.id] : [])));
   const toPrep = unprepped.filter(({ fields }) => active.has(fields.arc)).map(({ id }) => id);
   const predicted = new Set(predictions.map(({ fields }) => fields.question));

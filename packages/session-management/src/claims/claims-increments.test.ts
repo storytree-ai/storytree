@@ -7,6 +7,7 @@ import { claimFrom, claimsFrom } from "../fold/readings.js";
 import { countingStore } from "@storytree/project-and-caller/testing/egress";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { closeOut } from "../sessions/index.js";
 import { claim, closed, readAttribution, release, releaseFor, type ClaimContext } from "./index.js";
 import { withWorld, arcOf, statusOf, clockPastLastLine } from "../testing/claims-world.js";
@@ -85,12 +86,12 @@ test("5.7 session A claims a proposed increment, which the claim shows while the
     assert.ok(!refused.ok && refused.refused === "held" && refused.holder.session === "A");
 
     const active = await park("welcome email");
-    await library.advanceIncrement(active, "active");
+    await workRecords(library).advanceIncrement(active, "active");
     assert.equal((await claim(as("B"), active, "picking it up")).ok, true, "an active one is claimed, not started again");
     assert.equal(await statusOf(library, arc, active), "active");
 
     const closed = await park("old form");
-    await library.closeIncrement(closed, { pr: "#3", disposition: "landed" });
+    await workRecords(library).closeIncrement(closed, { pr: "#3", disposition: "landed" });
     const lines = (await log.since(project, 0)).lines.length;
     assert.deepEqual(await claim(as("A"), closed, "one more go"), { ok: false, refused: "closed", increment: closed });
     assert.equal((await log.since(project, 0)).lines.length, lines, "nothing written for it");
@@ -118,7 +119,7 @@ test("5.29 releasing an active increment without closing it, by release, the ses
     const finished = await park("old form");
     assert.equal((await claim(as("A"), left, "driving the reset")).ok, true);
     assert.equal((await claim(as("A"), finished, "finishing the old form")).ok, true);
-    await library.closeIncrement(finished, { pr: "#3", disposition: "landed" });
+    await workRecords(library).closeIncrement(finished, { pr: "#3", disposition: "landed" });
     await withTempDir(async (home) => {
       const { released: ended } = await closeOut(as("A"), { safe: false, why: "handing off" }, { home });
       assert.deepEqual(ended, [left, finished]);
@@ -133,7 +134,7 @@ test("5.8 claiming an increment whose own wait holds, or whose arc's wait holds,
     const { arc, park } = await arcOf(library);
     const form = await park("email form");
     const confirm = await park("confirmation email");
-    await library.addWait(confirm, form, "it sends what the form collects");
+    await workRecords(library).addWait(confirm, form, "it sends what the form collects");
 
     const lines = (await log.since(project, 0)).lines.length;
     assert.deepEqual(await claim(as("A"), confirm, "driving it"), {
@@ -146,18 +147,18 @@ test("5.8 claiming an increment whose own wait holds, or whose arc's wait holds,
 
     const later = await arcOf(library, "Launch v2");
     const polish = await later.park("polish");
-    await library.addWait(later.arc, arc, "v2 follows v1");
+    await workRecords(library).addWait(later.arc, arc, "v2 follows v1");
     const refused = await claim(as("A"), polish, "driving it");
     assert.ok(!refused.ok && refused.refused === "waiting");
     assert.deepEqual(refused.waits, [{ increment: polish, on: arc, reason: "v2 follows v1", forGood: false }], "its arc's wait holds it");
 
-    await library.closeIncrement(form, { pr: "#4", disposition: "landed" });
+    await workRecords(library).closeIncrement(form, { pr: "#4", disposition: "landed" });
     assert.equal((await claim(as("A"), confirm, "driving it")).ok, true, "the form landed, so the wait released");
     assert.equal(await statusOf(library, arc, confirm), "active");
 
     const welcome = await park("welcome email");
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work", options: "Mailgun; SES" });
-    await library.editIncrement(welcome, { heldOn: [question.id] });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work", options: "Mailgun; SES" });
+    await workRecords(library).editIncrement(welcome, { heldOn: [question.id] });
     const onOwner = await claim(as("B"), welcome, "driving it");
     assert.ok(!onOwner.ok && onOwner.refused === "waiting");
     assert.deepEqual(
@@ -166,7 +167,7 @@ test("5.8 claiming an increment whose own wait holds, or whose arc's wait holds,
       "held on his open question, it waits on the owner",
     );
     assert.equal(await statusOf(library, arc, welcome), "proposal", "not started");
-    await library.settleQuestion(question.id, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
     assert.equal((await claim(as("B"), welcome, "driving it")).ok, true, "his answer released it");
   });
 });
@@ -176,7 +177,7 @@ test("5.64 claiming an increment that waits on a capability's claim is refused w
     const { arc, park } = await arcOf(library);
     const expansion = await park("arcs tab expansion", [emailForm]);
     const fix = await park("speed fix");
-    await library.addWait(fix, emailForm, "refused: another session holds it");
+    await workRecords(library).addWait(fix, emailForm, "refused: another session holds it");
     const { title } = (await library.get(emailForm))?.fields as { title: string };
     const waiting = [{ increment: fix, on: emailForm, reason: "refused: another session holds it", forGood: false, claim: true, title }];
 
@@ -200,9 +201,9 @@ test("5.9 a capability claim is never refused because the open increments listin
     const design = await park("design");
     const first = await park("form, first cut", [emailForm]);
     const second = await park("form, second cut");
-    await library.editIncrement(second, { capabilities: [emailForm] });
-    await library.addWait(first, design, "the design comes first");
-    await library.addWait(second, design, "the design comes first");
+    await workRecords(library).editIncrement(second, { capabilities: [emailForm] });
+    await workRecords(library).addWait(first, design, "the design comes first");
+    await workRecords(library).addWait(second, design, "the design comes first");
 
     assert.equal((await claim(as("A"), emailForm, "building the form")).ok, true, "every increment naming it waits, and the claim stands");
     const refused = await claim(as("B"), first, "driving the first cut");
@@ -243,15 +244,15 @@ test("5.23 a claim takes from the library what deciding it needs and no more: on
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const emailForm = (await library.addCapability({ title: "Email form", story: story.id })).id;
-      const arc = (await library.createArc({ title: "Signup", intent: "Build signup", endState: "Signup works" })).id;
+      const arc = (await workRecords(library).createArc({ title: "Signup", intent: "Build signup", endState: "Signup works" })).id;
       for (let n = 0; n < 150; n++) {
-        await library.addIncrement({ arc, title: `Done ${n}`, objective: "Done", body: "x".repeat(3000), outcome: { disposition: "landed", pr: `#${n}` } });
+        await workRecords(library).addIncrement({ arc, title: `Done ${n}`, objective: "Done", body: "x".repeat(3000), outcome: { disposition: "landed", pr: `#${n}` } });
       }
-      const schema = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+      const schema = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
       for (let n = 0; n < naming; n++) {
-        const part = await library.addIncrement({ arc, title: `Part ${n}`, objective: "A part", body: "…", ...(n === 0 ? { capabilities: [emailForm] } : {}) });
-        if (n > 0) await library.editIncrement(part.id, { capabilities: [emailForm] });
-        if (n < naming - 1) await library.addWait(part.id, schema.id, "needs the tables");
+        const part = await workRecords(library).addIncrement({ arc, title: `Part ${n}`, objective: "A part", body: "…", ...(n === 0 ? { capabilities: [emailForm] } : {}) });
+        if (n > 0) await workRecords(library).editIncrement(part.id, { capabilities: [emailForm] });
+        if (n < naming - 1) await workRecords(library).addWait(part.id, schema.id, "needs the tables");
       }
       const context: ClaimContext = { log, library, project, session: "A", harness: "claude-code" };
       let before = store.received();

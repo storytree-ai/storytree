@@ -42,7 +42,7 @@ A choice only the owner can make becomes a question on its arc, written so he ca
    - close out and end.
 
    Waiting for CI or the merge queue needs no live session, because a hand-over keeps your claims for the pull request. An inline approval acted on in the same turn needs no question.
-5. **His answer** is settled in the same landing as the decision that records it (`settle_question`, or `storytree question settle <question> --answer <his words> --arc <arc>`). Retitle each open increment whose title stands for that answer with its result (ADR-1604 D3).
+5. **His answer** is settled in the same landing as the decision that records it (`settle_question`, or `storytree question settle <question> --answer <his words> --arc <arc>`). Retitle each open increment whose title stands for that answer with its result (ADR-1653 D5).
    - Retire only a question that was wrong to ask (`retire_question`): retiring an answered one destroys the answer.
    - Of two open questions asking the same choice, retire the later one with `--reason "duplicate of <earlier>: …"` (ADR-1607 D5).
 6. **His act done in the session** is recorded at once on the record it affects: settle its question, clear its wait (`clear_wait`, or `storytree arc increment unwait <increment> --for owner --reason …`, saying what he did), or note it on the arc.

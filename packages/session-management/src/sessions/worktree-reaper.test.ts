@@ -15,6 +15,7 @@ import { openActivityLog } from "../activity/index.js";
 import { claim, release } from "../claims/index.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { closeOut, readSessions, reapWorktrees } from "./index.js";
 import { setUpWorktree } from "../claims/worktree-setup.js";
 import { EMPTY_TRASH } from "./worktree-reaper.js";
@@ -106,8 +107,8 @@ test("4.12, 4.18 a new admitted claim reopens a closed-out session and keeps its
   const project = uniqueProjectName();
   try {
     const library = await storytree.openProject(project);
-    const arc = await library.createArc({ title: "Continue work", intent: "Build the next piece", endState: "Both pieces landed" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Next piece", objective: "Continue after close-out", body: "Claim a fresh workspace" });
+    const arc = await workRecords(library).createArc({ title: "Continue work", intent: "Build the next piece", endState: "Both pieces landed" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Next piece", objective: "Continue after close-out", body: "Claim a fresh workspace" });
     await withTempDir(async (dir) => {
       const repo = path.join(dir, "site");
       git(dir, "init", "-q", "-b", "main", repo);

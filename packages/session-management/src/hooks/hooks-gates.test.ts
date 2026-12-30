@@ -11,6 +11,7 @@ import { SHELL_GUARD } from "./shell-guard.js";
 import { hookFailures, type HookFailure } from "./failures.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { recorded, type Ran, runHook, storytreeHome, projectFolder, linesOf, addedContext, prompted, useHookBuild } from "../testing/hook-world.js";
 import { inNestedFactory } from "./testing/nested-factory.js";
 
@@ -27,8 +28,8 @@ test("3.26 the hook before a file-edit tool, run as setup registers it, refuses 
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, increment, "driving the email form")).ok, true);
       const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
       mkdirSync(src, { recursive: true });
@@ -68,9 +69,9 @@ test("3.26 the hook before a file-edit tool refuses a Claude Code edit to a capa
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
       const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
       const signIn = (await library.addCapability({ title: "3 · Sign-in", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
       const held = async (session: string, capability: string) => {
-        const increment = (await library.addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
+        const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
         assert.equal((await claim({ log, library, project, session, harness: "codex" }, increment, "driving")).ok, true);
       };
       const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
@@ -119,9 +120,9 @@ test("3.26 the hook before a file-edit tool places a Claude Code capability.json
       const capability = async (title: string) => (await library.addCapability({ title, story: story.id })).id;
       for (const title of ["1 · Email form", "3 · Email list", "11 · Reports"]) await capability(title);
       const [exportsId, mail, signIn] = [await capability("13 · Reports"), await capability("4 · Mail"), await capability("5 · Sign-in")];
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
       const held = async (session: string, held: string) => {
-        const increment = (await library.addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [held] })).id;
+        const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [held] })).id;
         assert.equal((await claim({ log, library, project, session, harness: "codex" }, increment, "driving")).ok, true);
       };
       const src = path.join(folder, "packages", "visitor-can-sign-up", "src");
@@ -174,8 +175,8 @@ test("3.34 after Claude Code runs an edit to imported code that the gate had it 
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
       assert.equal((await claim({ log, library, project, session: "editor", harness: "claude-code" }, increment, "the stats page")).ok, true);
       const write = (event: string, file: string) => JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: event, tool_name: "Write", tool_input: { file_path: path.join(viewer, "app", "stats", file), content: "export {};\n" } });
       const patch = JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path.join(viewer, "app", "stats", "more.tsx")}\n+export {};\n*** End Patch\n` } });
@@ -217,8 +218,8 @@ test("3.37 a user who replies with the allow command on its own line of their ow
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
       assert.equal((await claim({ log, library, project, session: "editor", harness: "codex" }, increment, "the stats page")).ok, true);
       const patch = JSON.stringify({ session_id: "editor", cwd: folder, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n*** Add File: ${path.join(viewer, "app", "stats", "more.tsx")}\n+export {};\n*** End Patch\n` } });
       const gate = async () => {
@@ -268,8 +269,8 @@ test("3.35 a shell command that changes or deletes files in an imported folder w
       const library = await storytree.openProject(project);
       const { added: [mapped] } = await library.mapStories("https://github.com/someone/viewer.git", [{ package: ".", title: "viewer", folders: ["."] }]);
       const stats = (await library.addCapability({ title: "Stats page", story: mapped!.id, covers: ["app/stats"] })).id;
-      const arc = await library.createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
+      const arc = await workRecords(library).createArc({ title: "Stats", intent: "A stats page", endState: "Stats shown", stories: [mapped!.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "stats page", objective: "stats page", body: "stats page", capabilities: [stats] })).id;
       assert.equal((await claim({ log, library, project, session: "shell", harness: "claude-code" }, increment, "the stats page")).ok, true);
       const as = (harness: "claude-code" | "codex", name: string) => JSON.stringify({ ...JSON.parse(recorded(harness, name, folder)) as object, session_id: "shell" });
       const told = (ran: Ran) => {
@@ -403,9 +404,9 @@ test("3.36 a shell command that changes files in a capability its session's incr
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
       const thanks = (await library.addCapability({ title: "2 · Thanks page", story: story.id })).id;
       await library.addCapability({ title: "3 · Footer", story: story.id });
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const held = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
-      const mine = (await library.addIncrement({ arc: arc.id, title: "thanks page", objective: "thanks page", body: "thanks page", capabilities: [thanks] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const held = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const mine = (await workRecords(library).addIncrement({ arc: arc.id, title: "thanks page", objective: "thanks page", body: "thanks page", capabilities: [thanks] })).id;
       assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, held, "driving the email form")).ok, true);
       assert.equal((await claim({ log, library, project, session: "shell", harness: "claude-code" }, mine, "driving the thanks page")).ok, true);
       const as = (harness: "claude-code" | "codex", name: string) => JSON.stringify({ ...JSON.parse(recorded(harness, name, folder)) as object, session_id: "shell" });

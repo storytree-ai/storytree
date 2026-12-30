@@ -3,12 +3,15 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
-import type { AnnotatedStory, AnnotatedTree, Library, PendingChange, SchemaRecord } from "@storytree/library";
+import type { AnnotatedStory, AnnotatedTree, Library } from "@storytree/library";
+import { isIncrement, workRecords } from "@storytree/work-records";
 
 import { readClaims, type Claim, type ClaimContext } from "./claims.js";
 import { factoryCheckoutOf, gitRootOf, isWithin, realOf } from "./factory-checkout.js";
 import { lapseMessage, lapsesOf, type Lapse } from "./lapses.js";
 import { patched, type PatchHunk } from "./patch-hunks.js";
+
+type PendingChange = NonNullable<Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listIncrements"]>>[number]["fields"]["pending"]>[number];
 
 export interface Replacement {
   readonly old_string: string;
@@ -403,7 +406,7 @@ function movedOnly(tree: AnnotatedTree, moves: readonly PendingChange[]): Annota
 
 async function planOf(library: Library, increment: string): Promise<{ capabilities: readonly string[]; pending: readonly PendingChange[] }> {
   const record = await library.get(increment);
-  const fields = record?.type === "increment" ? (record as SchemaRecord<"increment">).fields : undefined;
+  const fields = isIncrement(record) ? record.fields : undefined;
   return { capabilities: fields?.capabilities ?? [], pending: fields?.pending ?? [] };
 }
 

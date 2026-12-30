@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { connect, type Library } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { openActivityLog, type ActivityLog } from "../../activity/index.js";
 import { MEASURES_FAMILIES } from "./verbs.js";
@@ -27,9 +28,9 @@ async function withWorld(body: (world: World) => Promise<void>): Promise<void> {
     const library = await storytree.openProject(project);
     const signUp = (await library.addStory({ title: "Sign up" })).id;
     const emailForm = (await library.addCapability({ title: "Email form", story: signUp })).id;
-    const arc = await library.createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const built = (await library.addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [emailForm] })).id;
-    await library.closeIncrement(built, { pr: "#5", disposition: "landed", date: "2026-11-10" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const built = (await workRecords(library).addIncrement({ arc: arc.id, title: "Built", objective: "Built", body: "Built", capabilities: [emailForm] })).id;
+    await workRecords(library).closeIncrement(built, { pr: "#5", disposition: "landed", date: "2026-11-10" });
     await body({ log, library, project, signUp, built });
   } finally {
     try {

@@ -10,9 +10,11 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
-import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { LIBRARY_SCHEMA } from "../../project/index.js";
+import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
+import { testServerUrl, uniqueProjectName, withLibrary } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
-import { type HeldClaim, type NoteRead } from "../index.js";
+import { Knowledge, type HeldClaim, type NoteRead } from "../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { refuseStaleEdit } from "./stale-edit.js";
 
@@ -518,4 +520,24 @@ test("6.55 · write_note refuses justifications on a definition, saying only a d
     (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision carries justifications, of the decisions it links to.",
   );
   assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.67 · pruning or restoring a link of an id that is not a live decision (missing, retired or another kind of note) is refused naming the project whose library was searched, and no project where the records have no name", async () => {
+  await withLibrary(async (library) => {
+    const rule = await library.recordDecision({ title: "Queue the mail", text: "Queued.", status: "accepted" });
+    const gone = await library.recordDecision({ title: "Send inline", text: "Inline.", status: "accepted" });
+    await library.retire(gone.id, "overtaken");
+    const term = await library.defineTerm({ term: "Queue", meaning: "Mail waiting to go." });
+    const { cursor } = await library.changesSince(0);
+    for (const id of ["decision_000000000000", gone.id, term.id]) {
+      const refusal = { name: "RangeError", message: `${id} is not a live decision in project "${library.name}"` };
+      await assert.rejects(library.pruneLink(id, rule.id, "The queue rule moved."), refusal, "pruneLink");
+      await assert.rejects(library.restoreLink(id, rule.id), refusal, "restoreLink");
+    }
+    assert.deepEqual((await library.changesSince(cursor)).changes, []);
+  });
+  const unnamed = new Knowledge(new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA));
+  const bare = { name: "RangeError", message: "decision_000000000000 is not a live decision" };
+  await assert.rejects(unnamed.pruneLink("decision_000000000000", "decision_000000000001", "Moved."), bare);
+  await assert.rejects(unnamed.restoreLink("decision_000000000000", "decision_000000000001"), bare);
 });

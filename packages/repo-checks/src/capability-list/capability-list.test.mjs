@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { workRecords } from "@storytree/work-records";
 import pg from "pg";
 
 import { branchTree, branchVerdict, capabilitiesOf, staleProblems, unlistedCapabilities } from "./capability-list.mjs";
@@ -116,10 +117,10 @@ test("4.3 CI's plan-read account, granted exactly packages/library-host/src/plan
     const story = await library.addStory({ title: "The till", description: "Taking payment." });
     const drawer = await library.addCapability({ title: "1 · The drawer", story: story.id });
     await library.addCapability({ title: "2 · Receipts", story: story.id });
-    const arc = await library.createArc({ title: "Cash", intent: "Hold cash.", endState: "It is held." });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Rename the drawer", objective: "Rename it", body: "Rename.", capabilities: [drawer.id] });
-    await library.advanceIncrement(increment.id, "active");
-    await library.pendChange(increment.id, { record: drawer.id, fields: { title: "1 · The cash drawer" } });
+    const arc = await workRecords(library).createArc({ title: "Cash", intent: "Hold cash.", endState: "It is held." });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Rename the drawer", objective: "Rename it", body: "Rename.", capabilities: [drawer.id] });
+    await workRecords(library).advanceIncrement(increment.id, "active");
+    await workRecords(library).pendChange(increment.id, { record: drawer.id, fields: { title: "1 · The cash drawer" } });
     await library.editCapability(drawer.id, { title: "1 · The till drawer" });
 
     await query(admin, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);

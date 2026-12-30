@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
 import { readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import { activityLogOf, withLibrary } from "./library-reach.mjs";
 import { REVIEW_LEDGER, handedContracts, reviewProblems, reviewVerdict, touchedSlices } from "./review-standing.mjs";
@@ -145,7 +146,7 @@ export async function branchVerdict(library, root, branch, changed, options = {}
   if (record === null || record.type !== "increment") return { missing: true };
   const tree = await branchTree(library, branch, env);
   const owners = await capabilitiesOf(root, changed, tree, options);
-  const stale = staleProblems(increment, (await library.stalePending(increment)) ?? []);
+  const stale = staleProblems(increment, (await workRecords(library).stalePending(increment)) ?? []);
   return { unlisted: unlistedCapabilities(owners, record.fields.capabilities ?? [], tree), checked: owners.size, stale, staleTitles: await staleTitles(root, changed, tree, options) };
 }
 

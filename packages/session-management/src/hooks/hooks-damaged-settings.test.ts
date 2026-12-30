@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { connect } from "@storytree/library";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { ACTIVITY_DATABASE, openActivityLog } from "../activity/index.js";
 import { claim } from "../claims/index.js";
 import { projectFolder, recorded, runHook, storytreeHome, useHookBuild } from "../testing/hook-world.js";
@@ -28,10 +29,10 @@ test("3.89 · with a settings file holding a damaged value of any entry but libr
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
       const reset = (await library.addCapability({ title: "2 · Password reset", story: story.id })).id;
       const signIn = (await library.addCapability({ title: "3 · Sign-in", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
       const activity = await storytree.ownDatabase(ACTIVITY_DATABASE);
       const held = async (session: string, capability: string) => {
-        const increment = (await library.addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
+        const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: `held ${session}`, objective: "held", body: "held", capabilities: [capability] })).id;
         assert.equal((await claim({ log, library, project, session, harness: "codex" }, increment, "driving")).ok, true);
       };
       const heldAndQuiet = async (session: string, capability: string, minutes: number) => {
@@ -155,8 +156,8 @@ test("3.36 · with a settings file whose factory entry is damaged, so the factor
       const library = await storytree.openProject(project);
       const story = await library.addStory({ title: "Visitor can sign up" });
       const form = (await library.addCapability({ title: "1 · Email form", story: story.id })).id;
-      const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-      const held = (await library.addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
+      const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+      const held = (await workRecords(library).addIncrement({ arc: arc.id, title: "email form", objective: "email form", body: "email form", capabilities: [form] })).id;
       assert.equal((await claim({ log, library, project, session: "holder", harness: "codex" }, held, "driving the email form")).ok, true);
       writeFileSync(path.join(home, "settings.json"), JSON.stringify({ factory: 7 }));
       const run = async (name: string, flags: readonly string[]) => {

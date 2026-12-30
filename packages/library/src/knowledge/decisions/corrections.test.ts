@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { connect, type Library } from "../../index.js";
 
 import { dropTestDatabases, testServerUrl, uniqueProjectName, withLibrary } from "../../testing/pg.js";
-import { annotate, correct } from "./index.js";
+import { annotate, correct, supersede } from "./index.js";
 
 async function shelf(library: Library) {
   const story = await library.addStory({ title: "Visitor can sign up" });
@@ -54,6 +54,24 @@ test("31.26 · annotate adds a dated note to the target naming the decision that
 
     const { cursor } = await library.changesSince(0);
     await assert.rejects(annotate(library, cover.id, { by: definition.id, note: "Not a decision." }), /not a live decision/);
+    assert.deepEqual((await library.changesSince(cursor)).changes, []);
+  });
+});
+
+test("31.38 · correct, annotate (its target or the annotating decision) and supersede by id refuse an id that is not a live decision, also when the successor vanishes before it is written, naming the project whose library was searched, and write nothing", async () => {
+  await withLibrary(async (library) => {
+    const { cover } = await shelf(library);
+    const successor = await library.recordDecision({ title: "Send through Postmark", text: "Postmark now.", status: "accepted" });
+    const missing = "decision_000000000000";
+    const refusal = (id: string) => ({ name: "DecisionRefusal", message: `${id} is not a live decision in project "${library.name}"` });
+    const { cursor } = await library.changesSince(0);
+
+    await assert.rejects(correct(library, missing, { title: "Renamed" }), refusal(missing), "correct");
+    await assert.rejects(annotate(library, missing, { by: successor.id, note: "n" }), refusal(missing), "annotate's target");
+    await assert.rejects(annotate(library, cover.id, { by: missing, note: "n" }), refusal(missing), "annotate's by");
+    await assert.rejects(supersede(library, [cover.id], missing), refusal(missing), "supersede by id");
+    const vanished: Library = { ...library, editNote: (async (id, fields, options) => (id === successor.id ? null : library.editNote(id, fields, options))) as Library["editNote"] };
+    await assert.rejects(supersede(vanished, [cover.id], successor.id), refusal(successor.id), "supersede by an id gone between the read and the write");
     assert.deepEqual((await library.changesSince(cursor)).changes, []);
   });
 });

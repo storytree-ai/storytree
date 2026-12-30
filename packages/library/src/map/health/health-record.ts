@@ -222,7 +222,7 @@ export class HealthRecord {
 
   async recordUnclaimed(capabilityId: string, state: HealthState, options: HealthOptions = {}): Promise<HealthEntry> {
     const target = await recordNamed(this.#records, capabilityId);
-    if (target?.type !== "capability") throw new MissingReferenceError("node", capabilityId, "capability", target?.type);
+    if (target?.type !== "capability") throw new MissingReferenceError("node", capabilityId, "capability", target?.type, undefined, this.#records.project);
     return this.#save("verified", capabilityId, state, options, "unclaimed");
   }
 
@@ -330,7 +330,7 @@ export class HealthRecord {
   async #contract(contractId: string): Promise<void> {
     const target = await recordNamed(this.#records, contractId);
     if (target?.type !== "contract") {
-      throw new MissingReferenceError("node", contractId, "contract", target?.type, target === null ? undefined : ROLLED_UP[target.type]);
+      throw new MissingReferenceError("node", contractId, "contract", target?.type, target === null ? undefined : ROLLED_UP[target.type], this.#records.project);
     }
   }
 

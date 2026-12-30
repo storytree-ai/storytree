@@ -2,7 +2,8 @@ import { statSync } from "node:fs";
 import path from "node:path";
 
 import type { QueueEntry } from "@storytree/leases";
-import type { Hold, Holds, IncrementStatus, Library, Line, SchemaRecord, WriteOptions } from "@storytree/library";
+import type { Library, Line, WriteOptions } from "@storytree/library";
+import { isIncrement, workRecords } from "@storytree/work-records";
 
 import { thisRestart, type ActivityLog, type LogReads, type Restart } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
@@ -32,6 +33,10 @@ export interface ClaimContext {
 }
 
 export { thisRestart };
+
+type Hold = NonNullable<Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["holds"]>>["waits"][string]>[number];
+
+type StoredIncrement = Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listIncrements"]>>[number];
 
 export type ClaimAnswer =
   | { ok: true; claim: Claim; takenOverFrom?: Claim; alreadyHeld?: true }
@@ -91,7 +96,7 @@ export async function claim(context: ClaimContext, id: string, reason: string, g
     let line: Line;
     try {
       context.writer?.signal?.throwIfAborted();
-      if (found.status === "proposal") await context.library.advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
+      if (found.status === "proposal") await workRecords(context.library).advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
       line = await log.append({
         ...who(context),
         kind: "claimed",
@@ -124,7 +129,7 @@ function liveHold(context: ClaimContext, standing: ReadonlyMap<string, Claim>, i
 async function clearCapabilityWaits(context: ClaimContext, increment: string, reason: string): Promise<void> {
   const stored = ((await context.library.get(increment))?.fields as { waits?: { on: string }[] } | undefined)?.waits ?? [];
   for (const { on } of stored) {
-    if (on.startsWith("capability_")) await context.library.removeWait(increment, on, { ...context.writer, reason: `cleared by ${context.session}, which now holds ${increment}: ${reason}` });
+    if (on.startsWith("capability_")) await workRecords(context.library).removeWait(increment, on, { ...context.writer, reason: `cleared by ${context.session}, which now holds ${increment}: ${reason}` });
   }
 }
 
@@ -149,7 +154,7 @@ export async function claimAll(context: ClaimContext, ids: readonly string[], re
 
 export async function claimClearingOwnerWait(context: ClaimContext, increment: string, reason: string): Promise<ClaimAnswer> {
   const answer = await claim({ ...context, project: context.library.name }, increment, reason, { throughOwnerWait: true });
-  if (answer.ok) await context.library.removeWaitFor(increment, "owner", { ...context.writer, reason: `cleared by ${context.session}, which finishes it: ${reason}` });
+  if (answer.ok) await workRecords(context.library).removeWaitFor(increment, "owner", { ...context.writer, reason: `cleared by ${context.session}, which finishes it: ${reason}` });
   return answer;
 }
 
@@ -291,7 +296,7 @@ export async function letGo(context: ClaimContext, pr: number, reason: string, {
     const held = (await readClaims(context.log, context.project)).filter((claim) => claim.session === holder).flatMap((claim) => claim.increment ?? []);
     const ended = (await context.log.lines(context.project, { kinds: ["merged"], where: { holder }, has: ["increment"] }))
       .flatMap((line) => (line.kind === "merged" && line.increment !== undefined ? [line.increment] : []));
-    for (const increment of new Set([...held, ...ended])) await context.library.applyPending(increment, `#${pr}`, context.writer);
+    for (const increment of new Set([...held, ...ended])) await workRecords(context.library).applyPending(increment, `#${pr}`, context.writer);
   }
   return context.log.locked(context.project, async (log) => {
     const held = [...(await heldNow(log, context)).values()].filter((claim) => claim.session === holder)
@@ -429,8 +434,8 @@ async function waitingOn(context: ClaimContext, found: Found): Promise<Waiting[]
   const { library } = context;
   const { increment } = found.part;
   if (increment === undefined) return [];
-  const unread = await library.holds();
-  const holds = (unread.waits[increment] ?? []).some((hold) => hold.claim === true) ? await library.holds(new Date(), { claimed: await claimedByOthers(context, increment) }) : unread;
+  const unread = await workRecords(library).holds();
+  const holds = (unread.waits[increment] ?? []).some((hold) => hold.claim === true) ? await workRecords(library).holds(new Date(), { claimed: await claimedByOthers(context, increment) }) : unread;
   return [
     ...(holds.waits[increment] ?? []).map((hold): Waiting => ({ increment, ...hold })),
     ...(holds.heldOn[increment] ?? []).map((question): Waiting => ({ increment, on: question, reason: "waiting on the owner's answer", forGood: false, onOwner: true })),
@@ -492,7 +497,7 @@ function who(context: Who) {
 
 interface Found {
   readonly part: Part;
-  readonly status?: IncrementStatus;
+  readonly status?: StoredIncrement["fields"]["status"];
 }
 
 export async function isClosed(library: Library, id: string): Promise<boolean> {
@@ -502,12 +507,12 @@ export async function isClosed(library: Library, id: string): Promise<boolean> {
 async function partNamed(library: Library, id: string): Promise<Found | undefined> {
   const record = await library.get(id);
   if (record?.type === "capability") return { part: { capability: id } };
-  if (record?.type === "increment") return { part: { increment: id }, status: (record as SchemaRecord<"increment">).fields.status };
+  if (isIncrement(record)) return { part: { increment: id }, status: record.fields.status };
   return undefined;
 }
 
-export async function increments(library: Library): Promise<SchemaRecord<"increment">[]> {
-  return (await library.arcViews()).flatMap((view) => view.increments);
+export async function increments(library: Library): Promise<StoredIncrement[]> {
+  return (await workRecords(library).arcViews()).flatMap((view) => view.increments);
 }
 
 export const claimsGuidance: readonly string[] = [

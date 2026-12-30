@@ -24,8 +24,31 @@ export function parseProgram(file: string, text: string): { program: Node; error
   }
 }
 
-export function normal(text: string): string {
-  return text.replace(/\s+/g, " ").replace(/([([{]) /g, "$1").replace(/ ([)\]}])/g, "$1").replace(/, ?([)\]}])/g, "$1").trim();
+export interface Swap {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+}
+
+const KEPT = new Set(["StringLiteral", "DirectiveLiteral", "TemplateElement", "RegExpLiteral"]);
+
+const oneLine = (written: string): string => written.replace(/\\(\r\n?|\n|[\s\S])|\r\n?|\n/g, (whole, escaped: string | undefined) => escaped === undefined ? "\\n" : /^[\r\n]/.test(escaped) ? "" : whole);
+
+function literalsIn(node: unknown, text: string, into: Swap[] = []): Swap[] {
+  if (node === null || typeof node !== "object") return into;
+  const at = node as Node;
+  if (KEPT.has(at.type)) into.push({ start: at.start, end: at.end, text: oneLine(text.slice(at.start, at.end)) });
+  else for (const value of Object.values(node)) literalsIn(value, text, into);
+  return into;
+}
+
+const collapsed = (code: string): string => code.replace(/\s+/g, " ").replace(/([([{]) /g, "$1").replace(/ ([)\]}])/g, "$1").replace(/, ?([)\]}])/g, "$1").trim();
+
+export function sourceOf(node: Node, text: string, swaps: readonly Swap[] = []): string {
+  const literals = literalsIn(node, text).filter((one) => !swaps.some(({ start, end }) => one.start >= start && one.end <= end));
+  const kept = [...literals, ...swaps].sort((a, b) => a.start - b.start);
+  const between = [node.start, ...kept.map(({ end }) => end)].map((from, at) => text.slice(from, kept[at]?.start ?? node.end));
+  return collapsed(between.join("\0")).split("\0").map((code, at) => code + (kept[at]?.text ?? "")).join("");
 }
 
 export function namesIn(node: unknown, into: Set<string> = new Set()): Set<string> {

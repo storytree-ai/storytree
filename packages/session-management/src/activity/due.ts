@@ -2,9 +2,13 @@ import { statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { Library } from "@storytree/library";
+import type { WriteOptions } from "@storytree/library";
 
 import type { ActivityLog } from "./activity-log.js";
+
+interface AppliesPending {
+  applyPending(increment: string, pr?: string, options?: WriteOptions): Promise<unknown>;
+}
 
 export interface MergeContext {
   readonly log: ActivityLog;
@@ -13,7 +17,7 @@ export interface MergeContext {
   readonly session: string;
   readonly harness?: string;
   readonly source: "hook" | "tool";
-  readonly library?: Pick<Library, "applyPending"> | (() => Promise<Pick<Library, "applyPending">>);
+  readonly library?: AppliesPending | (() => Promise<AppliesPending>);
 }
 
 export function projectTempFile(prefix: string, project: string, suffix: string): string {

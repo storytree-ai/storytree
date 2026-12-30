@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { frontCovers } from "../../knowledge/notes/front-covers.js";
-import { checkReferences, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { checkReferences, inProject, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { applyRelink, capabilitiesOf, contractsOf, faceOf, relink, split } from "./plan-links.js";
 import { capabilityNumber, contractNumber, sameMembers, separated } from "./plan-numbers.js";
@@ -93,7 +93,7 @@ async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, op
   if (typeof plugin !== "string" || plugin === "") refuse("plugin", "a plugin's story names its plugin");
   const stories = await records.list("story");
   const own = stories.find((story) => story.fields.plugin === plugin);
-  const story = storyToSync(stories, plugin, own, options.adopt);
+  const story = storyToSync(stories, plugin, own, options.adopt, records.project);
   const capabilities = await numberedCapabilities(records, story);
   const planned = await checkPlan(records, plan);
   const storyFields = { ...plan.story, plugin };
@@ -118,11 +118,11 @@ function refuse(field: string, problem: string): never {
   throw new SchemaError("story", [{ field, problem }]);
 }
 
-function storyToSync(stories: readonly SchemaRecord<"story">[], plugin: string, own: SchemaRecord<"story"> | undefined, adopt: string | undefined): SchemaRecord<"story"> | undefined {
+function storyToSync(stories: readonly SchemaRecord<"story">[], plugin: string, own: SchemaRecord<"story"> | undefined, adopt: string | undefined, project: string | undefined): SchemaRecord<"story"> | undefined {
   if (adopt === undefined || adopt === own?.id) return own;
   if (own !== undefined) refuse("plugin", `${plugin}'s story is ${own.id}, not ${adopt}`);
   const story = stories.find((candidate) => candidate.id === adopt);
-  if (story === undefined) refuse("plugin", `${adopt} is not a live story to adopt`);
+  if (story === undefined) refuse("plugin", `${adopt} is not a live story${inProject(project)} to adopt`);
   if (story.fields.mapped !== undefined) refuse("plugin", `${story.id} is imported from ${story.fields.mapped.from}, so it is that import's`);
   if (story.fields.plugin !== undefined) refuse("plugin", `${story.id} is ${story.fields.plugin}'s story`);
   return story;
@@ -229,7 +229,8 @@ async function updateCapability(run: PlanImport, stored: SchemaRecord<"capabilit
   const relinks = !sameMembers(await faceOf(run.records, stored.id), wanted);
   await update(run, stored, { ...fields, ...(relinks ? {} : { dependsOn: stored.fields.dependsOn }) }, relinks ? PLUGIN_CAPABILITY_FIELDS.filter((field) => field !== "dependsOn") : PLUGIN_CAPABILITY_FIELDS, key);
   if (!relinks) return;
-  await applyRelink(run.records, await relink(run.records, { id: stored.id, story: fields.story, face: wanted }, { id: stored.id, story: fields.story, face: wanted }), run.options);
+  const own = { id: stored.id, story: fields.story, face: wanted, listed: stored.fields.dependsOn ?? [] };
+  await applyRelink(run.records, await relink(run.records, own, own), run.options);
   if (run.done.kept.at(-1) === stored.id) run.done.kept.pop();
   if (!run.done.edited.includes(stored.id)) run.done.edited.push(stored.id);
 }

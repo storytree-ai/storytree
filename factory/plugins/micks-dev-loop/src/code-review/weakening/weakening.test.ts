@@ -147,6 +147,52 @@ test("25.1 · an expected list that loses, changes or reorders an item, or whose
   assert.deepEqual(scanned(changes), each(changes, ["re-pinned"]));
 });
 
+const reread = (changes: Readonly<Record<string, readonly [string, string]>>) =>
+  Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, scanWeakenings({ [FILE]: asserted(before) }, { [FILE]: asserted(after) }).map(({ kind, what }) => ({ kind, what }))]));
+
+test("25.1 · an expected string or template differing only in spaces is listed as re-pinned, and an assertion whose subject holds a string or regular expression differing only in spaces is listed as removed", () => {
+  assert.deepEqual(reread({
+    string: ["assert.equal(label(), \"a  b\")", "assert.equal(label(), \"a b\")"],
+    "string, spaced inside brackets": ["assert.equal(label(), \"( a )\")", "assert.equal(label(), \"(a)\")"],
+    template: ["assert.equal(label(), `a  b`)", "assert.equal(label(), `a b`)"],
+    "string in the subject": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a b\"), 1)"],
+    "regular expression in the subject": ["assert.ok(/a  b/.test(label()))", "assert.ok(/a b/.test(label()))"],
+  }), {
+    string: [{ kind: "re-pinned", what: "`assert.equal(label(), \"a b\")` expects `\"a b\"` where it expected `\"a  b\"`" }],
+    "string, spaced inside brackets": [{ kind: "re-pinned", what: "`assert.equal(label(), \"(a)\")` expects `\"(a)\"` where it expected `\"( a )\"`" }],
+    template: [{ kind: "re-pinned", what: "`assert.equal(label(), `a b`)` expects ``a b`` where it expected ``a  b``" }],
+    "string in the subject": [{ kind: "removed", what: "`assert.equal(count(\"a  b\"), 1)` is reworded to `assert.equal(count(\"a b\"), 1)`" }],
+    "regular expression in the subject": [{ kind: "removed", what: "`assert.ok(/a  b/.test(label()))` is reworded to `assert.ok(/a b/.test(label()))`" }],
+  });
+});
+
+test("25.1 · a template whose one difference is a line break in place of a space is listed on one line with the break written as \\n, and a string only continued onto a second line by a backslash is not listed", () => {
+  assert.deepEqual(reread({
+    "line break": ["assert.equal(label(), `a b`)", "assert.equal(label(), `a\nb`)"],
+    "backslash continuation": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a \\\n b\"), 1)"],
+  }), {
+    "line break": [{ kind: "re-pinned", what: "`assert.equal(label(), `a\\nb`)` expects ``a\\nb`` where it expected ``a b``" }],
+    "backslash continuation": [],
+  });
+});
+
+test("25.1 · an assertion only re-indented, re-wrapped or given a trailing comma, with doubly spaced strings and regular expressions unchanged inside it, one only re-spaced inside a template's ${ }, and one whose unchanged multi-line templates are read with CRLF line ends are not listed", () => {
+  const multiline = "assert.equal(render(`x\ny`), `a  b\nc`)";
+  assert.deepEqual(reread({
+    "re-indented": ["assert.deepEqual(rows(\"a  b\"), [\n  \"c  d\"\n])", "assert.deepEqual(rows(\"a  b\"), [\n        \"c  d\"\n      ])"],
+    "re-wrapped with a trailing comma": ["assert.equal(label(\"a  b\"), \"c  d\")", "assert.equal(\n    label(\n      \"a  b\"\n    ),\n    \"c  d\",\n  )"],
+    "a regular expression re-wrapped": ["assert.ok(/a  b/.test(label()))", "assert.ok(\n    /a  b/.test(label()),\n  )"],
+    "code inside a template's ${ }": ["assert.equal(count(`a  b ${ x   +\n  y } c  d`), 2)", "assert.equal(count(`a  b ${x + y} c  d`), 2)"],
+    "CRLF line ends": [multiline, multiline.replaceAll("\n", "\r\n")],
+  }), {
+    "re-indented": [],
+    "re-wrapped with a trailing comma": [],
+    "a regular expression re-wrapped": [],
+    "code inside a template's ${ }": [],
+    "CRLF line ends": [],
+  });
+});
+
 function write(dir: string, files: Record<string, string>): void {
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -2641,6 +2687,14 @@ test("25.22 · a same-file function called in an argument of the second helper's
 
 const removedFrom = (before: string, after: string): { kind: string; test: string }[] => scanWeakenings({ [FILE]: before }, { [FILE]: after }).map(({ kind, test: title }) => ({ kind, test: title }));
 const lostIn = (title: string) => [{ kind: "removed", test: title }];
+
+test("25.1 · an assertion moved into a same-file helper whose second helper returns an expression with a string differing only in spaces is listed as removed, and one whose string is unchanged is not", () => {
+  const moved = (spaced: string) => removedFrom(
+    opensBefore("assert.deepEqual([...host.querySelectorAll(\".a  .b\")].map((n) => n.id), [\"c\"]);"),
+    opensAfter(returning(`[...stage.host.querySelectorAll("${spaced}")].map((n) => n.id)`), "assert.deepEqual(shownSections(stage), [\"c\"]);"),
+  );
+  assert.deepEqual({ unchanged: moved(".a  .b"), respaced: moved(".a .b") }, { unchanged: [], respaced: lostIn(OPENS_TITLE) });
+});
 
 test("25.22 · the two-helper move is followed with two second helpers in one subject, a held assertion laid over lines, an awaited second helper that is not async, and empty or bare-return functions beside it", () => {
   const hidden = ["function hiddenSections(stage) {", "  return stage.host.hidden;", "}"].join("\n");

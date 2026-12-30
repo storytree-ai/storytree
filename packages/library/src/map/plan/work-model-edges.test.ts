@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 
 import { Knowledge } from "../../knowledge/index.js";
 import { supersede } from "../../knowledge/decisions/supersede.js";
-import { SchemaError, type SchemaRecord } from "../../records/index.js";
-import type { PluginPlan } from "./index.js";
+import { LIBRARY_SCHEMA } from "../../project/index.js";
+import { MemoryTransactions, SchemaError, SchemaRecords, type SchemaRecord } from "../../records/index.js";
+import { withLibrary } from "../../testing/pg.js";
+import { WorkModel, type PluginPlan } from "./index.js";
 import { BACKENDS, contractOn, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, schemaError, untyped } from "./testing/work-model.js";
 
 for (const backend of BACKENDS) {
@@ -284,6 +287,24 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addEdge({ from: speech, to: address }), schemaError("edge", ["from"]), "an edge on a plugin's story is its plan's to write");
   });
 
+  contract("4.42", "a re-import dropping another story's id from a plan capability's dependsOn removes it from the stored ids, keeping the other story's ids and the same-story edge the plan still names", async ({ work, records, transactions }) => {
+    const other = await work.addStory({ title: "Desktop app" });
+    const window = await work.addCapability({ title: "Window", story: other.id });
+    const tray = await work.addCapability({ title: "Tray", story: other.id });
+    const first = await work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }] });
+    const address = first.added.find((id) => id.startsWith("capability_"))!;
+    const plan = (dependsOn: string[]): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }, { title: "2 · Speech", dependsOn, contracts: [] }] });
+    const second = await work.importPluginPlan("voice", plan([address, window.id, tray.id]));
+    const speech = second.added.find((id) => id.startsWith("capability_"))!;
+    assert.deepEqual((await transactions.get(speech))?.fields.dependsOn, [window.id, tray.id]);
+
+    const third = await work.importPluginPlan("voice", plan([address, tray.id]));
+    assert.deepEqual(third.edited, [speech]);
+    assert.deepEqual((await transactions.get(speech))?.fields.dependsOn, [tray.id], "the dropped id is gone from the stored ids and the other stays");
+    assert.deepEqual(await work.dependsOn(speech), [address, tray.id]);
+    assert.deepEqual((await records.list("edge")).map(({ fields }) => fields), [{ from: speech, to: address }]);
+  });
+
   contract("4.43", "importPluginPlan given the numbers its plan's source ever held retires only a live capability or contract among them; any other (one another lane landed after the source was cut) stays live with its id and is reported left, not retired", async ({ work, records }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const address = { title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, { title: "1.2 · A wrong method is answered 405" }] };
@@ -426,3 +447,19 @@ for (const backend of BACKENDS) {
     assert.equal(titleOf(await work.editContract(plain.id, { edge: reads.id, title: "Payment applies the coupon" })), "2.4 · Payment applies the coupon", "a bare title on a contract with no number");
   });
 }
+
+test("4.70 · a plugin plan import adopting an id that is not a live story, missing or retired, is refused naming the project whose library was searched, and no project where the records have no name, writing nothing", async () => {
+  const plan = { story: { title: "Voice" }, capabilities: [] };
+  const refusal = (id: string, where: string) => ({ name: "SchemaError", fields: ["plugin"], message: `story: ${id} is not a live story${where} to adopt` });
+  await withLibrary(async (library) => {
+    const gone = await library.addStory({ title: "Voice" });
+    await library.retire(gone.id, "overtaken");
+    const { cursor } = await library.changesSince(0);
+    for (const id of ["story_000000000000", gone.id]) {
+      await assert.rejects(library.importPluginPlan("voice", plan, { adopt: id }), refusal(id, ` in project "${library.name}"`));
+    }
+    assert.deepEqual((await library.changesSince(cursor)).changes, []);
+  });
+  const unnamed = new WorkModel(new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA));
+  await assert.rejects(unnamed.importPluginPlan("voice", plan, { adopt: "story_000000000000" }), refusal("story_000000000000", ""));
+});

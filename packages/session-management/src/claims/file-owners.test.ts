@@ -6,6 +6,7 @@ import type { DoorWords } from "@storytree/library/verbs";
 
 import { openActivityLog } from "../activity/index.js";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import type { SessionVerbContext } from "../sessions/verbs.js";
 import { claim } from "./claims.js";
 import type { PlacedFile } from "./file-owners.js";
@@ -21,8 +22,8 @@ test("5.60 the owners query names each file's capability and who holds it, by cl
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor can sign up" });
     const [form, reset, profile, terms, own] = (await Promise.all(["1 · Email form", "2 · Password reset", "3 · Profile", "4 · Terms", "5 · Welcome"].map(async (title) => (await library.addCapability({ title, story: story.id })).id))) as [string, string, string, string, string];
-    const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-    const theirs = (await library.addIncrement({ arc: arc.id, title: "reset", objective: "reset", body: "reset", capabilities: [reset] })).id;
+    const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+    const theirs = (await workRecords(library).addIncrement({ arc: arc.id, title: "reset", objective: "reset", body: "reset", capabilities: [reset] })).id;
     const as = (session: string): SessionVerbContext => ({ log, library, project, session, harness: "claude-code", folder: "/checkout" }) as unknown as SessionVerbContext;
     assert.equal((await claim(as("B"), form, "a fix to the form")).ok, true);
     assert.equal((await claim(as("B"), theirs, "driving the reset")).ok, true);

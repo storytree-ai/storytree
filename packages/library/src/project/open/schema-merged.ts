@@ -6,6 +6,13 @@ export type SchemaMerged = { readonly merged: true } | { readonly merged: false;
 
 export type SchemaMergedOptions = { readonly env?: NodeJS.ProcessEnv; readonly timeoutMs?: number };
 
+const mergedOnce = new Map<string, SchemaMerged>();
+export function schemaMergedOnce(file: string): SchemaMerged {
+  let standing = mergedOnce.get(file);
+  if (standing === undefined) mergedOnce.set(file, (standing = schemaMerged(file)));
+  return standing;
+}
+
 const timedOut = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "ETIMEDOUT";
 
 export function schemaMerged(schemaFile: string, { env = process.env, timeoutMs = 2_000 }: SchemaMergedOptions = {}): SchemaMerged {

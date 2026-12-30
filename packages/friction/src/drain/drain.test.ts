@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { withLibrary } from "../testing/pg.js";
 import { frictionDrain, LEASE_MINUTES, openFriction, route } from "../index.js";
@@ -58,20 +59,20 @@ test("1.9 · route records the routing judgement with its reason, and refuses a 
 test("1.10 · a tool route needs an open increment naming this friction, unless a delivered remedy is stamped", async () => {
   await withLibrary(async (library) => {
     const report = await friction(library, "Seed refused", "claude/other");
-    const arc = await library.createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
+    const arc = await workRecords(library).createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
     const increment = { arc: arc.id, title: "Fix seeding", objective: "Use running Postgres", body: "Build the fix" };
-    await library.addIncrement(increment);
-    await library.addIncrement({ ...increment, remedies: [report.id], outcome: { disposition: "landed", pr: "#1" } });
+    await workRecords(library).addIncrement(increment);
+    await workRecords(library).addIncrement({ ...increment, remedies: [report.id], outcome: { disposition: "landed", pr: "#1" } });
     const history = await library.history();
     await assert.rejects(route(library, report.id, "tool", "Fix seeding"), /live increment.*remedies/);
     assert.deepEqual(await library.history(), history, "neither an unrelated nor a closed increment permits a forward route");
 
-    const remedy = await library.addIncrement({ ...increment, remedies: [report.id] });
+    const remedy = await workRecords(library).addIncrement({ ...increment, remedies: [report.id] });
     const routed = await route(library, report.id, "tool", "Fix seeding", { actor: "session:curator" });
     assert.equal(routed.fields.route, "tool");
     assert.equal(routed.fields.dischargedBy, undefined);
     assert.equal((await library.history({ id: report.id })).at(-1)?.actor, "session:curator");
-    await library.closeIncrement(remedy.id, { disposition: "landed", pr: "#2" });
+    await workRecords(library).closeIncrement(remedy.id, { disposition: "landed", pr: "#2" });
 
     const delivered = await route(library, report.id, "tool", "Fix landed", { dischargedBy: "  #2  " });
     assert.equal(delivered.fields.dischargedBy, "#2", "an already-routed report accepts a later, trimmed delivery stamp");
@@ -100,14 +101,14 @@ test("1.11 · a report already routed is routed again only to the same route; ro
 
 test("1.12 · every route but nothing needs an open increment remedying the report or a delivery stamp, and the drain offers a reopened report again, to be routed afresh", async () => {
   await withLibrary(async (library) => {
-    const arc = await library.createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
+    const arc = await workRecords(library).createArc({ title: "Seeding", intent: "Seed live", endState: "Seed works" });
     for (const to of ["adr", "principle", "guardrail", "process", "definition", "edit-existing"] as const) {
       const report = await friction(library, `Seed refused (${to})`, "claude/other");
       const history = await library.history();
       await assert.rejects(route(library, report.id, to, "Write it down"), new RegExp(`routing to ${to} needs a live increment whose remedies names ${report.id}; queue the fix on its owning arc, or supply dischargedBy`));
       assert.deepEqual(await library.history(), history, `an ${to} route with no remedy writes nothing`);
 
-      await library.addIncrement({ arc: arc.id, title: "Write it down", objective: "Record it", body: "Record it", remedies: [report.id] });
+      await workRecords(library).addIncrement({ arc: arc.id, title: "Write it down", objective: "Record it", body: "Record it", remedies: [report.id] });
       assert.equal((await route(library, report.id, to, "Write it down")).fields.state, "routed", `an ${to} route with its remedy parked is routed`);
       const stamped = await friction(library, `Seed refused again (${to})`, "claude/other");
       assert.equal((await route(library, stamped.id, to, "Already written", { dischargedBy: "#5" })).fields.state, "resolved", `an ${to} route carrying its stamp is resolved`);
@@ -181,15 +182,15 @@ test("1.15 · routing a report with a theme records the route and reason on ever
     await route(library, dismissed.id, "nothing", "A one-off.");
     const elsewhere = await friction(library, "Push refused on Fridays", "claude/other");
     await route(library, elsewhere.id, "edit-existing", "Edited the push note.", { dischargedBy: "#8" });
-    const arc = await library.createArc({ title: "Pushing", intent: "Push works", endState: "Pushes land" });
-    await library.addIncrement({ arc: arc.id, title: "Let the box push", objective: "Push", body: "Push", remedies: [lead.id, repeat.id] });
+    const arc = await workRecords(library).createArc({ title: "Pushing", intent: "Push works", endState: "Pushes land" });
+    await workRecords(library).addIncrement({ arc: arc.id, title: "Let the box push", objective: "Push", body: "Push", remedies: [lead.id, repeat.id] });
 
     const history = await library.history();
     await assert.rejects(route(library, lead.id, "tool", "The deploy key lacks the workflow scope.", { theme: [repeat.id, elsewhere.id] }), /already routed to edit-existing/);
     await assert.rejects(route(library, lead.id, "tool", "The deploy key lacks the workflow scope.", { theme: [repeat.id, dismissed.id] }), new RegExp(`remedies names ${dismissed.id}`));
     assert.deepEqual(await library.history(), history, "a refused theme writes nothing");
 
-    await library.addIncrement({ arc: arc.id, title: "Let the box push, once more", objective: "Push", body: "Push", remedies: [dismissed.id] });
+    await workRecords(library).addIncrement({ arc: arc.id, title: "Let the box push, once more", objective: "Push", body: "Push", remedies: [dismissed.id] });
     const routed = await route(library, lead.id, "tool", "The deploy key lacks the workflow scope.", { theme: [repeat.id, dismissed.id] });
     assert.equal(routed.fields.route, "tool");
     for (const member of [repeat, dismissed]) {
@@ -202,7 +203,7 @@ test("1.15 · routing a report with a theme records the route and reason on ever
 
     const next = await friction(library, "Push refused at night", "claude/other");
     const raced = await friction(library, "Push refused at dawn", "claude/other");
-    await library.addIncrement({ arc: arc.id, title: "Let the box push at night", objective: "Push", body: "Push", remedies: [next.id, raced.id] });
+    await workRecords(library).addIncrement({ arc: arc.id, title: "Let the box push at night", objective: "Push", body: "Push", remedies: [next.id, raced.id] });
     const read = await library.search("");
     const late = new Proxy(library, {
       get(target, key) {

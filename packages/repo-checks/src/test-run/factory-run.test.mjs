@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { factoryArgument, factoryCommit, factoryPlugins, recordFactory, runFactoryTests } from "./factory-run.mjs";
 import { contractsOf } from "./test-run.mjs";
@@ -113,7 +114,7 @@ test("7.26 · in a factory run, a test file that fails to load fails every contr
     const lines = [];
     const record = () => recordFactory(lib, stories, factory, { log: (line) => lines.push(line), error: (line) => lines.push(line) });
     const verified = async (number) => (await lib.health(contractIds.get(number))).verified;
-    const redFyis = async () => (await lib.unheardFyis()).filter(({ fields }) => fields.title.startsWith("Red: "));
+    const redFyis = async () => (await workRecords(lib).unheardFyis()).filter(({ fields }) => fields.title.startsWith("Red: "));
 
     assert.equal(await record(), 0);
     for (const number of ["1.1", "1.2", "1.3"]) assert.equal((await verified(number)).state, "passing", `${number} before the break:\n${lines.join("\n")}`);

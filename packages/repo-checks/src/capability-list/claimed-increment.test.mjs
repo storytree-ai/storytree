@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { runGate } from "@storytree/base-dev-loop";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import * as capabilityList from "./capability-list.mjs";
 import { withLibrary } from "./library-reach.mjs";
@@ -37,7 +38,7 @@ const contractTitles = (tree) => tree.stories.flatMap((story) => story.capabilit
 test("4.2 a cloud-named branch whose increment, claimed on it, has a pending contract edit reads the plan with the contract's edited title; in CI, and on a branch no claim is on, the plan is read with no edit laid over", async (t) => {
   const planned = await plannedLibrary(t);
   const increment = await planned.increment("Rename the drawer's opening");
-  await planned.library.pendChange(increment, { record: planned.contract.id, fields: { title: "1.1 · The cash drawer opens" } });
+  await workRecords(planned.library).pendChange(increment, { record: planned.contract.id, fields: { title: "1.1 · The cash drawer opens" } });
   await planned.claimOn(increment, cloudBranch);
 
   await reading(planned.project, async (library) => {

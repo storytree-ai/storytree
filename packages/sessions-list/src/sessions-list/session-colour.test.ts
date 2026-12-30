@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { claimTints, sessionColour, sessionWisps } from "@storytree/forest";
+import { claimTints, sessionWisps } from "@storytree/forest";
 import type { AnnotatedTree, Line, NewLine } from "@storytree/library";
+import { sessionColour } from "@storytree/session-management/readings";
 
 import { sessionRows } from "./sessions-list.js";
 

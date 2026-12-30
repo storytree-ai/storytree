@@ -10,6 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { connect } from "@storytree/library";
 import { mounted, VerbRefusal, type DoorWords } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { HEALTH_FAMILIES } from "../verbs.js";
 import { localReadingText, recordLocalTests } from "./local-run.js";
@@ -279,9 +280,9 @@ test("5.7 · `health local` on an imported story whose tests fail names each red
   assert.match(said, /capabilities list nam/i, "each fix increment names its capability, so selecting the arc rings it");
   assert.match(said, /user's own requests/i);
 
-  const arc = await library.createArc({ title: "Fix checkbox and add sharing", intent: "Its tests pass, and todos can be shared", endState: "Every capability reads green and sharing works" });
-  for (const { id, title } of read.red) await library.addIncrement({ arc: arc.id, title: `Fix ${title}`, objective: `${title}'s tests pass`, body: "Fix the failing test", capabilities: [id] });
-  await library.addIncrement({ arc: arc.id, title: "Share a todo", objective: "A user shares a todo", body: "The user's request" });
+  const arc = await workRecords(library).createArc({ title: "Fix checkbox and add sharing", intent: "Its tests pass, and todos can be shared", endState: "Every capability reads green and sharing works" });
+  for (const { id, title } of read.red) await workRecords(library).addIncrement({ arc: arc.id, title: `Fix ${title}`, objective: `${title}'s tests pass`, body: "Fix the failing test", capabilities: [id] });
+  await workRecords(library).addIncrement({ arc: arc.id, title: "Share a todo", objective: "A user shares a todo", body: "The user's request" });
   const ringed = (await library.projectTree()).stories.flatMap(({ capabilities }) => capabilities).filter(({ openWork }) => openWork !== undefined).map(({ id }) => id);
   assert.deepEqual(ringed, [todos.id], "selecting the arc rings exactly the red capabilities");
 

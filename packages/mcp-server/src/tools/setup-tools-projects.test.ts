@@ -475,13 +475,13 @@ test("12.3 · set_up_project in a folder already in a repository succeeds while 
         let outcome = "";
         await withAgent(folder, claudeCode(`claude-${fresh}`, setup), async (agent) => {
           const setUp = await beforeQuery(`storytree_${target}`, at, (pool) => deleteDatabaseUnder(`storytree_${target}`, pool), () => agent.call("set_up_project", { name: fresh }));
-          outcome = setUp.isError ? setUp.text : "set up";
+          outcome = setUp.isError ? setUp.text : `set up, repository ${(setUp.data.repository as { state: string }).state}`;
         });
-        if (outcome === "set up") {
+        if (outcome.startsWith("set up")) {
           const link = await (await storytree.openProject(fresh)).factory();
-          outcome = `set up with factory ${link.kind === "product" ? link.factory : link.kind}`;
+          outcome = `${outcome}, factory ${link.kind === "product" ? link.factory : link.kind}`;
         }
-        return { dropped, outcome, expected: `set up with factory ${taken}` };
+        return { dropped, outcome, expected: `set up, repository already, factory ${taken}` };
       } finally {
         for (const project of [other, fallback, behind, fresh]) await forgetTrunk(storytree, { project }, home.storytreeHome);
         await dropTestProjects([other, fallback, behind, fresh]);

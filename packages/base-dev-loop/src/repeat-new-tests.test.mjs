@@ -254,3 +254,91 @@ test("6.5 · a test's body is the function it runs: one the other repository hol
 
   assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["1.5 · altered under its options"]);
 });
+
+const FILLER = "(x.) ".repeat(800);
+const longTitle = (number) => `${number} · ${FILLER}end`;
+
+const RECORDING = `import { appendFileSync } from "node:fs";
+appendFileSync("commands.txt", [process.execPath, ...process.argv.slice(1)].join(" ").length + "\\n");
+`;
+
+const ENTRY_BY_FILE = `${RECORDING}import { mkdirSync } from "node:fs";
+import { run } from "node:test";
+const args = process.argv.slice(2);
+const pattern = args.find((arg) => arg.startsWith("--test-name-pattern="));
+const stream = run({ files: args.filter((arg) => !arg.startsWith("--")), testNamePatterns: pattern ? [new RegExp(pattern.slice(20))] : undefined });
+mkdirSync(".pgtest", { recursive: true });
+for await (const event of stream) {
+  if (event.type === "test:fail" && event.data.details.type !== "suite") {
+    process.exitCode = 1;
+    appendFileSync(".pgtest/red-runs.jsonl", JSON.stringify({ file: event.data.file.split(/[\\\\/]/).at(-1), test: event.data.name }) + "\\n");
+  }
+}
+`;
+
+const DIES_ON_B_ALONE = `${RECORDING}if (process.argv.slice(2).filter((arg) => !arg.startsWith("--")).join() === "b.test.mjs") process.exit(1);
+`;
+
+test("6.7 · new tests whose titles overrun one Windows command line all run in every repeat and the old test never, in commands under 32,767 characters; passing repeats pass, a repeat with failing commands fails once and names each flaky test with its count, a command dying unnamed blames only its own files, and a change that fits one command starts one per repeat", (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "repeat-long-")));
+  t.after(() => removeTemp(dir));
+  const first = "1.1";
+  const inA = [first, "1.2"];
+  const inB = Array.from({ length: 11 }, (_, at) => `2.${at + 1}`);
+  const last = inB.at(-1);
+  const fails = { [first]: [2], [last]: [2, 3] };
+  const file = (numbers) => [
+    'import { appendFileSync, readFileSync } from "node:fs";',
+    'import { test } from "node:test";',
+    `const fails = ${JSON.stringify(fails)};`,
+    "const body = (number) => () => {",
+    '  appendFileSync("ran.txt", number + "\\n");',
+    '  const runs = readFileSync("ran.txt", "utf8").split("\\n").filter((line) => line === number).length;',
+    '  if (fails[number]?.includes(runs)) throw new Error(number + " fails on run " + runs);',
+    "};",
+    ...numbers.map((number) => `test(${JSON.stringify(longTitle(number))}, body("${number}"));`),
+    'test("3.1 · short", body("3.1"));',
+    'test("9.9 · old", body("9.9"));',
+    "",
+  ].join("\n");
+  write(dir, { "a.test.mjs": file(inA), "b.test.mjs": file(inB), "entry.mjs": ENTRY_BY_FILE, "dies.mjs": DIES_ON_B_ALONE });
+  const tests = [...inA.map((number) => ({ file: "a.test.mjs", test: longTitle(number) })), ...inB.map((number) => ({ file: "b.test.mjs", test: longTitle(number) }))];
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const read = (name) => existsSync(path.join(dir, name)) ? readFileSync(path.join(dir, name), "utf8").split("\n").filter(Boolean) : [];
+  const repeat = (changed, times, entry) => {
+    for (const name of ["ran.txt", "commands.txt"]) rmSync(path.join(dir, name), { force: true });
+    const lines = [];
+    const status = repeatTests({ root: dir, tests: changed, times, entry: [path.join(dir, entry)], env, print: (line) => lines.push(line.replaceAll(FILLER, "…")) });
+    const lengths = read("commands.txt").map(Number);
+    assert.ok(lengths.every((length) => length < 32_767), `a command reached Windows' 32,767 characters: ${lengths.join(", ")}\n${lines.join("\n")}`);
+    return { status, lines, commands: lengths.length, ran: read("ran.txt").sort() };
+  };
+  const each = (times) => [...inA, ...inB].flatMap((number) => Array(times).fill(number)).sort();
+  const rounds = (lines) => lines.filter((line) => /^repeat \d/.test(line)).map((line) => line.replace(/ in [\d.]+ s$/, ""));
+  const flaky = (lines) => lines.filter((line) => line.startsWith("flaky:")).sort();
+  const weak = "A new test that does not pass every time is weak: investigate it (ADR-1352), never file it as friction.";
+
+  const passed = repeat(tests, 1, "entry.mjs");
+  assert.equal(passed.status, 0, passed.lines.join("\n"));
+  assert.deepEqual(passed.ran, each(1), passed.lines.join("\n"));
+  assert.deepEqual(flaky(passed.lines), []);
+
+  const failed = repeat(tests, 3, "entry.mjs");
+  assert.equal(failed.status, 1, failed.lines.join("\n"));
+  assert.deepEqual(failed.ran, each(3), failed.lines.join("\n"));
+  assert.deepEqual(rounds(failed.lines), ["repeat 1 of 3: passed", "repeat 2 of 3: FAILED", "repeat 3 of 3: FAILED"]);
+  assert.deepEqual(flaky(failed.lines), [
+    `flaky: a.test.mjs › ${first} · …end failed 1 of 3 repeats. ${weak}`,
+    `flaky: b.test.mjs › ${last} · …end failed 2 of 3 repeats. ${weak}`,
+  ]);
+
+  const died = repeat(tests, 2, "dies.mjs");
+  assert.equal(died.status, 1, died.lines.join("\n"));
+  assert.deepEqual(rounds(died.lines), ["repeat 1 of 2: FAILED", "repeat 2 of 2: FAILED"]);
+  assert.deepEqual(flaky(died.lines), [`flaky: b.test.mjs failed 2 of 2 repeats. ${weak}`]);
+
+  const small = repeat([{ file: "a.test.mjs", test: "3.1 · short" }, { file: "b.test.mjs", test: "3.1 · short" }], 2, "entry.mjs");
+  assert.equal(small.status, 0, small.lines.join("\n"));
+  assert.equal(small.commands, 2, "tests that fit one command start one per repeat");
+  assert.deepEqual(small.ran, ["3.1", "3.1", "3.1", "3.1"]);
+});

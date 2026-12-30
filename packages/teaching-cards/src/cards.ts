@@ -1,6 +1,7 @@
 import { CONCEPTS } from "@storytree/shown-words";
 
 const { one: capability, many: capabilities } = CONCEPTS.capability;
+const STORY_DEFINITION = "A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.";
 
 export const KINDS = ["empty", "factory", "role", "note", "check", "arc", "story", "capability", "claim", "health", "decision", "question"] as const;
 export type Kind = typeof KINDS[number];
@@ -77,9 +78,9 @@ const CARDS: Record<Kind, Omit<Card, "kind">> = {
   },
   story: {
     title: "This is a story.",
-    line: "Your project is made from stories: each is something someone can do with it, and shows here as an island.",
-    what: "A story is one journey a user of your project can take, such as signing in or checking out. Its code lives in its own package.",
-    why: "Grouping code by what it lets someone do shows you where a change belongs, and what it can reach.",
+    line: "Your project is made from stories, and each shows here as an island.",
+    what: `${STORY_DEFINITION} Its audience can be people, agents or other code. Its code lives in its own package.`,
+    why: "Grouping code by responsibility shows you where a change belongs, and what it can reach.",
     how: `Select an island to see its ${capabilities}, and its shipping lanes at sea: each lane is a dependency and runs one way, between a story and the story it needs, and storytree refuses a loop.`,
     decisions: [adr(819, "A package for each story"), adr(839, "Islands sit in rows by dependency depth"), adr(847, "Dependencies run one way")],
     comes: "a story appears",

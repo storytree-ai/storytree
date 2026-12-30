@@ -624,6 +624,14 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     if (running.has(pr)) continue;
     if (record.fixing) { record.fixing = null; await save(dir, record); }
     await jobStarted(record, pull, { tell, dated, at: libraryOf(record) });
+    const asked = record.fixes.at(-1)?.verdict;
+    if (asked?.kind === "owner") {
+      if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${asked.question}`], at);
+      await letGo(record, `PR #${pr} waits on the owner's answer to ${asked.question}; released by the watcher`);
+      await ended(record, pull);
+      dated(`PR #${pr} ${pull.stranded ? "green" : pull.state}: its review put it to the owner in ${asked.question} (${asked.summary})`);
+      continue;
+    }
     if (now() - Date.parse(record.handedAt) > HELD_MS && !(record.noWorkflow && await noWorkflowHolds(record, { tell, storytree, workflows, dated, now, save: () => save(dir, record), at: libraryOf(record), on: repoOf(record) }))) {
       await backOnArc(record, pull, `has been open for ${HELD_DAYS} days since it was handed over`);
       dated(`PR #${pr} open past ${HELD_DAYS} days: its claims are released and ${increment} is back on its arc as ready work`);
@@ -727,14 +735,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
       dated(`PR #${pr} still red after ${record.fixes.length} sessions: ${increment} waits on the owner`);
       continue;
     }
-    const verdict = (spent && last?.review) || last?.security || last?.verdict?.kind === "owner" ? last.verdict : undefined;
-    if (verdict?.kind === "owner") {
-      if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${verdict.question}`], at);
-      await letGo(record, `PR #${pr} waits on the owner's answer to ${verdict.question}; released by the watcher`);
-      await ended(record, pull);
-      dated(`PR #${pr} still red: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
-      continue;
-    }
+    const verdict = (spent && last?.review) || last?.security ? last.verdict : undefined;
     if (verdict?.kind === "flake" || verdict?.kind === "elsewhere") {
       if (await retry(record, pull, retries)) dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ? ` (queued as ${verdict.queued})` : ""}`}: ${record.fixes.at(-1).by}`);
       continue;

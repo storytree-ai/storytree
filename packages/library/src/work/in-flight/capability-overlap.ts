@@ -16,7 +16,8 @@ export async function checkCapabilityOverlap(records: SchemaRecords, waits: read
   for (const id of follows) for (const on of stored.get(id) ?? []) if (stored.has(on)) follows.add(on);
   const shared = (await openListing(records, capabilities)).filter((other) => !follows.has(other.increment) && !other.capabilities.every((capability) => follows.has(capability)));
   if (shared.length > 0) {
-    const claims = shared.flatMap((other) => other.capabilities).map((capability) => `${capability}'s claim`).join(" and ");
-    throw new RangeError(`refused: ${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims}`);
+    const busy = [...new Set(shared.flatMap((other) => other.capabilities))];
+    const claims = busy.map((capability) => `${capability}'s claim`).join(" and ");
+    throw new RangeError(`refused: ${shared.map(listedSaid).join("; ")}: route this work to the increment it belongs to, or, if it follows one, queue it waiting on each it follows, or, if it waits only for a capability, on ${claims} (--waits-on ${busy.join(",")}, or waits_on for the tool)`);
   }
 }

@@ -1567,7 +1567,7 @@ test("16.12, 17.1 · a change reviewed from a checkout outside the project reads
     const outside = bothSlicesCheckout();
     try {
       commitLane(outside, "outsideOnly");
-      await reviewBothSlices(library, reviews, increment, outside);
+      await reviewBothSlices(library, reviews, increment, outside, [outside]);
       assertUnreviewed(await standingAt(library, storytree, project, increment), []);
 
       commitLane(outside, "laterOutside");
@@ -1620,6 +1620,7 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
     const testChange = qa.sliceChange(increment, "test");
     const dir = bothSlicesCheckout();
     const factory = branchCheckout();
+    const beside = branchCheckout();
     const lanes = mkdtempSync(join(tmpdir(), "qa-factory-lanes-"));
     const branch = `claude/${increment.replace("_", "-")}-factory`;
     const half = join(lanes, "half");
@@ -1637,7 +1638,8 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
       inCheckout(factory, "worktree", "remove", half);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
       inCheckout(factory, "worktree", "add", "-q", half, branch);
-      await reviewSlice(library, reviews, testChange, dir, [half]);
+      committed(beside, "packages/library/src/beside.test.ts", "export const besidePinned = 1;\n");
+      await reviewSlice(library, reviews, testChange, dir, [half, beside]);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
 
       inCheckout(factory, "worktree", "remove", half);
@@ -1651,6 +1653,7 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
       else process.env.STORYTREE_FACTORY = ambient;
       await removeTemp(dir);
       await removeTemp(factory);
+      await removeTemp(beside);
       await removeTemp(lanes);
     }
   });

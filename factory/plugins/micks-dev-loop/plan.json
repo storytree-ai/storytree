@@ -2382,7 +2382,7 @@
           }
         },
         {
-          "title": "18.3 · Recording a review also records what the graduated checks (capability 22) find on the same change: each as ran, with each hit, under the check it graduated from, by project and package, marked as the graduated check's and the part it enforces, one folded into the reviewer's hit on its line (16.17) being marked on that hit and counted, in the reading and the trial, as the graduated check's hit there too; the ledger's reading counts them under that check, and counts each part's trial per project by distinct place (agreed catches within two lines, leaks, false alarms, days, a place by its last answer, a review where the graduated check did not run counting nothing), proposing the owner's strike at 3 agreed catches in 3 changes over 14 days with no leak; a leak restarts the trial and, once its hit is settled (18.6), adds its place to the check's examples and parks an increment on the part's arc (ADR-1281 D2 to D4).",
+          "title": "18.3 · Recording a review also records what the graduated checks (capability 22) find on the same change: each as ran, with each hit, under the check it graduated from, by project and package, marked as the graduated check's and the part it enforces, one folded into the reviewer's hit on its line (16.17) being marked on that hit and counted, in the reading and the trial, as the graduated check's hit there too; the ledger's reading counts them under that check, and counts each part's trial per project by distinct place (agreed catches within two lines, leaks, false alarms, days, a place by its last answer, a review where the graduated check did not run counting nothing), proposing the owner's strike at 3 agreed catches in 3 changes over 14 days with no leak, and naming more false alarms than agreed catches as a reason to triage the check, never to narrow or widen it (ADR-1677 D1); a leak restarts the trial and, once its hit is settled (18.6), adds its place to the check's examples and to the part's open triage (18.13, 18.14), queued on the part's arc (ADR-1281 D2 to D4).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record a review and read graduated hits counted under their check, trial tallies and strike proposals."
@@ -2403,17 +2403,17 @@
           }
         },
         {
-          "title": "18.6 · A leak past a part on trial is written into its check's examples, and its widen-or-narrow increment parked, only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples is not written or parked again (ADR-1281 D4).",
+          "title": "18.6 · A leak past a part on trial is written into its check's examples, and its place put on the part's open triage (18.13, 18.14), only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples is not written or put on a triage again (ADR-1281 D4, ADR-1677 D1).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can take a review whose reviewer hit leaks, read nothing written, then answer it fixed, or reject it and take a return accepting or not accepting the rejection, and read the example and the increment written only for the settled leak, once."
+            "reason": "A test can take a review whose reviewer hit leaks, read nothing written, then answer it fixed, or reject it and take a return accepting or not accepting the rejection, and read the example and the triage's place written only for the settled leak, once."
           }
         },
         {
-          "title": "18.7 · A leak 18.6 recorded is undone when a later review's return accepts the rejection of its hit, as the implementer may reject a hit judged not accepted again, or one answered fixed: the take drops the place's line from the check's examples, keeping every other line, withdraws the open increment that leak parked with a note naming the hit, and says so; a place another reviewer hit there still leaks is not undone, and an increment already closed is left as it is (ADR-1281 D4).",
+          "title": "18.7 · A leak 18.6 recorded is undone when a later review's return accepts the rejection of its hit, as the implementer may reject a hit judged not accepted again, or one answered fixed: the take drops the place's line from the check's examples, keeping every other line, takes that place off the part's open triage, keeping every other place on it, withdraws the triage with a note naming the hit only when no place is left on it, and says which it did; a place another reviewer hit there still leaks is not undone, and a triage already closed is left as it is (ADR-1281 D4, ADR-1677 D1).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can settle a leak as 18.6 does, answer its hit rejected again, take a return accepting the rejection, and read the example line gone, the parked increment closed withdrawn and the take's line saying so; and take one accepting a rejection where another hit at the place still leaks, or whose parked increment already closed, and read nothing undone."
+            "reason": "A test can settle a leak as 18.6 does, answer its hit rejected again, take a return accepting the rejection, and read the example line gone, the triage closed withdrawn when that was its only place, and open with its other place when it had two, and the take's line saying which; and take one where another hit at the place still leaks, reading nothing undone, or whose triage already closed, reading it left as it was."
           }
         },
         {
@@ -2424,7 +2424,7 @@
           }
         },
         {
-          "title": "18.9 · A reviewer's hit tagged a part on trial agrees with that check's graduated hit of the same part in the same file within two lines, of the line its take recorded once a miscited one is moved (18.4, 18.10, 18.12), on either slice's review of one increment (its change read without the `/code` or `/test` slice, ADR-1355 D3), so a catch the graduated check made on the other slice's review is an agreed catch, not a leak: it restarts no trial and parks no widen-or-narrow increment (ADR-1281 D2, D4); and the changes the strike bar counts its agreed catches in count one increment once, not once per slice.",
+          "title": "18.9 · A reviewer's hit tagged a part on trial agrees with that check's graduated hit of the same part in the same file within two lines, of the line its take recorded once a miscited one is moved (18.4, 18.10, 18.12), on either slice's review of one increment (its change read without the `/code` or `/test` slice, ADR-1355 D3), so a catch the graduated check made on the other slice's review is an agreed catch, not a leak: it restarts no trial and puts no place on a triage (ADR-1281 D2, D4); and the changes the strike bar counts its agreed catches in count one increment once, not once per slice.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can count a trial whose graduated hit is on one slice's review and the reviewer's hit at that place on the other's, and read it agreed with no leak, and read agreed catches on both slices of one increment counted as one change."
@@ -2438,10 +2438,10 @@
           }
         },
         {
-          "title": "18.11 · The widen-or-narrow increment a settled leak parks carries a queue-time prediction: the graduated checks' own capability, 22 · Graduated checks, when the project's plan has it, queued waiting on each open increment already naming it, or else a none-needed reason saying the plan has none; and where queueing it is still refused, the answer or take that settled the leak does not fail with an unrelated refusal: its Leak line says the restart's queueing was refused, quotes the refusal, and says the answer stands, the place is in the check's examples and no increment is parked (increment_5d37971461da).",
+          "title": "18.11 · The open triage a settled leak queues carries a queue-time prediction: the graduated checks' own capability, 22 · Graduated checks, when the project's plan has it, queued waiting on each open increment already naming it, or else a none-needed reason saying the plan has none; and where queueing it, or adding the place to one already open, is still refused, the answer or take that settled the leak does not fail with an unrelated refusal: its Leak line says the restart's queueing was refused, quotes the refusal, and says the answer stands, the place is in the check's examples and it is on no triage (increment_5d37971461da).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can settle a leak in a plan holding 22 · Graduated checks and read the parked increment naming it, then settle a second leak and read its increment waiting on the first; settle one in a plan without it and read a none-needed reason; and settle one whose part's arc refuses the increment, reading the answer recorded, the example written, no increment parked and the Leak line quoting the refusal as the restart's."
+            "reason": "A test can settle a leak in a plan holding 22 · Graduated checks and read the triage naming it and waiting on an open increment that already named it; settle one in a plan without it and read a none-needed reason; and settle one whose part's arc refuses the increment, reading the answer recorded, the example written, no triage queued and the Leak line quoting the refusal as the restart's."
           }
         },
         {
@@ -2449,6 +2449,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can take a review whose trial hit cites an import, an unrelated line or a line past the file's end and read it recorded at the graduated hit's line and counted an agreed catch, and take one that is a second miss and read it recorded as cited and counted a leak."
+          }
+        },
+        {
+          "title": "18.13 · What a settled leak queues for a part on trial with no open triage is an open triage: its title says the graduated check on trial missed a place, and asks nobody to widen or narrow it; its body names the check and the part, gives the place and what the reviewer found there, asks what the root cause is, whether code can remove it (a shared helper, a fixture, a safer function), whether the check's claim was already right and whether the check is worth keeping, and says it may end in a fix in shared code, a narrower claim, the check removed, or nothing when the claim was already right, and that a widening needs Mick's yes to a question (ADR-1677 D1, ADR-1668)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_1d88c5be55a5 (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can settle a leak and read the queued increment's title and body."
+          }
+        },
+        {
+          "title": "18.14 · A part on trial has at most one open triage: a further leak settled while one is open queues nothing and adds its place and what the reviewer found there to that triage, keeping what the triage already held, and the Leak line names the triage it joined; a leak of another part, or one settled once the triage has closed, queues a triage of its own (ADR-1677 D1)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_1d88c5be55a5 (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can settle two leaks of one part and read one open triage holding both places, then settle one of another part, and one after the triage closes, and read a new triage for each."
           }
         }
       ]

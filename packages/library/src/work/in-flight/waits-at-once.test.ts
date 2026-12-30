@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import type { SchemaRecord } from "../../records/index.js";
 import type { WorkInFlight } from "../index.js";
 import { amid, instances, type Write } from "./testing/amid.js";
 import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
+import { withLibrary } from "./testing/with-library.js";
 
 async function waitsOn(library: Library, id: string): Promise<[string, string][]> {
   const waits = ((await library.records.get(id)) as SchemaRecord<"arc" | "increment">).fields.waits ?? [];
@@ -44,39 +45,25 @@ async function heldWork(library: Library) {
   return { increment, settled, kept, added, rehold };
 }
 
-for (const backend of [memory, postgres]) {
-  const numbered = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-  const contract = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.89", title, body);
-  const clearing = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.99", title, body);
-  const unholding = (title: string, body: (library: Library) => Promise<void>): void => numbered("10.100", title, body);
-
-  unholding("settling a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", async (library) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("10.100 settling a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", () => withLibrary(backend, async (library) => {
     const { increment, settled, kept, rehold, added } = await heldWork(library);
 
     await amid(library, increment, (one) => one.settleQuestion(settled, { answer: "Warm" }), [rehold]);
 
     assert.deepEqual(await heldOnOf(library, increment), [kept, added].sort());
-  });
+  }));
 
-  unholding("retiring a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", async (library) => {
+  test("10.100 retiring a question takes its hold off an increment and keeps a hold another library instance adds to it, and one it takes off, at the same moment", () => withLibrary(backend, async (library) => {
     const { increment, settled, kept, rehold, added } = await heldWork(library);
 
     await amid(library, increment, (one) => one.retireQuestion(settled, "No longer asked"), [rehold]);
 
     assert.deepEqual(await heldOnOf(library, increment), [kept, added].sort());
     assert.equal((await library.records.get(settled)), null, "the question was retired");
-  });
+  }));
 
-  contract("waits added together by addWait to one increment, and to one arc, from separate library instances are all kept", async (library) => {
+  test("10.89 waits added together by addWait to one increment, and to one arc, from separate library instances are all kept", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -93,9 +80,9 @@ for (const backend of [memory, postgres]) {
       const stored = ((await records.get(waiter)) as SchemaRecord<"arc" | "increment">).fields.waits ?? [];
       assert.deepEqual(stored.map(({ on, reason }) => [on, reason]).sort(), blockers.map((on, index) => [on, `after blocker ${index}`]).sort());
     }
-  });
+  }));
 
-  contract("an owner wait and an event wait added together to one increment by addWaitFor from separate library instances are both kept", async (library) => {
+  test("10.89 an owner wait and an event wait added together to one increment by addWaitFor from separate library instances are both kept", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -108,9 +95,9 @@ for (const backend of [memory, postgres]) {
 
     const stored = ((await records.get(increment.id)) as SchemaRecord<"increment">).fields.waitsFor ?? [];
     assert.deepEqual(stored.map(({ releaser, note }) => [releaser, note]).sort(), [["event", "The mailer approves the domain"], ["owner", "Sign in to the mailer"]]);
-  });
+  }));
 
-  clearing("removeWait takes its wait off an increment and keeps a wait added to it at the same moment from a separate library instance", async (library) => {
+  test("10.99 removeWait takes its wait off an increment and keeps a wait added to it at the same moment from a separate library instance", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -121,9 +108,9 @@ for (const backend of [memory, postgres]) {
     await amid(library, increment.id, (one) => one.removeWait(increment.id, cleared.id), [(two) => two.addWait(increment.id, added.id, "added meanwhile")]);
 
     assert.deepEqual(await waitsOn(library, increment.id), [[kept.id, "stays"], [added.id, "added meanwhile"]].sort());
-  });
+  }));
 
-  clearing("removeWaitFor takes the owner wait off an increment and keeps an event wait added to it at the same moment from a separate library instance", async (library) => {
+  test("10.99 removeWaitFor takes the owner wait off an increment and keeps an event wait added to it at the same moment from a separate library instance", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK, waitsFor: [SIGN_IN] });
@@ -131,9 +118,9 @@ for (const backend of [memory, postgres]) {
     await amid(library, increment.id, (one) => one.removeWaitFor(increment.id, "owner"), [(two) => two.addWaitFor(increment.id, { releaser: "event", note: "The mailer approves the domain", checkBack: "2999-01-01" })]);
 
     assert.deepEqual(await waitsForOf(library, increment.id), [["event", "The mailer approves the domain"]]);
-  });
+  }));
 
-  clearing("a blocker's landing clears the wait on it and keeps a wait added to the waiting increment at the same moment from a separate library instance", async (library) => {
+  test("10.99 a blocker's landing clears the wait on it and keeps a wait added to the waiting increment at the same moment from a separate library instance", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -144,9 +131,9 @@ for (const backend of [memory, postgres]) {
     await amid(library, increment.id, (one) => one.closeIncrement(blocker.id, { pr: "#1", disposition: "landed" }), [(two) => two.addWait(increment.id, added.id, "added meanwhile")]);
 
     assert.deepEqual(await waitsOn(library, increment.id), [[added.id, "added meanwhile"]]);
-  });
+  }));
 
-  clearing("a blocker arc's closing clears the wait on it and keeps the waits added to the waiting arc at the same moment from separate library instances", async (library) => {
+  test("10.99 a blocker arc's closing clears the wait on it and keeps the waits added to the waiting arc at the same moment from separate library instances", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const waiter = await flight.createArc(ARC);
     const blocker = await flight.createArc(ARC);
@@ -159,23 +146,23 @@ for (const backend of [memory, postgres]) {
 
     assert.ok(count < others.length, "there was a write left for every read of the waiting arc");
     assert.deepEqual(await waitsOn(library, waiter.id), others.slice(0, count).map((on, index) => [on, `added meanwhile ${index}`]).sort());
-  });
+  }));
 
-  clearing("releaseOnVerdict releases the event wait and keeps an owner wait added to the increment at the same moment from a separate library instance", async (library) => {
+  test("10.99 releaseOnVerdict releases the event wait and keeps an owner wait added to the increment at the same moment from a separate library instance", () => withLibrary(backend, async (library) => {
     const { contract: failed, capability, increment } = await eventWaiting(library);
 
     await amid(library, increment, (one) => one.releaseOnVerdict(failed, capability, VERDICT), [(two) => two.addWaitFor(increment, SIGN_IN)]);
 
     assert.deepEqual(await waitsForOf(library, increment), [["owner", "Sign in to the mailer"]]);
     assert.equal(((await library.records.get(increment)) as SchemaRecord<"increment">).fields.body, RELEASED);
-  });
+  }));
 
-  clearing("releaseOnVerdict releases the event wait and keeps a body edit made at the same moment from a separate library instance", async (library) => {
+  test("10.99 releaseOnVerdict releases the event wait and keeps a body edit made at the same moment from a separate library instance", () => withLibrary(backend, async (library) => {
     const { contract: failed, capability, increment } = await eventWaiting(library);
 
     await amid(library, increment, (one) => one.releaseOnVerdict(failed, capability, VERDICT), [(two) => two.editIncrement(increment, (stored) => ({ body: `${stored.body} Checked by hand.` }))]);
 
     assert.equal(((await library.records.get(increment)) as SchemaRecord<"increment">).fields.body, `${RELEASED} Checked by hand.`);
     assert.deepEqual(await waitsForOf(library, increment), []);
-  });
-}
+  }));
+});

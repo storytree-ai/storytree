@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
@@ -7,19 +7,10 @@ import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testi
 import type { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
+import { withLibrary } from "./testing/with-library.js";
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-  contract("10.54", "an active increment takes a pending change to a story, capability, contract or link it did not plan, leaving the live record alone; a second change merges; one another open increment holds is refused naming it", async ({ work, flight, records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("10.54 an active increment takes a pending change to a story, capability, contract or link it did not plan, leaving the live record alone; a second change merges; one another open increment holds is refused naming it", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -64,9 +55,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(flight.pendChange(other.id, { record: form.id, retire: "unwanted" }), (error: unknown) => error instanceof RangeError && error.message.includes(increment.id));
     assert.deepEqual(await transactions.history(), held, "nothing was written");
     assert.equal(await flight.pendChange("increment_000000000000", { record: form.id, retire: "x" }), null);
-  });
+  }));
 
-  contract("10.55", "an increment's branch reads the plan with its pending changes laid over, every other reader the live plan; a pending change whose record has changed since it was read is named stale with the entry that moved it", async ({ work, flight, transactions }) => {
+  test("10.55 an increment's branch reads the plan with its pending changes laid over, every other reader the live plan; a pending change whose record has changed since it was read is named stale with the entry that moved it", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const other = await work.addStory({ title: "Visitor can sign in" });
@@ -102,9 +93,9 @@ for (const backend of [memory, postgres]) {
       { record: promise.id, type: "contract", base, moved: { seq: moved.seq, action: "updated", at: moved.at, actor: "session:other" } },
     ]);
     assert.equal(await flight.stalePending("increment_000000000000"), null);
-  });
+  }));
 
-  contract("10.55", "an increment's branch reads a pending parent and no longer reads a pending cleared one, while the live plan keeps its own nesting", async ({ work, flight }) => {
+  test("10.55 an increment's branch reads a pending parent and no longer reads a pending cleared one, while the live plan keeps its own nesting", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -122,9 +113,9 @@ for (const backend of [memory, postgres]) {
     const nesting = Object.fromEntries(branch!.stories[0]!.capabilities.map((capability) => [capability.id, "parent" in capability ? capability.parent : "top"]));
     assert.deepEqual(nesting, { [form.id]: "top", [receipts.id]: form.id, [labels.id]: "top" });
     assert.deepEqual(await work.projectTree(), live, "every other reader reads the live nesting");
-  });
+  }));
 
-  contract("10.56", "pending changes apply through the editors when the increment lands, the history entry of a record it changes or retires marked with the pull request; stale or refused ones are parked as residue on its arc, naming the history entry that moved a changed record; applying again applies nothing twice", async ({ work, flight, records, transactions }) => {
+  test("10.56 pending changes apply through the editors when the increment lands, the history entry of a record it changes or retires marked with the pull request; stale or refused ones are parked as residue on its arc, naming the history entry that moved a changed record; applying again applies nothing twice", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -161,9 +152,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment.id, "#41"), { applied: [] });
     assert.deepEqual(await transactions.history(), settled, "nothing is applied twice");
     assert.equal(await flight.applyPending("increment_000000000000", "#41"), null);
-  });
+  }));
 
-  contract("10.56", "a landed close applies the pending changes first; a change already applied under the same mark, as after a crash part-way, counts as applied, not stale", async ({ work, flight, records }) => {
+  test("10.56 a landed close applies the pending changes first; a change already applied under the same mark, as after a crash part-way, counts as applied, not stale", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -179,9 +170,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(closed?.fields.pending, undefined);
     assert.equal(((await records.get(link.id)) as SchemaRecord<"capability">).fields.title, "Link");
     assert.equal((await flight.arcView(arc.id))?.increments.length, 1, "no residue: the half-applied change was already applied");
-  });
+  }));
 
-  contract("10.56", "an increment closed landed with no pull request (a factory increment) applies its pending change, the history entry marked with its landing, leaving nothing pending", async ({ work, flight, records, transactions }) => {
+  test("10.56 an increment closed landed with no pull request (a factory increment) applies its pending change, the history entry marked with its landing, leaving nothing pending", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -194,9 +185,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(closed?.fields.pending, undefined, "nothing stays pending");
     assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.title, "Address form", "the live record is edited");
     assert.equal((await transactions.history({ id: form.id, newest: 1 }))[0]!.reason, `applied at the landing of ${increment.id}`);
-  });
+  }));
 
-  contract("10.56", "a second change pended to a record on top of the increment's own earlier apply applies at the next merge, not counted applied while the record stays as it was", async ({ work, flight, records }) => {
+  test("10.56 a second change pended to a record on top of the increment's own earlier apply applies at the next merge, not counted applied while the record stays as it was", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -209,9 +200,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.stalePending(increment.id), [], "pended on the live record: not stale");
     assert.deepEqual(await flight.applyPending(increment.id, "#184"), { applied: [form.id] });
     assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.title, "1 · Address and name form", "the second change applied");
-  });
+  }));
 
-  contract("10.60", "an apply cut off part-way, as a hook's deadline cuts it, leaves pending only the changes it had not applied; the gate reads none it applied as stale, and the next apply finishes the rest", async ({ work, flight, records }) => {
+  test("10.60 an apply cut off part-way, as a hook's deadline cuts it, leaves pending only the changes it had not applied; the gate reads none it applied as stale, and the next apply finishes the rest", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -244,9 +235,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(rest, { applied: [link.id, code.id] });
     assert.equal(((await records.get(code.id)) as SchemaRecord<"capability">).fields.title, "3 · Code");
     assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment">).fields.pending, undefined, "nothing is left pending");
-  });
+  }));
 
-  contract("10.56", "a live write since a pending edit was read stales it only when it moved a field the edit sets: marking the capability built leaves its pending description to apply at the landing", async ({ work, flight, records, transactions }) => {
+  test("10.56 a live write since a pending edit was read stales it only when it moved a field the edit sets: marking the capability built leaves its pending description to apply at the landing", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id, description: "Where they type it" });
@@ -269,9 +260,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual((await flight.stalePending(again.id))?.map(({ moved }) => moved.seq), [moved.seq], "a field the edit sets has moved: stale");
     assert.deepEqual((await flight.applyPending(again.id, "#8"))?.residue?.changes.map(({ record }) => record), [form.id]);
     assert.equal(((await records.get(form.id)) as SchemaRecord<"capability">).fields.description, "Typed elsewhere", "never applied over the newer value");
-  });
+  }));
 
-  contract("4.53, 10.56", "a parent queued with no levels is refused, and one queued with levels is applied at a landing given none, as is a pending clear; a parent retired since it was queued, or one that now closes a loop, is parked as residue and not applied", async ({ work, flight, records }) => {
+  test("4.53, 10.56 a parent queued with no levels is refused, and one queued with levels is applied at a landing given none, as is a pending clear; a parent retired since it was queued, or one that now closes a loop, is parked as residue and not applied", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const add = async (title: string) => (await work.addCapability({ title, story: story.id })).id;
@@ -305,9 +296,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(residue.map(([record]) => record), [hints, phone]);
     assert.match(residue[0]![1]!, /no live capability/);
     assert.match(residue[1]![1]!, /cannot sit inside itself/);
-  });
+  }));
 
-  contract("10.57", "an increment closed failed or withdrawn drops its pending changes, its history saying so, and the live plan is left as it was", async ({ work, flight, records, transactions }) => {
+  test("10.57 an increment closed failed or withdrawn drops its pending changes, its history saying so, and the live plan is left as it was", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -320,9 +311,9 @@ for (const backend of [memory, postgres]) {
       assert.match((await transactions.history({ id: increment.id, newest: 1 }))[0]!.reason ?? "", /dropped 1 pending plan change/);
       assert.deepEqual(await records.get(form.id), form, "the live plan is left as it was");
     }
-  });
+  }));
 
-  contract("10.59", "an open increment drops one pending change by its record, with a reason, its history saying so and the live plan left as it was; a record it holds no change for, a waiting link an existing contract is pending a move onto, or a closed increment, is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  test("10.59 an open increment drops one pending change by its record, with a reason, its history saying so and the live plan left as it was; a record it holds no change for, a waiting link an existing contract is pending a move onto, or a closed increment, is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -362,9 +353,9 @@ for (const backend of [memory, postgres]) {
     await flight.dropPending(moving.id, promise.id, "stays where it is");
     await flight.dropPending(moving.id, edge, "unwanted");
     assert.equal(((await records.get(moving.id)) as SchemaRecord<"increment">).fields.pending, undefined, "with the move gone the link drops");
-  });
+  }));
 
-  contract("10.61", "a pending edit to a plugin's story, capability or contract is refused before it is staged, naming the plugin's plan file, with nothing written, while another story's record still pends", async ({ work, flight, records, transactions }) => {
+  test("10.61 a pending edit to a plugin's story, capability or contract is refused before it is staged, naming the plugin's plan file, with nothing written, while another story's record still pends", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const plugin = await work.importPluginPlan("voice", {
       story: { title: "Voice" },
@@ -387,9 +378,9 @@ for (const backend of [memory, postgres]) {
     const later = await flight.addIncrement({ arc: arc.id, ...WORK });
     await flight.advanceIncrement(later.id, "active");
     assert.ok(await flight.pendChange(later.id, { record: form.id, fields: { description: "Where they type it" } }), "another story's record still pends");
-  });
+  }));
 
-  contract("10.63", "an edge planned before an active increment takes a pending retirement or edit like a capability: the live edge stays until the landing, the branch's plan drops or shows it, and the landing applies it through the edge's editor", async ({ work, flight, records, transactions }) => {
+  test("10.63 an edge planned before an active increment takes a pending retirement or edit like a capability: the live edge stays until the landing, the branch's plan drops or shows it, and the landing applies it through the edge's editor", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -422,9 +413,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(mails.id)) as SchemaRecord<"edge">).fields.description, "Sent by the mailer");
     assert.equal((await transactions.history({ id: mails.id, newest: 1 }))[0]!.reason, `applied at the merge of PR #900 (${increment.id})`);
     assert.deepEqual(await work.dependsOn(link.id), [mail.id]);
-  });
+  }));
 
-  contract("10.66", "a landing applies a capability retirement queued before the retirement of the edge onto it and before the edit taking it off another capability's dependsOn, so all four apply with no residue", async ({ work, flight, records }) => {
+  test("10.66 a landing applies a capability retirement queued before the retirement of the edge onto it and before the edit taking it off another capability's dependsOn, so all four apply with no residue", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const other = await work.addStory({ title: "Visitor gets mail" });
@@ -448,7 +439,7 @@ for (const backend of [memory, postgres]) {
     assert.equal(await records.get(sends.id), null);
     assert.deepEqual(await work.dependsOn(digest.id), []);
     assert.equal(((await records.get(increment.id)) as SchemaRecord<"increment">).fields.pending, undefined);
-  });
+  }));
 
   const numberedPlan = async ({ work, flight, records }: Library) => {
     const arc = await flight.createArc(ARC);
@@ -484,7 +475,7 @@ for (const backend of [memory, postgres]) {
     return true;
   };
 
-  contract("4.66", "a number an open increment's pending change gives a contract on a capability is held: another contract planned on or moved to it is numbered past it", async (library) => {
+  test("4.66 a number an open increment's pending change gives a contract on a capability is held: another contract planned on or moved to it is numbered past it", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { retrieval, finds, ranks, cites, names, planned, active, titleOf } = await numberedPlan(library);
     const [first, second] = [await active(), await active()];
@@ -496,9 +487,9 @@ for (const backend of [memory, postgres]) {
     assert.equal((await work.editContract(cites, { capability: retrieval.id }))?.fields.title, "3.9 · Cites its sources", "moved past a number another increment's retitle gives");
     await flight.pendChange(first, { record: names, fields: { capability: retrieval.id } });
     assert.equal(await added("Drops duplicates"), "3.11 · Drops duplicates", "planned past the number a move pended with no title takes");
-  });
+  }));
 
-  contract("4.66", "a number a pending change gives a contract on an edge of the capability's story is held on its capabilities too", async (library) => {
+  test("4.66 a number a pending change gives a contract on an edge of the capability's story is held on its capabilities too", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { retrieval, api, ranks, planned, active, titleOf } = await numberedPlan(library);
     const link = await work.addEdge({ from: retrieval.id, to: api.id });
@@ -507,9 +498,9 @@ for (const backend of [memory, postgres]) {
     await flight.pendChange(first, { record: ranks, fields: { edge: link.id, title: "3.6 · Ranks by recency" } });
     assert.equal(await titleOf(await planned(retrieval.id, "Reads notes")), "3.7 · Reads notes");
     await assert.rejects(work.addContract({ title: "3.6 · Asks for the matter", edge: link.id }), takenBy("3.6", ranks, first));
-  });
+  }));
 
-  contract("4.66", "a title giving another contract a number a pending change holds is refused naming the increment, on planning, correcting and pending alike, with nothing written; a number a live contract holds that is itself pended off it is not refused", async (library) => {
+  test("4.66 a title giving another contract a number a pending change holds is refused naming the increment, on planning, correcting and pending alike, with nothing written; a number a live contract holds that is itself pended off it is not refused", () => withLibrary(backend, async (library) => {
     const { work, flight, transactions } = library;
     const { retrieval, finds, ranks, cites, names, active, afterOf } = await numberedPlan(library);
     const [first, second] = [await active(), await active()];
@@ -527,9 +518,9 @@ for (const backend of [memory, postgres]) {
     await flight.pendChange(first, { record: finds, fields: { title: "3.7 · Finds a matter's documents" } });
     await flight.pendChange(second, { record: cites, fields: { capability: retrieval.id, title: "3.1 · Cites its sources" } });
     assert.equal((await afterOf(second, cites))?.["title"], "3.1 · Cites its sources", "the number its live holder is pended off is pended");
-  });
+  }));
 
-  contract("4.66", "a contract is never refused the number only its own pending change holds, a move takes that number, and a change dropped or left on a closed increment frees its number", async (library) => {
+  test("4.66 a contract is never refused the number only its own pending change holds, a move takes that number, and a change dropped or left on a closed increment frees its number", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { retrieval, finds, ranks, cites, names, active, afterOf } = await numberedPlan(library);
     const [first, second] = [await active(), await active()];
@@ -551,9 +542,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(work.addContract({ title: "3.15 · Drops duplicates", capability: retrieval.id }), takenBy("3.15", names, second));
     await records.edit(second, { status: "closed", outcome: { date: "2026-12-23", note: "abandoned", disposition: "failed" } });
     assert.equal((await work.addContract({ title: "3.15 · Drops duplicates", capability: retrieval.id })).fields.title, "3.15 · Drops duplicates", "a closed increment holds none");
-  });
+  }));
 
-  contract("4.66", "a move pended back to its live capability is refused the live number another pending change has since been given, naming that increment, with nothing written; that change dropped, the move back restores the number", async (library) => {
+  test("4.66 a move pended back to its live capability is refused the live number another pending change has since been given, naming that increment, with nothing written; that change dropped, the move back restores the number", () => withLibrary(backend, async (library) => {
     const { flight, transactions } = library;
     const { retrieval, api, ranks, cites, active, afterOf } = await numberedPlan(library);
     const [first, second] = [await active(), await active()];
@@ -567,9 +558,9 @@ for (const backend of [memory, postgres]) {
     await flight.dropPending(second, cites, "keeps its own number");
     await flight.pendChange(first, { record: ranks, fields: { capability: api.id } });
     assert.deepEqual(await afterOf(first, ranks), { capability: api.id, title: "5.1 · Ranks by recency" });
-  });
+  }));
 
-  contract("10.87", "a contract move pended with no title pends the title it will take, numbered as a live move numbers it, and answers with it; pending the same move again keeps that number", async (library) => {
+  test("10.87 a contract move pended with no title pends the title it will take, numbered as a live move numbers it, and answers with it; pending the same move again keeps that number", () => withLibrary(backend, async (library) => {
     const { flight, records, transactions } = library;
     const { retrieval, notes, ranks, cites, logs, planned, active, titleOf, afterOf } = await numberedPlan(library);
     const increment = await active();
@@ -592,9 +583,9 @@ for (const backend of [memory, postgres]) {
     await flight.pendChange(increment, { record: cites, fields: { capability: notes.id } });
     assert.deepEqual(await afterOf(increment, cites), { capability: notes.id }, "a move that renumbers nothing pends no title");
     assert.equal(await titleOf(ranks), "5.1 · Ranks by recency");
-  });
+  }));
 
-  contract("10.87", "a move pended back to its live capability restores the live number, keeping any pended words", async (library) => {
+  test("10.87 a move pended back to its live capability restores the live number, keeping any pended words", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const { retrieval, api, notes, ranks, cites, logs, active, titleOf, afterOf } = await numberedPlan(library);
     const increment = await active();
@@ -614,9 +605,9 @@ for (const backend of [memory, postgres]) {
     await flight.applyPending(increment, "#900");
     assert.equal(await titleOf(logs), "Logs each read", "one with no number goes back with none");
     assert.equal(await titleOf(cites), "5.2 · Cites every source");
-  });
+  }));
 
-  contract("10.87", "a move pended after a retitle numbers the pended words for the new capability, keeping the live title as the one before", async (library) => {
+  test("10.87 a move pended after a retitle numbers the pended words for the new capability, keeping the live title as the one before", () => withLibrary(backend, async (library) => {
     const { flight, transactions } = library;
     const { retrieval, api, cites, active, pendedOn } = await numberedPlan(library);
     const increment = await active();
@@ -626,9 +617,9 @@ for (const backend of [memory, postgres]) {
     const moved = { record: cites, type: "contract", base, before: { title: "5.2 · Cites its sources", capability: api.id }, after: { title: "3.2 · Cites every source", capability: retrieval.id } };
     assert.deepEqual(await flight.pendChange(increment, { record: cites, fields: { capability: retrieval.id } }), { pending: moved });
     assert.deepEqual(await pendedOn(increment), [moved]);
-  });
+  }));
 
-  contract("10.87", "the landing gives a moved contract exactly the title the pend answered, whatever was planned meanwhile; one with no number moved to an edge is pended numbered too", async (library) => {
+  test("10.87 the landing gives a moved contract exactly the title the pend answered, whatever was planned meanwhile; one with no number moved to an edge is pended numbered too", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { retrieval, api, ranks, logs, planned, active, titleOf, afterOf } = await numberedPlan(library);
     const link = await work.addEdge({ from: retrieval.id, to: api.id });
@@ -644,9 +635,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(landed, { applied: [ranks, logs] });
     assert.equal(await titleOf(ranks), "3.3 · Ranks by recency");
     assert.equal(await titleOf(logs), "3.4 · Logs each read");
-  });
+  }));
 
-  contract("10.88", "a live move of a contract whose move is pending takes the pended number off with it: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", async (library) => {
+  test("10.88 a live move of a contract whose move is pending takes the pended number off with it: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { story, retrieval, ranks, cites, active, titleOf, pendedOn } = await numberedPlan(library);
     const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
@@ -667,9 +658,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.stalePending(increment), []);
     assert.deepEqual(await flight.applyPending(increment, "#902"), { applied: [cites] });
     assert.equal(((await records.get(cites)) as SchemaRecord<"contract">).fields.title, "7.2 · Cites every source");
-  });
+  }));
 
-  contract("10.88", "a live move onto an edge takes the pended number off too: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", async (library) => {
+  test("10.88 a live move onto an edge takes the pended number off too: a pended title differing from the live one only by its number is dropped, and one with other words stays pending under the live number and is not stale", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { story, retrieval, api, notes, logs, planned, active, titleOf, pendedOn, afterOf } = await numberedPlan(library);
     const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
@@ -695,9 +686,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.stalePending(increment), []);
     assert.deepEqual(await flight.applyPending(increment, "#903"), { applied: [counts] });
     assert.equal(((await records.get(counts)) as SchemaRecord<"contract">).fields.title, "7.2 · Counts every read");
-  });
+  }));
 
-  contract("10.88", "a live move onto an edge takes a pending move onto a capability off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+  test("10.88 a live move onto an edge takes a pending move onto a capability off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { retrieval, api, ranks, cites, active, pendedOn } = await numberedPlan(library);
     const link = await work.addEdge({ from: retrieval.id, to: api.id });
@@ -718,9 +709,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment, "#904"), { applied: [cites] });
     const landed = ((await records.get(cites)) as SchemaRecord<"contract">).fields;
     assert.deepEqual([landed.edge, landed.capability, landed.title], [link.id, undefined, "5.2 · Cites every source"]);
-  });
+  }));
 
-  contract("10.88", "a live move onto a capability takes a pending move onto an edge off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", async (library) => {
+  test("10.88 a live move onto a capability takes a pending move onto an edge off, its number with it: a pended title differing only by its number leaves nothing pending, and one with other words stays pending under the live number, not stale, and lands without moving the contract", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { story, retrieval, api, notes, names, logs, planned, active, titleOf, pendedOn } = await numberedPlan(library);
     const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
@@ -745,7 +736,7 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment, "#905"), { applied: [counts] });
     const landed = ((await records.get(counts)) as SchemaRecord<"contract">).fields;
     assert.deepEqual([landed.capability, landed.edge, landed.title], [reports.id, undefined, "7.2 · Counts every read"]);
-  });
+  }));
 
   const changeOf = async ({ records }: Library, increment: string, record: string) => {
     const pending = ((await records.get(increment)) as SchemaRecord<"increment">).fields.pending ?? [];
@@ -758,7 +749,7 @@ for (const backend of [memory, postgres]) {
     return { capability, edge, title };
   };
 
-  contract("10.98", "a move onto a capability pended over a pending move onto an edge replaces it: only the capability is pending, numbered as one move from the live place with any pended words, a later retitle keeps it, naming both places is refused, and it lands there alone", async (library) => {
+  test("10.98 a move onto a capability pended over a pending move onto an edge replaces it: only the capability is pending, numbered as one move from the live place with any pended words, a later retitle keeps it, naming both places is refused, and it lands there alone", () => withLibrary(backend, async (library) => {
     const { work, flight, transactions } = library;
     const { story, retrieval, api, notes, ranks, cites, names, logs, planned, active, pendedOn } = await numberedPlan(library);
     const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
@@ -798,9 +789,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await placed(library, names), { capability: notes.id, edge: undefined, title: "5.3 · Names its matter" });
     assert.deepEqual(await placed(library, logs), { capability: retrieval.id, edge: undefined, title: "3.4 · Logs each read" });
     assert.deepEqual(await placed(library, counts), { capability: archive.id, edge: undefined, title: "Counts every read" });
-  });
+  }));
 
-  contract("10.98", "a move onto an edge pended over a pending move onto a capability replaces it: only the edge is pending, under the live number or, with none, the next of the edge's dependent capability, with any pended words, a later retitle keeps it, and it lands there alone", async (library) => {
+  test("10.98 a move onto an edge pended over a pending move onto a capability replaces it: only the edge is pending, under the live number or, with none, the next of the edge's dependent capability, with any pended words, a later retitle keeps it, and it lands there alone", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { retrieval, api, notes, ranks, cites, names, logs, planned, active, pendedOn } = await numberedPlan(library);
     const link = await work.addEdge({ from: api.id, to: retrieval.id });
@@ -835,9 +826,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await placed(library, names), { capability: undefined, edge: link.id, title: "5.3 · Names its matter" });
     assert.deepEqual(await placed(library, logs), { capability: undefined, edge: link.id, title: "5.4 · Logs each read" });
     assert.deepEqual(await placed(library, counts), { capability: undefined, edge: link.id, title: "5.5 · Counts every read" });
-  });
+  }));
 
-  contract("10.98", "a move pended back to the live capability or edge over a pending move to the other kind of place restores the live number, whatever its prefix, keeping any pended words, and lands there alone", async (library) => {
+  test("10.98 a move pended back to the live capability or edge over a pending move to the other kind of place restores the live number, whatever its prefix, keeping any pended words, and lands there alone", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { retrieval, api, notes, ranks, cites, logs, planned, active } = await numberedPlan(library);
     const link = await work.addEdge({ from: retrieval.id, to: api.id });
@@ -878,9 +869,9 @@ for (const backend of [memory, postgres]) {
     for (const [record, title] of [[asks, "9.7 · Asks for the matter"], [tells, "9.8 · Tells every caller"], [waits, "9.9 · Waits for the matter"]] as const) {
       assert.deepEqual(await placed(library, record), { capability: undefined, edge: link.id, title });
     }
-  });
+  }));
 
-  contract("10.98", "a move onto a capability with no number pended over a pending move onto a numbered one takes no number from it: the contract has its live number or none, with any pended words, and lands with that title", async (library) => {
+  test("10.98 a move onto a capability with no number pended over a pending move onto a numbered one takes no number from it: the contract has its live number or none, with any pended words, and lands with that title", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { story, retrieval, notes, ranks, cites, logs, active } = await numberedPlan(library);
     const archive = await work.addCapability({ title: "Archive", story: story.id });
@@ -906,9 +897,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await placed(library, ranks), { capability: notes.id, edge: undefined, title: "5.1 · Ranks by recency" });
     assert.deepEqual(await placed(library, cites), { capability: notes.id, edge: undefined, title: "5.2 · Cites every source" });
     assert.deepEqual(await placed(library, logs), { capability: archive.id, edge: undefined, title: "Logs each read" });
-  });
+  }));
 
-  contract("10.98", "a move onto an edge pended over a pending move onto an edge out of another capability takes the number one move from the live place would give, and lands with it", async (library) => {
+  test("10.98 a move onto an edge pended over a pending move onto an edge out of another capability takes the number one move from the live place would give, and lands with it", () => withLibrary(backend, async (library) => {
     const { work, flight } = library;
     const { story, retrieval, api, logs, active } = await numberedPlan(library);
     const reports = await work.addCapability({ title: "7 · Reports", story: story.id });
@@ -922,9 +913,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await flight.applyPending(increment, "#910"), { applied: [logs] });
     assert.deepEqual(await placed(library, logs), { capability: undefined, edge: reported.id, title: "7.1 · Logs each read" });
-  });
+  }));
 
-  contract("10.58", "settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", async ({ work, flight, records, transactions }) => {
+  test("10.58 settling closed increments' leftover pending changes applies those of each that landed and drops those of each that did not, and finds nothing the second time", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -947,9 +938,9 @@ for (const backend of [memory, postgres]) {
     assert.equal((await transactions.history({ id: form.id, newest: 1 }))[0]!.reason, `applied at the merge of PR #1130 (${landed.id})`);
     assert.equal(((await records.get(link.id)) as SchemaRecord<"capability">).fields.title, link.fields.title, "dropped, not applied");
     assert.deepEqual(await flight.settleClosedPending(), []);
-  });
+  }));
 
-  contract("10.87", "a pending move of a contract since retired holds no number: another increment's move onto that capability takes it", async ({ work, flight, records }) => {
+  test("10.87 a pending move of a contract since retired holds no number: another increment's move onto that capability takes it", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "1 · Email form", story: story.id });
@@ -970,9 +961,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(await titleOn(first, bad.id), "2.1 · Rejects a bad address");
     await records.retire(bad.id, "overtaken");
     assert.equal(await titleOn(second, valid.id), "2.1 · Accepts a valid address");
-  });
+  }));
 
-  contract("10.91", "pendChanges given an active increment and a list of plan changes pends each as if pended alone in that order, numbers included, in one history entry, and returns each result in order; when any one is refused it throws that refusal and nothing is written", async ({ work, flight, records, transactions }) => {
+  test("10.91 pendChanges given an active increment and a list of plan changes pends each as if pended alone in that order, numbers included, in one history entry, and returns each result in order; when any one is refused it throws that refusal and nothing is written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const plan = async () => {
       const story = await work.addStory({ title: "Visitor can sign up" });
@@ -1033,9 +1024,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await transactions.history(), unchanged, "nothing was written");
     assert.equal(await pendingOf(refused), undefined);
     assert.equal(await flight.pendChanges("increment_000000000000", [{ record: refused.valid, fields: { capability: refused.link } }]), null);
-  });
+  }));
 
-  contract("4.67", "a contract waiting on a link that waits on an open increment holds its number: the next contract of the story numbered from that capability is given the number after it, one naming the number is refused naming the increment, and a closed increment holds none", async (library) => {
+  test("4.67 a contract waiting on a link that waits on an open increment holds its number: the next contract of the story numbered from that capability is given the number after it, one naming the number is refused naming the increment, and a closed increment holds none", () => withLibrary(backend, async (library) => {
     const { work, records, transactions } = library;
     const { retrieval, api, notes, active, titleOf, planned } = await numberedPlan(library);
     const reads = await work.addEdge({ from: api.id, to: notes.id });
@@ -1057,8 +1048,8 @@ for (const backend of [memory, postgres]) {
 
     await records.edit(increment, { status: "closed", outcome: { date: "2026-12-26", note: "abandoned", disposition: "failed" } });
     assert.equal((await work.addContract({ title: "3.2 · Drops duplicates", capability: retrieval.id })).fields.title, "3.2 · Drops duplicates", "a closed increment holds none");
-  });
-}
+  }));
+});
 
 test("10.92 [postgres] pending contract moves makes the same number of round trips to the server for thirty as for two, and however many contract changes open increments already hold", async () => {
   const name = uniqueProjectName();

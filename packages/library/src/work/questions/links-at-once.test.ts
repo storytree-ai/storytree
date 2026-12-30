@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { WorkModel } from "../../map/index.js";
 import { LIBRARY_SCHEMA } from "../../project/index.js";
 import { SchemaRecords, type SchemaRecord } from "../../records/index.js";
 import { WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Instance, type Library } from "../in-flight/testing/pending-changes.js";
+import { withLibrary } from "../in-flight/testing/with-library.js";
 
 const ASK = { title: "Which mailer?", stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both work", options: "Mailgun; SES" };
 
@@ -22,19 +23,8 @@ async function linksOf(library: Library, id: string): Promise<string[]> {
   return [...(((await library.records.get(id)) as SchemaRecord<"question">).fields.links ?? [])].sort();
 }
 
-for (const backend of [memory, postgres]) {
-  const contract = (title: string, body: (library: Library) => Promise<void>): void => {
-    test(`12.48 [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("links added together to one question by editQuestion given a function of the stored fields, from separate library instances, are all kept", async (library) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("12.48 links added together to one question by editQuestion given a function of the stored fields, from separate library instances, are all kept", () => withLibrary(backend, async (library) => {
     const { question, evidence } = await setUp(library);
     const each: Instance[] = [];
     for (const _ of evidence) each.push(await library.another());
@@ -42,9 +32,9 @@ for (const backend of [memory, postgres]) {
     await Promise.all(evidence.map((link, index) => each[index]!.flight.editQuestion(question, (stored) => ({ links: [...(stored.links ?? []), link] }))));
 
     assert.deepEqual(await linksOf(library, question), [...evidence].sort());
-  });
+  }));
 
-  contract("what editQuestion's function returns is refused as fields are, writing nothing, and a missing question gives null without the function being called", async (library) => {
+  test("12.48 what editQuestion's function returns is refused as fields are, writing nothing, and a missing question gives null without the function being called", () => withLibrary(backend, async (library) => {
     const { question } = await setUp(library);
     const { flight, records } = library;
     await flight.settleQuestion(question, { answer: "SES" });
@@ -59,8 +49,8 @@ for (const backend of [memory, postgres]) {
     }), null);
     assert.equal(called, 0);
     assert.deepEqual(await records.history(), history, "nothing was written");
-  });
-}
+  }));
+});
 
 test("12.48 [memory] a link another library instance adds while linkNamedEvidence is between its read and its write is kept beside the one it adds", async () => {
   const library = await memory.open();

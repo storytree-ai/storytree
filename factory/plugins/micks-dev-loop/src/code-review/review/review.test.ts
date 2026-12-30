@@ -4705,8 +4705,8 @@ test('15.54 · a changed test titled "app-setup 2.1 / 2.4 · words" in another p
 });
 
 test("15.54 · after another story's package name, a backwards range and a range across two capabilities require that story's two ends alone, and neither end of the file's own story", async () => {
-  const required = await prefixedTitles(["1.1", "1.2", "1.3", "2.3", "3.1", "3.2", "4.1"], "Catalogue", ["catalogue 1.3–1.1", "catalogue 2.3-4.1"]);
-  assert.deepEqual(required, guaranteesOf("Catalogue", ["1.1", "1.3", "2.3", "4.1"]));
+  const required = await prefixedTitles(["1.1", "1.2", "1.3", "2.3", "3.1", "3.2", "4.1", "5.1", "5.3", "6.3", "7.3", "7.5"], "Catalogue", ["catalogue 1.3–1.1", "catalogue 2.3-4.1", "catalogue 5.1-7.5"]);
+  assert.deepEqual(required, guaranteesOf("Catalogue", ["1.1", "1.3", "2.3", "4.1", "5.1", "7.5"]));
 });
 
 test("15.54 · a contract with no number is required when the change rewords it, or a changed line in its story's package holds its id or whole title, and not by part of the title, an unchanged line, another package's line or an unrelated change", async () => {

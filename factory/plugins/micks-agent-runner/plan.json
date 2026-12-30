@@ -510,6 +510,14 @@
             "by": "test-criterion",
             "reason": "A test can hand the watcher a queue removal with its failed checks' names and read the brief its fix session starts with."
           }
+        },
+        {
+          "title": "16.15 · In the factory's copy of the watcher, a CodeQL verdict that judged nothing, its analysis unfinished or the alerts unread, is rerun with no fix session, then starts an ordinary one",
+          "description": "The factory's twin of the part of storytree's agent-pool contract 4.56 about the advanced-setup verdict. Inputs: a pull request red on code-scanning checks alone, each failed job named by its first failed step. Outputs: when every failed scan job stopped at a setup step, with the verdict's \"CodeQL analysed\" and \"Read the alerts\" among those steps, the red is a scan that analysed nothing: its runs are rerun while each is below three attempts, with no fix session, and once spent it starts an ordinary fix session, not a security one. A verdict that failed at \"Judge new alerts\", a failed analysis proper, or an open alert on the pull request's ref stays a security red. (increment_65cd139b5ee9)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the watcher the failed jobs and their first failed steps and read whether the red is rerun or stays a security red."
+          }
         }
       ]
     },

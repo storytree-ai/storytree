@@ -393,7 +393,7 @@ test("1.16 damaged credentials preserve app liveness, quick stale-owner refusal 
     const address = "postgres://synthetic@db.example.invalid/postgres";
     setLibrary(["postgres", address], home);
     assert.deepEqual(locateLibrary({ home }), { found: true, connect: { address } });
-    const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+    const gone = 2 ** 31 - 1;
     writeFileSync(`${f.dataDir}.owner.json`, JSON.stringify({ ...f.owner, pid: gone }));
     const before = performance.now();
     assert.deepEqual(locateStorytree({ dataDir: f.dataDir }), { running: false, message: NOT_RUNNING });

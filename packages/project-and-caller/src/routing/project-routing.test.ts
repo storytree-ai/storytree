@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
@@ -152,7 +151,7 @@ test("1.4 with the app's database stopped, asking where to send activity answers
 });
 
 test("1.5 a leftover address from a crashed app counts as not running: it answers in well under a second and never hangs", async () => {
-  const gone = spawnSync(process.execPath, ["-e", "0"]).pid;
+  const gone = 2 ** 31 - 1;
   const silent = createServer(() => {});
   await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
   const { port } = silent.address() as AddressInfo;

@@ -231,18 +231,16 @@ test("20.8 · a report's copy is a Git checkout of its own at the checkout's com
 });
 
 test("20.9 · the throwaway Postgres of a report killed outright is stopped and its folder removed when the next report starts, and a live report's, or a process its stale pid file names that is not its server, is left alone", async () => {
-  const gone = spawn(process.execPath, ["-e", ""]);
-  await new Promise((resolve) => gone.once("exit", resolve));
+  const gone = 2 ** 31 - 1;
   const scratch = mkdtempSync(join(tmpdir(), "qa-scratch-"));
-  const orphan = mkdtempSync(join(scratch, `st-mutation-pg-${gone.pid}-`));
-  const stale = mkdtempSync(join(scratch, `st-mutation-pg-${gone.pid}-`));
+  const orphan = mkdtempSync(join(scratch, `st-mutation-pg-${gone}-`));
+  const stale = mkdtempSync(join(scratch, `st-mutation-pg-${gone}-`));
   const live = mkdtempSync(join(scratch, `st-mutation-pg-${process.pid}-`));
   const dir = mkdtempSync(join(tmpdir(), "qa-orphan-"));
   const sleep = (...args: string[]) => spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", ...args], { stdio: "ignore" });
   const server = sleep("-D", join(orphan, "data"));
   const stranger = sleep();
   try {
-    assert.notEqual(server.pid, gone.pid, "the dead report's pid was handed to its server; run again");
     write(orphan, { "data/postmaster.pid": `${server.pid}\n${join(orphan, "data")}\n` });
     write(stale, { "data/postmaster.pid": `${stranger.pid}\n${join(stale, "data")}\n` });
     write(live, { "data/postmaster.pid": `${server.pid}\n${join(live, "data")}\n` });

@@ -414,16 +414,19 @@ test("12.1 · run as a script, capture-runs.mjs checks the checkout and exits 0 
   assert.equal(imported.stdout, "imported\n");
 });
 
-const SAYS = (writes, exitCode) => `for (const [stream, text] of ${JSON.stringify(writes)}) {
-  process[stream].write(text);
-  await new Promise((done) => setTimeout(done, 200));
-}
+const SAYS = (writes, exitCode) => `for (const [stream, text] of ${JSON.stringify(writes)}) process[stream].write(text);
 process.exitCode = ${exitCode};
 `;
 
 const printed = (log) => log.text().replace(/\(\d+ s\)$/gm, "(N s)").split("\n");
 
-test("12.4 · under a failed run's \"failed\" line runCaptures logs what the failing step wrote to stdout and stderr, in the order written, each line starting \"    | \", and logs no output of a passing step or run, and nothing for a failing step that wrote nothing", async (t) => {
+function assertEachStreamInOrder(logged, { stdout, stderr }) {
+  assert.equal(logged.length, stdout.length + stderr.length, logged.join("\n"));
+  assert.deepEqual(logged.filter((line) => stdout.includes(line)), stdout, logged.join("\n"));
+  assert.deepEqual(logged.filter((line) => stderr.includes(line)), stderr, logged.join("\n"));
+}
+
+test("12.4 · under a failed run's \"failed\" line runCaptures logs what the failing step wrote to stdout and stderr, each stream's lines in the order written, each line starting \"    | \", logs no output of a passing step or run and nothing for a failing step that wrote nothing, and keeps the output out of the closing summary of one line per failed run", async (t) => {
   const { runCaptures } = await loadModule();
   const passing = SAYS([["stdout", "a passing step's stdout\n"], ["stderr", "a passing step's stderr\n"]], 0);
   const fx = checkout(t, {
@@ -431,6 +434,7 @@ test("12.4 · under a failed run's \"failed\" line runCaptures logs what the fai
     "packages/a/testing/x/capture.mjs": SAYS([
       ["stdout", "phase 1: opening the library\n"],
       ["stderr", "  packages/a/testing/x/capture.mjs: a check of its own failed\n\n"],
+      ["stderr", "Error: the road never drew\n"],
       ["stdout", "phase 2: gave up\n"],
     ], 1),
     "packages/b/testing/capture.mjs": passing,
@@ -450,14 +454,17 @@ test("12.4 · under a failed run's \"failed\" line runCaptures logs what the fai
     error: error.write,
   });
   assert.equal(code, 1, error.text());
-  assert.deepEqual(printed(log), [
-    "failed packages/a/testing/x/capture.mjs (N s)",
-    "    | phase 1: opening the library",
-    "    |   packages/a/testing/x/capture.mjs: a check of its own failed",
-    "    | ",
-    "    | phase 2: gave up",
-    "passed packages/b/testing/capture.mjs (N s)",
-    "failed packages/c/testing/x/capture.mjs (N s)",
+  const logged = printed(log);
+  assert.equal(logged[0], "failed packages/a/testing/x/capture.mjs (N s)");
+  assertEachStreamInOrder(logged.slice(1, -2), {
+    stdout: ["    | phase 1: opening the library", "    | phase 2: gave up"],
+    stderr: ["    |   packages/a/testing/x/capture.mjs: a check of its own failed", "    | ", "    | Error: the road never drew"],
+  });
+  assert.deepEqual(logged.slice(-2), ["passed packages/b/testing/capture.mjs (N s)", "failed packages/c/testing/x/capture.mjs (N s)"]);
+  assert.deepEqual(error.text().split("\n"), [
+    "2 of 3 capture runs failed:",
+    "  packages/a/testing/x/capture.mjs: Error: the road never drew",
+    "  packages/c/testing/x/capture.mjs: exited 3",
   ]);
 });
 
@@ -482,9 +489,7 @@ test("12.4 · under the \"failed\" line of a run whose step timed out, runCaptur
   const fx = checkout(t, {
     "packages/a/testing/hang/capture.mjs": `import { appendFileSync, writeFileSync } from "node:fs";
 writeFileSync(process.argv[2] + ".pid", String(process.pid));
-process.stdout.write("phase 1: opening the library\\n");
-await new Promise((done) => setTimeout(done, 200));
-process.stderr.write("phase 2: waiting for the road\\n", () => appendFileSync(process.argv[2], "started\\n"));
+process.stdout.write("phase 1: opening the library\\n", () => process.stderr.write("phase 2: waiting for the road\\n", () => appendFileSync(process.argv[2], "started\\n")));
 ${BEATS}`,
   });
   const log = sink();
@@ -498,9 +503,35 @@ ${BEATS}`,
   }));
   assert.equal(code, 1, error.text());
   assert.match(error.text(), /timed out/);
+  const logged = printed(log);
+  assert.equal(logged[0], "failed packages/a/testing/hang/capture.mjs (N s)");
+  assertEachStreamInOrder(logged.slice(1), { stdout: ["    | phase 1: opening the library"], stderr: ["    | phase 2: waiting for the road"] });
+});
+
+const HALVES = (stream) => `const bytes = Buffer.from("the road costs 5 € to draw\\n");
+const cut = bytes.indexOf(Buffer.from("€")) + 1;
+process.${stream}.write(bytes.subarray(0, cut));
+await new Promise((done) => setTimeout(done, 200));
+process.${stream}.write(bytes.subarray(cut));
+process.exitCode = 1;
+`;
+
+test("12.4 · of a failing step that wrote a multi-byte character's bytes in two separate writes, on stdout or on stderr, runCaptures logs the character whole", async (t) => {
+  const { runCaptures } = await loadModule();
+  const fx = checkout(t, { "packages/a/testing/capture.mjs": HALVES("stdout"), "packages/b/testing/capture.mjs": HALVES("stderr") });
+  const log = sink();
+  const error = sink();
+  const code = await runCaptures({
+    root: fx.root,
+    runs: [{ steps: [["packages/a/testing/capture.mjs"]] }, { steps: [["packages/b/testing/capture.mjs"]] }],
+    log: log.write,
+    error: error.write,
+  });
+  assert.equal(code, 1, error.text());
   assert.deepEqual(printed(log), [
-    "failed packages/a/testing/hang/capture.mjs (N s)",
-    "    | phase 1: opening the library",
-    "    | phase 2: waiting for the road",
+    "failed packages/a/testing/capture.mjs (N s)",
+    "    | the road costs 5 € to draw",
+    "failed packages/b/testing/capture.mjs (N s)",
+    "    | the road costs 5 € to draw",
   ]);
 });

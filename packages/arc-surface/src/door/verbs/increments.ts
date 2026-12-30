@@ -1,4 +1,4 @@
-import { verb, VerbRefusal } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal } from "@storytree/library/verbs";
 import { listedNotice, MissingReferenceError, SchemaError } from "@storytree/library";
 import { mergedOvertakes, refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseSharedCapability } from "@storytree/library/commands";
 
@@ -76,7 +76,7 @@ export const incrementClose = verb({
     const refused = await context.sessions.closeRefusal(context, id);
     if (refused !== undefined) throw new VerbRefusal(refused);
     const done = await context.library.closeIncrement(id, { ...outcome, ...(overtaking === undefined ? {} : { overtakes: overtaking }) }, context.writer).catch(refusing);
-    if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     await context.sessions.closed(context, id, outcome.disposition);
     await context.journey?.().then((journey) => journey.incrementClosed(done.fields.outcome?.disposition)).catch(() => {});
     return { text: `Closed increment ${id}: ${done.fields.outcome?.disposition ?? ""}. Any claim on it has ended.`, next: [{ command: `arc show ${done.fields.arc}`, why: "see the arc" }] };
@@ -91,7 +91,7 @@ export const incrementUnstart = verb({
   async act({ increment: id }, context: ArcVerbContext) {
     const { library } = context;
     const increment = await library.get(id);
-    if (increment?.type !== "increment") throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (increment?.type !== "increment") throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const status = (increment.fields as { status: string }).status;
     if (status !== "active") throw new VerbRefusal(`${id} is ${status}, not active: only active work returns to proposal.`);
     const holder = refuseHeldUnstart(await context.sessions.claims(context), id);
@@ -135,7 +135,7 @@ export const incrementEdit = verb({
       ...(overtakes.length === 0 ? {} : { overtakes: mergedOvertakes(stored.overtakes, overtakes) }),
     });
     const edited = await library.editIncrement(id, change as never, context.writer).catch(refusing);
-    if (edited === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (edited === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const listing = await library.openListing(added, id);
     const dropped = cited.filter((link) => !(edited.fields as { links?: string[] }).links?.includes(link));
     const told = dropped.length === 0 ? [] : [`--links replaced the list and dropped ${dropped.join(", ")}.`];
@@ -155,7 +155,7 @@ export const incrementCorrectClosure = verb({
   writes: true,
   async act({ increment: id, reason, ...given }, context: ArcVerbContext) {
     const done = await context.library.correctIncrementClosure(id, closeOf(given), reason, context.writer);
-    if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     return {
       text: `Corrected closure of increment ${id}: ${done.fields.outcome?.disposition ?? ""}. Its history keeps the correction and reason.`,
       next: [{ command: `library history ${id} --fields`, why: "see the original closure and its correction" }],
@@ -174,7 +174,7 @@ export const incrementMove = verb({
   writes: true,
   async act({ increment: id, to, reason }, context: ArcVerbContext) {
     const moved = await context.library.moveIncrement(id, to, reason, context.writer);
-    if (moved === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (moved === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     return { text: `Moved increment ${id} to ${to}.`, next: [{ command: `arc show ${to}`, why: "see the arc whole" }] };
   },
 });
@@ -213,7 +213,7 @@ export const incrementDropPending = verb({
     const dropped = await context.library.dropPending(id, record, reason, context.writer).catch((error: unknown) => {
       throw error instanceof RangeError ? new VerbRefusal(error.message) : error;
     });
-    if (dropped === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (dropped === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const left = dropped.fields.pending?.length ?? 0;
     return { text: `Dropped the pending change to ${record} from increment ${id}; ${left} left.`, next: [{ command: `library read ${id}`, why: "see the pending changes it still holds" }] };
   },

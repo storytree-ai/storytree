@@ -1,4 +1,4 @@
-import { verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
 import { beforeCutover, pullSaid, type ArcMessage, type ArcView, type Holds, type NoteWait } from "@storytree/library";
 
 import { overtakenSaid } from "@storytree/library/commands";
@@ -99,7 +99,7 @@ const show = verb({
     const { library } = context;
     const [view, unread, cutover, messages] = await Promise.all([library.arcView(id), library.holds(), library.prCutover(), library.arcMessages(id)]);
     const holds = await holdsNow(context, unread);
-    if (view === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (view === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     const { arc, state, increments, questions } = view;
     const routed = routedMessages(messages, context.project);
     const overtaken = await library.overtakenBy(increments.map((increment) => increment.id));
@@ -189,7 +189,7 @@ const edit = verb({
   async act({ arc: id, stories: given, priority, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
     const edited = await context.library.editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, context.writer);
-    if (edited === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (edited === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Edited arc ${id}.`, next: [{ command: `arc show ${id}`, why: "see it whole" }] };
   },
 });
@@ -202,7 +202,7 @@ const park = verb({
   writes: true,
   async act({ arc: id, until }, context: ArcVerbContext) {
     const done = await context.library.parkArc(id, { ...context.writer, ...(until === undefined ? {} : { until }) });
-    if (done === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Parked arc ${id}${until === undefined ? "" : ` until ${until} (it wakes at UTC midnight)`}.` };
   },
 });
@@ -214,7 +214,7 @@ const unpark = verb({
   writes: true,
   async act({ arc: id }, context: ArcVerbContext) {
     const done = await context.library.unparkArc(id, context.writer);
-    if (done === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Unparked arc ${id}.` };
   },
 });
@@ -227,7 +227,7 @@ const arcWait = verb({
   async act({ arc: id, on, reason }, context: ArcVerbContext) {
     const blocker = needed(on, "on");
     const done = await context.library.addWait(id, blocker, needed(reason, "reason"), context.writer);
-    if (done === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `${id} now waits on ${blocker}.` };
   },
 });
@@ -244,7 +244,7 @@ const arcUnwait = verb({
   async act({ arc: id, on, reason }, context: ArcVerbContext) {
     const blocker = needed(on, "on");
     const done = await context.library.removeWait(id, blocker, { ...context.writer, reason: needed(reason, "reason") });
-    if (done === null) throw new VerbRefusal(`no arc "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `${id} no longer waits on ${blocker}.` };
   },
 });
@@ -290,13 +290,13 @@ const incrementApplyPending = verb({
   writes: true,
   async act({ increment: id, pr }, context: ArcVerbContext) {
     const increment = await context.library.get(id);
-    if (increment === null || increment.type !== "increment") throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (increment === null || increment.type !== "increment") throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const fields = increment.fields as { status?: string; pending?: readonly unknown[] };
     if (fields.status === "closed") throw new VerbRefusal(`increment ${id} is closed: \`storytree arc increment settle-pending\` settles a closed increment's leftover pending changes`);
     if ((fields.pending ?? []).length === 0) return { text: `Increment ${id} holds no pending plan changes; nothing to apply.` };
     const number = await mergedPull(context.folder, pr);
     const done = await context.library.applyPending(id, `#${number}`, context.writer);
-    if (done === null) throw new VerbRefusal(`no increment "${id}" in this project`);
+    if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const left = done.residue?.changes ?? [];
     const lines = left.map((change) => change.why === "stale"
       ? `  ${change.record}: stale, its ${change.type} moved since the change was made (history entry ${change.moved.seq}, ${change.moved.action}${change.moved.at === "" ? "" : ` ${change.moved.at}`})`

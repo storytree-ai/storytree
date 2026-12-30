@@ -2,7 +2,7 @@ import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_P
 import { z } from "zod";
 
 import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/library/commands";
-import { VerbRefusal } from "@storytree/library/verbs";
+import { inProject, VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
 import { readMap } from "@storytree/map/read";
@@ -180,7 +180,7 @@ function planContractTool(define: Define): void {
       if (held !== undefined) return { text: held, refused: true };
       const work = increment === undefined ? undefined : await call.library.get(increment);
       if (increment !== undefined && (work?.type !== "increment" || (work.fields as { status?: string }).status === "closed")) {
-        return { text: `${increment} is not an open increment, so no contract was planned: give the open increment that makes it true, or none.`, refused: true };
+        return { text: `${increment} is not an open increment${work === null ? inProject(call.library.name) : ""}, so no contract was planned: give the open increment that makes it true, or none.`, refused: true };
       }
       const linked = async (contract: string): Promise<string> => {
         if (increment === undefined) return "";
@@ -249,7 +249,7 @@ function planEdgeTool(define: Define): void {
         let described = "";
         if (about !== undefined) {
           const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: "edge", id: there.id, fields: { description: about } }, writer);
-          if (done === null) return { text: `Nothing in the plan has the id ${there.id} any more.`, refused: true };
+          if (done === null) return { text: `Nothing${inProject(library.name)} has the id ${there.id} any more.`, refused: true };
           if ("refused" in done) return { text: done.refused, refused: true };
           described = ` Its new description is ${"held" in done ? heldSaid(done.held) : "live now."}`;
         }
@@ -337,7 +337,7 @@ function retireFromPlanTool(define: Define): void {
         return { text: `Dropped the waiting ${waiting.change.type} (${target}) from increment ${waiting.increment}: ${reason}.`, data: { id: target } };
       }
       const found = partOf(await library.projectTree(), target);
-      if (found === undefined) return { text: `${target} is not a capability, contract or edge in this project's plan: only those are retired here.`, refused: true };
+      if (found === undefined) return { text: `${target} is not a capability, contract or edge${inProject(library.name)}: only those are retired here.`, refused: true };
       const refused = found.kind === "contract" ? await refuseHeldPlanWrite(library, await claimsOf(call), call.caller.session, target) : undefined;
       if (refused !== undefined) return { text: refused, refused: true };
       const held = await holdPlanChange(library, await claimsOf(call), call.caller.session, { record: target, retire: reason }, writer);
@@ -356,7 +356,7 @@ function markBuiltTool(define: Define): void {
     z.object({ capability: id("capability"), built: z.boolean().describe("true when it is built, false to make it proposed again") }),
     async ({ capability, built }, { library, writer }) => {
       const done = await library.setProposed(capability, !built, writer);
-      if (done === null) return { text: `${capability} is not a capability in this project's plan.`, refused: true };
+      if (done === null) return { text: `${capability} is not a capability${inProject(library.name)}.`, refused: true };
       return {
         text: built ? `Capability ${quoted(done.fields.title)} (${capability}) is no longer proposed. Its word now comes from what storytree verified.` : `Capability ${quoted(done.fields.title)} (${capability}) is proposed again.`,
         data: { id: capability },
@@ -441,7 +441,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const { library, writer } = call;
   const waiting = await waitingRecord(library, await claimsOf(call), call.caller.session, target);
   const kind = target === ANCHOR_ID ? "anchor" : (waiting?.change.type ?? kindOf(await library.projectTree(), target) ?? ((await library.get(target))?.type === "increment" ? "increment" : undefined));
-  if (kind === undefined) return { text: `Nothing in the plan has the id ${target}; show_plan lists every id.`, refused: true };
+  if (kind === undefined) return { text: `Nothing${inProject(library.name)} has the id ${target}; show_plan lists every id.`, refused: true };
   const given = Object.entries(changes).filter(([, value]) => value !== undefined);
   const allowed: readonly string[] = EDITABLE[kind];
   const wrong = given.map(([field]) => field).filter((field) => !allowed.includes(field));
@@ -478,7 +478,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const leaves = kind === "contract" && changes.edge !== undefined ? ((await library.get(target))?.fields as { capability?: string } | undefined)?.capability : undefined;
   const cited = changes.links === undefined ? [] : ((await library.get(target))?.fields as { links?: string[] } | undefined)?.links ?? [];
   const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: kind, id: target, fields, live }, options);
-  if (done === null) return { text: `Nothing in the plan has the id ${target} any more.`, refused: true };
+  if (done === null) return { text: `Nothing${inProject(library.name)} has the id ${target} any more.`, refused: true };
   if ("refused" in done) return { text: done.refused, refused: true };
   if ("held" in done) {
     const renumbers = move === undefined ? "" : renumberedSaid(move.title, done.title, true);

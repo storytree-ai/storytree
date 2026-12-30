@@ -1,4 +1,5 @@
 import type { Library } from "@storytree/library";
+import { inProject } from "@storytree/library/verbs";
 
 import { closeRefusal, increments, type Claim, type ClaimAnswer, type ClaimContext } from "./claims.js";
 
@@ -19,7 +20,7 @@ export async function refusalText(library: Library, id: string, answer: Exclude<
       return `${await titleOf(library, id)} is waiting work: ${waits.join("; ")}. Pick other work until it releases.`;
     }
     case "unknown-capability":
-      return `There is no capability or increment ${id} in this project's plan; plan it first, or find its id with show_plan.`;
+      return `There is no capability or increment ${id}${inProject(library.name)}; plan it first, or find its id with show_plan.`;
   }
 }
 

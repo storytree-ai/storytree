@@ -1558,6 +1558,35 @@ test("16.12, 17.1 · a commit in an --also checkout after the reviews reopens on
   });
 });
 
+test("16.12, 17.1 · an --also checkout with no change in either slice when reviewed, committed to and then removed, leaves both slices unreviewed, until each slice is briefed again", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const dir = bothSlicesCheckout();
+    const idle = branchCheckout();
+    try {
+      inCheckout(idle, "reset", "-q", "--hard", "origin/main");
+      await reviewBothSlices(library, reviews, increment, dir, [idle]);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(idle, "packages/library/src/idle.test.ts", "export const idlePinned = 1;\n");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+
+      await removeTemp(idle);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      await reviewSlice(library, reviews, qa.sliceChange(increment, "code"), dir);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await reviewSlice(library, reviews, qa.sliceChange(increment, "test"), dir);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(idle);
+    }
+  });
+});
+
 test("16.12, 17.1 · a change reviewed from a checkout outside the project reads ready by both doors called in the project's folder, a later commit there reopens its slice, and that checkout no longer readable leaves both slices unreviewed with no error", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
@@ -1605,6 +1634,38 @@ test("16.12, 17.1 · the reviewed worktree removed leaves both slices unreviewed
 
       inCheckout(primary, "worktree", "add", "-q", "-b", `${carried}-resumed`, resumed, `${carried}-first`);
       assertUnreviewed(await read(), [], hit!.id);
+    } finally {
+      await removeTemp(primary);
+      await removeTemp(lanes);
+    }
+  });
+});
+
+test("16.12, 17.1 · the reviewed worktree of a code-only change removed with no other worktree of the increment leaves both slices unreviewed, whether the folder asked in holds no change or the same one, until a worktree on a branch carrying its id", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const primary = branchCheckout();
+    const lanes = mkdtempSync(join(tmpdir(), "qa-code-only-lanes-"));
+    const carried = `claude/${increment.replace("_", "-")}`;
+    const first = join(lanes, "first");
+    const resumed = join(lanes, "resumed");
+    try {
+      inCheckout(primary, "worktree", "add", "-q", "-b", `${carried}-first`, first, "HEAD");
+      inCheckout(primary, "reset", "-q", "--hard", "origin/main");
+      await reviewBothSlices(library, reviews, increment, first);
+      const read = () => standingAt(library, storytree, primary, increment, `${carried}-first`);
+      assertUnreviewed(await read(), []);
+
+      inCheckout(primary, "worktree", "remove", "--force", first);
+      assertUnreviewed(await read(), ["code", "test"]);
+
+      inCheckout(primary, "reset", "-q", "--hard", `${carried}-first`);
+      assertUnreviewed(await read(), ["code", "test"]);
+
+      inCheckout(primary, "worktree", "add", "-q", "-b", `${carried}-resumed`, resumed, `${carried}-first`);
+      assertUnreviewed(await read(), []);
     } finally {
       await removeTemp(primary);
       await removeTemp(lanes);

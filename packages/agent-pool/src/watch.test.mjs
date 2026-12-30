@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { removeTemp } from "@storytree/test-waits";
@@ -87,4 +88,16 @@ test("4.10 · an edit to any module the watcher is built from changes the code v
     assert.ok(before, `${name}: the watcher's code is read`);
     assert.notEqual(after, before, `${name}: editing it changes the version`);
   }
+});
+
+test("4.10 · every module watch.mjs imports, directly or through another, is named in WATCH_CODE", async () => {
+  const src = dirname(fileURLToPath(import.meta.url));
+  const reached = new Set(["watch.mjs"]);
+  for (const name of reached) {
+    const text = await readFile(join(src, name), "utf8");
+    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(posix.join(posix.dirname(name), path));
+  }
+  assert.ok(reached.has("queue.mjs") && reached.has("watch-briefs.mjs"), `the walk followed watch.mjs's imports and theirs: ${[...reached]}`);
+  const unlisted = [...reached].filter((name) => !WATCH_CODE.includes(`packages/agent-pool/src/${name}`)).sort();
+  assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });

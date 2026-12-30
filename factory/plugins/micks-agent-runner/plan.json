@@ -502,6 +502,14 @@
             "by": "test-criterion",
             "reason": "A test can retry a flake, then show a failed security check on the same head and check whether a fix session starts."
           }
+        },
+        {
+          "title": "16.14 · In the factory's copy of the watcher, a pull request the merge queue removed on a failed security check gets the security fix brief, which says how to reproduce a code-scanning alert on the box when GitHub does not show it",
+          "description": "The factory's twin of storytree's agent-pool contract 4.79. Inputs: a handed-over pull request the merge queue removed for failed checks, its own checks green, that is due a fix session; and the names of the checks that failed on that removal's queue commit. Outputs: when one or more of them is a security check (code scanning or secret-check, contract 4.41), the fix session's brief is the security brief naming those checks, and the session is recorded as a security one, as for a red on the pull request itself; its brief carries no alert or log text. The code-scanning step of any security brief, a queue red's or a pull request's own, says how to reproduce the alert on the box when GitHub refuses the session the alert or lists none on the pull request's ref: the commands that fetch the CodeQL command line, scan a folder and write each result's rule, file and line to a file outside the worktree. Only the checks of the removal the red is for count, never an earlier removal's. Errors: a removal whose failed checks could not be read, or are none of them security checks, gets the ordinary brief as before. (increment_65cd139b5ee9)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the watcher a queue removal with its failed checks' names and read the brief its fix session starts with."
+          }
         }
       ]
     },

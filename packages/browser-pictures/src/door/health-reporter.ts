@@ -1,1 +1,1 @@
-export { HealthReporter as default } from "../health-report/index.js";
+export { HealthReporter as default } from "../health-report/index.ts";

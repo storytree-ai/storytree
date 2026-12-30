@@ -3,8 +3,8 @@ import { createServer } from "node:http";
 import path from "node:path";
 import type { Browser, Page } from "playwright-core";
 
-import { closeBrowser, launch } from "../browser/index.js";
-import { captureOutput } from "../output/index.js";
+import { closeBrowser, launch } from "../browser/index.ts";
+import { captureOutput } from "../output/index.ts";
 
 export interface PageContext {
   browser: Browser;

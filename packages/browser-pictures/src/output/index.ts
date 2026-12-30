@@ -1,2 +1,2 @@
-export { buildFolder, captureOutput, outputFolder } from "./output.js";
-export type { CaptureRun } from "./output.js";
+export { buildFolder, captureOutput, outputFolder } from "./output.ts";
+export type { CaptureRun } from "./output.ts";

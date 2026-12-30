@@ -17,7 +17,11 @@ export class HealthReporter implements Reporter {
   private suite: Suite | undefined;
   private readonly errors: TestError[] = [];
 
-  constructor(private readonly options: { readonly outputFile: string }) {}
+  private readonly options: { readonly outputFile: string };
+
+  constructor(options: { readonly outputFile: string }) {
+    this.options = options;
+  }
 
   onBegin(config: FullConfig, suite: Suite): void {
     this.testDir = config.rootDir;

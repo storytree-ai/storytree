@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, type PlaywrightTestConfig } from "@playwright/test";
 
-import { fallbackChromium, launchPlan } from "../browser/index.js";
+import { fallbackChromium, launchPlan } from "../browser/index.ts";
 
 export { expect, test } from "@playwright/test";
 

@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "playwright-core";
 
-import { loadPlaywright } from "../browser/index.js";
+import { loadPlaywright } from "../browser/index.ts";
 
 type Playwright = typeof import("playwright-core");
 type ElectronLaunch = NonNullable<Parameters<Playwright["_electron"]["launch"]>[0]>;

@@ -15,7 +15,7 @@ import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
 import { savedBrief, sliceReturn } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
-import { briefText, checks, checksText, countTrial, graduate, graduatedFindings, openLedger, openReviews, qualityTools, relocateMiscited, restartOnLeaks, sliceChange, strike, takenText, trials, trialsText, worktreeChange, type GraduatedFindings, type HitRow, type RunRow } from "../index.js";
+import { briefText, checks, checksText, countTrial, graduate, graduatedFindings, openLedger, openReviews, qualityTools, relocateMiscited, restartOnLeaks, sliceChange, strike, takenText, trials, trialsText, undoLeaks, worktreeChange, type GraduatedFindings, type HitRow, type RunRow } from "../index.js";
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
@@ -80,7 +80,8 @@ async function graduatedPlan(library: Library, at = new Date()) {
     contracts.set(id, promise.id);
     return id;
   };
-  return { arc: arc.id, another, contractOf: (change: string) => contracts.get(change)!, increment: increment.id, contract: contract.id, principle: principle.id, tautology: tautology.id, skips: skips.id };
+  const queued = async () => (await library.list("increment")).filter(({ id }) => !contracts.has(id)).map(({ fields }) => fields.title);
+  return { arc: arc.id, another, queued, contractOf: (change: string) => contracts.get(change)!, increment: increment.id, contract: contract.id, principle: principle.id, tautology: tautology.id, skips: skips.id };
 }
 
 async function withCheckout(files: Record<string, string>, body: (checkout: string, diff: string) => Promise<void>): Promise<void> {
@@ -311,7 +312,7 @@ test("18.3 · the reading counts a part's trial by distinct place: agreed catche
     const [trial] = await trials(library, ledger, now);
     assert.deepEqual({ ...trial, started: undefined }, {
       check: plan.tautology, part: PART, enforcedBy: "self-equal-assertion", trial: new Date(now.getTime() - 20 * DAYS).toISOString().slice(0, 10),
-      started: undefined, days: 20, agreed: 3, changes: 3, falseAlarms: 1, leaks: [], proposed: true, narrow: false,
+      started: undefined, days: 20, agreed: 3, changes: 3, falseAlarms: 1, leaks: [], proposed: true, triage: false,
     });
     const text = trialsText([trial!]).join("\n");
     assert.match(text, /each place \(change, file, line\) counts once, by its last answer/);
@@ -384,7 +385,7 @@ const MISCITED = [
 
 const movedLine = (text: string) => text.split("\n").find((line) => /\bmoved?\b/i.test(line));
 
-test("18.4 · taking a review through quality_take moves a reviewer's trial hit cited on a blank line, a closing `});` or a comment line, with no graduated hit within two lines, to the nearest graduated hit's line in the file, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing parked", async () => {
+test("18.4 · taking a review through quality_take moves a reviewer's trial hit cited on a blank line, a closing `});` or a comment line, with no graduated hit within two lines, to the nearest graduated hit's line in the file, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing queued", async () => {
   await withLibrary(async (library, storytree) => {
     const plan = await graduatedPlan(library, new Date(Date.now() - 20 * DAYS));
     const reviews = await openReviews(storytree);
@@ -409,7 +410,7 @@ test("18.4 · taking a review through quality_take moves a reviewer's trial hit 
 
       const [trial] = await trials(library, ledger);
       assert.deepEqual([trial!.agreed, trial!.changes, trial!.leaks], [3, 3, []], "each moved place is an agreed catch, and none is a leak");
-      assert.deepEqual((await library.list("increment")).filter(({ fields }) => fields.title.startsWith("Widen")), [], "nothing is parked");
+      assert.deepEqual(await plan.queued(), [], "nothing is queued");
     });
   });
 });
@@ -461,7 +462,7 @@ test("18.4 · a trial hit cited on an indented line comment, a block comment's o
 const QUOTED = "assert.equal(valid(p), valid(p));";
 const TWICE = MISCITED.replace("assert.equal(valid(x), valid(x));", QUOTED);
 
-test("18.10 · taking a review through quality_take moves a reviewer's trial hit cited on a line of code whose finding quotes in backticks code that a graduated hit's line holds, to the nearest such line when several hold it, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing parked", async () => {
+test("18.10 · taking a review through quality_take moves a reviewer's trial hit cited on a line of code whose finding quotes in backticks code that a graduated hit's line holds, to the nearest such line when several hold it, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing queued", async () => {
   await withLibrary(async (library, storytree) => {
     const plan = await graduatedPlan(library, new Date(Date.now() - 20 * DAYS));
     const reviews = await openReviews(storytree);
@@ -489,7 +490,7 @@ test("18.10 · taking a review through quality_take moves a reviewer's trial hit
 
       const [trial] = await trials(library, ledger);
       assert.deepEqual([trial!.agreed, trial!.changes, trial!.leaks], [3, 3, []], "each moved place is an agreed catch, and none is a leak");
-      assert.deepEqual((await library.list("increment")).filter(({ fields }) => fields.title.startsWith("Widen")), [], "nothing is parked");
+      assert.deepEqual(await plan.queued(), [], "nothing is queued");
     });
   });
 });
@@ -548,14 +549,14 @@ async function takeRig(library: Library, storytree: Parameters<typeof openReview
     const recorded = (await ledger.rows(library.name)).hits.filter((hit) => hit.change === change && hit.foundBy === "reviewer").map(({ line }) => line).sort((a, b) => a - b);
     return { change, taken, recorded };
   };
-  return { ledger, take };
+  return { ledger, take, queued: plan.queued };
 }
 
-test("18.12 · taking a review through quality_take moves a reviewer's trial hit cited on an import line, on a line of unrelated code or past the file's end to the nearest graduated hit whose line holds the code the finding names, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing parked", async () => {
+test("18.12 · taking a review through quality_take moves a reviewer's trial hit cited on an import line, on a line of unrelated code or past the file's end to the nearest graduated hit whose line holds the code the finding names, says it moved it from which line to which, and counts it an agreed catch: no leak, nothing queued", async () => {
   await withLibrary(async (library, storytree) => {
     const text = numbered(17, { ...HEAD, 8: validEmailAt(""), 16: validEmailAt("a") });
     await withCheckout({ [FILE]: `${text}\n` }, async (checkout, diff) => {
-      const { ledger, take } = await takeRig(library, storytree, checkout, diff);
+      const { ledger, take, queued } = await takeRig(library, storytree, checkout, diff);
       const cases = [
         { title: "Import", cited: 2, to: 8, found: "validEmail is compared with itself" },
         { title: "Unrelated", cited: 13, to: 16, found: "validEmail(\"a\") on both sides" },
@@ -573,7 +574,7 @@ test("18.12 · taking a review through quality_take moves a reviewer's trial hit
 
       const [trial] = await trials(library, ledger);
       assert.deepEqual([trial!.agreed, trial!.changes, trial!.leaks], [4, 4, []], "each moved place is an agreed catch, and none is a leak");
-      assert.deepEqual((await library.list("increment")).filter(({ fields }) => fields.title.startsWith("Widen")), [], "nothing is parked");
+      assert.deepEqual(await queued(), [], "nothing is queued");
     });
   });
 });
@@ -730,7 +731,7 @@ test("18.12 · in a file ending with a newline, a citation of the line after the
   ]);
 });
 
-test("18.3 · a place counts by its last answer, and more false alarms than agreed catches is named as a reason to narrow the pattern", () => {
+test("18.3 · a place counts by its last answer, and more false alarms than agreed catches is named as a reason to triage the check, never to narrow or widen it", () => {
   const at = "2026-03-10T12:00:00.000Z";
   const runs: RunRow[] = ["c1#1", "c2#1"].map((review) => ({ project: "p", review, check: "check_t", package: "forms", at, foundBy: "graduated" }));
   const hit = (id: number, review: string, line: number, foundBy: "reviewer" | "graduated", answer: HitRow["answer"] = "unanswered", accepted = false): HitRow => ({
@@ -740,11 +741,14 @@ test("18.3 · a place counts by its last answer, and more false alarms than agre
   const hits = [hit(6, "c2#1", 9, "graduated", "fixed"), hit(5, "c2#1", 9, "graduated", "rejected"), hit(4, "c1#1", 7, "graduated", "rejected", true), hit(3, "c1#1", 7, "graduated", "fixed"), hit(2, "c1#1", 1, "reviewer"), hit(1, "c1#1", 2, "graduated")];
 
   const trial = countTrial("check_t", part, { runs, hits }, new Date("2026-03-11T00:00:00Z"));
-  assert.deepEqual([trial.agreed, trial.changes, trial.falseAlarms, trial.days, trial.narrow, trial.proposed], [1, 1, 1, 10, false, false]);
+  assert.deepEqual([trial.agreed, trial.changes, trial.falseAlarms, trial.days, trial.triage, trial.proposed], [1, 1, 1, 10, false, false]);
 
   const alarms = countTrial("check_t", part, { runs, hits: [...hits, hit(7, "c2#1", 9, "graduated", "rejected", true)] }, new Date("2026-03-11T00:00:00Z"));
-  assert.deepEqual([alarms.agreed, alarms.falseAlarms, alarms.narrow], [1, 2, true]);
-  assert.match(trialsText([alarms]).join("\n"), /More false alarms than agreed catches: a reason to narrow the pattern\./);
+  assert.deepEqual([alarms.agreed, alarms.falseAlarms, alarms.triage], [1, 2, true]);
+  const reason = "    More false alarms than agreed catches: a reason to triage the check (ADR-1677 D1).";
+  assert.deepEqual(trialsText([alarms]).filter((line) => line.includes("More false alarms")), [reason]);
+  assert.doesNotMatch(trialsText([alarms]).join("\n"), /narrow|widen/i);
+  assert.deepEqual(trialsText([trial]).filter((line) => line.includes("More false alarms")), [], "as many agreed as false is no reason");
 });
 
 const sliced = {
@@ -808,6 +812,24 @@ test("18.3 · a leak past a part that names no arc, once its hit is answered fix
 
 type Tool = (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>;
 
+const TRIAGE_TITLE = "The check self-equal-assertion on trial missed a place: what is the root cause, and is the check worth keeping?";
+
+const partLine = (check: string, part = PART) => `Part on trial: self-equal-assertion, part of ${check}: "${part}"`;
+
+const placesOf = (increment: { readonly fields: { readonly body: string } }) => increment.fields.body.split("\n").filter((line) => line.startsWith("- "));
+
+const triagesOf = async (library: Library, line: string) => (await library.list("increment")).filter(({ fields }) => fields.body.split("\n").includes(line));
+
+const placeLine = (change: string, line: number, found = "valid(x) on both sides", review = 1) => `- ${change} ${FILE}:${line}, review ${change}#${review}: ${found}`;
+
+const missed = (check: string, line: number, part = PART) => `  Leak: ${check}'s part on trial "${part}" missed ${FILE}:${line}; its trial restarts, the place is in the check's examples, and`;
+
+const queuedLine = (check: string, triage: string, arc: string, line = 30, part = PART) => `${missed(check, line, part)} ${triage}, its open triage, is queued on ${arc}.`;
+
+const joinedLine = (check: string, triage: string, line = 30) => `${missed(check, line)} the place joins ${triage}, its open triage.`;
+
+const refusedLine = (check: string, refusal: string) => `${missed(check, 30)} the restart's queueing was refused (${refusal}), so the answer stands, the place is in the check's examples and it is on no triage.`;
+
 async function leakRig(library: Library, storytree: Parameters<typeof openReviews>[0], checkout: string, diff: string) {
   const plan = await graduatedPlan(library, new Date(Date.now() - 20 * DAYS));
   const reviews = await openReviews(storytree);
@@ -822,87 +844,99 @@ async function leakRig(library: Library, storytree: Parameters<typeof openReview
   };
   const examplesAt = async (change: string) => ((((await library.get(plan.tautology))!.fields as { examples?: string }).examples ?? "").split("\n"))
     .filter((line) => line === `Leaked past Architecture checks' self-equal-assertion on trial (${PART}): ${change} ${FILE}:30: valid(x) on both sides`).length;
-  const widen = async () => (await library.list("increment")).filter(({ fields }) => fields.arc === plan.arc && fields.title === `Widen self-equal-assertion, or narrow the part of ${plan.tautology} on trial, for a leak at ${FILE}:30`);
-  const parked = async () => (await widen()).length;
-  const leakLine = (increment: string) => `  Leak: ${plan.tautology}'s part on trial "${PART}" missed ${FILE}:30; its trial restarts, the place is in the check's examples, and ${increment} is parked on ${plan.arc} to widen the check or narrow the part.`;
-  return { plan, tools, call, take, examplesAt, parked, widen, leakLine };
+  const triages = () => triagesOf(library, partLine(plan.tautology));
+  const placed = async (change: string) => (await triages()).flatMap(placesOf).filter((line) => line.startsWith(`- ${change} ${FILE}:30, `)).length;
+  return { plan, tools, call, take, examplesAt, triages, placed };
 }
 
-test("18.6 · a reviewer's hit that leaks, taken through quality_take, writes no example and parks no increment while it is unanswered; answered fixed through quality_answer, its place is written into the check's examples and one increment naming no capability parked on the part's arc, the answer saying so in a Leak line, while answering the agreed hit beside it fixed writes nothing and says no more; the same place tagged again in the next review and answered fixed writes, parks and says nothing more", async () => {
+test("18.6 · a reviewer's hit that leaks, taken through quality_take, writes no example and queues no triage while it is unanswered; answered fixed through quality_answer, its place is written into the check's examples and put on one open triage naming no capability, queued on the part's arc, the answer saying so in a Leak line, while answering the agreed hit beside it fixed writes nothing and says no more; the same place tagged again and answered fixed writes, queues and says nothing more, the triage open or closed", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, parked, widen, leakLine } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages, placed } = await leakRig(library, storytree, checkout, diff);
       const change = plan.increment;
+      const recorded = async () => [await examplesAt(change), await placed(change), await plan.queued()];
 
       const first = await take(change, 1, [3, 30]);
-      assert.deepEqual([await examplesAt(change), await parked()], [0, 0], "a take of the unanswered hit records neither");
+      assert.deepEqual(await recorded(), [0, 0, []], "a take of the unanswered hit records neither");
       assert.doesNotMatch(first.taken.text, /Leak/);
 
       const agreed = await tools.quality_answer!({ hit: first.at(3), answer: "fixed" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [0, 0], "the agreed hit, settled, is no leak");
+      assert.deepEqual(await recorded(), [0, 0, []], "the agreed hit, settled, is no leak");
       assert.equal(agreed.text, `Answered hit ${first.at(3)}: fixed.`);
 
       const settled = await tools.quality_answer!({ hit: first.at(30), answer: "fixed" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [1, 1], "answered fixed, the leak is written and parked");
-      const [increment] = await widen();
-      assert.deepEqual(increment!.fields.capabilities ?? [], [], "the widen-or-narrow increment is parked naming no capability");
-      assert.ok(typeof increment!.fields.noneNeeded === "string" && increment!.fields.noneNeeded.trim() !== "", "and carries a none-needed reason, the plan having no 22 · Graduated checks (contract 18.11)");
-      assert.equal(settled.text, `Answered hit ${first.at(30)}: fixed.\n${leakLine(increment!.id)}`);
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], `answered fixed, the leak is written and queued: ${settled.text}`);
+      const [triage] = await triages();
+      assert.deepEqual(placesOf(triage!), [placeLine(change, 30)]);
+      assert.equal(triage!.fields.arc, plan.arc);
+      assert.deepEqual(triage!.fields.capabilities ?? [], [], "the triage is queued naming no capability");
+      assert.ok(typeof triage!.fields.noneNeeded === "string" && triage!.fields.noneNeeded.trim() !== "", "and carries a none-needed reason, the plan having no 22 · Graduated checks (contract 18.11)");
+      assert.equal(settled.text, `Answered hit ${first.at(30)}: fixed.\n${queuedLine(plan.tautology, triage!.id, plan.arc)}`);
 
       const again = await take(change, 2, [30]);
       assert.notEqual(again.at(30), first.at(30));
       const repeat = await tools.quality_answer!({ hit: again.at(30), answer: "fixed" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [1, 1], "a place already in the check's examples is not written or parked again");
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "a place already in the check's examples is not written or put on a triage again");
       assert.equal(repeat.text, `Answered hit ${again.at(30)}: fixed.`);
+
+      await library.closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
+      const later = await take(change, 3, [30]);
+      const afterClose = await tools.quality_answer!({ hit: later.at(30), answer: "fixed" }, call);
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "nor on a new one once the triage is closed");
+      assert.equal(afterClose.text, `Answered hit ${later.at(30)}: fixed.`);
     });
   });
 });
 
-test("18.6 · a reviewer's hit that leaks, rejected through quality_answer, writes and parks nothing at its rejection, nor when the next review's return taken through quality_take accepts the rejection", async () => {
+test("18.6 · a reviewer's hit that leaks, rejected through quality_answer, writes and queues nothing at its rejection, nor when the next review's return taken through quality_take accepts the rejection", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, parked } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, placed } = await leakRig(library, storytree, checkout, diff);
       const change = plan.increment;
+      const recorded = async () => [await examplesAt(change), await placed(change), await plan.queued()];
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [0, 0], "a rejection alone records neither");
+      assert.deepEqual(await recorded(), [0, 0, []], "a rejection alone records neither");
 
       await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
-      assert.deepEqual([await examplesAt(change), await parked()], [0, 0], "a rejection the review accepts records neither");
+      assert.deepEqual(await recorded(), [0, 0, []], "a rejection the review accepts records neither");
     });
   });
 });
 
-test("18.6 · a reviewer's hit that leaks, rejected through quality_answer, is written into the check's examples and one increment parked when the next review's return taken through quality_take does not accept the rejection, the take saying so in a Leak line; judged and not accepted again in a third review, then answered fixed, nothing more is written, parked or said", async () => {
+test("18.6 · a reviewer's hit that leaks, rejected through quality_answer, is written into the check's examples and put on a triage when the next review's return taken through quality_take does not accept the rejection, the take saying so in a Leak line; judged and not accepted again in a third review, then answered fixed, nothing more is written, queued or said", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, parked, widen, leakLine } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages, placed } = await leakRig(library, storytree, checkout, diff);
       const change = plan.increment;
+      const recorded = async () => [await examplesAt(change), await placed(change), await plan.queued()];
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [0, 0]);
+      assert.deepEqual(await recorded(), [0, 0, []]);
 
       const judged = await take(change, 2, [], [{ hit, accepted: false }]);
-      assert.deepEqual([await examplesAt(change), await parked()], [1, 1], "a rejection the review does not accept settles the leak");
-      assert.ok(judged.taken.text.split("\n").includes(leakLine((await widen())[0]!.id)), `the take says the leak is recorded: ${judged.taken.text}`);
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], `a rejection the review does not accept settles the leak: ${judged.taken.text}`);
+      const [triage] = await triages();
+      assert.deepEqual(placesOf(triage!), [placeLine(change, 30)]);
+      assert.ok(judged.taken.text.split("\n").includes(queuedLine(plan.tautology, triage!.id, plan.arc)), `the take says the leak is recorded: ${judged.taken.text}`);
 
       const again = await take(change, 3, [], [{ hit, accepted: false }]);
-      assert.deepEqual([await examplesAt(change), await parked()], [1, 1], "judged again, the place is already in the examples");
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "judged again, the place is already in the examples");
       assert.doesNotMatch(again.taken.text, /Leak/);
 
       const fixed = await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      assert.deepEqual([await examplesAt(change), await parked()], [1, 1], "answered fixed after, the place is already in the examples");
+      assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "answered fixed after, the place is already in the examples");
       assert.equal(fixed.text, `Answered hit ${hit}: fixed.`);
     });
   });
 });
 
-test("18.6 · at the command line, `quality take` of a leaking reviewer hit writes, parks and says nothing while it is unanswered, and `quality answer <hit> fixed` writes its place and parks one increment, saying so in the Leak line quality_answer gives; answered fixed again it writes, parks and says nothing more; on another change, `quality answer <hit> rejected` writes nothing, then a `quality take` whose return does not accept the rejection writes and parks one more, saying so", async () => {
+test("18.6 · at the command line, `quality take` of a leaking reviewer hit writes, queues and says nothing while it is unanswered, and `quality answer <hit> fixed` writes its place and queues the triage, saying so in the Leak line quality_answer gives; answered fixed again it writes, queues and says nothing more; on another change, `quality answer <hit> rejected` writes nothing, then a `quality take` whose return does not accept the rejection writes its place and adds it to that triage, saying so", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, examplesAt, parked, widen, leakLine } = await leakRig(library, storytree, checkout, diff);
+      const { plan, examplesAt, triages, placed } = await leakRig(library, storytree, checkout, diff);
       const reviews = await openReviews(storytree);
       const ledger = await openLedger(storytree);
       const verbOf = (name: string) => QUALITY_FAMILIES[0]!.verbs.find((one) => (one.command as { name: string }).name === name)!;
@@ -914,88 +948,84 @@ test("18.6 · at the command line, `quality take` of a leaking reviewer hit writ
         return { text, id: (await ledger.rows(library.name)).hits.find((hit) => hit.change === change && hit.foundBy === "reviewer" && hit.line === 30 && hit.review === `${change}#${review}`)?.id };
       };
       const answerByVerb = async (inputs: Record<string, string>) => (await verbOf("answer").act(inputs as never, context, words)).text;
+      const recorded = async (change: string) => [await examplesAt(change), await placed(change), await plan.queued()];
 
       const fixed = plan.increment;
       const taken = await takeByVerb(fixed, 1, [30]);
       const hit = taken.id!;
-      assert.deepEqual([await examplesAt(fixed), await parked()], [0, 0], "`quality take` of the unanswered hit records neither");
+      assert.deepEqual(await recorded(fixed), [0, 0, []], "`quality take` of the unanswered hit records neither");
       assert.doesNotMatch(taken.text, /Leak/);
       const settled = await answerByVerb({ hit: String(hit), how: "fixed" });
-      assert.deepEqual([await examplesAt(fixed), await parked()], [1, 1], "`quality answer <hit> fixed` settles the leak");
-      const first = (await widen())[0]!.id;
-      assert.equal(settled, `Answered hit ${hit}: fixed.\n${leakLine(first)}`);
+      assert.deepEqual(await recorded(fixed), [1, 1, [TRIAGE_TITLE]], `\`quality answer <hit> fixed\` settles the leak: ${settled}`);
+      const first = (await triages())[0]!.id;
+      assert.equal(settled, `Answered hit ${hit}: fixed.\n${queuedLine(plan.tautology, first, plan.arc)}`);
       assert.equal(await answerByVerb({ hit: String(hit), how: "fixed" }), `Answered hit ${hit}: fixed.`);
-      assert.deepEqual([await examplesAt(fixed), await parked()], [1, 1], "answered fixed again, the place is already in the examples");
+      assert.deepEqual(await recorded(fixed), [1, 1, [TRIAGE_TITLE]], "answered fixed again, the place is already in the examples");
 
       const rejected = await plan.another("Rejected");
       const other = (await takeByVerb(rejected, 1, [30])).id!;
       assert.equal(await answerByVerb({ hit: String(other), how: "rejected", reason: "valid is impure, so the two calls differ" }), `Answered hit ${other}: rejected.`);
-      assert.deepEqual([await examplesAt(rejected), await parked()], [0, 1]);
+      assert.deepEqual(await recorded(rejected), [0, 0, [TRIAGE_TITLE]]);
       const judged = await takeByVerb(rejected, 2, [], [{ hit: other, accepted: false }]);
-      assert.deepEqual([await examplesAt(rejected), await parked()], [1, 2], "a `quality take` not accepting the rejection settles the leak");
-      assert.ok(judged.text.split("\n").includes(leakLine((await widen()).find(({ id }) => id !== first)!.id)), `\`quality take\` says the leak is recorded: ${judged.text}`);
+      assert.deepEqual(await recorded(rejected), [1, 1, [TRIAGE_TITLE]], `a \`quality take\` not accepting the rejection settles the leak: ${judged.text}`);
+      assert.ok(judged.text.split("\n").includes(joinedLine(plan.tautology, first)), `\`quality take\` says the leak is recorded: ${judged.text}`);
+      assert.deepEqual(placesOf((await triages())[0]!), [placeLine(fixed, 30), placeLine(rejected, 30)]);
     });
   });
 });
 
 const GRADUATED_CHECKS = "22 · Graduated checks";
 
-test("18.11 · with 22 · Graduated checks in the plan, the increment a settled leak parks names that capability and no none-needed reason, a second leak at another place waits on the first, a third on both, and once those close a fourth waits on the one still open, none refused", async () => {
+test("18.11 · with 22 · Graduated checks in the plan, the open triage a settled leak queues names that capability and no none-needed reason and waits on each open increment already naming it, on no closed one, and a triage queued after the first closed does the same", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, widen, leakLine } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, triages } = await leakRig(library, storytree, checkout, diff);
       const capability = await library.addCapability({ title: GRADUATED_CHECKS, story: (await library.addStory({ title: "Architecture checks" })).id });
+      const naming = async (title: string, on: readonly string[]) => (await library.addIncrement({ arc: plan.arc, title, objective: title, body: "The breakdown.", capabilities: [capability.id], waits: on.map((id) => ({ on: id, reason: "one at a time" })) })).id;
+      const closed = await naming("Closed already", []);
+      await library.closeIncrement(closed, { disposition: "withdrawn", note: "closed for the test" });
+      const one = await naming("One open", []);
+      const two = await naming("Two open", [one]);
       const settle = async (change: string) => {
         const hit = (await take(change, 1, [30])).at(30);
-        const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
-        const known = new Set(opened.map(({ id }) => id));
-        const [added, ...extra] = (await widen()).filter(({ id }) => !known.has(id));
-        assert.equal(extra.length, 0, "one increment parked per settled leak");
-        assert.ok(added !== undefined, `answering the hit parked an increment: ${answered.text}`);
-        opened.push(added);
-        assert.equal(answered.text, `Answered hit ${hit}: fixed.\n${leakLine(added.id)}`);
-        return added;
+        return { hit, answered: (await tools.quality_answer!({ hit, answer: "fixed" }, call)).text };
       };
-      const opened: Awaited<ReturnType<typeof widen>> = [];
       const waitsOf = (increment: { fields: { waits?: readonly { on: string }[] | undefined } }) => (increment.fields.waits ?? []).map(({ on }) => on).sort();
 
       const first = await settle(plan.increment);
-      assert.deepEqual(first.fields.capabilities, [capability.id], "the parked increment names 22 · Graduated checks");
-      assert.equal(first.fields.noneNeeded, undefined, "and no none-needed reason");
-      assert.deepEqual(waitsOf(first), [], "waiting on nothing while none else names it");
+      const [triage, ...extra] = await triages();
+      assert.ok(triage !== undefined && extra.length === 0, `answering the hit queued one triage: ${first.answered}`);
+      assert.equal(first.answered, `Answered hit ${first.hit}: fixed.\n${queuedLine(plan.tautology, triage.id, plan.arc)}`);
+      assert.deepEqual(triage.fields.capabilities, [capability.id], "the triage names 22 · Graduated checks");
+      assert.equal(triage.fields.noneNeeded, undefined, "and no none-needed reason");
+      assert.deepEqual(waitsOf(triage), [one, two].sort(), "it waits on each open increment naming the capability");
 
+      await library.closeIncrement(triage.id, { disposition: "withdrawn", note: "closed for the test" });
       const second = await settle(await plan.another("Second"));
-      assert.deepEqual(second.fields.capabilities, [capability.id]);
-      assert.deepEqual(waitsOf(second), [first.id], "the second waits on the first, still open");
-
-      const third = await settle(await plan.another("Third"));
-      assert.deepEqual(third.fields.capabilities, [capability.id]);
-      assert.deepEqual(waitsOf(third), [first.id, second.id].sort(), "the third waits on each open increment naming the capability");
-
-      await library.closeIncrement(first.id, { disposition: "withdrawn", note: "closed for the test" });
-      await library.closeIncrement(third.id, { disposition: "withdrawn", note: "closed for the test" });
-      const fourth = await settle(await plan.another("Fourth"));
-      assert.deepEqual(waitsOf(fourth), [second.id], "an increment already closed is not waited on");
+      const [next, ...more] = (await triages()).filter(({ id }) => id !== triage.id);
+      assert.ok(next !== undefined && more.length === 0, `the closed triage takes no place, so another is queued: ${second.answered}`);
+      assert.deepEqual(next.fields.capabilities, [capability.id]);
+      assert.deepEqual(waitsOf(next), [one, two].sort(), "an increment already closed is not waited on");
     });
   });
 });
 
-test("18.11 · with no 22 · Graduated checks in the plan, the increment a settled leak parks names no capability and carries a nonblank none-needed reason", async () => {
+test("18.11 · with no 22 · Graduated checks in the plan, the open triage a settled leak queues names no capability and carries a nonblank none-needed reason", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, widen } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, triages } = await leakRig(library, storytree, checkout, diff);
       const hit = (await take(plan.increment, 1, [30])).at(30);
-      await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      const [increment, ...extra] = await widen();
-      assert.ok(increment !== undefined && extra.length === 0, "one increment parked");
-      assert.deepEqual(increment.fields.capabilities ?? [], []);
-      const reason = increment.fields.noneNeeded;
+      const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
+      const [triage, ...extra] = await triages();
+      assert.ok(triage !== undefined && extra.length === 0, `one triage queued: ${answered.text}`);
+      assert.deepEqual(triage.fields.capabilities ?? [], []);
+      const reason = triage.fields.noneNeeded;
       assert.ok(typeof reason === "string" && reason.trim() !== "", `a nonblank none-needed reason, got ${JSON.stringify(reason)}`);
     });
   });
 });
 
-test("18.11 · where queueing the increment is refused, quality_answer fixed does not fail: the answer stays recorded, the place is in the check's examples, no increment is parked, and the Leak line says the restart's queueing was refused, quoting the refusal, and that the answer stands", async () => {
+test("18.11 · where queueing the triage is refused, quality_answer fixed does not fail: the answer stays recorded, the place is in the check's examples, nothing is queued, and the Leak line says the restart's queueing was refused, quoting the refusal, that the answer stands and that the place is on no triage", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
       const { plan, tools, call, take, examplesAt } = await leakRig(library, storytree, checkout, diff);
@@ -1004,27 +1034,19 @@ test("18.11 · where queueing the increment is refused, quality_answer fixed doe
       await library.retire(plan.arc, "withdrawn for the test");
       const refusal = await library.addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
       assert.match(refusal, /retired/, "the retired arc refuses a new increment");
-      const before = (await library.list("increment")).length;
 
       const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
 
       const row = (await (await openLedger(storytree)).rows(library.name)).hits.find(({ id }) => id === hit)!;
       assert.equal(row.answer, "fixed", "the answer stays recorded");
       assert.equal(await examplesAt(change), 1, "the place is written into the check's examples");
-      assert.equal((await library.list("increment")).length, before, "nothing is parked");
-      const [answer, leak, ...rest] = answered.text.split("\n");
-      assert.equal(answer, `Answered hit ${hit}: fixed.`);
-      assert.equal(rest.length, 0, `one Leak line: ${answered.text}`);
-      assert.ok(leak!.startsWith(`  Leak: ${plan.tautology}'s part on trial "${PART}" missed ${FILE}:30;`), leak);
-      assert.ok(leak!.includes(refusal), `the Leak line quotes the refusal ${JSON.stringify(refusal)}: ${leak}`);
-      assert.match(leak!, /refused/);
-      assert.match(leak!, /answer stands/);
-      assert.doesNotMatch(leak!, /\bincrement_\w+ is parked/);
+      assert.deepEqual(await plan.queued(), [], "nothing is queued");
+      assert.equal(answered.text, `Answered hit ${hit}: fixed.\n${refusedLine(plan.tautology, refusal)}`);
     });
   });
 });
 
-test("18.11 · restartOnLeaks does not throw where addIncrement refuses: the place is in the check's examples, and its line says the queueing was refused, quoting the refusal, and names no parked increment", async () => {
+test("18.11 · restartOnLeaks does not throw where addIncrement refuses: the place is in the check's examples, and its line says the queueing was refused, quoting the refusal, and that the place is on no triage", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
       const { plan, take, examplesAt } = await leakRig(library, storytree, checkout, diff);
@@ -1033,16 +1055,254 @@ test("18.11 · restartOnLeaks does not throw where addIncrement refuses: the pla
       await ledger.answer(library.name, hit, { answer: "fixed" });
       await library.retire(plan.arc, "withdrawn for the test");
       const refusal = await library.addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
+      assert.match(refusal, /retired/, "the retired arc refuses a new increment");
 
       const lines = await restartOnLeaks(library, ledger, [hit]);
 
       assert.equal(await examplesAt(plan.increment), 1);
-      assert.equal(lines.length, 1, lines.join("\n"));
-      assert.ok(lines[0]!.includes(refusal), `quotes the refusal ${JSON.stringify(refusal)}: ${lines[0]}`);
-      assert.match(lines[0]!, /refused/);
-      assert.match(lines[0]!, /answer stands/);
-      assert.doesNotMatch(lines[0]!, /\bincrement_\w+ is parked/);
+      assert.deepEqual(lines, [refusedLine(plan.tautology, refusal)]);
     });
+  });
+});
+
+test("18.11 · where adding a place to the part's open triage is refused, quality_answer fixed does not fail: the answer stays recorded, the place is in the check's examples, the triage is left as it was with no other queued, and the Leak line quotes the refusal and says the place is on no triage", async () => {
+  await withLibrary(async (library, storytree) => {
+    await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
+      const { plan, tools, call, take, triages } = await leakRig(library, storytree, checkout, diff);
+      await library.addCapability({ title: GRADUATED_CHECKS, story: (await library.addStory({ title: "Architecture checks" })).id });
+      const first = (await take(plan.increment, 1, [30])).at(30);
+      const queued = await tools.quality_answer!({ hit: first, answer: "fixed" }, call);
+      const [triage] = await triages();
+      assert.ok(triage !== undefined, `the first leak queues a triage: ${queued.text}`);
+
+      const change = await plan.another("Second");
+      const found = "the helper needs: a read-only folder.";
+      const answer = tagged(1, plan, change, [30]);
+      answer.checks[0]!.hits![0]!.found = found;
+      await (await openReviews(storytree)).brief(library, change, diff);
+      const taken = await tools.quality_take!({ increment: change, return: answer, worktree: checkout }, call);
+      const hit = (taken.data!.taken as { hits: { id: number; foundBy: string }[] }).hits.find(({ foundBy }) => foundBy === "reviewer")!.id;
+      const refusal = await library.editIncrement(triage.id, { appendBody: found }).then(() => "not refused", (error: Error) => error.message);
+      assert.match(refusal, /read-only work lists no capabilities/, "a triage listing a capability refuses this finding");
+
+      const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
+
+      assert.equal(answered.text, `Answered hit ${hit}: fixed.\n${refusedLine(plan.tautology, refusal)}`);
+      const rows = await (await openLedger(storytree)).rows(library.name);
+      assert.equal(rows.hits.find(({ id }) => id === hit)!.answer, "fixed", "the answer stays recorded");
+      const examples = ((await library.get(plan.tautology))!.fields as { examples?: string }).examples ?? "";
+      assert.ok(examples.split("\n").includes(`Leaked past Architecture checks' self-equal-assertion on trial (${PART}): ${change} ${FILE}:30: ${found}`), examples);
+      assert.equal(((await library.get(triage.id))!.fields as { body: string }).body, triage.fields.body, "the triage is left as it was");
+      assert.deepEqual(await plan.queued(), [TRIAGE_TITLE], "and no other is queued");
+    });
+  });
+});
+
+type Cite = { readonly line: number; readonly found: string; readonly check?: string; readonly part?: string };
+
+async function leakBench(library: Library, storytree: Parameters<typeof openReviews>[0]) {
+  const plan = await graduatedPlan(library, new Date(Date.now() - 20 * DAYS));
+  const reviews = await openReviews(storytree);
+  const ledger = await openLedger(storytree);
+  const take = async (change: string, cited: readonly Cite[], rejections: readonly { hit: number; accepted: boolean; why: string }[] = []) => {
+    const brief = await reviews.brief(library, change, DIFF);
+    const taken = await reviews.take(library.name, change, {
+      review: brief.iteration,
+      checks: brief.checks.map(({ id }) => {
+        const hits = cited.filter(({ check = plan.tautology }) => check === id).map(({ line, found, part = PART }) => ({ file: FILE, line, found, part }));
+        return hits.length === 0 ? { check: id, tripped: false } : { check: id, tripped: true, hits };
+      }),
+      contracts: [{ contract: plan.contractOf(change), met: true, touched: false }],
+      rejections: [...rejections],
+    }, { ran: true, checks: brief.checks.filter(({ graduated }) => graduated !== undefined).map(({ id }) => ({ check: id, hits: [] })) });
+    return taken.hits.filter(({ foundBy }) => foundBy === "reviewer").map(({ id }) => id);
+  };
+  const settle = async (change: string, cited: readonly Cite[]) => {
+    const hits = await take(change, cited);
+    assert.equal(hits.length, cited.length, "each cited place is recorded");
+    for (const hit of hits) await ledger.answer(library.name, hit, { answer: "fixed" });
+    return { hits, lines: await restartOnLeaks(library, ledger, hits) };
+  };
+  return { plan, ledger, take, settle };
+}
+
+const lost = (before: string, after: string) => {
+  const lines = after.split("\n");
+  let from = 0;
+  return before.split("\n").filter((line) => {
+    if (line.trim() === "") return false;
+    const at = lines.indexOf(line, from);
+    if (at !== -1) from = at + 1;
+    return at === -1;
+  });
+};
+
+const handTriage = (check: string) => [
+  "**Changed 2026-12-30:** this is an open triage, not a choice.",
+  "",
+  "**The places, gathered from eight increments:**",
+  "- packages/library/src/project/backups/backups-permissions.test.ts:81 and :104.",
+  "- apps/desktop/src/week-behind.test.ts:193, a temp folder removed with a bare rmSync.",
+  "",
+  "The review tool finds this triage by the next line; keep it.",
+  "",
+  partLine(check),
+].join("\n");
+
+const HAND_PLACES = [
+  "- packages/library/src/project/backups/backups-permissions.test.ts:81 and :104.",
+  "- apps/desktop/src/week-behind.test.ts:193, a temp folder removed with a bare rmSync.",
+];
+
+const HAND_TITLE = "Triage the self-equal check on trial";
+
+async function queueByHand(library: Library, check: string): Promise<{ id: string; arc: string; body: string }> {
+  const story = await library.addStory({ title: "Checks are triaged" });
+  const arc = await library.createArc({ title: "Triage the checks", intent: "Triage them", endState: "Each is triaged", stories: [story.id] });
+  const body = handTriage(check);
+  const { id } = await library.addIncrement({ arc: arc.id, title: HAND_TITLE, objective: "Find the root cause", body });
+  return { id, arc: arc.id, body };
+}
+
+test("18.13 · a settled leak on a part with no open triage queues one on the part's arc, titled as a miss of the check on trial, whose body names the check and part, gives the place and what the reviewer found on one line, asks the root cause, whether code can remove it, whether the claim was already right and whether the check is worth keeping, names the four endings and that widening needs Mick's yes to a question, and asks nobody to widen or narrow", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+    const found = "valid(x) is on both sides:\n- left: valid(x)\n\t- right:   valid(x)";
+
+    const { lines } = await settle(plan.increment, [{ line: 12, found }]);
+
+    assert.deepEqual(await plan.queued(), [TRIAGE_TITLE], lines.join("\n"));
+    const [triage] = await triagesOf(library, partLine(plan.tautology));
+    assert.ok(triage !== undefined, `the triage's body holds the line ${partLine(plan.tautology)}`);
+    assert.equal(triage.fields.arc, plan.arc);
+    assert.notEqual(triage.fields.status, "closed");
+    assert.deepEqual(placesOf(triage), [placeLine(plan.increment, 12, "valid(x) is on both sides: - left: valid(x) - right: valid(x)")]);
+    assert.deepEqual(lines, [queuedLine(plan.tautology, triage.id, plan.arc, 12)]);
+
+    const body = triage.fields.body;
+    const sentences = body.split(/(?<=[.?!])\s+|\n+/);
+    for (const [what, pattern] of [
+      ["the root cause", /root cause/i],
+      ["whether code can remove it", /\bcode\b[^.?\n]*\bremov|\bremov\w*\b[^.?\n]*\bcode\b/i],
+      ["a shared helper", /shared helper/i],
+      ["a fixture", /fixture/i],
+      ["a safer function", /safer function/i],
+      ["whether the check is worth keeping", /worth keeping/i],
+      ["ending in a fix in shared code", /fix[^.\n]*shared code|shared[- ]code fix/i],
+      ["ending in a narrower claim", /narrower claim|\bnarrow(s|ed|ing)? (the |its )?claim/i],
+      ["ending in the check removed", /check (is )?removed|remov(e|es|ed|ing|al)( of)? (the|this) check/i],
+      ["ending in nothing", /\bnothing\b/i],
+    ] as const) assert.match(body, pattern, `the triage says ${what}`);
+    assert.ok(sentences.some((one) => /claim/i.test(one) && /\bright\b/i.test(one) && !/\bnothing\b/i.test(one)), `it asks whether the claim was already right: ${body}`);
+    const pairs = sentences.map((one, index) => `${one} ${sentences[index + 1] ?? ""}`);
+    assert.ok(pairs.some((one) => /widen/i.test(one) && /\bMick\b/.test(one) && /\byes\b/i.test(one) && /question/i.test(one)), `a widening needs Mick's yes to a question: ${body}`);
+    assert.doesNotMatch(body, /narrow the part/i);
+    assert.doesNotMatch(triage.fields.objective, /widen|narrow|catches what|no longer covers/i);
+  });
+});
+
+test("18.13 · a leak whose hit says nothing of what was found gives the place alone, with its change, file, line and review", async () => {
+  await withLibrary(async (library) => {
+    const plan = await graduatedPlan(library, new Date(Date.now() - 20 * DAYS));
+    const change = plan.increment;
+    const at = new Date().toISOString();
+    const hit: HitRow = { id: 1, project: library.name, review: `${change}#1`, change, check: plan.tautology, package: "forms", file: FILE, line: 12, at, answer: "fixed", accepted: false, foundBy: "reviewer", part: PART };
+    const run: RunRow = { project: library.name, review: `${change}#1`, check: plan.tautology, package: "forms", at, foundBy: "graduated" };
+    const ledger = { rows: async () => ({ runs: [run], hits: [hit] }) } as unknown as Parameters<typeof restartOnLeaks>[1];
+
+    const lines = await restartOnLeaks(library, ledger, [1]);
+
+    const [triage] = await triagesOf(library, partLine(plan.tautology));
+    assert.ok(triage !== undefined, `a triage is queued: ${lines.join("\n")}`);
+    assert.deepEqual(placesOf(triage), [`- ${change} ${FILE}:12, review ${change}#1`]);
+  });
+});
+
+test("18.14 · leaks of one part settled together queue one triage holding each place and what was found there, the second Leak line naming the triage it joined, and a later leak joins it too, keeping what it already held", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+
+    const together = await settle(plan.increment, [{ line: 12, found: "the first finding" }, { line: 20, found: "the second finding" }]);
+
+    assert.deepEqual(await plan.queued(), [TRIAGE_TITLE], `one triage for both: ${together.lines.join("\n")}`);
+    const [before] = await triagesOf(library, partLine(plan.tautology));
+    const held = [placeLine(plan.increment, 12, "the first finding"), placeLine(plan.increment, 20, "the second finding")];
+    assert.deepEqual(placesOf(before!), held);
+    assert.deepEqual(together.lines, [queuedLine(plan.tautology, before!.id, plan.arc, 12), joinedLine(plan.tautology, before!.id, 20)]);
+
+    const second = await plan.another("Second");
+    const later = await settle(second, [{ line: 30, found: "the third finding" }]);
+
+    assert.deepEqual(await plan.queued(), [TRIAGE_TITLE], "the later leak queues nothing");
+    const [after] = await triagesOf(library, partLine(plan.tautology));
+    assert.deepEqual([after!.id, after!.fields.title], [before!.id, TRIAGE_TITLE]);
+    assert.deepEqual(placesOf(after!), [...held, placeLine(second, 30, "the third finding")]);
+    assert.deepEqual(lost(before!.fields.body, after!.fields.body), [], "it keeps what it already held");
+    assert.deepEqual(later.lines, [joinedLine(plan.tautology, before!.id, 30)]);
+  });
+});
+
+test("18.14 · a leak joins an open triage written by hand on another arc, already being worked, that holds its part's line, keeping its own text and places, and queues nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+    const hand = await queueByHand(library, plan.tautology);
+    await library.advanceIncrement(hand.id, "active");
+
+    const { lines } = await settle(plan.increment, [{ line: 12, found: "valid(x) on both sides" }]);
+
+    assert.deepEqual(await plan.queued(), [HAND_TITLE], `nothing is queued: ${lines.join("\n")}`);
+    const fields = (await library.get(hand.id))!.fields as { body: string; title: string; arc: string };
+    assert.deepEqual(placesOf({ fields }), [...HAND_PLACES, placeLine(plan.increment, 12)]);
+    assert.deepEqual(lost(hand.body, fields.body), [], "it keeps what it already held");
+    assert.deepEqual([fields.title, fields.arc], [HAND_TITLE, hand.arc]);
+    assert.deepEqual(lines, [joinedLine(plan.tautology, hand.id, 12)]);
+  });
+});
+
+test("18.14 · a leak of a part that names no arc joins the open triage holding its part's line", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+    const bare = await library.writeKnowledge("check", { title: "Self-equal assertion", description: "An assertion comparing a value with itself.", question: "Does any assertion compare a value with itself?", enforces: [plan.principle] });
+    await graduate(library, bare.id, { part: PART, enforcedBy: "self-equal-assertion" }, new Date(Date.now() - 20 * DAYS));
+    const hand = await queueByHand(library, bare.id);
+
+    const { lines } = await settle(plan.increment, [{ line: 12, found: "valid(x) on both sides", check: bare.id }]);
+
+    assert.deepEqual(lines, [joinedLine(bare.id, hand.id, 12)]);
+    const fields = (await library.get(hand.id))!.fields as { body: string };
+    assert.deepEqual(placesOf({ fields }), [...HAND_PLACES, placeLine(plan.increment, 12)]);
+    assert.deepEqual(await plan.queued(), [HAND_TITLE]);
+  });
+});
+
+test("18.14 · a leak of another part of the check, one of another check with the same part, one where an open increment only mentions the part's line in a sentence, and one settled once the triage has closed each queue a triage of their own", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+    const SECOND = "a constant asserted equal to itself";
+    await graduate(library, plan.tautology, { part: SECOND, enforcedBy: "self-equal-assertion", arc: plan.arc }, new Date(Date.now() - 20 * DAYS));
+    const twin = await library.writeKnowledge("check", { title: "Self-equal assertion", description: "An assertion comparing a value with itself.", question: "Does any assertion compare a value with itself?", enforces: [plan.principle] });
+    await graduate(library, twin.id, { part: PART, enforcedBy: "self-equal-assertion", arc: plan.arc }, new Date(Date.now() - 20 * DAYS));
+    const mention = await library.addIncrement({ arc: plan.arc, title: "Mentions the line", objective: "o", body: `The review tool looks for \`${partLine(plan.tautology)}\` in a body.` });
+    const settled = async (title: string, line: number, cite: Partial<Cite>, check: string, part = PART) => {
+      const known = new Set((await triagesOf(library, partLine(check, part))).map(({ id }) => id));
+      const change = await plan.another(title);
+      const { lines } = await settle(change, [{ line, found: "valid(x) on both sides", ...cite }]);
+      const [triage, ...extra] = (await triagesOf(library, partLine(check, part))).filter(({ id }) => !known.has(id));
+      assert.ok(triage !== undefined && extra.length === 0, `${title} queues a triage of its own: ${lines.join("\n")}`);
+      assert.deepEqual(lines, [queuedLine(check, triage.id, plan.arc, line, part)]);
+      assert.deepEqual(placesOf(triage), [placeLine(change, line)]);
+      return triage;
+    };
+
+    const first = await settled("First", 12, {}, plan.tautology);
+    await settled("Another part", 20, { part: SECOND }, plan.tautology, SECOND);
+    await settled("Another check", 30, { check: twin.id }, twin.id);
+    await library.closeIncrement(first.id, { disposition: "withdrawn", note: "closed for the test" });
+    await settled("After the close", 40, {}, plan.tautology);
+
+    assert.equal(((await library.get(first.id))!.fields as { body: string }).body, first.fields.body, "the closed triage is left as it was");
+    assert.equal(((await library.get(mention.id))!.fields as { body: string }).body, mention.fields.body, "the increment that only mentions the line is left as it was");
+    assert.deepEqual(await plan.queued(), ["Mentions the line", TRIAGE_TITLE, TRIAGE_TITLE, TRIAGE_TITLE, TRIAGE_TITLE]);
   });
 });
 
@@ -1056,122 +1316,139 @@ async function undoRig(library: Library, storytree: Parameters<typeof openReview
   const examples = async () => ((await library.get(rig.plan.tautology))!.fields as { examples?: string }).examples;
   const appendLater = async () => { await library.editNote(rig.plan.tautology, { examples: `${await examples()}\n${LATER}` } as never); };
   const closure = async (id: string) => (await library.get(id))!.fields as Closure;
-  const undoneLine = (hit: number, increment: string) => `  Leak undone: ${rig.plan.tautology}'s part on trial "${PART}" at ${FILE}:30 was not a leak (hit ${hit}'s rejection accepted); its line leaves the check's examples and ${increment} is withdrawn.`;
   await library.editNote(rig.plan.tautology, { examples: EARLIER } as never);
-  return { ...rig, examples, appendLater, closure, undoneLine };
+  return { ...rig, examples, appendLater, closure };
 }
 
-test("18.7 · a leak recorded when a review did not accept its hit's rejection, rejected again through quality_answer, is undone when the next review's return taken through quality_take accepts the rejection: its line leaves the check's examples while the lines before and after it stay, the increment it parked is closed withdrawn with a note naming the hit, and the take says so in a Leak undone line", async () => {
+const undone = (check: string, hit: number, line = 30) => `  Leak undone: ${check}'s part on trial "${PART}" at ${FILE}:${line} was not a leak (hit ${hit}'s rejection accepted); its line leaves the check's examples`;
+
+const withdrawnLine = (check: string, hit: number, triage: string, line = 30) => `${undone(check, hit, line)} and ${triage} is withdrawn.`;
+
+const stayingLine = (check: string, hit: number, triage: string, line = 30) => `${undone(check, hit, line)} and its place leaves ${triage}, which stays open with the places left.`;
+
+const closedLine = (check: string, hit: number) => `${undone(check, hit)}.`;
+
+test("18.7 · a leak recorded when a review did not accept its hit's rejection, rejected again through quality_answer, is undone when the next review's return taken through quality_take accepts the rejection: its line leaves the check's examples while the lines before and after it stay, the triage holding only its place is closed withdrawn with a note naming the hit, and the take says so in a Leak undone line", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, widen, examples, appendLater, closure, undoneLine } = await undoRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages, examples, appendLater, closure } = await undoRig(library, storytree, checkout, diff);
       const change = plan.increment;
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
       await take(change, 2, [], [{ hit, accepted: false }]);
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       assert.equal(await examplesAt(change), 1, "the leak is recorded first");
       await appendLater();
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid reads the clock, so the two calls differ" }, call);
 
-      const undone = await take(change, 3, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+      const after = await take(change, 3, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(await examples(), `${EARLIER}\n${LATER}`, "only the leak's line leaves the check's examples");
-      const closed = await closure(parked!.id);
+      const closed = await closure(held.id);
       assert.deepEqual([closed.status, closed.outcome?.disposition], ["closed", "withdrawn"]);
       assert.match(closed.outcome?.note ?? "", new RegExp(`\\bhit ${hit}\\b`));
-      assert.ok(undone.taken.text.split("\n").includes(undoneLine(hit, parked!.id)), `the take says the leak is undone: ${undone.taken.text}`);
+      assert.ok(after.taken.text.split("\n").includes(withdrawnLine(plan.tautology, hit, held.id)), `the take says the leak is undone: ${after.taken.text}`);
     });
   });
 });
 
-test("18.7 · a leak recorded when its hit was answered fixed through quality_answer, then answered rejected, is undone when the next review's return taken through quality_take accepts the rejection: its line leaves the check's examples while the lines before and after it stay, the increment it parked is closed withdrawn with a note naming the hit, and the take says so in a Leak undone line", async () => {
+test("18.7 · a leak recorded when its hit was answered fixed through quality_answer, then answered rejected, is undone when the next review's return taken through quality_take accepts the rejection: its line leaves the check's examples while the lines before and after it stay, the triage holding only its place is closed withdrawn with a note naming the hit, and the take says so in a Leak undone line", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, widen, examples, appendLater, closure, undoneLine } = await undoRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages, examples, appendLater, closure } = await undoRig(library, storytree, checkout, diff);
       const change = plan.increment;
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       assert.equal(await examplesAt(change), 1, "the leak is recorded first");
       await appendLater();
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
 
-      const undone = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+      const after = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(await examples(), `${EARLIER}\n${LATER}`, "only the leak's line leaves the check's examples");
-      const closed = await closure(parked!.id);
+      const closed = await closure(held.id);
       assert.deepEqual([closed.status, closed.outcome?.disposition], ["closed", "withdrawn"]);
       assert.match(closed.outcome?.note ?? "", new RegExp(`\\bhit ${hit}\\b`));
-      assert.ok(undone.taken.text.split("\n").includes(undoneLine(hit, parked!.id)), `the take says the leak is undone: ${undone.taken.text}`);
+      assert.ok(after.taken.text.split("\n").includes(withdrawnLine(plan.tautology, hit, held.id)), `the take says the leak is undone: ${after.taken.text}`);
     });
   });
 });
 
-test("18.7 · a leak whose parked increment already closed is undone in the check's examples when a review's return taken through quality_take accepts its hit's rejection, the increment left closed with the outcome it had, and the take's Leak undone line names the hit and does not say the increment is withdrawn", async () => {
+test("18.7 · a leak whose triage already closed is undone in the check's examples when a review's return taken through quality_take accepts its hit's rejection, that triage left closed with the body and outcome it had and a later open triage left as it is, and the take's Leak undone line names the hit and speaks of no triage", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, widen, examples, closure } = await undoRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, triages, examples, closure } = await undoRig(library, storytree, checkout, diff);
       const change = plan.increment;
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      const [parked] = await widen();
-      await library.closeIncrement(parked!.id, { disposition: "landed", pr: "#4127", note: "the check now catches impure calls on both sides" });
-      const before = await closure(parked!.id);
+      const [first] = await triages();
+      assert.ok(first !== undefined, "the leak queues a triage");
+      await library.closeIncrement(first.id, { disposition: "landed", pr: "#4127", note: "a shared helper now makes the call once" });
+      const before = await closure(first.id);
+      const second = await plan.another("Second");
+      const other = (await take(second, 1, [30])).at(30);
+      await tools.quality_answer!({ hit: other, answer: "fixed" }, call);
+      const [next] = (await triages()).filter(({ id }) => id !== first.id);
+      assert.ok(next !== undefined, "a leak after the close queues another triage");
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
 
-      const undone = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
-      assert.equal(await examples(), EARLIER, "the leak's line leaves the check's examples");
-      const after = await closure(parked!.id);
-      assert.deepEqual([after.status, after.outcome], ["closed", before.outcome]);
-      const said = undone.taken.text.split("\n").filter((line) => line.startsWith("  Leak undone:"));
-      assert.equal(said.length, 1, `the take says the leak is undone once: ${undone.taken.text}`);
-      assert.ok(said[0]!.includes(`(hit ${hit}'s rejection accepted)`), said[0]);
-      assert.ok(!said[0]!.includes(`${parked!.id} is withdrawn`), said[0]);
+      const after = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+      assert.equal(await examples(), `${EARLIER}\nLeaked past Architecture checks' self-equal-assertion on trial (${PART}): ${second} ${FILE}:30: valid(x) on both sides`, "the leak's line leaves the check's examples");
+      const left = (await library.get(first.id))!.fields as Closure & { body: string };
+      assert.deepEqual([left.status, left.outcome, left.body], ["closed", before.outcome, first.fields.body]);
+      const open = (await library.get(next.id))!.fields as Closure & { body: string };
+      assert.deepEqual([open.status, open.body], [next.fields.status, next.fields.body], "the later triage, which never held the place, is left as it is");
+      assert.deepEqual(after.taken.text.split("\n").filter((line) => line.startsWith("  Leak undone:")), [closedLine(plan.tautology, hit)]);
     });
   });
 });
 
-test("18.7 · a leak whose place a later review's reviewer hit again, answered fixed, still leaks when a review's return taken through quality_take accepts the earlier hit's rejection: its line stays in the check's examples, the increment it parked stays open, and the take says nothing is undone", async () => {
+test("18.7 · a leak whose place a later review's reviewer hit again, answered fixed, still leaks when a review's return taken through quality_take accepts the earlier hit's rejection: its line stays in the check's examples, its place stays on the open triage, and the take says nothing is undone", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, widen, closure } = await undoRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages, closure } = await undoRig(library, storytree, checkout, diff);
       const change = plan.increment;
 
       const first = (await take(change, 1, [3, 30])).at(30);
       await tools.quality_answer!({ hit: first, answer: "fixed" }, call);
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       const again = (await take(change, 2, [30])).at(30);
       await tools.quality_answer!({ hit: again, answer: "fixed" }, call);
       await tools.quality_answer!({ hit: first, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
 
       const taken = await take(change, 3, [], [{ hit: first, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(await examplesAt(change), 1, "the place still leaks by its later hit");
-      assert.notEqual((await closure(parked!.id)).status, "closed");
+      assert.notEqual((await closure(held.id)).status, "closed");
+      assert.deepEqual(placesOf((await triages())[0]!), [placeLine(change, 30)], "its place stays on the triage");
       assert.doesNotMatch(taken.taken.text, /Leak undone/);
     });
   });
 });
 
-test("18.7 · a leak whose line is the only line in the check's examples is undone when a review's return taken through quality_take accepts its hit's rejection: the check's examples field is left empty with no write refused, the increment it parked is closed withdrawn, and the take says so in a Leak undone line", async () => {
+test("18.7 · a leak whose line is the only line in the check's examples is undone when a review's return taken through quality_take accepts its hit's rejection: the check's examples field is left empty with no write refused, the triage is closed withdrawn, and the take says so in a Leak undone line", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, examplesAt, widen } = await leakRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, examplesAt, triages } = await leakRig(library, storytree, checkout, diff);
       const change = plan.increment;
 
       const hit = (await take(change, 1, [30])).at(30);
       await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       assert.equal(await examplesAt(change), 1, "the leak is recorded first");
       assert.equal((((await library.get(plan.tautology))!.fields as { examples?: string }).examples ?? "").split("\n").length, 1, "its line is the only line in the check's examples");
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
 
-      const undone = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+      const after = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(((await library.get(plan.tautology))!.fields as { examples?: string }).examples ?? "", "", "the check's examples are left empty");
-      const closed = (await library.get(parked!.id))!.fields as Closure;
+      const closed = (await library.get(held.id))!.fields as Closure;
       assert.deepEqual([closed.status, closed.outcome?.disposition], ["closed", "withdrawn"]);
-      assert.ok(undone.taken.text.split("\n").includes(`  Leak undone: ${plan.tautology}'s part on trial "${PART}" at ${FILE}:30 was not a leak (hit ${hit}'s rejection accepted); its line leaves the check's examples and ${parked!.id} is withdrawn.`), `the take says the leak is undone: ${undone.taken.text}`);
+      assert.ok(after.taken.text.split("\n").includes(withdrawnLine(plan.tautology, hit, held.id)), `the take says the leak is undone: ${after.taken.text}`);
     });
   });
 });
@@ -1179,27 +1456,28 @@ test("18.7 · a leak whose line is the only line in the check's examples is undo
 test("18.7 · a take accepting one hit's rejection undoes only that hit's leak: the check's examples line of another place the reviewer tagged under the part, which no longer leaks and whose rejection no review accepted, stays, and the take says one Leak undone line", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, tools, call, take, widen, examples, undoneLine } = await undoRig(library, storytree, checkout, diff);
+      const { plan, tools, call, take, triages, examples } = await undoRig(library, storytree, checkout, diff);
       const change = plan.increment;
       const caught = `Leaked past Architecture checks' self-equal-assertion on trial (${PART}): ${change} ${FILE}:3: valid(x) on both sides`;
       await library.editNote(plan.tautology, { examples: `${EARLIER}\n${caught}` } as never);
 
       const hit = (await take(change, 1, [3, 30])).at(30);
       await tools.quality_answer!({ hit, answer: "fixed" }, call);
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
 
-      const undone = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+      const after = await take(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(await examples(), `${EARLIER}\n${caught}`, "only the accepted hit's line leaves the check's examples");
-      assert.deepEqual(undone.taken.text.split("\n").filter((line) => line.startsWith("  Leak undone:")), [undoneLine(hit, parked!.id)]);
+      assert.deepEqual(after.taken.text.split("\n").filter((line) => line.startsWith("  Leak undone:")), [withdrawnLine(plan.tautology, hit, held.id)]);
     });
   });
 });
 
-test("18.7 · at the command line, a leak recorded when its hit was answered fixed, then answered rejected, is undone by a `quality take` whose return accepts the rejection: its line leaves the check's examples, the increment it parked is closed withdrawn with a note naming the hit, and the take says so in the Leak undone line quality_take gives", async () => {
+test("18.7 · at the command line, a leak recorded when its hit was answered fixed, then answered rejected, is undone by a `quality take` whose return accepts the rejection: its line leaves the check's examples, the triage holding only its place is closed withdrawn with a note naming the hit, and the take says so in the Leak undone line quality_take gives", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
-      const { plan, widen, examples, closure, undoneLine } = await undoRig(library, storytree, checkout, diff);
+      const { plan, triages, examples, closure } = await undoRig(library, storytree, checkout, diff);
       const reviews = await openReviews(storytree);
       const ledger = await openLedger(storytree);
       const verbOf = (name: string) => QUALITY_FAMILIES[0]!.verbs.find((one) => (one.command as { name: string }).name === name)!;
@@ -1215,16 +1493,79 @@ test("18.7 · at the command line, a leak recorded when its hit was answered fix
       await takeByVerb(change, 1, [30]);
       const hit = (await ledger.rows(library.name)).hits.find((one) => one.change === change && one.foundBy === "reviewer" && one.line === 30)!.id;
       await answerByVerb({ hit: String(hit), how: "fixed" });
-      const [parked] = await widen();
+      const [held] = await triages();
+      assert.ok(held !== undefined, "the settled leak queues a triage");
       await answerByVerb({ hit: String(hit), how: "rejected", reason: "valid is impure, so the two calls differ" });
 
       const text = await takeByVerb(change, 2, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
       assert.equal(await examples(), EARLIER, "the leak's line leaves the check's examples");
-      const closed = await closure(parked!.id);
+      const closed = await closure(held.id);
       assert.deepEqual([closed.status, closed.outcome?.disposition], ["closed", "withdrawn"]);
       assert.match(closed.outcome?.note ?? "", new RegExp(`\\bhit ${hit}\\b`));
-      assert.ok(text.split("\n").includes(undoneLine(hit, parked!.id)), `\`quality take\` says the leak is undone: ${text}`);
+      assert.ok(text.split("\n").includes(withdrawnLine(plan.tautology, hit, held.id)), `\`quality take\` says the leak is undone: ${text}`);
     });
+  });
+});
+
+test("18.7 · undoing one place of a triage holding several takes only that place off, not one whose line number it begins nor the same line of another change, keeps the triage open and says so, and undoing the last withdraws it with a note naming the hit", async () => {
+  await withLibrary(async (library, storytree) => {
+    await withCheckout({ [FILE]: `${numbered(40)}\n` }, async (checkout, diff) => {
+      const { plan, tools, call, take, triages, examples, closure } = await undoRig(library, storytree, checkout, diff);
+      const change = plan.increment;
+      const second = await plan.another("Second");
+      const first = await take(change, 1, [3, 30]);
+      const [three, thirty] = [first.at(3), first.at(30)];
+      await tools.quality_answer!({ hit: three, answer: "fixed" }, call);
+      await tools.quality_answer!({ hit: thirty, answer: "fixed" }, call);
+      const other = (await take(second, 1, [3])).at(3);
+      await tools.quality_answer!({ hit: other, answer: "fixed" }, call);
+      const [triage, ...extra] = await triages();
+      assert.ok(triage !== undefined && extra.length === 0, "one triage holds the places");
+      assert.deepEqual(placesOf(triage), [placeLine(change, 3), placeLine(change, 30), placeLine(second, 3)]);
+      const example = (of: string, line: number) => `Leaked past Architecture checks' self-equal-assertion on trial (${PART}): ${of} ${FILE}:${line}: valid(x) on both sides`;
+      const undo = async (of: string, review: number, hit: number) => {
+        await tools.quality_answer!({ hit, answer: "rejected", reason: "valid is impure, so the two calls differ" }, call);
+        const after = await take(of, review, [], [{ hit, accepted: true, why: "the reason holds on the diff" }]);
+        return after.taken.text.split("\n").filter((line) => line.startsWith("  Leak undone:"));
+      };
+      const state = async () => {
+        const [now] = await triages();
+        return { places: placesOf(now!), closed: now!.fields.status === "closed", lost: lost(triage.fields.body, now!.fields.body) };
+      };
+
+      assert.deepEqual(await undo(change, 2, three), [stayingLine(plan.tautology, three, triage.id, 3)]);
+      assert.deepEqual(await state(), { places: [placeLine(change, 30), placeLine(second, 3)], closed: false, lost: [placeLine(change, 3)] });
+      assert.equal(await examples(), [EARLIER, example(change, 30), example(second, 3)].join("\n"));
+
+      assert.deepEqual(await undo(change, 3, thirty), [stayingLine(plan.tautology, thirty, triage.id, 30)]);
+      assert.deepEqual(await state(), { places: [placeLine(second, 3)], closed: false, lost: [placeLine(change, 3), placeLine(change, 30)] });
+
+      assert.deepEqual(await undo(second, 2, other), [withdrawnLine(plan.tautology, other, triage.id, 3)]);
+      const closed = await closure(triage.id);
+      assert.deepEqual([closed.status, closed.outcome?.disposition], ["closed", "withdrawn"]);
+      assert.match(closed.outcome?.note ?? "", new RegExp(`\\bhit ${other}\\b`));
+      assert.equal(await examples(), EARLIER);
+    });
+  });
+});
+
+test("18.7 · undoing a leak that joined a triage written by hand on another arc takes its place off and leaves the triage open with its own places and text", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, ledger, take, settle } = await leakBench(library, storytree);
+    const hand = await queueByHand(library, plan.tautology);
+    const { hits: [hit] } = await settle(plan.increment, [{ line: 12, found: "valid(x) on both sides" }]);
+    const joined = (await library.get(hand.id))!.fields as { body: string };
+    assert.deepEqual(placesOf({ fields: joined }), [...HAND_PLACES, placeLine(plan.increment, 12)], "the leak joins the hand-written triage");
+
+    await ledger.answer(library.name, hit!, { answer: "rejected", reason: "valid is impure, so the two calls differ" });
+    await take(plan.increment, [], [{ hit: hit!, accepted: true, why: "the reason holds on the diff" }]);
+    const lines = await undoLeaks(library, ledger, [hit!]);
+
+    const fields = (await library.get(hand.id))!.fields as Closure & { body: string };
+    assert.notEqual(fields.status, "closed");
+    assert.deepEqual(placesOf({ fields }), HAND_PLACES);
+    assert.deepEqual(lost(hand.body, fields.body), [], "it keeps its own text");
+    assert.deepEqual(lines, [stayingLine(plan.tautology, hit!, hand.id, 12)]);
   });
 });
 

@@ -1,4 +1,4 @@
-import { verb, VerbRefusal, writtenLibrary, type VerbFamily } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, writtenLibrary, type VerbFamily } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
 import type { Waiting } from "./claims.js";
@@ -15,7 +15,7 @@ function agentOnly(context: SessionVerbContext): void {
 const work = { kind: "text", word: 0, describe: "the work's id: an increment or a capability" } as const;
 const project = { kind: "text", optional: true, describe: "the project whose claims this reads and ends, when not this folder's: its factory or a project that factory builds" } as const;
 
-async function inProject(context: SessionVerbContext, named: string | undefined): Promise<SessionVerbContext> {
+async function atProject(context: SessionVerbContext, named: string | undefined): Promise<SessionVerbContext> {
   if (named === undefined) return context;
   const reached = await writtenLibrary(context.library, { project: named });
   return { ...context, library: reached, project: reached.name };
@@ -43,7 +43,7 @@ const make = verb({
     const { ambiguousContractText, linkedWorktree, makeWorkspace } = await import("./workspace.js");
     const fromLinked = newWorktree && linkedWorktree(context.folder) !== undefined;
     const made = await makeWorkspace(context, id, why, {}, { despiteOpenPulls, despiteLocalBranches, newWorktree });
-    if (!made.ok) throw new VerbRefusal(workspaceRefusalText(id, made));
+    if (!made.ok) throw new VerbRefusal(workspaceRefusalText(id, made, context.library.name));
     if (made.status === "prepared") {
       const { ref, name } = made;
       return { text: `Work is available; nothing is claimed yet. Call the Codex desktop app's create_worktree with ${JSON.stringify({ ref, name })}, from freshly fetched ${made.base}. Then run storytree workspace attach ${id} --folder <returned-directory> --ref ${ref} --name ${name} --reason <text>. Use the returned directory explicitly; creation does not change your cwd or permissions. If the app returns a directory with a registration error, attach it; do not create another. If create_worktree is unavailable (a headless lane), make it yourself: git worktree add --detach <folder> ${ref}, then run the same attach with that folder.${ambiguousContractText(made)}` };
@@ -105,7 +105,7 @@ const attach = verb({
     const attachment = codex ? { folder: needed("folder", folder), ref: needed("ref", ref), name: needed("name", name) } : { folder: folder ?? context.folder };
     const { ambiguousContractText, attachWorkspace } = await import("./workspace.js");
     const attached = await attachWorkspace(context, id, why, attachment);
-    if (!attached.ok) throw new VerbRefusal(`${workspaceRefusalText(id, attached)} The app's worktree is kept.`);
+    if (!attached.ok) throw new VerbRefusal(`${workspaceRefusalText(id, attached, context.library.name)} The app's worktree is kept.`);
     const { noSetupText, setupText } = await import("./worktree-setup.js");
     const setUp = attached.setup === undefined ? noSetupText(attached.folder) : setupText(attached.setup);
     return { text: `Attached workspace ${attached.folder}\nBranch: ${attached.branch}, at ${attached.base}.\n${context.session} holds ${id}: ${why}\nUse that directory explicitly for commands. ${setUp}${ambiguousContractText(attached)}` };
@@ -128,13 +128,13 @@ const claimOnly = verb({
     const { claim, claimAll } = await import("./claims.js");
     if (ids.length > 1) {
       const all = await claimAll(context, ids, why);
-      if (!all.ok) throw new VerbRefusal(`${workspaceRefusalText(all.id, all.refusal)}\nNone of ${ids.join(", ")} is held by this call.`);
+      if (!all.ok) throw new VerbRefusal(`${workspaceRefusalText(all.id, all.refusal, context.library.name)}\nNone of ${ids.join(", ")} is held by this call.`);
       return { text: `${context.session} holds ${all.claims.map(({ claim: { capability, increment } }) => capability ?? increment).join(", ")}: ${why}\nNo worktree was made; work where you are.` };
     }
     const id = ids[0];
     if (id === undefined) throw new VerbRefusal("this needs the work's id", { misuse: true });
     const answer = await claim(context, id, why);
-    if (!answer.ok) throw new VerbRefusal(workspaceRefusalText(id, answer));
+    if (!answer.ok) throw new VerbRefusal(workspaceRefusalText(id, answer, context.library.name));
     if (answer.alreadyHeld) return { text: `${context.session} already holds ${id}: no worktree was made.` };
     const taken = answer.takenOverFrom === undefined ? "" : `, taken over from session ${answer.takenOverFrom.session}, which had gone quiet`;
     return { text: `${context.session} holds ${id}${taken}: ${why}\nNo worktree was made; work where you are.` };
@@ -183,7 +183,7 @@ const releaseClaim = verb({
   },
   async act({ work: id, holder, reason: why, project: named }, given: SessionVerbContext) {
     agentOnly(given);
-    const context = await inProject(given, named);
+    const context = await atProject(given, named);
     const { release, releaseFor } = await import("./claims.js");
     if (holder !== undefined) {
       if (why === undefined) throw new VerbRefusal("this needs --reason", { misuse: true });
@@ -218,7 +218,7 @@ const stale = verb({
   tool: ownTool("stale_claims"),
   inputs: { project },
   async act({ project: named }, given: SessionVerbContext) {
-    const context = await inProject(given, named);
+    const context = await atProject(given, named);
     const { staleClaims } = await import("./stale-claims.js");
     const { claims, pullsUnread } = await staleClaims(context);
     const unread = pullsUnread ? ["GitHub could not be asked which pull requests are open: check each branch before releasing."] : [];
@@ -470,7 +470,7 @@ function backOffSaid(id: string, heldFor: readonly string[]): string {
   return heldFor.length === 0 ? "" : `; this is free once ${heldFor[0]} closes`;
 }
 
-export function workspaceRefusalText(id: string, answer: WorkspaceRefusal): string {
+export function workspaceRefusalText(id: string, answer: WorkspaceRefusal, project?: string): string {
   switch (answer.refused) {
     case "held":
       return `${"listed" in answer ? `${answer.listed}, on ${id}'s capabilities list,` : id} is held by ${answer.holder.label} session ${answer.holder.session}${answer.heldFor.length === 0 ? "" : ` for ${answer.heldFor.join(", ")}`}: ${answer.holder.reason}${answer.holder.binds === undefined ? "" : `; binds: ${answer.holder.binds}`}. Pick other work${backOffSaid("listed" in answer ? answer.listed : id, answer.heldFor)}.`;
@@ -481,7 +481,7 @@ export function workspaceRefusalText(id: string, answer: WorkspaceRefusal): stri
     case "closed":
       return `${id} is closed: there is nothing left to claim. Pick other work.`;
     case "unknown-capability":
-      return `There is no capability or increment ${id} in this project's plan. Find its id with storytree tree.`;
+      return `There is no capability or increment ${id}${inProject(project)}. Find its id with storytree tree.`;
     case "no-workspace":
       if (answer.openPulls !== undefined) {
         return `Workspace setup refused: ${answer.why}: storytree workspace ${id} --reason <text> --despite-open-pulls.`;

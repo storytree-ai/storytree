@@ -2,7 +2,7 @@ import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_P
 import { z } from "zod";
 
 import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/library/commands";
-import { VerbRefusal } from "@storytree/library/verbs";
+import { inProject, VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
 import { readMap } from "@storytree/map/read";
@@ -180,7 +180,7 @@ function planContractTool(define: Define): void {
       if (held !== undefined) return { text: held, refused: true };
       const work = increment === undefined ? undefined : await call.library.get(increment);
       if (increment !== undefined && (work?.type !== "increment" || (work.fields as { status?: string }).status === "closed")) {
-        return { text: `${increment} is not an open increment, so no contract was planned: give the open increment that makes it true, or none.`, refused: true };
+        return { text: `${increment} is not an open increment${work === null ? inProject(call.library.name) : ""}, so no contract was planned: give the open increment that makes it true, or none.`, refused: true };
       }
       const linked = async (contract: string): Promise<string> => {
         if (increment === undefined) return "";
@@ -337,7 +337,7 @@ function retireFromPlanTool(define: Define): void {
         return { text: `Dropped the waiting ${waiting.change.type} (${target}) from increment ${waiting.increment}: ${reason}.`, data: { id: target } };
       }
       const found = partOf(await library.projectTree(), target);
-      if (found === undefined) return { text: `${target} is not a capability, contract or edge in this project's plan: only those are retired here.`, refused: true };
+      if (found === undefined) return { text: `${target} is not a capability, contract or edge${inProject(library.name)}: only those are retired here.`, refused: true };
       const refused = found.kind === "contract" ? await refuseHeldPlanWrite(library, await claimsOf(call), call.caller.session, target) : undefined;
       if (refused !== undefined) return { text: refused, refused: true };
       const held = await holdPlanChange(library, await claimsOf(call), call.caller.session, { record: target, retire: reason }, writer);
@@ -356,7 +356,7 @@ function markBuiltTool(define: Define): void {
     z.object({ capability: id("capability"), built: z.boolean().describe("true when it is built, false to make it proposed again") }),
     async ({ capability, built }, { library, writer }) => {
       const done = await library.setProposed(capability, !built, writer);
-      if (done === null) return { text: `${capability} is not a capability in this project's plan.`, refused: true };
+      if (done === null) return { text: `${capability} is not a capability${inProject(library.name)}.`, refused: true };
       return {
         text: built ? `Capability ${quoted(done.fields.title)} (${capability}) is no longer proposed. Its word now comes from what storytree verified.` : `Capability ${quoted(done.fields.title)} (${capability}) is proposed again.`,
         data: { id: capability },

@@ -1,5 +1,5 @@
 import { leaveReplaced } from "@storytree/library/message-links";
-import { verb, VerbRefusal } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal } from "@storytree/library/verbs";
 import { fyiLine } from "@storytree/library/fyi";
 import { prepCurrent } from "@storytree/library/prep-mark";
 import type { SchemaRecord } from "@storytree/library";
@@ -72,7 +72,7 @@ const settle = verb({
   writes: true,
   async act({ question: id, answer, decision }, context: ArcVerbContext) {
     const settled = await context.library.settleQuestion(id, { answer: answer as string, ...(decision === undefined ? {} : { decision }) }, context.writer);
-    if (settled === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (settled === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     const released = settled.released.map(({ id: held, title }) => `${held} (${title})`);
     const said = released.length === 0 ? "" : ` Released ${released.join(", ")}, which no longer ${released.length === 1 ? "waits" : "wait"} on it.`;
     return { text: `Settled question ${id}.${said}`, next: [{ command: `arc show ${settled.fields.arc}`, why: "see what it released" }] };
@@ -91,7 +91,7 @@ const retire = verb({
   async act({ question: id, reason }, context: ArcVerbContext) {
     const { library } = context;
     const record = await library.get(id);
-    if (record === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (record === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     if (record.type !== "question") {
       throw new VerbRefusal(`${id} is a ${record.type}, not a question`, { next: [{ command: `library retire ${id} --reason <why>`, why: "retire another kind of record" }] });
     }
@@ -156,7 +156,7 @@ const show = verb({
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
   async act({ question: id }, { library }: ArcVerbContext) {
     const record = await library.get(id);
-    if (record === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (record === null) throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
     if (record.type !== "question") {
       throw new VerbRefusal(`${id} is a ${record.type}, not a question`, { next: [{ command: `library read ${id}`, why: "read another kind of record" }] });
     }
@@ -204,7 +204,7 @@ const present = verb({
       case "unprepared":
         throw new VerbRefusal(`${id} waits for its assistant prep: it is put to the owner once its prep mark is current.`, { next: [{ command: `question list --ready`, why: "the questions that are ready to put to him" }] });
       case "unknown-question":
-        throw new VerbRefusal(`no question "${id}" in this project`);
+        throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     }
   },
 });
@@ -266,7 +266,7 @@ const check = verb({
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
   async act({ question: id }, { library }: ArcVerbContext) {
     const lease = await library.checkQuestion(id);
-    if (lease === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (lease === null) throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
     const checked = lease.verifiedAt === undefined ? "never checked" : `last checked ${lease.verifiedAt}`;
     if (lease.state === "settled") return { text: `${id} is settled: its answer stands, and its lease no longer applies.` };
     const runs = lease.lapsesAt === undefined ? "" : `, ${lease.state === "fresh" ? "runs out" : "ran out"} ${lease.lapsesAt}`;
@@ -287,7 +287,7 @@ const renew = verb({
   writes: true,
   async act({ question: id }, context: ArcVerbContext) {
     const renewed = await context.library.renewQuestion(id, context.writer);
-    if (renewed === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (renewed === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Renewed ${id}: checked ${renewed.fields.verifiedAt ?? "now"}, for ${renewed.fields.leaseDays ?? 7} days.` };
   },
 });
@@ -303,7 +303,7 @@ const move = verb({
   writes: true,
   async act({ question: id, to, reason }, context: ArcVerbContext) {
     const moved = await context.library.moveQuestion(id, to, reason, context.writer);
-    if (moved === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (moved === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Moved question ${id} to ${to}.`, next: [{ command: `question list --arc ${to}`, why: "see the arc's questions" }] };
   },
 });
@@ -345,7 +345,7 @@ const predict = verb({
     if (pick === undefined) throw new VerbRefusal(`--pick is an option's number, retire or defer, not "${given}"`);
     const answer = { pick, confidence: oneOf(confidence, CONFIDENCES, "--confidence"), why };
     const recorded = await context.library.predictQuestion(id, answer, context.writer).catch(refused);
-    if (recorded === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (recorded === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return {
       text: `Recorded a would-be answer for ${id}: ${pickWords(recorded.fields.pick)}, ${recorded.fields.confidence} confidence, at ${recorded.fields.at}. No read of the question shows it while it is open.`,
       next: [{ command: `question prep ${id} --stance agrees|differs|retire`, why: "mark it prepped" }],
@@ -359,7 +359,7 @@ const prediction = verb({
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
   async act({ question: id }, { library }: ArcVerbContext) {
     const record = await library.get(id);
-    if (record?.type !== "question") throw new VerbRefusal(`no question "${id}" in this project`);
+    if (record?.type !== "question") throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
     const recorded = await library.questionPrediction(id);
     if (recorded === null) return { text: `${id} has no would-be answer.` };
     const { pick, confidence, why, at } = recorded.fields;
@@ -390,7 +390,7 @@ const score = verb({
       by: by ?? context.writer?.actor ?? context.session,
     };
     const scored = await context.library.scoreQuestion(id, given, context.writer).catch(refused);
-    if (scored === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (scored === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     const sides = [
       ...(given.prediction === undefined ? [] : [`would-be answer ${given.prediction}`]),
       ...(given.recommendation === undefined ? [] : [`raiser's recommendation ${given.recommendation}`]),
@@ -418,7 +418,7 @@ const prep = verb({
     const mark = { stance: oneOf(stance, STANCES, "--stance"), ...(reason === undefined ? {} : { reason }) };
     if (mark.stance !== "agrees" && reason === undefined) throw new VerbRefusal(`a prep mark that ${mark.stance === "differs" ? "differs" : "proposes retire"} needs --reason`);
     const prepped = await context.library.prepQuestion(id, mark, context.writer).catch(refused);
-    if (prepped === null) throw new VerbRefusal(`no question "${id}" in this project`);
+    if (prepped === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Prepped ${id}: ${STANCE_WORDS[mark.stance]}${reason === undefined ? "" : `, because ${reason}`}.` };
   },
 });
@@ -478,7 +478,7 @@ const linkNamed = verb({
       const record = await library.get(id);
       const before = record?.type === "question" ? ((record.fields as { links?: readonly string[] }).links?.length ?? 0) : 0;
       const linked = await library.linkNamedEvidence(id, context.writer);
-      if (linked === null) throw new VerbRefusal(`no question "${id}" in this project`);
+      if (linked === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
       added += (linked.fields.links?.length ?? 0) - before;
     }
     const records = `${added} ${added === 1 ? "record" : "records"}`;

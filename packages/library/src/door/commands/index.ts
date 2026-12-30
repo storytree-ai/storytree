@@ -13,7 +13,7 @@ export { wholeRecord } from "./record-said.js";
 import { move } from "./move.js";
 export { mediaGuidance } from "./media.js";
 import { ADR_FAMILY, attachedTo, idList, namesAPlace, capturedOf, editDecision, everyHolding, holdingLines, justificationSaid, labelOf, librariesNamed, libraryNamed, narrowedSaid, noteTypes, partsBeside, PROJECT_INPUT, PROJECTS_INPUT, refuseStaleEdit, shelfOfHeld, stateOf, supersededLines, treeLines, treeSearch, unopenedSaid, NOTE_TOOLS as NOTES_TOOLS, type NoteToolContext as NotesToolContext, type TreeHit } from "../../knowledge/index.js";
-import { handedNoteKind, handedStoryKinds, LaterWriterError, StaleRevertError } from "../../records/index.js";
+import { handedNoteKind, handedStoryKinds, inProject, LaterWriterError, StaleRevertError } from "../../records/index.js";
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { countOf, dormantSaid, fieldsOf, needed, NOT_A_TOOL, placedOnly, readAt, withIdLists, writers, type Fields, type LibraryVerbContext } from "./inputs.js";
 export type { LibraryVerbContext } from "./inputs.js";
@@ -152,7 +152,7 @@ const related = verb({
       ...(kind === undefined ? {} : { kind }),
       ...(count === undefined ? {} : { limit: count }),
     });
-    if (answer === null) throw new VerbRefusal(`no artifact "${id}" in this project`);
+    if (answer === null) throw new VerbRefusal(`no artifact "${id}"${inProject(context.library.name)}`);
     const counts = `${answer.scanned} ranked, ${answer.linkedCount} already linked`;
     if (answer.hits.length === 0) return { text: `No ${unlinked ? "unlinked " : ""}artifact is like ${id} (${counts}).` };
     const lines = answer.hits.map((hit) => `  ${hit.id}  [${hit.type}]  ${hit.title}  (${hit.linked ? `linked via ${hit.linkVia.join(", ")}` : "unlinked"}; ${hit.matched.join(", ")})`);
@@ -241,11 +241,11 @@ const read = verb({
     needed(given[0], "the record's id");
     if (out !== undefined && field === undefined) throw new VerbRefusal("--out writes one field; give --field <name> with it", { misuse: true });
     const library = await libraryNamed(context.library, project);
-    const where = library === context.library ? "this project" : `project ${library.name}`;
+    const where = inProject(library.name);
     const ids = [...new Set(await Promise.all(given.map(async (id) => (await decisionNamed(library, id)) ?? id)))];
     const records = await Promise.all(ids.map((id) => library.get(id)));
     const missing = ids.filter((_, index) => records[index] === null);
-    if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}" in ${where}`).join("\n"));
+    if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}"${where}`).join("\n"));
     const named = await Promise.all((records as Stored[]).map((record) => withDependsOn(library, record)));
     const linkingAll = bare ? new Map<string, Stored[]>() : await library.linkingInAll(named.map((record) => record.id));
     const overtaken = bare ? undefined : await library.overtakenBy(named.filter((record) => record.type === "increment").map((record) => record.id));
@@ -266,7 +266,7 @@ const read = verb({
     const gone = linkedIds.filter((_, index) => linked[index] === null);
     const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
     const shown = [...named.map((record, index) => [wholeRecord(record), ...(overtaken?.get(record.id) ?? []).map(overtakenSaid), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
-    const note = gone.length > 0 ? [`Linked but not in ${where}: ${gone.join(", ")}`] : [];
+    const note = gone.length > 0 ? [`Linked but not in${where}: ${gone.join(", ")}`] : [];
     return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
 });
@@ -300,7 +300,7 @@ const edit = verb({
     if (id === PR_CUTOVER_ID) return editCutover(placedOnly(id, fieldsOf(named)), context);
     const stored = await library.get(id);
     const record = stored ?? (await waitingAsRecord(context, id));
-    if (record === null) throw new VerbRefusal(`no record "${id}" in this project`);
+    if (record === null) throw new VerbRefusal(`no record "${id}"${inProject(library.name)}`);
     if (record.type === "fyi") throw new VerbRefusal(`library edit does not edit FYIs: put it on an arc with \`storytree fyi place ${id} --arc <arc>\`, mark it with \`storytree fyi heard ${id}\` or \`storytree fyi unheard ${id}\`, or record a corrected one in its place with \`storytree fyi new --title <t> --what <text|@file> --about <id|path|PR> --replaces ${id}\``);
     const asGiven = fieldsOf(named, record.type);
     const values = placedOnly(record.type, asGiven);
@@ -340,7 +340,7 @@ const edit = verb({
     if (done === null) {
       const written = record.type === "question" || isPlanRecordType(record.type) || noteTypes().includes(record.type as never);
       if (written && (await library.get(id)) !== null) throw unwritable(record.type, id);
-      throw new VerbRefusal(`no live ${record.type} "${id}" in this project`);
+      throw new VerbRefusal(`no live ${record.type} "${id}"${inProject(library.name)}`);
     }
     if ("refused" in done) throw new VerbRefusal(done.refused);
     if ("held" in done) {
@@ -412,7 +412,7 @@ const refile = verb({
       const from = (await context.library.get(id))!.type;
       throw new VerbRefusal(`the account this session uses may not refile "${id}" from the kind ${from} to the kind ${to}, so it is unchanged: a session on the library's host or the owner's own computer can refile it`);
     }
-    if (refiled === null) throw new VerbRefusal(`no live artifact "${id}" in this project`);
+    if (refiled === null) throw new VerbRefusal(`no live artifact "${id}"${inProject(context.library.name)}`);
     return { text: `Refiled ${id} as ${to}.`, next: [{ command: `library read ${id}`, why: "read it back" }] };
   },
 });
@@ -430,7 +430,7 @@ const retire = verb({
     const reason = needed(why, "--reason");
     const type = (await context.library.get(id))?.type ?? "";
     const waiting = type === "" ? await waitingRecord(context.library, await context.claims(), context.session, id) : undefined;
-    if (type === "" && waiting === undefined) throw new VerbRefusal(`no live record "${id}" in this project`);
+    if (type === "" && waiting === undefined) throw new VerbRefusal(`no live record "${id}"${inProject(context.library.name)}`);
     const refused = (waiting?.change.type ?? type) === "contract" ? await refuseHeldPlanWrite(context.library, await context.claims(), context.session, id) : undefined;
     if (refused !== undefined) throw new VerbRefusal(refused);
     if (waiting !== undefined) {

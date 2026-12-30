@@ -44,6 +44,9 @@ const raise = verb({
     const { library } = context;
     const arc = typeof fields.arc === "string" ? fields.arc : undefined;
     const increments = holds.length === 0 || arc === undefined ? [] : ((await library.arcView(arc))?.increments ?? []);
+    for (const id of holds) {
+      if (!increments.some((one) => one.id === id) && (await library.get(id))?.type !== "increment") throw new VerbRefusal(`no increment "${id}"${inProject(library.name)}`);
+    }
     const off = refuseHoldOffArc(holds, increments.map((one) => one.id), arc);
     if (off !== undefined) throw new VerbRefusal(off);
     const held = holds.map((id) => increments.find((one) => one.id === id)!);

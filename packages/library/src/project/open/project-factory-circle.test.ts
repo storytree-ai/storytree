@@ -265,7 +265,7 @@ test("1.65 · Adding to or removing from a list of a record a product only inher
     const role = (title: string) => made.knowledge.writeKnowledge("agent", {
       title, description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [first.id], tools: "All", workflow: "Build it.",
     });
-    const [builder, reviewer] = [await role("builder"), await role("reviewer")];
+    const [builder, reviewer, planner] = [await role("builder"), await role("reviewer"), await role("planner")];
     const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [first.id, second.id] });
     const before = await storytree.openProject(product);
     await before.lineage.recordFactory(factory);
@@ -290,13 +290,24 @@ test("1.65 · Adding to or removing from a list of a record a product only inher
       await amid({ another } as unknown as Library, reviewer.id, (_, one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
         (_, two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
       ]);
+
+      const theirs = await another();
+      const create = built.records.create.bind(built.records);
+      built.records.create = (async (...given: Parameters<typeof create>) => {
+        await theirs.records.edit(planner.id, {}, { add: { context: [third.id] } });
+        return create(...given);
+      }) as typeof create;
+      const late = await built.records.edit(planner.id, {}, { add: { context: [second.id] } });
+      assert.deepEqual((late?.fields as { context?: string[] } | undefined)?.context, [first.id, third.id, second.id], "an addition whose copy another instance made first is applied to that copy");
+      assert.deepEqual((await theirs.records.get(planner.id))?.fields, { ...planner.fields, context: [first.id, third.id, second.id] });
+      assert.deepEqual((await theirs.records.history({ id: planner.id })).map((entry) => entry.action), ["created", "updated"], "the other instance's copy came first");
     } finally {
       await Promise.all(opened.map((other) => other.close()));
     }
     const raced = (await built.records.get(reviewer.id))?.fields as { context?: string[] } | undefined;
     assert.deepEqual([...(raced?.context ?? [])].sort(), [first.id, second.id, third.id].sort(), "both additions are kept beside the factory's entry");
 
-    for (const record of [builder, reviewer, check]) {
+    for (const record of [builder, reviewer, planner, check]) {
       assert.deepEqual(await made.records.get(record.id), record, "the factory's record is as it was");
     }
   });

@@ -23,7 +23,7 @@
     "@types/node": "^24.13.6",
     "esbuild": "^0.28.2",
     "happy-dom": "catalog:",
-    "playwright-core": "1.60.0",
+    "playwright-core": "1.66.1",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
   }

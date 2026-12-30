@@ -248,3 +248,67 @@ test("5.33 · `plugin import-plan` from a checkout with no origin/main imports t
   assert.deepEqual(done.imported.added, [await id(B2)]);
   assert.deepEqual(await titles(), [[A1, A2], [B1, B2]]);
 });
+
+test("5.33 · `plugin import-plan` from a checkout at origin/main's tip itself, on another branch or detached, imports the whole plan", async (t) => {
+  const { main, git, commit, publish, lane, importPlan, importedMain, titles, id } = await factory(t);
+  await importedMain([B1]);
+  commit(main, [A1], [B1, B2]);
+  publish();
+  const branch = lane();
+  const named = await importPlan(branch);
+  assert.equal(named.imported.apart, undefined);
+  assert.doesNotMatch(named.text, /apart/);
+  assert.deepEqual(named.imported.added, [await id(B2)]);
+
+  commit(main, [A1], [B1, B2, B3]);
+  publish();
+  git(branch, "checkout", "-q", "--detach", "refs/remotes/origin/main");
+  const detached = await importPlan(branch);
+  assert.equal(detached.imported.apart, undefined);
+  assert.doesNotMatch(detached.text, /apart/);
+  assert.deepEqual(detached.imported.added, [await id(B3)]);
+  assert.deepEqual(await titles(), [[A1], [B1, B2, B3]]);
+});
+
+test("5.32 · a branch that added the plugin's plan file, its base holding none, writes what its file holds and what a later commit of it changed and dropped, once the story exists", async (t) => {
+  const { home, main, git, commit, publish, lane, importPlan, titles, id } = await factory(t);
+  writeFileSync(path.join(main, "README.md"), "the factory\n");
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "no plan yet");
+  publish();
+  const draft = path.join(home, "draft");
+  const plugin = path.join(draft, "plugins", "voice");
+  mkdirSync(plugin, { recursive: true });
+  writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }));
+  writeFileSync(path.join(plugin, "plan.json"), JSON.stringify({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [{ title: A1 }, { title: A3 }] }, { title: "2 · The read tools", contracts: [{ title: B1 }] }] }));
+  await importPlan(draft);
+  const [first, dropped] = [await id(A1), await id(A3)];
+  const branch = lane();
+  commit(branch, [A1, A3], [B1, B2]);
+  commit(branch, [`${A1} with its reason`], [B1, B2]);
+
+  const done = await importPlan(branch);
+
+  assert.match(done.text, /: 1 added, 1 edited, 1 retired, \d+ kept\.$/);
+  assert.deepEqual([done.imported.added, done.imported.edited, done.imported.retired], [[await id(B2)], [first], [dropped]]);
+  assert.deepEqual(done.imported.apart, []);
+  assert.deepEqual(await titles(), [[`${A1} with its reason`], [B1, B2]]);
+});
+
+test("5.32 · a branch commit holding a plan.json that is not JSON, fixed by a later commit, leaves the import writing the branch's own change and leaving an untouched difference apart", async (t) => {
+  const { main, git, commit, publish, lane, importPlan, importedMain, titles, id } = await factory(t);
+  await importedMain([B1]);
+  commit(main, [A1], [B1, B2]);
+  publish();
+  const branch = lane();
+  writeFileSync(path.join(branch, "plugins", "voice", "plan.json"), "{ not json");
+  git(branch, "commit", "-q", "-am", "a broken plan");
+  commit(branch, [A1, A2], [B1, B2]);
+
+  const done = await importPlan(branch);
+
+  assert.match(done.text, /: 1 added, 0 edited, 0 retired, \d+ kept, 1 apart\n/);
+  assert.deepEqual(done.imported.added, [await id(A2)]);
+  assert.deepEqual(done.imported.apart, [B2]);
+  assert.deepEqual(await titles(), [[A1, A2], [B1]]);
+});

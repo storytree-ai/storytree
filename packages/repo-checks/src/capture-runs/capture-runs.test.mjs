@@ -508,17 +508,14 @@ ${BEATS}`,
   assertEachStreamInOrder(logged.slice(1), { stdout: ["    | phase 1: opening the library"], stderr: ["    | phase 2: waiting for the road"] });
 });
 
-const HALVES = (stream) => `const bytes = Buffer.from("the road costs 5 € to draw\\n");
-const cut = bytes.indexOf(Buffer.from("€")) + 1;
-process.${stream}.write(bytes.subarray(0, cut));
-await new Promise((done) => setTimeout(done, 200));
-process.${stream}.write(bytes.subarray(cut));
+const WIDE = "€".repeat(300_000);
+const SAYS_WIDE = (stream) => `process.${stream}.write("€".repeat(${WIDE.length}));
 process.exitCode = 1;
 `;
 
-test("12.4 · of a failing step that wrote a multi-byte character's bytes in two separate writes, on stdout or on stderr, runCaptures logs the character whole", async (t) => {
+test("12.4 · of a failing step that wrote one line of multi-byte characters longer than a pipe read holds, on stdout or on stderr, runCaptures logs and summarises every character whole", async (t) => {
   const { runCaptures } = await loadModule();
-  const fx = checkout(t, { "packages/a/testing/capture.mjs": HALVES("stdout"), "packages/b/testing/capture.mjs": HALVES("stderr") });
+  const fx = checkout(t, { "packages/a/testing/capture.mjs": SAYS_WIDE("stdout"), "packages/b/testing/capture.mjs": SAYS_WIDE("stderr") });
   const log = sink();
   const error = sink();
   const code = await runCaptures({
@@ -527,11 +524,14 @@ test("12.4 · of a failing step that wrote a multi-byte character's bytes in two
     log: log.write,
     error: error.write,
   });
-  assert.equal(code, 1, error.text());
-  assert.deepEqual(printed(log), [
-    "failed packages/a/testing/capture.mjs (N s)",
-    "    | the road costs 5 € to draw",
-    "failed packages/b/testing/capture.mjs (N s)",
-    "    | the road costs 5 € to draw",
-  ]);
+  assert.equal(code, 1);
+  const tail = `    | ${WIDE.slice(-8000)}`;
+  const logged = printed(log);
+  assert.deepEqual([logged.length, logged[0], logged[2]], [4, "failed packages/a/testing/capture.mjs (N s)", "failed packages/b/testing/capture.mjs (N s)"]);
+  assert.ok(logged[1] === tail, "logs the stdout step's last 8,000 characters as written");
+  assert.ok(logged[3] === tail, "logs the stderr step's last 8,000 characters as written");
+  const summary = error.text().split("\n");
+  assert.deepEqual([summary.length, summary[0]], [3, "2 of 2 capture runs failed:"]);
+  assert.ok(summary[1] === `  packages/a/testing/capture.mjs: ${WIDE}`, "summarises the stdout step's whole line as written");
+  assert.ok(summary[2] === `  packages/b/testing/capture.mjs: ${WIDE}`, "summarises the stderr step's whole line as written");
 });

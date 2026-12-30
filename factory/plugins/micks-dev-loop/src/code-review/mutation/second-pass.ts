@@ -50,21 +50,19 @@ export function creditedLimit(at: { copy: string; file: string; original: string
   };
 }
 
-export function loadedByCache(left: () => number, measure: (test: string) => Promise<Set<string>>): (file: string, some: readonly string[]) => Promise<string[]> {
-  const loaded = new Map<string, Set<string>>();
+export function loadedByCache(left: () => number, measure: (test: string) => Promise<{ found: Set<string>; cut: boolean }>): (file: string, some: readonly string[]) => Promise<string[] | undefined> {
+  const loaded = new Map<string, { found: Set<string>; cut: boolean }>();
   return async (file, some) => {
-    for (const test of some) {
-      if (left() <= 0) break;
-      if (!loaded.has(test)) loaded.set(test, await measure(test));
-    }
-    return some.filter((test) => loaded.get(test)?.has(file));
+    for (const test of some) if (!loaded.has(test) && left() > 0) loaded.set(test, await measure(test));
+    const found = some.filter((test) => loaded.get(test)?.found.has(file));
+    return found.length === 0 && some.some((test) => loaded.get(test)?.cut !== false) ? undefined : found;
   };
 }
 
-export async function withLoaded(later: readonly Later[], importing: ReadonlySet<string>, candidates: Reach["candidates"], loadedBy: (file: string, some: readonly string[]) => Promise<string[]>): Promise<Later[]> {
+export async function withLoaded(later: readonly Later[], importing: ReadonlySet<string>, candidates: Reach["candidates"], loadedBy: (file: string, some: readonly string[]) => Promise<string[] | undefined>): Promise<Later[]> {
   const extended: Later[] = [];
   for (const entry of later) {
-    extended.push(entry.missed.length > 0 && importing.has(entry.file) ? { ...entry, rest: [...(entry.rest ?? []), ...await loadedBy(entry.file, candidates?.(entry.file) ?? [])] } : entry);
+    extended.push(entry.missed.length > 0 && importing.has(entry.file) ? { ...entry, rest: [...(entry.rest ?? []), ...(await loadedBy(entry.file, candidates?.(entry.file) ?? []) ?? [])] } : entry);
   }
   return extended;
 }

@@ -1514,7 +1514,7 @@
           "description": "storytree increment_072941e54a35 (arc_511666026ec9, friction_cdcc2e7353a0): the drills of increment_d46175c0dda8 were briefed with no contracts, because a red-team increment names no capability and claiming the plants' capabilities onto it would block real lanes for the drill's length, so a drill measured the reviewer layers without the contracts a real review of the same change carries (ADR-1356 D7, contract 16.10).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and brief the same change not as a drill and see neither."
+            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and given by hand as a diff not as a drill, see neither."
           }
         },
         {
@@ -1971,6 +1971,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can mark a failed line, read the mark on the stored verdict and see the drive still standing, and read each refusal."
+          }
+        },
+        {
+          "title": "15.98 · `quality brief` and the quality_brief tool, for a code or test slice or a whole change read from a checkout, are refused when that checkout's change edits a file of a capability its increment's nonempty capabilities list does not name. The refusal names each such capability with its files and the command that lists it, and issues no brief. Once the capability is listed the brief is issued.",
+          "description": "increment_1713cd934c0a, arc_ec6c8789f111, friction_314380898a33: on cloud lanes the edit hook runs out of time over the wss:// library and lets the edit through, and only the gate named it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can change a file of a capability its increment does not name, in a checkout, ask for a brief at both front doors and read the refusal with no brief recorded or saved, then list the capability and see the brief issued."
           }
         }
       ]
@@ -2783,8 +2791,8 @@
           }
         },
         {
-          "title": "20.40 · A break that survives the tests its probe credits with its line is run, before it survives, against each passing test file reaching its file whose probe reading never saw that file run (no script in its own coverage or its children's whose path or source map names it, as when a child drops NODE_V8_COVERAGE or a copy runs with no source map): caught when that run fails, not run for lack of time when the report's time is out, never a survivor those tests were never run against; a test file that ran the file in its own coverage but none of the break's line is still left out",
-          "description": "increment_63cdd7e26251, left by increment_07a53ed9b099 (20.36), whose end state asked that where crediting is not reachable the report names the line not judged instead of a standing survivor. 20.36 credits a test running the line from a worker thread, a node child inheriting its environment, a copy of the file or a bundle, through V8 coverage and source maps; a child started with an environment that drops NODE_V8_COVERAGE, or a copy run with no source map, writes no coverage the probe can read, so its test file's reading holds no line of the file and breakHolders (probe.ts) dropped it whenever another test was credited with the line. The probe now records which changed files each test file's coverage saw at all; one that saw none is coverage-blind, not shown to miss the line, and is run whole after the credited tests survive. A test file whose own coverage saw the file but not the line stays out, so the report spends no time on tests shown not to run it.",
+          "title": "20.40 · A break that survives the tests its probe credits with its line is run, before it survives, against each passing test file reaching its file whose probe reading never saw that file run (no script in its own coverage or its children's whose path or source map names it, as when a child drops NODE_V8_COVERAGE or a renamed or changed copy runs with no source map): caught when that run fails, not run for lack of time when the report's time is out, never a survivor those tests were never run against; a test file that ran the file in its own coverage but none of the break's line is still left out",
+          "description": "increment_63cdd7e26251, left by increment_07a53ed9b099 (20.36), whose end state asked that where crediting is not reachable the report names the line not judged instead of a standing survivor. 20.36 credits a test running the line from a worker thread, a node child inheriting its environment, a copy of the file or a bundle, through V8 coverage and source maps; a child started with an environment that drops NODE_V8_COVERAGE, or a renamed or changed copy run with no source map (20.72 credits a plain copy), writes no coverage the probe can read, so its test file's reading holds no line of the file and breakHolders (probe.ts) dropped it whenever another test was credited with the line. The probe now records which changed files each test file's coverage saw at all; one that saw none is coverage-blind, not shown to miss the line, and is run whole after the credited tests survive. A test file whose own coverage saw the file but not the line stays out, so the report spends no time on tests shown not to run it.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the report with the real test run on a checkout where one test file runs the changed line in its own process without telling the break, and another runs the file in a child started with an environment holding no NODE_V8_COVERAGE and fails on the break, and read the break caught, not a survivor; and on one where the second test file imports the file and runs only another line of it, and read that file never run with the break planted."
@@ -3036,6 +3044,38 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can hand the kill run a test run that times out unbroken and read the refusal, that nothing was saved, and the red answer when a test that passed before the limit fails planted."
+          }
+        },
+        {
+          "title": "20.72 · A line a test runs from a plain copy of a changed file, a script in a child process at another path with no source map, the file's name and exactly its length, credits that test as a line it runs from the file itself does; so its break runs that test and is caught, whether no test imports the file or the same test imports it too",
+          "description": "20.36 finds a copy only by its source map, and Node writes none for a plain .mjs run, so a break on scripts/test.mjs, which heavy-lock.test.mjs's 13.19 test runs from a copy, was reported untried though that test killed it (hits 8362 and 8373, friction_056d0315ab6d). V8's coverage of a script holds its length and the original's offsets, so name and length identify the copy; a renamed or changed copy is not matched (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose test copies a changed .mjs file to a temporary folder and runs the copy as a node child, once importing the file and once not, and read each break caught."
+          }
+        },
+        {
+          "title": "20.73 · A break in a changed file that no JavaScript or TypeScript test was seen to reach, by import or by running those that start a process, where Python tests stand in its package or plugin (or, for a file in none, anywhere in the checkout) and some Python file there starts a process, is not run, saying whether a test reaches the file is not known and naming those tests; never a survivor, nor recorded as a hit",
+          "description": "The report follows a child process by V8 coverage from JavaScript and TypeScript tests only. In SlopCodeBench's test_translator, Python tests ran a JavaScript runtime inlined into a generated program: 15 breaks were reported reached by no test and recorded as hits, 14 of them already caught (friction_056d0315ab6d, increment_b0046870b809). Python that starts no process cannot run the file, so its presence changes nothing.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose only tests are Python and start a process, and read the break not run with the reach not known and the tests named; and on one whose Python starts no process, and read it a survivor."
+          }
+        },
+        {
+          "title": "20.74 · An untried survivor, in a file no test was seen to reach, says its reach is not known, since no test the report can follow (a JavaScript or TypeScript one, by its imports or a node child process) was seen to reach the file, and names the tests it ran to see whether they load the file, when there were any; in the brief's report and in its hit, neither ever saying that no test reaches it",
+          "description": "A child started with an environment that drops NODE_V8_COVERAGE, one killed before it writes its coverage, a renamed copy, a shell command or another language's test leaves nothing the report can see, so 'reached by no test' claimed more than the run showed. It stays a hit, since coverage that shows nothing is evidence against reach (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose one test runs the file in a child with no NODE_V8_COVERAGE, and on one with no candidate test, and read each survivor's report text and hit text."
+          }
+        },
+        {
+          "title": "20.75 · A break in a file no test imports is not run for lack of time, never an untried survivor, when the report's time runs out before every test that might load the file (20.21, 20.55) was run and none that ran loads it",
+          "description": "The measuring loop stopped at the deadline and the file was then reported reached by no test, though some of its candidate tests had never run (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report with a clock whose time runs out before the candidate tests are measured, and read the break not run for lack of time and no survivor."
           }
         }
       ]

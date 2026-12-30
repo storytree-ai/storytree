@@ -11,12 +11,13 @@ import { config, fixtureFolder, once, playwrightTest, testFile, write, type Ran 
 const made: string[] = [];
 after(async () => { for (const folder of made) await removeTemp(folder); });
 
-async function reported(files: Record<string, string>, env: Record<string, string> = {}): Promise<{ folder: string; ran: Ran; cases: () => Testcase[] }> {
+async function reported(files: Record<string, string>, env: Record<string, string> = {}, modules: Record<string, string> = {}): Promise<{ folder: string; ran: Ran; cases: () => Testcase[] }> {
   const folder = fixtureFolder("health-report-");
   made.push(folder);
   const results = path.join(folder, "health.xml");
   config(folder, { results });
   for (const [name, body] of Object.entries(files)) testFile(folder, name, body);
+  for (const [name, body] of Object.entries(modules)) write(folder, path.join("tests", name), body);
   write(folder, path.join("tests", "not-a-browser.test.ts"), "throw new Error('a node:test file is not a browser test');\n");
   const ran = await playwrightTest(folder, env);
   const cases = () => {
@@ -96,4 +97,18 @@ test("6.2 · a run whose only file does not load writes that file's failure and 
   const { folder, ran, cases } = await reported({ "missing.browser.test.ts": BROKEN["missing.browser.test.ts"]!.body });
   assert.equal(ran.status, 1, ran.output);
   assertNamesUnloaded(cases(), folder, ["missing.browser.test.ts"], ran.output);
+});
+
+test("6.2 · a load failure whose error names no file, as a missing named export's does, is written as one failure of the test folder carrying that error, whether or not another file is sound", async () => {
+  const importing = `import { gone } from "./helper.js";\ntest("uses it", async () => { expect(gone).toBe(1); });`;
+  const helper = { "helper.js": "export const here = 1;\n" };
+  for (const others of [{}, { "sound.browser.test.ts": `test("sound", async () => {});` }]) {
+    const { folder, ran, cases } = await reported({ "no-export.browser.test.ts": importing, ...others }, {}, helper);
+    assert.equal(ran.status, 1, ran.output);
+    const written = cases();
+    assert.deepEqual(written.map(({ name, file, suites, status }) => ({ name, file, suites, status })),
+      [{ name: "a browser test file that did not load", file: path.join(folder, "tests"), suites: [], status: "failed" }], ran.output);
+    assert.match(`${written[0]!.message}\n${written[0]!.body}`, /does not provide an export named 'gone'/);
+    assert.match(written[0]!.body, COULD_NOT_LOAD);
+  }
 });

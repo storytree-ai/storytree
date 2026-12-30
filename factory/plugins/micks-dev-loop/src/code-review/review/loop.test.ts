@@ -1488,6 +1488,30 @@ test("17.17 · a slice whose diff has not changed since its last review taken bu
   });
 });
 
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose change now touches another listed contract, by a test file hunk naming its number, is briefed requiring that contract, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts: [, kept] } = await plan(library);
+    const { story } = (await library.get(capability))!.fields as { story: string };
+    await library.editStory(story, { title: "Library" });
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const codeOnly = "diff --git a/packages/library/src/a.ts b/packages/library/src/a.ts\n+export const a = 1;";
+    const first = await reviews.brief(library, codeChange, codeOnly);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    const withTest = `${codeOnly}\ndiff --git a/packages/library/src/a.test.ts b/packages/library/src/a.test.ts\n+test("1.2 · A good email is kept", () => {});`;
+    const second = await reviews.brief(library, codeChange, withTest);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, withTest), (error: Error) => error.message.includes("code slice") && error.message.includes("nothing new to review"));
+  });
+});
+
 test("17.19 · a slice's brief is refused while a hit its last review taken made has no recorded answer, naming that hit and not the one answered, and the quality answer command, recording no brief; once answered, the next brief is the slice's second iteration", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);

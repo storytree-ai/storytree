@@ -1,0 +1,24 @@
+[Unit]
+Description=storytree GitHub token helper
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=storytree-github-token
+StateDirectory=storytree-github-token
+StateDirectoryMode=0700
+RuntimeDirectory=storytree-github-token
+RuntimeDirectoryMode=0750
+ExecStart=/opt/storytree-github-token/node /opt/storytree-github-token/token-helper.mjs /var/lib/storytree-github-token /run/storytree-github-token/token.sock
+Restart=always
+RestartSec=2
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

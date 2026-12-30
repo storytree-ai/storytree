@@ -1,78 +1,80 @@
-import { createPrivateKey, sign } from "node:crypto";
-import { chmod, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, lstat, readFile, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { renameIntoPlace } from "@storytree/file-replacement";
 
+import { API, HEADERS, requestToken } from "./app-token.mjs";
 import { poolConfig } from "./pool-config.mjs";
 
 export const GH_WRAPPER = resolve(fileURLToPath(new URL("../box/gh", import.meta.url)));
 const SCRIPT = fileURLToPath(import.meta.url);
-const API = "https://api.github.com";
-const RENEW_MS = 10 * 60_000;
-const HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+const HELPER_LIMIT_MS = 30_000;
 
 export const appFolder = (home = homedir()) => join(home, ".storytree", "github-app");
 
-async function appFiles(home) {
+async function helperSocket(home) {
+  const socket = join(appFolder(home), "helper.sock");
+  try { await lstat(socket); }
+  catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw new Error(`automation's App: the token helper's socket could not be looked for (${error.code}: ${socket})`);
+  }
+  return socket;
+}
+
+function askHelper(socket) {
+  return new Promise((done, fail) => {
+    const refuse = (why) => fail(new Error(`automation's App: the token helper ${why} (${socket})`));
+    const connection = createConnection(socket);
+    const timer = setTimeout(() => {
+      connection.destroy();
+      refuse(`did not answer within ${HELPER_LIMIT_MS / 1000} s`);
+    }, HELPER_LIMIT_MS);
+    let text = "";
+    connection.setEncoding("utf8");
+    connection.on("data", (chunk) => { text += chunk; });
+    connection.on("error", (error) => refuse(`could not be reached: ${error.code}`));
+    connection.on("close", () => clearTimeout(timer));
+    connection.on("end", () => {
+      let reply;
+      try { reply = JSON.parse(text); }
+      catch { return refuse("closed without a readable answer"); }
+      if (reply?.token && reply.name) done(reply);
+      else refuse(`gave no token${reply?.error ? `: ${reply.error}` : ""}`);
+    });
+  });
+}
+
+async function cachedToken(file) {
+  try { return JSON.parse(await readFile(file, "utf8")); }
+  catch { return undefined; }
+}
+
+async function appToken({ home, now, fetch }) {
+  const socket = await helperSocket(home);
+  if (socket) return askHelper(socket);
   const folder = appFolder(home);
-  const mode = async (path, what) => {
-    try { return (await stat(path)).mode & 0o777; }
-    catch { throw new Error(`automation's App: no ${what} (${path})`); }
-  };
-  if (await mode(folder, "App folder") !== 0o700) throw new Error(`automation's App: ${folder} must be mode 0700`);
-  await mode(join(folder, "automation.json"), "automation.json");
-  if (await mode(join(folder, "automation.pem"), "automation.pem") !== 0o600) throw new Error(`automation's App: ${join(folder, "automation.pem")} must be mode 0600`);
-  let app;
-  try { app = JSON.parse(await readFile(join(folder, "automation.json"), "utf8")); }
-  catch { throw new Error(`automation's App: ${join(folder, "automation.json")} is not readable JSON`); }
-  let key;
-  try { key = createPrivateKey(await readFile(join(folder, "automation.pem"), "utf8")); }
-  catch { throw new Error(`automation's App: ${join(folder, "automation.pem")} holds no readable private key`); }
-  return { folder, app, key };
-}
-
-const base64url = (value) => Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64url");
-
-function appJwt(app, key, now) {
-  const iat = Math.floor(now / 1000) - 60;
-  const unsigned = `${base64url({ alg: "RS256", typ: "JWT" })}.${base64url({ iat, exp: iat + 600, iss: app.appId })}`;
-  let signature;
-  try { signature = sign("sha256", Buffer.from(unsigned), key).toString("base64url"); }
-  catch { throw new Error("automation's App: its key could not sign"); }
-  return `${unsigned}.${signature}`;
-}
-
-async function cachedToken(file, now) {
-  try {
-    const { token, expiresAt } = JSON.parse(await readFile(file, "utf8"));
-    return token && Date.parse(expiresAt) - now >= RENEW_MS ? token : undefined;
-  } catch { return undefined; }
+  const cache = join(folder, "automation.token.json");
+  const held = await cachedToken(cache);
+  const given = await requestToken(folder, { held, now, fetch });
+  if (given.token !== held?.token) {
+    const temporary = `${cache}.${process.pid}.tmp`;
+    await writeFile(temporary, JSON.stringify({ token: given.token, expiresAt: given.expiresAt }), { mode: 0o600 });
+    await chmod(temporary, 0o600);
+    await renameIntoPlace(temporary, cache);
+  }
+  return given;
 }
 
 export async function installationToken({ home = homedir(), now = Date.now, fetch = globalThis.fetch } = {}) {
-  const { folder, app, key } = await appFiles(home);
-  const cache = join(folder, "automation.token.json");
-  const at = now();
-  const cached = await cachedToken(cache, at);
-  if (cached) return cached;
-  const response = await fetch(`${API}/app/installations/${app.installationId}/access_tokens`, {
-    method: "POST", headers: { ...HEADERS, authorization: `Bearer ${appJwt(app, key, at)}` },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (response.status !== 201 || !body.token) throw new Error(`automation's App: GitHub made no installation token (${response.status}${body.message ? `: ${body.message}` : ""})`);
-  const temporary = `${cache}.${process.pid}.tmp`;
-  await writeFile(temporary, JSON.stringify({ token: body.token, expiresAt: body.expires_at }), { mode: 0o600 });
-  await chmod(temporary, 0o600);
-  await renameIntoPlace(temporary, cache);
-  return body.token;
+  return (await appToken({ home, now, fetch })).token;
 }
 
 export async function botAuthor({ home = homedir(), now = Date.now, fetch = globalThis.fetch } = {}) {
-  const token = await installationToken({ home, now, fetch });
-  const { name } = JSON.parse(await readFile(join(appFolder(home), "automation.json"), "utf8"));
+  const { token, name } = await appToken({ home, now, fetch });
   const login = `${name}[bot]`;
   const response = await fetch(`${API}/users/${encodeURIComponent(login)}`, { headers: { ...HEADERS, authorization: `Bearer ${token}` } });
   const user = await response.json().catch(() => ({}));

@@ -3142,3 +3142,158 @@ test("25.29 · an equal respelling made under another matcher or on another subj
     "a looser matcher": ["`assert.equal(count(), 1)` is loosened to `assert.notEqual(count(), +1)`"],
   });
 });
+
+const swappedForEach = (changes: Readonly<Record<string, readonly [string, string, ...string[]]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, now]]) => [change, listedFor([was], [now])]));
+const eachGone = (changes: Readonly<Record<string, readonly [string, string, string]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, , subject]]) => [change, [goneUnreplaced(was, subject)]]));
+const PATCHED = "assert.deepEqual(patchEdits(patch), edits)";
+const PATCHED_IN_FOLDER = "assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits)";
+
+test("25.31 · an asserted call that gains one argument or several after the old ones, awaited as before, with the same matcher and expected value, is not listed", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "the friction's own call": [PATCHED, PATCHED_IN_FOLDER],
+    "several arguments": ["assert.equal(grade(5), \"big\")", "assert.equal(grade(5, scale, {strict: true}), \"big\")"],
+    "no old arguments": ["assert.deepEqual(list(), [\"a\"])", "assert.deepEqual(list(root), [\"a\"])"],
+    "a method": ["assert.equal(store.count(\"open\"), 3)", "assert.equal(store.count(\"open\", since), 3)"],
+    "an awaited call": ["assert.equal(await count(db), 3)", "assert.equal(await count(db, \"demo\"), 3)"],
+    "a call re-wrapped over lines": [PATCHED, "assert.deepEqual(\n    patchEdits(\n      patch,\n      SESSION_FOLDER,\n    ),\n    edits,\n  )"],
+    "a list argument kept": ["assert.equal(total([1, 2]), 3)", "assert.equal(total([1, 2], 0), 3)"],
+  };
+  assert.deepEqual(swappedForEach(changes), noneListed(changes));
+});
+
+test("25.31 · a call that gains an argument is not listed under each assert and expect matcher that states an expected value", () => {
+  const matchers: Record<string, (subject: string) => string> = {
+    "assert.equal": (subject) => `assert.equal(${subject}, 1)`,
+    "assert.strictEqual with a message": (subject) => `assert.strictEqual(${subject}, 1, "counted")`,
+    "assert.deepStrictEqual": (subject) => `assert.deepStrictEqual(${subject}, [1])`,
+    "assert.partialDeepStrictEqual": (subject) => `assert.partialDeepStrictEqual(${subject}, {n: 1})`,
+    "assert.notEqual": (subject) => `assert.notEqual(${subject}, 1)`,
+    "assert.notDeepStrictEqual": (subject) => `assert.notDeepStrictEqual(${subject}, [1])`,
+    "expect toBe": (subject) => `expect(${subject}).toBe(1)`,
+    "expect toEqual": (subject) => `expect(${subject}).toEqual([1])`,
+    "expect toStrictEqual": (subject) => `expect(${subject}).toStrictEqual([1])`,
+    "expect toHaveLength": (subject) => `expect(${subject}).toHaveLength(1)`,
+    "expect not.toBe": (subject) => `expect(${subject}).not.toBe(1)`,
+    "expect resolves.toEqual": (subject) => `expect(${subject}).resolves.toEqual([1])`,
+  };
+  const changes: Record<string, readonly [string, string]> = Object.fromEntries(Object.entries(matchers).map(([matcher, assertion]) => [matcher, [assertion("count(db)"), assertion("count(db, since)")] as const]));
+  assert.deepEqual(swappedForEach(changes), noneListed(changes));
+});
+
+test("25.31 · a call inside a larger subject that gains an argument, alone or with other calls in it, is not listed", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a property of the result": ["assert.equal(rows(db).length, 2)", "assert.equal(rows(db, \"open\").length, 2)"],
+    "an item of the result": ["assert.equal(rows(db)[0].name, \"a\")", "assert.equal(rows(db, \"open\")[0].name, \"a\")"],
+    "a method on the result": ["assert.deepEqual(rows(db).map((row) => row.id), [1])", "assert.deepEqual(rows(db, \"open\").map((row) => row.id), [1])"],
+    "an argument of another call": ["assert.deepEqual(sorted(rows(db)), [1])", "assert.deepEqual(sorted(rows(db, \"open\")), [1])"],
+    "both the outer call and the inner one": ["assert.deepEqual(sorted(rows(db)), [1])", "assert.deepEqual(sorted(rows(db, \"open\"), byId), [1])"],
+    "two calls side by side": ["assert.equal(total(a) + total(b), 3)", "assert.equal(total(a, tax) + total(b, tax), 3)"],
+    "a call in a chain": ["assert.equal(db.table(\"a\").count(), 1)", "assert.equal(db.table(\"a\", live).count(), 1)"],
+    "an awaited call": ["assert.equal((await load(a)).name, \"a\")", "assert.equal((await load(a, db)).name, \"a\")"],
+    "a call in a callback": ["assert.deepEqual(ids.map((id) => load(id)), [1])", "assert.deepEqual(ids.map((id) => load(id, db)), [1])"],
+    "a call in an expect subject": ["expect(rows(db).length).toBe(2)", "expect(rows(db, \"open\").length).toBe(2)"],
+  };
+  assert.deepEqual(swappedForEach(changes), noneListed(changes));
+});
+
+test("25.31 · one added longer call answers one lost assertion, of its own old arguments and expected value, and only in the test it is added to", () => {
+  const first = "assert.equal(f(a), 1)";
+  const second = "assert.equal(f(b), 1)";
+  const other = "assert.equal(f(a), 2)";
+  const longer = "assert.equal(f(a, x), 1)";
+  const elsewhere = (one: readonly string[], two: readonly string[]): string => logging(one) + logging(two).replace("3.1 · logs", "3.2 · other logs");
+  assert.deepEqual(scanWeakenings({ [FILE]: elsewhere([first], []) }, { [FILE]: elsewhere([], [longer]) }).map(({ test: title, what }) => ({ title, what })), [{ title: "3.1 · logs", what: goneUnreplaced(first, "f(a)") }]);
+  assert.deepEqual(listedFor([first, longer], [longer]), [goneUnreplaced(first, "f(a)")]);
+  assert.deepEqual(listedForEach({
+    "two lost, one added": [[first, first], [longer]],
+    "two lost, two added": [[first, first], [longer, "assert.equal(f(a, y), 1)"]],
+    "another old argument": [[first, second], [longer]],
+    "another expected value": [[other, first], [longer]],
+  }), {
+    "two lost, one added": [goneUnreplaced(first, "f(a)")],
+    "two lost, two added": [],
+    "another old argument": [goneUnreplaced(second, "f(b)")],
+    "another expected value": [goneUnreplaced(other, "f(a)")],
+  });
+});
+
+test("25.31 · a subject changed in any way but arguments gained after the old ones is still listed as removed, where the plain gained argument beside it is not", () => {
+  const changes: Record<string, readonly [string, string, string]> = {
+    "an old argument changed": ["assert.equal(f(a), 1)", "assert.equal(f(b, x), 1)", "f(a)"],
+    "old arguments reordered": ["assert.equal(f(a, b), 1)", "assert.equal(f(b, a, x), 1)", "f(a, b)"],
+    "an argument gained before": ["assert.equal(f(a), 1)", "assert.equal(f(x, a), 1)", "f(a)"],
+    "an argument gained between": ["assert.equal(f(a, b), 1)", "assert.equal(f(a, x, b), 1)", "f(a, b)"],
+    "an argument lost": ["assert.equal(f(a, b), 1)", "assert.equal(f(a), 1)", "f(a, b)"],
+    "another function": ["assert.equal(f(a), 1)", "assert.equal(g(a, x), 1)", "f(a)"],
+    "another receiver": ["assert.equal(store.count(a), 1)", "assert.equal(cache.count(a, x), 1)", "store.count(a)"],
+    "an await added": ["assert.equal(f(a), 1)", "assert.equal(await f(a, x), 1)", "f(a)"],
+    "an await dropped": ["assert.equal(await f(a), 1)", "assert.equal(f(a, x), 1)", "await f(a)"],
+    "an optional call": ["assert.equal(f(a), 1)", "assert.equal(f?.(a, x), 1)", "f(a)"],
+    "wrapped in another call": ["assert.equal(f(a), 1)", "assert.equal(wrap(f(a, x)), 1)", "f(a)"],
+    "another property": ["assert.equal(f(a).length, 1)", "assert.equal(f(a, x).size, 1)", "f(a).length"],
+    "another index": ["assert.equal(f(a)[0], 1)", "assert.equal(f(a, x)[1], 1)", "f(a)[0]"],
+    "another operator": ["assert.equal(f(a) + 1, 2)", "assert.equal(f(a, x) - 1, 2)", "f(a) + 1"],
+    "a list argument growing": ["assert.equal(f([1]), 1)", "assert.equal(f([1, 2]), 1)", "f([1])"],
+    "a list argument growing as one is gained": ["assert.equal(f([1]), 1)", "assert.equal(f([1, 2], x), 1)", "f([1])"],
+    "an object argument gaining a key": ["assert.equal(f({a: 1}), 1)", "assert.equal(f({a: 1, b: 2}), 1)", "f({a: 1})"],
+    "a list subject growing": ["assert.deepEqual([a, b], both)", "assert.deepEqual([a, b, c], both)", "[a, b]"],
+  };
+  assert.deepEqual(swappedForEach(changes), eachGone(changes));
+  assert.deepEqual(listedFor([PATCHED], [PATCHED_IN_FOLDER]), []);
+});
+
+test("25.31 · a gained argument with another matcher or expected value, or on a check that states no expected value, is still listed as removed, where the same matcher and value are not", () => {
+  const changes: Record<string, readonly [string, string, string]> = {
+    "another expected value": ["assert.equal(f(a), 1)", "assert.equal(f(a, x), 2)", "f(a)"],
+    "a stricter matcher": ["assert.equal(f(a), 1)", "assert.strictEqual(f(a, x), 1)", "f(a)"],
+    "a looser matcher": ["assert.deepEqual(f(a), rows)", "assert.ok(f(a, x))", "f(a)"],
+    "a negated matcher": ["expect(f(a)).toEqual(1)", "expect(f(a, x)).not.toEqual(1)", "f(a)"],
+    "expect in place of assert": ["assert.equal(f(a), 1)", "expect(f(a, x)).toBe(1)", "f(a)"],
+    "assert.ok": ["assert.ok(f(a))", "assert.ok(f(a, x))", "f(a)"],
+    "a bare assert": ["assert(f(a))", "assert(f(a, x))", "f(a)"],
+    "assert.throws": ["assert.throws(() => f(a))", "assert.throws(() => f(a, x))", "() => f(a)"],
+    "expect toBeTruthy": ["expect(f(a)).toBeTruthy()", "expect(f(a, x)).toBeTruthy()", "f(a)"],
+  };
+  assert.deepEqual(swappedForEach(changes), eachGone(changes));
+  assert.deepEqual(listedFor(["assert.equal(f(a), 1)"], ["assert.equal(f(a, x), 1)"]), []);
+});
+
+test("25.31 · a slice, subarray, substring, substr or split that gains an argument is still listed as removed, where another call gaining one beside it is not", () => {
+  const changes: Record<string, readonly [string, string, string]> = {
+    "slice": ["assert.equal(text.slice(2), \"c\")", "assert.equal(text.slice(2, 3), \"c\")", "text.slice(2)"],
+    "slice with no old argument": ["assert.deepEqual(list.slice(), [1])", "assert.deepEqual(list.slice(1), [1])", "list.slice()"],
+    "subarray": ["assert.deepEqual(bytes.subarray(0), head)", "assert.deepEqual(bytes.subarray(0, 4), head)", "bytes.subarray(0)"],
+    "substring": ["assert.equal(text.substring(1), \"b\")", "assert.equal(text.substring(1, 2), \"b\")", "text.substring(1)"],
+    "substr": ["assert.equal(text.substr(1), \"b\")", "assert.equal(text.substr(1, 1), \"b\")", "text.substr(1)"],
+    "split": ["assert.deepEqual(text.split(\",\"), [\"a\"])", "assert.deepEqual(text.split(\",\", 1), [\"a\"])", "text.split(\",\")"],
+    "slice inside a larger subject": ["assert.equal(text.slice(2).length, 1)", "assert.equal(text.slice(2, 3).length, 1)", "text.slice(2).length"],
+    "slice inside a call that also gains": ["assert.equal(grade(text.slice(2)), 1)", "assert.equal(grade(text.slice(2, 3), x), 1)", "grade(text.slice(2))"],
+  };
+  assert.deepEqual(swappedForEach(changes), eachGone(changes));
+  const kept: Record<string, readonly [string, string]> = {
+    "a call whose result is sliced": ["assert.equal(read(file).slice(1), \"b\")", "assert.equal(read(file, \"utf8\").slice(1), \"b\")"],
+    "a call given a split": ["assert.equal(count(text.split(\",\")), 2)", "assert.equal(count(text.split(\",\"), seen), 2)"],
+  };
+  assert.deepEqual(swappedForEach(kept), noneListed(kept));
+});
+
+test("25.31 · a longer call does not answer an assertion whose old subject the change's added assertions still check with that matcher or a looser one, which is listed as re-pinned, loosened or removed", () => {
+  const first = "assert.equal(f(a), 1)";
+  const second = "assert.equal(f(a), 2)";
+  const rows = "assert.deepEqual(f(a), rows)";
+  const repinnedAs = "`assert.equal(f(a), 3)` expects `3` where it expected `1`";
+  assert.deepEqual(listedForEach({
+    "the same matcher": [[first], ["assert.equal(f(a), 3)", "assert.equal(f(a, x), 1)"]],
+    "a looser matcher": [[rows], ["assert.ok(f(a))", "assert.deepEqual(f(a, x), rows)"]],
+    "a looser matcher on a part of it": [[first], ["assert.ok(f(a).length)", "assert.equal(f(a, x), 1)"]],
+    "two lost, one still checked": [[first, second], ["assert.equal(f(a), 3)", "assert.equal(f(a, x), 1)", "assert.equal(f(a, x), 2)"]],
+  }), {
+    "the same matcher": [repinnedAs],
+    "a looser matcher": ["`assert.deepEqual(f(a), rows)` is loosened to `assert.ok(f(a))`"],
+    "a looser matcher on a part of it": ["`assert.equal(f(a), 1)` is loosened to `assert.ok(f(a).length)`"],
+    "two lost, one still checked": [goneUnreplaced(second, "f(a)"), repinnedAs],
+  });
+  assert.deepEqual(listedFor([first], ["assert.equal(f(a, x), 1)", "assert.equal(f(b), 3)"]), []);
+});

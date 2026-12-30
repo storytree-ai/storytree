@@ -1,5 +1,5 @@
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
-import { MissingReferenceError, SchemaError } from "../../records/index.js";
+import { inProject, MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { DecisionView } from "./decision-log.js";
 import { libraryNamed, PROJECT_INPUT, type Reachable } from "../named-library.js";
 import { editDecision, namesAPlace, recordDecision, type DecisionLibrary } from "./supersede.js";
@@ -52,12 +52,12 @@ export function idList(value: string | undefined, name: string): string[] | unde
   return ids;
 }
 
-async function viewOf(library: Pick<DecisionLibrary, "list" | "decision">, name: string): Promise<DecisionView> {
+async function viewOf(library: Pick<DecisionLibrary, "list" | "decision" | "name">, name: string): Promise<DecisionView> {
   const number = /^(?:adr-)?(\d+)$/i.exec(name)?.[1];
   const id = number === undefined ? name : (await library.list("decision")).find((record) => record.fields.number === Number(number))?.id;
-  if (id === undefined) throw new VerbRefusal(`no decision "${name}" in this project`);
+  if (id === undefined) throw new VerbRefusal(`no decision "${name}"${inProject(library.name)}`);
   const view = await library.decision(id);
-  if (view === null) throw new VerbRefusal(`no decision "${name}" in this project`);
+  if (view === null) throw new VerbRefusal(`no decision "${name}"${inProject(library.name)}`);
   return view;
 }
 
@@ -277,7 +277,7 @@ const compose = verb({
   async act({ decision, statement }, context: DecisionContext) {
     const id = (await viewOf(context.library, decision)).record.id;
     const composed = await context.library.composeStatement(id, statement, context.writer);
-    if (composed === null) throw new VerbRefusal(`no decision "${id}" in this project`);
+    if (composed === null) throw new VerbRefusal(`no decision "${id}"${inProject(context.library.name)}`);
     return { text: `Composed ${id}'s statement.` };
   },
 });

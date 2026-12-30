@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, loopThrough, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, inProject, liveRecord, loopThrough, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
@@ -189,7 +189,7 @@ export class Knowledge {
 
   async #liveDecision(id: string): Promise<SchemaRecord<"decision">> {
     const decision = await liveRecord(this.#records, id, ["decision"]);
-    if (decision === null) throw new RangeError(`${id} is not a live decision`);
+    if (decision === null) throw new RangeError(`${id} is not a live decision${inProject(this.#records.project)}`);
     return decision;
   }
 

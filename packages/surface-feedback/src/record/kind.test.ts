@@ -187,3 +187,20 @@ test("3.6 · routeFeedback to an increment or question copies that target's arc 
     assert.equal((await fieldsOf(lib, forClosed.id))?.arc, own.id, "an already routed closed note keeps its placement");
   });
 });
+
+test("3.7 · a feedback route replacing an FYI or question that does not exist is refused naming the project whose library was searched, and the note stays new", async () => {
+  await withProject(async (lib) => {
+    const arc = await workRecords(lib).createArc({ title: "Gear", intent: "An intent", endState: "An end state" });
+    const note = { text: "The gear menu hides the version", surface: "gear", version: "0.3.99", window: { width: 800, height: 600 }, theme: "light" as const, at: "2026-10-24T09:00:00.000Z" };
+    const sent = await sendFeedback(lib, note);
+    const { cursor } = await lib.changesSince(0);
+    for (const missing of ["fyi_000000000000", "question_000000000000"]) {
+      await assert.rejects(
+        routeFeedback(lib, sent.id, { route: "closed", arc: arc.id, routeReason: "Already said", replaces: [missing] }),
+        { name: "RangeError", message: `"${missing}" is no FYI or question in project "${lib.name}"; nothing was written` },
+      );
+    }
+    assert.equal((await fieldsOf(lib, sent.id))?.status, "new");
+    assert.deepEqual((await lib.changesSince(cursor)).changes, []);
+  });
+});

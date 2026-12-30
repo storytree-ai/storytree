@@ -42,9 +42,10 @@ test("13.2 · factory/plugins/micks-dev-loop/src/code-review/review/review.test.
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
 });
 
-test("13.2 · factory/plugins/micks-dev-loop/src/code-review/mutation/mutation.test.ts is an ALONE unit", () => {
-  const proof = "factory/plugins/micks-dev-loop/src/code-review/mutation/mutation.test.ts";
-  assert.ok(ALONE.includes(proof), ALONE.join(", "));
+test("13.2 · each of the eleven slow test files of the mutation report is an ALONE unit", () => {
+  const names = ["reach", "test-run", "slot-wait", "brief-report", "edited", "kill", "kill-named-break", "kill-increment", "kill-answer", "probe", "probe-copied"];
+  const proofs = names.map((name) => `factory/plugins/micks-dev-loop/src/code-review/mutation/${name}.test.ts`);
+  assert.deepEqual(proofs.filter((proof) => !ALONE.includes(proof)), [], ALONE.join(", "));
 });
 
 test("13.2 · factory/plugins/micks-dev-loop/src/desktop-lag.test.mjs is an ALONE unit", () => {

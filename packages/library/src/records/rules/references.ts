@@ -1,6 +1,10 @@
 import { unstorable, type SchemaRecord, type SchemaRecords } from "./records.js";
 import type { RecordType } from "./schema.js";
 
+export function inProject(project?: string): string {
+  return project === undefined ? "" : ` in project ${JSON.stringify(project)}`;
+}
+
 export class MissingReferenceError extends Error {
   readonly field: string;
   readonly id: string;
@@ -11,7 +15,7 @@ export class MissingReferenceError extends Error {
     const named = `field ${JSON.stringify(field)} names ${JSON.stringify(id)}`;
     const problem =
       found === undefined
-        ? `there is no ${expected} with that id${project === undefined ? "" : ` in project ${JSON.stringify(project)}`} (it is missing or retired)`
+        ? `there is no ${expected} with that id${inProject(project)} (it is missing or retired)`
         : `that is ${article(found)} ${found} record, not ${article(expected)} ${expected}`;
     super(`${named}: ${problem}${why === undefined ? "" : ` (${why})`}`);
     this.name = "MissingReferenceError";

@@ -106,7 +106,7 @@ export async function feedbackScreenshot(library: Pick<Library, "mediaFile">, id
   return (await library.mediaFile(id, element ? "element.jpg" : "screenshot.jpg"))?.bytes ?? null;
 }
 
-export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
+export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord" | "name">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
   const note = await library.get(id);
   if (note?.type !== "feedback") return null;
   await checkMessageLinks(library, route);

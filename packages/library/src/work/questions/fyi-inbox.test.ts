@@ -4,7 +4,11 @@ import { test } from "node:test";
 import { withStorytree, untyped } from "../../testing/library-api.js";
 import { later } from "../../map/health/testing/health-record.js";
 import { uniqueProjectName } from "../../testing/pg.js";
-import type { SchemaRecord } from "../../records/index.js";
+import { LIBRARY_SCHEMA } from "../../project/index.js";
+import { MemoryTransactions, SchemaRecords, type SchemaRecord } from "../../records/index.js";
+import { WorkInFlight } from "../index.js";
+import { checkMessageLinks } from "./message-links.js";
+import { refuseUnlessRuleAnswers } from "./rule-retirements.js";
 
 const ENGINES = { title: "Voice engines compared", description: "Three speech engines tried on the box", researched: "2026-11-05", findings: "One is fast enough" };
 const TWIN_BUILD = {
@@ -627,4 +631,30 @@ test("12.47 · recordFyi does not refuse an FYI with no reason whose replaces na
     const waiting = await fyi("The form is down", "PR #3", { reason: "broken" });
     await assert.rejects(fyi("It moved on again", "PR #3", { replaces: [asked.id, waiting.id] }), (error: unknown) => error instanceof Error && error.message.includes(waiting.id) && !error.message.includes(asked.id));
   });
+});
+
+test("12.51 · an FYI or question replacing an FYI or question that does not exist, and a retirement by the prep naming a question or citing a decision that is not live, are refused naming the project whose library was searched, writing nothing, and no project where there is no name", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const arc = await lib.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+    const open = await lib.raiseQuestion({ arc: arc.id, ...ASKED });
+    const { cursor } = await lib.changesSince(0);
+
+    for (const missing of ["fyi_000000000000", "question_000000000000"]) {
+      const refusal = { name: "RangeError", message: `"${missing}" is no FYI or question in project "${name}"; nothing was written` };
+      await assert.rejects(lib.recordFyi(untyped({ title: "Refused", what: "No", about: "PR #31", by: "watcher", replaces: [missing] })), refusal, "recordFyi");
+      await assert.rejects(lib.raiseQuestion(untyped({ arc: arc.id, ...ASKED, replaces: [missing] })), refusal, "raiseQuestion");
+    }
+    const why = "The standing rule already answers it";
+    await assert.rejects(lib.retireQuestionByRule(open.id, { rule: "decision_000000000000", why }), { name: "RangeError", message: `rule "decision_000000000000" is not a live decision in project "${name}"` });
+    await assert.rejects(lib.retireQuestionByRule("question_000000000000", { rule: "decision_000000000000", why }), { name: "RangeError", message: `"question_000000000000" is not an open question: no question of that id is live in project "${name}"` });
+    assert.deepEqual((await lib.changesSince(cursor)).changes, []);
+  });
+
+  await assert.rejects(checkMessageLinks({ get: async () => null }, { replaces: ["fyi_000000000000"] }), { name: "RangeError", message: '"fyi_000000000000" is no FYI or question in this project; nothing was written' });
+  const unnamed = new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA);
+  const open = await new WorkInFlight(unnamed).raiseQuestion({ arc: (await new WorkInFlight(unnamed).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" })).id, ...ASKED });
+  await assert.rejects(refuseUnlessRuleAnswers(unnamed, open.id, { rule: "decision_000000000000", why: "w" }), { name: "RangeError", message: 'rule "decision_000000000000" is not a live decision' });
+  await assert.rejects(refuseUnlessRuleAnswers(unnamed, "question_000000000000", { rule: "decision_000000000000", why: "w" }), { name: "RangeError", message: '"question_000000000000" is not an open question: no question of that id is live here' });
 });

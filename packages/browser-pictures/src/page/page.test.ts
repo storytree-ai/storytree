@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { get } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { chromium, type Browser, type LaunchOptions, type Page } from "playwright-core";
 
 import { removeTemp, scaled, waitUntil } from "@storytree/test-waits";
@@ -29,6 +29,15 @@ function readPage(url: string): Promise<string> {
   });
 }
 
+function withoutHostPlaywright(t: TestContext): void {
+  for (const name of ["CAPTURE_PLAYWRIGHT", "PLANET_PLAYWRIGHT", "STORYTREE_PLAYWRIGHT"]) {
+    const before = process.env[name];
+    if (before === undefined) continue;
+    delete process.env[name];
+    t.after(() => { process.env[name] = before; });
+  }
+}
+
 test("3.1 · a capture whose browser disconnects but whose close never returns still ends, its server closed", { timeout: 10_000 }, async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-hung-close-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
@@ -38,6 +47,7 @@ test("3.1 · a capture whose browser disconnects but whose close never returns s
     isConnected: () => true,
     close() { setImmediate(() => events.emit("disconnected")); return new Promise<void>(() => {}); },
   }) as unknown as Browser;
+  withoutHostPlaywright(t);
   t.mock.method(chromium, "launch", async () => browser);
   let origin = "";
   assert.equal(await withCapture({ folder, dist: folder, closeGraceMs: 0 }, async context => { origin = context.origin!; return "captured"; }), "captured");
@@ -52,6 +62,7 @@ test("4.2 · a capture named by its prefix or label keeps the other side-by-side
   mkdirSync(scratch, { recursive: true });
   for (const file of ["before-tunnel-1.png", "after-tunnel-1.png"]) writeFileSync(path.join(scratch, file), "earlier");
   const browser = Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;
+  withoutHostPlaywright(t);
   t.mock.method(chromium, "launch", async () => browser);
   assert.equal(await withCapture({ folder, name: "before" }, async ({ out }) => out), scratch);
   assert.deepEqual(readdirSync(scratch), ["after-tunnel-1.png"]);
@@ -62,6 +73,7 @@ test("2.6 · a capture that names no drawing launches its browser to draw in sof
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
   t.mock.method(console, "error", () => {});
   const asked: string[][] = [];
+  withoutHostPlaywright(t);
   t.mock.method(chromium, "launch", async (options: LaunchOptions) => {
     asked.push(options.args ?? []);
     return Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;

@@ -1,9 +1,6 @@
+import { inProject } from "./in-project.js";
 import { unstorable, type SchemaRecord, type SchemaRecords } from "./records.js";
 import type { RecordType } from "./schema.js";
-
-export function inProject(project?: string): string {
-  return project === undefined ? "" : ` in project ${JSON.stringify(project)}`;
-}
 
 export class MissingReferenceError extends Error {
   readonly field: string;

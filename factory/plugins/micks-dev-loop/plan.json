@@ -2249,11 +2249,11 @@
           }
         },
         {
-          "title": "17.17 · A slice whose diff has not changed since its last review taken, but whose contracts to answer have (the increment now names a capability or contract that review's brief did not hold, or no longer names one it did), is briefed, never refused as having nothing new to review",
-          "description": "storytree increment_d273819a06dd: its capabilities list was filled after both slices' first reviews, which its brief therefore listed no contract for; both slices' next briefs were refused as having nothing new to review (17.16), so contract 16.14 went unanswered.",
+          "title": "17.17 · A slice whose diff has not changed since its last review taken, but whose contracts to answer have (the increment now names a capability or contract that review's brief did not hold, or no longer names one it did; or a contract the slice lists is now touched by the change or planned by its increment, or no longer is), is briefed, never refused as having nothing new to review",
+          "description": "storytree increment_d273819a06dd: its capabilities list was filled after both slices' first reviews, which its brief therefore listed no contract for; both slices' next briefs were refused as having nothing new to review (17.16), so contract 16.14 went unanswered. storytree increment_60fabdd7ee12: a commit changing only a test that names another listed contract leaves the code slice's own diff and list as they were, while 15.56 now requires that contract of it.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can take a slice's review with nothing standing, add a capability to the increment without changing the diff, and see the slice's next brief issued holding that capability's contracts."
+            "reason": "A test can take a slice's review with nothing standing, add a capability to the increment without changing the diff, and see the slice's next brief issued holding that capability's contracts; and can take a clean code slice, commit only a test naming another listed contract, and see the next code brief issued requiring it, then refused again once taken."
           }
         },
         {

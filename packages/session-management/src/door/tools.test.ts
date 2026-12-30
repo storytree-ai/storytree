@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { connect } from "@storytree/library";
+import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+
+import { openActivityLog } from "../activity/index.js";
 import { sessionTools, type ToolCall } from "../index.js";
 
 type Act = (args: Record<string, unknown>, call: { owner: undefined; locate: { dataDir: string } }) => Promise<{ text: string; data?: Record<string, unknown> }>;
@@ -37,5 +41,28 @@ test("5.16 the claim and make_workspace tools take a reason longer than 40 chara
   const reason = "x".repeat(200);
   for (const [name, args] of [["claim", { capability: "capability_a", reason }], ["make_workspace", { increment: "increment_a", reason }]] as const) {
     await assert.rejects(acts.get(name)!(args, call), /read or wrote the library/, `${name} goes on to the library`);
+  }
+});
+
+test("21.3 · present_question of a question the library does not hold is refused naming the project searched", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const library = await storytree.openProject(project);
+    const acts = new Map<string, (args: Record<string, unknown>, call: ToolCall) => Promise<{ text: string; refused?: boolean }>>();
+    sessionTools().registerTools?.((name, _description, _input, act) => { acts.set(name, act as never); });
+    const call = { library, log, project, caller: { session: "claude-1", harness: "claude-code" }, folder: tmpdir(), quietMs: 60_000, writer: {} } as unknown as ToolCall;
+
+    const answer = await acts.get("present_question")!({ question: "question_000000000000" }, call);
+
+    assert.deepEqual([answer.refused, answer.text], [true, `There is no question question_000000000000 in project "${project}".`]);
+  } finally {
+    try {
+      await log.close();
+      await storytree.close();
+    } finally {
+      await dropTestProjects([project]);
+    }
   }
 });

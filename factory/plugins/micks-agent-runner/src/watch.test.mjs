@@ -3,7 +3,7 @@ import { execFile, spawn as spawnChild } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, posix } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -563,6 +563,18 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
   assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(configured.length, "it restarts once its configuration changes"); await configured.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its configuration changed: it restarted");
+});
+
+test("4.10 · every module watch.mjs imports, directly or through another, is named in WATCH_CODE", async () => {
+  const src = dirname(fileURLToPath(import.meta.url));
+  const reached = new Set(["watch.mjs"]);
+  for (const name of reached) {
+    const text = await readFile(join(src, name), "utf8");
+    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(posix.join(posix.dirname(name), path));
+  }
+  assert.ok(reached.has("queue.mjs") && reached.has("command.mjs"), `the walk followed watch.mjs's imports and theirs: ${[...reached]}`);
+  const unlisted = [...reached].filter((name) => !watching.WATCH_CODE.includes(`${RUNNER}/${name}`)).sort();
+  assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });
 
 test("4.42 · the look loop reads main's changes to the secret-check exemptions list once an hour, not on every look", async (t) => {

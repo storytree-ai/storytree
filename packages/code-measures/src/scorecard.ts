@@ -9,7 +9,7 @@ import { commitOf } from "./read.js";
 import { kindOf, linesOf } from "./source.js";
 import { planTreeOf, proposedTreeOf, type ProposedNode, type Tree, type TreeNode } from "./tree.js";
 import { movedBy, refactored, type Move, type Refactor, type Retarget, type Split } from "./tree-refactor.js";
-import { exportsOf, importsOf, treeStructureOf, type Import, type OutsideImport, type TreeStructure } from "./tree-structure.js";
+import { exportsOf, importsOf, reexportsOf, treeStructureOf, type Import, type Inversion, type OutsideImport, type TreeStructure } from "./tree-structure.js";
 
 export const MERGE_LIFT = 2;
 export const FAMILY_LIFT = 1;
@@ -55,10 +55,10 @@ function leadsOf(tree: Tree, pairs: readonly Pair[]): Lead[] {
   return leads;
 }
 
-export function scorecardOf({ tree, units, imports, exports, refactor, outside, lines }: { tree: Tree; units: readonly { files: readonly string[] }[]; imports: readonly Import[]; exports?: ReadonlyMap<string, readonly string[]>; refactor?: Refactor; outside?: readonly OutsideImport[]; lines?: ReadonlyMap<string, number> }): Scorecard {
-  const shaped = refactor === undefined ? { imports, exports } : refactored(imports, exports, refactor);
+export function scorecardOf({ tree, units, imports, exports, refactor, outside, lines, reexports }: { tree: Tree; units: readonly { files: readonly string[] }[]; imports: readonly Import[]; exports?: ReadonlyMap<string, readonly string[]>; refactor?: Refactor; outside?: readonly OutsideImport[]; lines?: ReadonlyMap<string, number>; reexports?: ReadonlySet<string> }): Scorecard {
+  const shaped = refactor === undefined ? { imports, exports, reexports } : refactored(imports, exports, refactor, reexports);
   const moved = movedBy(refactor?.moves ?? []);
-  const structure = treeStructureOf(tree, shaped.imports, shaped.exports, outside?.map((one) => ({ ...one, to: moved(one.to) })), lines === undefined ? undefined : new Map([...lines].map(([file, count]) => [moved(file), count])));
+  const structure = treeStructureOf(tree, shaped.imports, shaped.exports, outside?.map((one) => ({ ...one, to: moved(one.to) })), lines === undefined ? undefined : new Map([...lines].map(([file, count]) => [moved(file), count])), shaped.reexports);
   const placed = units.map((unit) => ({ ...unit, files: unit.files.map(moved) }));
   const pairs = pairsOf(placed, tree.ownerOf);
   return {
@@ -71,6 +71,13 @@ export function scorecardOf({ tree, units, imports, exports, refactor, outside, 
 const two = (value: number): string => value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 const percent = (share: number): string => `${(share * 100).toLocaleString("en-GB", { maximumFractionDigits: 1 })}%`;
 const orNone = (value: number | null, shown: (value: number) => string = two): string => (value === null ? "none" : shown(value));
+
+export function inversionNote({ planned, reexports }: Pick<Inversion, "planned" | "reexports">): string {
+  const recorded = planned === null
+    ? "the plan cannot say: an end stands for no planned capability"
+    : planned ? "the plan records this direction as a dependency" : "the plan records no dependency in this direction";
+  return reexports.length === 0 ? recorded : `${recorded}; the edge back comes only from files of re-exports: ${reexports.join(", ")}`;
+}
 
 export function scorecardText(card: Scorecard): string {
   const titles = new Map(card.nodes.map(({ id, title }) => [id, title]));
@@ -99,7 +106,7 @@ export function scorecardText(card: Scorecard): string {
     `  reuse       ${reuse.length === 0 ? "none" : "share of each dependency's exported names its consumer imports:"}`,
     ...reuse.map(({ consumer, dependency, used, exported, share }) => `    ${title(consumer)} → ${title(dependency)}: ${used} of ${exported} (${orNone(share, percent)})`),
     `  technical   ${technicalNames.length === 0 ? "no top-level node named for a technical layer" : `top-level nodes named for a technical layer: ${technicalNames.map(({ id, word }) => `${title(id)} (${word})`).join(", ")}`}`,
-    `  inverted    ${inversions.length === 0 ? "none: no edge in a sibling cycle runs from the more widely imported sibling" : `edges in a sibling cycle from the more widely imported sibling, by fan-in: ${inversions.map(({ parent, from, to, fanIn, imports }) => `under ${title(parent)}, ${title(from)} (fan-in ${fanIn.from}) → ${title(to)} (fan-in ${fanIn.to}) [${imports.map((one) => `${title(one.from)} → ${title(one.to)}: ${one.types.length === 0 ? "no types" : one.types.join(", ")}`).join("; ")}]`).join("; ")}`}`,
+    `  inverted    ${inversions.length === 0 ? "none: no edge in a sibling cycle runs from the more widely imported sibling" : `edges in a sibling cycle from the more widely imported sibling, by fan-in: ${inversions.map(({ parent, from, to, fanIn, imports, ...said }) => `under ${title(parent)}, ${title(from)} (fan-in ${fanIn.from}) → ${title(to)} (fan-in ${fanIn.to}) [${imports.map((one) => `${title(one.from)} → ${title(one.to)}: ${one.types.length === 0 ? "no types" : one.types.join(", ")}`).join("; ")}] ${inversionNote(said)}`).join("; ")}`}`,
     `  deep modules  each node's entry, its exported names and code lines against the code lines behind it: ${deepModules.summary.withEntry} of ${plural(deepModules.summary.nodes, "node")} with an entry, ${plural(deepModules.summary.exported, "exported name")} in ${plural(deepModules.summary.entryLines, "line")} against ${plural(deepModules.summary.behindLines, "line")} behind them`,
     ...deepModules.nodes.map(({ id, entry, exported, entryLines, behindLines }) => `    ${title(id)}: entry ${entry ?? "none"}, ${plural(exported, "exported name")}, ${plural(entryLines, "line")} against ${plural(behindLines, "line")} behind it`),
     `  unplaced    ${unplaced.length === 0 ? "none" : `${unplaced.length} source file${unplaced.length === 1 ? "" : "s"} in no node:`}`,
@@ -175,7 +182,7 @@ function plannedTreeOf({ survey }: ScorecardGround, found: PlanStory): { planned
     : path.posix.normalize(`${packageFolder(found)}/${file}`.replaceAll("\\", "/"));
   const isSource = (file: string): boolean => kindOf({ path: file, text: "" }) === "source";
   const planned = planTreeOf(
-    found.capabilities.map(({ id, title, parent }) => ({ id, title, ...(parent === undefined ? {} : { parent }) })),
+    found.capabilities.map(({ id, title, parent, dependsOn }) => ({ id, title, dependsOn, ...(parent === undefined ? {} : { parent }) })),
     [...found.capabilities.map(({ id }) => id), undefined].flatMap((capability) => (read?.files ?? [])
       .filter((file) => file.capability === capability)
       .map((file) => ({ path: pathname(file.path), ...(capability === undefined ? {} : { capability }) }))).filter((file) => isSource(file.path)),
@@ -204,7 +211,7 @@ export async function storyScorecardOf(ground: ScorecardGround, found: PlanStory
   const tree = proposed === undefined ? planned : proposedTreeOf(proposed, planned);
   const paths = [...Object.keys(planned.ownerOf), ...planned.unplaced];
   const files = await Promise.all(paths.map(async (file) => ({ path: file, text: await readFile(path.join(folder, file), "utf8").catch(() => "") })));
-  return scorecardOf({ tree, units, imports: importsOf(files), exports: exportsOf(files), lines: new Map(files.map((file) => [file.path, linesOf(file)])), outside, ...(proposed === undefined ? {} : { refactor: proposed }) });
+  return scorecardOf({ tree, units, imports: importsOf(files), exports: exportsOf(files), lines: new Map(files.map((file) => [file.path, linesOf(file)])), outside, reexports: reexportsOf(files), ...(proposed === undefined ? {} : { refactor: proposed }) });
 }
 
 async function storyAt({ folder, library, story }: { readonly folder: string; readonly library: Pick<Library, "projectTree">; readonly story: string }): Promise<{ ground: ScorecardGround; found: PlanStory }> {

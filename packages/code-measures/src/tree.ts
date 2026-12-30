@@ -13,6 +13,10 @@ export interface Tree {
   readonly nodes: readonly TreeNode[];
   readonly ownerOf: Readonly<Record<string, string>>;
   readonly unplaced: readonly string[];
+  readonly planned?: {
+    readonly capabilitiesOf: Readonly<Record<string, readonly string[]>>;
+    readonly dependsOn: Readonly<Record<string, readonly string[]>>;
+  };
 }
 
 export interface ProposedNode {
@@ -32,14 +36,18 @@ const numberOf = (title: string): number | undefined => {
 
 const nodeOf = ({ id, title, parent, entry }: TreeNode): TreeNode => ({ id, title, ...(parent === undefined ? {} : { parent }), ...(entry === undefined ? {} : { entry }) });
 
-export function planTreeOf(capabilities: readonly TreeNode[], files: readonly { path: string; capability?: string }[]): Tree {
+export function planTreeOf(capabilities: readonly (TreeNode & { readonly dependsOn?: readonly string[] })[], files: readonly { path: string; capability?: string }[]): Tree {
   const ownerOf: Record<string, string> = {};
   const unplaced: string[] = [];
   for (const { path, capability } of files) {
     if (capability === undefined) unplaced.push(path);
     else ownerOf[path] = capability;
   }
-  return { nodes: capabilities.map(nodeOf), ownerOf, unplaced };
+  const planned = {
+    capabilitiesOf: Object.fromEntries(capabilities.map(({ id }) => [id, [id]])),
+    dependsOn: Object.fromEntries(capabilities.map(({ id, dependsOn = [] }) => [id, dependsOn])),
+  };
+  return { nodes: capabilities.map(nodeOf), ownerOf, unplaced, planned };
 }
 
 export function proposedTreeOf(proposal: { readonly nodes: readonly ProposedNode[] } & Refactor, planned: Tree): Tree {
@@ -72,5 +80,12 @@ export function proposedTreeOf(proposal: { readonly nodes: readonly ProposedNode
     }
   }
   const storyFiles = new Set([...Object.keys(plan.ownerOf), ...plan.unplaced, ...splits.flatMap(({ into }) => Object.keys(into)), ...(proposal.retargets ?? []).flatMap(({ to }) => (to === undefined ? [] : [to]))]);
-  return { nodes: proposal.nodes.map(nodeOf), ownerOf, unplaced: [...storyFiles].filter((path) => !gone.has(path) && ownerOf[path] === undefined) };
+  const standsFor = ({ id, capabilities = [] }: ProposedNode): string[] => planned.nodes
+    .filter((capability) => {
+      const number = numberOf(capability.title);
+      return capability.id === id || (number !== undefined && capabilities.includes(number));
+    })
+    .map((capability) => capability.id);
+  const stood = { capabilitiesOf: Object.fromEntries(proposal.nodes.map((node) => [node.id, standsFor(node)])), dependsOn: planned.planned?.dependsOn ?? {} };
+  return { nodes: proposal.nodes.map(nodeOf), ownerOf, unplaced: [...storyFiles].filter((path) => !gone.has(path) && ownerOf[path] === undefined), planned: stood };
 }

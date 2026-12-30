@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
 import type { SchemaRecord } from "@storytree/library";
-import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, type VerbContext, type VerbFamily } from "@storytree/library/verbs";
 
 import { feedbackScreenshot, routeFeedback, type FeedbackRoute } from "../record/kind.js";
 
@@ -22,7 +22,7 @@ function lineOf({ id, fields }: Note): string {
 
 async function noteOf(context: VerbContext, id: string): Promise<Note> {
   const record = await context.library.get(id);
-  if (record === null) throw new VerbRefusal(`no feedback note "${id}" in this project`, { next: [{ command: "feedback list", why: "see the notes waiting" }] });
+  if (record === null) throw new VerbRefusal(`no feedback note "${id}"${inProject(context.library.name)}`, { next: [{ command: "feedback list", why: "see the notes waiting" }] });
   if (record.type !== "feedback") throw new VerbRefusal(`${id} is ${a(record.type)}, not a feedback note`);
   return record as Note;
 }
@@ -142,7 +142,7 @@ const route = verb({
       if (arc !== undefined) throw new VerbRefusal(`a note routed to ${a(kind)} takes its arc from its --target: pass no --arc`, { misuse: true });
       if (target === undefined) throw new VerbRefusal(`a note routed to ${a(kind)} names it with --target`, { misuse: true });
       const record = await context.library.get(target);
-      if (record?.type !== kind) throw new VerbRefusal(`${target} is ${record === null ? "no live record" : a(record.type)}, not ${a(kind)}`);
+      if (record?.type !== kind) throw new VerbRefusal(`${target} is ${record === null ? `no live record${inProject(context.library.name)}` : a(record.type)}, not ${a(kind)}`);
     }
     const note = await noteOf(context, feedback);
     if (note.fields.status !== "new") throw new VerbRefusal(`${note.id} is already routed: ${note.fields.route}${note.fields.routedTo === undefined ? "" : ` ${note.fields.routedTo}`}`);

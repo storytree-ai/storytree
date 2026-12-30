@@ -5,6 +5,7 @@ export { consumersOf, fieldValue, judgedByLines, mounted, VerbRefusal } from "..
 export type { Absent, Consumer, DoorWords, InputOf, Step, VerbAnswer, VerbInput, VerbInputs, VerbPlace, VerbValue } from "../../verbs/verb.js";
 export { WHERE_INPUTS, whereOf, writtenLibrary } from "../../project/shared/where.js";
 export type { WhereNamed } from "../../project/shared/where.js";
+export { inProject } from "../../records/rules/in-project.js";
 
 export type VerbContext = ProtocolContext<Library, Pick<Storytree, "ownDatabase">>;
 

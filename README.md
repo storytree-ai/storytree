@@ -68,9 +68,10 @@ Claude Code or Codex the way you do now, and storytree shows you what is being b
 
 ### A forest that grows as stories land
 
-Each project is a forest, like storytree's own at the top of this page. Each island is one story:
-one thing the project lets someone do, and the code that does it. An island grows as the work on
-its story lands, so the shape of the forest is the shape of the project.
+Each project is a forest, like storytree's own at the top of this page. Each island is one story.
+A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.
+Its code lives in one package. An island grows as the work on its story lands, so the shape of the
+forest is the shape of the project.
 
 ### The plan, and where each piece of it stands
 

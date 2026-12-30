@@ -5,7 +5,9 @@ import { CONCEPTS } from "@storytree/shown-words";
 
 import { cardOf, KINDS } from "./index.js";
 
-test("1.1 · every kind has a card with a title and a line at once, and what, why, how and its decisions for More", () => {
+const ADOPTED_STORY_DEFINITION = "A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.";
+
+test("1.1 · every kind has a card with a title and a line at once, and what, why, how and its decisions for More; the story card quotes the adopted definition", () => {
   assert.deepEqual([...KINDS], ["empty", "factory", "role", "note", "check", "arc", "story", "capability", "claim", "health", "decision", "question"]);
   for (const field of ["title", "line", "what", "why", "how", "comes"] as const) {
     const said = KINDS.map(kind => cardOf(kind)[field].trim());
@@ -14,6 +16,10 @@ test("1.1 · every kind has a card with a title and a line at once, and what, wh
   }
   for (const kind of KINDS) assert.equal(cardOf(kind).kind, kind);
   assert.ok(cardOf("story").decisions.some(decision => decision.number === 819));
+  const story = cardOf("story");
+  const storyCopy = [story.line, story.what, story.why, story.how].join("\n");
+  assert.ok(storyCopy.includes(ADOPTED_STORY_DEFINITION), `the story card lacks the adopted sentence: ${storyCopy}`);
+  assert.ok(!storyCopy.includes("A story is one journey a user of your project can take"), `the story card retains the old user-journey wording: ${storyCopy}`);
   assert.ok(cardOf("empty").decisions.some(decision => decision.number === 1048));
   assert.match(cardOf("empty").line, /fills as your agent builds/);
   const factory = cardOf("factory");

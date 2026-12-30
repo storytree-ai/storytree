@@ -26,7 +26,7 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
 export { reachOf, readFailures, FOLLOWERS };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs"]
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);

@@ -197,7 +197,6 @@ function rendererClosure(packages, { files, folders, dirs }) {
 const LAUNCHERS = {
   "apps/desktop/src/capture/index.ts": ["launch", "runCapture", "withCapture"],
   "apps/desktop/src/capture/runner.ts": ["runCapture", "withCapture"],
-  "apps/desktop/src/capture/launch.ts": ["launch"],
 };
 const NAMED_IMPORT = /\bimport\s*\{([^}]*)\}\s*from\s*["'](\.{1,2}\/[^"'\r\n]*)["']/g;
 

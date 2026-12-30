@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Browser, Page, ViewportSize } from "playwright-core";
+import type { Page, ViewportSize } from "playwright-core";
+
+import { pageErrors, pageStorage, withCapture as serveCapture, type CaptureOptions, type PageContext } from "@storytree/browser-pictures";
 
 import type { StorytreeBridge } from "../bridge.js";
 import { fakeBridge, type FakeBridge, type FakeBridgeOptions } from "./fake-bridge.js";
-import { closeBrowser, launch } from "./launch.js";
-import { captureOutput } from "./output.js";
 
 export interface CaptureSeed {
   projects: string[];
@@ -17,10 +16,7 @@ export interface CaptureSeed {
   covers: Record<string, Awaited<ReturnType<StorytreeBridge["frontCovers"]>>>;
 }
 
-export interface CaptureContext {
-  browser: Browser;
-  origin: string | undefined;
-  out: string;
+export interface CaptureContext extends PageContext {
   settle: typeof settle;
 }
 
@@ -39,14 +35,6 @@ export interface CaptureView {
   expect?: (value: unknown, context: CapturePage) => unknown | Promise<unknown>;
   picture?: false;
   measurement?: string;
-}
-
-interface CaptureOptions {
-  folder: string;
-  name?: string;
-  dist?: string;
-  softwareGL?: boolean;
-  closeGraceMs?: number;
 }
 
 export interface SeededCaptureOptions extends CaptureOptions {
@@ -136,54 +124,8 @@ export async function settledMap(page: Page, { frames = 12, timeoutMs = 180_000,
   }
 }
 
-export function pageErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", error => errors.push(String(error)));
-  page.on("console", message => {
-    if (message.type() === "error" && message.text() !== "Failed to load resource: net::ERR_NO_BUFFER_SPACE") errors.push(message.text());
-  });
-  return errors;
-}
-
-export async function pageStorage(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(() => Object.fromEntries(Object.keys(localStorage).sort().map(key => [key, localStorage.getItem(key) ?? ""])));
-}
-
-const MIME: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".map": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".glb": "model/gltf-binary" };
-
-export async function withCapture<T>({ folder, name, dist, softwareGL = true, closeGraceMs }: CaptureOptions, run: (context: CaptureContext) => Promise<T>): Promise<T> {
-  const out = captureOutput(folder, name === undefined ? {} : { name });
-  const server = dist === undefined ? undefined : createServer((request, response) => {
-    try {
-      const name = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
-      if (name === "/favicon.ico") { response.writeHead(204).end(); return; }
-      const root = path.resolve(dist);
-      const file = path.resolve(root, `.${name === "/" ? "/index.html" : name}`);
-      if (!file.startsWith(root + path.sep)) { response.writeHead(404).end(); return; }
-      const bytes = readFileSync(file);
-      response.setHeader("Content-Type", MIME[path.extname(file)] ?? "application/octet-stream");
-      response.end(bytes);
-    } catch { response.writeHead(404).end(); }
-  });
-  let browser: Browser | undefined;
-  try {
-    if (server !== undefined) await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const address = server?.address();
-    const origin = address && typeof address === "object" ? `http://127.0.0.1:${address.port}` : undefined;
-    browser = await launch(undefined, { softwareGL });
-    return await run({ browser, origin, out, settle });
-  } finally {
-    try { if (browser !== undefined) await closeBrowser(browser, { afterDisconnectMs: closeGraceMs }); }
-    finally {
-      if (server?.listening) {
-        server.closeAllConnections();
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      }
-    }
-  }
+export async function withCapture<T>(options: CaptureOptions, run: (context: CaptureContext) => Promise<T>): Promise<T> {
+  return serveCapture(options, context => run({ ...context, settle }));
 }
 
 export async function runCapture(options: SeededCaptureOptions): Promise<unknown[]> {

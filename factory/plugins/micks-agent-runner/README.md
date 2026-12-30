@@ -34,6 +34,13 @@ What is his, on top of the copy:
   `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps (a dry run prints and changes nothing);
   `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer. `--help` prints the usage, and any other
   argument, or a `--lanes` with no folder, is refused with it; neither changes anything.
+- **The GitHub token helper**, `src/token-helper.mjs`, installed by `box/token-helper/install.sh` as a fixed copy
+  run by a user of its own, which holds the App's key and hands out one-hour tokens over a local socket. A home whose App
+  folder holds `helper.sock` takes its token from it. As root, `install.sh --agents <user> --app-files <folder>` prints the
+  commands (the dry run) and `--apply` runs them (`--node <node>` names the node copied);
+  `install.sh --undo --agents <user> [--apply]` takes it out, leaving the helper's user and its copy of the App's files.
+  The agents' user must start a new session after joining the helper's group. A changed helper reaches the box only by
+  running the installer again.
 - **Its own story**, `plan.json` ("Mick's agent runner", imported with `storytree plugin import-plan micks-agent-runner`):
   only the promises this plugin alone keeps, the laptop's dispatcher (capability 10) and the box's git ssh (capability
   11), numbered past every number the copied base tests name, so a copy never credits it; the copy's own tests keep the

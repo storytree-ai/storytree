@@ -690,19 +690,27 @@ test("15.24 · `quality brief` and `take` run with no --checkout read the factor
   }
 });
 
-function branchOnMain(dir: string, branch: string, files: Record<string, string>): void {
+function branchOnMain(dir: string, branch: string, files: Record<string, string | null>, base: Record<string, string> = {}): void {
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  const write = (held: Record<string, string | null>) => {
+    for (const [file, text] of Object.entries(held)) {
+      if (text === null) {
+        rmSync(join(dir, file));
+        continue;
+      }
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+  };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "README.md"), "first\n");
+  write(base);
   git("init", "-q", "-b", "main");
   git("add", ".");
   git("commit", "-qm", "first");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("checkout", "-qb", branch);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(join(dir, file, ".."), { recursive: true });
-    writeFileSync(join(dir, file), text);
-  }
+  write(files);
   git("add", ".");
   git("commit", "-qm", "the change");
 }
@@ -833,12 +841,13 @@ test("15.67 · `quality drives` offers `quality take --drives` while a drive is 
 
 const RESET = "packages/visitor-can-sign-up/src/reset.ts";
 const RESET_CAPABILITY = "packages/visitor-can-sign-up/src/capability.json";
+const SIGN_UP = "packages/visitor-can-sign-up/src";
 
-async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object) => Promise<string> }) => Promise<void>): Promise<void> {
+async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object, folder?: string) => Promise<string>; reviews: Awaited<ReturnType<typeof openReviews>> }) => Promise<void>, { changed = { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) }, base = {} }: { changed?: Record<string, string | null>; base?: Record<string, string> } = {}): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "qa-verbs-crossed-"));
   try {
     const checkout = join(root, "checkout");
-    branchOnMain(checkout, "plant", { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) });
+    branchOnMain(checkout, "plant", changed, base);
     await withLibrary(async (library, storytree) => {
       const { increment, capability, contracts } = await plan(library);
       const crossed = (await library.list("capability")).find(({ fields }) => (fields as { title?: string }).title === "2 · Password reset")!.id;
@@ -852,8 +861,8 @@ async function crossingWorld(body: (world: { increment: string; named: string; c
         const door = async (drill: boolean) => savedBrief((await verbs.get("brief")!.act({ increment, checkout, slice: "code", ...(drill ? { drill: true } : {}) } as never, context, WORDS)).text);
         const tool = async (drill: boolean) => (await tools["quality_brief"]!({ increment, worktree: checkout, slice: "code", ...(drill ? { drill: true } : {}) }, { library, storytree, project: library.name, log })).data!.brief as Brief;
         const call = (name: string, args: object) => tools[name]!(args, { library, storytree, project: library.name, log });
-        const act = async (name: string, input: object) => (await verbs.get(name)!.act(input as never, context, WORDS)).text;
-        await body({ increment, named: capability, crossed, contracts: { first: contracts[0]!, second: contracts[1]!, crossed: reset }, checkout, library, log, door, tool, call, act });
+        const act = async (name: string, input: object, folder?: string) => (await verbs.get(name)!.act(input as never, folder === undefined ? context : { ...context, folder }, WORDS)).text;
+        await body({ increment, named: capability, crossed, contracts: { first: contracts[0]!, second: contracts[1]!, crossed: reset }, checkout, library, log, door, tool, call, act, reviews: await openReviews(storytree) });
       } finally {
         await log.close();
         await forgetProjectActivity(storytree, library.name);
@@ -888,15 +897,201 @@ test("15.40 · a drill's brief read from a checkout whose change edits a file of
   });
 });
 
-test("15.40 · the same change briefed not as a drill, on both front doors, lists only the named capability 1 and its contracts 1.1 and 1.2, neither capability 2 nor contract 2.1", async () => {
-  await crossingWorld(async ({ named, crossed, contracts, door, tool }) => {
-    const brief = await tool(false);
+const changeDiff = (checkout: string) => execFileSync("git", ["diff", "origin/main...HEAD"], { cwd: checkout, encoding: "utf8" });
+
+async function refusalOf(run: () => Promise<unknown>): Promise<string> {
+  let answer: unknown;
+  try {
+    answer = await run();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  assert.fail(`the brief was not refused: ${JSON.stringify(answer).slice(0, 600)}`);
+}
+
+interface Unlisted { id: string; title: string; files: string[] }
+
+function namesUnlisted(refusal: string, increment: string, unlisted: Unlisted[]): void {
+  assert.ok(refusal.includes(`storytree arc increment edit ${increment} --capabilities`), `the refusal names the command that lists a capability:\n${refusal}`);
+  for (const { id, title, files } of unlisted) {
+    const line = refusal.split("\n").find((one) => one.includes(id) && one.includes(title));
+    assert.ok(line !== undefined, `the refusal names ${title} (${id}):\n${refusal}`);
+    for (const file of files) assert.ok(line.includes(file), `the refusal names ${file} with ${title}:\n${refusal}`);
+    for (const other of unlisted.flatMap((one) => one.files).filter((file) => !files.includes(file))) assert.ok(!line.includes(other), `the refusal does not give ${title} the file ${other}:\n${refusal}`);
+  }
+}
+
+test("15.40 · the same change briefed not as a drill lists neither capability 2 nor contract 2.1: given by hand as a diff, on both front doors, it lists only the named capability 1 and its contracts 1.1 and 1.2, and read from the checkout it is refused on both, leaving the brief awaiting a return as it was", async () => {
+  await crossingWorld(async ({ increment, named, crossed, contracts, checkout, library, reviews, door, tool, call, act }) => {
+    const diff = changeDiff(checkout);
+    const brief = (await call("quality_brief", { increment, diff, slice: "code" })).data!.brief as Brief;
     assert.deepEqual(brief.capabilities!.map(({ id }) => id), [named]);
     assert.deepEqual(brief.contracts.map(({ id }) => id), [contracts.first, contracts.second]);
 
-    const text = await door(false);
+    const text = savedBrief(await act("brief", { increment, diff, slice: "code" }));
     assert.match(text, /^Contracts \(2\): /m);
     assert.ok(!text.includes(crossed) && !text.includes(contracts.crossed) && !text.includes("› 2 · Password reset"), `the command line's brief names neither capability 2 nor contract 2.1:\n${text}`);
+
+    const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
+    for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+    assert.deepEqual(await reviews.awaiting(library.name, sliceChange(increment, "code")), awaiting);
+  });
+});
+
+const TWO_AND_THREE_CROSSED = {
+  [RESET]: "export const ttl = 1;\n",
+  [`${SIGN_UP}/token.ts`]: "export const token = 1;\n",
+  [`${SIGN_UP}/email.ts`]: "export const email = 1;\n",
+  [`${SIGN_UP}/email.test.ts`]: "import assert from \"node:assert/strict\";\nassert.ok(true);\n",
+  [`${SIGN_UP}/session.ts`]: "export const session = 1;\n",
+  [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset", exceptions: { "email.ts": "1 · Email form", "email.test.ts": "1 · Email form", "session.ts": "3 · Session" } }),
+};
+
+const SHAPES = [["the code slice", "code"], ["the test slice", "test"], ["the whole change", undefined]] as const;
+
+async function listedByEachStep(library: Library, increment: string, named: string, crossed: string, briefOf: (slice: "code" | "test" | undefined) => Promise<unknown>, reviews: Awaited<ReturnType<typeof openReviews>>): Promise<void> {
+  const story = (await library.list("story"))[0]!.id;
+  const third = (await library.addCapability({ title: "3 · Session", story })).id;
+  const two: Unlisted = { id: crossed, title: "2 · Password reset", files: [RESET, `${SIGN_UP}/token.ts`] };
+  const three: Unlisted = { id: third, title: "3 · Session", files: [`${SIGN_UP}/session.ts`] };
+  const changeOf = (slice: "code" | "test" | undefined) => (slice === undefined ? increment : sliceChange(increment, slice));
+
+  for (const [shape, slice] of SHAPES) {
+    const refusal = await refusalOf(() => briefOf(slice));
+    namesUnlisted(refusal, increment, [two, three]);
+    assert.ok(!refusal.includes("1 · Email form") && !refusal.includes(`${SIGN_UP}/email`), `the refusal of ${shape} names neither capability 1 nor its files:\n${refusal}`);
+    assert.equal(await reviews.awaiting(library.name, changeOf(slice)), undefined, `no brief of ${shape} is recorded`);
+  }
+  assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith(`qa-${increment}-`)), [], "no brief is saved");
+
+  await library.editIncrement(increment, { capabilities: [named, crossed] });
+  for (const [shape, slice] of SHAPES) {
+    const refusal = await refusalOf(() => briefOf(slice));
+    namesUnlisted(refusal, increment, [three]);
+    assert.ok(!refusal.includes("2 · Password reset") && !refusal.includes(RESET) && !refusal.includes(`${SIGN_UP}/token.ts`), `the refusal of ${shape} no longer names the listed capability 2:\n${refusal}`);
+  }
+
+  await library.editIncrement(increment, { capabilities: [named, crossed, third] });
+  for (const [shape, slice] of SHAPES) {
+    await briefOf(slice);
+    assert.notEqual(await reviews.awaiting(library.name, changeOf(slice)), undefined, `the brief of ${shape} is issued`);
+  }
+}
+
+test("15.98 · `quality brief` of the code slice, the test slice and the whole change, read from a checkout that edits files of capabilities 2 and 3, which the increment does not name, is refused naming each with its id, its files and the command that lists it, recording and saving no brief; with capability 2 listed it names capability 3 alone, and with both listed each brief is issued", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, act }) => {
+    await listedByEachStep(library, increment, named, crossed, async (slice) => savedBrief(await act("brief", { increment, checkout, ...(slice === undefined ? {} : { slice }) })), reviews);
+  }, { changed: TWO_AND_THREE_CROSSED });
+});
+
+test("15.98 · the quality_brief tool's code slice, test slice and whole change, read from a worktree that edits files of capabilities 2 and 3, which the increment does not name, are refused naming each with its id, its files and the command that lists it, recording and saving no brief; with capability 2 listed it names capability 3 alone, and with both listed each brief is issued", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, call }) => {
+    await listedByEachStep(library, increment, named, crossed, (slice) => call("quality_brief", { increment, worktree: checkout, ...(slice === undefined ? {} : { slice }) }), reviews);
+  }, { changed: TWO_AND_THREE_CROSSED });
+});
+
+test("15.98 · `quality brief` with no --checkout, run in the checkout whose change edits a file of capability 2, is refused naming it; issued once it is listed, and refused again once it is taken off the list, it leaves the saved brief, the return at its path and the brief awaiting a return as they were", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, act }) => {
+    const two = { id: crossed, title: "2 · Password reset", files: [RESET] };
+    const brief = () => act("brief", { increment, slice: "code" }, checkout);
+    namesUnlisted(await refusalOf(brief), increment, [two]);
+
+    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    const printed = /^Brief saved to (\S+)\nReturn to (\S+)$/m.exec(await brief());
+    assert.ok(printed !== null, "the listed brief names its saved and return paths");
+    const [, saved, back] = printed as unknown as [string, string, string];
+    try {
+      writeFileSync(back, "a reviewer's return not yet taken");
+      const held = readFileSync(saved, "utf8");
+      const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
+
+      await library.editIncrement(increment, { capabilities: [named] });
+      namesUnlisted(await refusalOf(brief), increment, [two]);
+      assert.equal(readFileSync(saved, "utf8"), held);
+      assert.equal(readFileSync(back, "utf8"), "a reviewer's return not yet taken");
+      assert.deepEqual(await reviews.awaiting(library.name, sliceChange(increment, "code")), awaiting);
+    } finally {
+      rmSync(saved, { force: true });
+      rmSync(back, { force: true });
+    }
+  });
+});
+
+test("15.98 · a change refused when read from a checkout is still briefed, on both front doors, when given by hand as a diff, and when the increment's capabilities list is empty", async () => {
+  await crossingWorld(async ({ increment, crossed, checkout, library, door, tool, call, act }) => {
+    const diff = changeDiff(checkout);
+    assert.ok((await call("quality_brief", { increment, diff, slice: "code" })).data!.brief, "the tool briefs the hand-given diff");
+    assert.match(savedBrief(await act("brief", { increment, diff, slice: "code" })), /\+export const ttl = 1;/);
+    for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+
+    await library.editIncrement(increment, { capabilities: [] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /\+export const ttl = 1;/);
+  });
+});
+
+test("15.98 · in a checkout with no origin/main, whose change is read against the local main, a change editing a file of capability 2 is refused on both front doors, and briefed once capability 2 is listed", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, door, tool }) => {
+    execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: checkout });
+    for (const brief of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+
+    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    assert.deepEqual((await tool(false)).base, { ref: "main", local: true });
+    assert.match(await door(false), /\+export const ttl = 1;/);
+  });
+});
+
+test("15.98 · a file whose only change follows a renamed package's import is no capability change: with a real edit to capability 3 beside it both front doors are refused naming capability 3 and not capability 2, and with capability 3 alone listed the brief is issued", async () => {
+  const declared = JSON.stringify({ capability: "2 · Password reset", exceptions: { "session.ts": "3 · Session" } });
+  await crossingWorld(async ({ increment, named, crossed, library, door, tool }) => {
+    const story = (await library.list("story"))[0]!.id;
+    const third = (await library.addCapability({ title: "3 · Session", story })).id;
+    for (const brief of [() => tool(false), () => door(false)]) {
+      const refusal = await refusalOf(brief);
+      namesUnlisted(refusal, increment, [{ id: third, title: "3 · Session", files: [`${SIGN_UP}/session.ts`] }]);
+      assert.ok(!refusal.includes(crossed) && !refusal.includes(RESET), `the refusal names neither capability 2 nor the file that only follows the rename:\n${refusal}`);
+    }
+
+    await library.editIncrement(increment, { capabilities: [named, third] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /\+export const session = 1;/);
+  }, {
+    base: { "packages/mailer/package.json": JSON.stringify({ name: "@t/mailer" }), [RESET]: "import \"@t/mailer\";\nexport const ttl = 1;\n", [RESET_CAPABILITY]: declared },
+    changed: { "packages/mailer/package.json": JSON.stringify({ name: "@t/post" }), [RESET]: "import \"@t/post\";\nexport const ttl = 1;\n", [`${SIGN_UP}/session.ts`]: "export const session = 1;\n" },
+  });
+});
+
+test("15.98 · a change whose only edit is deleting a test file of capability 2, which the increment does not name, is refused on both front doors naming capability 2 and that file, and briefed on both once capability 2 is listed", async () => {
+  const expiry = `${SIGN_UP}/expiry.test.ts`;
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, call, act }) => {
+    const briefs = [() => call("quality_brief", { increment, worktree: checkout }), async () => savedBrief(await act("brief", { increment, checkout }))];
+    for (const brief of briefs) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [expiry] }]);
+
+    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    for (const brief of briefs) await brief();
+  }, {
+    base: { [expiry]: "import { test } from \"node:test\";\ntest(\"2.1 · A reset link expires\", () => {});\n" },
+    changed: { [expiry]: null },
+  });
+});
+
+test("15.98 · a change that adds an entry naming capability 3 to an existing capability.json is refused on both front doors naming capability 3 and that file, not capability 2, which only an untouched entry names, and briefed once capability 3 alone is listed beside capability 1", async () => {
+  const untouched = { "token.ts": "2 · Password reset" };
+  await crossingWorld(async ({ increment, named, crossed, library, door, tool }) => {
+    const story = (await library.list("story"))[0]!.id;
+    const third = (await library.addCapability({ title: "3 · Session", story })).id;
+    for (const brief of [() => tool(false), () => door(false)]) {
+      const refusal = await refusalOf(brief);
+      namesUnlisted(refusal, increment, [{ id: third, title: "3 · Session", files: [RESET_CAPABILITY] }]);
+      assert.ok(!refusal.includes(crossed) && !refusal.includes("2 · Password reset"), `the refusal does not name capability 2:\n${refusal}`);
+    }
+
+    await library.editIncrement(increment, { capabilities: [named, third] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /3 · Session/);
+  }, {
+    base: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: untouched }) },
+    changed: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: { ...untouched, "session.ts": "3 · Session" } }) },
   });
 });
 

@@ -10,6 +10,7 @@ import { briefWithReports } from "../weakening/brief.js";
 import { takenWithReports } from "../weakening/weakening.js";
 import { AGENT, AGENT_WRITES, type DefineTool } from "../tools.js";
 import { refusePlanInputs } from "../verb-parts.js";
+import { refuseUnlisted } from "./review-contracts.js";
 import { ONE_READ, readable } from "./review-reading.js";
 import { briefText, claimingWriters, drivesPrompt, drivesText, evidenceText, factoryHalf, falseAlarmText, factoryPlugins, heldRef, onMainText, openReviews, recordDrives, takenText, testEvidence, worktreeChange, type Brief, type DrivesReturn, type ReviewReturn } from "./review.js";
 
@@ -80,7 +81,9 @@ export function reviewTools(define: DefineTool): void {
     const writers = log === undefined ? [] : await claimingWriters(log as Parameters<typeof claimingWriters>[0], project, increment);
     const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
     const halves = withHalf(factory, increment, drill, worktree, also);
-    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), diff ?? worktreeChange(worktree!), undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((half) => worktreeChange(half)), writers, drill ? undefined : worktree ?? folder);
+    const read = diff ?? worktreeChange(worktree!);
+    if (typeof read !== "string" && drill !== true) await refuseUnlisted(library, increment, read);
+    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), read, undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((half) => worktreeChange(half)), writers, drill ? undefined : worktree ?? folder);
     const { text, mutation } = await briefWithReports(storytree, brief, diff === undefined ? worktree : undefined);
     return { text: served(brief, text), data: { brief, ...(mutation === undefined ? {} : { mutation }) } };
   }, AGENT);

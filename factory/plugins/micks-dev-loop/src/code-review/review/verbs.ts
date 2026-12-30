@@ -66,6 +66,8 @@ const briefVerb = verb({
     const { briefWithReports, claimingWriters, drillChange, factoryHalf, factoryPlugins, openReviews, sliceChange, worktreeChange } = await import("../index.js");
     const reviews = await openReviews(server(context));
     const folder = diff === undefined ? await changeCheckout(increment, context, checkout) : context.folder;
+    const read = diff ?? worktreeChange(folder);
+    if (typeof read !== "string" && !drill) await (await import("./review-contracts.js")).refuseUnlisted(context.library, increment, read);
     const factory = checkout === undefined || drill ? (await import("@storytree/project-and-caller")).factoryFolder().folder : folder;
     const named = (also ?? []).map((other) => resolve(context.folder, other));
     const half = checkout === undefined && !drill ? factoryHalf(factory, increment, [folder, ...named]) : undefined;
@@ -73,7 +75,7 @@ const briefVerb = verb({
     const halves = named.map((other) => worktreeChange(other));
     const writers = context.log === undefined ? [] : await claimingWriters(context.log as Parameters<typeof claimingWriters>[0], context.project, increment);
     const change = drill ? drillChange(increment, checkout === undefined ? undefined : folder) : increment;
-    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), diff ?? worktreeChange(folder), undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers, drill ? undefined : folder);
+    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), read, undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers, drill ? undefined : folder);
     const { text } = await briefWithReports(server(context), brief, diff === undefined ? folder : undefined);
     const files = reviewFiles(change, slice, context, folder);
     return {

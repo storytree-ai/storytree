@@ -120,16 +120,15 @@ type Facts = {
   readonly requires: readonly string[];
   readonly entries: readonly string[];
   readonly titles?: readonly string[];
-  readonly reading?: Reading;
+  readonly reading: Reading;
 };
 
 const facts = new WeakMap<SourceFile, Facts>();
 
-function factsOf(file: SourceFile, wanted?: "titles" | "reading"): Facts {
+function factsOf(file: SourceFile, titling = false): Facts {
   const cached = facts.get(file);
-  if (cached !== undefined && (wanted === undefined || cached[wanted] !== undefined)) return cached;
-  const titled = wanted === "titles" || isTestCode(file) || file.text.includes("node:test");
-  const offered = wanted === "reading" || !isTestCode(file);
+  if (cached !== undefined && (!titling || cached.titles !== undefined)) return cached;
+  const titled = titling || isTestCode(file) || file.text.includes("node:test");
   const syntax = syntaxOf(file, titled);
   const starts: number[] = [];
   const requires: string[] = [];
@@ -178,9 +177,9 @@ function factsOf(file: SourceFile, wanted?: "titles" | "reading"): Facts {
     return match === null ? [] : [match];
   });
   const found: Facts = {
-    ...cached, imports, requires, entries,
+    imports, requires, entries,
     ...(titled ? { titles: calledTitles(file, syntax?.tokens ?? []) } : {}),
-    ...(offered ? { reading: readingIn(syntax?.program, [...dynamic, ...requires.map((specifier) => ({ specifier, names: { all: false } }))], composes) } : {}),
+    reading: readingIn(syntax?.program, [...dynamic, ...requires.map((specifier) => ({ specifier, names: { all: false } }))], composes),
   };
   facts.set(file, found);
   return found;
@@ -216,7 +215,7 @@ const registersTests = (file: SourceFile): boolean => {
 
 const javascriptReader: LanguageReader = {
   files: CODE_FILE, declarations: DECLARATION, tests: TEST_FILE, testSupport: TEST_SUPPORT,
-  titlesOf: (file) => factsOf(file, "titles").titles!, edgesOf, registersTests,
+  titlesOf: (file) => factsOf(file, true).titles!, edgesOf, registersTests,
 };
 
 const READERS: readonly LanguageReader[] = [javascriptReader, pythonReader];
@@ -465,7 +464,7 @@ function definerIn(index: EdgeIndex, story: EdgeStory, path: string, name: strin
   const file = byPath.get(path);
   if (file === undefined || seen.has(path)) return undefined;
   seen.add(path);
-  const { offers } = factsOf(file, "reading").reading!;
+  const { offers } = factsOf(file).reading;
   if (offers.local.has(name)) return path;
   const passed = offers.from.get(name);
   if (passed !== undefined) {
@@ -554,7 +553,7 @@ function composedEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, com
 }
 
 function codeFileEdges(index: EdgeIndex, story: EdgeStory, file: SourceFile, grouped: Map<string, EdgeGroup>): void {
-  const { imports, ownCode, composes } = factsOf(file, "reading").reading!;
+  const { imports, ownCode, composes } = factsOf(file).reading;
   const sources = new Set(imports.map(({ specifier }) => packageNamedIn(index, specifier)?.story.id));
   const forwarder = !ownCode && imports.length > 0 && sources.size === 1 && !sources.has(undefined) && !sources.has(story.id);
   const take = takerFor(index, story, file, forwarder, grouped);

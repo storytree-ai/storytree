@@ -1512,6 +1512,74 @@ test("17.17 · a code slice whose diff has not changed since its last review tak
   });
 });
 
+const CODE_HUNK = "diff --git a/packages/library/src/a.ts b/packages/library/src/a.ts\n+export const a = 1;";
+const testHunk = (line: string) => `diff --git a/packages/library/src/a.test.ts b/packages/library/src/a.test.ts\n+${line}`;
+const NAMES_1_2 = testHunk('test("1.2 · A good email is kept", () => {});');
+
+async function libraryPlan(library: Library) {
+  const made = await plan(library);
+  const { story } = (await library.get(made.capability))!.fields as { story: string };
+  await library.editStory(story, { title: "Library" });
+  await codeCheck(library);
+  return made;
+}
+
+const refusedAsNothingNew = (error: Error) => error.message.includes("code slice") && error.message.includes("nothing new to review");
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose increment now plans another listed contract, by a link to it, is briefed requiring that contract, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const first = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await library.editIncrement(increment, { links: [kept!] });
+    const second = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, CODE_HUNK), refusedAsNothingNew);
+  });
+});
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose change no longer touches a listed contract, the test file hunk naming it taken back, is briefed no longer requiring it, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const first = await reviews.brief(library, codeChange, `${CODE_HUNK}\n${NAMES_1_2}`);
+    assert.deepEqual(first.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    const second = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, CODE_HUNK), refusedAsNothingNew);
+  });
+});
+
+test("17.16 · a code slice of a test-only change already reviewed clean, which must answer no contract, is still refused as having nothing new to review when a test hunk comes to name another listed contract", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const namesNone = testHunk("const BASE = 4;");
+    const first = await reviews.brief(library, codeChange, namesNone);
+    assert.equal(first.empty, true);
+    assert.equal(first.answer, undefined);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await assert.rejects(reviews.brief(library, codeChange, `${namesNone}\n${NAMES_1_2}`), refusedAsNothingNew);
+  });
+});
+
 test("17.19 · a slice's brief is refused while a hit its last review taken made has no recorded answer, naming that hit and not the one answered, and the quality answer command, recording no brief; once answered, the next brief is the slice's second iteration", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);

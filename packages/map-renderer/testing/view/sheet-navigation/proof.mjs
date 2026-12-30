@@ -328,7 +328,8 @@ async function hovers({ page, read }, { seed, library }) {
   await page.waitForSelector('[role=tooltip]', { timeout: 60000 });
   const state = await read();
   const { title, detail = '' } = state.tooltip ?? {};
-  const first = title === unnumbered(aimed.title) && detail.length > 40 && !/\n\s*\n/.test(detail) && aimed.description.startsWith(detail);
+  const whole = aimed.description.trim();
+  const first = title === unnumbered(aimed.title) && detail.length > 40 && !/\n\s*\n/.test(detail) && whole.startsWith(detail) && /^(?:$|[^\S\r\n]*\r?\n\s*\r?\n)/.test(whole.slice(detail.length));
   check(first, '3.32 pointing at a territory shows its capability\'s name without its number and its description, whole to its first paragraph', { shown: state.tooltip, at: spot, capability: aimed.title, description: aimed.description });
   check(state.cursor === 'pointer', 'hovering a territory shows a pointer cursor', { cursor: state.cursor });
   await page.mouse.move(2, 2);

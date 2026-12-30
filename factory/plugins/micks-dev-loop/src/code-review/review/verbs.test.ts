@@ -690,10 +690,14 @@ test("15.24 · `quality brief` and `take` run with no --checkout read the factor
   }
 });
 
-function branchOnMain(dir: string, branch: string, files: Record<string, string>, base: Record<string, string> = {}): void {
+function branchOnMain(dir: string, branch: string, files: Record<string, string | null>, base: Record<string, string> = {}): void {
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
-  const write = (held: Record<string, string>) => {
+  const write = (held: Record<string, string | null>) => {
     for (const [file, text] of Object.entries(held)) {
+      if (text === null) {
+        rmSync(join(dir, file));
+        continue;
+      }
       mkdirSync(join(dir, file, ".."), { recursive: true });
       writeFileSync(join(dir, file), text);
     }
@@ -839,7 +843,7 @@ const RESET = "packages/visitor-can-sign-up/src/reset.ts";
 const RESET_CAPABILITY = "packages/visitor-can-sign-up/src/capability.json";
 const SIGN_UP = "packages/visitor-can-sign-up/src";
 
-async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object, folder?: string) => Promise<string>; reviews: Awaited<ReturnType<typeof openReviews>> }) => Promise<void>, { changed = { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) }, base = {} }: { changed?: Record<string, string>; base?: Record<string, string> } = {}): Promise<void> {
+async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object, folder?: string) => Promise<string>; reviews: Awaited<ReturnType<typeof openReviews>> }) => Promise<void>, { changed = { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) }, base = {} }: { changed?: Record<string, string | null>; base?: Record<string, string> } = {}): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "qa-verbs-crossed-"));
   try {
     const checkout = join(root, "checkout");
@@ -1054,6 +1058,40 @@ test("15.98 · a file whose only change follows a renamed package's import is no
   }, {
     base: { "packages/mailer/package.json": JSON.stringify({ name: "@t/mailer" }), [RESET]: "import \"@t/mailer\";\nexport const ttl = 1;\n", [RESET_CAPABILITY]: declared },
     changed: { "packages/mailer/package.json": JSON.stringify({ name: "@t/post" }), [RESET]: "import \"@t/post\";\nexport const ttl = 1;\n", [`${SIGN_UP}/session.ts`]: "export const session = 1;\n" },
+  });
+});
+
+test("15.98 · a change whose only edit is deleting a test file of capability 2, which the increment does not name, is refused on both front doors naming capability 2 and that file, and briefed on both once capability 2 is listed", async () => {
+  const expiry = `${SIGN_UP}/expiry.test.ts`;
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, call, act }) => {
+    const briefs = [() => call("quality_brief", { increment, worktree: checkout }), async () => savedBrief(await act("brief", { increment, checkout }))];
+    for (const brief of briefs) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [expiry] }]);
+
+    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    for (const brief of briefs) await brief();
+  }, {
+    base: { [expiry]: "import { test } from \"node:test\";\ntest(\"2.1 · A reset link expires\", () => {});\n" },
+    changed: { [expiry]: null },
+  });
+});
+
+test("15.98 · a change that adds an entry naming capability 3 to an existing capability.json is refused on both front doors naming capability 3 and that file, not capability 2, which only an untouched entry names, and briefed once capability 3 alone is listed beside capability 1", async () => {
+  const untouched = { "token.ts": "2 · Password reset" };
+  await crossingWorld(async ({ increment, named, crossed, library, door, tool }) => {
+    const story = (await library.list("story"))[0]!.id;
+    const third = (await library.addCapability({ title: "3 · Session", story })).id;
+    for (const brief of [() => tool(false), () => door(false)]) {
+      const refusal = await refusalOf(brief);
+      namesUnlisted(refusal, increment, [{ id: third, title: "3 · Session", files: [RESET_CAPABILITY] }]);
+      assert.ok(!refusal.includes(crossed) && !refusal.includes("2 · Password reset"), `the refusal does not name capability 2:\n${refusal}`);
+    }
+
+    await library.editIncrement(increment, { capabilities: [named, third] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /3 · Session/);
+  }, {
+    base: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: untouched }) },
+    changed: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: { ...untouched, "session.ts": "3 · Session" } }) },
   });
 });
 

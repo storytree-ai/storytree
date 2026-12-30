@@ -12,7 +12,7 @@ import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
 import { aridList, briefWithReport, MUTATION_SURVIVOR, mutationReport, openLedger, openReviews, runTests, worktreeChange, type TestRun } from "../index.js";
 import * as codeReview from "../index.js";
-import { adding, write, PACKAGE, INFRA, FACTORY, checkout, plan, tools, CLEAN, MINUTE } from "./testing/mutation-fixtures.js";
+import { adding, write, PACKAGE, INFRA, FACTORY, checkout, plan, tools, survivorHits, hitOn, CLEAN, MINUTE } from "./testing/mutation-fixtures.js";
 
 test("20.3 · the brief read from a change's worktree carries its mutation report, and taking its return records each survivor as a hit found by the mutation report, standing until answered", async () => {
   const dir = checkout();
@@ -257,5 +257,32 @@ test("20.29 · a brief given no deadline gives its mutation reports nine minutes
     });
   } finally {
     await removeTemp(own);
+  }
+});
+
+test("20.74 · the hit on an untried survivor says its reach is not known and never that no test reaches the file, naming the tests run to see whether they load it when there were any, and no test when there were none", async () => {
+  const dir = checkout();
+  try {
+    write(dir, {
+      "plugins/shell/package.json": JSON.stringify({ name: "shell", private: true, type: "module" }),
+      "plugins/shell/src/idle.mjs": "export const idle = (n) => n === 4;\n",
+      "plugins/shell/src/run.test.mjs": "import { execFileSync } from \"node:child_process\";\nimport { test } from \"node:test\";\ntest(\"1.1 · runs\", () => { execFileSync(process.execPath, [\"-v\"]); });\n",
+    });
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+    git("add", "plugins");
+    git("commit", "-qm", "shell");
+    await withLibrary(async (library, storytree) => {
+      const { hits } = await survivorHits(library, storytree, dir);
+      const loud = hitOn(hits, "packages/demo/src/loud.mjs", 2).found!;
+      const idle = hitOn(hits, "plugins/shell/src/idle.mjs", 1).found!;
+      for (const found of [loud, idle]) {
+        assert.match(found, /not known|unknown/i);
+        assert.doesNotMatch(found, /no test reaches|reached by no test/i);
+      }
+      assert.ok(idle.includes("plugins/shell/src/run.test.mjs"), idle);
+      assert.doesNotMatch(loud, /\.test\./);
+    });
+  } finally {
+    await removeTemp(dir);
   }
 });

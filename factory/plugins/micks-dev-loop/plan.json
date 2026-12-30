@@ -1908,6 +1908,54 @@
             "by": "test-criterion",
             "reason": "A test can take returns naming listed, unlisted and no drives, through both doors, and read which are refused."
           }
+        },
+        {
+          "title": "15.91 · A plan's brief is refused, naming each fault, when the section \"## His words to drive\" of the increment's body holds a line with no quoted words, a line with no place, or text that is neither a line nor a place",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. The section is a list: each top bullet quotes the owner's words and says what they say should be true, and each indented bullet under it is one place it applies (a screen, level or state). It is refused before the build so that no line is dropped in silence. An increment with no such section is briefed as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief plans with well and badly formed sections and read which are refused and the message."
+          }
+        },
+        {
+          "title": "15.92 · A code slice's or whole change's brief lists one drive for each place of each line of the owner's words, as the increment's last taken plan review read them, beside its guardrails; it is refused when the body's lines are not the ones that review read, and an increment with no lines gets the brief it got before",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. Each drive holds the line and its one place, so the rules every drive has (15.29: each answered once, with pictures; a failed one is a red on the change) hold place by place. The lines are listed whatever files the diff touches. The last plan review fixes them before the build; later words of his go into the plan and through a plan review again. Changed lines on an unchanged diff are something new to review. A drill's brief lists none.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a plan review, issue the code brief and read its drives, and change the body and read the refusal."
+          }
+        },
+        {
+          "title": "15.93 · The drives brief gives the drive agent each of the owner's lines with its place, says a mismatch with his words there fails the drive and taste does not, that a place needing real data is driven on a read-only copy and never writes to the live library, and asks for the minutes each such drive took",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D5 and D6.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the drives brief's text and data."
+          }
+        },
+        {
+          "title": "15.94 · `quality take --drives` refuses, recording nothing, an answer on a line of the owner's words, a fault included, that does not give the minutes it took as a number above zero, and records them with the answer",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D2: he gets a count of the time the check added. Other drives are answered as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take answers with and without minutes and read what is recorded."
+          }
+        },
+        {
+          "title": "15.95 · From the trial's last day the lines of the owner's words are drives no longer: no plan or code brief reads the section, and one a review already listed no longer stands, waits for an answer or is briefed to a drive agent, while what was recorded stays",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D4. The day is a constant in the code, 2027-01-11 in Sydney, until the hearing drive (increment_40219d1fcd7c) moves it to a week after both seeing and hearing can be checked (D3).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the clock either side of the day and read the briefs, the standing drives and the stored reading."
+          }
+        },
+        {
+          "title": "15.96 · A line of the owner's words judged failed may be marked a false alarm with a reason, through the command and the tool: the mark is kept with that verdict and clears nothing, and one for any other drive, or with no reason, is refused",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D2: he gets a count of the false alarms. Only a later review's drive judged passed clears the failure, as for any drive (15.29), so the session never clears its own.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can mark a failed line, read the mark on the stored verdict and see the drive still standing, and read each refusal."
+          }
         }
       ]
     },

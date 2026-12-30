@@ -16,6 +16,8 @@ function repeats(fixes, failures) {
   return failures.units.some((unit) => fixes.some((fix) => !fix.tests?.length && fix.units?.includes(unit)));
 }
 const named = (failures) => (failures.tests.length ? failures.tests : failures.units).join("; ");
+const retryCovers = (retried, pull) => !pull.failedAt || (Date.parse(pull.failedAt) <= Date.parse(retried.at)
+  && (!retried.reran || Boolean(pull.runs?.every((id) => retried.reran.includes(id)))));
 
 function context(options) {
   const { storytree, cutover = async () => undefined, startedAs = async () => undefined, cap = 6, backoff = 15 * 60_000, folders = {}, now = Date.now, say } = options;
@@ -68,7 +70,7 @@ async function backOnArc(c, record, pull, why) {
 async function retry(c, record, pull) {
   const { dir, tell, dated, now, refresh, rerun } = c;
   const { pr } = record, failures = pull.failures;
-  let by;
+  let by, reran;
   try {
     if (!refresh) throw new Error("no refresh");
     await refresh(pr, pull.head, repoOf(record));
@@ -81,12 +83,13 @@ async function retry(c, record, pull) {
         await tell(["workspace", "rerun", String(one.id), "--repo", one.repo, "--attempt", String(one.attempt + 1), "--what", "pr"], record.project);
       }
       by = "its failed runs rerun";
+      reran = failures.runs.map((one) => one.id);
     } catch (error) {
       dated(`PR #${pr} red, to be retried, but neither a merge of main nor a rerun was taken (${error.message.split("\n")[0]}); looking again next time`);
       return false;
     }
   }
-  record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key });
+  record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key, ...(reran ? { reran } : {}) });
   await save(dir, record);
   return true;
 }
@@ -305,7 +308,7 @@ async function flaked(c, record, pull) {
   const { pr } = record;
   const last = record.fixes.at(-1);
   const failures = pull.failures;
-  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)))) return true;
+  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)) && retryCovers(last, pull))) return true;
   const flake = failures?.outside && !repeats(record.fixes, failures);
   if (!(flake && record.fixes.length < c.cap && (c.refresh || c.rerun))) return false;
   if (await retry(c, record, pull)) c.dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);

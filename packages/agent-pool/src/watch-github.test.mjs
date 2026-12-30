@@ -349,6 +349,17 @@ test("4.41 · a failed code-scanning or secret check is a security red, whatever
   assert.equal(readPull(pull({ checks: [scan("Analyze the logs")] }), options).security, undefined);
 });
 
+test("4.78 · the red a failed security check reads as says when the last of those security checks finished, and says nothing when none of them names a time", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const check = (name, completedAt = null) => ({ ...failed, name, completedAt });
+  const read = readPull(pull({ checks: [check("secret-check", minutes(10)), check("CodeQL", minutes(30)), check("Analyze (javascript-typescript)", minutes(20)), check("Analyze (actions)"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(read.security, ["secret-check", "CodeQL", "Analyze (javascript-typescript)", "Analyze (actions)"]);
+  assert.equal(read.failedAt, minutes(30));
+  const untimed = readPull(pull({ checks: [check("CodeQL"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(untimed.security, ["CodeQL"]);
+  assert.equal("failedAt" in untimed, false);
+});
+
 test("4.41 · a release or main run read with its jobs names the security checks that ran and failed, and none when none did or its jobs are unread", () => {
   const one = { id: 3, head_sha: "c2", created_at: minutes(0), updated_at: minutes(5), status: "completed", conclusion: "failure", run_attempt: 1, html_url: "https://ci/run/3" };
   const job = (name, conclusion = "failure", steps = 4) => ({ name, conclusion, steps });

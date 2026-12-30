@@ -378,6 +378,63 @@ const oldFails = (before: string) => async (root: string, tests: readonly string
   return { passed: failing.length === 0, ms: 1, failing };
 };
 
+const testsFailing = (failing: readonly string[]): TestRun => async (root, tests, _limit, _env, options) => {
+  const text = readFileSync(join(root, tests[0]!), "utf8");
+  const failed = failing.filter((title) => text.includes(`test("${title}"`) && (options?.names?.includes(title) ?? true)).map((title) => `${MOUNT_TEST}:5:1 ${title}`);
+  return { passed: failed.length === 0, ms: 1, failing: failed };
+};
+
+const mountTests = (...tests: (readonly [title: string, assertions: string])[]): string =>
+  [...MOUNT_HEAD, "const DECLARED = [\"a\", \"b\"];", ...tests.map(([title, assertions]) => `test("${title}", () => { ${assertions} });`)].join("\n") + "\n";
+
+async function listedFailing(before: string, after: string, failing: readonly string[]): Promise<string[]> {
+  const { dir, base } = editedCheckout(before, after);
+  try {
+    const report = await weakeningReport(dir, base, { run: testsFailing(failing) });
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual({ replayed: report.replayed, notRun: report.notRun }, { replayed: 1, notRun: [] });
+    return report.weakenings.filter(({ kind }) => kind === "fails-on-change").flatMap(({ quotes }) => quotes!.titles);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+const WHOLE_LIST = "assert.deepEqual(mounted(), DECLARED);";
+const FIRST_ITEM = "assert.equal(mounted()[0], \"a\");";
+const SOMETHING = "assert.ok(mounted());";
+
+test("25.30 · a test retitled keeping its number, its words or an assertion is not listed when the retitled test fails in the change's own version too, and is listed when that one passes", async () => {
+  const retitles = {
+    "its number": ["7.1 · mounts each declared family", "7.1 · gives the whole list", SOMETHING],
+    "its words": ["7.1 · mounts each declared family", "8.4 · mounts each declared family", SOMETHING],
+    "an assertion": ["mounts each declared family", "holds the list in order", FIRST_ITEM],
+  } as const;
+  const listed: Record<string, { bothFail: string[]; ownPasses: string[] }> = {};
+  for (const [kept, [was, now, assertion]] of Object.entries(retitles)) {
+    const before = mountTests([was, `${WHOLE_LIST} ${FIRST_ITEM}`]);
+    const after = mountTests([now, assertion]);
+    listed[kept] = { bothFail: await listedFailing(before, after, [was, now]), ownPasses: await listedFailing(before, after, [was]) };
+  }
+  assert.deepEqual(listed, Object.fromEntries(Object.entries(retitles).map(([kept, [was]]) => [kept, { bothFail: [], ownPasses: [was] }])));
+});
+
+test("25.30 · an old test is paired with one retitled test at most, and never with a title the default-branch version had, so another old test under its number is still listed", async () => {
+  const first = "7.1 · mounts each declared family";
+  const second = "7.1 · puts a first";
+  const firstNow = "7.1 · gives the whole list";
+  const secondNow = "7.1 · leads with the letter a";
+  const before = mountTests([first, WHOLE_LIST], [second, FIRST_ITEM]);
+  assert.deepEqual({
+    "the other is gone": await listedFailing(before, mountTests([firstNow, SOMETHING]), [first, second, firstNow]),
+    "the other's own version passes": await listedFailing(before, mountTests([firstNow, SOMETHING], [secondNow, "assert.ok(mounted()[0]);"]), [first, second, firstNow]),
+    "the only other title is one the old version had": await listedFailing(before, mountTests([second, SOMETHING]), [first, second]),
+  }, {
+    "the other is gone": [second],
+    "the other's own version passes": [second],
+    "the only other title is one the old version had": [first],
+  });
+});
+
 test("25.3 · a file the change grows by an item in a list and changes otherwise too, or one either side of which parses only with errors recovered, is still listed when its origin/main version fails", async () => {
   const twice = (text: string) => text.replace("const DECLARED", "const SEEN = 1;\nconst SEEN = 2;\nconst DECLARED");
   const changes: Record<string, [string, string]> = {

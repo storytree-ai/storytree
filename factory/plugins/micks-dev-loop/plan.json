@@ -3586,6 +3586,14 @@
             "by": "test-criterion",
             "reason": "A test can scan a test whose expected value is respelled to an equal one and read no weakening, and read it re-pinned when the value differs or is built from a name or call the report cannot work out."
           }
+        },
+        {
+          "title": "25.30 · A test of an edited file that fails on the change's code in its default-branch version is not listed as failing on the change when the change retitled it in that file, keeping its number, its words or an assertion, and the retitled test fails in the change's own version there too; a retitled test whose own version passes is still listed",
+          "description": "friction_82bfc9fe8a32 (hit 9830, increment_25af0288d767): a change to the title of the 5.1 test in packages/repo-checks/src/package-boundaries/package-boundaries.test.mjs alone was listed, because that test cannot pass in the replay's linked copy of the checkout in either version and 25.3 leaves out a test its own version also fails by its title. An old test is paired with one retitled test at most, as the scan of 25.1 and 25.2 pairs them: the same title first, then the same number, then the same words, then an assertion both make, and past the first never one whose title the default-branch version already had. One that keeps none of these reads as deleted there, and is still listed here. (increment_4ba882bdc23e)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can retitle a test, fail it in both versions and read nothing listed, then pass its own version and read it listed."
+          }
         }
       ]
     }

@@ -1153,7 +1153,7 @@
           }
         },
         {
-          "title": "14.4 · Quality assurance's tools and verbs that write the library (quality_take, quality_on_main, quality_answer, quality_grant and graduate_check, and their `quality` verbs) are declared as writes, so the server takes the project, arc or increment each writes to (ADR-1348 D3); a tool keeps its ledger rows under the library the server hands it, the project the call names, not the folder's",
+          "title": "14.4 · Quality assurance's tools and verbs that write the library (quality_take, quality_on_main, quality_false_alarm, quality_answer, quality_grant and graduate_check, and their `quality` verbs) are declared as writes, so the server takes the project, arc or increment each writes to (ADR-1348 D3); a tool keeps its ledger rows under the library the server hands it, the project the call names, not the folder's",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read which tools and verbs are declared as writes, and find a tool's answer kept under the library it was handed."

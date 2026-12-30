@@ -58,6 +58,7 @@ export interface Brief {
 export interface ReadCheckout {
   readonly folder: string;
   readonly own?: true;
+  readonly carried?: string;
   readonly code: string;
   readonly test: string;
 }

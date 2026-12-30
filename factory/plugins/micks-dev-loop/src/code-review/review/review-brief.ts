@@ -14,7 +14,7 @@ import { ORDINARY, UNREACHABLE } from "./review-reach.js";
 import { evidenceLinks, unkeptRuns } from "./review-evidence.js";
 import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
 import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
-import { checkoutOf, planChanges } from "./review-git.js";
+import { carriedStore, checkoutOf, planChanges } from "./review-git.js";
 import { briefText } from "./review-text.js";
 import { keptWords, wordDrives, wordLines, wordsLive } from "./review-words.js";
 import type { Base, Brief, BriefGuardrail, PlanEntry, PluginReader, ReadCheckout, TakenRow, WorktreeChange, Writer } from "./review-types.js";
@@ -73,7 +73,7 @@ export function realCheckout(folder: string): string {
   }
 }
 
-async function readCheckouts({ read, factory, halves }: Change): Promise<ReadCheckout[]> {
+async function readCheckouts({ change, read, factory, halves }: Change): Promise<ReadCheckout[]> {
   if (typeof read === "string" || read.root === undefined) return [];
   const digests = await sliceDigests();
   const reads = [
@@ -83,7 +83,10 @@ async function readCheckouts({ read, factory, halves }: Change): Promise<ReadChe
   ].map((checkout) => ({ ...checkout, folder: realCheckout(checkout.folder) }));
   return reads
     .filter(({ folder }, at) => reads.findIndex((other) => other.folder === folder) === at)
-    .map((checkout) => ({ folder: checkout.folder, ...("own" in checkout ? { own: checkout.own } : {}), ...digests(checkout.diff) }));
+    .map((checkout) => {
+      const carried = carriedStore(checkout.folder, incrementOf(change));
+      return { folder: checkout.folder, ...("own" in checkout ? { own: checkout.own } : {}), ...(carried === undefined ? {} : { carried }), ...digests(checkout.diff) };
+    });
 }
 
 async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined) {

@@ -10,13 +10,13 @@ import {
   acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, heldWhenSettled, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
   type GraduatedMark, type OwnerGrant, type PanelBrief, type PanelMember, type PanelVerdict, type Unmet, type Unverified,
 } from "./loop.js";
-import { issueBrief, realCheckout, sliceDigests, type Pool } from "./review-brief.js";
+import { issueBrief, sliceDigests, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
 import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
 import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
-import { changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
+import { carriedStore, changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
 import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
 import type { Base, Brief, Doors, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, ReadCheckout, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
@@ -78,14 +78,17 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
-function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { folder, factory }: Doors): string[] {
-  const kept = stored.flatMap((checkout) => {
-    if (existsSync(checkout.folder)) return [checkout.folder];
-    const resumed = checkout.own ? attempt(() => changeFolder(folder, undefined, increment)) : undefined;
-    return resumed === undefined ? [] : [resumed];
-  });
+function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { folder, factory }: Doors): string[] | undefined {
+  const resumed = () => {
+    const at = changeFolder(folder, undefined, increment);
+    return carriedStore(at, increment) === undefined ? undefined : at;
+  };
+  const held = stored.map((checkout) => (existsSync(checkout.folder) ? checkout.folder : checkout.own ? resumed() : undefined));
+  const kept = held.filter((at) => at !== undefined);
   const half = factoryHalf(factory, increment, kept);
-  return [...new Set([...kept, ...(half === undefined ? [] : [half])].map(realCheckout))];
+  const carried = half === undefined ? undefined : carriedStore(half, increment);
+  const lost = stored.some((checkout, at) => held[at] === undefined && (carried === undefined || checkout.carried !== carried));
+  return lost ? undefined : [...kept, ...(half === undefined ? [] : [half])];
 }
 
 class PgReviews implements Reviews {
@@ -226,7 +229,7 @@ class PgReviews implements Reviews {
       const stored = latest.brief.checkouts;
       if (stored === undefined) continue;
       const changed = (all: readonly string[]) => all.filter((digest) => digest !== "").sort();
-      const now = attempt(() => checkoutsNow(stored, change, doors).map((folder) => readAt(folder)[slice]));
+      const now = attempt(() => checkoutsNow(stored, change, doors)?.map((folder) => readAt(folder)[slice]));
       if (now === undefined || !isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
     }
     return missing;

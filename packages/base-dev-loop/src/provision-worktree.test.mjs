@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -335,7 +335,8 @@ async function together(t, { failing = "" } = {}) {
     await quietFor(() => installers().length > 1 || ended("second"), 300, "the second provision going on while the first still installs");
     held = holderOf(lockFile);
   } finally {
-    writeFileSync(path.join(report, "go"), failing);
+    writeFileSync(path.join(report, "go.part"), failing);
+    renameSync(path.join(report, "go.part"), path.join(report, "go"));
     await Promise.all(runs);
   }
   const results = [];

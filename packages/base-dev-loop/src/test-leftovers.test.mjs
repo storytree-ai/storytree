@@ -386,6 +386,63 @@ test("4.22 · a run's start keeps an old scratch folder whose live server's comm
   assert.deepEqual(fake.signals, [], "and no signal");
 });
 
+test("4.21 · a run's start keeps a gone run's temp folder whose live process's command line is never read, saying why, and a later run that reads it as the server stops it and removes the folder", (t) => {
+  const temp = folder(cleanups(t), "leftovers-temp-");
+  const used = path.join(temp, `st-unit-${deadPid()}-JjJ111`);
+  const dataDir = path.join(used, "db");
+  leftServer(dataDir);
+  const idle = path.join(temp, `st-unit-${deadPid()}-KkK222`);
+  mkdirSync(idle);
+  const old = new Date(Date.now() - 4 * DAY);
+  utimesSync(used, old, old);
+  let unreadable = true;
+  const fake = windowsHost({ powershell: (at, honest) => (unreadable ? "" : honest()) });
+  const sweep = () => {
+    const logged = [];
+    const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+    return { swept, logged };
+  };
+  const saysKept = (line) => line.includes(used) && /\b(kept|keeping)\b/i.test(line);
+
+  const first = sweep();
+
+  assert.equal(existsSync(used), true, `the gone run's folder whose live pid was never read is kept:\n${first.logged.join("\n")}`);
+  assert.deepEqual(first.swept, { stopped: [], removed: [idle] }, "it is reported neither stopped nor removed, while the gone run's folder with no server is removed at any age");
+  assert.deepEqual(fake.calls, [], "the unread pid gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  const kept = first.logged.filter(saysKept);
+  assert.equal(kept.length, 1, `one line says the folder was kept:\n${first.logged.join("\n")}`);
+  assert.match(kept[0], /command line (could not be|was not) read|could not read .*command line/i, "and that it was because the command line was not read");
+
+  unreadable = false;
+  const later = sweep();
+
+  assert.deepEqual(later.swept, { stopped: [{ dataDir, pid: SERVER }], removed: [used] }, `the later run stops the server and removes its folder:\n${later.logged.join("\n")}`);
+  assert.deepEqual(fake.calls.map(({ args }) => args), [["/pid", String(SERVER), "/t", "/f"]], "with one taskkill on the server's pid");
+  assert.equal(fake.living, false, "the server no longer runs");
+  assert.equal(existsSync(used), false, "and its folder is gone");
+  assert.deepEqual(later.logged.filter(saysKept), [], "which is no longer said to be kept");
+});
+
+test("4.21 · a run's start keeps a gone run's temp folder whose live server's command line is read on none of the stop's three tries, though a read after them would answer", (t) => {
+  const temp = folder(cleanups(t), "leftovers-temp-");
+  const used = path.join(temp, `st-unit-${deadPid()}-LlL333`);
+  leftServer(path.join(used, "db"));
+  const fake = windowsHost({ powershell: (at, honest) => (at <= 3 ? "" : honest()) });
+  const logged = [];
+
+  const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+
+  assert.equal(existsSync(used), true, `the folder is not removed while its server still runs:\n${logged.join("\n")}`);
+  assert.equal(fake.living, true, "the server is left running");
+  assert.deepEqual(swept, { stopped: [], removed: [] }, "and is reported neither stopped nor removed");
+  assert.deepEqual(fake.calls, [], "the unread pid gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  const kept = logged.filter((line) => line.includes(used) && /\b(kept|keeping)\b/i.test(line));
+  assert.equal(kept.length, 1, `one line says the folder was kept:\n${logged.join("\n")}`);
+  assert.match(kept[0], /command line (could not be|was not) read|could not read .*command line/i, "and that it was because the command line was not read");
+});
+
 test("4.21 · a run's start stops any Postgres server in Temp left by a run that has gone, and removes that run's temp folders", { timeout: 300_000 }, async (t) => {
   const steps = cleanups(t);
   const temp = folder(steps, "leftovers-temp-");

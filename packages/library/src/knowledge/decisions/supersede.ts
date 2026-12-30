@@ -1,5 +1,5 @@
 import type { Knowledge, Note, NoteEdit } from "../index.js";
-import type { RecordType, SchemaRecord, WriteOptions } from "../../records/index.js";
+import { inProject, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import type { NewDecision } from "./decision-log.js";
 
@@ -11,20 +11,21 @@ export class DecisionRefusal extends Error {
 }
 
 export interface DecisionLibrary extends Pick<Knowledge, "decision" | "decisions" | "editNote" | "recordDecision" | "composeStatement" | "moveNarrowsToClauses" | "supersessionPairs" | "decisionLinkBacklog" | "decisionLinkChanges" | "pruneLink" | "archivedLinks" | "restoreLink"> {
+  readonly name: string;
   get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
   linkingIn(id: string): Promise<SchemaRecord[]>;
   inOneWrite<T>(work: () => Promise<T>, options?: { readonly signal?: AbortSignal }): Promise<T>;
 }
 
-type Superseding = Pick<DecisionLibrary, "inOneWrite" | "decision" | "editNote" | "recordDecision">;
+type Superseding = Pick<DecisionLibrary, "inOneWrite" | "decision" | "editNote" | "recordDecision"> & { readonly name?: string };
 
 export type Successor = Omit<NewDecision, "status" | "supersedes">;
 
 export function supersede(library: Superseding, olds: readonly string[], successor: Successor | string, writer?: WriteOptions, justifications?: Readonly<Record<string, string>>): Promise<SchemaRecord<"decision">> {
   return library.inOneWrite(async () => {
     const existing = typeof successor === "string" ? await library.decision(successor) : undefined;
-    if (existing === null) throw new DecisionRefusal(`${successor} is not a live decision`);
+    if (existing === null) throw new DecisionRefusal(`${successor} is not a live decision${inProject(library.name)}`);
     if (existing !== undefined && existing.status !== "accepted") {
       throw new DecisionRefusal(`${label(existing.record)} must be accepted to supersede other decisions; it reads ${existing.status}`);
     }
@@ -44,7 +45,7 @@ export function supersede(library: Superseding, olds: readonly string[], success
     const recorded = typeof successor === "string"
       ? await library.editNote(successor, fields, writer) as SchemaRecord<"decision"> | null
       : await library.recordDecision({ ...successor, status: "accepted", ...fields }, writer);
-    if (recorded === null) throw new DecisionRefusal(`${successor} is not a live decision`);
+    if (recorded === null) throw new DecisionRefusal(`${successor} is not a live decision${inProject(library.name)}`);
     for (const old of replaced) if (old?.fields.loadBearing === true) await library.editNote(old.id, { loadBearing: undefined }, writer);
     return recorded;
   }, writer?.signal === undefined ? undefined : { signal: writer.signal });

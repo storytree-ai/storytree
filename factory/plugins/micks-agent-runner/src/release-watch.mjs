@@ -13,6 +13,10 @@ export const RELEASE_ARC = "arc_312aa103bfca";
 export const NIGHTLY_ARC = "arc_cc24a908a339";
 export const NIGHTLY_LIMIT_MS = 26 * 3600_000;
 const WEEK_VERDICT = /check-week-behind: ((?:did not finish loading|error|memory|never behind|no memory reading): .*)/;
+const CAPTURE_FAILED = /Z {3}(packages\/\S+\.mjs: .*)/;
+const saidBy = (log, name) => log.split("\n").filter((line) => line.startsWith(`${name}\t`)).join("\n");
+const captureFailures = (said) => said.split("\n").map((line) => CAPTURE_FAILED.exec(line)?.[1].trimEnd()).filter(Boolean);
+const launchCrashed = (said) => /browserType\.launch\b/.test(said) && /signal=SIGSEGV/.test(said);
 export const NIGHTLIES = [
   {
     key: "nightly",
@@ -47,6 +51,39 @@ export const NIGHTLIES = [
     ],
     verdicts: (log) => log.split("\n").map((line) => WEEK_VERDICT.exec(line)?.[1].trimEnd()).filter(Boolean),
   },
+  {
+    key: "captures",
+    workflow: "captures-nightly.yml",
+    name: "captures nightly",
+    session: "captures",
+    flag: "--nightly captures",
+    arc: "arc_505293b9310c",
+    limitMs: 30 * 3600_000,
+    stakes: "A capture or build script that a change broke stays broken until someone needs its picture, and no pull request runs them.",
+    heading: "main is red on the captures nightly",
+    unseen: "no pull request runs the captures,\nso nothing else will see it.",
+    about: "The run: once a night, on Linux, `pnpm captures:run` runs every capture and build script under packages/*/testing headless in Chrome, in six shards, and names each run that fails with its first error.",
+    job: "get every capture run passing on main",
+    otherwise: "a new arc of its own when none does",
+    proof: `The workflow always checks out main, so starting it
+  on your branch proves nothing about that branch. Prove the fix before it lands by running the named captures' steps from
+  packages/repo-checks/src/capture-runs/capture-runs.json on your branch, each as \`node --import tsx <script> <arguments>\`, where no storytree can be reached,
+  with STORYTREE_HOME set to a new empty folder (an empty value counts as unset and reads the real library).`,
+    rules: [
+      "Fix every red shard and capture, not only the first.",
+      "Never drop a capture from that list to get to green without asking the owner.",
+      "A question to the owner gives the reason the run does not pass, or the options he must choose between.",
+    ],
+    crashed: (said) => {
+      const failed = captureFailures(said);
+      return failed.length > 0 && failed.every(launchCrashed);
+    },
+    verdicts: (log, jobs) => jobs.filter((job) => RED.has(job.conclusion)).flatMap((job) => {
+      const failed = captureFailures(saidBy(log, job.name));
+      return failed.length ? failed.map((line) => `${job.name}: ${line}`)
+        : [`${job.name}: ended ${job.conclusion}${job.failed ? ` at step "${job.failed}"` : ""}`];
+    }),
+  },
 ];
 
 const RED = new Set(["failure", "cancelled", "timed_out", "startup_failure"]);
@@ -63,16 +100,16 @@ export const securityJobs = (jobs) => jobs.filter((job) => job.steps > 0 && RED.
 export const RUNNER_ATTEMPTS = 4;
 export const FOLLOWERS = new Set(["verify", "automerge"]);
 
-export function runnerFault(jobs, log = "") {
+export function runnerFault(jobs, log = "", crashed = launchCrashed) {
   const red = jobs.filter((job) => RED.has(job.conclusion) && !FOLLOWERS.has(job.name));
   if (!red.length) return null;
   const why = [];
   const unrun = (job) => job.conclusion === "cancelled" && !job.steps && !job.runner;
   const noRunner = red.some(unrun);
   for (const job of red) {
-    const said = log.split("\n").filter((line) => line.startsWith(`${job.name}\t`)).join("\n");
+    const said = saidBy(log, job.name);
     if (unrun(job)) why.push(`${job.name}: no runner took it`);
-    else if (/browserType\.launch\b/.test(said) && /signal=SIGSEGV/.test(said)) why.push(`${job.name}: the browser crashed at launch`);
+    else if (crashed(said)) why.push(`${job.name}: the browser crashed at launch`);
     else if (noRunner && /Artifact not found for name:/.test(said)) why.push(`${job.name}: its artifact was never uploaded`);
     else return null;
   }
@@ -83,8 +120,7 @@ export function macShortage(jobs, log = "") {
   if (!runnerFault(jobs, log)) return false;
   const red = jobs.filter((job) => RED.has(job.conclusion) && !FOLLOWERS.has(job.name));
   const unrun = (job) => job.conclusion === "cancelled" && !job.steps && !job.runner;
-  const said = (job) => log.split("\n").filter((line) => line.startsWith(`${job.name}\t`)).join("\n");
-  return red.some(unrun) && red.every((job) => /\bmac/i.test(job.name) && (unrun(job) || /Artifact not found for name:/.test(said(job))));
+  return red.some(unrun) && red.every((job) => /\bmac/i.test(job.name) && (unrun(job) || /Artifact not found for name:/.test(saidBy(log, job.name))));
 }
 
 export function runnerReruns(runs) {
@@ -143,7 +179,7 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
   return { reruns, alarm: null };
 }
 
-export function judgeNightly(runs, { now, limitMs = NIGHTLY_LIMIT_MS, nightly = NIGHTLIES[0] } = {}) {
+export function judgeNightly(runs, { now, nightly = NIGHTLIES[0], limitMs = nightly.limitMs ?? NIGHTLY_LIMIT_MS } = {}) {
   const head = runs[0];
   const start = now === undefined || (head && now - Date.parse(head.created) <= limitMs) ? {}
     : { start: { why: head ? `main's newest ${nightly.name}, run ${head.id}, began ${minute(head.created)}, over ${limitMs / 3600_000} hours ago`
@@ -212,11 +248,11 @@ ${said ? `\n${said}\n` : ""}${nightly.about ? `\n${nightly.about}\n` : ""}
 Your job is to ${nightly.job} and nothing else. Work from {checkout} and follow its AGENTS.md as the session-orchestrator.
 - First name your row: \`pnpm storytree session name "${name}"\`.
 - Read the failing log (\`gh run view ${alarm.run.id} --log-failed\`) and the arc ${nightly.arc} (\`pnpm storytree arc show ${nightly.arc}\`).
-- A fix in the code: queue an increment for it on the arc that owns what failed (${nightly.arc} when none does), make its workspace
+- A fix in the code: queue an increment for it on the arc that owns what failed (${nightly.otherwise ?? `${nightly.arc} when none does`}), make its workspace
   (it claims it), build it to a green \`pnpm gate\` in the foreground, open a NON-DRAFT pull request and hand it over:
   \`node {runner}/watch.mjs hand <pr> <increment>\`. Then record it, so no second session starts while it lands:
-  \`node {runner}/watch.mjs release-fix --pr <pr> ${nightly.flag}\`. ${nightly.prove}
-  lands: \`gh workflow run ${nightly.workflow} --ref <your branch>\`, and watch that run in the foreground. Never force-push, squash or \`gh pr merge\`.
+  \`node {runner}/watch.mjs release-fix --pr <pr> ${nightly.flag}\`. ${nightly.proof ?? `${nightly.prove}
+  lands: \`gh workflow run ${nightly.workflow} --ref <your branch>\`, and watch that run in the foreground.`} Never force-push, squash or \`gh pr merge\`.
 ${(nightly.rules ?? []).map((rule) => `- ${rule}\n`).join("")}- A stop no session can move: raise the question on ${nightly.arc} (\`pnpm storytree question new --arc ${nightly.arc} …\`), written so
   he can answer it cold, and record it: \`node {runner}/watch.mjs release-fix --question <question> ${nightly.flag}\`. The alarm stays quiet until it is settled.
 - If a claim you need is refused, leave the branch alone and hand back with

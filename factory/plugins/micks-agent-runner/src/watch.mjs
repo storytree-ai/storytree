@@ -248,11 +248,11 @@ export const asRun = (run, jobs) => ({ id: run.id, sha: run.head_sha, created: r
   conclusion: run.conclusion, attempt: run.run_attempt, url: run.html_url, repo: run.repository?.full_name ?? REPO.replace(/^repos\//, ""), job: jobs && failedJob(jobs),
   ...(jobs && securityJobs(jobs).length ? { security: securityJobs(jobs) } : {}) });
 
-async function headRuns(read, runs, verdicts) {
+async function headRuns(read, runs, { crashed, verdicts } = {}) {
   const head = runs[0] && runs[0].status === "completed" && runs[0].conclusion !== "success" ? await read.jobs(runs[0]) : undefined;
-  const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head)) : null;
+  const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head), crashed) : null;
   const log = head && verdicts ? await read.log(runs[0], head) : "";
-  const failed = head && verdicts ? log === undefined ? null : verdicts(log) : undefined;
+  const failed = head && verdicts ? log === undefined ? null : verdicts(log, head) : undefined;
   return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault, ...(failed !== undefined ? { failed } : {}) } : asRun(run));
 }
 
@@ -272,7 +272,7 @@ export async function releasesOnGitHub({ repo, now = Date.now, gh = ghRun,
   const nightlies = {};
   for (const nightly of NIGHTLIES) {
     const runs = (await read.json(`${REPO}/actions/workflows/${nightly.workflow}/runs?branch=main&per_page=5`)).workflow_runs;
-    nightlies[nightly.key] = judgeNightly(await headRuns(read, runs, nightly.verdicts), { now: now(), nightly });
+    nightlies[nightly.key] = judgeNightly(await headRuns(read, runs, nightly), { now: now(), nightly });
   }
   return { release, ...judgeReleases({ release, attempts, main, now: now() }), ...nightlies };
 }

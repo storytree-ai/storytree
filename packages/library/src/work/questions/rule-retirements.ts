@@ -1,4 +1,4 @@
-import { type FieldsOf, liveRecord, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
+import { type FieldsOf, inProject, liveRecord, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
 
 export interface RuleRetirement {
   readonly rule: string;
@@ -28,13 +28,13 @@ function isHis(decision: SchemaRecord<"decision">, byId: ReadonlyMap<string, Sch
 export async function refuseUnlessRuleAnswers(records: SchemaRecords, id: string, { rule }: RuleRetirement): Promise<SchemaRecord<"question">> {
   if (!rule) throw new RangeError("no rule is cited: the prep retires a question only by citing a decision of the owner's");
   const question = await liveRecord(records, id, ["question"]);
-  if (question === null) throw new RangeError(`${JSON.stringify(id)} is not an open question: no question of that id is live here`);
+  if (question === null) throw new RangeError(`${JSON.stringify(id)} is not an open question: no question of that id is live${inProject(records.project) || " here"}`);
   if (question.fields.lifecycle === "settled") throw new RangeError(`question ${JSON.stringify(id)} is settled, so it is not open: its answer stands`);
   const decisions = await records.list("decision");
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
   const cited = byId.get(rule);
   const named = `rule ${JSON.stringify(rule)}`;
-  if (cited === undefined) throw new RangeError(`${named} is not a live decision`);
+  if (cited === undefined) throw new RangeError(`${named} is not a live decision${inProject(records.project)}`);
   if (decisions.some(({ fields }) => fields.status === "accepted" && fields.supersedes?.includes(rule) === true)) throw new RangeError(`${named} is superseded: cite what replaced it`);
   if (cited.fields.status !== "accepted") throw new RangeError(`${named} is ${cited.fields.status}, not accepted`);
   if (!isHis(cited, byId)) throw new RangeError(`${named} is not his: the owner neither directed nor ratified it, and it does not only restate decisions he did`);

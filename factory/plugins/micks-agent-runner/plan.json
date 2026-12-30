@@ -87,7 +87,7 @@
     },
     {
       "title": "13 · The watcher answers a red macOS nightly on main",
-      "description": "Reads main's runs of each nightly it lists (macOS, and the real app opened a week behind) and answers a red one as a red run of main's CI: rerun on a runner fault, else fix sessions, then the owner on that nightly's arc; a green one ends its own stop alone; one that has not run in 26 hours is started.\n\nsrc/release-watch.mjs (judgeNightly) and watch.mjs's release look on the Mint box (ADR-1303 D2, ADR-1032 D2). It is this plugin's alone, not the base Agent runner's, whose copy reads no nightly; its contract was the base's 4.57 until increment_182357225699. (ADR-1216 D4)",
+      "description": "Reads main's runs of each nightly it lists (macOS, the real app opened a week behind, and the captures) and answers a red one as a red run of main's CI: rerun on a runner fault, else fix sessions, then the owner on that nightly's arc; a green one ends its own stop alone; one that has not run within its limit (26 hours, the captures 30) is started.\n\nsrc/release-watch.mjs (judgeNightly) and watch.mjs's release look on the Mint box (ADR-1303 D2, ADR-1032 D2). It is this plugin's alone, not the base Agent runner's, whose copy reads no nightly; its contract was the base's 4.57 until increment_182357225699. (ADR-1216 D4)",
       "proposed": false,
       "contracts": [
         {
@@ -116,7 +116,7 @@
         },
         {
           "title": "13.4 · A nightly fix that has merged is proved on main before another fix session starts",
-          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. The release stop is not changed. (increment_7b94ff891133, from friction_510ce5a4a803) It holds for each nightly the watcher answers: a week-behind fix is proved by a week-behind nightly on main.",
+          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. The release stop is not changed. (increment_7b94ff891133, from friction_510ce5a4a803) It holds for each nightly the watcher answers: a week-behind fix is proved by a week-behind nightly on main, a captures fix by a captures nightly.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record a fix pull request on a nightly stop, say it merged after or before the red run, or never, and count the nightlies and the fix sessions started."
@@ -144,6 +144,30 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed the watcher a red run's log with each kind of verdict line, or none, and read the brief and the question."
+          }
+        },
+        {
+          "title": "13.8 · A red captures nightly on main is rerun on a runner fault, else fixed, then put to the owner, on a stop of its own",
+          "description": "The watcher reads main's \"Captures nightly\" runs (captures-nightly.yml, contracts 12.2 and 12.3 of storytree's own repository checks) and answers them by 13.1's rules: a red only the runner caused is rerun, bounded the same way; any other red starts one fix session at a time, and past the fix limit the watcher asks the owner on arc_505293b9310c, the standing own-notes arc (ADR-1494 D1). A red shard is the runner's when no runner took it, or when every capture it names as failed is a browser that crashed at launch; a crash beside any other failed capture is no runner fault. Its stop has its own record, count, pull request and question: a green captures nightly ends its own stop and no other, and no other nightly's green ends it. A fix session records on it with `release-fix … --nightly captures`. (increment_979d81976541)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher red and green runs of all three nightlies, and shards red on crashes alone or on a crash and a failure, and check the reruns, fix sessions, questions and which stop each green ends."
+          }
+        },
+        {
+          "title": "13.9 · A captures nightly that has not run on main in 30 hours is said and started by the watcher",
+          "description": "When main's newest \"Captures nightly\" run, whatever its state, was created more than 30 hours ago, or main has none, the watcher says so in its log, naming the captures nightly and, for a run too old, when it began and the 30 hours, and starts one on main (`gh workflow run captures-nightly.yml --ref main`), as 13.2 does for macOS. Its limit is longer than the others' 26 hours because its scheduled runs have begun 26 hours 11 minutes apart (27 to 28 December 2026). A start GitHub refuses is said, and tried again at the next look. It starts no other nightly, no fix session, and asks no one. (increment_979d81976541)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher captures runs 27 and 31 hours old, or none, beside fresh runs of the other nightlies and check which workflow is started."
+          }
+        },
+        {
+          "title": "13.10 · A captures nightly's fix brief and owner question name every red shard and capture, and the brief how a fix is proved",
+          "description": "The brief says what the run does and quotes, from the failing run's log, every failed capture of every red shard with its first error, not only the first; a red shard that names no capture is given with how it ended and the step it failed at. It says the workflow always checks out main, so starting it on a branch proves nothing about that branch, and that a fix is proved by running the named captures' steps from packages/repo-checks/src/capture-runs/capture-runs.json where no storytree can be reached, with STORYTREE_HOME set to a new empty folder, since an empty value counts as unset and reads the real library. It says no capture is dropped from that list to get to green without asking the owner, that the fix's increment goes on the arc that owns what failed or else on a new arc of its own, and that a question to the owner gives the reason the run does not pass or the options he must choose between. The question the watcher raises itself past the fix limit names the same shards and captures. (increment_979d81976541, by the rule on arc_cc24a908a339)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a run red on several shards, one of them naming no capture, and read the brief and the question."
           }
         }
       ]
@@ -550,7 +574,7 @@
         },
         {
           "title": "19.2 · A release or nightly fix session's claim back-off counts nothing and retries after the holder releases the capability",
-          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly [week-behind]]`: `--nightly` alone names the macOS nightly's stop, a name after it that nightly's, and a name no nightly has is refused and recorded nowhere. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
+          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly [week-behind|captures]]`: `--nightly` alone names the macOS nightly's stop, a name after it that nightly's, and a name no nightly has is refused and recorded nowhere. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
           "proof": {
             "by": "test-criterion",
             "reason": "Tests can record release and nightly back-offs, vary the noticeboard, and check the retry, counted limit and owner question."

@@ -142,7 +142,7 @@ function factsOf(file: SourceFile, titling = false): Facts {
     const object = base?.object as Node | undefined;
     return node.type === "NewExpression" && nameOf(node.callee) === "URL" && (node.callee as Node).type === "Identifier" && first?.type === "StringLiteral"
       && typeof first.value === "string" && /^\.{1,2}\//.test(first.value) && base?.type === "MemberExpression" && object?.type === "MetaProperty"
-      && (base.property as Node).name === "url" ? first.value : undefined;
+      && (base.property as Node | undefined)?.name === "url" ? first.value : undefined;
   };
   const visit = (value: unknown, entry: boolean): void => {
     if (Array.isArray(value)) { value.forEach((one) => visit(one, entry)); return; }
@@ -155,7 +155,7 @@ function factsOf(file: SourceFile, titling = false): Facts {
     if (node.type === "CallExpression") {
       const callee = node.callee as Node;
       const args = nodes(node.arguments);
-      if (requiring && callee.type === "Identifier" && callee.name === "require" && args.length === 1 && args[0]!.type === "StringLiteral") requires.push(args[0]!.value as string);
+      if (requiring && callee?.type === "Identifier" && callee.name === "require" && args.length === 1 && args[0]?.type === "StringLiteral") requires.push(args[0].value as string);
       const kind = literal(args[1]);
       if (kind !== undefined && nameOf(callee.type === "MemberExpression" ? callee.property : callee) === "composeParts") composes.push(kind);
     }

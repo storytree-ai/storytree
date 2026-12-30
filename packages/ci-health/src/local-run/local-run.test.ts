@@ -198,6 +198,42 @@ test("5.5 · `health local` whose test command reports no results it can read sa
   mkdirSync(path.join(folder, ".venv"));
   const read = await recordLocalTests({ library, folder, run: async () => ({ output: "/bin/sh: 1: uv: not found\n", code: 127 }) });
   assert.ok(!read.written && /could not be started/.test(read.why) && /\buv\b is not/.test(read.why), JSON.stringify(read));
+
+  const named = async (expected: Readonly<Record<string, string>>) => {
+    const answers: [string, string][] = [];
+    for (const script of Object.keys(expected)) {
+      writeFileSync(path.join(folder, "package.json"), JSON.stringify({ name: "scratch", scripts: { test: script } }));
+      const unread = await recordLocalTests({ library, folder, run: async () => ({ output: "", code: 127 }) });
+      const why = unread.written ? "" : unread.why;
+      answers.push([script, /could not be started: (.*?) is not a command this computer's shell can find/.exec(why)?.[1] ?? why]);
+    }
+    return Object.fromEntries(answers);
+  };
+  const itself = {
+    "npx vitest": "npx",
+    "uv run pytest": "uv",
+    "vitest run && A=1 tsc": "vitest",
+    "CI=1": "CI=1",
+    "command -v vitest": "command",
+  };
+  const behind = {
+    "NODE_ENV=test vitest run": "vitest",
+    'NODE_OPTIONS="--max-old-space-size=4096 --no-warnings" vitest': "vitest",
+    "A='x y' vitest": "vitest",
+    "env A=1 vitest": "vitest",
+    "time vitest": "vitest",
+    "timeout 600 vitest": "vitest",
+    "sudo vitest": "vitest",
+    "then vitest": "vitest",
+    "do vitest": "vitest",
+    "NODE_ENV=test vitest && tsc": "vitest",
+    "NODE_ENV=test npx vitest": "npx",
+    "timeout 600 pnpm exec vitest": "pnpm",
+    "CI=1 C:\\tools\\vitest.cmd run": "C:\\tools\\vitest.cmd",
+    'timeout 600 "C:\\Program Files\\node\\node.exe" --test': '"C:\\Program Files\\node\\node.exe"',
+  };
+  assert.deepEqual(await named({ ...itself }), itself, "a launcher, or a script with no command behind its first word, is named as it was");
+  assert.deepEqual(await named(behind), behind, "the command behind a keyword, NAME=value word or wrapper is the one named");
 });
 
 test("5.6 · `health local` records, on each explored capability its tests no contract claims reach, those tests' verdict as the capability's own reading, and turns a reading no such test makes any more not checked", async (t) => {

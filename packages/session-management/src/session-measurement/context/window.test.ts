@@ -92,6 +92,38 @@ test("9.10 a shell call opens the files its own cat, head, tail or sed -n names,
   ]);
 });
 
+test("9.10 · a shell call behind a keyword, a NAME=value word or a wrapper opens the files the bare command would and nothing of the wrapper; a reader behind xargs, or a wrapped command that is no reader, opens none", () => {
+  const opened = (expected: Readonly<Record<string, readonly string[]>>) => {
+    const { opens } = claudeCodeWindow(jsonl(...Object.keys(expected).map((command) => calls(call(command, "Bash", { command })))));
+    return Object.fromEntries(Object.keys(expected).map((command) => [command, opens.filter((open) => open.call === command).map(({ id }) => id)]));
+  };
+  const nothing = Object.fromEntries([
+    "find . -name '*.ts' | xargs cat", "ls | xargs -I{} cat {}", "ls | xargs -n 1 head -5", "ls | timeout 5 xargs sed -n 1p",
+    "command -v cat head", "timeout 5 rm a.ts", "time grep head a.ts", "sudo sed -i s/a/b/ a.ts", "timeout 600 echo cat a.ts", `A="cat a.ts" true`, `git commit -m "then cat a.ts"`,
+  ].map((command) => [command, []]));
+  assert.deepEqual(opened(nothing), nothing);
+  const files = {
+    "A=1 cat a.ts": ["a.ts"],
+    'A="x y" cat a.ts': ["a.ts"],
+    'env A=1 cat a.ts': ["a.ts"],
+    'env A="x y" head -5 a.ts': ["a.ts"],
+    "time cat a.ts": ["a.ts"],
+    "timeout 5 cat a.ts": ["a.ts"],
+    "timeout 600 less a.ts": ["a.ts"],
+    'timeout 5 cat "my notes.md" b.ts': ["my notes.md", "b.ts"],
+    "sudo more a.ts": ["a.ts"],
+    "sudo -u root tail -n 3 a.ts": ["a.ts"],
+    "if true; then cat a.ts; fi": ["a.ts"],
+    "for f in x; do cat a.ts; done": ["a.ts"],
+    "git status && timeout 5 cat a.ts | sudo tail -3": ["a.ts"],
+    "sudo sed -n 1,5p a.ts": ["a.ts"],
+    "timeout 600 sed -n '1,5p' a.ts": ["a.ts"],
+    'A="x y" sed -n 1p a.ts': ["a.ts"],
+    "if true; then sed -n 1p a.ts; fi": ["a.ts"],
+  };
+  assert.deepEqual(opened(files), files);
+});
+
 test("9.10 a window is read only from a transcript storytree has a reader for: Pi's and Cursor's are never read as Claude Code's", async () => {
   const text = jsonl(calls(call("open", "mcp__storytree__open", { id: "decision_000000000001" })), results(result("open", "Claims")));
   const now = new Date("2026-10-12T03:00:00.000Z");

@@ -1119,6 +1119,14 @@
             "by": "test-criterion",
             "reason": "A test can give a nested run a library opener that refuses its calls, and see it start under a live holder and take its own hold once the holder released or was killed."
           }
+        },
+        {
+          "title": "13.27 · When any numbered test file of a package does not pass, storytree coverage survey leaves that package's survey-coverage.json as it was, writing none where there was none, names each file that did not pass, still surveys the other packages of the run and writes theirs, and exits non-zero",
+          "description": "A failed file was only logged and left out of the tally, and the map was written without its entries, looking like a valid update: packages/session-management's map lost contract 22's entries when hooks-recording.test.ts did not pass (friction_170f077238d4, increment_c0c6c4a2e0c4). coverageOf still counts nothing for a failed file (13.2); the command refuses the write. Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can survey a throwaway checkout holding a package with a failing numbered test file beside one whose files pass, and read the first's map unchanged, the second's written, the failed file named and the exit code."
+          }
         }
       ]
     },
@@ -1506,7 +1514,7 @@
           "description": "storytree increment_072941e54a35 (arc_511666026ec9, friction_cdcc2e7353a0): the drills of increment_d46175c0dda8 were briefed with no contracts, because a red-team increment names no capability and claiming the plants' capabilities onto it would block real lanes for the drill's length, so a drill measured the reviewer layers without the contracts a real review of the same change carries (ADR-1356 D7, contract 16.10).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and brief the same change not as a drill and see neither."
+            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and given by hand as a diff not as a drill, see neither."
           }
         },
         {
@@ -1963,6 +1971,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can mark a failed line, read the mark on the stored verdict and see the drive still standing, and read each refusal."
+          }
+        },
+        {
+          "title": "15.98 · `quality brief` and the quality_brief tool, for a code or test slice or a whole change read from a checkout, are refused when that checkout's change edits a file of a capability its increment's nonempty capabilities list does not name. The refusal names each such capability with its files and the command that lists it, and issues no brief. Once the capability is listed the brief is issued.",
+          "description": "increment_1713cd934c0a, arc_ec6c8789f111, friction_314380898a33: on cloud lanes the edit hook runs out of time over the wss:// library and lets the edit through, and only the gate named it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can change a file of a capability its increment does not name, in a checkout, ask for a brief at both front doors and read the refusal with no brief recorded or saved, then list the capability and see the brief issued."
           }
         }
       ]

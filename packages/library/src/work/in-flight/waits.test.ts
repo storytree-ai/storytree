@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { WorkModel } from "../../map/index.js";
 import { WaitLoopError, WorkInFlight } from "../index.js";
+import { withLibrary } from "./testing/with-library.js";
 
 interface Library {
   readonly work: WorkModel;
@@ -54,19 +55,8 @@ const postgres: Backend = {
 const ARC = { intent: "An intent", endState: "An end state" };
 const WORK = { objective: "Do it", body: "The steps." };
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("10.48", "an increment wait holds until the blocker closes as landed; a failed, withdrawn or missing blocker holds for good", async ({ work, flight, records }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("10.48 an increment wait holds until the blocker closes as landed; a failed, withdrawn or missing blocker holds for good", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc({ title: "Sign-up", ...ARC });
     const other = await flight.createArc({ title: "Mail", ...ARC });
     const waiter = await flight.addIncrement({ arc: arc.id, title: "Welcome email", ...WORK });
@@ -99,9 +89,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(flight.addWait(waiter.id, other.id, "?"), MissingReferenceError);
     await flight.removeWait(waiter.id, templates);
     assert.deepEqual((await flight.waitHolds(waiter.id)).map(({ on }) => on), [bounces, domain]);
-  });
+  }));
 
-  contract("10.49", "an arc wait holds until that arc closes", async ({ work, flight }) => {
+  test("10.49 an arc wait holds until that arc closes", () => withLibrary(backend, async ({ work, flight }) => {
     const launch = await flight.createArc({ title: "Launch", ...ARC });
     const mail = await flight.createArc({ title: "Mail", ...ARC });
     await flight.addWait(launch.id, mail.id, "launch needs mail");
@@ -118,11 +108,9 @@ for (const backend of [memory, postgres]) {
     await flight.addIncrement({ arc: mail.id, title: "Mailer, again", ...WORK });
     assert.deepEqual(await flight.waitHolds(launch.id), [], "the closing cleared the wait (10.33), so reopening the arc does not bring it back");
     await assert.rejects(flight.addWait(launch.id, first.id, "?"), WaitLoopError, "an arc may not wait on its own work");
-  });
+  }));
 
-
-
-  contract("10.50", "waitHolds(id) returns the blockers still holding, each with its reason", async ({ work, flight }) => {
+  test("10.50 waitHolds(id) returns the blockers still holding, each with its reason", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc({ title: "Sign-up", ...ARC });
     const waiter = await flight.addIncrement({ arc: arc.id, title: "Form", ...WORK });
     assert.deepEqual(await flight.waitHolds(waiter.id), [], "no waits, nothing holds");
@@ -133,9 +121,9 @@ for (const backend of [memory, postgres]) {
     await flight.closeIncrement(blocker.id, { pr: "#9", disposition: "landed" });
     assert.deepEqual(await flight.waitHolds(waiter.id), []);
     assert.deepEqual(await flight.waitHolds("increment_000000000000"), [], "nothing holds what does not exist");
-  });
+  }));
 
-  contract("10.51", "holds() answers every arc's and open increment's holds in one reading, as waitHolds and heldOnQuestion do", async ({ work, flight }) => {
+  test("10.51 holds() answers every arc's and open increment's holds in one reading, as waitHolds and heldOnQuestion do", () => withLibrary(backend, async ({ work, flight }) => {
     const mail = await flight.createArc({ title: "Mail", ...ARC });
     const launch = await flight.createArc({ title: "Launch", ...ARC });
     await flight.addWait(launch.id, mail.id, "launch needs mail");
@@ -154,10 +142,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(one.heldOn[form.id], [question.id]);
     assert.equal(one.waits[done.id], undefined, "closed increments are omitted");
     assert.deepEqual(await flight.waitHolds(done.id), []);
-  });
+  }));
 
-
-  contract("10.52", "an increment's wait for the owner holds until cleared, an outside event's until its check-back day, then reads passed", async ({ work, flight }) => {
+  test("10.52 an increment's wait for the owner holds until cleared, an outside event's until its check-back day, then reads passed", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc({ title: "Installer", ...ARC });
     const install = await flight.addIncrement({ arc: arc.id, title: "Real install", ...WORK });
     const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -177,9 +164,9 @@ for (const backend of [memory, postgres]) {
     await flight.closeIncrement(install.id, { pr: "#3", disposition: "landed" });
     assert.deepEqual(await flight.waitsFor(install.id), [], "a closed increment waits for nothing");
     assert.equal((await flight.holds()).waitsFor?.[install.id], undefined);
-  });
+  }));
 
-  contract("10.53", "an increment waits on a capability's claim: it holds only while a live session holds that capability, and an increment wait still holds until its blocker lands", async ({ work, flight }) => {
+  test("10.53 an increment waits on a capability's claim: it holds only while a live session holds that capability, and an increment wait still holds until its blocker lands", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc({ title: "Speed", ...ARC });
     const story = await work.addStory({ title: "Visitor sees the arcs" });
     const surface = await work.addCapability({ title: "Arc surface", story: story.id });
@@ -198,8 +185,8 @@ for (const backend of [memory, postgres]) {
     await flight.addWait(fix.id, expansion.id, "goes after it");
     assert.deepEqual(await flight.waitHolds(fix.id, { claimed: new Set() }), [{ on: expansion.id, reason: "goes after it", forGood: false }]);
     await assert.rejects(flight.addWait(arc.id, surface.id, "?"), MissingReferenceError, "an arc waits on no claim");
-  });
-}
+  }));
+});
 
 function readAt(stamp: unknown, from: string): string {
   assert.match(String(stamp), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, `stamped with the instant of the write, not only its day: ${String(stamp)}`);

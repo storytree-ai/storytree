@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { DependencyLoopError, type SchemaRecord, type SchemaRecords } from "../../records/index.js";
 import type { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Library } from "./testing/pending-changes.js";
+import { withLibrary } from "./testing/with-library.js";
 
 const sorted = (...ids: string[]): string[] => [...ids].sort();
 
@@ -85,25 +86,14 @@ function pausingAfterFirstRead(records: SchemaRecords, type: string): { readonly
   return { reached, paused: () => paused, release };
 }
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
+for (const backend of [memory, postgres]) describe(backend.label, () => {
   const loop = (path: readonly string[]) => (error: unknown) => {
     assert.ok(error instanceof DependencyLoopError, `expected a DependencyLoopError, got: ${String(error)}`);
     assert.deepEqual(error.path, path);
     return true;
   };
 
-  contract("10.83", "a live depends_on edit taken off a pending change that also sets the title leaves the title alone pending, with nothing left of the list", async (library) => {
+  test("10.83 a live depends_on edit taken off a pending change that also sets the title leaves the title alone pending, with nothing left of the list", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { form, link, mail, increment } = await listPlan(library);
     const pended = await flight.pendChange(increment, { record: form, fields: { title: "1 · Address form", dependsOn: [link, mail] } });
@@ -115,9 +105,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(((await records.get(increment)) as SchemaRecord<"increment">).fields.pending, [
       { record: form, type: "capability", base: pended.pending.base, before: { title: "1 · Email form" }, after: { title: "1 · Address form" } },
     ]);
-  });
+  }));
 
-  contract("10.102", "a link another session added live after a pending depends_on list was written is still there after the landing, beside the links the list names, with no residue", async (library) => {
+  test("10.102 a link another session added live after a pending depends_on list was written is still there after the landing, beside the links the list names, with no residue", () => withLibrary(backend, async (library) => {
     const { records } = library;
     const { form, link, mail, digest, increment, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
@@ -128,9 +118,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await reached(), sorted(link, mail, digest));
     assert.deepEqual((await records.get(toDigest))?.fields, { from: form, to: digest }, "the link added live is the same record");
     assert.equal(((await records.get(increment)) as SchemaRecord<"increment">).fields.pending, undefined);
-  });
+  }));
 
-  contract("10.102", "the landing drops the links inside and outside the story that the writer left out and keeps one added live meanwhile, a live edit of the description not making the list stale", async (library) => {
+  test("10.102 the landing drops the links inside and outside the story that the writer left out and keeps one added live meanwhile, a live edit of the description not making the list stale", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { another, form, link, mail, digest, toLink, increment, addedLive, list, reached, lands } = await listPlan(library);
     const sender = await another();
@@ -144,21 +134,22 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await reached(), sorted(mail, digest));
     assert.equal(await records.get(toLink), null);
-  });
+  }));
 
-  for (const [way, cleared] of [["empty", []], ["cleared", undefined]] as const) {
-    contract("10.102", `a pending depends_on list left ${way} drops the link the plan showed when it was written and keeps one added live meanwhile`, async (library) => {
-      const { digest, addedLive, list, reached, lands } = await listPlan(library);
-      await list(cleared === undefined ? undefined : [...cleared]);
-      await addedLive(digest);
+  const leftEmpty = (cleared: readonly [] | undefined) => async (library: Library) => {
+    const { digest, addedLive, list, reached, lands } = await listPlan(library);
+    await list(cleared === undefined ? undefined : [...cleared]);
+    await addedLive(digest);
 
-      await lands();
+    await lands();
 
-      assert.deepEqual(await reached(), [digest]);
-    });
-  }
+    assert.deepEqual(await reached(), [digest]);
+  };
 
-  contract("10.102", "a link the list names that another session retired live meanwhile is not put back, the link the writer added made", async (library) => {
+  test("10.102 a pending depends_on list left empty drops the link the plan showed when it was written and keeps one added live meanwhile", () => withLibrary(backend, leftEmpty([])));
+  test("10.102 a pending depends_on list left cleared drops the link the plan showed when it was written and keeps one added live meanwhile", () => withLibrary(backend, leftEmpty(undefined)));
+
+  test("10.102 a link the list names that another session retired live meanwhile is not put back, the link the writer added made", () => withLibrary(backend, async (library) => {
     const { records } = library;
     const { link, mail, toLink, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
@@ -167,9 +158,9 @@ for (const backend of [memory, postgres]) {
     await lands();
 
     assert.deepEqual(await reached(), [mail]);
-  });
+  }));
 
-  contract("10.102", "a link added live meanwhile that holds a contract does not get the list parked: it lands, the link and its contract staying", async (library) => {
+  test("10.102 a link added live meanwhile that holds a contract does not get the list parked: it lands, the link and its contract staying", () => withLibrary(backend, async (library) => {
     const { work, records } = library;
     const { link, mail, digest, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
@@ -180,9 +171,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await reached(), sorted(link, mail, digest));
     assert.deepEqual((await records.get(promise.id))?.fields, promise.fields);
-  });
+  }));
 
-  contract("10.102", "a list written again is judged against the plan as it stood at that writing: a link shown then and left out goes, one added live after it stays", async (library) => {
+  test("10.102 a list written again is judged against the plan as it stood at that writing: a link shown then and left out goes, one added live after it stays", () => withLibrary(backend, async (library) => {
     const { link, mail, digest, receipts, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
     await addedLive(digest);
@@ -192,9 +183,9 @@ for (const backend of [memory, postgres]) {
     await lands();
 
     assert.deepEqual(await reached(), sorted(link, mail, receipts));
-  });
+  }));
 
-  contract("10.102", "a later pending change to another field of the capability does not judge its list again: a link added live between the two still stays", async (library) => {
+  test("10.102 a later pending change to another field of the capability does not judge its list again: a link added live between the two still stays", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { form, link, mail, digest, increment, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
@@ -205,9 +196,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await reached(), sorted(link, mail, digest));
     assert.equal(((await records.get(form)) as SchemaRecord<"capability">).fields.title, "1 · Address form");
-  });
+  }));
 
-  contract("10.102", "a link the increment is pending to retire, named again in its later list, is made again, and one added live meanwhile stays", async (library) => {
+  test("10.102 a link the increment is pending to retire, named again in its later list, is made again, and one added live meanwhile stays", () => withLibrary(backend, async (library) => {
     const { flight } = library;
     const { form, link, mail, digest, toLink, increment, addedLive, list, reached } = await listPlan(library);
     await flight.pendChange(increment, { record: toLink, retire: "read it some other way" });
@@ -217,9 +208,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment, "#41"), { applied: [toLink, form] });
 
     assert.deepEqual(await reached(), sorted(link, mail, digest));
-  });
+  }));
 
-  contract("10.102", "a list written again while the first is being applied drops what it leaves out of the first at the next landing, and keeps a link added live meanwhile", async (library) => {
+  test("10.102 a list written again while the first is being applied drops what it leaves out of the first at the next landing, and keeps a link added live meanwhile", () => withLibrary(backend, async (library) => {
     const { records } = library;
     const { form, link, mail, digest, receipts, increment, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
@@ -238,9 +229,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await reached(), sorted(link, receipts, digest));
     assert.equal(((await records.get(increment)) as SchemaRecord<"increment">).fields.pending, undefined);
-  });
+  }));
 
-  contract("10.102", "a list written again while the first is being applied, by a writer who was shown a link added live and left it out, drops it at the next landing with what the first added", async (library) => {
+  test("10.102 a list written again while the first is being applied, by a writer who was shown a link added live and left it out, drops it at the next landing with what the first added", () => withLibrary(backend, async (library) => {
     const { form, link, mail, digest, receipts, increment, addedLive, list, reached, lands } = await listPlan(library);
     await list([link, mail]);
     await addedLive(digest);
@@ -250,9 +241,9 @@ for (const backend of [memory, postgres]) {
     await lands("#42");
 
     assert.deepEqual(await reached(), sorted(link, receipts));
-  });
+  }));
 
-  contract("10.102", "a link the first list drops, named again by a list written while the first is being applied, comes back at the next landing", async (library) => {
+  test("10.102 a link the first list drops, named again by a list written while the first is being applied, comes back at the next landing", () => withLibrary(backend, async (library) => {
     const { form, link, mail, receipts, increment, list, reached, lands } = await listPlan(library);
     await list([mail]);
     await whileApplying(library, form, increment, () => list([link, receipts]));
@@ -261,9 +252,9 @@ for (const backend of [memory, postgres]) {
     await lands("#42");
 
     assert.deepEqual(await reached(), sorted(link, receipts));
-  });
+  }));
 
-  contract("10.103", "the plan read with the increment's pending changes shows a depends_on list as it then lands: a link added live among them, none retired live, left out or pending retirement", async (library) => {
+  test("10.103 the plan read with the increment's pending changes shows a depends_on list as it then lands: a link added live among them, none retired live, left out or pending retirement", () => withLibrary(backend, async (library) => {
     const { work, flight, records } = library;
     const { form, link, mail, digest, receipts, toLink, olderLinks, increment, addedLive, list, reached, shown } = await listPlan(library, ["6 · Coupons"]);
     const retiring = olderLinks[0]!;
@@ -280,9 +271,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await work.projectTree(), live, "the live plan is left as it was");
     assert.deepEqual(await flight.applyPending(increment, "#41"), { applied: [retiring, form] });
     assert.deepEqual(await reached(), sorted(mail, digest), "and that is what lands");
-  });
+  }));
 
-  contract("10.103", "a new link that closes a loop with a pending depends_on list as it would land, through a link added live since it was written, is refused with nothing written", async (library) => {
+  test("10.103 a new link that closes a loop with a pending depends_on list as it would land, through a link added live since it was written, is refused with nothing written", () => withLibrary(backend, async (library) => {
     const { flight, transactions } = library;
     const { form, link, mail, digest, increment, addedLive, list } = await listPlan(library);
     await list([link, mail]);
@@ -292,9 +283,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(flight.pendNew(increment, { type: "edge", fields: { from: digest, to: form } }), loop([digest, form, digest]));
 
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("10.104", "a depends_on edit of a capability the increment planned that closes a loop with a waiting link, alone or with a live one, is refused with nothing written, and one closing none is still answered planned here", async (library) => {
+  test("10.104 a depends_on edit of a capability the increment planned that closes a loop with a waiting link, alone or with a live one, is refused with nothing written, and one closing none is still answered planned here", () => withLibrary(backend, async (library) => {
     const { flight, transactions } = library;
     const { add, form, mail, digest, increment, addedLive } = await listPlan(library);
     await addedLive(form, mail);
@@ -311,9 +302,9 @@ for (const backend of [memory, postgres]) {
     }
     assert.deepEqual(await flight.pendChange(increment, { record: welcome, fields: { dependsOn: [digest] } }), { plannedHere: true });
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("10.104", "a depends_on edit of a capability the increment planned that closes a loop with a pending depends_on list is refused with nothing written", async (library) => {
+  test("10.104 a depends_on edit of a capability the increment planned that closes a loop with a pending depends_on list is refused with nothing written", () => withLibrary(backend, async (library) => {
     const { flight, transactions } = library;
     const { add, form, increment, list } = await listPlan(library);
     const welcome = await add("6 · Welcome email");
@@ -323,9 +314,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(flight.pendChange(increment, { record: welcome, fields: { dependsOn: [form] } }), loop([welcome, form, welcome]));
 
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("10.105", "a list stored with only its cross-story ids before it is read and lands as exactly the links it names: one retired live meanwhile made again, one added live meanwhile retired", async (library) => {
+  test("10.105 a list stored with only its cross-story ids before it is read and lands as exactly the links it names: one retired live meanwhile made again, one added live meanwhile retired", () => withLibrary(backend, async (library) => {
     const { work, records, transactions } = library;
     const { another, form, link, mail, digest, toLink, increment, addedLive, reached, shown, lands } = await listPlan(library);
     const sender = await another();
@@ -340,8 +331,8 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await reached(), sorted(link, mail));
     assert.equal(await records.get(toDigest), null);
-  });
-}
+  }));
+});
 
 test(`10.102 [${memory.label}] a link added by another library instance while the landing is applying the list is still there afterwards`, async () => {
   const library = await memory.open();

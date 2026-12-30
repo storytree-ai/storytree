@@ -7122,7 +7122,10 @@ test("15.82 · an increment naming only a storytree capability, whose change add
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
       const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
-      const own = grownCheckout(IN_CHECKOUT_EDIT, "1.1 · A wrong secret is answered 404", "1.2 · A flood is cut off", ADDED);
+      const own = driveCheckout({
+        [`${IN_CHECKOUT}/src/refusal.ts`]: `export const refusal = "1.1 · A wrong secret is answered 404";\n`,
+        [`${IN_CHECKOUT}/plan.json`]: JSON.stringify(voicePlan({ ...CONNECTOR, contracts: ["1.1 · A wrong secret is answered 404", "1.2 · A flood is cut off", ADDED].map((title) => ({ title })) }), null, 2),
+      }, IN_CHECKOUT_BASE);
       try {
         const brief = await briefedByTool({ library, storytree, project: library.name }, { increment: increment.id, worktree: own, slice: "code" });
 

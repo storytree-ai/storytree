@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { MissingReferenceError, SchemaError, type SchemaRecord } from "../../records/index.js";
 import { LifecycleError, WorkInFlight, type NewIncrement } from "../index.js";
-import { ARC, ASK, BACKENDS, BARE_WORK, contractOn, laterThan, TODAY, WORK } from "./testing/work-in-flight.js";
+import { ARC, ASK, BACKENDS, BARE_WORK, laterThan, TODAY, WORK } from "./testing/work-in-flight.js";
+import { withLibrary } from "./testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("10.1", "an increment belongs to one live arc, created as a proposal with its parked date, or born closed", async ({ work, flight, records, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("10.1 an increment belongs to one live arc, created as a proposal with its parked date, or born closed", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const before = Date.now();
     const proposal = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -38,9 +38,9 @@ for (const backend of BACKENDS) {
     }
     assert.deepEqual(await transactions.history(), history, "nothing was written");
     assert.deepEqual((await flight.arcView(arc.id))?.increments.map(({ id }) => id), [proposal.id, landed.id]);
-  });
+  }));
 
-  contract("10.2", "an increment moves only forward, and closing records date, pull request, note and outcome; a close with no pull request needs a note", async ({ work, flight, transactions }) => {
+  test("10.2 an increment moves only forward, and closing records date, pull request, note and outcome; a close with no pull request needs a note", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     await assert.rejects(flight.advanceIncrement(increment.id, "ready" as never), LifecycleError, "there is no ready step (ADR-0909 D4)");
@@ -73,9 +73,9 @@ for (const backend of BACKENDS) {
     const merged = await flight.closeIncrement(other.id, { pr: "#5", disposition: "landed" });
     assert.deepEqual({ ...merged?.fields.outcome, date: undefined }, { date: undefined, pr: "#5", disposition: "landed" });
     assert.equal(await flight.closeIncrement("increment_000000000000", { pr: "#6", disposition: "landed" }), null);
-  });
+  }));
 
-  contract("10.2", "a closed outcome can be corrected with a reason kept in history, without reopening it or losing its closure date", async ({ work, flight, records, transactions }) => {
+  test("10.2 a closed outcome can be corrected with a reason kept in history, without reopening it or losing its closure date", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     const landed = { disposition: "landed" as const, pr: "#857" };
@@ -115,9 +115,9 @@ for (const backend of BACKENDS) {
     assert.equal(revised?.fields.status, "closed");
     await assert.rejects(flight.closeIncrement(increment.id, landed), LifecycleError, "correction does not permit a second close");
     await assert.rejects(flight.advanceIncrement(increment.id, "active"), LifecycleError, "correction does not reopen work");
-  });
+  }));
 
-  contract("10.7", "an increment stored as ready, a step ADR-0909 D4 retired, reads as a proposal keeping its parked date, and an edit stores it so", async ({ flight, records, transactions, work }) => {
+  test("10.7 an increment stored as ready, a step ADR-0909 D4 retired, reads as a proposal keeping its parked date, and an edit stores it so", () => withLibrary(backend, async ({ flight, records, transactions, work }) => {
     const arc = await flight.createArc(ARC);
     const parked = "2026-10-01T06:26:04.938Z";
     await transactions.save({ id: "increment-ready", type: "increment", version: 1, fields: { arc: arc.id, ...WORK, status: "ready", parked } });
@@ -130,9 +130,9 @@ for (const backend of BACKENDS) {
     assert.equal(stored?.version, SCHEMA_VERSIONS.increment, "an edit stores it upgraded, in place");
     assert.equal(stored?.fields["status"], "proposal");
     assert.equal((await flight.advanceIncrement("increment-ready", "active"))?.fields.status, "active", "claiming it starts it");
-  });
+  }));
 
-  contract("10.11", "an increment carries a capabilities list naming live capabilities only, empty by default and editable after parking, and cites anything else through links; one stored with touches reads them split, and an edit stores it so", async ({ work, flight, records, transactions }) => {
+  test("10.11 an increment carries a capabilities list naming live capabilities only, empty by default and editable after parking, and cites anything else through links; one stored with touches reads them split, and an edit stores it so", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -163,9 +163,9 @@ for (const backend of BACKENDS) {
     const stored = await transactions.get("increment-touches");
     assert.equal(stored?.version, SCHEMA_VERSIONS.increment, "an edit stores it upgraded, in place");
     assert.deepEqual([stored?.fields["capabilities"], stored?.fields["links"], stored?.fields["touches"]], [[capability.id], [story.id], undefined]);
-  });
+  }));
 
-  contract("10.9", "an active increment returns to proposal keeping its parked date; a proposal or closed one is refused with nothing written", async ({ work, flight, transactions }) => {
+  test("10.9 an active increment returns to proposal keeping its parked date; a proposal or closed one is refused with nothing written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK });
     const history = await transactions.history();
@@ -183,9 +183,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(flight.returnIncrement(increment.id), LifecycleError, "closed is final");
     assert.deepEqual(await transactions.history(), closed, "nothing was written");
     assert.equal(await flight.returnIncrement("increment_000000000000"), null);
-  });
+  }));
 
-  contract("10.19", "an increment may name the one machine that can take it: parked with it, edited to another, and cleared by an edit that removes the field; an empty name is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  test("10.19 an increment may name the one machine that can take it: parked with it, edited to another, and cleared by an edit that removes the field; an empty name is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const increment = await flight.addIncrement({ arc: arc.id, ...WORK, machine: "laptop" });
     assert.equal(increment.fields.machine, "laptop");
@@ -197,9 +197,9 @@ for (const backend of BACKENDS) {
     const cleared = await flight.editIncrement(increment.id, { machine: undefined });
     assert.equal("machine" in (cleared?.fields ?? {}), false, "cleared, it names no machine");
     assert.deepEqual((await records.get(increment.id))?.fields, cleared?.fields);
-  });
+  }));
 
-  contract("10.23", "an increment names the escape it fixes: the pull request or increment that caused it and the story it hit, a pull request also by its merge commit, so a number either repository history could hold names one change; set by parking or editing and cleared by an edit; a cause, commit or story that is not one, or a pull request without its commit, is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  test("10.23 an increment names the escape it fixes: the pull request or increment that caused it and the story it hit, a pull request also by its merge commit, so a number either repository history could hold names one change; set by parking or editing and cleared by an edit; a cause, commit or story that is not one, or a pull request without its commit, is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const culprit = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -219,9 +219,9 @@ for (const backend of BACKENDS) {
     const cleared = await flight.editIncrement(fix.id, { escape: undefined });
     assert.equal("escape" in (cleared?.fields ?? {}), false, "cleared, it names no escape");
     assert.deepEqual((await records.get(fix.id))?.fields, cleared?.fields);
-  });
+  }));
 
-  contract("10.41", "an escape keeps the story it hit after that story is retired: an edit naming the story the escape already records is accepted, so its commit can still be added, while naming any other story that is not live is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  test("10.41 an escape keeps the story it hit after that story is retired: an edit naming the story the escape already records is accepted, so its commit can still be added, while naming any other story that is not live is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const moved = await work.addStory({ title: "Code review" });
     const other = await work.addStory({ title: "Website" });
@@ -235,9 +235,9 @@ for (const backend of BACKENDS) {
     const corrected = await flight.editIncrement(fix.id, { escape: { causedBy: "#1803", commit: "125330d", story: moved.id } });
     assert.deepEqual(corrected?.fields.escape, { causedBy: "#1803", commit: "125330d", story: moved.id });
     assert.deepEqual(((await records.get(fix.id))?.fields as { escape?: unknown }).escape, corrected?.fields.escape);
-  });
+  }));
 
-  contract("10.42", "an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, answering the first voice note its body or links name, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose findings were raised as new questions since it was opened, named in its note or its body, records none", async ({ flight, records, transactions }) => {
+  test("10.42 an increment from the owner's answer, landed with a note and no pull request, records an FYI of what it found, answering the first voice note its body or links name, so it is offered to him until heard; one with a pull request, not landed, not from his answer, or whose findings were raised as new questions since it was opened, named in its note or its body, records none", () => withLibrary(backend, async ({ flight, records, transactions }) => {
     const fyis = async () => (await transactions.list("fyi")).map(({ fields }) => fields);
     const arc = await flight.createArc(ARC);
     const findings = "Findings: all junk, no real change.";
@@ -304,9 +304,9 @@ for (const backend of BACKENDS) {
     await flight.advanceIncrement(older.id, "active");
     await flight.closeIncrement(older.id, { note: `Settled on ${before.id}: nothing more found.`, disposition: "landed" });
     assert.equal(await aboutIt(older.id), 1, "a question raised before the increment was opened is not its findings, so the FYI is still written");
-  });
+  }));
 
-  contract("10.30", "a landed increment says whether it fixed an escape: one naming none is recorded as fixing none when it lands, closed or parked closed, while one naming its escape keeps it and a close that does not land says nothing", async ({ work, flight, records }) => {
+  test("10.30 a landed increment says whether it fixed an escape: one naming none is recorded as fixing none when it lands, closed or parked closed, while one naming its escape keeps it and a close that does not land says nothing", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const plain = await flight.addIncrement({ arc: arc.id, ...WORK });
@@ -326,9 +326,9 @@ for (const backend of BACKENDS) {
     assert.equal("escape" in (unlanded?.fields ?? {}), false, "corrected away from landed, it answers nothing again");
     const refixed = await flight.correctIncrementClosure(fix.id, { note: "Reverted", disposition: "failed" }, "It was reverted");
     assert.deepEqual(refixed?.fields.escape, { causedBy: "#4", commit: "415afe5", story: story.id }, "a named escape is kept");
-  });
+  }));
 
-  contract("10.73", "an increment made read-only work by its own rules, its arc's rules or its needs clause is refused a capabilities list, naming what makes it read-only and pointing to links, naming --leaves-out and the arc only when the arc's rules make it read-only, and nothing is written", async ({ work, flight, transactions }) => {
+  test("10.73 an increment made read-only work by its own rules, its arc's rules or its needs clause is refused a capabilities list, naming what makes it read-only and pointing to links, naming --leaves-out and the arc only when the arc's rules make it read-only, and nothing is written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -349,9 +349,9 @@ for (const backend of BACKENDS) {
 
     const studied = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK, links: [capability.id] });
     assert.deepEqual([studied.fields.capabilities, studied.fields.links], [undefined, [capability.id]], "a read-only increment is parked with an empty list and names what it studies on its links");
-  });
+  }));
 
-  contract("10.73", "an edit that would leave an increment read-only work with a capabilities list is refused, naming --leaves-out and the arc when the arc's rules make it read-only, and writes nothing, while an edit emptying the list is never refused", async ({ work, flight, records, transactions }) => {
+  test("10.73 an edit that would leave an increment read-only work with a capabilities list is refused, naming --leaves-out and the arc when the arc's rules make it read-only, and writes nothing, while an edit emptying the list is never refused", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -382,9 +382,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(emptied?.fields.capabilities ?? [], [], "emptying the list is allowed");
     const again = await flight.editIncrement(bare.id, { links: [capability.id] });
     assert.deepEqual(again?.fields.links, [capability.id], "an edit naming what it studies on links is allowed");
-  });
+  }));
 
-  contract("10.73", "an increment naming its own read-only arc in leavesOut is parked with a capabilities list, and an edit setting the list and that leavesOut is accepted", async ({ work, flight }) => {
+  test("10.73 an increment naming its own read-only arc in leavesOut is parked with a capabilities list, and an edit setting the list and that leavesOut is accepted", () => withLibrary(backend, async ({ work, flight }) => {
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments\n- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -395,9 +395,9 @@ for (const backend of BACKENDS) {
     const bare = await flight.addIncrement({ arc: readOnlyArc.id, ...WORK });
     const edited = await flight.editIncrement(bare.id, { capabilities: [capability.id], leavesOut: [readOnlyArc.id] });
     assert.deepEqual([edited?.fields.capabilities, edited?.fields.leavesOut], [[capability.id], [readOnlyArc.id]], "an edit setting both is accepted");
-  });
+  }));
 
-  contract("10.73", "leaving out its arc carves out only the arc's rule: an increment's own read-only rules or needs clause still refuse its capabilities list, naming what makes it read-only and pointing to links, and nothing is written", async ({ work, flight, transactions }) => {
+  test("10.73 leaving out its arc carves out only the arc's rule: an increment's own read-only rules or needs clause still refuse its capabilities list, naming what makes it read-only and pointing to links, and nothing is written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -412,9 +412,9 @@ for (const backend of BACKENDS) {
     await refused({ rules: "Read-only: study the form, claim nothing." }, "Read-only: study the form, claim nothing.");
     await refused({ body: "needs: read-only. Then read the form." }, "needs: read-only");
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("10.73", "an increment leaving out a different arc than its own is still refused a capabilities list on a read-only arc, naming leavesOut and that arc, and nothing is written", async ({ work, flight, transactions }) => {
+  test("10.73 an increment leaving out a different arc than its own is still refused a capabilities list on a read-only arc, naming leavesOut and that arc, and nothing is written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const otherArc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -425,9 +425,9 @@ for (const backend of BACKENDS) {
       (error: unknown) => error instanceof Error && error.message.includes("leavesOut") && error.message.includes(otherArc.id),
     );
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("10.73", "an increment whose rules, arc rules or needs clause only mention read-only elsewhere is ordinary work and keeps its capabilities list", async ({ work, flight }) => {
+  test("10.73 an increment whose rules, arc rules or needs clause only mention read-only elsewhere is ordinary work and keeps its capabilities list", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc({ ...ARC, rules: "- Never break a read-only rule\n- Not Read-only: this arc writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
     const fieldsFor = [
@@ -446,9 +446,9 @@ for (const backend of BACKENDS) {
     const plain = await flight.addIncrement({ arc: arc.id, ...WORK });
     const edited = await flight.editIncrement(plain.id, { capabilities: [capability.id], rules: "Slow growth" });
     assert.deepEqual(edited?.fields.capabilities, [capability.id], "an edit listing a capability on ordinary work is allowed");
-  });
+  }));
 
-  contract("10.73", "an arc edit whose rules would make an open increment listing capabilities read-only is refused, naming the rule and every such increment, and writes nothing", async ({ work, flight, records, transactions }) => {
+  test("10.73 an arc edit whose rules would make an open increment listing capabilities read-only is refused, naming the rule and every such increment, and writes nothing", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc({ ...ARC, rules: "- Code carries no comments" });
     const closedOnly = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
@@ -487,9 +487,9 @@ for (const backend of BACKENDS) {
     assert.equal(ordinary?.fields.rules, "- Slow growth\n- Never break a read-only rule", "ordinary rules mentioning read-only elsewhere are allowed");
     const retitled = await flight.editArc(arc.id, { title: "Launch v2" });
     assert.equal(retitled?.fields.title, "Launch v2", "an edit leaving the rules out is allowed");
-  });
+  }));
 
-  contract("10.73", "an arc edit leaving its rules unchanged is never refused, even where an open listing increment already sits under a read-only rule", async ({ work, flight, records }) => {
+  test("10.73 an arc edit leaving its rules unchanged is never refused, even where an open listing increment already sits under a read-only rule", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -499,9 +499,9 @@ for (const backend of BACKENDS) {
     assert.equal(retitled?.fields.title, "Launch v2", "an edit not touching the rules is allowed");
     const same = await flight.editArc(arc.id, { rules: "- Read-only: this arc studies, it never writes.", intent: "Study sign-up" });
     assert.equal(same?.fields.intent, "Study sign-up", "an edit restating the same rules is allowed");
-  });
+  }));
 
-  contract("10.73", "a move onto an arc whose rules would make an open increment listing capabilities read-only is refused, naming the rule and the increment, and writes nothing", async ({ work, flight, records, transactions }) => {
+  test("10.73 a move onto an arc whose rules would make an open increment listing capabilities read-only is refused, naming the rule and the increment, and writes nothing", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const readOnlyArc = await flight.createArc({ ...ARC, rules: "- Read-only: this arc studies, it never writes." });
     const ordinaryArc = await flight.createArc({ ...ARC, rules: "- Code carries no comments" });
@@ -523,9 +523,9 @@ for (const backend of BACKENDS) {
     assert.equal((await flight.moveIncrement(bare.id, readOnlyArc.id, "study it"))?.fields.arc, readOnlyArc.id, "an increment listing nothing moves onto a read-only arc");
     assert.equal((await flight.moveIncrement(closedListing.id, readOnlyArc.id, "split the arc"))?.fields.arc, readOnlyArc.id, "a closed increment's list is never judged");
     assert.equal((await flight.moveIncrement(listing.id, ordinaryArc.id, "ordinary home"))?.fields.arc, ordinaryArc.id, "a listing increment moves onto an ordinary arc");
-  });
+  }));
 
-  contract("10.74", "storytree's own open parking refuses an omitted or empty prediction without a none-needed reason, naming capabilities, none_needed and --none-needed; a list or explicit none is accepted, and born-closed or fresh-user parking stays optional", async ({ work, flight, records }) => {
+  test("10.74 storytree's own open parking refuses an omitted or empty prediction without a none-needed reason, naming capabilities, none_needed and --none-needed; a list or explicit none is accepted, and born-closed or fresh-user parking stays optional", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const own = new WorkInFlight(records, work, "storytree");
     for (const capabilities of [undefined, []]) {
@@ -549,9 +549,9 @@ for (const backend of BACKENDS) {
     const freshUser = await flight.addIncrement({ arc: arc.id, ...WORK, title: "Fresh user" });
     assert.equal(freshUser.fields.status, "proposal");
     assert.deepEqual(freshUser.fields.capabilities ?? [], []);
-  });
+  }));
 
-  contract("10.75", "a nonblank none-needed reason is stored apart from capabilities, survives reads and unrelated edits, can be replaced or explicitly cleared, and is refused blank or together with a nonempty prediction; omitting both stores no reason", async ({ work, flight, records, transactions }) => {
+  test("10.75 a nonblank none-needed reason is stored apart from capabilities, survives reads and unrelated edits, can be replaced or explicitly cleared, and is refused blank or together with a nonempty prediction; omitting both stores no reason", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -593,9 +593,9 @@ for (const backend of BACKENDS) {
     const cleared = await flight.editIncrement(parked.id, { noneNeeded: undefined });
     assert.equal("noneNeeded" in (cleared?.fields ?? {}), false);
     assert.equal(reasonOf((await records.get(parked.id))?.fields), undefined);
-  });
+  }));
 
-  contract("10.80", "editIncrement with appendBody adds the text after the stored body, keeping it word for word; empty appended text, or appendBody beside body, is refused with nothing written", async ({ flight, records, transactions }) => {
+  test("10.80 editIncrement with appendBody adds the text after the stored body, keeping it word for word; empty appended text, or appendBody beside body, is refused with nothing written", () => withLibrary(backend, async ({ flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
     const added = "Residue:\n\n1. the first  point\n2. the second";
@@ -613,5 +613,5 @@ for (const backend of BACKENDS) {
     ]) await assert.rejects(refuse);
     assert.deepEqual(await transactions.history(), history, "every refused edit leaves history unchanged");
     assert.equal(((await records.get(parked.id))?.fields as { body?: string }).body, `${body}\n\n${added}`);
-  });
-}
+  }));
+});

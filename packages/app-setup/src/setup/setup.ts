@@ -241,7 +241,7 @@ export { builtFromMain } from "./built-from-main.js";
 export type { FollowMainOptions } from "./built-from-main.js";
 
 export const setupGuidance: readonly string[] = [
-  "When `check_setup` offers a newer starter pack, take it only on the user's yes; `take_starter_pack` never overwrites their edits. On their yes, `move_onto_factory` replaces unedited copies with the factory's and keeps their edits. If they want or need a repository or CI, suggest one; make a hosted repository only on their yes, then call `wire_pipeline` with the test command: it adds storytree's CI checks (never write your own) and proposes branch protection, enabled only with their approval. Health reads CI. Before planning stories for existing JavaScript, TypeScript or Python code, call `import_project` with its folder (this one here): each package becomes an imported story; nothing is written there.",
+  "Only on the user's yes, call `take_starter_pack` for a newer pack `check_setup` offers, or `move_onto_factory` for a project set up before their factory (unedited copies become the factory's): both keep their edits. If they want CI or a repository, or these suit the project (you may suggest them), make a hosted one only on their yes, then call `wire_pipeline` with the test command: it adds storytree's CI checks (never write your own) and proposes branch protection, on only if they approve. Health then reads CI. Before planning stories on an existing JavaScript, TypeScript or Python project, `import_project` its folder (this one if code is here): each package becomes an imported story; nothing is written to it.",
 ];
 
 export const selfMergeGuidance: readonly string[] = [

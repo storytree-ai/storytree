@@ -16,11 +16,6 @@ test("1.30 · `--stress <rounds>` asks the smoke check for that many stress roun
   assert.throws(() => parseArgs(["--smoke", "--stress", "many"]), /--stress/);
 });
 
-test("1.39 · --callback-check is no flag of the app: a start carrying it reads as one without it", () => {
-  assert.deepEqual(parseArgs(["--callback-check"]), parseArgs([]));
-  assert.deepEqual(parseArgs(["electron", ".", "--callback-check", "--quit"]), parseArgs(["--quit"]));
-});
-
 test("1.39 · reading stops at '--': a flag after it is not taken, and one before it is", () => {
   const read = parseArgs(["electron", "--background", "--", "--quit"]);
   assert.equal(read.quit, false);

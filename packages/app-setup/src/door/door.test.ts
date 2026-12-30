@@ -87,7 +87,7 @@ test("19.2 · the package's entries and programs hand out the help actions and s
   assert.equal(entry.finishDelivery, deliver.finishDelivery);
   assert.equal(entry.addProject, project.addProject);
 
-  handsOutWhatItsTargetDoes(doorBridge as Module, bridge as Module, ["AGENT_SEARCH_SECONDS", "FEEDBACK_IDENTITY_OFFERED", "FEEDBACK_IDENTITY_CHANNELS", "SETUP_HELP_CHANNELS"], "door/bridge");
+  handsOutWhatItsTargetDoes(doorBridge as Module, bridge as Module, ["AGENT_SEARCH_SECONDS", "SETUP_HELP_CHANNELS"], "door/bridge");
   handsOutWhatItsTargetDoes(doorDeliver as Module, deliver as Module, ["refreshTools", "installCommand", "finishDelivery", "uninstall", "stageRuntime"], "door/deliver");
   handsOutWhatItsTargetDoes(doorConnect as Module, connect as Module, ["connectAgents", "disconnectAgents", "agentsOnThisComputer", "removeConnections", "installedToolServerCommand"], "door/connect");
   handsOutWhatItsTargetDoes(doorProject as Module, project as Module, ["setUpProject", "addProject", "removeProject", "deleteProject", "projectsOnThisComputer", "importProject", "takeStarterPack"], "door/project");

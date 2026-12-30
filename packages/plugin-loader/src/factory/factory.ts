@@ -240,7 +240,7 @@ function planFile(folder: string | undefined, plugin: string): { file: string; w
 export function pluginPlanHeld(folder: string | undefined, plugin: string): (PluginPlanHeld & { committed: boolean; file: string }) | undefined {
   const named = planFile(folder, plugin);
   if (named === undefined) return undefined;
-  const git = (args: string[], input?: string): Buffer | undefined => {
+  const git: Git = (args, input) => {
     try {
       return execFileSync("git", args, { cwd: path.dirname(named.file), stdio: ["pipe", "pipe", "ignore"], maxBuffer: 1 << 30, ...(input === undefined ? {} : { input }) });
     } catch {
@@ -250,27 +250,23 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
   const prefix = git(["rev-parse", "--show-prefix"])?.toString().trim();
   if (prefix === undefined) return undefined;
   const relative = `${prefix}${path.basename(named.file)}`;
-  const commits = (git(["log", "--format=%H", "HEAD", "--", `:(top)${relative}`])?.toString() ?? "").split("\n").filter((line) => line !== "");
-  const versions: unknown[] = [];
-  const read = (text: string): void => {
-    try {
-      versions.push(JSON.parse(text));
-    } catch {
-    }
-  };
-  if (commits.length > 0) {
-    const batch = git(["cat-file", "--batch"], commits.map((commit) => `${commit}:${relative}\n`).join("")) ?? Buffer.alloc(0);
-    for (let at = 0; at < batch.length; ) {
-      const end = batch.indexOf(10, at);
-      if (end < 0) break;
-      const [, kind, size] = batch.subarray(at, end).toString().split(" ");
-      at = end + 1;
-      if (kind !== "blob") continue;
-      read(batch.subarray(at, at + Number(size)).toString("utf8"));
-      at += Number(size) + 1;
-    }
-  }
-  if (existsSync(named.file)) read(readFileSync(named.file, "utf8"));
+  const touching = (args: string[]): string[] => gitLines(git(["log", "--format=%H", ...args, "--", `:(top)${relative}`]));
+  const commits = touching(["HEAD"]);
+  const base = branchBase(git);
+  const own = base === undefined ? [] : touching(["--full-history", "--no-merges", `${base}..HEAD`]);
+  const pairs = own.flatMap((commit) => [`${commit}^`, commit]);
+  const texts = blobs(git, [...commits, ...(base === undefined ? [] : [base, ...pairs])].map((commit) => `${commit}:${relative}`));
+  const current = existsSync(named.file) ? readFileSync(named.file, "utf8") : undefined;
+  const versions = [...texts.slice(0, commits.length), current].flatMap((text) => {
+    const read = parsedPlan(text);
+    return text === undefined || read === undefined ? [] : [read.plan];
+  });
+  const [baseText, ...ownTexts] = texts.slice(commits.length);
+  const changes = base === undefined ? undefined : [[baseText, current], ...own.map((_, at) => ownTexts.slice(2 * at, 2 * at + 2))].flatMap(([before, after]) => {
+    const from = parsedPlan(before);
+    const to = parsedPlan(after);
+    return from === undefined || to === undefined ? [] : [{ from: from.plan, to: to.plan }];
+  });
   const status = git(["status", "--porcelain", "--ignored", "--", `:(top)${relative}`]);
   const capabilities = new Set<number>();
   const contracts = new Set<string>();
@@ -285,7 +281,53 @@ export function pluginPlanHeld(folder: string | undefined, plugin: string): (Plu
       }
     }
   }
-  return { capabilities: [...capabilities], contracts: [...contracts], versions, committed: status !== undefined && status.length === 0, file: named.within };
+  return { capabilities: [...capabilities], contracts: [...contracts], versions, ...(changes === undefined ? {} : { changes }), committed: status !== undefined && status.length === 0, file: named.within };
+}
+
+type Git = (args: string[], input?: string) => Buffer | undefined;
+
+function gitLines(out: Buffer | undefined): string[] {
+  return (out?.toString() ?? "").split("\n").filter((line) => line !== "");
+}
+
+function branchBase(git: Git): string | undefined {
+  const [head, branch] = gitLines(git(["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]));
+  if (head === undefined || branch === "refs/heads/main") return undefined;
+  const main = "refs/remotes/origin/main";
+  const shared = gitLines(git(["merge-base", "HEAD", main]))[0];
+  if (shared !== head) return shared;
+  const after = new Set(gitLines(git(["rev-list", "--ancestry-path", `HEAD..${main}`])));
+  const landing = gitLines(git(["rev-list", "--first-parent", "--parents", `HEAD..${main}`])).map((line) => line.split(" ")).filter(([commit]) => after.has(commit!)).at(-1);
+  if (landing === undefined || landing[1] === head) return undefined;
+  return gitLines(git(["merge-base", "HEAD", landing[1]!]))[0];
+}
+
+function blobs(git: Git, names: readonly string[]): (string | undefined)[] {
+  const batch = (names.length === 0 ? undefined : git(["cat-file", "--batch"], names.map((name) => `${name}\n`).join(""))) ?? Buffer.alloc(0);
+  const texts: (string | undefined)[] = [];
+  for (let at = 0; at < batch.length; ) {
+    const end = batch.indexOf(10, at);
+    if (end < 0) break;
+    const header = batch.subarray(at, end).toString();
+    at = end + 1;
+    if (header.endsWith(" missing")) {
+      texts.push(undefined);
+      continue;
+    }
+    const [, kind, size] = header.split(" ");
+    texts.push(kind === "blob" ? batch.subarray(at, at + Number(size)).toString("utf8") : undefined);
+    at += Number(size) + 1;
+  }
+  return texts;
+}
+
+function parsedPlan(text: string | undefined): { plan: unknown } | undefined {
+  if (text === undefined) return { plan: undefined };
+  try {
+    return { plan: JSON.parse(text) };
+  } catch {
+    return undefined;
+  }
 }
 
 export function pluginLibrarian(folder: string | undefined, plugin: string): OutsideWriter | undefined {

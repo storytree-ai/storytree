@@ -80,7 +80,7 @@ async function graduatedPlan(library: Library, at = new Date()) {
     contracts.set(id, promise.id);
     return id;
   };
-  const queued = async () => (await library.list("increment")).filter(({ id }) => !contracts.has(id)).map(({ fields }) => fields.title);
+  const queued = async () => (await library.list("increment")).filter(({ id }) => !contracts.has(id)).map(({ fields }) => fields.title).sort();
   return { arc: arc.id, another, queued, contractOf: (change: string) => contracts.get(change)!, increment: increment.id, contract: contract.id, principle: principle.id, tautology: tautology.id, skips: skips.id };
 }
 
@@ -836,9 +836,11 @@ async function leakRig(library: Library, storytree: Parameters<typeof openReview
   const tools: Record<string, Tool> = {};
   qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
   const call = { library, storytree, project: library.name };
-  const take = async (change: string, review: number, lines: readonly number[], rejections?: readonly { hit: number; accepted: boolean; why?: string }[]) => {
+  const take = async (change: string, review: number, lines: readonly number[], rejections?: readonly { hit: number; accepted: boolean; why?: string }[], reworded: Readonly<Record<number, string>> = {}) => {
     await reviews.brief(library, change, diff);
-    const taken = await tools.quality_take!({ increment: change, return: tagged(review, plan, change, lines, rejections), worktree: checkout }, call);
+    const answer = tagged(review, plan, change, lines, rejections);
+    for (const hit of answer.checks[0]!.hits!) hit.found = reworded[hit.line] ?? hit.found;
+    const taken = await tools.quality_take!({ increment: change, return: answer, worktree: checkout }, call);
     const hits = (taken.data!.taken as { hits: { id: number; line: number; foundBy: string }[] }).hits.filter(({ foundBy }) => foundBy === "reviewer");
     return { taken, at: (line: number) => hits.find((hit) => hit.line === line)!.id };
   };
@@ -880,7 +882,7 @@ test("18.6 · a reviewer's hit that leaks, taken through quality_take, writes no
       assert.equal(repeat.text, `Answered hit ${again.at(30)}: fixed.`);
 
       await library.closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
-      const later = await take(change, 3, [30]);
+      const later = await take(change, 3, [3, 30], undefined, { 3: "valid(x) is still on both sides" });
       const afterClose = await tools.quality_answer!({ hit: later.at(30), answer: "fixed" }, call);
       assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "nor on a new one once the triage is closed");
       assert.equal(afterClose.text, `Answered hit ${later.at(30)}: fixed.`);

@@ -166,15 +166,16 @@ test("7.10 the card handed at session start is composed from the guidance each s
   }
 });
 
-test("7.11 the part of the card Claude Code keeps, its first 2,048 characters, tells the agent to plan work the user asks for in storytree before building it, even when the user never mentions storytree, and quotes the adopted story definition (regression: the stable acceptance run's first builds planned nothing, 2026-10-16)", async () => {
+test("7.11 the part of the card Claude Code keeps, its first 2,048 characters, tells the agent to plan work the user asks for in storytree before building it, even when the user never mentions storytree and the work is small, and names a story, capabilities and contracts as what to plan (regression: the stable acceptance run's first builds planned nothing, 2026-10-16)", async () => {
   const session = await sessionStart();
   try {
     const kept = (session.client.getInstructions() ?? "").slice(0, 2048);
     for (const said of [
       "When the user asks you to build or change something, plan it in storytree before you build it",
       "even when they never mention storytree and the work is small",
-      ADOPTED_STORY_DEFINITION,
     ]) assert.ok(kept.includes(said), `the card's first 2,048 characters lack: ${said}`);
+    const toPlan = kept.split("the work is small")[1]!.split("`queue_increment`")[0]!;
+    for (const noun of [/\bstory\b/i, /\bcapabilities\b|\bcapability\b/i, /\bcontracts\b/i]) assert.match(toPlan, noun, `the card's first 2,048 characters do not name what to plan, ${noun}: ${toPlan}`);
     assert.ok(!kept.includes("a story for what they will be able to do"), "the kept planning guidance retains the old user-only story definition");
   } finally {
     await session.close();

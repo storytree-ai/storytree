@@ -21,7 +21,7 @@ patchedDependencies:
     path: patches/app-builder-lib.patch
   playwright-core@1.66.1:
     hash: d41fb8ba850d475cfe1b9660dbe2d50303b8d07034bfd8f45c31d7e7b025f42b
-    path: patches/playwright-core@1.66.1.patch
+    path: patches/playwright-core-1.66.1.patch
 
 importers:
 

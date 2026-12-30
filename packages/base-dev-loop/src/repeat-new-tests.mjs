@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { startedDirectly } from "./started-directly.mjs";
 
 export const TIMES = 5;
-const PATTERN_LIMIT = 16_000;
+const COMMAND_LIMIT = 16_000;
 const MOVED = "packages/base-dev-loop/moved-tests.json";
 
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
@@ -201,14 +201,25 @@ export function namePattern(tests) {
   return `^(?:${[...new Set(tests.map(({ test, pattern }) => pattern ?? escaped(test)))].join("|")})$`;
 }
 
-function batched(tests) {
+const commandLength = (tests) => [...new Set(tests.map(({ file }) => file))].join(" ").length + namePattern(tests).length;
+
+function packed(groups) {
   const batches = [];
-  for (const alike of Map.groupBy(tests, (test) => namePattern([test])).values()) {
+  for (const group of groups) {
     const last = batches.at(-1);
-    if (last !== undefined && namePattern([...last, ...alike]).length <= PATTERN_LIMIT) last.push(...alike);
-    else batches.push(alike);
+    if (last !== undefined && commandLength([...last, ...group]) <= COMMAND_LIMIT) last.push(...group);
+    else batches.push([...group]);
   }
   return batches;
+}
+
+function batched(tests) {
+  const files = [...Map.groupBy(tests, ({ file }) => file).values()];
+  const long = files.filter((own) => commandLength(own) > COMMAND_LIMIT);
+  return [
+    ...packed(files.filter((own) => !long.includes(own))),
+    ...long.flatMap((own) => packed(Map.groupBy(own, (test) => namePattern([test])).values())),
+  ];
 }
 
 function gitIn(cwd) {

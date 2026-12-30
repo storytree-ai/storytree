@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { MissingReferenceError, type SchemaRecords } from "../../records/index.js";
 import { Knowledge } from "../../knowledge/index.js";
 import { useStoryKinds, type ClosedIncrement, type ClosingStep } from "../../index.js";
 import { handClosingSteps } from "./closing-steps.js";
-import { ARC, BACKENDS, contractOn, WORK } from "./testing/work-in-flight.js";
+import { ARC, BACKENDS, WORK } from "./testing/work-in-flight.js";
+import { withLibrary } from "./testing/with-library.js";
 
 const remedied = async (records: SchemaRecords): Promise<string> => {
   const filed = await new Knowledge(records).writeKnowledge("principle", { title: "Seed with the app closed", description: "One line", statement: "Quit the app first", why: "The seed refuses while the app runs", howToApply: "Quit, then seed" });
@@ -16,10 +18,8 @@ const recording = (): { readonly step: ClosingStep; readonly closed: ClosedIncre
   return { step: { onIncrementClosed: async (one) => { closed.push(one); } }, closed };
 };
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("10.68", "closing an increment, or correcting its closure, runs each closing step handed to the library with the increment, its close and its earlier outcome; with none handed it writes no record its remedies name", async ({ flight, records }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("10.68 closing an increment, or correcting its closure, runs each closing step handed to the library with the increment, its close and its earlier outcome; with none handed it writes no record its remedies name", () => withLibrary(backend, async ({ flight, records }) => {
     handClosingSteps([]);
     try {
       const arc = await flight.createArc(ARC);
@@ -57,9 +57,9 @@ for (const backend of BACKENDS) {
     } finally {
       handClosingSteps([]);
     }
-  });
+  }));
 
-  contract("10.68", "a closing step that throws does not fail the close or stop the steps after it, and a step handed twice through useStoryKinds runs once", async ({ flight }) => {
+  test("10.68 a closing step that throws does not fail the close or stop the steps after it, and a step handed twice through useStoryKinds runs once", () => withLibrary(backend, async ({ flight }) => {
     handClosingSteps([]);
     try {
       const arc = await flight.createArc(ARC);
@@ -81,9 +81,9 @@ for (const backend of BACKENDS) {
     } finally {
       handClosingSteps([]);
     }
-  });
+  }));
 
-  contract("10.69", "an increment's remedies name live records of the kind a handed closing step names for them, and any live record when no step names one; any other is refused with nothing written", async ({ work, flight, records, transactions }) => {
+  test("10.69 an increment's remedies name live records of the kind a handed closing step names for them, and any live record when no step names one; any other is refused with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     handClosingSteps([]);
     try {
       const arc = await flight.createArc(ARC);
@@ -112,5 +112,5 @@ for (const backend of BACKENDS) {
     } finally {
       handClosingSteps([]);
     }
-  });
-}
+  }));
+});

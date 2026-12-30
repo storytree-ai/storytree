@@ -13,7 +13,7 @@ parser.parse = (input, options) => {
 };
 const { storyEdges, surveyStory } = await import("./code-survey.js");
 
-test("8.78 one survey parses each file once, taking its imports, require calls, entry points, test titles and offered names, and parses no cut-back text of an unfinished file twice", () => {
+test("8.78 one survey parses each file once, taking its imports, require calls, entry points, test titles and offered names, a testing/ barrel another story imports a name through among them, and parses no cut-back text of an unfinished file twice", () => {
   const unfinished = { path: "src/unfinished.test.ts", text: 'import { rule } from "./rules/rule.js";\ntest("3.3 a rule holds", () => rule);\nfunction pending() {' };
   const tree = [
     { path: "src/rules/rule.ts", text: "export const rule = () => 1;\n" },
@@ -25,11 +25,21 @@ test("8.78 one survey parses each file once, taking its imports, require calls, 
     { path: "src/shop.ts", text: 'import { page } from "./page/page.js";\nexport const shop = () => page();\n' },
     { path: "src/shop.test.ts", text: 'import { shop } from "./shop.js";\ntest("5.1 the shop opens", () => shop());\n' },
     { path: "src/testing/fixture.ts", text: "export const fixture = 1;\n" },
+    { path: "src/order.ts", text: 'import { price } from "@x/till/testing";\nexport const order = () => price;\n' },
     unfinished,
   ];
+  const till = [
+    { path: "till/src/testing/index.ts", text: 'export { price } from "../prices.js";\n' },
+    { path: "till/src/prices.ts", text: "export const price = 1;\n" },
+  ];
+  const tillPackages = [{ name: "@x/till", root: "till/", exports: { "./testing": "./src/testing/index.ts" } }];
   const survey = surveyStory(tree, [{ id: "cap-page", title: "3 · Page" }, { id: "cap-shop", title: "5 · Shop" }]);
   const owners = new Map(survey.files.flatMap((file) => file.capability === undefined ? [] : [[file.path, file.capability] as const]));
-  const edges = storyEdges([{ id: "shop", files: tree, packages: [], owners }]).get("shop");
+  surveyStory(till, [], {}, undefined, tillPackages);
+  const edges = storyEdges([
+    { id: "shop", files: tree, packages: [], owners },
+    { id: "till", files: till, packages: tillPackages, owners: new Map([["till/src/prices.ts", "cap-price"]]) },
+  ]).get("shop");
 
   assert.deepEqual(survey, {
     files: [
@@ -39,6 +49,7 @@ test("8.78 one survey parses each file once, taking its imports, require calls, 
       { path: "src/page/draw.ts", lines: 1, capability: "cap-page" },
       { path: "src/page/suite.ts", lines: 3, capability: "cap-page" },
       { path: "src/shop.ts", lines: 2, capability: "cap-shop" },
+      { path: "src/order.ts", lines: 2 },
     ],
     imports: [
       { from: "src/rules/old.js", to: "src/rules/rule.ts" },
@@ -58,11 +69,15 @@ test("8.78 one survey parses each file once, taking its imports, require calls, 
       { kind: "test", path: "src/unfinished.test.ts", titles: [{ number: "3.3", title: "3.3 a rule holds" }], imports: [{ from: "src/unfinished.test.ts", to: "src/rules/rule.ts" }] },
     ],
   });
-  assert.deepEqual(edges, [{ story: "shop", from: "cap-shop", to: "cap-page", typeOnly: false, files: [{ from: "src/shop.ts", to: "src/page/page.ts", typeOnly: false }] }]);
+  assert.deepEqual(edges, [
+    { story: "shop", from: "cap-shop", to: "cap-page", typeOnly: false, files: [{ from: "src/shop.ts", to: "src/page/page.ts", typeOnly: false }] },
+    { story: "till", to: "cap-price", typeOnly: false, files: [{ from: "src/order.ts", to: "till/src/prices.ts", typeOnly: false }] },
+  ]);
 
   const times = (text: string) => parsed.filter((one) => one === text).length;
-  assert.deepEqual(Object.fromEntries(tree.map((file) => [file.path, times(file.text)])), Object.fromEntries(tree.map((file) => [file.path, 1])));
-  const cut = parsed.filter((one) => !tree.some((file) => file.text === one));
+  const read = [...tree, ...till];
+  assert.deepEqual(Object.fromEntries(read.map((file) => [file.path, times(file.text)])), Object.fromEntries(read.map((file) => [file.path, 1])));
+  const cut = parsed.filter((one) => !read.some((file) => file.text === one));
   assert.ok(cut.every((one) => unfinished.text.startsWith(one)), JSON.stringify(cut));
   assert.equal(new Set(cut).size, cut.length, `a cut-back text was parsed again: ${JSON.stringify(cut)}`);
 });

@@ -4657,6 +4657,58 @@ test("15.54 · a `<package> N.M · …` title on a changed line requires that pa
   });
 });
 
+async function prefixedTitles(numbers: readonly string[], named: string, titles: readonly string[]) {
+  let required: string[] = [];
+  await withLibrary(async (library, storytree) => {
+    const contracts = numbers.map((number) => `${number} · a guarantee`);
+    const stories = await numberedStories(library, { [named]: contracts, Checkout: contracts });
+    const reviews = await openReviews(storytree);
+    const brief = await reviews.brief(library, qa.sliceChange(stories.increment, "test"), fileDiff("packages/checkout/src/a.test.ts", ...titles.map((title) => `+test("${title} · words", () => {});`)));
+    required = stories.required(brief);
+  });
+  return required;
+}
+
+function guaranteesOf(story: string, numbers: readonly string[]): string[] {
+  return numbers.map((number) => `${story} ${number} · a guarantee`).sort();
+}
+
+const numbersOf = (capability: number, last: number) => Array.from({ length: last }, (_, at) => `${capability}.${at + 1}`);
+
+test("15.54 · after another story's package name, a list joined by a comma, a slash bare or spaced, `and` or ` · `, a range by an en dash or a hyphen with its middle, and a mix of them require every number of that story and none of the same numbers of the file's own story", async () => {
+  const numbers = [...numbersOf(1, 2), ...numbersOf(2, 2), ...numbersOf(3, 2), ...numbersOf(4, 2), ...numbersOf(5, 2), ...numbersOf(6, 12), ...numbersOf(7, 4), ...numbersOf(8, 15)];
+  const required = await prefixedTitles(numbers, "Catalogue", [
+    "catalogue 1.1, 1.2",
+    "catalogue 2.1/2.2",
+    "catalogue 3.1 / 3.2",
+    "catalogue 4.1 and 4.2",
+    "catalogue 5.1 · 5.2",
+    "catalogue 6.9–6.11",
+    "catalogue 7.1-7.3",
+    "catalogue 8.1–8.3, 8.5 / 8.7-8.9 and 8.11/8.13 · 8.15",
+  ]);
+  assert.deepEqual(required, guaranteesOf("Catalogue", [
+    "1.1", "1.2",
+    "2.1", "2.2",
+    "3.1", "3.2",
+    "4.1", "4.2",
+    "5.1", "5.2",
+    "6.9", "6.10", "6.11",
+    "7.1", "7.2", "7.3",
+    "8.1", "8.2", "8.3", "8.5", "8.7", "8.8", "8.9", "8.11", "8.13", "8.15",
+  ]));
+});
+
+test('15.54 · a changed test titled "app-setup 2.1 / 2.4 · words" in another package requires app-setup\'s 2.1 and 2.4 and no 2.1 or 2.4 of the file\'s own story', async () => {
+  const required = await prefixedTitles(["2.1", "2.2", "2.4"], "App setup", ["app-setup 2.1 / 2.4"]);
+  assert.deepEqual(required, guaranteesOf("App setup", ["2.1", "2.4"]));
+});
+
+test("15.54 · after another story's package name, a backwards range and a range across two capabilities require that story's two ends alone, and neither end of the file's own story", async () => {
+  const required = await prefixedTitles(["1.1", "1.2", "1.3", "2.3", "3.1", "3.2", "4.1", "5.1", "5.3", "6.3", "7.3", "7.5"], "Catalogue", ["catalogue 1.3–1.1", "catalogue 2.3-4.1", "catalogue 5.1-7.5"]);
+  assert.deepEqual(required, guaranteesOf("Catalogue", ["1.1", "1.3", "2.3", "4.1", "5.1", "7.5"]));
+});
+
 test("15.54 · a contract with no number is required when the change rewords it, or a changed line in its story's package holds its id or whole title, and not by part of the title, an unchanged line, another package's line or an unrelated change", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, idOf, required } = await numberedStories(library, {

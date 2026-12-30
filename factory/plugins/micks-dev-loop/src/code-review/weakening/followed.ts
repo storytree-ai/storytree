@@ -1,4 +1,4 @@
-import { normal, parseProgram, SKIPPED_KEYS, type Node } from "./syntax.js";
+import { parseProgram, SKIPPED_KEYS, sourceOf, type Node, type Swap } from "./syntax.js";
 
 export interface Helper {
   readonly params: readonly string[];
@@ -36,7 +36,7 @@ export function helpersIn(file: string, text: string): ReadonlyMap<string, Helpe
   const take = (name: unknown, fn: Node): void => {
     if (typeof name !== "string" || helpers.has(name)) return;
     const body = fn["body"] as Node;
-    const source = (one: Node): string => normal(text.slice(one.start, one.end));
+    const source = (one: Node): string => sourceOf(one, text);
     const returned = returnedBy(body);
     helpers.set(name, { params: (fn["params"] as Node[]).map(paramOf), body, text: source(body), async: fn["async"] === true, ...(returned === undefined ? {} : { returns: { text: source(returned), loose: LOOSE.has(returned.type) } }) });
   };
@@ -56,21 +56,19 @@ export function readThrough(text: string, params: readonly string[], args: reado
 }
 
 export function throughReturn(assertion: Node, subject: Node | undefined, text: string, helpers: ReadonlyMap<string, Helper>): string | undefined {
-  let read = "";
-  let from = assertion.start;
+  const swaps: Swap[] = [];
   walk(subject, (at) => {
     const awaited = at.type === "AwaitExpression";
     const call = awaited ? at["argument"] as Node : at;
     const callee = call["callee"] as Node | undefined;
     const helper = helpers.get(callee?.["name"] as string);
     if (helper?.returns === undefined || helper.async !== awaited) return true;
-    const returned = readThrough(helper.returns.text, helper.params, (call["arguments"] as Node[]).map((arg) => normal(text.slice(arg.start, arg.end))));
+    const returned = readThrough(helper.returns.text, helper.params, (call["arguments"] as Node[]).map((arg) => sourceOf(arg, text)));
     const enclosed = /[([,]\s*$/.test(text.slice(assertion.start, at.start)) && /^\s*[)\],]/.test(text.slice(at.end, assertion.end));
-    read += text.slice(from, at.start) + (helper.returns.loose && at !== subject && !enclosed ? `(${returned})` : returned);
-    from = at.end;
+    swaps.push({ start: at.start, end: at.end, text: helper.returns.loose && at !== subject && !enclosed ? `(${returned})` : returned });
     return false;
   });
-  return from === assertion.start ? undefined : normal(read + text.slice(from, assertion.end));
+  return swaps.length === 0 ? undefined : sourceOf(assertion, text, swaps);
 }
 
 export interface Locals {
@@ -82,7 +80,7 @@ export function localsIn(fn: Node | undefined, text: string): Locals {
   const values = new Map<string, string>();
   const gathered = new Map<string, ReadonlyMap<string, string>>();
   const untyped = (node: Node): Node => TYPED.has(node.type) ? untyped(node["expression"] as Node) : node;
-  const source = (node: Node): string => normal(text.slice(node.start, node.end));
+  const source = (node: Node): string => sourceOf(node, text);
   walk(fn?.["body"], (at) => {
     if (at["params"] !== undefined) return false;
     if (at.type !== "VariableDeclaration") return true;
@@ -123,7 +121,7 @@ export function throughCall(subject: string, helpers: ReadonlyMap<string, Helper
     if (at.type === "AwaitExpression") awaited.add(at["argument"]);
     const callee = at["callee"] as Node | undefined;
     const helper = at.type === "CallExpression" && callee?.type === "Identifier" ? helpers.get(callee["name"] as string) : undefined;
-    if (helper !== undefined && (!helper.async || takesPromise || awaited.has(at))) reads.push(readThrough(helper.text, helper.params, (at["arguments"] as Node[]).map((arg) => normal(wrapped.slice(arg.start, arg.end)))));
+    if (helper !== undefined && (!helper.async || takesPromise || awaited.has(at))) reads.push(readThrough(helper.text, helper.params, (at["arguments"] as Node[]).map((arg) => sourceOf(arg, wrapped))));
   });
   return reads;
 }

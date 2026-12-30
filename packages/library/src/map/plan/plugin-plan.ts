@@ -28,11 +28,13 @@ export interface ImportedPluginPlan {
   readonly kept: string[];
   readonly left: string[];
   readonly stood: string[];
+  apart?: string[];
 }
 export interface PluginPlanHeld {
   readonly capabilities: readonly number[];
   readonly contracts: readonly string[];
   readonly versions?: readonly unknown[];
+  readonly changes?: readonly { readonly from: unknown; readonly to: unknown }[];
 }
 export type PluginPlanOptions = WriteOptions & { adopt?: string; held?: PluginPlanHeld; refuse?: (id: string) => Promise<string | undefined> };
 
@@ -40,6 +42,7 @@ export const PLUGIN_STORY_FIELDS = ["title", "description", "text", "plugin"] as
 export const PLUGIN_CAPABILITY_FIELDS = ["title", "description", "text", "proposed", "dependsOn", "story"] as const;
 const PLUGIN_CONTRACT_FIELDS = ["title", "description", "proof", "capability"] as const;
 const GUARDED_PLAN_FIELDS = new Set(["title", "description", "text", "proposed", "proof"]);
+const PLAN_FIELDS = [...GUARDED_PLAN_FIELDS, "dependsOn"];
 
 interface PlanImport {
   readonly records: SchemaRecords;
@@ -49,6 +52,8 @@ interface PlanImport {
   readonly held: Map<string, unknown[]> | undefined;
   readonly heldCapabilities: Set<number> | undefined;
   readonly heldContracts: Set<string> | undefined;
+  readonly touched: ReadonlySet<string> | undefined;
+  readonly apart: Set<string>;
 }
 
 export async function syncPluginPlan(records: SchemaRecords, plugin: string, plan: PluginPlan, options: PluginPlanOptions): Promise<ImportedPluginPlan> {
@@ -95,7 +100,9 @@ async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, op
   const own = stories.find((story) => story.fields.plugin === plugin);
   const story = storyToSync(stories, plugin, own, options.adopt, records.project);
   const capabilities = await numberedCapabilities(records, story);
-  const planned = await checkPlan(records, plan);
+  const changes = options.held?.changes;
+  const touched = own === undefined || changes === undefined ? undefined : touchedBy(changes);
+  const planned = await checkPlan(records, plan, touched);
   const storyFields = { ...plan.story, plugin };
   records.check("story", storyFields);
   const run: PlanImport = {
@@ -106,12 +113,15 @@ async function sync(records: SchemaRecords, plugin: string, plan: PluginPlan, op
     heldCapabilities: options.held === undefined ? undefined : new Set(options.held.capabilities),
     heldContracts: options.held === undefined ? undefined : new Set(options.held.contracts),
     held: options.held?.versions === undefined || own === undefined ? undefined : heldValues(options.held.versions),
+    touched,
+    apart: new Set(),
   };
+  refuseContractsWithNoCapability(run, plan, capabilities);
   await refuseTakenNumbers(run, plan, capabilities);
   const storyId = await syncStory(run, story, storyFields);
   for (const capability of plan.capabilities) await syncCapability(run, storyId, capability, capabilities.get(capabilityNumber(capability.title)!));
   await retireDropped(run, storyId, capabilities, planned);
-  return { ...run.done, story: storyId };
+  return { ...run.done, story: storyId, ...(changes === undefined ? {} : { apart: [...run.apart] }) };
 }
 
 function refuse(field: string, problem: string): never {
@@ -138,7 +148,7 @@ async function numberedCapabilities(records: SchemaRecords, story: SchemaRecord<
   return capabilities;
 }
 
-async function checkPlan(records: SchemaRecords, plan: PluginPlan): Promise<Set<number>> {
+async function checkPlan(records: SchemaRecords, plan: PluginPlan, touched: ReadonlySet<string> | undefined): Promise<Set<number>> {
   const planned = new Set<number>();
   for (const capability of plan.capabilities) {
     const number = capabilityNumber(capability.title);
@@ -155,9 +165,27 @@ async function checkPlan(records: SchemaRecords, plan: PluginPlan): Promise<Set<
       records.check("contract", { ...contract, capability: "capability_000000000000" });
     }
     records.check("capability", { ...withoutContracts(capability), proposed: capability.proposed ?? true, story: "story_000000000000" });
-    await checkReferences(records, "dependsOn", capability.dependsOn, "capability");
+    if (!untouched(touched, `capability ${number}:dependsOn`)) await checkReferences(records, "dependsOn", capability.dependsOn, "capability");
   }
   return planned;
+}
+
+function untouched(touched: ReadonlySet<string> | undefined, key: string): boolean {
+  return touched !== undefined && !touched.has(key);
+}
+
+function neitherAddedNorDropped(run: PlanImport, key: string): boolean {
+  return untouched(run.touched, `${key}:added`) && untouched(run.touched, `${key}:dropped`);
+}
+
+function refuseContractsWithNoCapability(run: PlanImport, plan: PluginPlan, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>): void {
+  for (const capability of plan.capabilities) {
+    const number = capabilityNumber(capability.title)!;
+    if (capabilities.has(number) || !untouched(run.touched, `capability ${number}:added`)) continue;
+    const changed = capability.contracts.find(({ title }) => !untouched(run.touched, `contract ${contractNumber(title)}`));
+    if (changed === undefined) continue;
+    refuse("plugin", `the branch changed the plan's contract "${changed.title}", but its capability "${capability.title}" is not live in the library${inProject(run.records.project)} and the branch did not add it: another lane may have retired it, and an import from a branch never brings it back, so put the contract on a capability the library holds or one the branch adds`);
+  }
 }
 
 async function refuseTakenNumbers(run: PlanImport, plan: PluginPlan, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>): Promise<void> {
@@ -169,7 +197,7 @@ async function refuseTakenNumbers(run: PlanImport, plan: PluginPlan, capabilitie
     for (const { title } of capability.contracts) {
       const number = contractNumber(title)!;
       const taken = live.get(number);
-      if (taken === undefined) continue;
+      if (taken === undefined || untouched(run.touched, `contract ${number}`)) continue;
       const history = await run.records.history({ id: taken.id });
       const held = run.held.get(`contract ${number}:title`) ?? [];
       const titles = [taken.fields.title, ...history.map((entry) => (entry.record.fields as { title?: unknown }).title)];
@@ -183,7 +211,9 @@ async function refuseTakenNumbers(run: PlanImport, plan: PluginPlan, capabilitie
 async function update(run: PlanImport, record: SchemaRecord, fields: Record<string, unknown>, owned: readonly string[], key: string): Promise<void> {
   const { held, done } = run;
   const live = record.fields as Record<string, unknown>;
-  const changed = owned.filter((field) => !isDeepStrictEqual(fields[field], live[field]));
+  const differing = owned.filter((field) => !isDeepStrictEqual(fields[field], live[field]));
+  const changed = differing.filter((field) => !untouched(run.touched, `${key}:${field}`));
+  if (changed.length < differing.length) run.apart.add(record.id);
   const stands = (field: string): boolean => held !== undefined && GUARDED_PLAN_FIELDS.has(field) && !(held.get(`${key}:${field}`) ?? []).some((value) => isDeepStrictEqual(value, live[field]));
   if (changed.some(stands)) done.stood.push(record.id);
   const edit = Object.fromEntries(changed.filter((field) => !stands(field)).map((field) => [field, fields[field]]));
@@ -212,39 +242,53 @@ async function syncStory(run: PlanImport, story: SchemaRecord<"story"> | undefin
 async function syncCapability(run: PlanImport, storyId: string, capability: PluginPlanCapability, found: SchemaRecord<"capability"> | undefined): Promise<void> {
   const { dependsOn: wanted, ...fields } = { ...withoutContracts(capability), proposed: capability.proposed ?? true, story: storyId };
   const contracts = new Map<string, SchemaRecord<"contract">>();
+  const key = `capability ${capabilityNumber(capability.title)}`;
   let stored = found;
+  if (stored === undefined && untouched(run.touched, `${key}:added`)) {
+    for (const { title } of [capability, ...capability.contracts]) run.apart.add(title);
+    return;
+  }
   if (stored === undefined) {
     const links = wanted === undefined ? undefined : await split(run.records, storyId, wanted);
     stored = await run.records.create("capability", { ...fields, ...(links === undefined ? {} : { dependsOn: links.cross }) }, run.options);
     for (const to of links?.same ?? []) await run.records.create("edge", { from: stored.id, to }, run.options);
     run.done.added.push(stored.id);
   } else {
-    await updateCapability(run, stored, `capability ${capabilityNumber(capability.title)}`, fields, wanted ?? []);
+    await updateCapability(run, stored, key, fields, wanted ?? []);
     for (const contract of await contractsOf(run.records, stored.id)) contracts.set(contractNumber(contract.fields.title) ?? contract.id, contract);
   }
-  await syncContracts(run, stored.id, capability, contracts);
+  await syncContracts(run, stored.id, capability, contracts, found === undefined);
 }
 
 async function updateCapability(run: PlanImport, stored: SchemaRecord<"capability">, key: string, fields: Record<string, unknown> & { story: string }, wanted: string[]): Promise<void> {
   const relinks = !sameMembers(await faceOf(run.records, stored.id), wanted);
   await update(run, stored, { ...fields, ...(relinks ? {} : { dependsOn: stored.fields.dependsOn }) }, relinks ? PLUGIN_CAPABILITY_FIELDS.filter((field) => field !== "dependsOn") : PLUGIN_CAPABILITY_FIELDS, key);
   if (!relinks) return;
+  if (untouched(run.touched, `${key}:dependsOn`)) {
+    run.apart.add(stored.id);
+    return;
+  }
   const own = { id: stored.id, story: fields.story, face: wanted, listed: stored.fields.dependsOn ?? [] };
   await applyRelink(run.records, await relink(run.records, own, own), run.options);
   if (run.done.kept.at(-1) === stored.id) run.done.kept.pop();
   if (!run.done.edited.includes(stored.id)) run.done.edited.push(stored.id);
 }
 
-async function syncContracts(run: PlanImport, capabilityId: string, capability: PluginPlanCapability, contracts: Map<string, SchemaRecord<"contract">>): Promise<void> {
+async function syncContracts(run: PlanImport, capabilityId: string, capability: PluginPlanCapability, contracts: Map<string, SchemaRecord<"contract">>, fresh: boolean): Promise<void> {
   for (const contract of capability.contracts) {
     const number = contractNumber(contract.title)!;
     const fieldsOf = { ...contract, title: separated(contract.title), capability: capabilityId };
     const theirs = contracts.get(number);
     contracts.delete(number);
-    if (theirs === undefined) run.done.added.push((await run.records.create("contract", fieldsOf, run.options)).id);
+    if (theirs === undefined && !fresh && untouched(run.touched, `contract ${number}`)) run.apart.add(contract.title);
+    else if (theirs === undefined) run.done.added.push((await run.records.create("contract", fieldsOf, run.options)).id);
     else await update(run, theirs, fieldsOf, PLUGIN_CONTRACT_FIELDS, `contract ${number}`);
   }
   for (const [number, gone] of contracts) {
+    if (neitherAddedNorDropped(run, `contract ${number}`)) {
+      run.apart.add(gone.id);
+      continue;
+    }
     if ((run.heldContracts !== undefined && !run.heldContracts.has(number)) || !heldRecord(run, gone, `contract ${number}`)) {
       run.done.left.push(gone.id);
       continue;
@@ -257,6 +301,10 @@ async function syncContracts(run: PlanImport, capabilityId: string, capability: 
 async function retireDropped(run: PlanImport, storyId: string, capabilities: ReadonlyMap<number, SchemaRecord<"capability">>, planned: ReadonlySet<number>): Promise<void> {
   for (const [number, gone] of capabilities) {
     if (planned.has(number)) continue;
+    if (neitherAddedNorDropped(run, `capability ${number}`)) {
+      for (const record of [gone, ...(await contractsOf(run.records, gone.id))]) run.apart.add(record.id);
+      continue;
+    }
     if ((run.heldCapabilities !== undefined && !run.heldCapabilities.has(number)) || !heldRecord(run, gone, `capability ${number}`)) {
       run.done.left.push(gone.id, ...(await contractsOf(run.records, gone.id)).map((contract) => contract.id));
       continue;
@@ -281,27 +329,50 @@ async function retireDropped(run: PlanImport, storyId: string, capabilities: Rea
   }
 }
 
-function heldValues(versions: readonly unknown[]): Map<string, unknown[]> {
-  const values = new Map<string, unknown[]>();
-  const hold = (key: string, fields: Record<string, unknown>): void => {
-    for (const field of GUARDED_PLAN_FIELDS) values.set(`${key}:${field}`, [...(values.get(`${key}:${field}`) ?? []), fields[field]]);
-  };
+function planRecords(version: unknown): [string, Record<string, unknown>][] {
+  const found: [string, Record<string, unknown>][] = [];
   const object = (value: unknown): Record<string, unknown> | undefined => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined);
-  for (const version of versions) {
-    const story = object(object(version)?.story);
-    if (story !== undefined) hold("story", story);
-    const capabilities = object(version)?.capabilities;
-    for (const capability of Array.isArray(capabilities) ? capabilities.map(object) : []) {
-      const number = typeof capability?.title === "string" ? capabilityNumber(capability.title) : undefined;
-      if (number === undefined) continue;
-      hold(`capability ${number}`, { ...capability, proposed: capability!.proposed ?? true });
-      for (const contract of Array.isArray(capability!.contracts) ? capability!.contracts.map(object) : []) {
-        const own = typeof contract?.title === "string" ? contractNumber(contract.title) : undefined;
-        if (own !== undefined) hold(`contract ${own}`, { ...contract, title: separated(contract!.title as string) });
-      }
+  const story = object(object(version)?.story);
+  if (story !== undefined) found.push(["story", story]);
+  const capabilities = object(version)?.capabilities;
+  for (const capability of Array.isArray(capabilities) ? capabilities.map(object) : []) {
+    const number = typeof capability?.title === "string" ? capabilityNumber(capability.title) : undefined;
+    if (number === undefined) continue;
+    found.push([`capability ${number}`, { ...capability, proposed: capability!.proposed ?? true }]);
+    for (const contract of Array.isArray(capability!.contracts) ? capability!.contracts.map(object) : []) {
+      const own = typeof contract?.title === "string" ? contractNumber(contract.title) : undefined;
+      if (own !== undefined) found.push([`contract ${own}`, { ...contract, title: separated(contract!.title as string) }]);
     }
   }
+  return found;
+}
+
+function heldValues(versions: readonly unknown[]): Map<string, unknown[]> {
+  const values = new Map<string, unknown[]>();
+  for (const [key, fields] of versions.flatMap(planRecords)) {
+    for (const field of GUARDED_PLAN_FIELDS) values.set(`${key}:${field}`, [...(values.get(`${key}:${field}`) ?? []), fields[field]]);
+  }
   return values;
+}
+
+function touchedBy(changes: NonNullable<PluginPlanHeld["changes"]>): Set<string> {
+  const touched = new Set<string>();
+  const compared = (fields: Record<string, unknown> | undefined, field: string): unknown => (field === "dependsOn" ? [...new Set((fields?.[field] as string[] | undefined) ?? [])].sort() : fields?.[field]);
+  for (const { from, to } of changes) {
+    const before = new Map(planRecords(from));
+    const after = new Map(planRecords(to));
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      const one = before.get(key);
+      const other = after.get(key);
+      const parts = PLAN_FIELDS.filter((field) => !isDeepStrictEqual(compared(one, field), compared(other, field)));
+      if (one === undefined) parts.push("added");
+      if (other === undefined) parts.push("dropped");
+      if (parts.length === 0) continue;
+      touched.add(key);
+      for (const part of parts) touched.add(`${key}:${part}`);
+    }
+  }
+  return touched;
 }
 
 function withoutContracts({ contracts: _contracts, ...fields }: PluginPlanCapability): Omit<PluginPlanCapability, "contracts"> {

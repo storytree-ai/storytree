@@ -18,7 +18,7 @@ import { declaredIn, reshapes, type Pins } from "./reshaped.js";
 import { MIN_REPLAY_MS, replayEdited, type FailsOnChange, type Replay } from "./replay.js";
 import { deletedNames, isSource } from "./deleted.js";
 import { helpersIn, localsIn, readGathered, readThrough, throughCall, throughReturn, type Locals } from "./followed.js";
-import { namesIn, normal, parseProgram, SKIPPED_KEYS, UNPLACED_KEYS, type Node } from "./syntax.js";
+import { namesIn, parseProgram, SKIPPED_KEYS, sourceOf, UNPLACED_KEYS, type Node } from "./syntax.js";
 import { sameValue } from "./valued.js";
 
 export const TEST_WEAKENING = "test-weakening";
@@ -106,7 +106,7 @@ const nameOf = (node: Node | undefined): string | undefined => node?.type === "I
 const propertyOf = (node: Node): string | undefined => node.type === "MemberExpression" && node["computed"] !== true ? nameOf(node["property"] as Node) : undefined;
 
 function assertionIn(node: Node, text: string): Assertion | undefined {
-  const source = (one: Node): string => normal(text.slice(one.start, one.end));
+  const source = (one: Node): string => sourceOf(one, text);
   const callee = node["callee"] as Node;
   const args = node["arguments"] as Node[];
   const names = namesIn(node);
@@ -134,7 +134,7 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
 }
 
 function pinnedIn(assertion: Assertion, text: string, read: (part: string) => string = (part) => part): string {
-  return JSON.stringify(assertion.parts.map((part) => read(normal(text.slice(part.start, part.end)))));
+  return JSON.stringify(assertion.parts.map((part) => read(sourceOf(part, text))));
 }
 
 function countAssertions(file: string, text: string): ReadonlyMap<string, number> {
@@ -174,7 +174,7 @@ function hoistedNames(file: string, before: string | undefined, after: string | 
       const at = node as Node;
       const name = at.type === "VariableDeclarator" ? nameOf(at["id"] as Node) : undefined;
       const init = at["init"] as Node | null | undefined;
-      if (name !== undefined && init !== null && init !== undefined && !found.has(name)) found.set(name, normal(source.slice(init.start, init.end)));
+      if (name !== undefined && init !== null && init !== undefined && !found.has(name)) found.set(name, sourceOf(init, source));
       for (const [key, value] of Object.entries(at)) if (!SKIPPED_KEYS.has(key)) visit(value);
     };
     visit(parsed.program);

@@ -1,11 +1,10 @@
 import type { Pins } from "./reshaped.js";
-import { normal, type Node } from "./syntax.js";
+import { sourceOf, type Node } from "./syntax.js";
 
 const CHECKS = new Set(["assert", "ok"]);
 const EXACT = new Set(["deepEqual", "deepStrictEqual", "toEqual", "toStrictEqual"]);
 const WRITTEN = new Set(["StringLiteral", "TemplateLiteral"]);
 
-const sourceOf = (node: Node, text: string): string => normal(text.slice(node.start, node.end));
 const nameOf = (node: Node | undefined): string | undefined => node?.type === "Identifier" ? node["name"] as string : undefined;
 
 function called(node: Node | undefined, method: string): { readonly on: Node; readonly args: readonly Node[] } | undefined {

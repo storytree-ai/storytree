@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { hopVia, noteRed, watchHops } from "./claim-chains.mjs";
+import { flaked, retry } from "./flake-retry.mjs";
 import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
 import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
@@ -25,7 +26,7 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
 export { reachOf, readFailures, FOLLOWERS };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs"]
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
@@ -494,14 +495,6 @@ export async function recordVerdict({ dir, pr, kind, summary, queued, question }
   await save(dir, record);
 }
 
-function repeats(fixes, failures) {
-  if (failures.tests.length) return failures.tests.some((test) => fixes.some((fix) => fix.tests?.includes(test)));
-  return failures.units.some((unit) => fixes.some((fix) => !fix.tests?.length && fix.units?.includes(unit)));
-}
-const named = (failures) => (failures.tests.length ? failures.tests : failures.units).join("; ");
-const retryCovers = (retried, pull) => !pull.failedAt || (Date.parse(pull.failedAt) <= Date.parse(retried.at)
-  && (!retried.reran || Boolean(pull.runs?.every((id) => retried.reran.includes(id)))));
-
 export async function watchOnce({ dir, look, stateOf, storytree, cutover = async () => undefined, startFix, startReview, startedAs = async () => undefined, rerun, refresh, behind, enqueue, retrigger, workflows, reached, alive, room, limit, cap = 6, backoff = 15 * 60_000, folders = {}, now = Date.now, say, disposition, withhold, survey, wake, holdStarts }) {
   const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} ${message}`);
   const tell = (args, project) => storytree(args, project).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${error.message.split("\n")[0]}`); return ""; });
@@ -532,32 +525,8 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     await letGo(record, `PR #${pr} ${why}; released by the watcher`);
     await ended(record, pull);
   };
-  const retry = async (record, pull) => {
-    const { pr } = record, failures = pull.failures;
-    let by, reran;
-    try {
-      if (!refresh) throw new Error("no refresh");
-      await refresh(pr, pull.head, repoOf(record));
-      by = "main merged into its branch";
-    } catch {
-      try {
-        if (!rerun || !failures) throw new Error("no rerun");
-        for (const one of failures.runs) {
-          await rerun(one);
-          await tell(["workspace", "rerun", String(one.id), "--repo", one.repo, "--attempt", String(one.attempt + 1), "--what", "pr"], record.project);
-        }
-        by = "its failed runs rerun";
-        reran = failures.runs.map((one) => one.id);
-      } catch (error) {
-        dated(`PR #${pr} red, to be retried, but neither a merge of main nor a rerun was taken (${error.message.split("\n")[0]}); looking again next time`);
-        return false;
-      }
-    }
-    record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key, ...(reran ? { reran } : {}) });
-    await save(dir, record);
-    return true;
-  };
   const queue = { enqueue, dated, now, save: (record) => save(dir, record) };
+  const retries = { refresh, rerun, tell, dated, now, repoOf, cap, save: queue.save };
   const all = await records(dir);
   for (const record of all) {
     if (!record.starting) continue;
@@ -723,12 +692,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     if (await putBack(record, pull, queue)) continue;
     const last = record.fixes.at(-1);
     const failures = pull.failures;
-    if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)) && retryCovers(last, pull))) continue;
-    const flake = failures?.outside && !repeats(record.fixes, failures);
-    if (flake && record.fixes.length < cap && (refresh || rerun)) {
-      if (await retry(record, pull)) dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);
-      continue;
-    }
+    if (await flaked(record, pull, retries)) continue;
     const allowed = pull.conflict ? limit + 1 : limit;
     if (pull.conflict && last && !last.refused && !last.moved && last.head && last.head !== pull.head) {
       last.moved = true;
@@ -790,7 +754,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
       continue;
     }
     if (verdict?.kind === "flake" || verdict?.kind === "elsewhere") {
-      if (await retry(record, pull)) dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ? ` (queued as ${verdict.queued})` : ""}`}: ${record.fixes.at(-1).by}`);
+      if (await retry(record, pull, retries)) dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ? ` (queued as ${verdict.queued})` : ""}`}: ${record.fixes.at(-1).by}`);
       continue;
     }
     const reviewing = spent && verdict?.kind !== "fix";

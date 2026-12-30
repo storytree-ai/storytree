@@ -17,7 +17,7 @@ He runs /owner-actions, or asks for his actions only: "what do I need to do", "o
 
 ### 1. Read what waits on him
 
-Read `storytree arc waits --project all`, and re-read it just before you write the table: other sessions add and clear waits all the time. Read every project, never only the folder's: his actions sit in every project the factory builds, and voice's catch_up reads them all, so a plain `arc waits` misses some. `storytree arc waits --audit --project all` names any action of his that needs attention. Owner questions are not actions: leave `storytree question list` alone, apart from a question that is really a step only he can take, with no choice in it (ADR-0938 D1). Treat that as an action and say it should become a wait.
+Read `storytree arc waits --project all`, and re-read it just before you write the table: other sessions add and clear waits all the time. Read every project, never only the folder's: his actions sit in every project the factory builds, and voice's catch_up reads them all, so a plain `arc waits` misses some. `storytree arc waits --audit --project all` names any action of his that needs attention. Owner questions are not actions: leave `storytree question list` alone, apart from a question that is really a step only he can take, with no choice in it (ADR-1654 D1, D5). Treat that as an action and say it should become a wait.
 
 ### 2. Check each action is live, and his alone
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
@@ -8,12 +8,11 @@ import { OBSERVED } from "../../map/health/testing/health-record.js";
 import { SchemaError } from "../../records/index.js";
 import { withCountedProject } from "../../testing/pg.js";
 import { WaitLoopError } from "../index.js";
-import { ARC, ASK, BACKENDS, BARE_ARC, BARE_WORK, contractOn, readAt, WORK } from "./testing/work-in-flight.js";
+import { ARC, ASK, BACKENDS, BARE_ARC, BARE_WORK, readAt, WORK } from "./testing/work-in-flight.js";
+import { withLibrary } from "./testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("10.25", "an increment is parked already waiting for the owner, its note written in the parking's one write, so it is never open work without the wait; a wait the owner wait rules refuse, two for one releaser, or one on an increment born closed is refused with nothing written", async ({ work, flight, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("10.25 an increment is parked already waiting for the owner, its note written in the parking's one write, so it is never open work without the wait; a wait the owner wait rules refuse, two for one releaser, or one on an increment born closed is refused with nothing written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc(ARC);
     const before = await transactions.history();
     const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -35,9 +34,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await flight.holds()).waitsFor?.[install.id], [owner], "the pool and the claim read it from the start");
     await flight.removeWaitFor(install.id, "owner");
     assert.deepEqual(await flight.waitsFor(install.id), [], "cleared as any owner wait is");
-  });
+  }));
 
-  contract("10.32", "a wait that would close a loop across arcs and increments is refused, naming the loop, and nothing is written", async ({ work, flight, transactions }) => {
+  test("10.32 a wait that would close a loop across arcs and increments is refused, naming the loop, and nothing is written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const a = await flight.createArc({ title: "A", ...BARE_ARC });
     const b = await flight.createArc({ title: "B", ...BARE_ARC });
     const a1 = await flight.addIncrement({ arc: a.id, title: "a1", ...BARE_WORK });
@@ -61,9 +60,9 @@ for (const backend of BACKENDS) {
     const c = await flight.createArc({ title: "C", ...BARE_ARC });
     await flight.addWait(c.id, a.id, "after A");
     await refused(a.id, c.id, [a.id, c.id, a.id]);
-  });
+  }));
 
-  contract("10.33", "a wait is cleared from the record that stores it as its blocker lands (an increment) or closes (an arc), with the reason in its history; a failed or withdrawn blocker's wait stays", async ({ work, flight, records }) => {
+  test("10.33 a wait is cleared from the record that stores it as its blocker lands (an increment) or closes (an arc), with the reason in its history; a failed or withdrawn blocker's wait stays", () => withLibrary(backend, async ({ work, flight, records }) => {
     const mail = await flight.createArc({ title: "Mail", ...BARE_ARC });
     const launch = await flight.createArc({ title: "Launch", ...BARE_ARC });
     await flight.addWait(launch.id, mail.id, "launch needs mail");
@@ -99,9 +98,9 @@ for (const backend of BACKENDS) {
     await flight.addWait(launch.id, site.id, "needs a page");
     await flight.moveIncrement(page.id, launch.id, "belongs to the launch");
     assert.deepEqual(await stored(launch.id), undefined);
-  });
+  }));
 
-  contract("10.34", "an arc waits on an increment of another arc: the wait holds the arc and its open work until that increment lands, and is cleared when it does", async ({ work, flight, records }) => {
+  test("10.34 an arc waits on an increment of another arc: the wait holds the arc and its open work until that increment lands, and is cleared when it does", () => withLibrary(backend, async ({ work, flight, records }) => {
     const learner = await flight.createArc({ title: "Learner", ...BARE_ARC });
     const prune = await flight.createArc({ title: "Prune", ...BARE_ARC });
     const learn = await flight.addIncrement({ arc: learner.id, title: "The learner", ...BARE_WORK });
@@ -120,9 +119,9 @@ for (const backend of BACKENDS) {
     await flight.addWait(prune.id, again.id, "the second pass");
     await flight.closeIncrement(again.id, { note: "Dropped", disposition: "withdrawn" });
     assert.deepEqual(await flight.waitHolds(prune.id), [{ on: again.id, reason: "the second pass", forGood: true }], "a withdrawn blocker holds for good");
-  });
+  }));
 
-  contract("10.35", "parking an increment whose capabilities list names one already on another open increment's list is refused, leading with the word refused and naming every such increment, its title and its arc in the one refusal, and the wait on that capability's claim as a way out, unless it is born waiting on that increment, directly or through a chain of waits, or on the claim of every capability they share", async ({ work, flight, transactions }) => {
+  test("10.35 parking an increment whose capabilities list names one already on another open increment's list is refused, leading with the word refused and naming every such increment, its title and its arc in the one refusal, and the wait on that capability's claim as a way out, unless it is born waiting on that increment, directly or through a chain of waits, or on the claim of every capability they share", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ story: story.id, title: "Form" });
     const checks = await work.addCapability({ story: story.id, title: "Checks" });
@@ -179,9 +178,43 @@ for (const backend of BACKENDS) {
     await flight.closeIncrement(first.id, { pr: "#4", disposition: "landed" });
     await flight.closeIncrement(next.id, { pr: "#5", disposition: "landed" });
     assert.equal((await flight.addIncrement({ arc: other.id, title: "Route the form", ...BARE_WORK, capabilities: [form.id] })).fields.status, "proposal");
-  });
+  }));
 
-  contract("10.36", "an increment is made to wait for the owner or an outside event with a note, one per releaser, the latest replacing it: an event wait needs a check-back day not before today, an owner wait takes none, and a closed increment waits for nothing; a refused wait is not written", async ({ work, flight, transactions }) => {
+  test("10.35 the refusal of a capability two open increments list names each shared capability's claim once, and names --waits-on and waits_on as where that wait goes", () => withLibrary(backend, async ({ work, flight, transactions }) => {
+    const story = await work.addStory({ title: "Visitor can sign up" });
+    const form = await work.addCapability({ story: story.id, title: "Form" });
+    const plans = await work.addCapability({ story: story.id, title: "Plans" });
+    const arc = await flight.createArc(ARC);
+    const onClaims = [{ on: form.id, reason: "its claim is held" }, { on: plans.id, reason: "its claim is held" }];
+    await flight.addIncrement({ arc: arc.id, title: "Route the form", ...BARE_WORK, capabilities: [form.id, plans.id] });
+    await flight.addIncrement({ arc: arc.id, title: "Price the form", ...BARE_WORK, capabilities: [form.id, plans.id], waits: onClaims });
+    const history = await transactions.history();
+
+    const refusal = async (capabilities: string[]): Promise<string> => {
+      let message = "";
+      await assert.rejects(flight.addIncrement({ arc: arc.id, title: "Route the form again", ...BARE_WORK, capabilities }), (error: unknown) => {
+        assert.ok(error instanceof RangeError, String(error));
+        message = error.message;
+        return message.startsWith("refused");
+      });
+      return message;
+    };
+    const times = (message: string, part: string): number => message.split(part).length - 1;
+
+    const one = await refusal([form.id]);
+    assert.equal(times(one, `${form.id}'s claim`), 1, one);
+    assert.ok(one.includes("--waits-on"), one);
+    assert.ok(one.includes("waits_on"), one);
+
+    const both = await refusal([form.id, plans.id]);
+    assert.equal(times(both, `${form.id}'s claim`), 1, both);
+    assert.equal(times(both, `${plans.id}'s claim`), 1, both);
+    assert.ok(both.includes("--waits-on"), both);
+    assert.ok(both.includes("waits_on"), both);
+    assert.deepEqual(await transactions.history(), history, "nothing was written");
+  }));
+
+  test("10.36 an increment is made to wait for the owner or an outside event with a note, one per releaser, the latest replacing it: an event wait needs a check-back day not before today, an owner wait takes none, and a closed increment waits for nothing; a refused wait is not written", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const arc = await flight.createArc({ title: "Installer", ...BARE_ARC });
     const install = await flight.addIncrement({ arc: arc.id, title: "Real install", ...BARE_WORK });
     const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -205,9 +238,9 @@ for (const backend of BACKENDS) {
     const closed = await transactions.history();
     await assert.rejects(flight.addWaitFor(install.id, { releaser: "owner", note: "run it", why: "proved on hardware" }), /closed/, "a closed increment waits for nothing");
     assert.deepEqual(await transactions.history(), closed, "nothing written");
-  });
+  }));
 
-  contract("10.37", "an owner wait needs a why and may carry a rank, 1 first; each write stamps the instant it was read again (a stamp holding only a day still reads), and writing it again keeps the note, why and rank not given; an event wait takes neither", async ({ work, flight, records, transactions }) => {
+  test("10.37 an owner wait needs a why and may carry a rank, 1 first; each write stamps the instant it was read again (a stamp holding only a day still reads), and writing it again keeps the note, why and rank not given; an event wait takes neither", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc({ title: "Security", ...BARE_ARC });
     const rotate = await flight.addIncrement({ arc: arc.id, title: "Rotate the token", ...BARE_WORK });
     const today = new Date().toISOString().slice(0, 10);
@@ -248,9 +281,9 @@ for (const backend of BACKENDS) {
     const birth = new Date().toISOString();
     const born = await flight.addIncrement({ arc: arc.id, title: "Sign in", ...BARE_WORK, waitsFor: [{ releaser: "owner", note: "sign in", why: "the box reads mail", rank: 3 }] });
     assert.deepEqual(born.fields.waitsFor, [{ releaser: "owner", note: "sign in", why: "the box reads mail", rank: 3, reviewed: readAt(born.fields.waitsFor?.[0]?.reviewed, birth) }]);
-  });
+  }));
 
-  contract("10.38", "clearing an increment's event wait as a pull request it was handed over with merges stamps that pull request on its owner wait in the same write; writing the owner wait again drops it, and only an owner wait carries one", async ({ work, flight, records, transactions }) => {
+  test("10.38 clearing an increment's event wait as a pull request it was handed over with merges stamps that pull request on its owner wait in the same write; writing the owner wait again drops it, and only an owner wait carries one", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc({ title: "Hand-overs", ...BARE_ARC });
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const ship = await flight.addIncrement({ arc: arc.id, title: "Ship in two pull requests", ...BARE_WORK });
@@ -274,9 +307,9 @@ for (const backend of BACKENDS) {
     await flight.removeWaitFor(alone.id, "event", undefined, { merged: 174 });
     assert.equal(((await records.get(alone.id))?.fields as { waitsFor?: unknown } | undefined)?.waitsFor, undefined, "with no owner wait, nothing is stamped");
     await assert.rejects(records.edit(alone.id, { waitsFor: [{ releaser: "event", note: "it lands", checkBack: tomorrow, merged: 1 }] } as never), /only an owner wait/);
-  });
+  }));
 
-  contract("10.39", "settling a question takes it off every increment's heldOn in the same step, keeping their other holds, and returns the open increments it released, by id and title, one held on it just before among them", async ({ work, flight, records }) => {
+  test("10.39 settling a question takes it off every increment's heldOn in the same step, keeping their other holds, and returns the open increments it released, by id and title, one held on it just before among them", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const question = await flight.raiseQuestion({ arc: arc.id, ...ASK });
     const other = await flight.raiseQuestion({ arc: arc.id, ...ASK });
@@ -298,9 +331,9 @@ for (const backend of BACKENDS) {
     const heldOn = async (id: string): Promise<unknown> => ((await records.get(id))?.fields as { heldOn?: unknown } | undefined)?.heldOn;
     assert.equal(await heldOn(open.id), undefined, "its heldOn no longer names the settled question");
     assert.deepEqual(await heldOn(both.id), [other.id], "its other holds stay");
-  });
+  }));
 
-  contract("10.33", "a wait on an arc is cleared when the prep's retirement of its last open question closes it", async ({ flight, records }) => {
+  test("10.33 a wait on an arc is cleared when the prep's retirement of its last open question closes it", () => withLibrary(backend, async ({ flight, records }) => {
     const launch = await flight.createArc({ title: "Launch", ...BARE_ARC });
     const copy = await flight.createArc({ title: "Copy", ...BARE_ARC });
     await flight.addWait(launch.id, copy.id, "needs the words");
@@ -312,9 +345,9 @@ for (const backend of BACKENDS) {
 
     await flight.retireQuestionByRule(question.id, { rule: rule.id, why: "The rule names the tone" });
     assert.deepEqual(await waiting(), undefined);
-  });
+  }));
 
-  contract("10.40", "retiring a question releases every increment held on it, open or closed, and retires it in one step", async ({ work, flight, records, transactions }) => {
+  test("10.40 retiring a question releases every increment held on it, open or closed, and retires it in one step", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const question = await flight.raiseQuestion({ arc: arc.id, ...ASK });
     const other = await flight.raiseQuestion({ arc: arc.id, ...ASK });
@@ -334,9 +367,9 @@ for (const backend of BACKENDS) {
     assert.equal(await flight.retireQuestion(question.id, "again"), null, "a retired question is not live");
     assert.equal(await flight.retireQuestion(open.id, "not a question"), null);
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("10.44", "a failing verified verdict on a contract releases each open increment whose event wait is about it (one that links the contract or lists its capability): its event wait is cleared and the verdict written at the top of its body, in one write; a passing or not-checked verdict, an owner wait and an increment about other work are left as they were; a second identical failing verdict releases an increment made to wait again while adding no health-history row", async ({ work, flight, health, records, transactions }) => {
+  test("10.44 a failing verified verdict on a contract releases each open increment whose event wait is about it (one that links the contract or lists its capability): its event wait is cleared and the verdict written at the top of its body, in one write; a passing or not-checked verdict, an owner wait and an increment about other work are left as they were; a second identical failing verdict releases an increment made to wait again while adding no health-history row", () => withLibrary(backend, async ({ work, flight, health, records, transactions }) => {
     const story = await work.addStory({ title: "Map" });
     const [render, other] = await Promise.all(["Story node render", "Other"].map((title) => work.addCapability({ title, story: story.id })));
     const lag = await work.addContract({ title: "3.49 · A fresh start opens within its bound", capability: render!.id });
@@ -388,9 +421,9 @@ for (const backend of BACKENDS) {
     assert.equal(await health.healthHistory(lag.id).then((entries) => entries.length), rows, "a second identical failing verdict adds no health-history row");
     assert.equal((await fields(linked.id)).waitsFor, undefined, "yet it releases the increment made to wait again");
     assert.ok((await fields(linked.id)).body.includes("lag run 255"), "with the repeat's verdict written on its body");
-  });
+  }));
 
-  contract("10.45", "a failing verdict told later, as of its place in history, releases only an increment whose event wait stood unchanged from that place to now: one made to wait, or made to wait again, after it keeps its wait", async ({ work, flight, records, transactions }) => {
+  test("10.45 a failing verdict told later, as of its place in history, releases only an increment whose event wait stood unchanged from that place to now: one made to wait, or made to wait again, after it keeps its wait", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const story = await work.addStory({ title: "Map" });
     const render = await work.addCapability({ title: "Story node render", story: story.id });
     const lag = await work.addContract({ title: "3.49 · A fresh start opens within its bound", capability: render.id });
@@ -407,9 +440,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(released, [stood.id], "only the wait that stood since the verdict is released");
     assert.equal(((await records.get(stood.id))?.fields as { waitsFor?: unknown[] }).waitsFor, undefined);
     for (const kept of [rewaited, later]) assert.equal(((await records.get(kept.id))?.fields as { waitsFor?: unknown[] }).waitsFor?.length, 1, `${kept.fields.title} keeps its wait`);
-  });
+  }));
 
-  contract("10.70", "a failing live reading that gives the time of the latest failure it counted releases no increment whose event wait was set after that time: the wait and the body stay as they were, while one whose wait was set before it, or a reading giving no time, releases as 10.44 says", async ({ work, flight, health, records }) => {
+  test("10.70 a failing live reading that gives the time of the latest failure it counted releases no increment whose event wait was set after that time: the wait and the body stay as they were, while one whose wait was set before it, or a reading giving no time, releases as 10.44 says", () => withLibrary(backend, async ({ work, flight, health, records }) => {
     const story = await work.addStory({ title: "Map" });
     const render = await work.addCapability({ title: "Story node render", story: story.id });
     const lag = await work.addContract({ title: "3.49 · A fresh start opens within its bound", capability: render.id, proof: OBSERVED });
@@ -439,9 +472,9 @@ for (const backend of BACKENDS) {
       assert.equal((await fields(released.id)).waitsFor, undefined, `${released.fields.title} is released by a reading giving no time`);
       assert.ok((await fields(released.id)).body.includes("still did not reach"), "with the verdict written on its body");
     }
-  });
+  }));
 
-  contract("10.70", "the time of the latest failure is compared with when the current event wait was set: a wait set at that time or before is released, one set a moment after it is kept, an edit that left the wait as it was does not count as setting it, and a wait changed and then restored counts from the restoring", async ({ work, flight, health, records }) => {
+  test("10.70 the time of the latest failure is compared with when the current event wait was set: a wait set at that time or before is released, one set a moment after it is kept, an edit that left the wait as it was does not count as setting it, and a wait changed and then restored counts from the restoring", () => withLibrary(backend, async ({ work, flight, health, records }) => {
     const story = await work.addStory({ title: "Map" });
     const render = await work.addCapability({ title: "Story node render", story: story.id });
     const arc = await flight.createArc(ARC);
@@ -488,8 +521,8 @@ for (const backend of BACKENDS) {
     assert.ok((await atOf(restored.waiter.id)) > changed, "the wait was restored by a later write");
     await read(restored.lag, changed);
     assert.ok(await kept(restored.waiter.id), "a wait changed and then restored after the latest failure keeps its wait");
-  });
-}
+  }));
+});
 
 test("10.8 work reads stay small as unrelated closed history grows, preserving blockers and the arc log", async (t) => {
   await withCountedProject(async ({ work, flight, records, pool }, received) => {

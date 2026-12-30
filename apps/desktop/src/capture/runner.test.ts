@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { get } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -16,7 +16,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import type { CaptureView } from "./runner.js";
 import * as capture from "./index.js";
-import { browserProcess, captureSeed, closeBrowser, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap, withCapture } from "./index.js";
+import { captureSeed, fakeBridge, outputFolder, pageErrors, pageStorage, runCapture, settle, settledMap } from "./index.js";
 import { liveAnswers } from "./live.js";
 
 setTimeout(() => process.exit(), 600_000).unref();
@@ -194,19 +194,6 @@ function readPage(url: string): Promise<string> {
     request.on("close", () => { if (failure) reject(failure); else resolve(body); });
   });
 }
-
-test("14.19 · a capture named by its prefix or label keeps the other side-by-side run's scratch pictures", async t => {
-  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-named-"));
-  const scratch = outputFolder(folder);
-  t.after(async () => { await removeTemp(folder); await removeTemp(scratch); });
-  t.mock.method(console, "error", () => {});
-  mkdirSync(scratch, { recursive: true });
-  for (const file of ["before-tunnel-1.png", "after-tunnel-1.png"]) writeFileSync(path.join(scratch, file), "earlier");
-  const browser = Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;
-  t.mock.method(chromium, "launch", async () => browser);
-  assert.equal(await withCapture({ folder, name: "before" }, async ({ out }) => out), scratch);
-  assert.deepEqual(readdirSync(scratch), ["after-tunnel-1.png"]);
-});
 
 test("a seed-and-views capture uses workspace Playwright and quiet bridge reads, and closes its server and browser", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-runner-"));
@@ -424,31 +411,6 @@ test("14.12 · a capture on a live library answers the page with the app's own r
   t.after(() => unnamed.close());
   assert.equal((await unnamed.answers.projectSelection!()).current, projects[0], "a capture naming no project opens on the library's first");
   await assert.rejects(liveAnswers({ storytree, project: "t-absent" }), /no project called "t-absent"/, "a project the library lacks is refused, naming it");
-});
-
-test("14.4 · a capture whose browser disconnects but whose close never returns still ends, its server closed", { timeout: 10_000 }, async t => {
-  const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-hung-close-"));
-  t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
-  writeFileSync(path.join(folder, "index.html"), "<body>hung close</body>");
-  const events = new EventEmitter();
-  const browser = Object.assign(events, {
-    isConnected: () => true,
-    close() { setImmediate(() => events.emit("disconnected")); return new Promise<void>(() => {}); },
-  }) as unknown as Browser;
-  t.mock.method(chromium, "launch", async () => browser);
-  let origin = "";
-  assert.equal(await withCapture({ folder, dist: folder, closeGraceMs: 0 }, async context => { origin = context.origin!; return "captured"; }), "captured");
-  await assert.rejects(readPage(origin), "the capture's server is closed too");
-});
-
-test("14.5 · a real capture browser whose close hangs after disconnect is killed, so its pipes no longer hold the run open", async () => {
-  const browser = await launchChrome();
-  const child = browserProcess(browser);
-  assert.ok(child?.pid, "the kit finds the process Playwright launched");
-  const close = browser.close.bind(browser);
-  browser.close = () => { void close().catch(() => {}); return new Promise<void>(() => {}); };
-  assert.equal(await closeBrowser(browser, { afterDisconnectMs: 0 }), "killed");
-  assert.ok(child.stdio.every(stream => stream == null || stream.destroyed), "the browser's pipes are let go");
 });
 
 const launchedChrome = chromium.launch.bind(chromium);

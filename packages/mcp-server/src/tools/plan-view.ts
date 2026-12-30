@@ -1,6 +1,7 @@
 import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type ArcMessage, type DayWindow, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
 import { oversizedSaid } from "@storytree/arc-surface/verbs";
 import { readClaims, readSessions } from "@storytree/session-management";
+import { inProject } from "@storytree/library/verbs";
 import type { Answer, Call } from "./server.js";
 import { quoted } from "./text.js";
 
@@ -178,7 +179,7 @@ async function partAnswer(plan: Plan, library: Library, id: string, budget: numb
     if (capability !== undefined) return capabilityAnswer(plan, story, capability);
   }
   const arc = plan.tree.arcs.find((one) => one.id === id);
-  if (arc === undefined) return { text: `Nothing in the plan has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
+  if (arc === undefined) return { text: `Nothing${inProject(library.name)} has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
   const listed = plan.incrementsOf.get(id);
   const [messages, view] = await Promise.all([library.arcMessages(id), listed === undefined ? library.arcView(id) : Promise.resolve(null)]);
   const increments = listed ?? view?.increments ?? [];

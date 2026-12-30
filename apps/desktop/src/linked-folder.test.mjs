@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const APP = fileURLToPath(new URL("../", import.meta.url));
 const TSX = import.meta.resolve("tsx");
@@ -27,17 +26,7 @@ function link(target, name) {
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:STORYTREE_|APPLE_|(?:WIN_)?CSC_|GITHUB_|RUNNER_|NOTARY_|NODE_TEST_CONTEXT$)/i.test(name)));
 
-function start(program, { imports = [], args = [], extra = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports, program, ...args], { cwd: temp, env: { ...env, ...extra }, timeout: 180_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (program, { imports = [], args = [], extra = {} } = {}) => runNode([...imports, program, ...args], { cwd: temp, env: { ...env, ...extra }, timeout: 180_000 });
 
 const untimed = (text) => text.replace(/\(\d+ ms/g, "(N ms");
 
@@ -52,7 +41,7 @@ describe("a desktop release program started through a linked folder", { concurre
     };
 
     const real = await mode(APP, "mode-real");
-    assert.deepEqual(real, { status: 0, stdout: "", stderr: "", wrote: "mode=ad-hoc\n" });
+    assert.deepEqual(real, { status: 0, signal: null, stdout: "", stderr: "", wrote: "mode=ad-hoc\n" });
     assert.deepEqual(await mode(linked, "mode-linked"), real);
   });
 

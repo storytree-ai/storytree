@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { Knowledge, type NewDecision } from "../../knowledge/index.js";
 import type { SchemaRecords } from "../../records/index.js";
-import { ARC, ASK, BACKENDS, contractOn, laterThan, WORK } from "../in-flight/testing/work-in-flight.js";
+import { ARC, ASK, BACKENDS, laterThan, WORK } from "../in-flight/testing/work-in-flight.js";
+import { withLibrary } from "../in-flight/testing/with-library.js";
 
 const WHY = "The standing rule already names the mailer, so nothing is left to choose";
 const AT = "2026-12-01T09:00:00.000Z";
@@ -32,10 +34,8 @@ const markOf = async (records: SchemaRecords, id: string): Promise<{ rule: strin
 
 const heldOn = async (records: SchemaRecords, id: string): Promise<unknown> => ((await records.get(id))?.fields as { heldOn?: unknown } | undefined)?.heldOn;
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("12.39", "a retirement by the prep takes the question out of the live library, keeps in its history that the prep did it, when, the decision cited and why, and releases and names the increments held on it", async ({ flight, records }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("12.39 a retirement by the prep takes the question out of the live library, keeps in its history that the prep did it, when, the decision cited and why, and releases and names the increments held on it", () => withLibrary(backend, async ({ flight, records }) => {
     const arc = await flight.createArc(ARC);
     const question = await flight.raiseQuestion({ arc: arc.id, ...ASK });
     const other = await flight.raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
@@ -59,9 +59,9 @@ for (const backend of BACKENDS) {
     const mark = await markOf(records, question.id);
     assert.deepEqual(mark, { rule, why: WHY, at: mark.at });
     assert.ok(mark.at >= before && mark.at <= after, `${mark.at} is when it was retired, between ${before} and ${after}`);
-  });
+  }));
 
-  contract("12.40", "a retirement by the prep with no rule, a rule not live, superseded, not accepted or not the owner's, or a question that is not open, is refused saying which, with nothing written and no increment released", async ({ flight, records, transactions }) => {
+  test("12.40 a retirement by the prep with no rule, a rule not live, superseded, not accepted or not the owner's, or a question that is not open, is refused saying which, with nothing written and no increment released", () => withLibrary(backend, async ({ flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const decide = decisions(records);
     const good = await decide("Send through Mailgun", { authority: said("owner-directed") });
@@ -116,9 +116,9 @@ for (const backend of BACKENDS) {
     assert.equal(new Set(which.map((kind) => messages.get(kind))).size, which.length, `each refusal says which it was: ${JSON.stringify([...messages])}`);
     assert.doesNotMatch(messages.get("proposed rule")!, /superseded/i);
     assert.doesNotMatch(messages.get("superseded rule")!, /proposed/i);
-  });
+  }));
 
-  contract("12.41", "the prep may cite a decision the owner directed or ratified, one brought across from either, or one with no authority whose whole supersessions, at least one, are all his; an agent's, or one with no authority that supersedes nothing of his, is refused", async ({ flight, records }) => {
+  test("12.41 the prep may cite a decision the owner directed or ratified, one brought across from either, or one with no authority whose whole supersessions, at least one, are all his; an agent's, or one with no authority that supersedes nothing of his, is refused", () => withLibrary(backend, async ({ flight, records }) => {
     const arc = await flight.createArc(ARC);
     const decide = decisions(records);
     const his = () => decide("His rule", { authority: said("owner-directed") });
@@ -179,9 +179,9 @@ for (const backend of BACKENDS) {
     const holed = await decide("Restated", superseding(await his(), lost));
     await flight.retire(lost, "withdrawn");
     await notHis("a consolidation of one that is no longer live", holed);
-  });
+  }));
 
-  contract("12.42", "the questions the prep retired are listed newest first, each with its id, title, arc, when, the rule cited and why", async ({ flight, records }) => {
+  test("12.42 the questions the prep retired are listed newest first, each with its id, title, arc, when, the rule cited and why", () => withLibrary(backend, async ({ flight, records }) => {
     assert.deepEqual(await flight.questionsRetiredByRule(), [], "none yet");
     const launch = await flight.createArc(ARC);
     const mail = await flight.createArc({ ...ARC, title: "Mail" });
@@ -203,9 +203,9 @@ for (const backend of BACKENDS) {
     const newest = await retired(first, "His rule names the mailer");
 
     assert.deepEqual(await flight.questionsRetiredByRule(), [newest, middle, oldest]);
-  });
+  }));
 
-  contract("12.42", "a question retired plainly is not listed, nor one restored since, even when it is later retired plainly; one restored and retired by the prep again is listed once, with the new rule and why", async ({ flight, records }) => {
+  test("12.42 a question retired plainly is not listed, nor one restored since, even when it is later retired plainly; one restored and retired by the prep again is listed once, with the new rule and why", () => withLibrary(backend, async ({ flight, records }) => {
     const arc = await flight.createArc(ARC);
     const decide = decisions(records);
     const rule = await decide("Send through Mailgun", { authority: said("owner-directed") });
@@ -262,5 +262,5 @@ for (const backend of BACKENDS) {
       ],
     );
     assert.deepEqual(listed.map(({ id }) => id), [again, kept]);
-  });
-}
+  }));
+});

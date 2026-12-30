@@ -17,6 +17,7 @@ export interface Brief {
   readonly diff: string;
   readonly unverified?: readonly Unverified[];
   readonly passed?: readonly PassedDrive[];
+  readonly evidence?: readonly string[];
   readonly files?: readonly string[];
   readonly rules?: { readonly arc?: string; readonly increment?: string; readonly role?: { readonly agent: string; readonly rules: readonly TitledRule[] }; readonly leftOut?: readonly (TitledRule & { readonly from: readonly string[] })[] };
   readonly mark?: Mark;
@@ -101,6 +102,7 @@ export interface BriefGuardrail {
   readonly on: { readonly id: string; readonly title: string };
   readonly check: string;
   readonly needs?: readonly string[];
+  readonly words?: { readonly line: string; readonly place: string };
 }
 
 export type PlanEntry =
@@ -210,8 +212,8 @@ export type Verdict = "passed" | "failed" | "inconclusive";
 export interface DrivesReturn {
   readonly review: number;
   readonly drives: readonly (
-    | { readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly pictures: readonly string[]; readonly trace: string; readonly onMain?: boolean }
-    | { readonly guardrail: string; readonly fault: string }
+    | { readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly pictures: readonly string[]; readonly trace: string; readonly onMain?: boolean; readonly minutes?: number }
+    | { readonly guardrail: string; readonly fault: string; readonly minutes?: number }
   )[];
 }
 
@@ -222,8 +224,10 @@ export interface Read {
     readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly evidence: { readonly pictures: readonly string[]; readonly trace: string };
     readonly onMain?: { readonly accepted: boolean; readonly evidence: { readonly pictures: readonly string[]; readonly trace: string } };
     readonly at?: string;
+    readonly minutes?: number;
+    readonly falseAlarm?: string;
   }[];
-  readonly faults?: readonly { readonly guardrail: string; readonly fault: string; readonly at?: string }[];
+  readonly faults?: readonly { readonly guardrail: string; readonly fault: string; readonly at?: string; readonly minutes?: number }[];
   readonly earlier?: readonly (Read["verdicts"][number] | NonNullable<Read["faults"]>[number])[];
 }
 
@@ -256,6 +260,7 @@ export interface Reviews extends Panels {
   drives(project: string, change: string): Promise<DrivesBrief>;
   drove(project: string, change: string, answers: DrivesReturn): Promise<Read>;
   answerOnMain(project: string, change: string, answer: OnMainAnswer): Promise<void>;
+  falseAlarm(project: string, change: string, guardrail: string, reason: string): Promise<void>;
   onMain(project: string, change: string): Promise<OnMain[]>;
   grant(library: Library, change: string, question: string): Promise<OwnerGrant>;
 }

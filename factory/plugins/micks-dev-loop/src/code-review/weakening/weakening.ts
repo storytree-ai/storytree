@@ -18,7 +18,7 @@ import { declaredIn, reshapes, type Pins } from "./reshaped.js";
 import { MIN_REPLAY_MS, replayEdited, type FailsOnChange, type Replay } from "./replay.js";
 import { deletedNames, isSource } from "./deleted.js";
 import { helpersIn, localsIn, readGathered, readThrough, throughCall, throughReturn, type Locals } from "./followed.js";
-import { namesIn, normal, parseProgram, SKIPPED_KEYS, UNPLACED_KEYS, type Node } from "./syntax.js";
+import { namesIn, parseProgram, SKIPPED_KEYS, sourceOf, UNPLACED_KEYS, type Node } from "./syntax.js";
 import { sameValue } from "./valued.js";
 
 export const TEST_WEAKENING = "test-weakening";
@@ -106,7 +106,7 @@ const nameOf = (node: Node | undefined): string | undefined => node?.type === "I
 const propertyOf = (node: Node): string | undefined => node.type === "MemberExpression" && node["computed"] !== true ? nameOf(node["property"] as Node) : undefined;
 
 function assertionIn(node: Node, text: string): Assertion | undefined {
-  const source = (one: Node): string => normal(text.slice(one.start, one.end));
+  const source = (one: Node): string => sourceOf(one, text);
   const callee = node["callee"] as Node;
   const args = node["arguments"] as Node[];
   const names = namesIn(node);
@@ -134,7 +134,7 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
 }
 
 function pinnedIn(assertion: Assertion, text: string, read: (part: string) => string = (part) => part): string {
-  return JSON.stringify(assertion.parts.map((part) => read(normal(text.slice(part.start, part.end)))));
+  return JSON.stringify(assertion.parts.map((part) => read(sourceOf(part, text))));
 }
 
 function countAssertions(file: string, text: string): ReadonlyMap<string, number> {
@@ -174,7 +174,7 @@ function hoistedNames(file: string, before: string | undefined, after: string | 
       const at = node as Node;
       const name = at.type === "VariableDeclarator" ? nameOf(at["id"] as Node) : undefined;
       const init = at["init"] as Node | null | undefined;
-      if (name !== undefined && init !== null && init !== undefined && !found.has(name)) found.set(name, normal(source.slice(init.start, init.end)));
+      if (name !== undefined && init !== null && init !== undefined && !found.has(name)) found.set(name, sourceOf(init, source));
       for (const [key, value] of Object.entries(at)) if (!SKIPPED_KEYS.has(key)) visit(value);
     };
     visit(parsed.program);
@@ -273,20 +273,26 @@ function unpaired(was: readonly Assertion[], now: readonly Assertion[]): { reado
   return { added, removed };
 }
 
-export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
-  const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
-  const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
+function pairing(old: readonly TestCase[], now: readonly TestCase[]): (one: TestCase) => TestCase | undefined {
   const oldTitles = new Set(old.map(({ title }) => title));
   const paired = new Set<TestCase>();
-  const pair = (one: TestCase): TestCase | undefined => {
+  return (one) => {
     const free = now.filter((candidate) => !paired.has(candidate) && candidate.suite === one.suite);
     const sameFileFirst = (list: TestCase[]): TestCase | undefined => list.find(({ file }) => file === one.file) ?? list[0];
     const fresh = free.filter(({ title }) => !oldTitles.has(title));
-    return sameFileFirst(free.filter(({ title }) => title === one.title))
+    const match = sameFileFirst(free.filter(({ title }) => title === one.title))
       ?? sameFileFirst(fresh.filter(({ id }) => one.id !== undefined && id === one.id))
       ?? sameFileFirst(fresh.filter(({ title }) => words(title) !== "" && words(title) === words(one.title)))
       ?? sameFileFirst(fresh.filter(({ assertions }) => assertions.some(({ text }) => one.assertions.some((kept) => kept.text === text))));
+    if (match !== undefined) paired.add(match);
+    return match;
   };
+}
+
+export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
+  const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
+  const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
+  const pair = pairing(old, now);
   const confirmed = keptConfirmer(before, after, countAssertions);
   const declared = new Map<string, ReturnType<typeof helpersIn>>();
   const helpersAfter = (file: string): ReturnType<typeof helpersIn> => {
@@ -307,7 +313,6 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
       });
       continue;
     }
-    paired.add(match);
     if (!one.skipped && match.skipped) found.push({ file: match.file, line: match.line, kind: "skipped", test: match.title, ...under, what: `"${match.title}" is now skipped or todo` });
     const { added, removed } = unpaired(one.assertions, match.assertions);
     const gained = [...added];
@@ -453,7 +458,9 @@ async function failsOnChange(replay: Replay, file: string, before: string, own: 
   const first = titles(result);
   const ownFailing = new Set(mine === undefined ? [] : titles(mine));
   const twice = new Set(titles(again));
-  const failing = first.filter((title) => twice.has(title) && !ownFailing.has(title));
+  const pair = pairing(held, own === undefined ? [] : readTests(file, own));
+  const retitledFailing = new Set(held.flatMap((one) => ownFailing.has(pair(one)?.title ?? "") ? [one.title] : []));
+  const failing = first.filter((title) => twice.has(title) && !ownFailing.has(title) && !retitledFailing.has(title));
   if (first.length === 0 ? mine !== undefined && !mine.passed : failing.length === 0) return undefined;
   const numbers = new Set(failing.flatMap((title) => NUMBERED.exec(title)?.[0] ?? []));
   const weakening: Weakening = {
@@ -519,7 +526,7 @@ export function weakeningText(report: WeakeningReport, folder?: string): string 
   return [
     `${name}: ${report.weakenings.length} weakening${report.weakenings.length === 1 ? "" : "s"} in the change's tests (${replays}), in ${Math.round(report.ms / 1000)} s.`,
     ...waited,
-    "Each is recorded as a hit with this review for the implementer to answer: restore the test, or reject the hit with the reason behind it. Judge each rejection sceptically, and say why you accept one: a reason is a claim to check against the diff, not a defence. A flaky-test fix that changes what a test checks is the owner's call, raised as a question (ADR-1352 D1), never cleared by the lane's own investigation. A rejection claiming no weakening at all counts only when this report confirms it, as the lines marked confirmed below do (`quality answer <hit> rejected --no-weakening`).",
+    "Each is recorded as a hit with this review for the implementer to answer, or, when its earlier hit was rejected and that rejection accepted, is listed but not raised again: restore the test, or reject the hit with the reason behind it. Judge each rejection sceptically, and say why you accept one: a reason is a claim to check against the diff, not a defence. A flaky-test fix that changes what a test checks is the owner's call, raised as a question (ADR-1352 D1), never cleared by the lane's own investigation. A rejection claiming no weakening at all counts only when this report confirms it, as the lines marked confirmed below do (`quality answer <hit> rejected --no-weakening`).",
     ...report.weakenings.map(({ file, line, kind, what, confirms }) => `  ${file}:${line}  ${kind}  ${what}${confirmedNote(confirms)}`),
     ...report.notRun.map(({ file, why }) => `  not run  ${file}: ${why}`),
   ].join("\n");

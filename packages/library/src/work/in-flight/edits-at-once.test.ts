@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
 import { MissingReferenceError, type SchemaRecord } from "../../records/index.js";
 import { amid, instances } from "./testing/amid.js";
 import { ARC, memory, postgres, WORK, type Instance, type Library } from "./testing/pending-changes.js";
+import { withLibrary } from "./testing/with-library.js";
 
 async function setUp(library: Library) {
   const { flight } = library;
@@ -28,19 +29,8 @@ async function settledWithin<T>(calls: Promise<T>): Promise<T> {
   return watched;
 }
 
-for (const backend of [memory, postgres]) {
-  const contract = (title: string, body: (library: Library) => Promise<void>): void => {
-    test(`10.90 [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("editIncrement and editArc given a function of the stored fields, started together from separate library instances, keep every entry each adds", async (library) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("10.90 editIncrement and editArc given a function of the stored fields, started together from separate library instances, keep every entry each adds", () => withLibrary(backend, async (library) => {
     const { increment, arc, targets } = await setUp(library);
     const each: Instance[] = [];
     for (const _ of targets) each.push(await library.another());
@@ -52,9 +42,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await linksOf(library, arc), [...targets].sort());
     assert.deepEqual(edited.map((record) => record?.id), targets.map(() => increment));
     assert.ok(edited.some((record) => record?.fields.links?.length === targets.length), "the last write answers with the record holding every link");
-  });
+  }));
 
-  contract("what the function returns is refused as fields are, writing nothing, and a missing record gives null without the function being called", async (library) => {
+  test("10.90 what the function returns is refused as fields are, writing nothing, and a missing record gives null without the function being called", () => withLibrary(backend, async (library) => {
     const { increment, arc } = await setUp(library);
     const { flight, records } = library;
     const history = await records.history();
@@ -71,9 +61,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(await flight.editArc("arc_000000000000", counted), null);
     assert.equal(called, 0);
     assert.deepEqual(await records.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("a function edit started while another edit on the same instance is in flight finishes, and both are written", async (library) => {
+  test("10.90 a function edit started while another edit on the same instance is in flight finishes, and both are written", () => withLibrary(backend, async (library) => {
     const { increment, arc, targets } = await setUp(library);
     const { flight, records } = library;
     const [target] = targets as [string];
@@ -91,8 +81,10 @@ for (const backend of [memory, postgres]) {
     assert.equal(((await records.get(arc)) as SchemaRecord<"arc">).fields.title, "Renamed arc");
     assert.deepEqual(await linksOf(library, increment), [target]);
     assert.deepEqual(await linksOf(library, arc), [target]);
-  });
+  }));
+});
 
+for (const backend of [memory, postgres]) {
   test(`10.101 [${backend.label}] texts appended to one increment's body with appendBody at the same moment from separate library instances are all kept`, async () => {
     const library = await backend.open();
     try {

@@ -989,10 +989,10 @@ test("14.4 · the quality tools and verbs that write the library are declared as
       tools[name] = act as never;
       if (options?.writes === true) writes.push(name);
     });
-    const writing = ["graduate_check", "quality_answer", "quality_grant", "quality_on_main", "quality_panel", "quality_take"];
+    const writing = ["graduate_check", "quality_answer", "quality_false_alarm", "quality_grant", "quality_on_main", "quality_panel", "quality_take"];
     assert.deepEqual(writes.sort(), writing, "every tool that writes, and no reader, is declared as writing");
     const verbs = QUALITY_FAMILIES.flatMap((family) => family.verbs).filter((verb) => "writes" in verb && verb.writes === true).map((verb) => ("name" in verb.command ? verb.command.name : ""));
-    for (const name of ["take", "on-main", "answer", "grant", "panel", "graduate"]) assert.ok(verbs.includes(name), `quality ${name} is declared as writing`);
+    for (const name of ["take", "on-main", "false-alarm", "answer", "grant", "panel", "graduate"]) assert.ok(verbs.includes(name), `quality ${name} is declared as writing`);
 
     await tools.quality_answer!({ hit: hit!.id, answer: "fixed" }, { library, storytree, project: "the-folders-own" });
     assert.deepEqual(await reviews.standing(library.name, increment), [], "the answer is kept under the named project's ledger");
@@ -1543,6 +1543,172 @@ test("17.17 · a slice whose diff has not changed since its last review taken bu
     const third = await reviews.brief(library, codeChange, DIFF);
     assert.equal(third.iteration, 3);
     assert.deepEqual(third.contracts.map(({ id }) => id), [welcome.id]);
+  });
+});
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose change now touches another listed contract, by a test file hunk naming its number, is briefed requiring that contract, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, capability, contracts: [, kept] } = await plan(library);
+    const { story } = (await library.get(capability))!.fields as { story: string };
+    await library.editStory(story, { title: "Library" });
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const codeOnly = "diff --git a/packages/library/src/a.ts b/packages/library/src/a.ts\n+export const a = 1;";
+    const first = await reviews.brief(library, codeChange, codeOnly);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    const withTest = `${codeOnly}\ndiff --git a/packages/library/src/a.test.ts b/packages/library/src/a.test.ts\n+test("1.2 · A good email is kept", () => {});`;
+    const second = await reviews.brief(library, codeChange, withTest);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, withTest), (error: Error) => error.message.includes("code slice") && error.message.includes("nothing new to review"));
+  });
+});
+
+const CODE_HUNK = "diff --git a/packages/library/src/a.ts b/packages/library/src/a.ts\n+export const a = 1;";
+const testHunk = (line: string) => `diff --git a/packages/library/src/a.test.ts b/packages/library/src/a.test.ts\n+${line}`;
+const NAMES_1_2 = testHunk('test("1.2 · A good email is kept", () => {});');
+
+async function libraryPlan(library: Library) {
+  const made = await plan(library);
+  const { story } = (await library.get(made.capability))!.fields as { story: string };
+  await library.editStory(story, { title: "Library" });
+  await codeCheck(library);
+  return made;
+}
+
+const refusedAsNothingNew = (error: Error) => error.message.includes("code slice") && error.message.includes("nothing new to review");
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose increment now plans another listed contract, by a link to it, is briefed requiring that contract, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const first = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await library.editIncrement(increment, { links: [kept!] });
+    const second = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, CODE_HUNK), refusedAsNothingNew);
+  });
+});
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose change no longer touches a listed contract, the test file hunk naming it taken back, is briefed no longer requiring it, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const first = await reviews.brief(library, codeChange, `${CODE_HUNK}\n${NAMES_1_2}`);
+    assert.deepEqual(first.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    const second = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, CODE_HUNK), refusedAsNothingNew);
+  });
+});
+
+test("17.16 · a code slice of a test-only change already reviewed clean, which must answer no contract, is still refused as having nothing new to review when a test hunk comes to name another listed contract", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const namesNone = testHunk("const BASE = 4;");
+    const first = await reviews.brief(library, codeChange, namesNone);
+    assert.equal(first.empty, true);
+    assert.equal(first.answer, undefined);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await assert.rejects(reviews.brief(library, codeChange, `${namesNone}\n${NAMES_1_2}`), refusedAsNothingNew);
+  });
+});
+
+test("17.17 · a code slice whose diff has not changed since its last review taken but whose increment no longer plans a listed contract, its link to it removed, is briefed no longer requiring it, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    await library.editIncrement(increment, { links: [kept!] });
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const first = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.deepEqual(first.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await library.editIncrement(increment, { links: [] });
+    const second = await reviews.brief(library, codeChange, CODE_HUNK);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, CODE_HUNK), refusedAsNothingNew);
+  });
+});
+
+test("17.17 · a drill's code slice whose diff has not changed since its last review taken but whose contracts to answer have, a listed contract renumbered to the number its test hunk names, is briefed requiring that contract, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(drillChange(increment), "code");
+    const diff = `${CODE_HUNK}\n${testHunk('test("1.3 · A good email is kept", () => {});')}`;
+    const first = await reviews.brief(library, codeChange, diff);
+    assert.equal(first.drill, true);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, codeChange, sliceReturn(first));
+
+    await library.editContract(kept!, { title: "1.3 · A good email is kept" });
+    const second = await reviews.brief(library, codeChange, diff);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.contracts.map(({ id }) => id).sort(), first.contracts.map(({ id }) => id).sort());
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, codeChange, sliceReturn(second));
+
+    await assert.rejects(reviews.brief(library, codeChange, diff), refusedAsNothingNew);
+  });
+});
+
+test("17.17 · a test slice whose diff has not changed since its last review taken but whose increment now plans a listed contract, by a link to it, or no longer does, the link removed, is briefed requiring it or no longer requiring it, and once that review is taken is refused as having nothing new to review", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, contracts: [, kept] } = await libraryPlan(library);
+    const reviews = await openReviews(storytree);
+    const testChange = qa.sliceChange(increment, "test");
+    const diff = testHunk("const BASE = 4;");
+    const refused = (error: Error) => error.message.includes("test slice") && error.message.includes("nothing new to review");
+    const first = await reviews.brief(library, testChange, diff);
+    assert.equal(first.empty, undefined);
+    assert.deepEqual(first.answer, []);
+    await reviews.take(library.name, testChange, sliceReturn(first));
+
+    await library.editIncrement(increment, { links: [kept!] });
+    const second = await reviews.brief(library, testChange, diff);
+    assert.equal(second.iteration, 2);
+    assert.equal(second.diff, first.diff);
+    assert.deepEqual(second.answer, [kept]);
+    await reviews.take(library.name, testChange, sliceReturn(second));
+    await assert.rejects(reviews.brief(library, testChange, diff), refused);
+
+    await library.editIncrement(increment, { links: [] });
+    const third = await reviews.brief(library, testChange, diff);
+    assert.equal(third.iteration, 3);
+    assert.equal(third.diff, first.diff);
+    assert.deepEqual(third.answer, []);
+    await reviews.take(library.name, testChange, sliceReturn(third));
+    await assert.rejects(reviews.brief(library, testChange, diff), refused);
   });
 });
 

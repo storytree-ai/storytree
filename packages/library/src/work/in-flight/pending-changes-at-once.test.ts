@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import type { SchemaRecord, SchemaRecords } from "../../records/index.js";
 import type { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../index.js";
 import { ARC, memory, postgres, WORK, type Instance, type Library } from "./testing/pending-changes.js";
+import { withLibrary } from "./testing/with-library.js";
 
 async function onList(records: SchemaRecords, increment: string): Promise<[string, unknown][]> {
   const pending = ((await records.get(increment)) as SchemaRecord<"increment">).fields.pending ?? [];
@@ -115,18 +116,8 @@ async function held(library: Library, titles: readonly string[]) {
   return { arc: arc.id, increment: increment.id, capabilities };
 }
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-  contract("10.85", "seven changes pended together on one increment from seven library instances are all on its list", async (library) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("10.85 seven changes pended together on one increment from seven library instances are all on its list", () => withLibrary(backend, async (library) => {
     const { records } = library;
     const { increment, capabilities } = await held(library, ["1 · One", "2 · Two", "3 · Three", "4 · Four", "5 · Five", "6 · Six", "7 · Seven"]);
     const instances: Instance[] = [];
@@ -135,9 +126,9 @@ for (const backend of [memory, postgres]) {
     await Promise.all(capabilities.map((record, index) => instances[index]!.flight.pendChange(increment, { record, fields: { title: `${index + 1} · Renamed` } })));
 
     assert.deepEqual(await onList(records, increment), byRecord(capabilities.map((record, index) => [record, { title: `${index + 1} · Renamed` }])));
-  });
+  }));
 
-  contract("10.85", "pends, drops and trims started together from separate library instances leave the list holding every change pended and none dropped or trimmed off", async (library) => {
+  test("10.85 pends, drops and trims started together from separate library instances leave the list holding every change pended and none dropped or trimmed off", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Pended", "2 · Pended", "3 · Dropped", "4 · Dropped", "5 · Trimmed", "6 · Trimmed"]);
     const [first, second, droppedOne, droppedTwo, trimmedOne, trimmedTwo] = capabilities as [string, string, string, string, string, string];
@@ -162,9 +153,9 @@ for (const backend of [memory, postgres]) {
       [trimmedOne, { description: "Described" }],
       [trimmedTwo, { description: "Described" }],
     ]));
-  });
+  }));
 
-  contract("10.86", "a change to another record pended while a merge's apply is writing is still on the list afterwards, its live record untouched", async (library) => {
+  test("10.86 a change to another record pended while a merge's apply is writing is still on the list afterwards, its live record untouched", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Mailer", "3 · Confirmation link"]);
     const [form, mail, link] = capabilities as [string, string, string];
@@ -181,9 +172,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await applying, { applied: [form, mail] });
     assert.deepEqual(await onList(records, increment), [[link, { title: "3 · Link" }]]);
     assert.deepEqual([await titleOf(records, form), await titleOf(records, mail), await titleOf(records, link)], ["1 · Address form", "2 · Sender", "3 · Confirmation link"]);
-  });
+  }));
 
-  contract("10.86", "a field added, a value changed and a retirement pended onto entries a merge's apply is writing stay pending, none stale, and apply at the next merge", async (library) => {
+  test("10.86 a field added, a value changed and a retirement pended onto entries a merge's apply is writing stay pending, none stale, and apply at the next merge", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link", "3 · Mailer"]);
     const [form, link, mail] = capabilities as [string, string, string];
@@ -210,9 +201,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(await titleOf(records, link), "2 · Emailed link");
     assert.equal(await records.get(mail), null);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "a waiting link's description and a waiting contract edited while a merge's apply is creating them stay pending as ordinary edits, not stale, and apply at the next merge", async (library) => {
+  test("10.86 a waiting link's description and a waiting contract edited while a merge's apply is creating them stay pending as ordinary edits, not stale, and apply at the next merge", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { arc, increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -246,9 +237,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual([await fieldsOf(edge), await fieldsOf(checked)], [{ from: link, to: form, description: "Reads the checked address" }, { edge, title: "2.1 · Rejects an unchecked address" }]);
     assert.deepEqual(await onList(records, increment), []);
     assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
-  });
+  }));
 
-  contract("10.86", "a change pended while a landed close is applying is applied before the increment closes, and one pended after it closed is refused", async (library) => {
+  test("10.86 a change pended while a landed close is applying is applied before the increment closes, and one pended after it closed is refused", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { arc, increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -267,9 +258,9 @@ for (const backend of [memory, postgres]) {
     assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
     await assert.rejects(flight.pendChange(increment, { record: link, fields: { title: "2 · Late" } }), (error: unknown) => error instanceof RangeError && /is closed/.test(error.message));
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "a change pended from one library instance as another closes the increment landed is either applied or refused as closed, never left on the closed increment", async (library) => {
+  test("10.86 a change pended from one library instance as another closes the increment landed is either applied or refused as closed, never left on the closed increment", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -286,9 +277,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await onList(records, increment), [], "nothing is left on the closed increment");
     if (pended.status === "rejected") assert.match(String(pended.reason), /RangeError: .*is closed/);
     assert.equal(await titleOf(records, link), pended.status === "fulfilled" ? "2 · Link" : "2 · Confirmation link");
-  });
+  }));
 
-  contract("10.86", "a change pended while a merge applies a change that sets only a same-story dependsOn stays pending, not stale, and applies at the next merge", async (library) => {
+  test("10.86 a change pended while a merge applies a change that sets only a same-story dependsOn stays pending, not stale, and applies at the next merge", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -308,9 +299,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [form] });
     assert.deepEqual([await work.dependsOn(form), await titleOf(records, form)], [[link], "1 · Address form"]);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "after an earlier merge's apply and a later live edit, a change pended while a same-story dependsOn is applied stays pending, not stale, and applies at the next merge", async (library) => {
+  test("10.86 after an earlier merge's apply and a later live edit, a change pended while a same-story dependsOn is applied stays pending, not stale, and applies at the next merge", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -333,9 +324,9 @@ for (const backend of [memory, postgres]) {
     const edited = (await records.get(form)) as SchemaRecord<"capability">;
     assert.deepEqual([edited.fields.title, edited.fields.description, await work.dependsOn(form)], ["1 · Address form", "Where they type it", [link]]);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "a change pended while a landed close applies a change that sets only a same-story dependsOn is applied before the increment closes", async (library) => {
+  test("10.86 a change pended while a landed close applies a change that sets only a same-story dependsOn is applied before the increment closes", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { arc, increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link"]);
     const [form, link] = capabilities as [string, string];
@@ -352,9 +343,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual([await work.dependsOn(form), await titleOf(records, form)], [[link], "1 · Address form"]);
     assert.deepEqual(await onList(records, increment), []);
     assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
-  });
+  }));
 
-  contract("10.86", "a stale entry and a refused entry that each gain a change while a merge's apply runs stay pending with the newer value, and no residue is made for them", async (library) => {
+  test("10.86 a stale entry and a refused entry that each gain a change while a merge's apply runs stay pending with the newer value, and no residue is made for them", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { arc, increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link", "3 · Mailer"]);
     const [form, link, mail] = capabilities as [string, string, string];
@@ -378,9 +369,9 @@ for (const backend of [memory, postgres]) {
     ]));
     assert.deepEqual([await titleOf(records, link), await titleOf(records, mail)], ["2 · Confirmation link", "3 · Mailer by hand"]);
     assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
-  });
+  }));
 
-  contract("10.86", "a retirement pended again with a new reason while a merge's apply is retiring its record leaves nothing pending on the retired record", async (library) => {
+  test("10.86 a retirement pended again with a new reason while a merge's apply is retiring its record leaves nothing pending on the retired record", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Mailer"]);
     const mail = capabilities[1]!;
@@ -397,34 +388,31 @@ for (const backend of [memory, postgres]) {
     assert.equal(await records.get(mail), null);
     assert.deepEqual(await onList(records, increment), []);
     assert.deepEqual(await flight.stalePending(increment), []);
-  });
+  }));
 
-  const repends = [
-    ["a field added to it", { fields: { description: "Where they type it" } }, ["1 · Address form", "Where they type it"]],
-    ["a new value for its field", { fields: { title: "1 · Sign-up form" } }, ["1 · Sign-up form", undefined]],
-    ["a retirement of its record", { retire: "visitors sign up some other way" }, null],
-  ] as const;
-  for (const [what, change, left] of repends) {
-    contract("10.86", `after a merge's apply is cut off having written a record, ${what} pended then is written by the next apply, not counted applied`, async (library) => {
-      const { flight, records } = library;
-      const { increment, capabilities } = await held(library, ["1 · Email form"]);
-      const form = capabilities[0]!;
-      await flight.pendChange(increment, { record: form, fields: { title: "1 · Address form" } });
-      const applier = await library.another();
-      const editor = cuttingAfterWrite(applier.work, form);
-      const applying = new WorkInFlight(applier.records, editor.cut).applyPending(increment, "#41");
-      await Promise.race([editor.written, applying]);
+  const repended = (change: { fields: { title?: string; description?: string } } | { retire: string }, left: readonly [string, string | undefined] | null) => async (library: Library) => {
+    const { flight, records } = library;
+    const { increment, capabilities } = await held(library, ["1 · Email form"]);
+    const form = capabilities[0]!;
+    await flight.pendChange(increment, { record: form, fields: { title: "1 · Address form" } });
+    const applier = await library.another();
+    const editor = cuttingAfterWrite(applier.work, form);
+    const applying = new WorkInFlight(applier.records, editor.cut).applyPending(increment, "#41");
+    await Promise.race([editor.written, applying]);
 
-      await flight.pendChange(increment, { record: form, ...change });
+    await flight.pendChange(increment, { record: form, ...change });
 
-      assert.deepEqual(await flight.stalePending(increment), []);
-      assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [form] });
-      assert.deepEqual(await titleAndDescription(records, form), left);
-      assert.deepEqual(await onList(records, increment), []);
-    });
-  }
+    assert.deepEqual(await flight.stalePending(increment), []);
+    assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [form] });
+    assert.deepEqual(await titleAndDescription(records, form), left);
+    assert.deepEqual(await onList(records, increment), []);
+  };
 
-  contract("10.86", "a field pended before a merge's apply writes its record, the apply then cut off after that write, is written by the next apply", async (library) => {
+  test("10.86 after a merge's apply is cut off having written a record, a field added to it pended then is written by the next apply, not counted applied", () => withLibrary(backend, repended({ fields: { description: "Where they type it" } }, ["1 · Address form", "Where they type it"])));
+  test("10.86 after a merge's apply is cut off having written a record, a new value for its field pended then is written by the next apply, not counted applied", () => withLibrary(backend, repended({ fields: { title: "1 · Sign-up form" } }, ["1 · Sign-up form", undefined])));
+  test("10.86 after a merge's apply is cut off having written a record, a retirement of its record pended then is written by the next apply, not counted applied", () => withLibrary(backend, repended({ retire: "visitors sign up some other way" }, null)));
+
+  test("10.86 a field pended before a merge's apply writes its record, the apply then cut off after that write, is written by the next apply", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form"]);
     const form = capabilities[0]!;
@@ -443,9 +431,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [form] });
     assert.deepEqual(await titleAndDescription(records, form), ["1 · Address form", "Where they type it"]);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "after a merge's apply is cut off having written every value of an entry, the next apply counts it applied and writes nothing more to the record", async (library) => {
+  test("10.86 after a merge's apply is cut off having written every value of an entry, the next apply counts it applied and writes nothing more to the record", () => withLibrary(backend, async (library) => {
     const { flight, records, transactions } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form"]);
     const form = capabilities[0]!;
@@ -460,9 +448,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await transactions.history({ id: form }), written);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "after a merge's apply is cut off having written an entry that clears a field, the next apply counts it applied and writes nothing more to the record", async (library) => {
+  test("10.86 after a merge's apply is cut off having written an entry that clears a field, the next apply counts it applied and writes nothing more to the record", () => withLibrary(backend, async (library) => {
     const { flight, records, transactions, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form"]);
     const form = capabilities[0]!;
@@ -479,9 +467,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await transactions.history({ id: form }), written);
     assert.deepEqual(await onList(records, increment), []);
-  });
+  }));
 
-  contract("10.86", "after a merge's apply is cut off having retired a record, before its list write, the next apply counts the retirement applied and queues no residue", async (library) => {
+  test("10.86 after a merge's apply is cut off having retired a record, before its list write, the next apply counts the retirement applied and queues no residue", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { arc, increment, capabilities } = await held(library, ["1 · Mailer"]);
     const mail = capabilities[0]!;
@@ -496,9 +484,9 @@ for (const backend of [memory, postgres]) {
 
     assert.deepEqual(await onList(records, increment), []);
     assert.equal((await flight.arcView(arc))?.increments.length, 1, "no residue");
-  });
+  }));
 
-  contract("10.86", "a change pended to a record the running apply has already written and taken off the list, over a later live edit, stays pending, not stale, and applies at the next merge", async (library) => {
+  test("10.86 a change pended to a record the running apply has already written and taken off the list, over a later live edit, stays pending, not stale, and applies at the next merge", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Mailer"]);
     const [form, mail] = capabilities as [string, string];
@@ -518,9 +506,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await flight.stalePending(increment), []);
     assert.deepEqual(await flight.applyPending(increment, "#42"), { applied: [form] });
     assert.equal(await titleOf(records, form), "1 · Sign-up form");
-  });
+  }));
 
-  contract("10.86", "a change pended under a merge's apply, whose record another session retires before the apply takes the written entry off the list, is still pending and named stale", async (library) => {
+  test("10.86 a change pended under a merge's apply, whose record another session retires before the apply takes the written entry off the list, is still pending and named stale", () => withLibrary(backend, async (library) => {
     const { flight, records } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form"]);
     const form = capabilities[0]!;
@@ -537,9 +525,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await applying, { applied: [form] });
     assert.deepEqual(await titlesOnList(records, increment), [[form, "1 · Sign-up form"]]);
     assert.deepEqual((await flight.stalePending(increment))?.map(({ record, moved }) => [record, moved.action]), [[form, "retired"]]);
-  });
+  }));
 
-  contract("10.86", "a change pended under a merge's apply is compared afterwards with what that apply wrote: marking the record built leaves it not stale, a description typed where it had none names it stale", async (library) => {
+  test("10.86 a change pended under a merge's apply is compared afterwards with what that apply wrote: marking the record built leaves it not stale, a description typed where it had none names it stale", () => withLibrary(backend, async (library) => {
     const { flight, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form"]);
     const form = capabilities[0]!;
@@ -557,9 +545,9 @@ for (const backend of [memory, postgres]) {
 
     await work.editCapability(form, { description: "Typed by hand" }, { actor: "session:other" });
     assert.deepEqual((await flight.stalePending(increment))?.map(({ record }) => record), [form]);
-  });
+  }));
 
-  contract("10.86", "of two stale entries one of which gains a change while a merge's apply runs, the residue names only the other, and the one that gained a change stays pending", async (library) => {
+  test("10.86 of two stale entries one of which gains a change while a merge's apply runs, the residue names only the other, and the one that gained a change stays pending", () => withLibrary(backend, async (library) => {
     const { flight, records, work } = library;
     const { increment, capabilities } = await held(library, ["1 · Email form", "2 · Confirmation link", "3 · Mailer"]);
     const [form, link, mail] = capabilities as [string, string, string];
@@ -581,8 +569,8 @@ for (const backend of [memory, postgres]) {
     const { body } = ((await records.get(residue.increment)) as SchemaRecord<"increment">).fields;
     assert.deepEqual([body.includes(link), body.includes(mail)], [true, false], body);
     assert.deepEqual(await onList(records, increment), [[mail, { title: "3 · Newer sender" }]]);
-  });
-}
+  }));
+});
 
 async function pendedWhileHeld(library: Library, increment: string, record: string, holder: { readonly reached: Promise<void>; release(): void }, applying: Promise<unknown>): Promise<void> {
   const pender = await library.another();

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { appHome } from "./fixtures/github-app.mjs";
+import { HELPED, linkToNothing, run, standInHelper } from "./fixtures/helper-socket.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/gh/gh and run-lane.sh are the Mint box's bash scripts";
 const WRAPPER = resolve(fileURLToPath(new URL("../box/gh", import.meta.url)));
@@ -76,6 +77,31 @@ test("20.2 · with no App files the gh wrapper exits non-zero without running gh
     assert.equal(run.error, undefined, `${as}: the wrapper is there to refuse`);
     assert.notEqual(run.status, 0, `${as}: refused`);
     assert.equal(run.stdout, "", `${as}: no gh ran`);
+  }
+});
+
+const helperGh = (path, home) => run(join(WRAPPER, "gh"), ["pr", "comment", "1056", "--body", "two words"],
+  { input: "from stdin", env: { ...process.env, HOME: home, PATH: path, GH_TOKEN: "gho_owners0wnL0gin" } });
+
+test("20.8 · with a helper.sock in the App folder and no key there, the gh wrapper runs gh with the helper's token as GH_TOKEN", { skip }, async (t) => {
+  const path = await ghOnPath(t);
+  const home = await appHome(t, { json: false, pem: false });
+  await standInHelper(t, home);
+  const done = await helperGh(path, home);
+  assert.deepEqual([done.status, done.stdout], [7, passedThrough(HELPED)], done.stderr);
+});
+
+test("20.8 · with a helper.sock that gives no token the gh wrapper exits non-zero without running gh, the key and cached token in the same folder unused", { skip }, async (t) => {
+  const path = await ghOnPath(t);
+  for (const [what, place] of [
+    ["a link to nothing", (home) => linkToNothing(home)],
+    ["a helper answering an error", (home) => standInHelper(t, home, { reply: { error: "GitHub made no installation token (401)" } })],
+  ]) {
+    const home = await appHome(t, { cache: { token: TOKEN, expiresAt: new Date(Date.now() + 50 * 60_000).toISOString() } });
+    await place(home);
+    const done = await helperGh(path, home);
+    assert.notEqual(done.status, 0, `${what}: refused`);
+    assert.equal(done.stdout, "", `${what}: no gh ran`);
   }
 });
 

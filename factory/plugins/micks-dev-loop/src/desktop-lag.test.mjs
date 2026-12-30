@@ -240,6 +240,35 @@ const playwright = await reach(process.env.STORYTREE_CHECKOUT, "playwright-core"
   assert.match(said, /^lag:desktop: launch recorded, no Electron started$/m);
 });
 
+test("8.61 · pnpm lag:desktop --chromium draws in software even when the environment asks captures for the graphics card", async (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), "lag-drawing-"));
+  t.after(() => removeTemp(base));
+  const home = path.join(base, "home"), temp = path.join(base, "temp");
+  for (const folder of [home, temp]) mkdirSync(folder);
+  const { PGPASSWORD } = configureLeaseHome(home);
+  const launched = path.join(base, "launched.json"), standIn = path.join(base, "playwright.mjs");
+  writeFileSync(standIn, `import { writeFileSync } from "node:fs";
+export const chromium = {
+  executablePath: () => "/nowhere/chrome",
+  launch: async (options) => {
+    writeFileSync(${JSON.stringify(launched)}, JSON.stringify(options));
+    throw new Error("launch recorded, no browser started");
+  },
+};
+`);
+  const { STORYTREE_HEAVY_LOCK_HOLDER: _holder, ...env } = process.env;
+  const run = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./desktop-lag.mjs", import.meta.url)), "--chromium", "--snapshot", "code-rows", "--out", path.join(base, "out")], {
+    cwd: checkout, env: { ...env, STORYTREE_HOME: home, PGPASSWORD, TMPDIR: temp, TMP: temp, TEMP: temp, CAPTURE_PLAYWRIGHT: standIn, CAPTURE_GRAPHICS: "card" }, stdio: ["ignore", "pipe", "pipe"], timeout: 300_000,
+  });
+  let said = "";
+  for (const stream of [run.stdout, run.stderr]) stream.on("data", (data) => { said += data; });
+  await new Promise((done) => run.on("close", done));
+  assert.ok(existsSync(launched), `the Chromium launcher was reached: ${said}`);
+  const { args } = JSON.parse(readFileSync(launched, "utf8"));
+  assert.deepEqual(args.filter((arg) => !["--no-sandbox", "--disable-dev-shm-usage"].includes(arg)).toSorted(),
+    ["--enable-unsafe-swiftshader", "--in-process-gpu", "--use-angle=swiftshader-webgl", "--use-gl=angle"], said);
+});
+
 test("8.6 pnpm lag:desktop's Chromium page answers the Arcs board's start reads from the seeded library, not the stand-in bridge's empty defaults", async () => {
   const window = { from: "2026-10-28", to: "2026-11-04" };
   const reads = [];

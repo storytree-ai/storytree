@@ -147,6 +147,52 @@ test("25.1 · an expected list that loses, changes or reorders an item, or whose
   assert.deepEqual(scanned(changes), each(changes, ["re-pinned"]));
 });
 
+const reread = (changes: Readonly<Record<string, readonly [string, string]>>) =>
+  Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, scanWeakenings({ [FILE]: asserted(before) }, { [FILE]: asserted(after) }).map(({ kind, what }) => ({ kind, what }))]));
+
+test("25.1 · an expected string or template differing only in spaces is listed as re-pinned, and an assertion whose subject holds a string or regular expression differing only in spaces is listed as removed", () => {
+  assert.deepEqual(reread({
+    string: ["assert.equal(label(), \"a  b\")", "assert.equal(label(), \"a b\")"],
+    "string, spaced inside brackets": ["assert.equal(label(), \"( a )\")", "assert.equal(label(), \"(a)\")"],
+    template: ["assert.equal(label(), `a  b`)", "assert.equal(label(), `a b`)"],
+    "string in the subject": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a b\"), 1)"],
+    "regular expression in the subject": ["assert.ok(/a  b/.test(label()))", "assert.ok(/a b/.test(label()))"],
+  }), {
+    string: [{ kind: "re-pinned", what: "`assert.equal(label(), \"a b\")` expects `\"a b\"` where it expected `\"a  b\"`" }],
+    "string, spaced inside brackets": [{ kind: "re-pinned", what: "`assert.equal(label(), \"(a)\")` expects `\"(a)\"` where it expected `\"( a )\"`" }],
+    template: [{ kind: "re-pinned", what: "`assert.equal(label(), `a b`)` expects ``a b`` where it expected ``a  b``" }],
+    "string in the subject": [{ kind: "removed", what: "`assert.equal(count(\"a  b\"), 1)` is reworded to `assert.equal(count(\"a b\"), 1)`" }],
+    "regular expression in the subject": [{ kind: "removed", what: "`assert.ok(/a  b/.test(label()))` is reworded to `assert.ok(/a b/.test(label()))`" }],
+  });
+});
+
+test("25.1 · a template whose one difference is a line break in place of a space is listed on one line with the break written as \\n, and a string only continued onto a second line by a backslash is not listed", () => {
+  assert.deepEqual(reread({
+    "line break": ["assert.equal(label(), `a b`)", "assert.equal(label(), `a\nb`)"],
+    "backslash continuation": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a \\\n b\"), 1)"],
+  }), {
+    "line break": [{ kind: "re-pinned", what: "`assert.equal(label(), `a\\nb`)` expects ``a\\nb`` where it expected ``a b``" }],
+    "backslash continuation": [],
+  });
+});
+
+test("25.1 · an assertion only re-indented, re-wrapped or given a trailing comma, with doubly spaced strings and regular expressions unchanged inside it, one only re-spaced inside a template's ${ }, and one whose unchanged multi-line templates are read with CRLF line ends are not listed", () => {
+  const multiline = "assert.equal(render(`x\ny`), `a  b\nc`)";
+  assert.deepEqual(reread({
+    "re-indented": ["assert.deepEqual(rows(\"a  b\"), [\n  \"c  d\"\n])", "assert.deepEqual(rows(\"a  b\"), [\n        \"c  d\"\n      ])"],
+    "re-wrapped with a trailing comma": ["assert.equal(label(\"a  b\"), \"c  d\")", "assert.equal(\n    label(\n      \"a  b\"\n    ),\n    \"c  d\",\n  )"],
+    "a regular expression re-wrapped": ["assert.ok(/a  b/.test(label()))", "assert.ok(\n    /a  b/.test(label()),\n  )"],
+    "code inside a template's ${ }": ["assert.equal(count(`a  b ${ x   +\n  y } c  d`), 2)", "assert.equal(count(`a  b ${x + y} c  d`), 2)"],
+    "CRLF line ends": [multiline, multiline.replaceAll("\n", "\r\n")],
+  }), {
+    "re-indented": [],
+    "re-wrapped with a trailing comma": [],
+    "a regular expression re-wrapped": [],
+    "code inside a template's ${ }": [],
+    "CRLF line ends": [],
+  });
+});
+
 function write(dir: string, files: Record<string, string>): void {
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -331,6 +377,63 @@ const oldFails = (before: string) => async (root: string, tests: readonly string
   const failing = readFileSync(join(root, tests[0]!), "utf8") === before ? [`${MOUNT_TEST}:5:1 7.1 · mounts each declared family`] : [];
   return { passed: failing.length === 0, ms: 1, failing };
 };
+
+const testsFailing = (failing: readonly string[]): TestRun => async (root, tests, _limit, _env, options) => {
+  const text = readFileSync(join(root, tests[0]!), "utf8");
+  const failed = failing.filter((title) => text.includes(`test("${title}"`) && (options?.names?.includes(title) ?? true)).map((title) => `${MOUNT_TEST}:5:1 ${title}`);
+  return { passed: failed.length === 0, ms: 1, failing: failed };
+};
+
+const mountTests = (...tests: (readonly [title: string, assertions: string])[]): string =>
+  [...MOUNT_HEAD, "const DECLARED = [\"a\", \"b\"];", ...tests.map(([title, assertions]) => `test("${title}", () => { ${assertions} });`)].join("\n") + "\n";
+
+async function listedFailing(before: string, after: string, failing: readonly string[]): Promise<string[]> {
+  const { dir, base } = editedCheckout(before, after);
+  try {
+    const report = await weakeningReport(dir, base, { run: testsFailing(failing) });
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual({ replayed: report.replayed, notRun: report.notRun }, { replayed: 1, notRun: [] });
+    return report.weakenings.filter(({ kind }) => kind === "fails-on-change").flatMap(({ quotes }) => quotes!.titles);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+const WHOLE_LIST = "assert.deepEqual(mounted(), DECLARED);";
+const FIRST_ITEM = "assert.equal(mounted()[0], \"a\");";
+const SOMETHING = "assert.ok(mounted());";
+
+test("25.30 · a test retitled keeping its number, its words or an assertion is not listed when the retitled test fails in the change's own version too, and is listed when that one passes", async () => {
+  const retitles = {
+    "its number": ["7.1 · mounts each declared family", "7.1 · gives the whole list", SOMETHING],
+    "its words": ["7.1 · mounts each declared family", "8.4 · mounts each declared family", SOMETHING],
+    "an assertion": ["mounts each declared family", "holds the list in order", FIRST_ITEM],
+  } as const;
+  const listed: Record<string, { bothFail: string[]; ownPasses: string[] }> = {};
+  for (const [kept, [was, now, assertion]] of Object.entries(retitles)) {
+    const before = mountTests([was, `${WHOLE_LIST} ${FIRST_ITEM}`]);
+    const after = mountTests([now, assertion]);
+    listed[kept] = { bothFail: await listedFailing(before, after, [was, now]), ownPasses: await listedFailing(before, after, [was]) };
+  }
+  assert.deepEqual(listed, Object.fromEntries(Object.entries(retitles).map(([kept, [was]]) => [kept, { bothFail: [], ownPasses: [was] }])));
+});
+
+test("25.30 · an old test is paired with one retitled test at most, and never with a title the default-branch version had, so another old test under its number is still listed", async () => {
+  const first = "7.1 · mounts each declared family";
+  const second = "7.1 · puts a first";
+  const firstNow = "7.1 · gives the whole list";
+  const secondNow = "7.1 · leads with the letter a";
+  const before = mountTests([first, WHOLE_LIST], [second, FIRST_ITEM]);
+  assert.deepEqual({
+    "the other is gone": await listedFailing(before, mountTests([firstNow, SOMETHING]), [first, second, firstNow]),
+    "the other's own version passes": await listedFailing(before, mountTests([firstNow, SOMETHING], [secondNow, "assert.ok(mounted()[0]);"]), [first, second, firstNow]),
+    "the only other title is one the old version had": await listedFailing(before, mountTests([second, SOMETHING]), [first, second]),
+  }, {
+    "the other is gone": [second],
+    "the other's own version passes": [second],
+    "the only other title is one the old version had": [first],
+  });
+});
 
 test("25.3 · a file the change grows by an item in a list and changes otherwise too, or one either side of which parses only with errors recovered, is still listed when its origin/main version fails", async () => {
   const twice = (text: string) => text.replace("const DECLARED", "const SEEN = 1;\nconst SEEN = 2;\nconst DECLARED");
@@ -1651,7 +1754,85 @@ test("25.26 · hit 8422's weakening, rejected and accepted, is not recorded agai
   });
 });
 
-test("25.26 · a weakening is not recorded again when a quoted title is retitled beside an unchanged quoted test of its number, beside an unchanged title holding double quotes, or when both quoted titles are retitled", async () => {
+const HIT_9483_TITLES = [
+  "1.1 any path but /mcp/<secret>, /.well-known/* and a wrong secret included, is a bare 404, never 401, and starts no child",
+  "1.1 · the web request the door hands the MCP SDK for a served request is addressed http://127.0.0.1/mcp, never the secret route",
+  "1.2 on the secret route every method but POST is answered 405 with Allow: POST and an empty body",
+  "1.3 with caller ranges set, a missing, malformed or outside X-Forwarded-For last hop is 403 and runs no tool; one inside is served, whatever the caller wrote before it",
+  "1.4 a Host that is neither localhost nor configured is refused before any tool runs; a configured one is served",
+  "1.5 a body over 64 KB is answered 413, declared or found while reading, and the client sees 413 rather than a reset",
+  "1.21 a tool call whose arguments hold more than 100 elements is refused and starts no child, and a subscription stream is refused at once rather than held open",
+  "1.6 a JSON-RPC batch is answered 400 with error -32600 and runs none of its calls",
+  "1.7 at most 4 plain storytree reads run at once and 8 more wait; the rest are told the box is busy without a child",
+  "1.7 a library search child takes the search gate even when sent through the plain reads' gate, so a full gate of one kind neither refuses nor holds back the other kind's child",
+  "1.7 the defaults run 4 plain reads, 2 searches and 4 git children and queue 8, 4 and 8; each gate refuses the call past those at once, and a call queued at a full plain-read or search gate waits out one full command and its grace, then is refused",
+  "1.8 a child past its time limit is stopped and its call answers a tool error naming the limit, inside 60 s",
+  "1.8 a find's waits for a slot count against its search limit, so a queued find still answers by that limit",
+  "1.8 · a stopped child whose grandchild still holds its pipes open is not waited for: the run settles while the grandchild lives",
+  "5.16 · a door write from a checkout that names no project, a note kept or the point he last heard, sends no --project",
+  "1.9 a caller hanging up stops its running child, even one ignoring SIGTERM, takes a waiting call out of the queue, and frees its slot",
+  "1.25 four reads sent through one batch start one storytree child and are answered as the same reads run alone, the child holding the one storytree slot until the batch ends",
+  "1.25 a read in a batch past its time limit, or its call's deadline, answers as timed out by that limit while the batch's other reads still answer, and ending the batch stops the child and the slow read with it",
+  "1.25 a read in a batch whose output passes maxBytes answers truncated to those bytes as a lone child's does, and the batch's next read still answers",
+  "1.25 aborting the batch's signal, a caller hanging up, stops the batch child and the reads running in it, answers them as aborted and frees the storytree slot",
+  "1.25 a Children with spares on starts one `storytree batch` child on keepSpare before any call and never a second however often it is asked, and the waiting spare holds no storytree slot",
+  "1.25 the counts call's four reads go to the waiting spare, no new child starting during the call, each answered as the same read run alone, and the child holds the one storytree slot from the take until the call ends",
+  "1.25 a counts call's caller hanging up stops the spare it took and the read running in it, answers that read as aborted and frees the storytree slot",
+  "1.25 a counts call whose caller has already hung up gets its read refused as cancelled, the waiting spare is stopped, and no storytree slot is held",
+  "1.25 a spare whose child exited before the counts call is not used: the call starts a fresh batch child, its reads still answer, and no read goes to the dead one",
+  "1.25 closing the Children stops the waiting spare",
+  "1.25 a door started warm has one batch child waiting before any call; its catch_up counts go to that child, the next spare starting only after the call has answered, never two waiting; and closing the door stops the waiting one",
+  "1.10 an idle connection stays open for 100 s: the door keeps the socket and tells the caller it will for 100 s",
+  "1.10 · an event-stream answer's headers reach the caller while its call is still running, before any of its body",
+  "1.11 the door refuses to start, with one plain line and exit 1, on a bad secret, an unreadable repository or a range that is not a CIDR",
+  "1.12 a child gets an argument array with no shell, runs in the door's repository and inherits only PATH, HOME, LANG, TZ, STORYTREE_HOME and the system's temp and Windows basics",
+  "1.13 every child runs as the day's voice session (voice-YYYY-MM-DD) and no other harness's session",
+  "1.14 the log holds one line per request (method, tool, status, time, caller) and never the secret, the path or a tool's arguments",
+  "1.23 stopping the door refuses new connections and closes an idle one at once, while a call already running still answers in full, and close() resolves only after it",
+  "1.23 a call still running when the grace ends is closed and its child stopped, close() resolving after the grace and long before the call would have ended; the default grace is 30 s",
+  "1.23 a stopped door's process exits only after the call it was answering has answered, however long that takes inside the grace, with exit code 0",
+  "1.24 once the door listens it makes one library read, arc waits --project all, and no other, so the first call is not cold",
+  "1.24 a warming read that fails is one log line and the door keeps listening and keeps answering",
+  "1.24 a warming read that is still running does not hold the door's first call",
+  "4.19 with VOICE_ACTIVITY naming a file, the door writes there the calls running on its route, rising during calls and falling after, and when it last answered one; a request off its route moves neither",
+  "4.23 · a door that cannot write its serving file logs why and still serves",
+  "4.23 · with VOICE_ACTIVITY naming a file, a door run through a link writes beside it, once it listens, the folder its code is really in, its port and when it began listening; the check takes it as answering only for that folder, a file written since, and a port that answers 404",
+];
+const HIT_9484_TITLES = [
+  "1.1 any path but /mcp/<secret>, /.well-known/* and a wrong secret included, is a bare 404, never 401, and starts no child",
+  "1.7 a library search child takes the search gate even when sent through the plain reads' gate, so a full gate of one kind neither refuses nor holds back the other kind's child",
+  "1.7 the defaults run 4 plain reads, 2 searches and 4 git children and queue 8, 4 and 8; each gate refuses the call past those at once, and a call queued at a full plain-read or search gate waits out one full command and its grace, then is refused",
+  "1.8 · a stopped child whose grandchild still holds its pipes open is not waited for: the run settles while the grandchild lives",
+  "5.16 · a door write from a checkout that names no project, a note kept or the point he last heard, sends no --project",
+  "1.9 a caller hanging up stops its running child, even one ignoring SIGTERM, takes a waiting call out of the queue, and frees its slot",
+  "1.25 four reads sent through one batch start one storytree child and are answered as the same reads run alone, the child holding the one storytree slot until the batch ends",
+  "1.25 a read in a batch past its time limit, or its call's deadline, answers as timed out by that limit while the batch's other reads still answer, and ending the batch stops the child and the slow read with it",
+  "1.25 a read in a batch whose output passes maxBytes answers truncated to those bytes as a lone child's does, and the batch's next read still answers",
+  "1.25 aborting the batch's signal, a caller hanging up, stops the batch child and the reads running in it, answers them as aborted and frees the storytree slot",
+  "1.25 a Children with spares on starts one `storytree batch` child on keepSpare before any call and never a second however often it is asked, and the waiting spare holds no storytree slot",
+  "1.25 the counts call's four reads go to the waiting spare, no new child starting during the call, each answered as the same read run alone, and the child holds the one storytree slot from the take until the call ends",
+  "1.25 a counts call's caller hanging up stops the spare it took and the read running in it, answers that read as aborted and frees the storytree slot",
+  "1.25 a counts call whose caller has already hung up gets its read refused as cancelled, the waiting spare is stopped, and no storytree slot is held",
+  "1.25 a spare whose child exited before the counts call is not used: the call starts a fresh batch child, its reads still answer, and no read goes to the dead one",
+  "1.25 closing the Children stops the waiting spare",
+  "1.10 · an event-stream answer's headers reach the caller while its call is still running, before any of its body",
+  "1.11 the door refuses to start, with one plain line and exit 1, on a bad secret, an unreadable repository or a range that is not a CIDR",
+  "1.23 a stopped door's process exits only after the call it was answering has answered, however long that takes inside the grace, with exit code 0",
+  "1.24 once the door listens it makes one library read, arc waits --project all, and no other, so the first call is not cold",
+  "1.24 a warming read that fails is one log line and the door keeps listening and keeps answering",
+  "1.24 a warming read that is still running does not hold the door's first call",
+  "4.23 · with VOICE_ACTIVITY naming a file, a door run through a link writes beside it, once it listens, the folder its code is really in, its port and when it began listening; the check takes it as answering only for that folder, a file written since, and a port that answers 404",
+];
+
+test("25.26 · hit 9483's weakening, rejected and accepted, is not recorded again as hit 9484's, whose failing-test quotes are an ordered subset with earlier-only quotes before, between and after them", async () => {
+  await withLibrary(async (library, storytree) => {
+    const file = "plugins/voice/src/door.test.ts";
+    const { later } = await afterAccepted(library, storytree, [failsOn(HIT_9483_TITLES, HIT_9483_TITLES, file)], [failsOn(HIT_9484_TITLES, HIT_9484_TITLES, file)]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test("25.26 · a weakening is not recorded again when a quoted title is retitled beside an unchanged quoted test of its number, beside an unchanged title holding double quotes, when both quoted titles are retitled, or when its later quotes are an ordered subset", async () => {
   await withLibrary(async (library, storytree) => {
     const quoted = "17.19 · library new decision refuses with no authority, naming \"adr new\"";
     const refusesNow = "17.19 · library new decision refuses an accepted decision with no authority";
@@ -1659,6 +1840,8 @@ test("25.26 · a weakening is not recorded again when a quoted title is retitled
       "a quoted test of the same number still held": [failsOn([ONE_LINE_THEN, SIBLING]), failsOn([ONE_LINE_NOW, SIBLING])],
       "an unchanged title holding double quotes": [failsOn([quoted, ONE_LINE_THEN]), failsOn([quoted, ONE_LINE_NOW])],
       "both quoted titles retitled": [failsOn([REFUSES, ONE_LINE_THEN]), failsOn([refusesNow, ONE_LINE_NOW])],
+      "one failing test fewer": [failsOn([REFUSES, ONE_LINE_THEN]), failsOn([ONE_LINE_NOW])],
+      "one failing test fewer, the dropped one after the retitled one": [failsOn([ONE_LINE_THEN, REFUSES]), failsOn([ONE_LINE_NOW])],
     };
     const recorded: Record<string, string[]> = {};
     for (const [name, [first, second]] of Object.entries(cases)) recorded[name] = recordedFiles((await afterAccepted(library, storytree, [first], [second])).later);
@@ -1666,7 +1849,40 @@ test("25.26 · a weakening is not recorded again when a quoted title is retitled
   });
 });
 
-test("25.26 · a weakening is still recorded when it quotes another failing test (another number, one more, one fewer, swapped, unnumbered, a sibling of a title still held, or one of two unquoted titles of its number), is on another file, or repeats one answered fixed", async () => {
+const MOVES = `5.19 · moves are not [{"from", "to"}] is refused`;
+const NO_ROOM = "5.19 · a move naming no room is refused";
+const NO_ROOM_NOW = "5.19 · a move naming no room or target is refused";
+
+test(`25.26 · a weakening is not recorded again when an unchanged quoted title holds '", "', quoted beside a retitled one`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES, ONE_LINE_NOW], [MOVES, NO_ROOM, ONE_LINE_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when its only quoted title is an unchanged one holding '", "', a subset of the earlier quotes`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES], [MOVES, NO_ROOM, ONE_LINE_THEN])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when a title is retitled and the other test of its number the earlier hit quoted holds '", "'`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, NO_ROOM])], [failsOn([NO_ROOM_NOW], [MOVES, NO_ROOM_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is still recorded when its quoted title is only the part before '", "' of a title the earlier hit quoted`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const fragment = `5.19 · moves are not [{"from`;
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([fragment], [MOVES, fragment, ONE_LINE_THEN])]);
+    assert.deepEqual(recordedFiles(later), [COMMANDS_TEST]);
+  });
+});
+
+test("25.26 · a weakening is still recorded when it quotes another failing test (another number, one more, swapped, unnumbered, a sibling of a title still held, or one of two unquoted titles of its number), is on another file, or repeats one answered fixed", async () => {
   await withLibrary(async (library, storytree) => {
     const earlier = failsOn([REFUSES, ONE_LINE_THEN]);
     const retitled = failsOn([REFUSES, ONE_LINE_NOW]);
@@ -1675,8 +1891,6 @@ test("25.26 · a weakening is still recorded when it quotes another failing test
     const cases: Record<string, [Weakening, Weakening | Weakening[], ("accepted" | "fixed")?]> = {
       "another number, a prefix of the retitled one's": [earlier, failsOn([REFUSES, shorter])],
       "one failing test more": [earlier, failsOn([REFUSES, ONE_LINE_NOW, extra])],
-      "one failing test fewer": [earlier, failsOn([ONE_LINE_NOW])],
-      "one failing test fewer, the dropped one after the retitled one": [failsOn([ONE_LINE_THEN, REFUSES]), failsOn([ONE_LINE_NOW])],
       "the two in the other order": [earlier, failsOn([ONE_LINE_NOW, REFUSES])],
       "the earlier title still held while its sibling fails": [earlier, failsOn([REFUSES, SIBLING], [REFUSES, ONE_LINE_THEN, SIBLING])],
       "two unquoted titles of its number held": [earlier, failsOn([REFUSES, ONE_LINE_NOW], [REFUSES, ONE_LINE_NOW, SIBLING])],
@@ -1838,6 +2052,13 @@ test("25.4 · the weakened-test report and each weakening hit tell the reviewer 
     assert.match(weakeningText(report), /flaky/);
     assert.match(weakeningText(report), /question/);
   });
+});
+
+test("25.4 · the weakened-test report's recording sentence says an entry whose earlier hit was rejected and that rejection accepted is listed but not raised again", () => {
+  const found = SHOWN(FROM, "`assert.equal(two(), 2)` is gone");
+  const report: WeakeningReport = { ran: true, weakenings: [found], tests: [FROM], edited: 1, replayed: 1, notRun: [], ms: 1 };
+  const text = weakeningText(report);
+  assert.ok(text.includes("Each is recorded as a hit with this review for the implementer to answer, or, when its earlier hit was rejected and that rejection accepted, is listed but not raised again: restore the test, or reject the hit with the reason behind it."), text);
 });
 
 const LAUNCHERS = ["systemd-run", "systemctl", "claude", "codex"];
@@ -2556,6 +2777,14 @@ test("25.22 · a same-file function called in an argument of the second helper's
 
 const removedFrom = (before: string, after: string): { kind: string; test: string }[] => scanWeakenings({ [FILE]: before }, { [FILE]: after }).map(({ kind, test: title }) => ({ kind, test: title }));
 const lostIn = (title: string) => [{ kind: "removed", test: title }];
+
+test("25.1 · an assertion moved into a same-file helper whose second helper returns an expression with a string differing only in spaces is listed as removed, and one whose string is unchanged is not", () => {
+  const moved = (spaced: string) => removedFrom(
+    opensBefore("assert.deepEqual([...host.querySelectorAll(\".a  .b\")].map((n) => n.id), [\"c\"]);"),
+    opensAfter(returning(`[...stage.host.querySelectorAll("${spaced}")].map((n) => n.id)`), "assert.deepEqual(shownSections(stage), [\"c\"]);"),
+  );
+  assert.deepEqual({ unchanged: moved(".a  .b"), respaced: moved(".a .b") }, { unchanged: [], respaced: lostIn(OPENS_TITLE) });
+});
 
 test("25.22 · the two-helper move is followed with two second helpers in one subject, a held assertion laid over lines, an awaited second helper that is not async, and empty or bare-return functions beside it", () => {
   const hidden = ["function hiddenSections(stage) {", "  return stage.host.hidden;", "}"].join("\n");

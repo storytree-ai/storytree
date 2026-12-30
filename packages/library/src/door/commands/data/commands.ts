@@ -1,6 +1,7 @@
 import { ANSWER_ROWS, type Library, type TitleHit } from "../../api/index.js";
 import { libraryNamed, PROJECT_INPUT } from "../../../knowledge/index.js";
 import { verb, VerbRefusal, type VerbContext } from "../../../verbs/verb.js";
+import { inProject } from "../../../records/index.js";
 
 type LibraryContext = VerbContext<Library>;
 
@@ -108,6 +109,6 @@ export async function decisionNamed(library: Library, name: string): Promise<str
   const number = decisionNumber(name);
   if (number === undefined) return undefined;
   const hit = await library.decisionNumbered(number);
-  if (hit === null) throw new VerbRefusal(`no decision numbered ${number} in this project`);
+  if (hit === null) throw new VerbRefusal(`no decision numbered ${number}${inProject(library.name)}`);
   return hit.id;
 }

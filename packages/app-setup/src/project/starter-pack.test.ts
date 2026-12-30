@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { connect, type Library } from "@storytree/library";
 
-import { GUARDRAILS, PRINCIPLES, PROCESSES } from "./starter-notes.js";
+import { GUARDRAILS, PATTERNS, PRINCIPLES, PROCESSES } from "./starter-notes.js";
 import { ROLES } from "./starter-roles.js";
 import { seedStarterPack, STARTER_PACK_VERSION, starterPackStatus, takeStarterPack } from "./starter-pack.js";
 
@@ -17,6 +18,61 @@ async function held(library: Library): Promise<string[]> {
 }
 
 const principle = (title: string) => PRINCIPLES.find((note) => note.title === title)!;
+const role = (title: string) => ROLES.find((record) => record.title === title)!;
+const workflowStep = (title: string, step: number) => role(title).workflow.split("\n").find((line) => line.startsWith(`${step}. `)) ?? "";
+
+const ADOPTED_STORY_DEFINITION = "A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.";
+const OLD_VERTICAL_SLICE_DEFINITION = /\b(?:a story is|each story is|each story a|each story as a|each part is|whether the part is) a vertical slice\b/i;
+
+test("6.7 the journey principle quotes the adopted story definition, and it and the splitting rule no longer define stories as vertical slices", () => {
+  const journey = principle("The journey principle");
+  const splitting = principle("The splitting rule");
+  assert.ok(journey.statement.includes(ADOPTED_STORY_DEFINITION), `the journey principle's statement lacks the adopted sentence: ${journey.statement}`);
+  for (const note of [journey, splitting]) assert.doesNotMatch(Object.values(note).join("\n"), OLD_VERTICAL_SLICE_DEFINITION, `${note.title} retains the old vertical-slice definition`);
+});
+
+test("6.7 the orchestrator's workflow step 1 quotes the adopted story definition instead of defining a story as something new the user can do", () => {
+  const step = workflowStep("orchestrator", 1);
+  assert.ok(step.includes(ADOPTED_STORY_DEFINITION), `the orchestrator's step 1 lacks the adopted sentence: ${step}`);
+  assert.ok(!step.includes("Something new the user can do is a story"), `the orchestrator's step 1 retains the old user-only definition: ${step}`);
+});
+
+test("6.7 story-author's definition fields and step 1 quote the adopted sentence, and step 3 places delivery code by purpose", () => {
+  const author = role("story-author");
+  for (const field of ["description", "oneLine", "role", "outcome"] as const) assert.ok(author[field].includes(ADOPTED_STORY_DEFINITION), `story-author's ${field} lacks the adopted sentence: ${author[field]}`);
+  const first = workflowStep("story-author", 1);
+  assert.ok(first.includes(ADOPTED_STORY_DEFINITION), `story-author's step 1 lacks the adopted sentence: ${first}`);
+  assert.doesNotMatch(Object.values(author).join("\n"), OLD_VERTICAL_SLICE_DEFINITION, "story-author retains the old vertical-slice definition");
+  const third = workflowStep("story-author", 3);
+  assert.match(third, /(?<=\. )Place a command line, or the code that starts the app, by its purpose like any other part[;.]/, `story-author's step 3 lacks the sentence that places delivery code by purpose: ${third}`);
+  assert.match(third, /another story's job[^.]*(?:moves|move)[^.]*that story/i, "story-author's step 3 moves a part doing another story's job to that story");
+});
+
+test("6.7 no starter pack record or its classification says a delivery mechanism holds no story's logic", () => {
+  for (const record of [...PRINCIPLES, ...GUARDRAILS, ...PATTERNS, ...PROCESSES, ...ROLES]) {
+    assert.doesNotMatch(Object.values(record).join("\n"), /holds no story's logic/i, `${record.title} retains the delivery-mechanism logic ban`);
+  }
+  const classification = readFileSync(new URL("./starter-pack-classification.md", import.meta.url), "utf8");
+  assert.doesNotMatch(classification, /holds no story's logic/i, "the starter pack classification retains the delivery-mechanism logic ban");
+});
+
+test("6.9, 8.26 starter pack version 20 offers an existing project a differing, unedited record seeded by v19", async () => {
+  const project = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    const library = await storytree.openProject(project);
+    try {
+      await library.writeKnowledge("principle", { ...principle("The journey principle"), statement: "The journey principle as v19 seeded it, before the correction." }, { actor: "storytree setup (starter pack v19)" });
+      assert.deepEqual(await starterPackStatus(library), { seeded: 19, current: 20, offered: true });
+      assert.equal(STARTER_PACK_VERSION, 20);
+    } finally {
+      await library.close();
+    }
+  } finally {
+    await storytree.close();
+    await dropTestProjects([project]);
+  }
+});
 
 const EXPLORER = [
   "agent: explorer",

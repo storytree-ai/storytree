@@ -12,6 +12,7 @@ import { issueBrief, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
 import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
+import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
 import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords, slicer } from "./review-returns.js";
 import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
@@ -23,7 +24,7 @@ export { branchBase, branchDiff, changeFolder, factoryHalf, factoryPlugins, held
 export { propertiesOf, redsOf } from "./review-reds.js";
 export { COVERING_TEST, diffPackages, OUT_OF_KIND, outsideCheckouts, packageOf, RED_RUN } from "./review-returns.js";
 export { evidenceText, testEvidence } from "./review-evidence.js";
-export { briefText, drivesText, droveText, onMainText, takenText } from "./review-text.js";
+export { briefText, drivesText, droveText, falseAlarmText, onMainText, takenText } from "./review-text.js";
 export type {
   Base, Brief, BriefGuardrail, BriefProperty, BriefRed, DriveAnswer, Failed, Inconclusive, Main, OnMain, OnMainAnswer, PlanEntry, PluginRead, PluginReader,
   DrivesBrief, DrivesPrompt, DrivesReturn, Read, RecordEntry, Reviews, ReviewReturn, Standing, Taken, TestEvidence, Verdict, WorktreeChange, Writer,
@@ -62,19 +63,22 @@ export async function recordDrives(reviews: Reviews, project: string, increment:
   return { read, failed, inconclusive, onMain, text: droveText(read, failed, inconclusive, onMain) };
 }
 
-export async function openReviews(server: Pick<Storytree, "ownDatabase">): Promise<Reviews> {
-  return new PgReviews(await ledgerDatabase(server));
+export async function openReviews(server: Pick<Storytree, "ownDatabase">, now: () => Date = () => new Date()): Promise<Reviews> {
+  return new PgReviews(await ledgerDatabase(server), now);
 }
 
 class PgReviews implements Reviews {
   readonly #pool: Pool;
 
-  constructor(pool: Pool) {
+  readonly #now: () => Date;
+
+  constructor(pool: Pool, now: () => Date) {
     this.#pool = pool;
+    this.#now = now;
   }
 
   async brief(library: Library, change: string, read: string | WorktreeChange, given?: Base, plugins?: PluginReader, also: readonly WorktreeChange[] = [], writers: readonly Writer[] = [], checkout?: string): Promise<Brief> {
-    const source = { pool: this.#pool, reviewsTaken: (project: string, change: string) => this.#reviewsTaken(project, change), unmet: (library: Library, change: string) => this.unmet(library, change) };
+    const source = { pool: this.#pool, now: this.#now, reviewsTaken: (project: string, change: string) => this.#reviewsTaken(project, change), unmet: (library: Library, change: string) => this.unmet(library, change) };
     if (sliceOf(change) === "plan") return issuePlanBrief(source, library, change, typeof read === "string" ? read : "");
     return issueBrief(source, library, change, read, given, plugins, also, writers, checkout);
   }
@@ -259,13 +263,15 @@ class PgReviews implements Reviews {
     if (typeof trace !== "string" || trace.trim() === "") throw new Error(`The answer on main for drive ${guardrail} gives no action trace of the replay on origin/main.`);
     await inTransaction(this.#pool, async (client) => {
       await client.query("SELECT iteration FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC LIMIT 1 FOR UPDATE", [project, change]);
-      const { rows } = await client.query<TakenRow>(
+      const stored = await client.query<TakenRow>(
         "SELECT iteration, brief, taken, reading, on_main FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
         [project, change],
       );
+      const rows = this.#inTrial(stored.rows);
       const failed = driveStates(rows, change).failed.find((drive) => drive.guardrail === guardrail);
       if (failed === undefined) throw new Error(`The answer on main is refused: drive ${guardrail} does not stand failed on ${change}, and only a drive judged failed is answered on main.`);
       const latest = rows.at(-1)!;
+      if (latest.brief.guardrails!.some(({ id, words }) => id === guardrail && words !== undefined)) throw new Error(`The answer on main is refused: drive ${guardrail} is a line of the owner's words, and the change has not yet done what he asked, whatever main shows: it goes back to the builder.`);
       const kept = (latest.on_main ?? []).filter((one) => one.guardrail !== guardrail);
       await client.query("UPDATE quality_briefs SET on_main = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify([...kept, { guardrail, failed: failed.why, pictures: [...pictures], trace }])]);
     });
@@ -283,8 +289,9 @@ class PgReviews implements Reviews {
         "SELECT iteration, brief, taken, reading, on_main FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
         [project, change],
       );
-      const latest = taken.rows.at(-1)!;
-      const brief = drivesBrief(taken.rows);
+      const listed = this.#inTrial(taken.rows);
+      const latest = listed.at(-1)!;
+      const brief = drivesBrief(listed);
       const traces = new Map<string, string>();
       for (const answer of Array.isArray(answers.drives) ? answers.drives : []) {
         const trace = (answer as { trace?: unknown }).trace;
@@ -293,6 +300,8 @@ class PgReviews implements Reviews {
       const problems = driveRefusals(brief, latest, answers, traces);
       if (problems.length > 0) throw new Error(`The drive agent's answers on ${change} are refused and nothing is recorded:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
       const main = new Map(brief.drives.map((drive) => [drive.id, drive.main]));
+      const timed = new Set(brief.drives.filter(({ words }) => words !== undefined).map(({ id }) => id));
+      const taking = ({ guardrail, minutes }: DrivesReturn["drives"][number]) => (timed.has(guardrail) ? { minutes: minutes! } : {});
       const stored = latest.reading;
       const given = new Set(answers.drives.map(({ guardrail }) => guardrail));
       const kept = <T extends { readonly guardrail: string }>(entries: readonly T[] = []) => entries.filter(({ guardrail }) => !given.has(guardrail));
@@ -302,7 +311,7 @@ class PgReviews implements Reviews {
       const at = stored === null ? {} : { at: new Date().toISOString() };
       for (const answer of answers.drives) {
         if ("fault" in answer && !("verdict" in answer)) {
-          faults.push({ guardrail: answer.guardrail, fault: answer.fault.trim(), ...at });
+          faults.push({ guardrail: answer.guardrail, fault: answer.fault.trim(), ...taking(answer), ...at });
           continue;
         }
         const { guardrail, verdict, why, pictures, trace, onMain } = answer as Extract<DrivesReturn["drives"][number], { verdict: unknown }>;
@@ -310,12 +319,29 @@ class PgReviews implements Reviews {
         verdicts.push({
           guardrail, verdict, ...(why === undefined || why.trim() === "" ? {} : { why: why.trim() }), evidence: { pictures: [...pictures], trace },
           ...(replay === undefined || verdict !== "failed" || onMain === undefined ? {} : { onMain: { accepted: onMain, evidence: { pictures: [...replay.pictures], trace: replay.trace } } }),
+          ...taking(answer),
           ...at,
         });
       }
       const read: Read = { review: `${change}#${latest.iteration}`, ...(brief.commit === undefined ? {} : { commit: brief.commit }), verdicts, ...(faults.length === 0 ? {} : { faults }), ...(earlier.length === 0 ? {} : { earlier }) };
       await client.query("UPDATE quality_briefs SET reading = $4, read_at = coalesce(read_at, now()) WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(read)]);
       return read;
+    });
+  }
+
+  async falseAlarm(project: string, given: string, guardrail: string, reason: string): Promise<void> {
+    const change = await this.#drivesOf(project, given);
+    if (reason.trim() === "") throw new Error(`The false alarm on drive ${guardrail} gives no reason: say why its failure was wrong.`);
+    await inTransaction(this.#pool, async (client) => {
+      const { rows } = await client.query<TakenRow>(
+        "SELECT iteration, brief, reading FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC FOR UPDATE",
+        [project, change],
+      );
+      const failed = (one: Read["verdicts"][number]) => one.guardrail === guardrail && one.verdict === "failed";
+      const row = rows.find(({ brief, reading }) => brief.guardrails?.some(({ id, words }) => id === guardrail && words !== undefined) && reading?.verdicts.some(failed));
+      if (row === undefined) throw new Error(`The false alarm is refused: drive ${guardrail} is not a line of the owner's words judged failed on ${change}.`);
+      const reading = { ...row.reading!, verdicts: row.reading!.verdicts.map((one) => (failed(one) ? { ...one, falseAlarm: reason.trim() } : one)) };
+      await client.query("UPDATE quality_briefs SET reading = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, row.iteration, JSON.stringify(reading)]);
     });
   }
 
@@ -338,6 +364,10 @@ class PgReviews implements Reviews {
       "SELECT iteration, brief, taken, reading, on_main, taken_at, granted, panel, digest FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
       [project, change],
     );
-    return rows;
+    return this.#inTrial(rows);
+  }
+
+  #inTrial(rows: TakenRow[]): TakenRow[] {
+    return wordsLive(this.#now()) ? rows : keptWords(rows);
   }
 }

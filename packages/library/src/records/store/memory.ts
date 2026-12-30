@@ -65,7 +65,7 @@ export class MemoryTransactions implements Transactions {
     while (this.#waits()) await this.#open;
     const current = this.#state().records.get(input.id);
     if (current === undefined) return null;
-    const record = editedRecord(current, input.fields, now(), input.upgrade);
+    const record = editedRecord(current, input, now());
     if (input.sequence !== undefined) {
       record.fields = (this.#numbered({ ...record, sequence: input.sequence, sequenceNeverHeld: input.sequenceNeverHeld === true })).fields;
     }

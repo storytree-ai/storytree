@@ -18,5 +18,5 @@ library-export/
 .claude/worktrees/
 .worktrees/
 
-# Evidence captures' build output (buildFolder in apps/desktop/src/capture/output.ts), outside every source tree.
+# Evidence captures' build output (buildFolder in packages/browser-pictures/src/output/output.ts), outside every source tree.
 .evidence-builds/

@@ -2,7 +2,7 @@ import { mkdirSync, copyFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildFolder } from '../../../../apps/desktop/src/capture/output.ts';
+import { buildFolder } from '@storytree/browser-pictures';
 import { roadWorkerBuild, territoryWorkerBuild } from '../../../../apps/desktop/src/renderer/road-worker.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

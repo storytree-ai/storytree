@@ -1,5 +1,5 @@
 import { reportContract, type Library, type WriteOptions } from "@storytree/library";
-import { VerbRefusal, writtenLibrary, type Consumer } from "@storytree/library/verbs";
+import { inProject, VerbRefusal, writtenLibrary, type Consumer } from "@storytree/library/verbs";
 import { locateStorytree, type LocateOptions } from "@storytree/project-and-caller";
 import { lineOf, type Caller } from "@storytree/project-and-caller/caller";
 import { z } from "zod";
@@ -74,7 +74,7 @@ const part = {
   increment: z.string().min(1).optional().describe("The id of the increment, as the plan shows it: claiming one starts it"),
 };
 const ONE_PART = "Name a capability or an increment to claim, exactly one.";
-const inProject = z.string().min(1).optional().describe("The project whose claims this reads and ends, when not this folder's: its factory or a project that factory builds");
+const projectInput = z.string().min(1).optional().describe("The project whose claims this reads and ends, when not this folder's: its factory or a project that factory builds");
 
 async function projectCall(call: ToolCall, project: string | undefined): Promise<ToolCall | ToolAnswer> {
   if (project === undefined) return call;
@@ -205,7 +205,7 @@ function registerWorkspaceTools(define: Define, merges: MergeWatch): void {
 }
 
 function registerReleaseTools(define: Define, merges: MergeWatch): void {
-  define("release", "Release a capability or an increment you hold, without landing or closing it, so another session can take it.", z.object({ ...part, project: inProject }), async ({ capability, increment, project }, given) => {
+  define("release", "Release a capability or an increment you hold, without landing or closing it, so another session can take it.", z.object({ ...part, project: projectInput }), async ({ capability, increment, project }, given) => {
     const id = capability ?? increment;
     if (id === undefined || (capability !== undefined && increment !== undefined)) return { text: ONE_PART, refused: true };
     const call = await projectCall(given, project);
@@ -221,7 +221,7 @@ function registerReleaseTools(define: Define, merges: MergeWatch): void {
   define(
     "stale_claims",
     "For the session manager: the claimed increments whose holder is quiet, with no command running and no open pull request, oldest first, each with its route (ADR-0953 D4). Release a gone or ended holder's with `storytree workspace release <increment> --holder <session> --reason …`; ask a quiet holder first. Reading it ends nothing.",
-    z.object({ project: inProject }),
+    z.object({ project: projectInput }),
     async ({ project }, given) => {
       const call = await projectCall(given, project);
       if (!("caller" in call)) return call;
@@ -335,7 +335,7 @@ function registerLandingTools(define: Define, landing: Landing<ToolCall> | undef
         case "unprepared":
           return { text: `${question} waits for its assistant prep: it is put to the owner once its prep mark is current. This is not another session's mark refusing it.`, refused: true };
         case "unknown-question":
-          return { text: `There is no question ${question} in this project.`, refused: true };
+          return { text: `There is no question ${question}${inProject(call.library.name)}.`, refused: true };
       }
     },
   );

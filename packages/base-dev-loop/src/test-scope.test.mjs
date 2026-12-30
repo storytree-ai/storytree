@@ -354,16 +354,20 @@ test("2.1 the real workspace: a story whose captures reach desktop's capture kit
   for (const file of ["apps/desktop/src/capture/index.ts", "packages/forest/testing/view/code-rows/seed.json.gz"]) {
     for (const dir of users) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
   }
-  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "factory/plugins/micks-agent-runner", "factory/plugins/micks-dev-loop", "packages/cli", "packages/forest-world", "packages/knowledge-core", "packages/map-renderer"]);
+  assert.deepEqual(scope("apps/desktop/src/bridge.ts"), ["apps/desktop", "factory/plugins/micks-agent-runner", "factory/plugins/micks-dev-loop", "packages/cli", "packages/knowledge-core", "packages/map-renderer"]);
   for (const dir of users) assert.ok(scope("apps/desktop/src/renderer/road-worker.ts").includes(dir), dir);
 });
 
-test("2.1 the real workspace: a forest-only or desktop-only change runs knowledge-core's and forest-world's browser smokes and not their dependents; a builder, or a change outside the renderer, does not (ADR-1302)", () => {
+test("2.1 the real workspace: a forest-world or desktop page change runs knowledge-core's and forest-world's browser smokes and not their dependents, a surface-feedback or ci-health change runs knowledge-core's and not forest-world's; a builder, or a change outside the renderer, does not (ADR-1302)", () => {
   const ws = readWorkspace(repoRoot);
   const scope = (file) => classify([file], ws).dirs;
   const runners = ["packages/knowledge-core", "packages/forest-world"];
-  for (const file of ["apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts", "packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
+  for (const file of ["apps/desktop/src/door/page.ts", "packages/forest-world/src/planet/road-worker.ts"]) {
     for (const dir of runners) assert.ok(scope(file).includes(dir), `${file}: ${dir}`);
+  }
+  for (const file of ["packages/surface-feedback/src/index.ts", "packages/ci-health/src/index.ts"]) {
+    assert.ok(scope(file).includes("packages/knowledge-core"), `${file}: packages/knowledge-core`);
+    assert.ok(!scope(file).includes("packages/forest-world"), `${file}: packages/forest-world`);
   }
   const drawn = classify(["packages/map-renderer/src/map/forest-view.tsx"], ws);
   assert.equal(drawn.mode, "full", "a change to the drawn map runs everything, the browser smokes included");

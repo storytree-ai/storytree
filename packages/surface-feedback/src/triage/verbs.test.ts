@@ -187,3 +187,27 @@ test("4.26 · `feedback route <feedback> --to closed --arc <arc>` stores that ar
   assert.deepEqual((await workRecords(library).arcMessages(own.id)).map(({ record }) => record.id), [sent.id]);
   assert.deepEqual(await workRecords(library).arcMessages(other.id), [], "the note shows on no other arc");
 });
+
+test("4.27 · A feedback command naming a note or target the library does not hold is refused naming the project searched", async (t) => {
+  const { context } = await aProject(t);
+  const never = "feedback_000000000000";
+  const answerTo = (command: typeof show, input: Record<string, string>) => command.act(input, context, WORDS).then(
+    (answer) => `answered: ${answer.text}`,
+    (error: unknown) => (error instanceof VerbRefusal ? error.message : `failed: ${String(error)}`),
+  );
+
+  assert.deepEqual(
+    {
+      show: await answerTo(show, { feedback: never }),
+      route: await answerTo(route, { feedback: never, to: "closed", arc: "arc_000000000000", reason: "r" }),
+      increment: await answerTo(route, { feedback: never, to: "increment", target: "increment_000000000000", reason: "r" }),
+      question: await answerTo(route, { feedback: never, to: "question", target: "question_000000000000", reason: "r" }),
+    },
+    {
+      show: `no feedback note "${never}" in project "${context.project}"`,
+      route: `no feedback note "${never}" in project "${context.project}"`,
+      increment: `increment_000000000000 is no live record in project "${context.project}", not an increment`,
+      question: `question_000000000000 is no live record in project "${context.project}", not a question`,
+    },
+  );
+});

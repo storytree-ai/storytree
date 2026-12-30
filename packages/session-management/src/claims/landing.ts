@@ -1,4 +1,5 @@
 import type { Library } from "@storytree/library";
+import { inProject } from "@storytree/library/verbs";
 
 import { runGit } from "../activity/git.js";
 import { land, type ClaimContext } from "./claims.js";
@@ -67,5 +68,5 @@ export async function landingReply<Call>(landing: Landing<Call> | undefined, cal
   }
   return answer.refused === "held"
     ? { text: `${await titleOf(library, capability)} is held by ${holderOf(answer.holder)}; only its holder lands it.`, refused: true }
-    : { text: `There is no capability ${capability} in this project's plan.`, refused: true };
+    : { text: `There is no capability ${capability}${inProject(library.name)}.`, refused: true };
 }

@@ -83,3 +83,23 @@ test("4.53 · storytree session show gives one session as the sessions list show
     await log.close();
   }
 });
+
+test("4.68 · session show of a session with no line in the activity log is refused naming the project whose log was read", async () => {
+  const show = SESSION_VERBS.find((one) => "name" in one.command && one.command.name === "show")!;
+  const log = await openActivityLog(testServerUrl());
+  try {
+    const project = uniqueProjectName();
+    const context = { log, library: {} as Library, project, session: "claude-1", harness: "claude-code", folder: tmpdir() };
+
+    await assert.rejects(
+      show.act({ session: "nobody-3", json: false }, context, DOORS.command),
+      (error: unknown) => {
+        assert.ok(error instanceof VerbRefusal, String(error));
+        assert.equal(error.message, `The activity log has no line of session nobody-3 in project "${project}".`);
+        return true;
+      },
+    );
+  } finally {
+    await log.close();
+  }
+});

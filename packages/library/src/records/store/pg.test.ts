@@ -36,6 +36,29 @@ test("2.32 [postgres] reads started together inside one inOneWrite each give the
   }
 });
 
+test("2.33 [postgres] additions to one list made at once from separate library instances are all kept", async () => {
+  const name = uniqueProjectName();
+  const connections: Awaited<ReturnType<typeof connect>>[] = [];
+  try {
+    const stores: PgTransactions[] = [];
+    while (stores.length < 4) {
+      const storytree = await connect({ url: testServerUrl() });
+      connections.push(storytree);
+      stores.push(new PgTransactions((await storytree.openProject(name)).pool));
+    }
+    await stores[0]!.save({ id: "raced", type: "note", fields: { tags: ["first"] } });
+    await Promise.all(stores.map((store, n) => store.edit({ id: "raced", fields: {}, add: { tags: [`from${n}`] } })));
+    const tags = (await stores[0]!.get("raced"))?.fields.tags as string[];
+    assert.deepEqual([...tags].sort(), ["first", "from0", "from1", "from2", "from3"]);
+  } finally {
+    try {
+      await Promise.all(connections.map((storytree) => storytree.close()));
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+});
+
 transactionsBehaviourSuite("postgres", async () => {
   const name = uniqueProjectName();
   const database = `storytree_${name}`;

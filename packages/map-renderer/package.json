@@ -47,6 +47,7 @@
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@storytree/browser-pictures": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/property-checks": "workspace:*",
@@ -58,7 +59,7 @@
     "@types/three": "^0.185.0",
     "esbuild": "^0.28.2",
     "happy-dom": "catalog:",
-    "playwright-core": "1.60.0",
+    "playwright-core": "1.66.1",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
   }

@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "fake-github-fetch.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "helper-socket.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "system-stand-in.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "token-helper-installer.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login"
+  }
+}

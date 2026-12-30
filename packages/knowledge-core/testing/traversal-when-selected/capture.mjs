@@ -3,7 +3,9 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildFolder, captureOutput, captureSeed, runCapture, seedFile } from '../../../../apps/desktop/src/capture/index.ts';
-import { sessionColour } from '../../../forest/src/agent-claims/agent-claims.ts';
+import { sessionColour } from '../../../session-management/src/fold/readings.ts';
+
+setTimeout(() => process.exit(), 600_000).unref();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../evidence', 'traversal-when-selected');

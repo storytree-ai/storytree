@@ -1,4 +1,4 @@
-import { handedNoteKind, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { handedNoteKind, inProject, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
 import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
@@ -217,14 +217,14 @@ const correctNote = verb({
     if (Object.keys(fields).length === 0) throw new VerbRefusal("Give the words to change: text, title, term or meaning.");
     await refuseStaleEdit(library, id, writer!, read);
     const note = await library.editNote(id, fields as NoteEdit, writer!);
-    if (note === null) throw new VerbRefusal(`There is no artifact ${id} in this project.`);
+    if (note === null) throw new VerbRefusal(`There is no artifact ${id}${inProject(library.name)}.`);
     return { text: `Corrected ${quoted(spineOf(note))} (${id}).`, data: { id } };
   },
 });
 
 export const NOTE_TOOLS: readonly Verb<VerbInputs, NoteToolContext>[] = [searchNotes, findText, open, writeNote, correctNote];
 
-async function openRecord(id: string, context: NoteToolContext, inProject = ""): Promise<VerbAnswer> {
+async function openRecord(id: string, context: NoteToolContext, projectFlag = ""): Promise<VerbAnswer> {
   const { library } = context;
   const tree = await library.projectTree();
   for (const story of tree.stories) {
@@ -245,9 +245,9 @@ async function openRecord(id: string, context: NoteToolContext, inProject = ""):
   const notes = await library.search("");
   const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
-    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}${inProject}\`.`);
+    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}${projectFlag}\`.`);
     const arc = tree.arcs.some((node) => node.id === id);
-    throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing in this project has the id ${id}.`);
+    throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing${inProject(library.name)} has the id ${id}.`);
   }
   const found = await howFound(context, id);
   const linksTo = (note.fields.links ?? []).flatMap((target) => notes.filter((candidate) => candidate.id === target));
@@ -265,7 +265,7 @@ async function openRecord(id: string, context: NoteToolContext, inProject = ""):
 
 async function openField(id: string, field: string, context: NoteToolContext): Promise<VerbAnswer> {
   const record = await context.library.get(id);
-  if (record === null) throw new VerbRefusal(`Nothing in this project has the id ${id}.`);
+  if (record === null) throw new VerbRefusal(`Nothing${inProject(context.library.name)} has the id ${id}.`);
   const fields = record.fields as Readonly<Record<string, unknown>>;
   const value = Object.hasOwn(fields, field) ? fields[field] : undefined;
   if (value === undefined) throw new VerbRefusal(`${id} has no field "${field}"; its fields are ${Object.keys(fields).join(", ")}`);

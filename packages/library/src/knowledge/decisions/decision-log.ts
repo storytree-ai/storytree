@@ -254,26 +254,28 @@ export class DecisionLog {
     return (await this.#records.edit(id, { composed }, options)) as SchemaRecord<"decision"> | null;
   }
 
-  async moveNarrowsToClauses(options?: WriteOptions): Promise<NarrowsMove> {
-    const all = [...(await this.#records.list("decision"))].sort(byCreation);
-    const numbers = new Map(all.map((record) => [record.id, record.fields.number]));
-    const decisions: string[] = [];
-    let edges = 0;
-    let partial = 0;
-    for (const record of all) {
-      const narrows = record.fields.narrows;
-      if (narrows === undefined) continue;
-      let entries: ClauseSupersession[] = [...(record.fields.supersedesClauses ?? [])];
-      for (const target of narrows) {
-        const clauses = clausesNamed(record.fields.text, numbers.get(target));
-        edges += 1;
-        if (clauses.length === 0) partial += 1;
-        entries = withClauses(entries, target, clauses);
+  moveNarrowsToClauses(options?: WriteOptions): Promise<NarrowsMove> {
+    return this.#records.inOneWrite(async () => {
+      const all = [...(await this.#records.list("decision"))].sort(byCreation);
+      const numbers = new Map(all.map((record) => [record.id, record.fields.number]));
+      const decisions: string[] = [];
+      let edges = 0;
+      let partial = 0;
+      for (const record of all) {
+        const narrows = record.fields.narrows;
+        if (narrows === undefined) continue;
+        let entries: ClauseSupersession[] = [...(record.fields.supersedesClauses ?? [])];
+        for (const target of narrows) {
+          const clauses = clausesNamed(record.fields.text, numbers.get(target));
+          edges += 1;
+          if (clauses.length === 0) partial += 1;
+          entries = withClauses(entries, target, clauses);
+        }
+        await this.#records.edit(record.id, { narrows: undefined, supersedesClauses: entries.length === 0 ? undefined : entries }, options);
+        decisions.push(record.id);
       }
-      await this.#records.edit(record.id, { narrows: undefined, supersedesClauses: entries.length === 0 ? undefined : entries }, options);
-      decisions.push(record.id);
-    }
-    return { decisions, edges, partial };
+      return { decisions, edges, partial };
+    }, options?.signal);
   }
 
   async supersessionPairs(): Promise<SupersessionPairs> {

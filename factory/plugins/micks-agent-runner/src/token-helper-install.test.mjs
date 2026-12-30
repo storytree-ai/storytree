@@ -13,6 +13,9 @@ const said = (commands) => commands.map((words) => words.join(" ")).join("\n");
 const startsService = (words) => words[0] === "systemctl" && words.some((word) => word === HELPER || word === `${HELPER}.service`)
   && (words.some((word) => ["start", "restart", "reload-or-restart"].includes(word)) || words.includes("--now"));
 const linksSocket = (words) => words.includes("ln") && words.includes(SOCKET);
+const appends = (words) => words.includes("-aG") || ((words.includes("-a") || words.includes("--append")) && (words.includes("-G") || words.includes("--groups")));
+const joinsGroup = (words) => words[0] === "usermod" && appends(words) && words.includes(HELPER) && words.at(-1) === AGENT;
+const enablesService = (words) => words[0] === "systemctl" && words.includes("enable") && words.some((word) => word === HELPER || word === `${HELPER}.service`);
 
 test("20.9 · without --apply the installer prints its commands and runs none of them, changing nothing", { skip }, async (t) => {
   const box = await sandbox(t);
@@ -29,7 +32,7 @@ test("20.9 · with --apply the installer runs exactly the commands its dry run p
   assert.deepEqual(applied.calls, applied.printed);
 });
 
-test("20.9 · the commands make the helper's own system user, copy node and the helper's files to a folder root owns, put the App's two files in a folder only the helper's user can read, install and start the service, then link helper.sock into the agents' user's App folder", { skip }, async (t) => {
+test("20.9 · the commands make the helper's own system user, add the agents' user to its group, copy node and the helper's files to a folder root owns, put the App's two files in a folder only the helper's user can read, install, enable and start the service, then link helper.sock into the agents' user's App folder", { skip }, async (t) => {
   const box = await sandbox(t);
   const applied = await box.apply();
   assert.equal(applied.status, 0, applied.stderr);
@@ -77,13 +80,20 @@ test("20.9 · the commands make the helper's own system user, copy node and the 
   assert.ok(userAt < Math.min(...placed), `the user is made before anything is put anywhere: ${listed}`);
   assert.ok(Math.max(...placed) < startAt, `every file is in place before the service starts: ${listed}`);
   assert.ok(startAt < linkAt, `the link is made once the service is started: ${listed}`);
+  const joinAt = commands.findIndex(joinsGroup);
+  assert.ok(joinAt >= 0, `adds the agents' user to the helper's group, keeping its others: ${listed}`);
+  assert.ok(userAt < joinAt && joinAt < startAt, `the agents' user joins once the group is there and before the service starts and is linked: ${listed}`);
+  assert.ok(commands.some(enablesService), `the service is enabled for the next boot: ${listed}`);
 });
 
-test("20.9 · the service it installs runs as the helper's own user, running the copied node on the copied helper with the folder the App's files were put in and the socket that is linked", { skip }, async () => {
+test("20.9 · the service it installs runs as the helper's own user, running the copied node on the copied helper with the folder the App's files were put in and the socket that is linked, its socket's folder open to the helper's group and nobody else", { skip }, async () => {
   const unit = await readFile(UNIT_SOURCE, "utf8");
   const value = (key) => unit.split("\n").map((line) => line.trim()).filter((line) => line.startsWith(`${key}=`)).map((line) => line.slice(key.length + 1).trim());
   assert.deepEqual(value("User"), [HELPER]);
   assert.deepEqual(value("ExecStart"), [`${COPY}/node ${COPY}/token-helper.mjs ${KEPT} ${SOCKET}`]);
+  assert.deepEqual(value("RuntimeDirectory").map((name) => join("/run", name)), [dirname(SOCKET)]);
+  assert.deepEqual(value("RuntimeDirectoryMode"), ["0750"]);
+  assert.deepEqual(value("Group").filter((group) => group !== HELPER), [], "the folder's group is the helper's own");
 });
 
 test("20.9 · without --node the node on PATH is the one copied", { skip }, async (t) => {

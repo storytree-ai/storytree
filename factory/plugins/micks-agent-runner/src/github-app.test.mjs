@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { verify } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -293,11 +293,12 @@ test("20.8 · with a helper.sock the token command, git's credential helper and 
 
 const WHY = "GitHub made no installation token (401: Bad credentials)";
 const NO_TOKEN = [
-  ["a link to nothing", (t, home) => linkToNothing(home), /helper/i],
-  ["a socket nothing listens on", (t, home) => deadSocket(home), /helper/i],
-  ["a helper answering an error", (t, home) => standInHelper(t, home, { reply: { error: WHY } }), /401: Bad credentials/],
-  ["a helper that closes without answering", (t, home) => standInHelper(t, home, { reply: "nothing" }), /helper/i],
+  ["a link to nothing", (t, home) => linkToNothing(home), /the token helper could not be reached: ENOENT/],
+  ["a socket nothing listens on", (t, home) => deadSocket(home), /the token helper could not be reached: ECONNREFUSED/],
+  ["a helper answering an error", (t, home) => standInHelper(t, home, { reply: { error: WHY } }), /the token helper gave no token: GitHub made no installation token \(401: Bad credentials\)/],
+  ["a helper that closes without answering", (t, home) => standInHelper(t, home, { reply: "nothing" }), /the token helper closed without a readable answer/],
 ];
+const reasonIn = (text, home) => text.replaceAll(join(folderOf(home), "helper.sock"), "");
 
 test("20.8 · when the helper cannot be reached, answers an error or closes without answering, the token, the bot and a lane's environment are refused saying why, and the key and cache in the same folder are not used in its place", { skip: helped }, async (t) => {
   for (const [what, place, why] of NO_TOKEN) {
@@ -310,7 +311,7 @@ test("20.8 · when the helper cannot be reached, answers an error or closes with
       ["the bot", () => botAuthor({ home, fetch: github.fetch })],
       ["a lane's environment", async () => appEnv({ PATH: "/usr/bin" }, { home, config: await appConfig(t, {}), fetch: github.fetch })],
     ]) {
-      assert.match((await refusalOf(attempt())).message, why, `${what}, ${act}`);
+      assert.match(reasonIn((await refusalOf(attempt())).message, home), why, `${what}, ${act}`);
     }
     assert.equal(github.calls.length, 0, `${what}: GitHub not asked`);
     assert.deepEqual(await keptFiles(home), before, what);
@@ -324,23 +325,56 @@ test("20.8 · when the helper gives no token the token command and git's credent
     const env = { ...process.env, HOME: home };
     const token = await run(process.execPath, [SCRIPT, "token"], { env });
     assert.deepEqual([token.status, token.stdout], [1, ""], `${what}: ${token.stderr}`);
-    assert.match(token.stderr, why, what);
+    assert.match(reasonIn(token.stderr, home), why, what);
     const git = await run(process.execPath, [SCRIPT, "git-credential", "get"], { env, input: "protocol=https\nhost=github.com\n\n" });
     assert.deepEqual([git.status, git.stdout], [1, ""], `${what}: ${git.stderr}`);
+    assert.match(reasonIn(git.stderr, home), why, what);
   }
 });
 
-test("20.8 · a helper that does not answer is given up on and the token refused, the key beside it unused; one that answers after a second and a half is waited for", { skip: helped }, async (t) => {
-  const silent = await beside(t);
-  await standInHelper(t, silent, { reply: "silence" });
-  let bound;
-  const stillWaiting = new Promise((done) => { bound = setTimeout(done, 10_000, "still waiting after 10 s"); });
-  t.after(() => clearTimeout(bound));
-  const outcome = await Promise.race([installationToken({ home: silent, helperTimeoutMs: 300 }).then((token) => `answered ${token}`, (error) => error), stillWaiting]);
-  assert.ok(outcome instanceof Error, `refused: ${outcome}`);
-  assert.match(outcome.message, /helper/i);
+test("20.8 · when helper.sock cannot be looked for at all, the App folder's path being a file, the token and the bot are refused saying so, GitHub not asked", { skip: helped }, async (t) => {
+  const home = folderOf(await bare(t));
+  await mkdir(join(home, ".storytree"));
+  await writeFile(folderOf(home), "not a folder");
+  const github = botRecords();
+  for (const attempt of [() => installationToken({ home, fetch: github.fetch }), () => botAuthor({ home, fetch: github.fetch })]) {
+    assert.match(reasonIn((await refusalOf(attempt())).message, home), /the token helper's socket could not be looked for \(ENOTDIR/);
+  }
+  assert.equal(github.calls.length, 0);
+});
 
+function watched(promise) {
+  const seen = {};
+  seen.ended = promise.then((value) => { seen.outcome = { value }; }, (error) => { seen.outcome = { error }; });
+  return seen;
+}
+
+const delivered = () => new Promise((done) => setImmediate(done));
+
+test("20.8 · a helper that has not answered is still waited for just under 30 seconds and given up on at 30, the key beside it unused; one that answers just inside them is taken", { skip: helped }, async (t) => {
+  const silent = await beside(t);
+  const never = await standInHelper(t, silent, { reply: "silence" });
   const slow = await bare(t);
-  await standInHelper(t, slow, { afterMs: 1_500 });
-  assert.equal(await installationToken({ home: slow }), HELPED);
+  const late = await standInHelper(t, slow, { afterMs: 29_999 });
+  const github = botRecords();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const refused = watched(installationToken({ home: silent, fetch: github.fetch }));
+    await Promise.race([never.connected, refused.ended]);
+    t.mock.timers.tick(29_999);
+    await delivered();
+    assert.equal(refused.outcome, undefined, "still waited for at 29.999 s");
+    t.mock.timers.tick(1);
+    await delivered();
+    assert.match(reasonIn(String(refused.outcome?.error?.message), silent), /the token helper did not answer within 30 s/);
+    assert.equal(github.calls.length, 0);
+
+    const taken = watched(installationToken({ home: slow }));
+    await Promise.race([late.connected, taken.ended]);
+    t.mock.timers.tick(29_999);
+    await taken.ended;
+    assert.deepEqual(taken.outcome, { value: HELPED });
+  } finally {
+    t.mock.timers.reset();
+  }
 });

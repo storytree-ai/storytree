@@ -51,7 +51,10 @@ export async function standInHelper(t, home, { reply = { token: HELPED, expiresA
   const socket = linkedFrom ? join(linkedFrom, "token.sock") : path;
   const open = new Set();
   const timers = new Set();
+  let reached;
+  const connected = new Promise((done) => { reached = done; });
   const server = createServer((connection) => {
+    reached();
     open.add(connection);
     connection.on("error", () => {});
     connection.on("close", () => open.delete(connection));
@@ -65,6 +68,7 @@ export async function standInHelper(t, home, { reply = { token: HELPED, expiresA
     for (const connection of open) connection.destroy();
     server.close();
   });
+  return { connected };
 }
 
 export async function linkToNothing(home) {

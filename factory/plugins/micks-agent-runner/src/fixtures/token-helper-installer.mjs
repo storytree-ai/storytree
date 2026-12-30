@@ -59,7 +59,7 @@ export function words(line) {
 async function tree(folder) {
   const entries = await readdir(folder, { withFileTypes: true });
   const found = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of entries) {
     const path = join(folder, entry.name);
     if (entry.isDirectory()) found.push(path, ...await tree(path));
     else if (entry.isSymbolicLink()) found.push(`${path} -> ${await readlink(path)}`);
@@ -85,7 +85,6 @@ export async function sandbox(t) {
   await symlink(process.execPath, join(chosen, "node"));
   await writeFile(join(appFiles, "automation.json"), JSON.stringify(APP));
   await writeFile(join(appFiles, "automation.pem"), KEYS.privateKey);
-  await chmod(join(appFiles, "automation.pem"), 0o600);
 
   const world = () => JSON.parse(readFileSync(join(root, "world.json"), "utf8"));
   const save = (next) => writeFile(join(root, "world.json"), JSON.stringify(next));
@@ -190,7 +189,7 @@ export function installed(commands, box) {
       const intoFolder = options.t !== undefined || sources.length > 1 || last.endsWith("/") || entries.get(trimmed(last))?.folder || [COPY, KEPT, dirname(UNIT)].includes(last);
       for (const source of sources) {
         const path = intoFolder ? join(trimmed(last), basename(source)) : last;
-        const fallback = name === "install" ? 0o755 : (path.endsWith("automation.pem") ? 0o600 : 0o644);
+        const fallback = name === "install" ? 0o755 : 0o644;
         entries.set(path, { source: real(source), owner, mode: mode ?? fallback, at });
       }
     } else if (name === "chmod" || name === "chown") {

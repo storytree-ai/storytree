@@ -13,7 +13,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { FAKE_GITHUB, PRELOADED_TOKEN } from "./fixtures/fake-github-fetch.mjs";
 import { APP, KEYS, appHome, keyLines } from "./fixtures/github-app.mjs";
-import { ask } from "./fixtures/helper-socket.mjs";
+import { ask, run } from "./fixtures/helper-socket.mjs";
 import { copiedFiles, sandbox } from "./fixtures/token-helper-installer.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: the token helper is the Mint box's, on a Unix socket under Linux file modes";
@@ -50,7 +50,7 @@ async function serve(t, { folder, clock = { at: NOW }, github = fakeGitHub(clock
   const socket = join(await temporary(t), "token.sock");
   const server = await serveTokens({ folder, socket, now: () => clock.at, fetch: github.fetch });
   t.after(() => { server.close(); });
-  return { socket, clock, github };
+  return { server, socket, clock, github };
 }
 
 async function answer(socket) {
@@ -107,9 +107,16 @@ test("20.7 · the helper hands the same token to every caller while ten minutes 
 test("20.7 · callers that connect at once, before any token is held, are all answered with the same token", { skip }, async (t) => {
   const clock = { at: NOW };
   const github = fakeGitHub(clock);
-  github.hold = () => new Promise((done) => setTimeout(done, 300));
-  const { socket } = await serve(t, { folder: await appFolderOf(t), clock, github });
-  const replies = await Promise.all(Array.from({ length: 5 }, () => answer(socket)));
+  let release;
+  const gate = new Promise((done) => { release = done; });
+  github.hold = () => gate;
+  const { server, socket } = await serve(t, { folder: await appFolderOf(t), clock, github });
+  let accepted = 0;
+  server.on("connection", () => { accepted++; });
+  const asking = Array.from({ length: 5 }, () => answer(socket));
+  await waitUntil(() => accepted === 5 && github.calls.length > 0, 10_000, "all five callers to be connected and GitHub asked");
+  release();
+  const replies = await Promise.all(asking);
   assert.equal(typeof replies[0].token, "string", JSON.stringify(replies[0]));
   assert.deepEqual(replies.map(({ token }) => token), Array(5).fill(replies[0].token));
 });
@@ -181,6 +188,52 @@ test("20.7 · a caller that hangs up before its answer does not stop the helper,
   release();
   assert.equal((await answer(socket)).token, TOKENS[0]);
   assert.equal((await answer(socket)).token, TOKENS[0]);
+});
+
+test("20.7 · a GitHub that does not answer is given up on within a limit under the client's 30 seconds: the caller is answered { error } holding none of the key, and the next connection gets a token", { skip }, async (t) => {
+  const limits = [];
+  const expiry = new AbortController();
+  t.mock.method(AbortSignal, "timeout", (ms) => { limits.push(ms); return expiry.signal; });
+  const clock = { at: NOW };
+  const working = fakeGitHub(clock);
+  let silent = true;
+  let asked;
+  const hanging = new Promise((done) => { asked = done; });
+  const fetch = (url, init) => {
+    if (!silent) return working.fetch(url, init);
+    asked();
+    return new Promise((done, fail) => init.signal?.addEventListener("abort", () => fail(init.signal.reason)));
+  };
+  const { socket } = await serve(t, { folder: await appFolderOf(t), clock, github: { fetch } });
+
+  const reply = ask(socket);
+  await Promise.race([hanging, reply]);
+  assert.equal(limits.length, 1, "the request to GitHub carries a time limit");
+  assert.ok(limits[0] > 1_000 && limits[0] < 30_000, `a limit under the client's 30 s: ${limits[0]} ms`);
+  expiry.abort(new DOMException("The operation was given up on", "TimeoutError"));
+
+  const text = await reply;
+  assert.deepEqual(Object.keys(JSON.parse(text)), ["error"], text);
+  assert.match(JSON.parse(text).error, /The operation was given up on/);
+  for (const line of keyLines()) assert.equal(text.includes(line), false, "the answer holds none of the key");
+  silent = false;
+  assert.equal((await answer(socket)).token, TOKENS[0]);
+});
+
+test("20.7 · `node token-helper.mjs` with its App folder or socket left out exits 2 with its usage, and with a socket it cannot listen on exits 1 saying why, none of the key said", { skip }, async (t) => {
+  const folder = await appFolderOf(t);
+  const { NODE_OPTIONS: _options, ...env } = process.env;
+  for (const args of [[], [folder]]) {
+    const done = await run(process.execPath, [HELPER, ...args], { env });
+    assert.deepEqual([done.status, done.stdout], [2, ""], `${args.length} arguments: ${done.stderr}`);
+    assert.match(done.stderr, /usage: token-helper\.mjs <App folder> <socket>/);
+  }
+  const nowhere = join(await temporary(t), "no-such-folder", "token.sock");
+  const done = await run(process.execPath, [HELPER, folder, nowhere], { env });
+  assert.deepEqual([done.status, done.stdout], [1, ""], done.stderr);
+  assert.match(done.stderr, /^token-helper: listen E[A-Z]+/);
+  assert.ok(done.stderr.includes(nowhere), done.stderr);
+  for (const line of keyLines()) assert.equal(done.stderr.includes(line), false, "none of the key is said");
 });
 
 async function started(t, script, args, options = {}) {

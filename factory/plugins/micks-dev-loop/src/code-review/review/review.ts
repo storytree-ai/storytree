@@ -84,7 +84,7 @@ function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { fold
     const resumed = checkout.own ? attempt(() => changeFolder(folder, undefined, increment)) : undefined;
     return resumed === undefined ? [] : [resumed];
   });
-  const half = attempt(() => factoryHalf(factory, increment, kept));
+  const half = factoryHalf(factory, increment, kept);
   return [...new Set([...kept, ...(half === undefined ? [] : [half])].map(realCheckout))];
 }
 
@@ -209,10 +209,11 @@ class PgReviews implements Reviews {
   async unreviewed(project: string, change: string, doors: Doors): Promise<("code" | "test")[]> {
     const whole = await this.#ownReviewsTaken(project, change);
     const digests = await sliceDigests();
-    const reads = new Map<string, ReturnType<typeof digests> | undefined>();
+    const reads = new Map<string, ReturnType<typeof digests>>();
     const readAt = (folder: string) => {
-      if (!reads.has(folder)) reads.set(folder, attempt(() => digests(worktreeChange(folder).diff)));
-      return reads.get(folder);
+      const read = reads.get(folder) ?? digests(worktreeChange(folder).diff);
+      reads.set(folder, read);
+      return read;
     };
     const missing: ("code" | "test")[] = [];
     for (const slice of ["code", "test"] as const) {
@@ -225,8 +226,8 @@ class PgReviews implements Reviews {
       const stored = latest.brief.checkouts;
       if (stored === undefined) continue;
       const changed = (all: readonly string[]) => all.filter((digest) => digest !== "").sort();
-      const now = checkoutsNow(stored, change, doors).map((folder) => readAt(folder)?.[slice] ?? "");
-      if (!isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
+      const now = attempt(() => checkoutsNow(stored, change, doors).map((folder) => readAt(folder)[slice]));
+      if (now === undefined || !isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
     }
     return missing;
   }

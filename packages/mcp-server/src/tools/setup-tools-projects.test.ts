@@ -12,6 +12,8 @@ import { STARTER_PACK_VERSION } from "@storytree/app-setup/project";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { connect } from "@storytree/library";
+import { beforeQuery, deleteDatabaseUnder } from "@storytree/library/testing/pg";
+import { forgetTrunk } from "@storytree/project-and-caller";
 import { claudeCode, withAgent } from "../testing/agent.js";
 import { ANSWERED, throwawayHome, readJson, answered, role, productFolderIn, seedFactoryProjects, seedEdgeFactories } from "../testing/setup-world.js";
 
@@ -428,6 +430,72 @@ test("12.3 set_up_project in a folder in no git repository makes one whose first
         else process.env[key] = value;
       }
       await dropTestProjects([fresh, inRepo, nameless, factory]);
+    }
+  });
+});
+
+test("12.3 · set_up_project in a folder already in a repository succeeds while another registered project on the server is deleted under it: the factory it takes, as the new project reads that factory's records; a registered product's factory, as the product is looked over for one; and a registered project that is no factory", async () => {
+  const asking = /^SELECT key, value FROM library_meta/;
+  const reading = /\bFROM record\b/;
+  await withTempDir(async (dir) => {
+    const home = throwawayHome(dir);
+    const storytree = await connect({ url: testServerUrl() });
+
+    const meanwhile = async (dropped: "factory" | "product's factory" | "project that is no factory") => {
+      const token = uniqueProjectName();
+      const [other, fallback, behind, fresh] = [`0-z-a-${token}`, `0-z-b-${token}`, uniqueProjectName(), uniqueProjectName()];
+      const taken = dropped === "factory" ? behind : fallback;
+      const named = dropped === "factory" ? behind : uniqueProjectName();
+      const registered = async (project: string) => {
+        const checkout = path.join(dir, `${project}-checkout`);
+        mkdirSync(checkout);
+        await approveCheckout(checkout, project, home.storytreeHome);
+      };
+      try {
+        if (dropped === "factory") {
+          await (await storytree.openProject(behind)).markFactory();
+          await registered(behind);
+        } else {
+          const first = await storytree.openProject(other);
+          if (dropped === "product's factory") {
+            await (await storytree.openProject(behind)).markFactory();
+            await first.recordFactory(behind);
+          }
+          await (await storytree.openProject(fallback)).markFactory();
+          await registered(other);
+          await registered(fallback);
+        }
+        const folder = path.join(dir, fresh);
+        mkdirSync(folder);
+        execFileSync("git", ["init", "-q"], { cwd: folder });
+        const setup = { dataDir: path.join(home.storytreeHome, "pgdata"), setup: { ...ANSWERED, homes: home.homes, storytreeHome: home.storytreeHome, factory: named } };
+        const [target, at] = dropped === "factory" ? [behind, { query: reading }]
+          : dropped === "product's factory" ? [behind, { query: asking }]
+          : [other, { query: asking, nth: 2 }];
+        let outcome = "";
+        await withAgent(folder, claudeCode(`claude-${fresh}`, setup), async (agent) => {
+          const setUp = await beforeQuery(`storytree_${target}`, at, (pool) => deleteDatabaseUnder(`storytree_${target}`, pool), () => agent.call("set_up_project", { name: fresh }));
+          outcome = setUp.isError ? setUp.text : "set up";
+        });
+        if (outcome === "set up") {
+          const link = await (await storytree.openProject(fresh)).factory();
+          outcome = `set up with factory ${link.kind === "product" ? link.factory : link.kind}`;
+        }
+        return { dropped, outcome, expected: `set up with factory ${taken}` };
+      } finally {
+        for (const project of [other, fallback, behind, fresh]) await forgetTrunk(storytree, { project }, home.storytreeHome);
+        await dropTestProjects([other, fallback, behind, fresh]);
+      }
+    };
+
+    try {
+      const met = [await meanwhile("factory"), await meanwhile("product's factory"), await meanwhile("project that is no factory")];
+      assert.deepEqual(
+        met.map(({ dropped, outcome }) => [dropped, outcome]),
+        met.map(({ dropped, expected }) => [dropped, expected]),
+      );
+    } finally {
+      await storytree.close();
     }
   });
 });

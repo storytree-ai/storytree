@@ -171,3 +171,15 @@ test("2.6 · a software-GL capture keeps GPU work in the browser process, and a 
   assert.ok(launchPlan({ env: {}, platform: "darwin" }).options.args?.includes("--in-process-gpu"));
   assert.ok(!launchPlan({ env: {}, platform: "darwin" }, { softwareGL: false }).options.args?.includes("--in-process-gpu"));
 });
+
+test("2.7 · with the environment asking for the graphics card, a launch that names no drawing is set to draw on it; unasked, or asked for software, it draws in software, and asked not to, neither", () => {
+  const drawing = (env: Record<string, string>, graphics?: { softwareGL?: boolean }) =>
+    launchPlan({ env, platform: "linux" }, graphics).options.args?.filter(arg => !["--no-sandbox", "--disable-dev-shm-usage"].includes(arg)).toSorted();
+  const software = ["--enable-unsafe-swiftshader", "--in-process-gpu", "--use-angle=swiftshader-webgl", "--use-gl=angle"];
+  const card = { CAPTURE_GRAPHICS: "card" };
+  assert.deepEqual(drawing(card), ["--ignore-gpu-blocklist", "--use-angle=gl-egl", "--use-gl=angle"]);
+  assert.deepEqual(drawing({}), software);
+  assert.deepEqual(drawing({ CAPTURE_GRAPHICS: "software" }), software);
+  assert.deepEqual(drawing(card, { softwareGL: true }), software);
+  assert.deepEqual(drawing(card, { softwareGL: false }), []);
+});

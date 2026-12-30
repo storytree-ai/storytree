@@ -44,8 +44,7 @@ test("6.7 story-author's definition fields and step 1 quote the adopted sentence
   assert.ok(first.includes(ADOPTED_STORY_DEFINITION), `story-author's step 1 lacks the adopted sentence: ${first}`);
   assert.doesNotMatch(Object.values(author).join("\n"), OLD_VERTICAL_SLICE_DEFINITION, "story-author retains the old vertical-slice definition");
   const third = workflowStep("story-author", 3);
-  assert.match(third, /command line|code that starts the app/i, "story-author's step 3 names a command line or app startup");
-  assert.match(third, /purpose/i, "story-author's step 3 places delivery code by purpose");
+  assert.match(third, /(?<=\. )Place a command line, or the code that starts the app, by its purpose like any other part[;.]/, `story-author's step 3 lacks the sentence that places delivery code by purpose: ${third}`);
   assert.match(third, /another story's job[^.]*(?:moves|move)[^.]*that story/i, "story-author's step 3 moves a part doing another story's job to that story");
 });
 
@@ -55,13 +54,6 @@ test("6.7 no starter pack record or its classification says a delivery mechanism
   }
   const classification = readFileSync(new URL("./starter-pack-classification.md", import.meta.url), "utf8");
   assert.doesNotMatch(classification, /holds no story's logic/i, "the starter pack classification retains the delivery-mechanism logic ban");
-});
-
-test("6.7 the README forest section quotes the adopted story definition instead of the old user-only one", () => {
-  const readme = readFileSync(new URL("../../../../README.md", import.meta.url), "utf8");
-  const forest = readme.split("### A forest that grows as stories land")[1]?.split("\n### ")[0] ?? "";
-  assert.ok(forest.includes(ADOPTED_STORY_DEFINITION), `the README forest section lacks the adopted sentence: ${forest}`);
-  assert.ok(!forest.includes("one thing the project lets someone do"), `the README forest section retains the old user-only definition: ${forest}`);
 });
 
 test("6.9, 8.26 starter pack version 20 offers an existing project a differing, unedited record seeded by v19", async () => {

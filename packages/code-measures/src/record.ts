@@ -159,7 +159,7 @@ function loopReading({ title, card }: { readonly title: string; readonly card: S
   return [
     `- ${title} at origin/main ${short}: sibling loops rose from ${from} to ${to}.`,
     ...card.readings.cycles.map(({ parent, members }) => `  Loop under ${named(parent)}: ${members.map(named).join(", ")}.`),
-    ...card.readings.inversions.map(({ parent, from: cut, to: into, ...said }) => `  Edge to cut, under ${named(parent)}: ${named(cut)} → ${named(into)}; ${inversionNote(said)}.`),
+    ...card.readings.inversions.map(({ parent, from: cut, to: into, ...said }) => `  Inverted edge, under ${named(parent)}: ${named(cut)} → ${named(into)}; ${inversionNote(said)}.`),
   ].join("\n");
 }
 

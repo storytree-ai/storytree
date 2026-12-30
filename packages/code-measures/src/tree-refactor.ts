@@ -58,12 +58,12 @@ export function refactored(imports: readonly Import[], exports: ReadonlyMap<stri
   }
   const passing = new Set([...reexports].map(moved));
   const existing = new Set([...names.keys(), ...passing, ...placed.flatMap(({ from, to }) => [from, to])]);
-  const gain = (file: string, more: readonly string[], passed: boolean): void => {
+  const gain = (file: string, more: readonly string[], passed: boolean, heldNamesEnd: boolean): void => {
     const held = names.get(file) ?? [];
     if (!existing.has(file)) {
       if (passed) passing.add(file);
       existing.add(file);
-    } else if (!passed && more.some((name) => !held.includes(name))) passing.delete(file);
+    } else if (!passed && more.some((name) => heldNamesEnd || !held.includes(name))) passing.delete(file);
     names.set(file, [...new Set([...held, ...more])]);
   };
   let edges = new Map<string, Edge>();
@@ -86,7 +86,7 @@ export function refactored(imports: readonly Import[], exports: ReadonlyMap<stri
     edges = next;
     const passed = passing.has(file);
     names.delete(file);
-    for (const [part, held] of parts) gain(part, held, passed);
+    for (const [part, held] of parts) gain(part, held, passed, true);
   }
   for (const { file, from, to, names: named } of retargets) {
     const edge = edges.get(keyOf(file, from));
@@ -100,7 +100,7 @@ export function refactored(imports: readonly Import[], exports: ReadonlyMap<stri
     if (edge.used.size === 0) edges.delete(keyOf(file, from));
     if (to === undefined) continue;
     join(edges, file, to, moved, types);
-    gain(to, moved, passing.has(from));
+    gain(to, moved, passing.has(from), false);
   }
   const exportedOf = (file: string): string[] => [...(names.get(file) ?? [])];
   return {

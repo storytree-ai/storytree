@@ -15,7 +15,7 @@ export interface BrowserTestSettings {
 }
 
 export function browserTests({ testDir, output, results, pictures }: BrowserTestSettings): PlaywrightTestConfig {
-  const { options } = launchPlan();
+  const { options } = launchPlan(undefined, { softwareGL: true });
   const installed = fallbackChromium(options, chromium.executablePath());
   return {
     testDir,

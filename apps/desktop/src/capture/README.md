@@ -136,8 +136,15 @@ with the map's `settle` added). They keep their local
 expectations while sharing server/browser lifetime; this form does not create a
 page or settle automatically during a timed measurement. Omit `dist` for
 `setContent` previews, and use `softwareGL: false` for pure HTML/SVG: ANGLE flags
-can prevent those previews from taking screenshots. Forest captures use software
-GL by default. Electron captures use `loadPlaywright` for their existing CDP flow.
+can prevent those previews from taking screenshots. Electron captures use
+`loadPlaywright` for their existing CDP flow.
+
+A capture that names no drawing (`withCapture`, `runCapture`, `launch`) draws in
+software, unless the environment holds `CAPTURE_GRAPHICS=card`: then it draws on the
+computer's graphics card. Unset, or any other value, is software. A caller that
+names `softwareGL` wins over the variable: `true` draws in software and `false` passes
+no drawing flags. `pnpm lag:desktop --chromium` and browser tests (`browserTests`)
+ask for software, so both stay in software whatever the variable says.
 
 Close a browser with `closeBrowser(browser)`, not `browser.close()`: once the
 browser has disconnected, a close that has not returned within five seconds is

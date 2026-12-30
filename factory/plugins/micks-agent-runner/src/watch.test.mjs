@@ -3976,6 +3976,9 @@ test("16.14 · a pull request's own code-scanning red is told how to reproduce t
   }
 });
 
+const QUEUE_TEST = "9.9 · queue-test-marker, a test the queue saw fail";
+const QUEUE_LOG = logged("=== packages/agent-pool ===", "src/alert.ts:41 queue-log-marker", `✖ ${QUEUE_TEST} (9ms)`, "  FAIL    packages/agent-pool — 3 s");
+const QUEUE_TEXT = /queue-(?:log|test)-marker/;
 function queueGh(removals) {
   const api = `repos/${HOME}`;
   const removed = removals.map(({ commit, minute }) => ({ createdAt: minutes(minute), reason: "FAILED_CHECKS", beforeCommit: { oid: commit, parents: { nodes: [{ oid: "main" }, { oid: "h1" }] } } }));
@@ -3989,7 +3992,7 @@ function queueGh(removals) {
   }
   return async (args) => {
     if (args[1] === "graphql") return { stdout: JSON.stringify({ data: { repository: { pullRequest: pull({ checks: [passed], removed }) } } }) };
-    if (/\/actions\/jobs\/\d+\/logs$/.test(args[1])) return { stdout: "" };
+    if (/\/actions\/jobs\/\d+\/logs$/.test(args[1])) return { stdout: QUEUE_LOG };
     if (!(args[1] in routes)) throw new Error(`no route ${args.join(" ")}`);
     return { stdout: JSON.stringify(routes[args[1]]) };
   };
@@ -4004,26 +4007,30 @@ test("16.14 · the watcher's read of a merge-queue removal names its failed secu
     ["Analyze (actions)", "Perform CodeQL Analysis"], ["secret-check", "Run actions/checkout@v5"], ["verify on Linux", "test"]] };
   const read = (gh) => (pr) => lookOnGitHub(pr, { repo: join(tmpdir(), "no-checkout-16-14"), since: minutes(-60), now: () => at, gh });
 
-  const look = await read(queueGh([unread, setupOnly, mixed]))(41);
-  assert.deepEqual(look.queueReds?.map((one) => [one.commit, [...one.security ?? []].sort()]), [
-    ["q790", []],
-    ["q791", []],
-    ["q792", ["Analyze (actions)", "CodeQL verdict", "secret-check"]],
-  ]);
-
   const session = async (removals) => {
     const b = await box(t);
     await handOff(b);
     b.options.look = read(queueGh(removals));
     await watchOnce(b.options);
     assert.equal(b.fixes.length, 1);
-    return { brief: b.fixes[0].brief, security: (await saved(b)).fixes[0].security };
+    const [{ brief }] = b.fixes;
+    assert.doesNotMatch(brief, QUEUE_TEXT, "the brief holds no text of the queue's failure");
+    assert.doesNotMatch(b.lines.join("\n"), QUEUE_TEXT, "nor do the watcher's log lines");
+    return { brief, security: (await saved(b)).fixes[0].security };
   };
   const real = await session([mixed]);
   const named = /security check \((.*?)\)\. /.exec(real.brief)?.[1];
   for (const name of ["Analyze (actions)", "CodeQL verdict", "secret-check"]) assert.ok(named?.includes(name), `${name} is named: ${real.brief}`);
   assert.doesNotMatch(named, /javascript-typescript|python|verify/);
   assert.equal(real.security, true);
+
+  const look = await read(queueGh([unread, setupOnly, mixed]))(41);
+  assert.deepEqual(look.queueReds?.map((one) => [one.commit, [...one.security ?? []].sort()]), [
+    ["q790", []],
+    ["q791", []],
+    ["q792", ["Analyze (actions)", "CodeQL verdict", "secret-check"]],
+  ]);
+  assert.deepEqual(look.queueReds[2].tests, [QUEUE_TEST], "the queue's failing test is read, so there is text to keep out");
 
   const setup = await session([setupOnly]);
   assert.match(setup.brief, /--log-failed/);

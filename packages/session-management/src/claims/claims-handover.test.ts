@@ -568,6 +568,56 @@ for (const [what, failing, message] of [
   });
 }
 
+for (const [kind, later] of [
+  ["unknown-capability", async () => ({ id: "capability_zzzzzzzzzzzz", names: "capability_zzzzzzzzzzzz" })],
+  ["closed", async (library) => {
+    const { park } = await arcOf(library);
+    const done = await park("done work");
+    await workRecords(library).closeIncrement(done, { pr: "#9", disposition: "landed" });
+    return { id: done, names: done };
+  }],
+  ["waiting", async (library) => {
+    const { park } = await arcOf(library);
+    const [waiter, blocker] = [await park("email form"), await park("design")];
+    await workRecords(library).addWait(waiter, blocker, "the design comes first");
+    return { id: waiter, names: blocker };
+  }],
+] as [string, (library: Parameters<typeof arcOf>[0]) => Promise<{ id: string; names: string }>][]) {
+  test(`5.139 · a claim of a free capability and a later-sorting id refused as ${kind} answers that refusal at that id, writes no line and leaves neither held nor leased`, async () => {
+    await withWorld(async ({ log, library, project, emailForm, as }) => {
+      const { id, names } = await later(library);
+      const { cursor } = await log.since(project, 0);
+
+      const refused = await claimAll(as("A"), [id, emailForm], "building sign-up");
+
+      assert.ok(!refused.ok, JSON.stringify(refused));
+      const { refusal } = refused;
+      const named = refusal.refused === "waiting" ? refusal.waits.map(({ on }) => on)
+        : refusal.refused === "closed" ? [refusal.increment]
+        : refusal.refused === "unknown-capability" ? [refusal.capability]
+        : [];
+      assert.deepEqual([refused.id, refusal.refused, named], [id, kind, [names]]);
+      assert.deepEqual(await linesAfter(log, project, cursor), []);
+      assert.deepEqual(await readClaims(log, project), []);
+      assert.deepEqual(await leasesOn(log, project, emailForm), []);
+      assert.deepEqual(await leasesOn(log, project, id), []);
+    });
+  });
+}
+
+test("5.139 · a claim of several with an earlier id held by another live session and a later unknown one answers the held one", async () => {
+  await withWorld(async ({ log, project, emailForm, as }) => {
+    assert.ok((await claim(as("B"), emailForm, "building the email form")).ok);
+    const { cursor } = await log.since(project, 0);
+
+    const refused = await claimAll(as("A"), ["capability_zzzzzzzzzzzz", emailForm], "building sign-up");
+
+    assert.ok(!refused.ok && refused.refusal.refused === "held", JSON.stringify(refused));
+    assert.deepEqual([refused.id, refused.refusal.holder.session], [emailForm, "B"]);
+    assert.deepEqual(await linesAfter(log, project, cursor), [["claim-refused", "A", emailForm, "B"]]);
+  });
+});
+
 test("5.57 a session clearing an owner wait to finish the increment itself claims it first, through that wait, so it holds it from the clear until the close; anything else still holding it refuses the claim and leaves the wait standing", async () => {
   await withWorld(async ({ log, project, library, as }) => {
     const { arc, park } = await arcOf(library);

@@ -1571,6 +1571,74 @@ test("18.7 · undoing a leak that joined a triage written by hand on another arc
   });
 });
 
+const leakedAt = (change: string, line: number, found?: string) => `Leaked past Architecture checks' self-equal-assertion on trial (${PART}): ${change} ${FILE}:${line}${found === undefined ? "" : `: ${found}`}`;
+
+const examplesOf = async (library: Library, check: string) => (((await library.get(check))!.fields as { examples?: string }).examples ?? "").split("\n");
+
+test("18.6 · a place already in the check's examples, found again by a later review in other words and settled, is not written or put on a triage again, the triage open or closed, and nothing is said, while a place whose line number only begins the same, either way round, or is another change's is still written", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, settle } = await leakBench(library, storytree);
+    const change = plan.increment;
+    const state = async () => ({
+      examples: await examplesOf(library, plan.tautology),
+      places: (await triagesOf(library, partLine(plan.tautology))).flatMap(placesOf).sort(),
+      queued: await plan.queued(),
+    });
+    await settle(change, [{ line: 3, found: "valid(x) on both sides" }]);
+    const recorded = await state();
+    assert.deepEqual([recorded.examples, recorded.places], [[leakedAt(change, 3, "valid(x) on both sides")], [placeLine(change, 3, "valid(x) on both sides")]]);
+
+    const open = await settle(change, [{ line: 3, found: "the expected value is computed as the code computes it" }]);
+    assert.deepEqual(open.lines, [], "nothing is said, the triage open");
+    assert.deepEqual(await state(), recorded);
+
+    const [triage] = await triagesOf(library, partLine(plan.tautology));
+    await library.closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
+    const closed = await settle(change, [{ line: 3, found: "both sides call valid(x)" }]);
+    assert.deepEqual(closed.lines, [], "nothing is said, the triage closed");
+    assert.deepEqual(await state(), recorded, "and no new triage is queued");
+
+    const other = await plan.another("Other");
+    for (const [of, line] of [[change, 30], [other, 30], [other, 3]] as const) {
+      const { lines } = await settle(of, [{ line, found: "valid(x) on both sides" }]);
+      assert.equal(lines.length, 1, `${of} ${FILE}:${line} is a new place: ${lines.join("\n")}`);
+    }
+    assert.deepEqual((await state()).examples, [[change, 3], [change, 30], [other, 30], [other, 3]].map(([of, line]) => leakedAt(of as string, line as number, "valid(x) on both sides")));
+
+    const bare = await plan.another("Bare");
+    await library.editNote(plan.tautology, { examples: leakedAt(bare, 12) } as never);
+    const before = await state();
+    const worded = await settle(bare, [{ line: 12, found: "valid(x) on both sides" }]);
+    assert.deepEqual(worded.lines, [], "a place recorded with no finding is already there too");
+    assert.deepEqual(await state(), before);
+  });
+});
+
+test("18.6 · a finding holding line breaks is written into the check's examples squashed to one line and settles only once, and undoing it (18.7) removes all of it from the examples", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { plan, ledger, take, settle } = await leakBench(library, storytree);
+    const change = plan.increment;
+    const found = "valid(x) is on both sides:\n- left: valid(x)\r\n\t- right:   valid(x)";
+    const squashed = "valid(x) is on both sides: - left: valid(x) - right: valid(x)";
+    await library.editNote(plan.tautology, { examples: EARLIER } as never);
+
+    const { hits: [hit] } = await settle(change, [{ line: 12, found }]);
+
+    assert.deepEqual(await examplesOf(library, plan.tautology), [EARLIER, leakedAt(change, 12, squashed)]);
+    assert.deepEqual(await restartOnLeaks(library, ledger, [hit!]), [], "settled again, nothing is said");
+    assert.deepEqual(await examplesOf(library, plan.tautology), [EARLIER, leakedAt(change, 12, squashed)], "and nothing is written again");
+    const [triage] = await triagesOf(library, partLine(plan.tautology));
+    assert.deepEqual(placesOf(triage!), [placeLine(change, 12, squashed)]);
+
+    await ledger.answer(library.name, hit!, { answer: "rejected", reason: "valid is impure, so the two calls differ" });
+    await take(change, [], [{ hit: hit!, accepted: true, why: "the reason holds on the diff" }]);
+    const lines = await undoLeaks(library, ledger, [hit!]);
+
+    assert.deepEqual(await examplesOf(library, plan.tautology), [EARLIER], "every part of the finding leaves the examples");
+    assert.deepEqual(lines, [withdrawnLine(plan.tautology, hit!, triage!.id, 12)]);
+  });
+});
+
 const HELD_FILE = "packages/forms/src/held.test.ts";
 
 function heldCheckouts(root: string): { held: string; unheld: string } {

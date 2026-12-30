@@ -131,6 +131,8 @@ test("5.20 · a proposed node stands for the capability whose id it carries and 
     ["first by number, second by id", [{ id: "x", title: "X", capabilities: [1] }, byId], true],
     ["a number that depends on nothing", [{ id: "x", title: "X", capabilities: [2], files: hub }, byId], false],
     ["nested under the first end", [{ id: "x", title: "X", capabilities: [2] }, { id: "x1", title: "X one", parent: "x", capabilities: [1] }, byId], true],
+    ["groups naming none, each holding one that does", [{ id: "x", title: "X" }, { id: "x1", title: "X one", parent: "x", capabilities: [1] }, { id: "y", title: "Y" }, { id: "y1", title: "Y one", parent: "y", capabilities: [3] }], true],
+    ["a group whose whole subtree stands for none", [{ id: "x", title: "X" }, { id: "x1", title: "X one", parent: "x", files: hub }, byId], null],
     ["first stands for none", [{ id: "x", title: "X", files: hub }, byId], null],
     ["second stands for none", [{ id: HUB, title: "Hub", files: hub }, { id: "y", title: "Y", files: leaf }], null],
   ];

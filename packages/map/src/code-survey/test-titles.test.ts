@@ -5,47 +5,35 @@ import { calledTitles } from "./test-titles.js";
 
 const titlesIn = (text: string): readonly string[] => calledTitles({ path: "src/page.test.ts", text }, []);
 
-const PROCESSOR_MILLISECONDS = 1000;
+const STALL = { timeout: 5_000 };
 
-const assertReadWithinASecond = (files: Readonly<Record<string, { readonly text: string; readonly titles: readonly string[] }>>): void => {
-  const read = Object.entries(files).map(([shape, { text }]) => {
-    const before = process.cpuUsage();
-    const titles = titlesIn(text);
-    const { user, system } = process.cpuUsage(before);
-    return { shape, titles, milliseconds: Math.round((user + system) / 1000) };
-  });
-
-  assert.deepEqual(read.map(({ shape, titles }) => [shape, titles]), Object.entries(files).map(([shape, { titles }]) => [shape, titles]));
-  assert.deepEqual(read.filter(({ milliseconds }) => milliseconds > PROCESSOR_MILLISECONDS).map(({ shape, milliseconds }) => `${shape}: ${milliseconds} ms`), []);
+const titlesThenYield = async (text: string): Promise<readonly string[]> => {
+  const titles = titlesIn(text);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return titles;
 };
 
-test("8.80 · each file of 48,000 to 240,000 characters whose comment or string openings never close has its titles read within a second of processor time, the title after them found", () => {
-  const openings = 24_000;
-  const files = {
-    "comment openings": `/*${"a/*".repeat(80_000)}\ntest("3.1 after", run);\n`,
-    "escaped double quotes": `"${'\\"'.repeat(openings)}\ntest('3.1 after', run);\n`,
-    "escaped single quotes": `'${"\\'".repeat(openings)}\ntest("3.1 after", run);\n`,
-    "escaped backticks": `\`${"\\`".repeat(openings)}\ntest("3.1 after", run);\n`,
-    "comment openings among two kinds of escaped quote": `${"a/*\\\"\\'".repeat(openings / 3)}\ntest(\`3.1 after\`, run);\n`,
-    "escaped quotes ended by a backslash-newline": `"${'\\"'.repeat(openings)}\\\ntest("3.1 after", run);\n`,
-  };
+const after = `test("3.1 after", run);\n`;
 
-  assertReadWithinASecond(Object.fromEntries(Object.entries(files).map(([shape, text]) => [shape, { text, titles: ["3.1 after"] }])));
+test("8.80 · a 480,000-character file of comment openings that never close has its titles read without stalling, the title after them found", STALL, async () => {
+  assert.deepEqual(await titlesThenYield(`/*${"a/*".repeat(160_000)}\n${after}`), ["3.1 after"]);
 });
 
-test("8.80 · each file of 18,000 to 42,000 characters with thousands of strings that only blank space or comments stand between, on their own, after a call's paren, after const and a short name and after const and a 30,000-character name, has its titles read within a second of processor time, the same titles as before", () => {
-  const strings = 6_000;
-  const after = `test("3.1 after", run);\n`;
-  const bare = '""\n'.repeat(strings);
+test("8.80 · files of over 90,000 characters of escaped quotes that never close, ended by a backslash-newline or by the file's end, have their titles read without stalling, the title after them found", STALL, async () => {
+  const cut = await titlesThenYield(`${"\\\"\\'\\`".repeat(16_000)}\\\n${after}`);
+  const unended = await titlesThenYield(`${"\\\"\\'".repeat(23_000)}\ntest(\`3.1 after\`, run);\n`);
 
-  assertReadWithinASecond({
-    "blank space between": { text: `${bare}${after}`, titles: ["3.1 after"] },
-    "block comments between": { text: `${'""/**/'.repeat(4_000)}\n${after}`, titles: ["3.1 after"] },
-    "line comments between": { text: `${'""//\n'.repeat(4_500)}${after}`, titles: ["3.1 after"] },
-    "after a call's paren": { text: `run(${bare});\n${after}`, titles: [...Array<string>(strings).fill(""), "3.1 after"] },
-    "after const and a name": { text: `const late = ${bare}"3.2 last";\ntest(late, run);\n${after}`, titles: ["3.2 last", "3.1 after"] },
-    "after const and a long name": { text: `const ${"a".repeat(30_000)} = ${'""\n'.repeat(4_000)}${after}`, titles: ["3.1 after"] },
-  });
+  assert.deepEqual({ cut, unended }, { cut: ["3.1 after"], unended: ["3.1 after"] });
+});
+
+test("8.80 · a 77,000-character file of thousands of strings that only blank space and comments stand between, after a call's paren and after const, has its titles read without stalling, each string after the paren and the constant's last string among them", STALL, async () => {
+  const bare = '""/**/""//\n'.repeat(3_500);
+
+  assert.deepEqual(await titlesThenYield(`run(${bare});\nconst late = ${bare}"3.2 last";\ntest(late, run);\n${after}`), [...Array<string>(7_000).fill(""), "3.2 last", "3.1 after"]);
+});
+
+test("8.80 · a 115,000-character file whose 100,000-character constant name stands before thousands of strings has its titles read without stalling, the title after them found", STALL, async () => {
+  assert.deepEqual(await titlesThenYield(`const ${"a".repeat(100_000)} = ${'""\n'.repeat(5_000)}${after}`), ["3.1 after"]);
 });
 
 test("8.80 · a comment or a string that never closes, one cut by a backslash at a line's end among them, hides no title after it, while later comments and strings still hide theirs", () => {

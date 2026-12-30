@@ -81,7 +81,7 @@ describe("a drawing engine program started through a linked folder", { concurren
     const out = path.join(checkout, ".evidence-builds", "packages", "forest-world", "testing", "sheet-overlays");
     const build = async (folder) => {
       await removeTemp(path.join(checkout, ".evidence-builds"));
-      const answer = await start(folder, BUILD, { imports: [TSX], cwd: checkout });
+      const answer = await start(folder, BUILD, { cwd: checkout });
       assert.equal(answer.status, 0, answer.stdout + answer.stderr);
       const built = existsSync(out) ? Object.fromEntries(readdirSync(out).sort().map((file) => [file, readFileSync(path.join(out, file), "utf8")])) : {};
       return { ...answer, built };

@@ -188,6 +188,20 @@ test("12.2 · firstError returns the first non-blank line after node's uncaught-
   assert.equal(firstError("one\ntwo\nthree\n\n"), "three");
 });
 
+test("12.2 · firstError ends a browserType.launch line with (signal=SIGSEGV) when the output says the browser died of it, and changes no other first error", async () => {
+  const { firstError } = await loadModule();
+  const died = (signal) => `Call log:\n  - <launching> /opt/google/chrome/chrome --headless\n  - [pid=2101] <process did exit: exitCode=null, signal=${signal}>\n\n    at capture.mjs:12:3\n`;
+  const uncaught = (first) => `node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\n${first}\nBrowser logs:\n\n`;
+  const closed = "browserType.launch: Target page, context or browser has been closed";
+  assert.equal(firstError(uncaught(closed) + died("SIGSEGV")), `${closed} (signal=SIGSEGV)`);
+  assert.equal(firstError(`warming up\nError: ${closed}\n${died("SIGSEGV")}`), `Error: ${closed} (signal=SIGSEGV)`);
+  assert.equal(firstError(uncaught(closed) + died("SIGTRAP")), closed, "a browser that did not die of SIGSEGV");
+  const missing = "browserType.launch: Executable doesn't exist at /opt/google/chrome/chrome";
+  assert.equal(firstError(uncaught(missing)), missing, "a launch the capture broke");
+  const later = "page.waitForSelector: Timeout 30000ms exceeded.";
+  assert.equal(firstError(uncaught(later) + died("SIGSEGV")), later, "a first error that is not the launch");
+});
+
 test("12.2 · runCaptures runs each run's steps in order with their arguments, a failing step stops its run only, and exits 1 naming each failed run by its last step's script with its first error, every run reported passed or failed", async (t) => {
   const { runCaptures } = await loadModule();
   const fx = checkout(t, {

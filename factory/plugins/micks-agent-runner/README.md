@@ -121,7 +121,12 @@ override the file.
 - A commit green on main waits 2 hours for a release before the alarm: the 90th percentile gap was 2.8 hours and the median
   44 minutes (ADR-1032).
 - A red only the runner caused is rerun up to 4 attempts: main's run 39460677369 needed three.
-- A macOS nightly is missing after 26 hours: a night's 03:17 UTC cron plus GitHub's schedule delay (13.2).
+- The macOS and week-behind nightlies are missing after 26 hours: a night between runs plus GitHub's schedule delay (13.2,
+  13.6).
+- The captures nightly is missing after 30 hours (13.9): its scheduled runs begin hours after their 04:23 UTC cron, and two
+  began 26 hours 11 minutes apart (27 to 28 December 2026), so at 26 it would start one while a late scheduled one was
+  still due.
+- To watch another nightly, add one entry to `NIGHTLIES` in `src/release-watch.mjs`.
 
 **The watcher's order of work.**
 - It clears an increment's event wait before its fix session claims the increment, so the hand-off, not the wait, keeps the

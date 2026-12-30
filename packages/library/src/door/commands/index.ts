@@ -266,7 +266,7 @@ const read = verb({
     const gone = linkedIds.filter((_, index) => linked[index] === null);
     const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
     const shown = [...named.map((record, index) => [wholeRecord(record), ...(overtaken?.get(record.id) ?? []).map(overtakenSaid), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
-    const note = gone.length > 0 ? [`Linked but not in${where}: ${gone.join(", ")}`] : [];
+    const note = gone.length > 0 ? [`Linked but not${where}: ${gone.join(", ")}`] : [];
     return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
 });

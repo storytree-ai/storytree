@@ -249,7 +249,7 @@ function planEdgeTool(define: Define): void {
         let described = "";
         if (about !== undefined) {
           const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: "edge", id: there.id, fields: { description: about } }, writer);
-          if (done === null) return { text: `Nothing in the plan has the id ${there.id} any more.`, refused: true };
+          if (done === null) return { text: `Nothing${inProject(library.name)} has the id ${there.id} any more.`, refused: true };
           if ("refused" in done) return { text: done.refused, refused: true };
           described = ` Its new description is ${"held" in done ? heldSaid(done.held) : "live now."}`;
         }
@@ -441,7 +441,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const { library, writer } = call;
   const waiting = await waitingRecord(library, await claimsOf(call), call.caller.session, target);
   const kind = target === ANCHOR_ID ? "anchor" : (waiting?.change.type ?? kindOf(await library.projectTree(), target) ?? ((await library.get(target))?.type === "increment" ? "increment" : undefined));
-  if (kind === undefined) return { text: `Nothing in the plan has the id ${target}; show_plan lists every id.`, refused: true };
+  if (kind === undefined) return { text: `Nothing${inProject(library.name)} has the id ${target}; show_plan lists every id.`, refused: true };
   const given = Object.entries(changes).filter(([, value]) => value !== undefined);
   const allowed: readonly string[] = EDITABLE[kind];
   const wrong = given.map(([field]) => field).filter((field) => !allowed.includes(field));
@@ -478,7 +478,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const leaves = kind === "contract" && changes.edge !== undefined ? ((await library.get(target))?.fields as { capability?: string } | undefined)?.capability : undefined;
   const cited = changes.links === undefined ? [] : ((await library.get(target))?.fields as { links?: string[] } | undefined)?.links ?? [];
   const done = await editPlanRecord(library, await claimsOf(call), call.caller.session, { type: kind, id: target, fields, live }, options);
-  if (done === null) return { text: `Nothing in the plan has the id ${target} any more.`, refused: true };
+  if (done === null) return { text: `Nothing${inProject(library.name)} has the id ${target} any more.`, refused: true };
   if ("refused" in done) return { text: done.refused, refused: true };
   if ("held" in done) {
     const renumbers = move === undefined ? "" : renumberedSaid(move.title, done.title, true);

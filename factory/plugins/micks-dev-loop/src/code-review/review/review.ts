@@ -46,7 +46,7 @@ export async function standingOf(reviews: Reviews, library: Library, change: str
     all.inconclusive.push(...await reviews.inconclusive(project, one));
     all.onMain.push(...await reviews.onMain(project, one));
   }
-  if (doors !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change) && !isDrill(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, doors));
+  if (doors !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, doors));
   return all;
 }
 
@@ -218,10 +218,11 @@ class PgReviews implements Reviews {
       reads.set(folder, read);
       return read;
     };
+    const lastRead = ({ brief, taken_at }: TakenRow) => Math.max(taken_at?.getTime() ?? 0, new Date(brief.confirmed ?? 0).getTime());
     const missing: ("code" | "test")[] = [];
     for (const slice of ["code", "test"] as const) {
       const own = await this.#ownReviewsTaken(project, sliceChange(change, slice));
-      const latest = [...whole, ...own].sort((left, right) => (left.taken_at?.getTime() ?? 0) - (right.taken_at?.getTime() ?? 0)).at(-1);
+      const latest = [...whole, ...own].sort((left, right) => lastRead(left) - lastRead(right)).at(-1);
       if (latest === undefined) {
         missing.push(slice);
         continue;

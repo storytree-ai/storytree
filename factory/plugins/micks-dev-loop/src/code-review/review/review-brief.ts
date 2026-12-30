@@ -60,7 +60,11 @@ export async function issueBrief(source: BriefSource, library: Library, change: 
 export async function sliceDigests(): Promise<(diff: string) => { code: string; test: string }> {
   const code = await slicer("code");
   const test = await slicer("test");
-  const digest = (diff: string) => (diff === "" ? "" : createHash("sha256").update(diff).digest("hex"));
+  const unmoved = (diff: string) => diff
+    .split(/^(?=diff --git )/m)
+    .map((file) => file.replace(/^Binary files /m.test(file) ? /^similarity index .*$/m : /^(?:similarity index|index) .*$/gm, "").replace(/^@@ .*$/gm, "@@"))
+    .join("");
+  const digest = (diff: string) => (diff === "" ? "" : createHash("sha256").update(unmoved(diff)).digest("hex"));
   return (diff) => ({ code: digest(code(diff)), test: digest(test(diff)) });
 }
 
@@ -248,7 +252,7 @@ async function nothingNew(pool: Pool, { change, diff, slice, factory, halves, pe
     : [cut(diff), ownFactory?.diff ?? "", ownHalves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids, answer?.toSorted()])).digest("hex");
   const latest = rows.at(-1);
   if (digest !== undefined && latest?.digest === digest && standing.length + unmet.length + failed.length + unverified.length === 0) {
-    if (checkouts.length > 0) await pool.query("UPDATE quality_briefs SET brief = jsonb_set(brief, '{checkouts}', $4::jsonb) WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(checkouts)]);
+    if (checkouts.length > 0) await pool.query("UPDATE quality_briefs SET brief = jsonb_set(jsonb_set(brief, '{checkouts}', $4::jsonb), '{confirmed}', to_jsonb(now())) WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(checkouts)]);
     throw new Error(`The ${slice} slice of ${unsliced(change)} has nothing new to review: its change is as review ${latest.iteration}, the last taken, read it, and no finding stands in it.`);
   }
   return digest;

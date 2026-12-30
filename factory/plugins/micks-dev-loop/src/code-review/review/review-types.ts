@@ -37,6 +37,7 @@ export interface Brief {
   readonly also?: readonly { readonly folder: string; readonly diff: string; readonly mark?: Mark }[];
   readonly unkept?: readonly { readonly folder: string; readonly head: string }[];
   readonly checkouts?: readonly ReadCheckout[];
+  readonly confirmed?: string;
   readonly retired?: readonly { readonly id: string; readonly title: string; readonly reason: string; readonly capability?: string }[];
   readonly handed?: readonly { readonly id: string; readonly title: string; readonly to: string }[];
   readonly plan?: readonly PlanEntry[];

@@ -273,20 +273,26 @@ function unpaired(was: readonly Assertion[], now: readonly Assertion[]): { reado
   return { added, removed };
 }
 
-export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
-  const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
-  const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
+function pairing(old: readonly TestCase[], now: readonly TestCase[]): (one: TestCase) => TestCase | undefined {
   const oldTitles = new Set(old.map(({ title }) => title));
   const paired = new Set<TestCase>();
-  const pair = (one: TestCase): TestCase | undefined => {
+  return (one) => {
     const free = now.filter((candidate) => !paired.has(candidate) && candidate.suite === one.suite);
     const sameFileFirst = (list: TestCase[]): TestCase | undefined => list.find(({ file }) => file === one.file) ?? list[0];
     const fresh = free.filter(({ title }) => !oldTitles.has(title));
-    return sameFileFirst(free.filter(({ title }) => title === one.title))
+    const match = sameFileFirst(free.filter(({ title }) => title === one.title))
       ?? sameFileFirst(fresh.filter(({ id }) => one.id !== undefined && id === one.id))
       ?? sameFileFirst(fresh.filter(({ title }) => words(title) !== "" && words(title) === words(one.title)))
       ?? sameFileFirst(fresh.filter(({ assertions }) => assertions.some(({ text }) => one.assertions.some((kept) => kept.text === text))));
+    if (match !== undefined) paired.add(match);
+    return match;
   };
+}
+
+export function scanWeakenings(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>, count?: (file: string, id: string) => { before: number; after: number }): Weakening[] {
+  const old = Object.entries(before).flatMap(([file, text]) => readTests(file, text));
+  const now = Object.entries(after).flatMap(([file, text]) => readTests(file, text));
+  const pair = pairing(old, now);
   const confirmed = keptConfirmer(before, after, countAssertions);
   const declared = new Map<string, ReturnType<typeof helpersIn>>();
   const helpersAfter = (file: string): ReturnType<typeof helpersIn> => {
@@ -307,7 +313,6 @@ export function scanWeakenings(before: Readonly<Record<string, string>>, after: 
       });
       continue;
     }
-    paired.add(match);
     if (!one.skipped && match.skipped) found.push({ file: match.file, line: match.line, kind: "skipped", test: match.title, ...under, what: `"${match.title}" is now skipped or todo` });
     const { added, removed } = unpaired(one.assertions, match.assertions);
     const gained = [...added];
@@ -453,7 +458,9 @@ async function failsOnChange(replay: Replay, file: string, before: string, own: 
   const first = titles(result);
   const ownFailing = new Set(mine === undefined ? [] : titles(mine));
   const twice = new Set(titles(again));
-  const failing = first.filter((title) => twice.has(title) && !ownFailing.has(title));
+  const pair = pairing(held, own === undefined ? [] : readTests(file, own));
+  const retitledFailing = new Set(held.flatMap((one) => ownFailing.has(pair(one)?.title ?? "") ? [one.title] : []));
+  const failing = first.filter((title) => twice.has(title) && !ownFailing.has(title) && !retitledFailing.has(title));
   if (first.length === 0 ? mine !== undefined && !mine.passed : failing.length === 0) return undefined;
   const numbers = new Set(failing.flatMap((title) => NUMBERED.exec(title)?.[0] ?? []));
   const weakening: Weakening = {

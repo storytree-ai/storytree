@@ -270,6 +270,8 @@ const GRADUATED_CHECKS_CAPABILITY = "22 · Graduated checks";
 
 const leakExample = (trial: Trial, where: string) => `Leaked past Architecture checks' ${trial.enforcedBy} on trial (${trial.part}): ${where}`;
 
+const recordsPlace = (example: string) => (line: string) => line === example || line.startsWith(`${example}: `);
+
 const partOnTrial = (trial: Trial) => `Part on trial: ${trial.enforcedBy}, part of ${trial.check}: "${trial.part}"`;
 
 const placePrefix = (where: string) => `- ${where}, review `;
@@ -323,10 +325,12 @@ export async function restartOnLeaks(library: Library, ledger: Pick<Ledger, "row
       const where = `${place.change} ${place.file}:${place.line}`;
       const record = await library.get(trial.check);
       const examples = (record?.fields as { examples?: string } | undefined)?.examples;
-      const example = `${leakExample(trial, where)}${place.found === undefined ? "" : `: ${place.found}`}`;
-      if (examples?.split("\n").includes(example)) continue;
+      const recorded = leakExample(trial, where);
+      if (examples?.split("\n").some(recordsPlace(recorded))) continue;
+      const found = place.found === undefined ? "" : `: ${squash(place.found)}`;
+      const example = `${recorded}${found}`;
       await library.editNote(trial.check, { examples: examples === undefined ? example : `${examples}\n${example}` });
-      const line = `${placePrefix(where)}${place.review}${place.found === undefined ? "" : `: ${squash(place.found)}`}`;
+      const line = `${placePrefix(where)}${place.review}${found}`;
       let triaged: string;
       try {
         triaged = await putOnTriage(library, trial, line);
@@ -351,7 +355,8 @@ export async function undoLeaks(library: Library, ledger: Pick<Ledger, "rows">, 
       const where = `${change} ${hit.file}:${hit.line}`;
       const example = leakExample(trial, where);
       const examples = (((await library.get(trial.check))?.fields as { examples?: string } | undefined)?.examples ?? "").split("\n");
-      const kept = examples.filter((line) => line !== example && !line.startsWith(`${example}: `));
+      const isThisPlace = recordsPlace(example);
+      const kept = examples.filter((line) => !isThisPlace(line));
       if (kept.length === examples.length) continue;
       await library.editNote(trial.check, { examples: kept.every((line) => line === "") ? undefined : kept.join("\n") });
       const prefix = placePrefix(where);

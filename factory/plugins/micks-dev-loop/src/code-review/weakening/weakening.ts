@@ -65,6 +65,7 @@ const EXPECTING = new Set(["equal", "strictEqual", "deepEqual", "deepStrictEqual
 interface Assertion {
   readonly method: string;
   readonly takesPromise?: boolean;
+  readonly settles?: string | undefined;
   readonly subject: string;
   readonly expected?: string;
   readonly literal: boolean;
@@ -122,16 +123,16 @@ function assertionIn(node: Node, text: string): Assertion | undefined {
   }
   let target = object;
   let negated = false;
-  let takesPromise = false;
+  let settles: string | undefined;
   while (target.type === "MemberExpression" && ["not", "resolves", "rejects"].includes(propertyOf(target) ?? "")) {
     negated ||= propertyOf(target) === "not";
-    takesPromise ||= propertyOf(target) !== "not";
+    if (propertyOf(target) !== "not") settles = propertyOf(target);
     target = target["object"] as Node;
   }
   if (target.type !== "CallExpression" || nameOf(target["callee"] as Node) !== "expect") return undefined;
   const subject = (target["arguments"] as Node[])[0];
   const expected = EXPECTING.has(method) ? args[0] : undefined;
-  return { ...form, method: negated ? `not.${method}` : method, takesPromise, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
+  return { ...form, method: negated ? `not.${method}` : method, takesPromise: settles !== undefined, settles, parts: [subject, args[0]].filter((one): one is Node => one !== undefined), subject: subject === undefined ? "" : source(subject), ...(expected === undefined ? {} : { expected: source(expected) }), literal: literal(expected), text: source(node), line: node.loc.start.line, names, ...(expected === undefined ? {} : { expectedNames: namesIn(expected) }) };
 }
 
 function pinnedIn(assertion: Assertion, text: string, read: (part: string) => string = (part) => part): string {
@@ -278,7 +279,7 @@ const repins = (gone: Assertion) => ({ subject, method }: Assertion): boolean =>
 
 const loosens = (gone: Assertion) => ({ subject, text, method }: Assertion): boolean => (subject === gone.subject || holds(text, gone.subject)) && STRICT.has(gone.method) && !STRICT.has(method);
 
-const lengthens = (gone: Assertion) => ({ method, expected, parts }: Assertion): boolean => method === gone.method
+const lengthens = (gone: Assertion) => ({ method, settles, expected, parts }: Assertion): boolean => method === gone.method && settles === gone.settles
   && expected !== undefined && (expected === gone.expected || (gone.expected !== undefined && sameValue(gone.parts.at(-1)!, parts.at(-1)!)))
   && !sameSyntax(gone.parts[0], parts[0]) && sameSyntax(gone.parts[0], parts[0], "calls");
 

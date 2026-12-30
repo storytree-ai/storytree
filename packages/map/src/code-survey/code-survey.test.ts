@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { storyEdges, surveyStory } from "./code-survey.js";
+import { specifiersOf, storyEdges, surveyStory } from "./code-survey.js";
 import { manifestFrom } from "./survey-source.js";
 
 const capabilities = [
@@ -558,4 +558,14 @@ test("8.14 a suite file that requires node:test by an escaped name still lends i
     { path: "src/memory.test.js", text: 'const suite = require("./suite.js");\nsuite();\n' },
   ], capabilities);
   assert.deepEqual(surveyed.tests?.map((file) => [file.path, file.titles]), [["src/memory.test.js", [{ number: "3.2", title: "3.2 the suite holds" }]]]);
+});
+
+test("8.12 a half-typed require the parser recovers with no argument neither aborts the survey nor hides the file's import from it, its specifiers or its edges", () => {
+  const half = { path: "src/half.ts", text: 'import "./main";\nrequire(,);\n' };
+  const tree = [{ path: "src/main.ts", text: "export const answer = 42;\n" }, half];
+  assert.deepEqual(surveyStory(tree, capabilities).imports, [{ from: "src/half.ts", to: "src/main.ts" }]);
+  assert.deepEqual(specifiersOf(half), ["./main"]);
+  const owners = new Map([["src/main.ts", "cap-claims"], ["src/half.ts", "cap-merges"]]);
+  assert.deepEqual(storyEdges([{ id: "shop", files: tree, packages: [], owners }]).get("shop"),
+    [{ story: "shop", from: "cap-merges", to: "cap-claims", typeOnly: false, files: [{ from: "src/half.ts", to: "src/main.ts", typeOnly: false }] }]);
 });

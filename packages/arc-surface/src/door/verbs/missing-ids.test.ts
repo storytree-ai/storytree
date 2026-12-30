@@ -17,6 +17,8 @@ const WORDS: DoorWords = { door: "command", say: (step) => `storytree ${step.com
 
 const [arcId, increment, question] = ["arc_000000000000", "increment_000000000000", "question_000000000000"];
 
+const ASK = { title: "Which mailer?", stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both free", options: "1. Mailgun 2. SES" };
+
 function casesFor(arc: string, open: string) {
   const arcCases: [string, Record<string, unknown>][] = [
     ["show", {}],
@@ -109,6 +111,18 @@ test("3.117 · An arc, increment or question command given an id its library doe
     expected[`question ${name}`] = `no question "${question}" in project "${project}"`;
   }
 
+  const other = await library.createArc({ title: "Relaunch", intent: "Ship it again", endState: "It is back" });
+  const elsewhere = await library.addIncrement({ arc: other.id, title: "Sign-up page", objective: "Build it", body: "Steps." });
+  const holds: [string, string[], string][] = [
+    ["a missing increment", [increment], `no increment "${increment}" in project "${project}"`],
+    ["a real increment and then a missing one", [open.id, increment], `no increment "${increment}" in project "${project}"`],
+    ["an increment of another arc", [elsewhere.id], `${elsewhere.id} is not an increment on ${arc.id}: hold it afterwards with \`storytree arc increment edit ${elsewhere.id} --held-on <question>\``],
+  ];
+  for (const [label, hold, meant] of holds) {
+    said[`question new holding ${label}`] = await answerTo(["question"], "new", { ...ASK, arc: arc.id, hold });
+    expected[`question new holding ${label}`] = meant;
+  }
+
   const gh = path.join(folder, process.platform === "win32" ? "gh.exe" : "gh");
   if (process.platform === "win32") copyFileSync(process.execPath, gh);
   else symlinkSync(process.execPath, gh);
@@ -123,4 +137,5 @@ test("3.117 · An arc, increment or question command given an id its library doe
   expected["arc increment apply-pending of one gone as it applied"] = `no increment "${open.id}" in project "${project}"`;
 
   assert.deepEqual(said, expected);
+  assert.deepEqual(await library.list("question"), [], "no question was raised");
 });

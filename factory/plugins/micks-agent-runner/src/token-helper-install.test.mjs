@@ -4,7 +4,8 @@ import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { AGENT, COPY, HELPER, KEPT, PLUGIN, SOCKET, UNIT, installed, sandbox, trimmed, within } from "./fixtures/token-helper-installer.mjs";
+import { APP, KEYS } from "./fixtures/github-app.mjs";
+import { AGENT, COPY, HELPER, KEPT, PLUGIN, SOCKET, UNIT, installed, sandbox, within } from "./fixtures/token-helper-installer.mjs";
 
 const skip = process.platform !== "linux" && "platform:linux: box/token-helper/install.sh is the Mint box's bash script";
 const UNIT_SOURCE = join(PLUGIN, "box", "token-helper", `${HELPER}.service`);
@@ -20,7 +21,11 @@ const enablesService = (words) => words[0] === "systemctl" && words.includes("en
 test("20.9 · without --apply the installer prints its commands and runs none of them, changing nothing", { skip }, async (t) => {
   const box = await sandbox(t);
   const before = await box.contents();
+  for (const [file, text] of [["automation.json", JSON.stringify(APP)], ["automation.pem", KEYS.privateKey]]) {
+    assert.ok(before.includes(`${join(box.appFiles, file)} ${Buffer.from(text).toString("base64")}`), `what is compared holds ${file} and its contents`);
+  }
   const printed = await box.dryRun();
+  assert.ok(printed.lines.length > 0, "the dry run prints its commands");
   assert.deepEqual(printed.calls, [], "no system command ran");
   assert.deepEqual(await box.contents(), before);
 });
@@ -72,8 +77,8 @@ test("20.9 · the commands make the helper's own system user, add the agents' us
   assert.ok(linkAt >= 0, `links the socket: ${listed}`);
   assert.equal(commands[linkAt].at(-1), linkIn(box.home), "the link is helper.sock in the agents' user's App folder");
   assert.equal(readlinkSync(linkIn(box.home)), SOCKET, "and it is there after --apply, its folder made first");
-  for (const [path, entry] of entries) {
-    if (within(path, box.home) && entry.folder) assert.equal(entry.owner, AGENT, `${path}, made in the agents' user's home, is that user's`);
+  for (const made of [join(box.home, ".storytree"), join(box.home, ".storytree", "github-app")]) {
+    assert.equal(entries.get(made)?.owner, AGENT, `${made}, made in the agents' user's home, is that user's`);
   }
 
   const placed = [...entries.values()].flatMap((entry) => entry.at === undefined ? [] : [entry.at]);
@@ -121,6 +126,7 @@ test("20.9 · --apply can be run again over its own install", { skip }, async (t
   const again = await box.apply();
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(again.calls, again.printed);
+  assert.equal(again.printed.some((words) => words[0] === "useradd"), false, "the user that is there is not made again");
   assert.equal(readlinkSync(linkIn(box.home)), SOCKET);
 });
 
@@ -156,6 +162,7 @@ test("20.9 · --undo prints the commands that remove the link, the service and t
   assert.equal(install.status, 0, install.stderr);
   const undo = ["--undo", "--agents", AGENT];
   const before = await box.contents();
+  assert.ok(before.includes(`${linkIn(box.home)} -> ${SOCKET}`), "what is compared holds the link");
   const printed = await box.dryRun(undo);
   assert.deepEqual(printed.calls, [], "the dry run ran nothing");
   assert.deepEqual(await box.contents(), before, "the dry run changed nothing");
@@ -166,7 +173,7 @@ test("20.9 · --undo prints the commands that remove the link, the service and t
   const commands = applied.printed;
   const listed = said(commands);
   const removes = (words) => words.includes("rm") || words.includes("unlink");
-  const removed = commands.filter(removes).flatMap((words) => words.slice(1).filter((word) => word.startsWith("/")).map(trimmed));
+  const removed = commands.filter(removes).flatMap((words) => words.slice(1).filter((word) => word.startsWith("/")));
 
   assert.throws(() => lstatSync(linkIn(box.home)), { code: "ENOENT" }, `the link is gone: ${listed}`);
   assert.ok(removed.includes(UNIT), `removes the service file: ${listed}`);

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,7 +28,7 @@ test("30.12 · the line counts the live tickets waiting on the heavy-run lock's 
   });
   const tickets = async () => (await db.query("SELECT ticket, key, reason, machine, pid, held_at FROM lease_tickets WHERE key = ANY($1) ORDER BY ticket", [keys])).rows;
   const add = (to, pid, held = false) => db.query(`INSERT INTO lease_tickets (key, reason, machine, pid, held_at) VALUES ($1, '{}', $2, $3, ${held ? "now()" : "NULL"})`, [to, hostname(), pid]);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   await add(key, process.pid, true);
   await add(key, process.pid);
   await add(key, process.pid);

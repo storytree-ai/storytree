@@ -3297,3 +3297,22 @@ test("25.31 · a longer call does not answer an assertion whose old subject the 
   });
   assert.deepEqual(listedFor([first], ["assert.equal(f(a, x), 1)", "assert.equal(f(b), 3)"]), []);
 });
+
+test("25.31 · a gained argument on an expect whose resolves or rejects is added, dropped or swapped is still listed as removed, while one keeping the same resolves or rejects is not listed", () => {
+  const changes: Record<string, readonly [string, string, string]> = {
+    "resolves turned rejects": ["expect(f(a)).resolves.toEqual(1)", "expect(f(a, x)).rejects.toEqual(1)", "f(a)"],
+    "rejects turned resolves": ["expect(f(a)).rejects.toEqual(1)", "expect(f(a, x)).resolves.toEqual(1)", "f(a)"],
+    "resolves added": ["expect(f(a)).toEqual(1)", "expect(f(a, x)).resolves.toEqual(1)", "f(a)"],
+    "rejects added": ["expect(f(a)).toEqual(1)", "expect(f(a, x)).rejects.toEqual(1)", "f(a)"],
+    "resolves dropped": ["expect(f(a)).resolves.toEqual(1)", "expect(f(a, x)).toEqual(1)", "f(a)"],
+    "rejects dropped": ["expect(f(a)).rejects.toEqual(1)", "expect(f(a, x)).toEqual(1)", "f(a)"],
+    "resolves turned rejects behind a not": ["expect(f(a)).resolves.not.toBe(1)", "expect(f(a, x)).rejects.not.toBe(1)", "f(a)"],
+  };
+  assert.deepEqual(swappedForEach(changes), eachGone(changes));
+  const kept: Record<string, readonly [string, string]> = {
+    "resolves on both": ["expect(f(a)).resolves.toEqual(1)", "expect(f(a, x)).resolves.toEqual(1)"],
+    "rejects on both": ["expect(f(a)).rejects.toEqual(1)", "expect(f(a, x)).rejects.toEqual(1)"],
+    "rejects and not on both": ["expect(f(a)).rejects.not.toBe(1)", "expect(f(a, x)).rejects.not.toBe(1)"],
+  };
+  assert.deepEqual(swappedForEach(kept), noneListed(kept));
+});

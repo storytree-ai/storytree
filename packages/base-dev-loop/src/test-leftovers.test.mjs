@@ -10,6 +10,7 @@ import { start } from "@storytree/local-postgres";
 import pg from "pg";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
+import * as testLeftovers from "./test-leftovers.mjs";
 import { removeFolder, removeWhenFree, stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { killTree, runUnit } from "./unit-run.mjs";
 
@@ -161,8 +162,50 @@ test("4.20 · a unit's end stops every Postgres server running on a data folder 
   }
 });
 
+function deafServerUnit(steps) {
+  const root = folder(steps, "leftovers-unit-");
+  const server = `process.title = "postgres"; process.on("SIGQUIT", () => {}); require("node:fs").writeFileSync(process.argv[1], process.pid + "\\n"); process.stdout.write("ready"); setInterval(() => {}, 1_000);`;
+  writeFileSync(path.join(root, "server.test.mjs"), `import { spawn } from "node:child_process"; import { once } from "node:events"; import { mkdirSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os"; import path from "node:path"; import { test } from "node:test";
+test("leaves a server that ignores its stop", async () => {
+  const dataDir = path.join(tmpdir(), "db");
+  mkdirSync(dataDir);
+  writeFileSync(path.join(dataDir, "PG_VERSION"), "17\\n");
+  const child = spawn(process.execPath, ["-e", ${JSON.stringify(server)}, path.join(dataDir, "postmaster.pid")], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  await once(child.stdout, "data");
+  child.stdout.destroy();
+  child.unref();
+  writeFileSync("RECORD", JSON.stringify({ temp: tmpdir(), pid: child.pid }));
+});`);
+  return root;
+}
+
+test("4.20 · a real unit's end keeps its temp folder, and says why, while a server in it still runs after the stop", { timeout: 900_000, skip: process.platform !== "linux" && "platform:linux: the stand-in server is a node process the harness knows by its /proc name, which outlives the stop by ignoring SIGQUIT" }, async (t) => {
+  const steps = cleanups(t);
+  const errors = [];
+  t.mock.method(console, "error", (...args) => errors.push(args.map(String).join(" ")));
+  const root = deafServerUnit(steps);
+  const run = runUnit({ root, files: ["server.test.mjs"], env: process.env, hold: true, testLimitMs: SLOW_START_MS, unitLimitMs: SLOW_START_MS });
+  const seen = await untilRecord(root, run);
+  steps.push(() => removeTemp(seen.temp));
+  stopLater(steps, seen.pid);
+  const result = await run;
+  const dataDir = path.join(seen.temp, "db");
+
+  assert.equal(result.code, 0, result.output);
+  assert.equal(alive(seen.pid), true, `the stand-in server outlives the unit's end:\n${errors.join("\n")}`);
+  assert.ok(errors.includes(`test harness: could not stop the Postgres (pid ${seen.pid}) on ${dataDir}`), `the unit's end tried to stop it:\n${errors.join("\n")}`);
+  assert.equal(existsSync(seen.temp), true, `the unit's temp folder is kept while its server runs:\n${errors.join("\n")}`);
+  assert.equal(postmaster(dataDir), seen.pid, "with the postmaster.pid a later run finds the server by");
+  const kept = errors.filter((line) => line.startsWith(`test harness: kept ${seen.temp}: `));
+  assert.equal(kept.length, 1, `one line says the folder was kept:\n${errors.join("\n")}`);
+  assert.match(kept[0], STILL_RUNNING, "and that it was because the server still runs");
+});
+
 const SERVER = 999_999_999;
 const OWNER = 999_999_998;
+const UNREAD_SERVER = 999_999_997;
+const UNREAD = /command line (could not be|was not) read|could not read .*command line/i;
+const STILL_RUNNING = /still running|still runs|could not (be )?stop/i;
 const NO_TASK = "INFO: No tasks are running which match the specified criteria.\r\n";
 
 const failed = (message, code) => {
@@ -170,10 +213,10 @@ const failed = (message, code) => {
 };
 const timedOut = (command) => failed(`spawnSync ${command} ETIMEDOUT`, "ETIMEDOUT");
 
-function leftServer(dataDir) {
+function leftServer(dataDir, pid = SERVER) {
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(path.join(dataDir, "PG_VERSION"), "17\n");
-  writeFileSync(path.join(dataDir, "postmaster.pid"), `${SERVER}\n${dataDir}\n`);
+  writeFileSync(path.join(dataDir, "postmaster.pid"), `${pid}\n${dataDir}\n`);
 }
 
 function windowsHost({ tasklist = (at, answer) => answer(), powershell = (at, answer) => answer(), taskkill, signal, goneAt = Infinity } = {}) {
@@ -256,12 +299,12 @@ for (const [how, answers, reason] of [
   ["its taskkill returned", { taskkill: () => Buffer.alloc(0) }, ""],
   ["its taskkill and its kill by pid both threw", { taskkill: () => timedOut("taskkill"), signal: () => failed("kill EPERM", "EPERM") }, ": kill EPERM"],
 ]) {
-  test(`4.20 · 4.21 · a leftover Windows Postgres still running ten seconds after ${how} is logged as one that could not be stopped, with its pid and folder`, (t) => {
+  test(`4.20 · 4.21 · a leftover Windows Postgres still running ten seconds after ${how} is logged as one that could not be stopped, with its pid and folder, and is not returned as stopped`, (t) => {
     const fake = windowsPostgres(t, answers);
 
     const { stopped, logged } = stopLogged(fake);
 
-    assert.deepEqual(stopped, [{ dataDir: fake.dataDir, pid: SERVER }]);
+    assert.deepEqual(stopped, [], "a server that still runs was not stopped");
     assert.deepEqual(logged, [`could not stop the Postgres (pid ${SERVER}) on ${fake.dataDir}${reason}`]);
     assert.ok(fake.clock >= 10_000, `said only after waiting ten seconds, not ${fake.clock} ms`);
   });
@@ -326,6 +369,155 @@ test("4.20 · 4.21 · a leftover Windows process that goes between the tasklist 
   assert.deepEqual(fake.calls, [], "no taskkill on a pid that has gone");
   assert.deepEqual(fake.signals, [], "and no signal");
   assert.deepEqual(logged, [], "nothing is said of it, least of all that it was not stopped");
+});
+
+function endLogged(temp, fake) {
+  const logged = [];
+  testLeftovers.endUnitTemp(temp, { log: (message) => logged.push(message), host: fake.host });
+  return logged;
+}
+
+function keptReason(logged, temp) {
+  const kept = logged.filter((line) => line.startsWith("kept "));
+  assert.equal(kept.length, 1, `one line says a folder was kept:\n${logged.join("\n")}`);
+  const prefix = `kept ${temp}: `;
+  assert.equal(kept[0].slice(0, prefix.length), prefix, "and names the temp folder");
+  return kept[0].slice(prefix.length);
+}
+
+const recorded = (dataDir) => readFileSync(path.join(dataDir, "postmaster.pid"), "utf8");
+
+test("4.20 · a unit's end keeps the temp folder of a live process whose command line is never read, never signals it, and says why once", (t) => {
+  const fake = windowsPostgres(t, { powershell: () => "" });
+
+  const logged = endLogged(fake.root, fake);
+
+  assert.equal(existsSync(fake.root), true, `the temp folder is kept:\n${logged.join("\n")}`);
+  assert.equal(recorded(fake.dataDir), `${SERVER}\n${fake.dataDir}\n`, "with the postmaster.pid a later run finds the server by");
+  assert.deepEqual(fake.calls, [], "the unread pid gets no taskkill");
+  assert.deepEqual(fake.signals, [], "and no signal");
+  assert.match(keptReason(logged, fake.root), UNREAD, "because the command line was not read");
+});
+
+for (const [how, answers] of [
+  ["its taskkill returned", { taskkill: () => Buffer.alloc(0) }],
+  ["its taskkill and its kill by pid both threw", { taskkill: () => timedOut("taskkill"), signal: () => failed("kill EPERM", "EPERM") }],
+]) {
+  test(`4.20 · a unit's end keeps the temp folder of a server still running after ${how}, and says why once`, (t) => {
+    const fake = windowsPostgres(t, answers);
+
+    const logged = endLogged(fake.root, fake);
+
+    assert.equal(existsSync(fake.root), true, `the temp folder is kept:\n${logged.join("\n")}`);
+    assert.equal(recorded(fake.dataDir), `${SERVER}\n${fake.dataDir}\n`, "with the postmaster.pid a later run finds the server by");
+    assert.equal(fake.calls.length, 1, "the server was told to stop, once");
+    const reason = keptReason(logged, fake.root);
+    assert.match(reason, STILL_RUNNING, "because the server still runs");
+    assert.doesNotMatch(reason, UNREAD, "and not because it was unread, since it was read");
+  });
+}
+
+function addUnreadServer(fake) {
+  const dataDir = path.join(fake.root, "unread");
+  leftServer(dataDir, UNREAD_SERVER);
+  const { kill, run } = fake.host;
+  fake.host.kill = (pid, sent) => {
+    if (pid !== UNREAD_SERVER) return kill(pid, sent);
+    if (sent !== 0) fake.signals.push(sent);
+    return true;
+  };
+  fake.host.run = (command, args, options) => {
+    if (!args.join(" ").includes(String(UNREAD_SERVER))) return run(command, args, options);
+    if (command === "tasklist") return `"postgres.exe","${UNREAD_SERVER}"`;
+    if (command === "powershell.exe") return "";
+    fake.calls.push({ command, args, options });
+    return Buffer.alloc(0);
+  };
+  return dataDir;
+}
+
+for (const [first, answers] of [
+  ["one that was stopped", {}],
+  ["one still running after its stop", { taskkill: () => Buffer.alloc(0) }],
+]) {
+  test(`4.20 · a unit's end keeps a temp folder holding an unread server beside ${first}, and says so in one line`, (t) => {
+    const fake = windowsPostgres(t, answers);
+    const unread = addUnreadServer(fake);
+
+    const logged = endLogged(fake.root, fake);
+
+    assert.equal(existsSync(fake.root), true, `the temp folder is kept:\n${logged.join("\n")}`);
+    assert.equal(recorded(unread), `${UNREAD_SERVER}\n${unread}\n`, "with the unread server's postmaster.pid");
+    assert.deepEqual(fake.calls.map(({ args }) => args), [["/pid", String(SERVER), "/t", "/f"]], "only the server that was read is told to stop");
+    keptReason(logged, fake.root);
+  });
+}
+
+for (const [why, failing] of [
+  ["its command line could not be read", (stuck) => ({ powershell: (at, honest) => (stuck() ? "" : honest()) })],
+  ["it was still running after its stop", (stuck, stop) => ({ taskkill: () => (stuck() ? Buffer.alloc(0) : stop()) })],
+]) {
+  test(`4.20 · 4.21 · a temp folder a unit's end kept because ${why} is found by a later run's start, which stops the server and removes the folder`, (t) => {
+    const temp = folder(cleanups(t), "leftovers-temp-");
+    const used = path.join(temp, `st-unit-${deadPid()}-MmM444`);
+    const dataDir = path.join(used, "db");
+    leftServer(dataDir);
+    let stuck = true;
+    const fake = windowsHost(failing(() => stuck, () => {
+      fake.living = false;
+      return Buffer.alloc(0);
+    }));
+    const atEnd = endLogged(used, fake);
+    assert.equal(existsSync(used), true, `the unit's end keeps the folder:\n${atEnd.join("\n")}`);
+    assert.equal(fake.living, true, "with its server still running");
+
+    stuck = false;
+    const logged = [];
+    const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+
+    assert.deepEqual(swept, { stopped: [{ dataDir, pid: SERVER }], removed: [used] }, `the later run stops the server and removes its folder:\n${logged.join("\n")}`);
+    assert.equal(fake.living, false, "the server no longer runs");
+    assert.equal(existsSync(used), false, "and its folder is gone");
+  });
+}
+
+test("4.21 · a run's start keeps a gone run's temp folder whose server still runs after the stop, at any age, saying why, and a later run that can stop it removes the folder", (t) => {
+  const temp = folder(cleanups(t), "leftovers-temp-");
+  const used = path.join(temp, `st-unit-${deadPid()}-NnN555`);
+  const dataDir = path.join(used, "db");
+  leftServer(dataDir);
+  const idle = path.join(temp, `st-unit-${deadPid()}-OoO666`);
+  mkdirSync(idle);
+  const old = new Date(Date.now() - 4 * DAY);
+  utimesSync(used, old, old);
+  let stuck = true;
+  const fake = windowsHost({
+    taskkill: () => {
+      if (!stuck) fake.living = false;
+      return Buffer.alloc(0);
+    },
+  });
+  const sweep = () => {
+    const logged = [];
+    const swept = sweepLeftovers({ tmp: temp, log: (message) => logged.push(message), host: fake.host });
+    return { swept, logged };
+  };
+
+  const first = sweep();
+
+  assert.equal(existsSync(used), true, `the folder of the server still running is kept:\n${first.logged.join("\n")}`);
+  assert.equal(recorded(dataDir), `${SERVER}\n${dataDir}\n`, "with the postmaster.pid a later run finds the server by");
+  assert.deepEqual(first.swept, { stopped: [], removed: [idle] }, "it is reported neither stopped nor removed, while the gone run's folder with no server is removed");
+  const reason = keptReason(first.logged, used);
+  assert.match(reason, STILL_RUNNING, "because the server still runs");
+  assert.doesNotMatch(reason, UNREAD, "and not because it was unread, since it was read");
+
+  stuck = false;
+  const later = sweep();
+
+  assert.deepEqual(later.swept, { stopped: [{ dataDir, pid: SERVER }], removed: [used] }, `the later run stops the server and removes its folder:\n${later.logged.join("\n")}`);
+  assert.equal(existsSync(used), false, "and its folder is gone");
+  assert.deepEqual(later.logged.filter((line) => line.startsWith("kept ")), [], "which is no longer said to be kept");
 });
 
 test("4.22 · a run's start keeps an old scratch folder whose live server's owner is alive when the server's command line is not read on the first try", (t) => {

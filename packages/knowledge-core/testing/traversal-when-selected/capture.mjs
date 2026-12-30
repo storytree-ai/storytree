@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { buildFolder, captureOutput, captureSeed, runCapture, seedFile } from '../../../../apps/desktop/src/capture/index.ts';
 import { sessionColour } from '../../../session-management/src/fold/readings.ts';
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../evidence', 'traversal-when-selected');
 const label = process.argv[2];

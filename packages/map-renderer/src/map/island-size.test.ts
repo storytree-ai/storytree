@@ -7,16 +7,10 @@ import { buildPlanetPathways } from "@storytree/forest-world/geometry";
 
 import { forestScene, islandArea, LAND_PER_LINE, MIN_ISLAND_AREA, storyNodes } from "@storytree/forest";
 import { SHEET_RADIUS } from "@storytree/forest-world/planet";
-import { PLACE_WIDTH, type CapabilityWord } from "@storytree/forest-world/scene";
+import type { CapabilityWord } from "@storytree/forest-world/scene";
+import { drawnScene } from "./drawn-scene.js";
 import { sheetLayout } from "./sheet-navigation.js";
 import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, StorySurvey } from "@storytree/library";
-
-type Seam = typeof import("./drawn-scene.js");
-const seam: Partial<Seam> & { refused?: string } = await import("./drawn-scene.js").catch((error: Error) => ({ refused: error.message }));
-function drawnScene(scene: Parameters<Seam["drawnScene"]>[0]): ReturnType<Seam["drawnScene"]> {
-  assert.equal(typeof seam.drawnScene, "function", `drawn-scene.ts exports drawnScene(scene) ${seam.refused ?? ""}`);
-  return seam.drawnScene!(scene);
-}
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const capability = (id: string) => ({ id, title: id, dependsOn: [], proposed: true, status: "proposed" as const, contracts: [], health });
@@ -65,7 +59,7 @@ test("3.19 an island of many small files keeps the land its lines give it: it ne
   assert.equal(scene.islands[0]!.area, islandArea(400));
 });
 
-const STEP = PLACE_WIDTH * Math.sqrt(800 / 318);
+const STEP = 25.377650742980613;
 const placed: AnnotatedStory[] = [
   { id: "big", title: "big", health, capabilities: [capability("big1")] },
   { id: "tiny", title: "tiny", health, capabilities: [capability("tiny1")] },

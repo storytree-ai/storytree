@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { resultsTable as gateTable } from "./gate.mjs";
-import { changedFiles, classify, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
+import { changedFiles, classify, classifyGraph, namedFolders, parseTestArgs, planRun, readImportGraph, readWorkspace, RERUN_HINT, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
 import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
 
 const UP = "../../" + "../";
@@ -295,6 +295,19 @@ test("2.5 a file named to run alone is a unit of its own whenever its package ru
   assert.deepEqual(unitGlobs("packages/forest", { root, alone }).sort(), ["packages/forest/src/d.test.ts", "packages/forest/src/more.test.mjs", "packages/forest/src/view/other.test.ts"]);
   assert.deepEqual(unitGlobs("packages/forest/src/view/proof.test.ts", { root, alone }), ["packages/forest/src/view/proof.test.ts"]);
   assert.ok(unitGlobs("packages/library", { root, alone }).includes("packages/library/src/**/*.test.ts"), "a package with no file to run alone keeps its globs");
+});
+
+test("2.5 · a graph decision whose only selected file in a package is a run-alone file runs exactly that file, without the package's unit or a run-alone file it does not select", (t) => {
+  const root = fixture(t);
+  write(root, "packages/forest/src/view/proof.test.ts", "");
+  write(root, "packages/forest/src/view/unselected.test.ts", "");
+  write(root, "packages/library/src/slow.test.ts", "");
+  const ws = readWorkspace(root);
+  const alone = ["packages/forest/src/view/proof.test.ts", "packages/forest/src/view/unselected.test.ts", "packages/library/src/slow.test.ts"];
+  const decision = classifyGraph(["packages/forest/src/view/proof.test.ts"], ws, readImportGraph(root, ws));
+  assert.deepEqual([decision.mode, decision.select], ["graph", { "packages/forest": ["packages/forest/src/view/proof.test.ts"] }]);
+
+  assert.deepEqual(planRun({ root, workspace: ws, decision, alone }).units, ["packages/forest/src/view/proof.test.ts"]);
 });
 
 test("2.8 a package folder named to pnpm test runs that package, and any other folder is refused naming what the command takes", (t) => {

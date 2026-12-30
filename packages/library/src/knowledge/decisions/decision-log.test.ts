@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { byCreation, MemoryTransactions, NumberTakenError, SchemaError, SchemaRecords, type Transactions } from "../../records/index.js";
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { Knowledge, SupersessionLoopError } from "../index.js";
 
 interface Library {
@@ -60,19 +61,8 @@ const postgres: Backend = {
 
 const DECIDE = { title: "Send through Mailgun", text: "Its API is the simplest.", status: "accepted" } as const;
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("31.2", "decisions recorded at once from separate connections get distinct numbers, each higher than any before, never reused", async ({ knowledge, other, records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("31.2 decisions recorded at once from separate connections get distinct numbers, each higher than any before, never reused", () => withLibrary(backend, async ({ knowledge, other, records, transactions }) => {
     const first = await knowledge.recordDecision(DECIDE);
     assert.equal(first.fields.number, 1, "a project's first decision is number 1");
 
@@ -98,9 +88,9 @@ for (const backend of [memory, postgres]) {
     }
     assert.deepEqual(await records.get(first.id), first);
     assert.deepEqual(await transactions.history(), history, "refused number edits write nothing");
-  });
+  }));
 
-  contract("31.7", "storytree switches once to a stored floor; concurrent decisions exceed it and every held number", async ({ records, transactions, knowledge }) => {
+  test("31.7 storytree switches once to a stored floor; concurrent decisions exceed it and every held number", () => withLibrary(backend, async ({ records, transactions, knowledge }) => {
     const own = new Knowledge(records, "storytree");
     const other = new Knowledge(new SchemaRecords(transactions, LIBRARY_SCHEMA), "storytree");
     const before = await transactions.history();
@@ -132,9 +122,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(own.recordDecision({ ...DECIDE, number: 710 }), NumberTakenError);
     assert.equal((await own.recordDecision({ ...DECIDE, number: 659 })).fields.number, 659, "explicit free numbers still work");
     assert.equal((await own.recordDecision({ ...DECIDE, number: 5000 })).fields.number, 5000, "health never reserves a decision number");
-  });
+  }));
 
-  contract("31.3", "a decision is superseded exactly when an accepted decision names it in supersedes; it stays readable, and a supersession loop is refused", async ({ knowledge, records, transactions }) => {
+  test("31.3 a decision is superseded exactly when an accepted decision names it in supersedes; it stays readable, and a supersession loop is refused", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const old = await knowledge.recordDecision({ ...DECIDE, frontCoverOf: story.id });
     assert.equal((await knowledge.decision(old.id))?.status, "accepted");
@@ -158,9 +148,9 @@ for (const backend of [memory, postgres]) {
     );
     await assert.rejects(knowledge.editNote(old.id, { supersedes: [old.id], justifications: { [old.id]: "A loop, refused." } }), SupersessionLoopError);
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("31.10", "decisions() gives every live decision's view in one reading, oldest first, as decision(id) does", async ({ knowledge }) => {
+  test("31.10 decisions() gives every live decision's view in one reading, oldest first, as decision(id) does", () => withLibrary(backend, async ({ knowledge }) => {
     const old = await knowledge.recordDecision(DECIDE);
     const next = await knowledge.recordDecision({ ...DECIDE, title: "Send through SES", supersedes: [old.id], justifications: { [old.id]: "SES replaces Mailgun." } });
     const open = await knowledge.recordDecision({ ...DECIDE, title: "Queue the mail", status: "proposed" });
@@ -170,9 +160,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(views, await Promise.all(records.map(({ id }) => knowledge.decision(id))), "oldest first, each as decision(id) reads it");
     const status = Object.fromEntries(views.map((view) => [view.record.id, view.status]));
     assert.deepEqual(status, { [old.id]: "superseded", [next.id]: "accepted", [open.id]: "proposed" });
-  });
+  }));
 
-  contract("31.4", "status and the load-bearing mark are stored and read back, and a decision written before status was is upgraded to carry one", async ({ knowledge, records, transactions }) => {
+  test("31.4 status and the load-bearing mark are stored and read back, and a decision written before status was is upgraded to carry one", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const history = await transactions.history();
     await assert.rejects(
       knowledge.recordDecision({ title: "No status", text: "?" } as never),
@@ -200,9 +190,9 @@ for (const backend of [memory, postgres]) {
     const upgraded = await records.get("decision-old");
     assert.equal(upgraded?.version, 3);
     assert.equal(upgraded?.type === "decision" && upgraded.fields.status, "accepted", "what was recorded as decided reads accepted");
-  });
+  }));
 
-  contract("31.34", "a decision's front cover is a list: one id or several is stored as a list, a version 2 decision with one id reads back as a one-id list, and frontCovers returns a two-shelf decision on each shelf", async ({ knowledge, records, transactions }) => {
+  test("31.34 a decision's front cover is a list: one id or several is stored as a list, a version 2 decision with one id reads back as a one-id list, and frontCovers returns a two-shelf decision on each shelf", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const form = await records.create("capability", { title: "Email form", story: story.id, proposed: true });
     const login = await records.create("capability", { title: "Login", story: story.id, proposed: true });
@@ -227,9 +217,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual((moved?.fields as { frontCoverOf?: unknown } | undefined)?.frontCoverOf, [login.id, story.id]);
     assert.deepEqual((await knowledge.frontCovers(form.id)).map(({ id }) => id), [both.id]);
     assert.deepEqual((await knowledge.frontCovers(login.id)).map(({ id }) => id), [single, both].sort(byCreation).map(({ id }) => id));
-  });
+  }));
 
-  contract("31.35", "a decision may carry the whole-project mark, and one carrying both a front cover and the mark is refused, nothing written", async ({ knowledge, records, transactions }) => {
+  test("31.35 a decision may carry the whole-project mark, and one carrying both a front cover and the mark is refused, nothing written", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const marked = await knowledge.recordDecision({ ...DECIDE, title: "Everything is tested", wholeProject: true });
     assert.equal(marked.fields.wholeProject, true);
@@ -257,9 +247,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(movedFields?.wholeProject, true);
     assert.equal(movedFields?.frontCoverOf, undefined, "taking the mark leaves the shelf");
     assert.deepEqual(await knowledge.frontCovers(story.id), []);
-  });
+  }));
 
-  contract("31.5", "a decision may carry one composed statement, read as stale once the decision's text changed after it, and the full text is always readable", async ({ knowledge }) => {
+  test("31.5 a decision may carry one composed statement, read as stale once the decision's text changed after it, and the full text is always readable", () => withLibrary(backend, async ({ knowledge }) => {
     const decision = await knowledge.recordDecision(DECIDE);
     assert.equal((await knowledge.decision(decision.id))?.composed, undefined, "none until one is composed");
 
@@ -279,9 +269,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(stale?.composed?.statement, "All mail goes through Mailgun.", "kept, marked stale");
     assert.equal(stale?.record.fields.text, "Its API is the simplest, and it is cheap.", "and the full text reads as it is");
     assert.equal(await knowledge.composeStatement("decision_000000000000", "?"), null);
-  });
+  }));
 
-  contract("31.12", "a decision carried over from 0.2 is stamped brought-across, pointing at its 0.2 record and the basis 0.2 gave, in place of the owner's words", async ({ knowledge, records, transactions }) => {
+  test("31.12 a decision carried over from 0.2 is stamped brought-across, pointing at its 0.2 record and the basis 0.2 gave, in place of the owner's words", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const stamp = { scribedBy: "cli@main", at: "2026-11-05" };
     const carried = await knowledge.recordDecision({
       ...DECIDE,
@@ -302,9 +292,9 @@ for (const backend of [memory, postgres]) {
       "the refusal of an unknown basis names brought-across among the five",
     );
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("31.16", "a supersedesClauses entry names a live decision and clauses D<n>, or nothing is written; one naming no clause is partial and leaves the decision current", async ({ knowledge, transactions }) => {
+  test("31.16 a supersedesClauses entry names a live decision and clauses D<n>, or nothing is written; one naming no clause is partial and leaves the decision current", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const scoped = await knowledge.recordDecision(DECIDE);
     const partly = await knowledge.recordDecision({ ...DECIDE, title: "Mail from a queue" });
     const term = await knowledge.defineTerm({ term: "Mail", meaning: "Email." });
@@ -322,18 +312,18 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(knowledge.recordDecision({ ...DECIDE, supersedesClauses: [{ decision: scoped.id, clauses: ["2"] as never }], justifications: { [scoped.id]: "A clause misnamed." } }), /supersedesClauses/, "a clause is named D<n>");
     await assert.rejects(knowledge.editNote(by.id, { supersedesClauses: [{ decision: "decision_000000000000" }], justifications: { decision_000000000000: "A missing decision." } }), /supersedesClauses/, "an edit names a live decision too");
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("31.19", "a decision given a new narrows, recorded or edited, is refused naming supersedesClauses, and nothing is written", async ({ knowledge, transactions }) => {
+  test("31.19 a decision given a new narrows, recorded or edited, is refused naming supersedesClauses, and nothing is written", () => withLibrary(backend, async ({ knowledge, transactions }) => {
     const narrowed = await knowledge.recordDecision(DECIDE);
     const other = await knowledge.recordDecision({ ...DECIDE, title: "Send through SES" });
     const history = await transactions.history();
     await assert.rejects(knowledge.recordDecision({ ...DECIDE, title: "Receipts only", narrows: [narrowed.id], justifications: { [narrowed.id]: "Receipts narrow it." } }), /supersedesClauses/);
     await assert.rejects(knowledge.editNote(other.id, { narrows: [narrowed.id], justifications: { [narrowed.id]: "SES narrows it." } }), /supersedesClauses/);
     assert.deepEqual(await transactions.history(), history, "nothing was written");
-  });
+  }));
 
-  contract("31.31", "a decision recorded with a link, supersedes or supersedesClauses entry to a decision and no justification for that target is refused, naming justification, the target and the justifications to pass, with nothing written; recorded with one it is stored, and a link to a definition needs none", async ({ knowledge, records, transactions }) => {
+  test("31.31 a decision recorded with a link, supersedes or supersedesClauses entry to a decision and no justification for that target is refused, naming justification, the target and the justifications to pass, with nothing written; recorded with one it is stored, and a link to a definition needs none", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const target = await knowledge.recordDecision(DECIDE);
     const other = await knowledge.recordDecision({ ...DECIDE, title: "Send through SES" });
     const term = await knowledge.defineTerm({ term: "Mail", meaning: "Email." });
@@ -356,5 +346,5 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual([stored?.links, stored?.justifications], [[target.id, term.id], { [target.id]: why }], "stored with its justification, keyed by its target");
     const plain = await knowledge.recordDecision({ ...DECIDE, title: "Log mail", links: [term.id] });
     assert.deepEqual(plain.fields.links, [term.id], "a link to a definition needs no justification");
-  });
-}
+  }));
+});

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, SchemaRecords, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { Knowledge } from "../index.js";
 
 interface Library {
@@ -49,19 +50,8 @@ const postgres: Backend = {
   },
 };
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("6.10", "related ranks the other artifacts by likeness to one, saying of each whether a link joins them either way; unlinked shows only those no link reaches", async ({ knowledge, records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("6.10 related ranks the other artifacts by likeness to one, saying of each whether a link joins them either way; unlinked shows only those no link reaches", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const source = await knowledge.writeKnowledge("principle", {
       title: "Confirmation email bounces",
       description: "Mailgun bounces the sign-up confirmation email when the domain is unverified",
@@ -121,9 +111,9 @@ for (const backend of [memory, postgres]) {
     const story = await records.create("story", { title: "Mailgun sign-up" });
     assert.equal(await knowledge.related(story.id), null, "a story is not an artifact");
     assert.equal((await transactions.history()).length, history.length + 3, "only the three writes above were written: the reads wrote nothing");
-  });
+  }));
 
-  contract("6.11", "searchEach and relatedEach answer as search and related would for each, in order, from one reading of the artifacts; relatedEach leaves out an id that is no live artifact", async ({ knowledge, records }) => {
+  test("6.11 searchEach and relatedEach answer as search and related would for each, in order, from one reading of the artifacts; relatedEach leaves out an id that is no live artifact", () => withLibrary(backend, async ({ knowledge, records }) => {
     const source = await knowledge.writeKnowledge("principle", { title: "Confirmation email bounces", description: "Mailgun bounces the confirmation email", statement: "An unverified mailgun domain bounces email", why: "No confirmation arrives", howToApply: "Verify the domain first" });
     const other = await knowledge.recordDecision({ status: "accepted", title: "Verify the mailgun domain", text: "Unverified domains bounce every confirmation email." });
     await knowledge.defineTerm({ term: "Planet", meaning: "The forest drawn as a globe" });
@@ -154,5 +144,5 @@ for (const backend of [memory, postgres]) {
     assert.equal(reads, one, "related for two artifacts reads them once");
     records.list = list;
     assert.deepEqual(related, [await knowledge.related(source.id, { unlinked: true }), await knowledge.related(other.id, { unlinked: true })], "in order, the story left out");
-  });
-}
+  }));
+});

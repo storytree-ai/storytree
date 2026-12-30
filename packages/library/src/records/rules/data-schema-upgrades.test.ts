@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { z } from "zod";
 
 import { pluginSchema, RECORD_SCHEMAS, SCHEMA_VERSIONS } from "../../project/index.js";
 import { withCountedProject } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { MissingUpgradeError, SchemaError, SchemaRecords, type FieldsOf, type LibrarySchema, type PluginRecordKind, type RecordType } from "./index.js";
-import { BACKENDS, type Library, MINIMAL, schemaError, unknownType, untyped } from "./testing/schema-library.js";
+import { BACKENDS, MINIMAL, schemaError, unknownType, untyped } from "./testing/schema-library.js";
 
 function pick(fields: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(names.filter((name) => Object.hasOwn(fields, name)).map((name) => [name, fields[name]]));
@@ -72,19 +73,8 @@ function missingUpgrade(id: string, type: RecordType, from: number, knownVersion
   };
 }
 
-for (const backend of BACKENDS) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("3.7", "a record written on an older version of its type is read upgraded to the current one, step by step", async ({ records, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("3.7 a record written on an older version of its type is read upgraded to the current one, step by step", () => withLibrary(backend, async ({ records, transactions }) => {
     const signUp = await transactions.save({ id: "story-1", type: "story", version: SCHEMA_VERSIONS.story, fields: { title: "Visitor can sign up" } });
     const pay = await transactions.save({ id: "story-2", type: "story", version: SCHEMA_VERSIONS.story, fields: { title: "Visitor can pay", description: "By card" } });
     const before = await transactions.history();
@@ -112,9 +102,9 @@ for (const backend of BACKENDS) {
 
     assert.deepEqual(await transactions.get("story-1"), signUp);
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
-  });
+  }));
 
-  contract("3.7", "a story stored with its retired risk reading reads upgraded without it, keeping its guardrails and leaving storage and history unchanged", async ({ records, transactions }) => {
+  test("3.7 a story stored with its retired risk reading reads upgraded without it, keeping its guardrails and leaving storage and history unchanged", () => withLibrary(backend, async ({ records, transactions }) => {
     const stored = await transactions.save({
       id: "story-risk",
       type: "story",
@@ -136,9 +126,9 @@ for (const backend of BACKENDS) {
     });
     assert.deepEqual(await transactions.get(stored.id), stored, "the stored record keeps its old version and reading");
     assert.deepEqual(await transactions.history(), before, "history is never upgraded");
-  });
+  }));
 
-  contract("3.7", "an increment stored with its retired risk line reads upgraded without it, keeping its escape and leaving storage and history unchanged", async ({ records, transactions }) => {
+  test("3.7 an increment stored with its retired risk line reads upgraded without it, keeping its escape and leaving storage and history unchanged", () => withLibrary(backend, async ({ records, transactions }) => {
     const stored = await transactions.save({
       id: "increment-risk",
       type: "increment",
@@ -168,9 +158,9 @@ for (const backend of BACKENDS) {
     });
     assert.deepEqual(await transactions.get(stored.id), stored, "the stored record keeps its old version and line");
     assert.deepEqual(await transactions.history(), before, "history is never upgraded");
-  });
+  }));
 
-  contract("3.8", "editing an older record merges onto its upgraded fields and stores it on the current version, in place", async ({ transactions }) => {
+  test("3.8 editing an older record merges onto its upgraded fields and stores it on the current version, in place", () => withLibrary(backend, async ({ transactions }) => {
     const written = await transactions.save({ id: "story-1", type: "story", version: SCHEMA_VERSIONS.story, fields: { title: "Visitor can sign up", description: "With email" } });
     const later = new SchemaRecords(transactions, STORY_V2);
 
@@ -188,9 +178,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(later.edit("story-2", untyped({ summary: undefined })), schemaError("story", ["summary"]));
     assert.deepEqual(await transactions.get("story-2"), other, "still on version 1, unchanged");
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
-  });
+  }));
 
-  contract("3.9", "an older record with no upgrade step to the current version is refused, naming the missing step", async ({ transactions }) => {
+  test("3.9 an older record with no upgrade step to the current version is refused, naming the missing step", () => withLibrary(backend, async ({ transactions }) => {
     const written = await transactions.save({ id: "story-1", type: "story", version: SCHEMA_VERSIONS.story, fields: MINIMAL.story });
     const before = await transactions.history();
     const stepless = new SchemaRecords(transactions, { ...STORY_V2, upgrades: [] });
@@ -200,9 +190,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(stepless.edit("story-1", untyped({ summary: "Anything" })), missingUpgrade("story-1", "story", SCHEMA_VERSIONS.story, SCHEMA_VERSIONS.story + 1));
     assert.deepEqual(await transactions.get("story-1"), written, "the record is unchanged");
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
-  });
+  }));
 
-  contract("4.57", "a story and a capability carry their prose as text, read back whole and in order; one written without it reads as before", async ({ records }) => {
+  test("4.57 a story and a capability carry their prose as text, read back whole and in order; one written without it reads as before", () => withLibrary(backend, async ({ records }) => {
     const prose = "An opening paragraph.\n\n- **A list item,** wrapped\n  onto a second line.\n\n## A closing section\n\nIts body.";
     await records.create("story", MINIMAL.story, { id: "story-old" });
     await records.create("story", { ...MINIMAL.story, text: prose }, { id: "story-1" });
@@ -214,9 +204,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await records.get("story-old"))?.fields, MINIMAL.story, "a story written before stories carried text reads as it was");
     await records.edit("story-old", { text: "Added later." });
     assert.equal(await textOf("story-old"), "Added later.");
-  });
+  }));
 
-  contract("4.59", "a contract belongs to exactly one capability or one edge: naming both or neither is refused, naming the field, with nothing written; an edge is a from and a to capability with an optional description", async ({ records, transactions }) => {
+  test("4.59 a contract belongs to exactly one capability or one edge: naming both or neither is refused, naming the field, with nothing written; an edge is a from and a to capability with an optional description", () => withLibrary(backend, async ({ records, transactions }) => {
     const edge = await records.create("edge", { from: "capability-1", to: "capability-0", description: "Reads the saved form" }, { id: "edge-1" });
     assert.deepEqual(edge.fields, { from: "capability-1", to: "capability-0", description: "Reads the saved form" });
     const onEdge = await records.create("contract", { title: "1.4 · The form's fields arrive whole", edge: "edge-1" }, { id: "contract-edge" });
@@ -229,9 +219,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(records.create("edge", untyped({ from: "capability-1" })), schemaError("edge", ["to"]));
     await assert.rejects(records.create("edge", untyped({ from: "capability-1", to: "capability-0", contracts: [] })), schemaError("edge", ["contracts"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.60", "a contract's proof can name observability as proof with its freshness and the watcher that records its readings; one without them, or another proof carrying them, is refused", async ({ records, transactions }) => {
+  test("4.60 a contract's proof can name observability as proof with its freshness and the watcher that records its readings; one without them, or another proof carrying them, is refused", () => withLibrary(backend, async ({ records, transactions }) => {
     const observed = { by: "observability-as-proof", reason: "Only the laptop and the box together show it.", freshness: "2d", watcher: "the Mint box's activity watcher" } as const;
     const saved = await records.create("contract", { title: "2.5 · Two machines' lines read back in order", capability: "capability-1", proof: observed }, { id: "contract-observed" });
     assert.deepEqual((await records.get(saved.id))?.fields, { title: "2.5 · Two machines' lines read back in order", capability: "capability-1", proof: observed });
@@ -245,9 +235,9 @@ for (const backend of BACKENDS) {
       await assert.rejects(records.create("contract", untyped({ title: "1.1 · Refused", capability: "capability-1", proof })), (error) => error instanceof SchemaError && error.fields.some((field) => field.startsWith("proof")), JSON.stringify(proof));
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("3.23", "a decision's justification of a link is at most two lines of at most 200 characters each: two lines read back as written, three lines, a 201-character line or a blank one are refused naming justifications, with nothing written", async ({ records, transactions }) => {
+  test("3.23 a decision's justification of a link is at most two lines of at most 200 characters each: two lines read back as written, three lines, a 201-character line or a blank one are refused naming justifications, with nothing written", () => withLibrary(backend, async ({ records, transactions }) => {
     const target = await records.create("decision", MINIMAL.decision, { id: "decision-target" });
     const twoLines = "Follow it for the queue's retry rule.\nLinked because this decision sends through that queue.";
     const saved = await records.create("decision", { ...MINIMAL.decision, title: "Retry twice", links: [target.id], justifications: { [target.id]: twoLines } } as FieldsOf<"decision">, { id: "decision-linking" });
@@ -266,9 +256,9 @@ for (const backend of BACKENDS) {
     }
     await assert.rejects(records.edit("decision-linking", { justifications: { [target.id]: "One.\nTwo.\nThree." } } as never), (error) => error instanceof SchemaError && error.fields.some((field) => field.startsWith("justifications")), "an edit to three lines is refused too");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.58", "a story or capability carries its own guardrails, each a check and the change or release that triggers it; a value out of range is refused and named, and one written without them reads as before", async ({ records, transactions }) => {
+  test("4.58 a story or capability carries its own guardrails, each a check and the change or release that triggers it; a value out of range is refused and named, and one written without them reads as before", () => withLibrary(backend, async ({ records, transactions }) => {
     const guardrails: { check: string; trigger: "change" | "release" }[] = [
       { check: "a model drives the real app through the change", trigger: "change" },
       { check: "a fresh-install sweep", trigger: "release" },
@@ -290,8 +280,8 @@ for (const backend of BACKENDS) {
     }
     await assert.rejects(records.edit("capability-1", untyped({ guardrails: [{ check: "a sweep" }] })), schemaError("capability", ["guardrails"]));
     assert.deepEqual(await transactions.history(), before, "nothing refused was written");
-  });
-  contract("3.15", "a kind a plugin declares, `<plugin>.<kind>` with its fields' shape as JSON Schema, is written and read back like a core kind, and read upgraded by the steps its plugin declares as data", async ({ transactions }) => {
+  }));
+  test("3.15 a kind a plugin declares, `<plugin>.<kind>` with its fields' shape as JSON Schema, is written and read back like a core kind, and read upgraded by the steps its plugin declares as data", () => withLibrary(backend, async ({ transactions }) => {
     const voice = new SchemaRecords(transactions, pluginSchema([VOICE_NOTE]));
     const note = await voice.create(plugin("voice.note"), untyped({ text: "Call the bank", heard: false }));
     assert.match(note.id, /^voice\.note_[0-9a-f]{12}$/);
@@ -310,17 +300,17 @@ for (const backend of BACKENDS) {
     assert.throws(() => pluginSchema([{ ...VOICE_NOTE, kind: "note" }]), /"note" is not named <plugin>\.<kind>/);
     assert.throws(() => pluginSchema([VOICE_NOTE, VOICE_NOTE]), /"voice\.note" is declared twice/);
     assert.throws(() => pluginSchema([{ ...VOICE_NOTE, fields: { type: "string" } }]), /"voice\.note"'s fields must be a JSON Schema of type "object"/);
-  });
+  }));
 
-  contract("3.16", "a dotted kind no loaded plugin declared is refused on write, and nothing is written", async ({ records, transactions }) => {
+  test("3.16 a dotted kind no loaded plugin declared is refused on write, and nothing is written", () => withLibrary(backend, async ({ records, transactions }) => {
     const before = await transactions.history();
     await assert.rejects(records.create(plugin("voice.note"), untyped({ text: "Call the bank" })), unknownType("voice.note"));
     const voice = new SchemaRecords(transactions, pluginSchema([VOICE_NOTE]));
     await assert.rejects(voice.create(plugin("voice.memo"), untyped({ text: "Call the bank" })), unknownType("voice.memo"));
     assert.deepEqual(await transactions.history(), before, "nothing refused was written");
-  });
+  }));
 
-  contract("3.17", "a write that breaks the shape its plugin declared is refused, naming each field at fault, and nothing is written", async ({ transactions }) => {
+  test("3.17 a write that breaks the shape its plugin declared is refused, naming each field at fault, and nothing is written", () => withLibrary(backend, async ({ transactions }) => {
     const voice = new SchemaRecords(transactions, pluginSchema([VOICE_NOTE]));
     const note = await voice.create(plugin("voice.note"), untyped({ text: "Call the bank" }), { id: "voice.note_1" });
     const before = await transactions.history();
@@ -330,9 +320,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(voice.edit(note.id, untyped({ text: "" })), schemaError("voice.note", ["text"]));
     assert.deepEqual(await transactions.get(note.id), note);
     assert.deepEqual(await transactions.history(), before, "nothing refused was written");
-  });
+  }));
 
-  contract("3.18", "a plugin kind no loaded plugin declares reads dormant: kept intact and readable by id, hidden from lists, refused an edit; declared again, its records read as before", async ({ records, transactions }) => {
+  test("3.18 a plugin kind no loaded plugin declares reads dormant: kept intact and readable by id, hidden from lists, refused an edit; declared again, its records read as before", () => withLibrary(backend, async ({ records, transactions }) => {
     const voice = new SchemaRecords(transactions, pluginSchema([VOICE_NOTE]));
     const note = await voice.create(plugin("voice.note"), untyped({ text: "Call the bank" }), { id: "voice.note_1" });
 
@@ -347,8 +337,8 @@ for (const backend of BACKENDS) {
     const again = new SchemaRecords(transactions, pluginSchema([VOICE_NOTE]));
     assert.deepEqual(await again.get(note.id), note);
     assert.deepEqual(await again.list(plugin("voice.note")), [note]);
-  });
-}
+  }));
+});
 
 test("3.20 · a projected read of records stored on an older version of their type comes back as the same fields of them upgraded, and takes no more bytes than of the same records stored on the current one", async () => {
   await withCountedProject(async ({ records, transactions }, received) => {

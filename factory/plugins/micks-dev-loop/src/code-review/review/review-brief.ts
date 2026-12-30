@@ -10,7 +10,7 @@ import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRe
 import { AGENTIC, driveStates, failedIn, passedIn, unread } from "./review-drives.js";
 import { propertiesOf, redsOf } from "./review-reds.js";
 import { ORDINARY, UNREACHABLE } from "./review-reach.js";
-import { unkeptRuns } from "./review-evidence.js";
+import { evidenceLinks, unkeptRuns } from "./review-evidence.js";
 import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
 import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
 import { planChanges } from "./review-git.js";
@@ -270,6 +270,7 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
   const files = [...new Set(whole.flatMap(diffFiles))].sort();
   const { addedByPlan } = fields as { addedByPlan?: string[] };
   const { noneNeeded } = increment.fields as { noneNeeded?: string };
+  const evidence = coded ? evidenceLinks(increment.fields) : [];
   const brief: Brief = {
     project, change, iteration: all + 1, diff: newer ?? cut(diff), ...(slice === undefined ? {} : { files }), ...(isDrill(change) ? { drill: true as const } : {}), ...(typeof read === "string" ? { given: true as const } : {}), ...(slice === undefined ? {} : { slice }), ...(base === undefined ? {} : { base }),
     ...(mark === undefined ? {} : { mark }), ...(since === undefined ? {} : { since }),
@@ -298,6 +299,7 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
     ...(grant === undefined ? {} : { grant }),
     ...(unverified.length === 0 ? {} : { unverified }),
     ...(passed.length === 0 || !coded ? {} : { passed }),
+    ...(evidence.length === 0 ? {} : { evidence }),
     earlier,
     judge: toJudge(earlier),
   };

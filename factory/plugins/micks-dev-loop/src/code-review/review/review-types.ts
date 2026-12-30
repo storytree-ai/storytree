@@ -17,6 +17,7 @@ export interface Brief {
   readonly diff: string;
   readonly unverified?: readonly Unverified[];
   readonly passed?: readonly PassedDrive[];
+  readonly evidence?: readonly string[];
   readonly files?: readonly string[];
   readonly rules?: { readonly arc?: string; readonly increment?: string; readonly role?: { readonly agent: string; readonly rules: readonly TitledRule[] }; readonly leftOut?: readonly (TitledRule & { readonly from: readonly string[] })[] };
   readonly mark?: Mark;

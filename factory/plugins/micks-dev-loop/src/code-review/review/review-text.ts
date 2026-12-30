@@ -178,6 +178,12 @@ function recordsPart(brief: Brief, plan: readonly PlanEntry[]): string[] {
       `Passed drives (${brief.passed!.length}): judged passed on the commit now under review, and evidence a check asking whether the app was looked at may rest on.`,
       ...brief.passed!.map(({ guardrail, review, pictures }) => `  ${guardrail}  passed at review ${review}  pictures: ${pictures.join(", ")}`),
     ]),
+    ...(brief.evidence === undefined ? [] : [
+      "",
+      `Evidence links (${brief.evidence.length}): uploaded files the increment links, which a check asking whether a surface was looked at may rest on.`,
+      'The bucket is private: open one with `gcloud storage cp --credential-file-override="$HOME/.storytree/evidence/uploader.json" "gs://<bucket>/<path>" <folder>`, the link with https://storage.cloud.google.com/ replaced by gs://. With no uploader key, a check that needs it stays unverified.',
+      ...brief.evidence.map((link) => `  ${link}`),
+    ]),
     ...((brief.reds ?? []).length === 0 ? [] : [
       "",
       `New tests (${brief.reds!.length}): each test the diff adds, an outside checkout's under its folder, and whether a red run \`pnpm test\` saved in its worktree, or a saved red kill run of the change, names it failing. One with no saved red run is taken as a hit at its line when your return is taken: you need not raise it.`,

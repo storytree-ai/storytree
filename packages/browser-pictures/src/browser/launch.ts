@@ -17,15 +17,19 @@ export interface LaunchPlan {
 
 const THIS_MACHINE: Machine = { env: process.env, platform: process.platform };
 
-export function launchPlan({ env, platform }: Machine = THIS_MACHINE, { softwareGL = true }: { softwareGL?: boolean } = {}): LaunchPlan {
+const SOFTWARE_DRAWING = ["--use-gl=angle", "--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader", "--in-process-gpu"];
+const CARD_DRAWING = ["--use-gl=angle", "--use-angle=gl-egl", "--ignore-gpu-blocklist"];
+
+export function launchPlan({ env, platform }: Machine = THIS_MACHINE, { softwareGL }: { softwareGL?: boolean } = {}): LaunchPlan {
   const playwright = env.CAPTURE_PLAYWRIGHT ?? env.PLANET_PLAYWRIGHT ?? env.STORYTREE_PLAYWRIGHT;
   const executablePath = env.CAPTURE_CHROMIUM ?? env.PLANET_CHROMIUM;
   const channel = executablePath === undefined ? env.CAPTURE_CHANNEL : undefined;
   const module = playwright === undefined ? "playwright-core" : playwright.startsWith("file:") ? playwright : pathToFileURL(playwright, { windows: platform === "win32" }).href;
+  const unnamed = env.CAPTURE_GRAPHICS === "card" ? CARD_DRAWING : SOFTWARE_DRAWING;
+  const drawing = softwareGL === undefined ? unnamed : softwareGL ? SOFTWARE_DRAWING : [];
   const options: LaunchOptions = {
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage",
-      ...(softwareGL ? ["--use-gl=angle", "--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader", "--in-process-gpu"] : [])],
+    args: ["--no-sandbox", "--disable-dev-shm-usage", ...drawing],
     ...(executablePath === undefined ? {} : { executablePath }),
     ...(channel === undefined ? {} : { channel }),
   };

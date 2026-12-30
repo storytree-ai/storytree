@@ -860,7 +860,11 @@ test("16.16 · `quality standing` on the increment lists an unanswered plan hit 
 
     const { text } = await tools.quality_standing!({ increment }, { library, storytree });
 
-    assert.deepEqual(text.split("\n").slice(1), [`  hit ${hits[0]!.id}  plan-done  done:1  plan slice, planner  unanswered`], text);
+    assert.deepEqual(text.split("\n").slice(1), [
+      `  hit ${hits[0]!.id}  plan-done  done:1  plan slice, planner  unanswered`,
+      "  code slice has no review of the current change.",
+      "  test slice has no review of the current change.",
+    ], text);
   });
 });
 

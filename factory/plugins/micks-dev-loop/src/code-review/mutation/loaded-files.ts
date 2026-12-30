@@ -1,8 +1,27 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export function loadedFiles(coverage: string, real: string, changed: Iterable<string>): Set<string> {
+import type { TestRun } from "./mutation.js";
+
+export async function measureLoaded(test: string, env: NodeJS.ProcessEnv, at: { scratch: string; copy: string; changed: Iterable<string>; run: TestRun; left: () => number; ran: (test: string, result: Awaited<ReturnType<TestRun>>) => void }): Promise<{ found: Set<string>; cut: boolean }> {
+  const coverage = mkdtempSync(path.join(at.scratch, "st-mutation-coverage-"));
+  const found = new Set<string>();
+  let cut = false;
+  try {
+    const result = await at.run(at.copy, [test], at.left(), { ...env, NODE_V8_COVERAGE: coverage });
+    cut = result.timedOut === true && at.left() <= 0;
+    if (!cut) at.ran(test, result);
+    for (const one of loadedFiles(coverage, realpathSync(at.copy), at.changed)) found.add(one);
+  } finally {
+    try {
+      rmSync(coverage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {}
+  }
+  return { found, cut };
+}
+
+function loadedFiles(coverage: string, real: string, changed: Iterable<string>): Set<string> {
   const found = new Set<string>();
   const texts = [...changed].map((file) => [file, readFileSync(path.join(real, file), "utf8")] as const);
   for (const name of readdirSync(coverage).filter((one) => one.endsWith(".json"))) {

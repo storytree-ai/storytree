@@ -12,7 +12,7 @@ import type { Storytree } from "@storytree/library";
 import { inTransaction, ledgerDatabase, writeReview, type HitRow } from "../ledger/ledger.js";
 import { briefText, outsideCheckouts, packageOf, reportedOf, type Brief, type Reviews, type Taken } from "../review/review.js";
 import { folderOf, PackageGraph, readPackages } from "./packages.js";
-import { loadedFiles } from "./loaded-files.js";
+import { measureLoaded } from "./loaded-files.js";
 import { heapCeilingMb, runSlots, TEST_HEAP_MB } from "./memory.js";
 import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
@@ -22,6 +22,7 @@ import { pythonTests, readCommandGraph, selectDownstream, testsNaming, type Reac
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
 import { textAt } from "./old-text.js";
+import { reachUnknown, unreached } from "./unreached.js";
 
 export type { Reach } from "./reach.js";
 export { TestPostgres };
@@ -803,25 +804,10 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
   const copy = copyCheckout(root, copied, scratch);
   const postgres = new TestPostgres(true, scratch);
   const scene = { root, copy, run, left, env: async () => ({ ...(await postgres.env()), ...options.env }), ...(options.machine === undefined ? {} : { machine: options.machine }) };
-  const measure = async (test: string, env: NodeJS.ProcessEnv): Promise<{ found: Set<string>; cut: boolean }> => {
-    const coverage = mkdtempSync(path.join(scratch, "st-mutation-coverage-"));
-    const found = new Set<string>();
-    let cut = false;
-    try {
-      const result = await run(copy, [test], left(), { ...env, NODE_V8_COVERAGE: coverage });
-      cut = result.timedOut === true && left() <= 0;
-      if (!cut) unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
-      for (const one of loadedFiles(coverage, realpathSync(copy), byFile.keys())) found.add(one);
-    } finally {
-      try {
-        rmSync(coverage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      } catch {}
-    }
-    return { found, cut };
-  };
   const later: Later[] = [];
   const importing = new Set<string>();
-  const loadedBy = loadedByCache(left, async (test) => measure(test, { ...(await postgres.env()), ...options.env }));
+  const ran = (test: string, result: Awaited<ReturnType<TestRun>>) => unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
+  const loadedBy = loadedByCache(left, async (test) => measureLoaded(test, { ...(await postgres.env()), ...options.env }, { scratch, copy, changed: byFile.keys(), run, left, ran }));
   const changedTests = new Set([...editedTests(diff).keys(), ...addedTests(diff)]);
   try {
     for (const [file, planted] of byFile) {
@@ -830,14 +816,10 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
       if (imported.length > 0) importing.add(file);
       const candidates = imported.length > 0 ? [] : reach.candidates?.(file) ?? [];
       const tests = imported.length > 0 ? imported : await loadedBy(file, candidates);
-      if (tests === undefined) {
-        notRun.push(...planted.map(({ line }) => ({ file, line, why: OUT_OF_TIME })));
-        continue;
-      }
-      if (tests.length === 0) {
-        const python = pythonTests(root, file);
-        if (python.length > 0) notRun.push(...planted.map(({ line }) => ({ file, line, why: `whether a test reaches the file is not known: the report cannot follow these Python tests, and Python there starts a process (${python.join(", ")})` })));
-        else survivors.push(...planted.map(({ line, source, what, pattern }) => ({ file, line, source, what, ...(pattern === undefined ? {} : { pattern }), damage, untried: true as const, ...(candidates.length === 0 ? {} : { measured: candidates }) })));
+      if (tests === undefined || tests.length === 0) {
+        const unjudged = unreached(file, planted, { timedOut: tests === undefined, damage, candidates, python: () => pythonTests(root, file) });
+        notRun.push(...unjudged.notRun);
+        survivors.push(...unjudged.survivors);
         continue;
       }
       const env = { ...(await postgres.env()), ...options.env };
@@ -1030,10 +1012,6 @@ function weakeningFound(test: string, one: MutationWeakening, folder?: string): 
 
 function learnedFrom(one: Survivor): string {
   return one.pattern === undefined ? "" : ` (a learned break answering ${one.pattern})`;
-}
-
-function reachUnknown(one: Survivor): string {
-  return `its reach is not known, since no test the report can follow (a JavaScript or TypeScript one, by its imports or a node child process) was seen to reach the file${one.measured === undefined ? "" : `; run to see whether they load it: ${one.measured.join(", ")}`}`;
 }
 
 function survivorFound(one: Survivor, folder?: string): string {

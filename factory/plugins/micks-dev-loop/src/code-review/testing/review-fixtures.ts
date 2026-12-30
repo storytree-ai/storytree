@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Library } from "@storytree/library";
+import type { Library, WriteOptions } from "@storytree/library";
 
 import type { Brief, ReviewReturn } from "../index.js";
 
@@ -50,11 +50,17 @@ export async function codeCheck(library: Library): Promise<string> {
   return (await library.writeKnowledge("check", { title: "Surface rebuilt by news", description: "A surface rebuilt on news it does not show.", question: "Does any surface rebuild itself on news it does not show?", enforces: [guardrail.id] })).id;
 }
 
-export const PLAN_DECISION = "A plan slice is reviewed when a lane claims an increment";
+export async function planDecision(library: Library): Promise<string> {
+  const fixed: WriteOptions & { readonly id: string } = { id: "decision_181eb2645edf" };
+  const { id } = await library.recordDecision({ status: "accepted", title: "Plans are read by their own reviewer", text: "D1. A claimed increment's plan is reviewed before its lane builds." }, fixed);
+  if (id !== fixed.id) throw new Error(`the plan decision was stored as ${id}, not under ${fixed.id}`);
+  return id;
+}
 
 export async function planCheck(library: Library): Promise<string> {
-  const decision = await library.writeKnowledge("principle", { title: `${PLAN_DECISION}, and its reviewer answers what it reads`, description: "A plan is reviewed before its lane builds.", statement: "A claimed increment's plan is reviewed before its lane builds.", why: "A plan too thin to judge sends a lane the wrong way.", howToApply: "Review the plan at the claim." });
-  return (await library.writeKnowledge("check", { title: "Plan names its surface", description: "A plan whose change can be seen says where.", question: "Does the plan leave a visible change with no surface named?", enforces: [decision.id] })).id;
+  const decision = await planDecision(library);
+  const principle = await library.writeKnowledge("principle", { title: "A visible change names its surface", description: "A plan says where a change is seen.", statement: "A plan names the surface its change is seen on.", why: "A change seen nowhere cannot be checked.", howToApply: "Name the surface in the plan." });
+  return (await library.writeKnowledge("check", { title: "Plan names its surface", description: "A plan whose change can be seen says where.", question: "Does the plan leave a visible change with no surface named?", enforces: [principle.id], links: [decision] })).id;
 }
 
 export interface PlanHit { part: string; found: string; to?: string; file?: string; line?: number }

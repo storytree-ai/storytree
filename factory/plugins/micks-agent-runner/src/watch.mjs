@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { hopVia, noteRed, watchHops } from "./claim-chains.mjs";
+import { isCodeScan, queueSecurity, redSecurity, scanSetup } from "./code-scan.mjs";
 import { flaked, retry } from "./flake-retry.mjs";
 import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
@@ -25,8 +26,8 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
-export { reachOf, readFailures, FOLLOWERS };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
+export { reachOf, readFailures, FOLLOWERS, scanSetup };
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "code-scan.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
@@ -79,25 +80,6 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   const emptySuite = suites.some((suite) => suite.workflowRun && suite.status !== "COMPLETED" && suite.checkRuns?.totalCount === 0);
   if (!pull.mergeQueueEntry && !isHeld(pull) && (emptySuite || !checks.some((check) => check.__typename === "CheckRun"))) return { state: "pending", head, jobless: true };
   return { state: "pending", head };
-}
-
-export const SETUP_ATTEMPTS = 3;
-const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout)/i;
-const isCodeScan = (name) => isSecurityCheck(name) && name !== "secret-check";
-
-export function scanSetup(pull, runs, alerts) {
-  if (!pull.security?.every(isCodeScan) || !runs.length || alerts > 0) return pull;
-  const jobs = runs.flatMap((one) => one.jobs.filter((job) => job.steps > 0 && job.conclusion === "failure" && isCodeScan(job.name)));
-  const steps = [...new Set(jobs.map((job) => job.failed))];
-  const why = alerts === 0 ? "no open alert on its merge ref"
-    : jobs.length && steps.every((step) => SETUP_STEP.test(step ?? "")) ? `it failed at ${steps.join(", ")}` : undefined;
-  if (!why) return pull;
-  if (runs.some((one) => one.status !== "completed")) return { state: "pending", head: pull.head };
-  const said = `${pull.checks.join(", ")} failed before analysing (${why})`;
-  const { security, ...plain } = pull;
-  if (runs.every((one) => one.attempt < SETUP_ATTEMPTS)) return { ...plain, why: said, runner: { runs, why: said } };
-  return { ...plain, why: `${said} on ${SETUP_ATTEMPTS} attempts: an infrastructure red`,
-    logs: runs.map((one) => `https://github.com/${one.repo}/actions/runs/${one.id}`) };
 }
 
 export async function readScan(pull, pr, { json, jobs, api = REPO, home = HOME }) {
@@ -174,7 +156,7 @@ async function queueFailures(repo, commit, home = HOME, gh = ghRun) {
     const jobs = await Promise.all((await jobsOf(repo, one, api, gh)).map(async (job) => ({ ...job, log: redJob(job) ? await jobLog(repo, job.id, api, gh) : "" })));
     runs.push({ id, attempt: one.run_attempt, repo: home, jobs });
   }
-  return { checks, tests: readFailures(runs, new Set()).tests };
+  return { checks, tests: readFailures(runs, new Set()).tests, security: queueSecurity(checks, runs.flatMap((one) => one.jobs)) };
 }
 
 export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 10 * 60_000, home = HOME, seen = new Set(), gh = ghRun }) {
@@ -777,14 +759,14 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     const fixLogs = record.fixes.filter((one) => one.log && !one.review).map((one) => one.log);
     const lag = !reviewing && behind ? await behind(pull.head, repoOf(record)).catch(() => undefined) : undefined;
     const where = at ? { ...folders, checkout: at.folder, pool: folders.checkout } : folders;
-    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : pull.security ? { security: true } : {}),
+    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : redSecurity(pull, record.queueReds) ? { security: true } : {}),
       ...(pull.conflict ? { conflict: true } : {}), ...(failures && !reviewing ? { units: failures.units, tests: failures.tests } : {}) };
     record.starting = { kind: reviewing ? "review" : "fix", n, entry };
     await save(dir, record);
     const session = reviewing
       ? await startReview({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(reviewBrief({ pr, increment, why: pull.why, logs: pull.logs, fixLogs, n, cap, closed: record.closed, project: at }), where) })
       : await startFix({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(fixBrief({ pr, increment, why: pull.why, logs: pull.logs, n: counted + 1, limit: allowed, keepOpen: record.keepOpen, closed: record.closed,
-        review: verdict?.summary, lag, project: at, security: pull.security }), where) });
+        review: verdict?.summary, lag, project: at, security: redSecurity(pull, record.queueReds) }), where) });
     record.fixing = { pid: session.pid };
     record.fixes.push({ ...entry, pid: session.pid, log: session.log });
     delete record.starting;

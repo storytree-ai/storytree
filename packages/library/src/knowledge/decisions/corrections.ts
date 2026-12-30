@@ -1,9 +1,9 @@
-import type { SchemaRecord, WriteOptions } from "../../records/index.js";
+import { inProject, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 import { withClauses } from "./decision-log.js";
 import { DecisionRefusal, label, type DecisionLibrary } from "./supersede.js";
 
-type Correcting = Pick<DecisionLibrary, "decision" | "editNote" | "inOneWrite">;
+type Correcting = Pick<DecisionLibrary, "decision" | "editNote" | "inOneWrite" | "name">;
 
 export interface Correction {
   readonly text?: string;
@@ -43,6 +43,6 @@ export function annotate(library: Correcting, target: string, { by, note, date, 
 
 async function liveDecision(library: Correcting, id: string): Promise<SchemaRecord<"decision">> {
   const decision = (await library.decision(id))?.record;
-  if (decision === undefined) throw new DecisionRefusal(`${id} is not a live decision`);
+  if (decision === undefined) throw new DecisionRefusal(`${id} is not a live decision${inProject(library.name)}`);
   return decision;
 }

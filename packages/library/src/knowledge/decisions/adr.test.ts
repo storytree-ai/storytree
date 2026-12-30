@@ -531,6 +531,45 @@ test("31.24 · `adr prune` and `adr restore` move one decision link even when th
   assert.deepEqual(((await library.get(linking.id))?.fields as { links?: string[] }).links, [gone.id, missing]);
 });
 
+test("6.67 · `adr prune` and `adr restore` naming a decision that is not there, by an id (missing or retired) or by a number (bare or ADR-), are refused naming the project whose library was searched, writing nothing", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
+  const gone = await library.recordDecision({ status: "accepted", title: "Mail by pigeon", text: "Fly it." });
+  await library.retire(gone.id, "withdrawn");
+  const { cursor } = await library.changesSince(0);
+
+  const names = ["decision_000000000000", gone.id, "9999", "ADR-9999"];
+  const outcomes: string[] = [];
+  for (const name of names) {
+    for (const [command, input] of [["prune", { decision: name, target: queue.id, reason: "The queue rule moved." }], ["restore", { decision: name, target: queue.id, why: undefined }]] as const) {
+      outcomes.push(await verbOf(command).act(input as never, context, WORDS).then(
+        (answer) => `${command}: answered ${answer.text}`,
+        (error: Error) => `${command}: ${error instanceof VerbRefusal ? "refused" : error.name} ${error.message}`,
+      ));
+    }
+  }
+
+  assert.deepEqual(outcomes, names.flatMap((name) => ["prune", "restore"].map((command) => `${command}: refused no decision "${name}" in project "${library.name}"`)));
+  assert.deepEqual((await library.changesSince(cursor)).changes, []);
+});
+
+test("31.38 · `adr compose` on a decision gone between the read and the write is refused naming the project whose library was searched, writing nothing", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
+  const vanished = { ...context, library: { ...library, composeStatement: async () => null } } as LibraryVerbContext;
+  const { cursor } = await library.changesSince(0);
+
+  await assert.rejects(
+    verbOf("compose").act({ decision: queue.id, statement: "Mail waits in a queue." } as never, vanished, WORDS),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, String(error));
+      assert.equal(error.message, `no decision "${queue.id}" in project "${library.name}"`);
+      return true;
+    },
+  );
+  assert.deepEqual((await library.changesSince(cursor)).changes, []);
+});
+
 test("31.20 · decision(id) carries supersededInPart, each accepted decision superseding it in named clauses with those clauses and an old-shape narrows with none, its status kept as stored; `adr pull` prints them and the records linking in as read-only superseded-in-part and linked-from lines, and `adr push` of the pulled file writes nothing", async (t) => {
   t.after(useStoryKinds([slip]));
   const { library, records, context, verbOf } = await adrWorld(t);

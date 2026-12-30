@@ -1,5 +1,5 @@
 import type { Note, Related } from "../knowledge/index.js";
-import { handedNoteKind, type SchemaRecord, type WriteOptions } from "../records/index.js";
+import { handedNoteKind, inProject, type SchemaRecord, type WriteOptions } from "../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
 
@@ -9,7 +9,7 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
     const links = (question as SchemaRecord<"question">).fields.links ?? [];
     if (links.includes(to)) return question as SchemaRecord<"question">;
     const linked = await library.editQuestion(from, (stored) => ({ links: [...new Set([...(stored.links ?? []), to])] }), writer);
-    if (linked === null) throw new LibrarianRefusal(`there is no live question ${from}`);
+    if (linked === null) throw new LibrarianRefusal(`there is no live question ${from}${inProject(library.name)}`);
     return linked;
   }
   const work = await library.get(from);
@@ -26,20 +26,20 @@ export async function link(library: LibrarianLibrary, from: string, to: string, 
     const stored = (await library.get(from)) as Note | null;
     if (stored?.fields.links?.includes(to) === true) return stored;
     const linked = await library.editNote(from, { links: [...(stored?.fields.links ?? []), to], ...(why === undefined ? {} : { justifications: { [to]: why } }) }, writer);
-    if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}`);
+    if (linked === null) throw new LibrarianRefusal(`there is no live note ${from}${inProject(library.name)}`);
     return linked;
   }, writer);
 }
 
 async function linkResearch(library: LibrarianLibrary, work: SchemaRecord<"arc"> | SchemaRecord<"increment">, to: string, writer?: WriteOptions): Promise<SchemaRecord<"arc"> | SchemaRecord<"increment">> {
   const target = await library.get(to);
-  if (target === null || target === undefined) throw new LibrarianRefusal(`there is no live record ${to}`);
+  if (target === null || target === undefined) throw new LibrarianRefusal(`there is no live record ${to}${inProject(library.name)}`);
   if (target.type !== "research") throw new LibrarianRefusal(`an arc or increment links only research; ${to} is a ${target.type}`);
   const links = work.fields.links ?? [];
   if (links.includes(to)) return work;
   const linking = (stored: { readonly links?: string[] | undefined }): { links: string[] } => ({ links: [...new Set([...(stored.links ?? []), to])] });
   const edited = work.type === "arc" ? await library.editArc(work.id, linking, writer) : await library.editIncrement(work.id, linking, writer);
-  if (edited === null) throw new LibrarianRefusal(`there is no live ${work.type} ${work.id}`);
+  if (edited === null) throw new LibrarianRefusal(`there is no live ${work.type} ${work.id}${inProject(library.name)}`);
   return edited;
 }
 

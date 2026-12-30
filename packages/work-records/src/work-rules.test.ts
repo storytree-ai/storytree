@@ -73,8 +73,8 @@ test("1.4 · The work rules a caller takes from Work records (which questions a 
       [{ replaces: [arc.id] }, `"${arc.id}" ${noMessage}`],
       [{ replaces: [`${question.id}0`] }, `"${question.id}0" ${noMessage}`],
       [{ replaces: ["old_feedback_000000000000"] }, `"old_feedback_000000000000" ${noMessage}`],
-      [{ replaces: [question.id, "question_000000000000"] }, '"question_000000000000" is no FYI or question in this project'],
-      [{ replaces: ["fyi_000000000000"] }, '"fyi_000000000000" is no FYI or question in this project'],
+      [{ replaces: [question.id, "question_000000000000"] }, `"question_000000000000" is no FYI or question in project "${library.name}"`],
+      [{ replaces: ["fyi_000000000000"] }, `"fyi_000000000000" is no FYI or question in project "${library.name}"`],
       [{ answers: question.id }, `"${question.id}" is no note's id (a voice note or feedback note)`],
     ] as const;
     for (const [whose, rules] of Object.entries({ "Work records": RECORDS, "the library": LIBRARY })) {

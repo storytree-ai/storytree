@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
-import { ARC, BACKENDS, contractOn, WORK } from "./testing/work-in-flight.js";
+import { ARC, BACKENDS, WORK } from "./testing/work-in-flight.js";
+import { withLibrary } from "./testing/with-library.js";
 
 const part = (increment: string, noLongerHolds: string) => ({ increment, extent: "part" as const, noLongerHolds });
 const whole = (increment: string, noLongerHolds: string) => ({ increment, extent: "whole" as const, noLongerHolds });
 const byIncrement = (list: readonly { readonly increment: string }[] | undefined) => [...(list ?? [])].sort((a, b) => a.increment.localeCompare(b.increment));
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("10.106", "an increment names each earlier increment it overtakes, whole or in part, with what no longer holds, when added, edited or closed; an edit replaces the list, a close replaces that increment's entry and keeps the others, a corrected closure keeps them, and the older increment is not written", async ({ flight, records }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("10.106 an increment names each earlier increment it overtakes, whole or in part, with what no longer holds, when added, edited or closed; an edit replaces the list, a close replaces that increment's entry and keeps the others, a corrected closure keeps them, and the older increment is not written", () => withLibrary(backend, async ({ flight, records }) => {
     const arc = await flight.createArc(ARC);
     const landed = () => flight.addIncrement({ arc: arc.id, ...WORK, outcome: { disposition: "landed", pr: "#1", date: "2026-11-01" } });
     const [stream, land, rain] = [await landed(), await landed(), await landed()];
@@ -43,9 +43,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await overtakesOf(first.id), [whole(rain.id, "No rain")], "named first at the close");
 
     assert.deepEqual(await olderHistories(), unwritten, "no older increment was written");
-  });
+  }));
 
-  contract("10.107", "overtaking an id no increment has, the increment itself, one increment twice, with no line or a blank one, or neither whole nor in part, is refused on add, edit and close with nothing written, the increment left open", async ({ flight, records, transactions }) => {
+  test("10.107 overtaking an id no increment has, the increment itself, one increment twice, with no line or a blank one, or neither whole nor in part, is refused on add, edit and close with nothing written, the increment left open", () => withLibrary(backend, async ({ flight, records, transactions }) => {
     const arc = await flight.createArc(ARC);
     const add = () => flight.addIncrement({ arc: arc.id, ...WORK });
     const [older, target] = [await add(), await add()];
@@ -78,5 +78,5 @@ for (const backend of BACKENDS) {
 
     const left = (await records.get(target.id))?.fields as { status: string; overtakes?: unknown };
     assert.deepEqual([left.status, left.overtakes], ["proposal", kept]);
-  });
-}
+  }));
+});

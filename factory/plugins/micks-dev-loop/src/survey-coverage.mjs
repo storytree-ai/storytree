@@ -27,7 +27,7 @@ function codeFiles(dir) {
   });
 }
 
-export async function coverageOf({ root, pkgDir: given, env, log = () => {} }) {
+export async function coverageOf({ root, pkgDir: given, env, log = () => {}, failed = () => {} }) {
   const pkgDir = realpathSync(given);
   const ownPackage = path.basename(pkgDir);
   const tally = new Map();
@@ -49,8 +49,10 @@ export async function coverageOf({ root, pkgDir: given, env, log = () => {} }) {
     const coverageDir = mkdtempSync(path.join(tmpdir(), "survey-coverage-"));
     try {
       const run = await runUnit({ root, files: [testFile], env: { ...env, NODE_V8_COVERAGE: coverageDir }, stdio: "ignore" });
-      log(`${path.relative(root, testFile)}: ${run.code === 0 ? "passed" : "did not pass"} (${Math.round(run.ms / 1000)} s)`);
+      const name = path.relative(root, testFile);
+      log(`${name}: ${run.code === 0 ? "passed" : "did not pass"} (${Math.round(run.ms / 1000)} s)`);
       if (run.code === 0) addExecution(tally, pkgDir, executedFiles(coverageDir), counts);
+      else failed(name);
     } finally {
       rmSync(coverageDir, { recursive: true, force: true });
     }
@@ -103,7 +105,13 @@ async function main() {
     }
     try {
       for (const pkgDir of packages) {
-        const map = await coverageOf({ root, pkgDir, env: { ...env, STORYTREE_EMBEDDER: "off" }, log: (line) => console.log(line) });
+        const failures = [];
+        const map = await coverageOf({ root, pkgDir, env: { ...env, STORYTREE_EMBEDDER: "off" }, log: (line) => console.log(line), failed: (file) => failures.push(file) });
+        if (failures.length > 0) {
+          console.error(`${path.relative(root, path.join(pkgDir, MAP_FILE))} left as it was: these test files did not pass: ${failures.join(", ")}`);
+          process.exitCode = 1;
+          continue;
+        }
         if (Object.keys(map).length === 0 && !existsSync(path.join(pkgDir, MAP_FILE))) continue;
         writeFileSync(path.join(pkgDir, MAP_FILE), `${JSON.stringify(map, null, 1)}\n`);
         console.log(`wrote ${path.relative(root, path.join(pkgDir, MAP_FILE))}: ${Object.keys(map).length} files`);

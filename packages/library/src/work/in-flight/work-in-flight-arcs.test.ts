@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { MissingReferenceError, SchemaError } from "../../records/index.js";
 import type { ArcView } from "../index.js";
-import { ARC, ASK, BACKENDS, contractOn, createInOrder, laterThan, WORK } from "./testing/work-in-flight.js";
+import { ARC, ASK, BACKENDS, createInOrder, laterThan, WORK } from "./testing/work-in-flight.js";
+import { withLibrary } from "./testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("10.3", "an arc reads closed exactly when none of its increments is open, active otherwise or with none, and parked until unparked", async ({ work, flight, records }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("10.3 an arc reads closed exactly when none of its increments is open, active otherwise or with none, and parked until unparked", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arc = await flight.createArc(ARC);
     const state = async (): Promise<string | undefined> => (await flight.arcView(arc.id))?.state;
     assert.equal(await state(), "active", "no increments yet");
@@ -30,9 +30,9 @@ for (const backend of BACKENDS) {
     await flight.unparkArc(arc.id);
     assert.equal(await state(), "active");
     assert.equal(await flight.arcView("arc_000000000000"), null);
-  });
+  }));
 
-  contract("10.6", "an arc parked until a day reads parked before that day (UTC midnight) and as if unparked from it on, worked out on read with no write in between", async ({ work, flight }) => {
+  test("10.6 an arc parked until a day reads parked before that day (UTC midnight) and as if unparked from it on, worked out on read with no write in between", () => withLibrary(backend, async ({ work, flight }) => {
     const arc = await flight.createArc(ARC);
     await flight.parkArc(arc.id, { until: "2026-10-07" });
     const at = async (instant: string) => (await flight.arcView(arc.id, new Date(instant)))?.state;
@@ -46,9 +46,9 @@ for (const backend of BACKENDS) {
     await flight.unparkArc(arc.id);
     assert.equal(await at("2026-10-01T00:00:00Z"), "active", "unpark clears the day");
     await assert.rejects(flight.parkArc(arc.id, { until: "next week" }));
-  });
+  }));
 
-  contract("10.10", "an arc whose every open increment waits only on a dated event, or on its own work so held, reads parked until the earliest check-back day, worked out on read; free work, an owner wait or an open question keeps it active", async ({ work, flight }) => {
+  test("10.10 an arc whose every open increment waits only on a dated event, or on its own work so held, reads parked until the earliest check-back day, worked out on read; free work, an owner wait or an open question keeps it active", () => withLibrary(backend, async ({ work, flight }) => {
     const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
     const arc = await flight.createArc(ARC);
     const view = async (instant?: string) => flight.arcView(arc.id, instant === undefined ? undefined : new Date(instant));
@@ -78,9 +78,9 @@ for (const backend of BACKENDS) {
 
     await flight.raiseQuestion({ arc: arc.id, title: "Archive?", stakes: "Deletes data", statement: "Which?", context: "None", options: "A or B" });
     assert.equal((await view())?.state, "active", "an open question keeps it active");
-  });
+  }));
 
-  contract("10.18", "a capability is parked when open increments name it and every one sits on a parked arc and asks nothing of the owner, with those arcs; an open increment on an active arc, an owner wait or an open held-on question leaves it out", async ({ work, flight }) => {
+  test("10.18 a capability is parked when open increments name it and every one sits on a parked arc and asks nothing of the owner, with those arcs; an open increment on an active arc, an owner wait or an open held-on question leaves it out", () => withLibrary(backend, async ({ work, flight }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const [form, mail, lone] = await Promise.all(["Email form", "Mail", "Lone"].map((title) => work.addCapability({ title, story: story.id })));
     const shelved = await flight.createArc({ ...ARC, title: "Shelved" });
@@ -110,9 +110,9 @@ for (const backend of BACKENDS) {
     await flight.settleQuestion(question.id, { answer: "A" });
     assert.deepEqual(Object.keys(await parked()).sort(), [form!.id, mail!.id].sort(), "once settled it asks nothing");
     assert.equal(lone!.id in (await parked()), false);
-  });
+  }));
 
-  contract("7.8", "arcViews() answers every live arc's view as arcView does, in a bounded number of reads whatever the number of arcs", async ({ work, flight, records }) => {
+  test("7.8 arcViews() answers every live arc's view as arcView does, in a bounded number of reads whatever the number of arcs", () => withLibrary(backend, async ({ work, flight, records }) => {
     const arcs = [];
     for (let i = 0; i < 4; i++) {
       const arc = await flight.createArc(ARC);
@@ -134,9 +134,9 @@ for (const backend of BACKENDS) {
     const byId = (list: readonly ArcView[]): ArcView[] => [...list].sort((a, b) => a.arc.id.localeCompare(b.arc.id));
     assert.deepEqual(byId(views), byId(one.filter((view) => view !== null)), "the same views, retired arcs left out");
     assert.ok(reads <= 3, `${reads} reads for ${arcs.length} arcs`);
-  });
+  }));
 
-  contract("10.22", "the board's arcs: live arcs whole plus closed arcs whose closing day falls in a window, and closed arcs alone by a window, each with its closing day and only the increment fields the board draws", async ({ work, flight, records }) => {
+  test("10.22 the board's arcs: live arcs whole plus closed arcs whose closing day falls in a window, and closed arcs alone by a window, each with its closing day and only the increment fields the board draws", () => withLibrary(backend, async ({ work, flight, records }) => {
     const closedOn = async (...days: string[]) => {
       const arc = await flight.createArc(ARC);
       for (const date of days) {
@@ -177,9 +177,9 @@ for (const backend of BACKENDS) {
     const week = await flight.closedArcs({ from: "2026-10-01", to: "2026-10-19" }, at);
     assert.deepEqual(week.map(({ arc }) => arc.id).sort(), [old, yesterday].sort(), "only closed arcs, the window's end left out");
     assert.deepEqual(week.find(({ arc }) => arc.id === yesterday)!.increments.map(({ fields }) => fields.outcome?.date).sort(), ["2026-10-02", "2026-10-18"], "a closed arc carries every increment it closed with");
-  });
+  }));
 
-  contract("10.43", "a work survey reads every live arc's state as arcViews does, its open questions counted and, unless closed, its title and priority; only open increments (and closed ones asked for by id) with the fields a dispatcher decides on, never a body; and the holds as holds() reads them", async ({ work, flight }) => {
+  test("10.43 a work survey reads every live arc's state as arcViews does, its open questions counted and, unless closed, its title and priority; only open increments (and closed ones asked for by id) with the fields a dispatcher decides on, never a body; and the holds as holds() reads them", () => withLibrary(backend, async ({ work, flight }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const day = (offset: number): string => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
@@ -232,9 +232,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(survey.holds(), await flight.holds(at), "the holds, as holds() reads them");
     assert.deepEqual(survey.holds({ claimed: new Set([form.id]) }), await flight.holds(at, { claimed: new Set([form.id]) }));
     assert.equal((await flight.workSurvey(at, { closedTitles: true })).arcs.find(({ id }) => id === drained.id)?.title, "Drained", "closed arcs titled when asked");
-  });
+  }));
 
-  contract("10.5", "an increment moves to another live arc keeping its id, lifecycle and waits, the history recording the move and its reason; only open work moving to a closed arc is refused", async ({ work, flight, transactions }) => {
+  test("10.5 an increment moves to another live arc keeping its id, lifecycle and waits, the history recording the move and its reason; only open work moving to a closed arc is refused", () => withLibrary(backend, async ({ work, flight, transactions }) => {
     const from = await flight.createArc(ARC);
     const to = await flight.createArc(ARC);
     const blocker = await flight.addIncrement({ arc: from.id, ...WORK });
@@ -278,9 +278,9 @@ for (const backend of BACKENDS) {
     await flight.moveIncrement(open.id, to.id, "new work");
     await flight.unparkArc(to.id);
     assert.equal((await flight.arcView(to.id))?.state, "active", "the open work it now holds keeps it active");
-  });
+  }));
 
-  contract("10.4", "an arc's intent and end state are required, and an arc written before they were is upgraded to carry them", async ({ work, flight, records, transactions }) => {
+  test("10.4 an arc's intent and end state are required, and an arc written before they were is upgraded to carry them", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const history = await transactions.history();
     for (const field of ["intent", "endState"] as const) {
       const { [field]: _left, ...without } = ARC;
@@ -299,8 +299,8 @@ for (const backend of BACKENDS) {
     assert.equal((await flight.arcView("arc-old"))?.state, "active");
     await flight.editArc("arc-old", { endState: "Sign-up doubled" });
     assert.equal((await transactions.get("arc-old"))?.version, 2, "an edit stores it upgraded, in place");
-  });
-  contract("10.31", "an arc listing a story is returned by arcsFor(storyId), and an arc listing no stories is accepted; an arc listing a missing, retired or wrong-type story is refused, naming the first, with nothing written", async ({ work, flight, records, transactions }) => {
+  }));
+  test("10.31 an arc listing a story is returned by arcsFor(storyId), and an arc listing no stories is accepted; an arc listing a missing, retired or wrong-type story is refused, naming the first, with nothing written", () => withLibrary(backend, async ({ work, flight, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const other = await work.addStory({ title: "Visitor can sign in" });
     const unlisted = await work.addStory({ title: "Visitor can leave" });
@@ -358,5 +358,5 @@ for (const backend of BACKENDS) {
     const launch = await flight.createArc({ title: "Launch v2", intent: "An intent", endState: "An end state", stories: [story.id, other.id] });
     assert.deepEqual((await transactions.get(launch.id))?.fields.stories, [story.id, other.id]);
     assert.deepEqual((await flight.editArc(invite.id, { stories: [unlisted.id] }))?.fields.stories, [unlisted.id]);
-  });
-}
+  }));
+});

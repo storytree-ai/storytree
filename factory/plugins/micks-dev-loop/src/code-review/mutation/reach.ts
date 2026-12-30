@@ -76,6 +76,19 @@ function commandedBy(file: SourceFile, declarations: ReadonlyMap<string, Readonl
   return [...found];
 }
 
+export function pythonTests(root: string, file: string): string[] {
+  const under = unitOf(file) ?? "";
+  const holding = (pattern: string): string[] => {
+    try {
+      return execFileSync("git", ["grep", "--no-index", "--exclude-standard", "-l", "-E", pattern, "--", "*.py", ":(exclude,glob)**/node_modules/**"], { cwd: path.join(root, under), encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).split("\n").filter(Boolean);
+    } catch {
+      return [];
+    }
+  };
+  if (holding("subprocess|os\\.(system|popen|spawn|exec|posix_spawn)").length === 0) return [];
+  return holding("").filter((one) => /(?:^|\/)(?:test_[^/]*|[^/]*_test)\.py$/.test(one)).map((one) => path.posix.join(under, one));
+}
+
 export function testsNaming(root: string, file: string): string[] {
   try {
     const found = execFileSync("git", ["grep", "--no-index", "--exclude-standard", "-l", "-F", path.posix.basename(file), "--", "*.test.*"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });

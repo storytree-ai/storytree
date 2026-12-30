@@ -167,7 +167,8 @@ test("2.5 · the older PLANET_ and STORYTREE_ names name the Playwright and the 
   assert.equal(plan({ PLANET_CHROMIUM: "/planet/chrome", CAPTURE_CHANNEL: "chrome" }).options.channel, undefined);
 });
 
-test("2.6 · a launch asked to draw in software keeps GPU work in the browser process, and one asked not to leaves it to Chromium", () => {
+test("2.6 · a launch asked to draw in software keeps GPU work in the browser process, as does a macOS launch naming no drawing, and one asked not to leaves it to Chromium", () => {
+  assert.ok(launchPlan({ env: {}, platform: "darwin" }).options.args?.includes("--in-process-gpu"));
   assert.ok(launchPlan({ env: {}, platform: "darwin" }, { softwareGL: true }).options.args?.includes("--in-process-gpu"));
   assert.ok(!launchPlan({ env: {}, platform: "darwin" }, { softwareGL: false }).options.args?.includes("--in-process-gpu"));
 });

@@ -1,4 +1,5 @@
 import type { EdgeNode, NodeHealth } from "@storytree/library";
+import { inProject } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
 import type { Family, Verb } from "../door.js";
@@ -48,7 +49,7 @@ const view: Verb = {
     const plan = await library.projectTree();
     const stories = named === undefined ? plan.stories : plan.stories.filter((story) => story.id === named || story.title.toLowerCase() === named.toLowerCase());
     if (named !== undefined && stories.length === 0) {
-      throw new Refusal(`no story "${named}" in this project`, { next: [{ command: "storytree tree", why: "every story" }] });
+      throw new Refusal(`no story "${named}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "every story" }] });
     }
     if (stories.length === 0) return { text: "No stories yet.", next: [{ command: "storytree library new story --title <title>", why: "add one" }] };
     const claims = await context.claims();

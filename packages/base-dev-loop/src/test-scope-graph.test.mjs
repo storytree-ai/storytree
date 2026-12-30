@@ -642,9 +642,12 @@ test("2.19 · the real workspace: a change to agent-pool's queue.mjs or interfac
   const widenings = [
     "packages/repo-checks/src/lint/part-await.mjs",
     "packages/repo-checks/src/library-pilot/library-pilot.mjs",
-    "apps/desktop/src/capture/launch.ts",
+    "packages/browser-pictures/src/browser/launch.ts",
     "apps/desktop/src/renderer/plugin-views.ts",
   ];
+  for (const widening of widenings) {
+    assert.ok(existsSync(path.join(repoRoot, widening)), `${widening} is named as never a widening, and is no file in the checkout`);
+  }
   for (const changed of ["queue", "interface"].map((name) => `packages/agent-pool/src/${name}.mjs`)) {
     const decision = api("classifyGraph")([changed], ws, graph);
     assert.equal(decision.mode, "graph", decision.reason);
@@ -934,16 +937,23 @@ function readerWorkspace(t, files) {
   });
 }
 
-function desktopWorkspace(t, launch, views) {
+function launchWorkspace(t, launch, views) {
   return workspace(t, {
     packages: {
+      "packages/browser-pictures": {
+        name: "@x/browser-pictures",
+        files: {
+          "src/browser/launch.ts": launch,
+          "src/other.ts": "export const other = 1;\n",
+          "src/launch.test.ts": 'import "./browser/launch.js";\n',
+          "src/other.test.ts": 'import "./other.js";\n',
+        },
+      },
       "apps/desktop": {
         name: "@x/desktop",
         files: {
-          "src/capture/launch.ts": launch,
           "src/renderer/plugin-views.ts": views,
           "src/other.ts": "export const other = 1;\n",
-          "src/launch.test.ts": 'import "./capture/launch.js";\n',
           "src/views.test.ts": 'import "./renderer/plugin-views.js";\n',
           "src/other.test.ts": 'import "./other.js";\n',
         },
@@ -1012,28 +1022,30 @@ test("2.18 · withoutComments keeps a template's final literal part and its clos
   assert.equal(withoutComments("const at = `a${b}./c.mjs`;", { blankLiterals: true }), "const at = `${b}`;");
 });
 
-test("2.18 · the named outside-workspace calls in apps/desktop's launch.ts and plugin-views.ts widen nothing", (t) => {
-  const decision = decider(desktopWorkspace(t, LAUNCH, VIEWS))("apps/desktop/src/other.ts");
-  assert.deepEqual(shape(decision), { mode: "graph", dirs: ["apps/desktop"], select: { "apps/desktop": ["apps/desktop/src/other.test.ts"] } }, decision.reason);
-  assert.ok(!scopeLine(decision).includes("apps/desktop/src/capture/launch.ts"), scopeLine(decision));
-  assert.ok(!scopeLine(decision).includes("apps/desktop/src/renderer/plugin-views.ts"), scopeLine(decision));
+test("2.18 · the named outside-workspace calls in Browser pictures' launch.ts and apps/desktop's plugin-views.ts widen nothing", (t) => {
+  const decide = decider(launchWorkspace(t, LAUNCH, VIEWS));
+  for (const [dir, named] of [["packages/browser-pictures", "packages/browser-pictures/src/browser/launch.ts"], ["apps/desktop", "apps/desktop/src/renderer/plugin-views.ts"]]) {
+    const decision = decide(`${dir}/src/other.ts`);
+    assert.deepEqual(shape(decision), { mode: "graph", dirs: [dir], select: { [dir]: [`${dir}/src/other.test.ts`] } }, decision.reason);
+    assert.ok(!scopeLine(decision).includes(named), scopeLine(decision));
+  }
 });
 
 test("2.18 · unreadableImport is false for the named call text at its own path and true for the same call at another path or beside a second non-literal import", () => {
   const unreadableImport = sourceText.unreadableImport;
   assert.equal(typeof unreadableImport, "function", "source-text.mjs must export unreadableImport");
-  assert.equal(unreadableImport(LAUNCH, "apps/desktop/src/capture/launch.ts"), false);
+  assert.equal(unreadableImport(LAUNCH, "packages/browser-pictures/src/browser/launch.ts"), false);
   assert.equal(unreadableImport(VIEWS, "apps/desktop/src/renderer/plugin-views.ts"), false);
-  assert.equal(unreadableImport(LAUNCH, "apps/desktop/src/capture/other.ts"), true);
-  assert.equal(unreadableImport(VIEWS, "apps/desktop/src/capture/launch.ts"), true);
-  assert.equal(unreadableImport(`${LAUNCH}export const more = (x) => import(other);\n`, "apps/desktop/src/capture/launch.ts"), true);
+  assert.equal(unreadableImport(LAUNCH, "packages/browser-pictures/src/browser/other.ts"), true);
+  assert.equal(unreadableImport(VIEWS, "packages/browser-pictures/src/browser/launch.ts"), true);
+  assert.equal(unreadableImport(`${LAUNCH}export const more = (x) => import(other);\n`, "packages/browser-pictures/src/browser/launch.ts"), true);
 });
 
 test("2.18 · a named outside-workspace call beside a second non-literal import in the same file still widens that file's package", (t) => {
-  const launch = decider(desktopWorkspace(t, `${LAUNCH}export const more = (x) => import(other);\n`, VIEWS))("apps/desktop/src/other.ts");
-  assert.deepEqual(launch.select["apps/desktop"], ["apps/desktop/src/launch.test.ts", "apps/desktop/src/other.test.ts"], launch.reason);
-  assert.ok(scopeLine(launch).includes("apps/desktop/src/capture/launch.ts"), scopeLine(launch));
-  const views = decider(desktopWorkspace(t, LAUNCH, `${VIEWS}export const more = (x) => import(other);\n`))("apps/desktop/src/other.ts");
+  const launch = decider(launchWorkspace(t, `${LAUNCH}export const more = (x) => import(other);\n`, VIEWS))("packages/browser-pictures/src/other.ts");
+  assert.deepEqual(launch.select["packages/browser-pictures"], ["packages/browser-pictures/src/launch.test.ts", "packages/browser-pictures/src/other.test.ts"], launch.reason);
+  assert.ok(scopeLine(launch).includes("packages/browser-pictures/src/browser/launch.ts"), scopeLine(launch));
+  const views = decider(launchWorkspace(t, LAUNCH, `${VIEWS}export const more = (x) => import(other);\n`))("apps/desktop/src/other.ts");
   assert.deepEqual(views.select["apps/desktop"], ["apps/desktop/src/other.test.ts", "apps/desktop/src/views.test.ts"], views.reason);
   assert.ok(scopeLine(views).includes("apps/desktop/src/renderer/plugin-views.ts"), scopeLine(views));
 });

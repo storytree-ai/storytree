@@ -14,7 +14,7 @@ export function arcSessions(log: ActivityLog) {
   return {
     async claimClearingOwnerWait(context: VerbContext, increment: string, reason: string): Promise<{ ok: true } | { ok: false; refused: string }> {
       const answer = await claimClearingOwnerWait({ ...context, log }, increment, reason);
-      return answer.ok ? { ok: true } : { ok: false, refused: workspaceRefusalText(increment, answer) };
+      return answer.ok ? { ok: true } : { ok: false, refused: workspaceRefusalText(increment, answer, context.library.name) };
     },
     cloudMachine: CLOUD_MACHINE,
     async incrementMachine(context: VerbContext, name: string): Promise<{ machine: string | undefined } | { refused: string }> {

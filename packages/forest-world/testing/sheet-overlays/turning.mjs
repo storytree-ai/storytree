@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildPage } from './build.mjs';
-import { buildFolder, settle, withCapture } from '../../../../apps/desktop/src/capture/index.ts';
+import { buildFolder, withCapture } from '@storytree/browser-pictures';
+import { buildPage, waitFrames } from './build.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = buildFolder(here, 'turning');
@@ -16,9 +16,9 @@ try {
     await page.goto(origin);
     await page.evaluate(() => window.proof.openTurning());
     await page.waitForFunction(() => window.proof.turnable(), null, { timeout: 30_000 });
-    await settle(page, 2);
+    await waitFrames(page, 2);
     await page.evaluate(() => window.proof.turnBetweenRenderAndCommit());
-    await settle(page, 4);
+    await waitFrames(page, 4);
     const centre = await page.evaluate(() => window.proof.centre());
     await page.evaluate(() => window.proof.close());
     assert.deepEqual(errors, []);

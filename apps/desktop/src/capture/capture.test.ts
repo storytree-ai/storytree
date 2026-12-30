@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -12,7 +12,7 @@ import type { Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { removeTemp } from "@storytree/test-waits";
 
-import { buildCapture, buildFolder, captureOutput, fakeBridge, fallbackChromium, installedUpdates, launch, launchFailure, launchPlan, outputFolder, seedWorkStates, visibleGlobeTargets, zoomGlobe } from "./index.js";
+import { buildCapture, buildFolder, fakeBridge, installedUpdates, seedWorkStates, visibleGlobeTargets, zoomGlobe } from "./index.js";
 
 const checkout = path.resolve(import.meta.dirname, "../../../..");
 
@@ -127,110 +127,6 @@ test("14.18 · a capture can answer as an installed copy whose updater is idle o
   assert.ok(waiting.nextBuild, "the build waiting is named");
 });
 
-test("on Windows, launch finds Playwright and Chromium from the checkout, with no /home path", () => {
-  const plan = launchPlan({ env: {}, platform: "win32" });
-  assert.equal(plan.module, "playwright-core");
-  assert.equal(plan.options.executablePath, undefined);
-  assert.doesNotMatch(JSON.stringify(plan), /\/home\//);
-});
-
-test("on Windows, a Playwright named by path is imported by its file URL", () => {
-  const plan = launchPlan({ env: { CAPTURE_PLAYWRIGHT: "C:\\tools\\playwright-core\\index.mjs", CAPTURE_CHROMIUM: "C:\\tools\\chrome.exe" }, platform: "win32" });
-  assert.equal(plan.module, "file:///C:/tools/playwright-core/index.mjs");
-  assert.equal(plan.options.executablePath, "C:\\tools\\chrome.exe");
-});
-
-test("a capture launches an installed browser channel when one is named, and a Chromium named by path wins over it", () => {
-  assert.equal(launchPlan({ env: { CAPTURE_CHANNEL: "chrome" }, platform: "linux" }).options.channel, "chrome");
-  assert.equal(launchPlan({ env: {}, platform: "linux" }).options.channel, undefined);
-  const named = launchPlan({ env: { CAPTURE_CHANNEL: "chrome", CAPTURE_CHROMIUM: "/opt/chromium" }, platform: "linux" }).options;
-  assert.equal(named.executablePath, "/opt/chromium");
-  assert.equal(named.channel, undefined);
-});
-
-test("14.10 · when the Chromium Playwright pins is missing, a capture launches the newest one its browsers folder holds, unless one is named", t => {
-  const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
-  t.after(() => rmSync(browsers, { recursive: true, force: true }));
-  const install = (relative: string) => {
-    mkdirSync(path.dirname(path.join(browsers, relative)), { recursive: true });
-    writeFileSync(path.join(browsers, relative), "");
-  };
-  const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
-  const plain = launchPlan({ env: {}, platform: "linux" }).options;
-  assert.equal(fallbackChromium(plain, path.join(browsers, "absent", "chromium-1223", "chrome-linux64", "chrome")), undefined);
-  install("chromium-1194/chrome-linux64/chrome");
-  install("chromium-1243/chrome-linux64/chrome");
-  assert.equal(fallbackChromium(plain, pinned), path.join(browsers, "chromium-1243", "chrome-linux64", "chrome"));
-  install("chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell");
-  assert.equal(fallbackChromium(plain, pinned), path.join(browsers, "chromium_headless_shell-1243", "chrome-headless-shell-linux64", "chrome-headless-shell"));
-  assert.equal(fallbackChromium(launchPlan({ env: { CAPTURE_CHROMIUM: "/opt/chromium" }, platform: "linux" }).options, pinned), undefined);
-  assert.equal(fallbackChromium(launchPlan({ env: { CAPTURE_CHANNEL: "chrome" }, platform: "linux" }).options, pinned), undefined);
-  install("chromium_headless_shell-1223/chrome-headless-shell-linux64/chrome-headless-shell");
-  assert.equal(fallbackChromium(plain, pinned), undefined);
-});
-
-test("14.11 · a launch that finds no Chromium in the pinned one's place fails naming CAPTURE_CHROMIUM and what the browsers folder holds", async t => {
-  const browsers = mkdtempSync(path.join(tmpdir(), "capture-browsers-"));
-  t.after(() => rmSync(browsers, { recursive: true, force: true }));
-  const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
-  const plain = launchPlan({ env: {}, platform: "linux" }).options;
-  const playwrights = new Error("browserType.launch: Executable doesn't exist");
-  const message = (error: unknown) => (error as Error).message;
-  assert.match(message(launchFailure(playwrights, plain, pinned)), /chromium_headless_shell-1223.*which is empty.*CAPTURE_CHROMIUM/s);
-  mkdirSync(path.join(browsers, "firefox-1490"));
-  mkdirSync(path.join(browsers, "chromium-1243"));
-  const failure = launchFailure(playwrights, plain, pinned);
-  assert.match(message(failure), /which holds chromium-1243, firefox-1490.*CAPTURE_CHROMIUM.*Executable doesn't exist/s);
-  assert.equal((failure as Error).cause, playwrights);
-  assert.equal(launchFailure(playwrights, launchPlan({ env: { CAPTURE_CHROMIUM: "/opt/chromium" }, platform: "linux" }).options, pinned), playwrights);
-  const stand = path.join(browsers, "playwright.mjs");
-  writeFileSync(path.join(browsers, "pinned.txt"), pinned);
-  writeFileSync(stand, `import { readFileSync } from "node:fs";\nconst pinned = readFileSync(new URL("./pinned.txt", import.meta.url), "utf8");\nexport const chromium = { executablePath: () => pinned, launch: async () => { throw new Error("Executable doesn't exist"); } };`);
-  await assert.rejects(launch({ env: { CAPTURE_PLAYWRIGHT: stand }, platform: process.platform }), /which holds chromium-1243, firefox-1490.*CAPTURE_CHROMIUM/s);
-  mkdirSync(path.join(browsers, "chromium_headless_shell-1223"));
-  assert.equal(launchFailure(playwrights, plain, pinned), playwrights);
-});
-
-test("14.31 · a capture's browser launch that dies before any page loads is tried once more, and a second death fails naming the first crash, on the pinned Chromium and on a fallback one", async t => {
-  const folder = mkdtempSync(path.join(tmpdir(), "capture-launch-retry-"));
-  t.after(() => removeTemp(folder));
-  const stand = (name: string, crashes: number, pinned = "/nowhere/chrome") => {
-    const home = path.join(folder, name);
-    mkdirSync(home);
-    const calls = path.join(home, "calls.txt");
-    writeFileSync(calls, "");
-    writeFileSync(path.join(home, "playwright.mjs"), `import { appendFileSync, readFileSync } from "node:fs";\nconst calls = ${JSON.stringify(calls)};\nexport const chromium = { executablePath: () => ${JSON.stringify(pinned)}, launch: async options => { appendFileSync(calls, "x"); const call = readFileSync(calls, "utf8").length; if (call <= ${crashes}) throw new Error("browserType.launch: Target page, context or browser has been closed (crash " + call + ", signal=SIGSEGV)"); return { launched: call, executablePath: options.executablePath }; } };`);
-    return { module: path.join(home, "playwright.mjs"), calls: () => readFileSync(calls, "utf8").length };
-  };
-  const run = (module: string) => launch({ env: { CAPTURE_PLAYWRIGHT: module }, platform: process.platform });
-  const once = stand("once", 1);
-  assert.deepEqual(await run(once.module), { launched: 2, executablePath: undefined });
-  assert.equal(once.calls(), 2);
-  const twice = stand("twice", 2);
-  await assert.rejects(run(twice.module), /crash 1, signal=SIGSEGV/);
-  assert.equal(twice.calls(), 2);
-  const never = stand("never", 0);
-  assert.deepEqual(await run(never.module), { launched: 1, executablePath: undefined });
-  assert.equal(never.calls(), 1);
-
-  const browsers = path.join(folder, "browsers");
-  const fallback = path.join(browsers, "chromium-1243", "chrome-linux64", "chrome");
-  mkdirSync(path.dirname(fallback), { recursive: true });
-  writeFileSync(fallback, "");
-  const pinned = path.join(browsers, "chromium-1223", "chrome-linux64", "chrome");
-  const fallbackOnce = stand("fallback-once", 1, pinned);
-  assert.deepEqual(await run(fallbackOnce.module), { launched: 2, executablePath: fallback });
-  assert.equal(fallbackOnce.calls(), 2);
-  const fallbackTwice = stand("fallback-twice", 2, pinned);
-  await assert.rejects(run(fallbackTwice.module), /crash 1, signal=SIGSEGV/);
-  assert.equal(fallbackTwice.calls(), 2);
-});
-
-test("a software-GL capture keeps GPU work in the browser process, and a hardware capture leaves it to Chromium", () => {
-  assert.ok(launchPlan({ env: {}, platform: "darwin" }).options.args?.includes("--in-process-gpu"));
-  assert.ok(!launchPlan({ env: {}, platform: "darwin" }, { softwareGL: false }).options.args?.includes("--in-process-gpu"));
-});
-
 test("seeding a capability landed makes the work states read it landed", async () => {
   const lines: Line[] = [];
   const log = { append: async (project: string, line: NewLine) => { const kept = { ...line, project, seq: lines.length + 1, at: new Date().toISOString() } as Line; lines.push(kept); return kept; } };
@@ -241,68 +137,7 @@ test("seeding a capability landed makes the work states read it landed", async (
   assert.equal(states.part("capability_c"), "planned");
 });
 
-test("a capture run to check it writes to a scratch folder, and re-takes into its own folder only when named", () => {
-  const folder = path.join(checkout, "packages", "forest", "evidence", "sessions-list");
-  const scratch = outputFolder(folder, { argv: ["node", "capture.mjs"], tmp: "/scratch" });
-  assert.notEqual(scratch, folder);
-  assert.ok(scratch.startsWith(path.join("/scratch", "")), scratch);
-  assert.notEqual(outputFolder(path.join(checkout, "packages", "forest", "evidence", "wisps"), { argv: [], tmp: "/scratch" }), scratch, "two evidence folders get two scratch folders");
-  assert.equal(outputFolder(folder, { argv: ["node", "capture.mjs", "--retake"], tmp: "/scratch" }), folder);
-});
-
-test("14.7 · a retaken capture names the evidence upload for its pictures, never a commit, as a check run names --retake", t => {
-  const folder = mkdtempSync(path.join(tmpdir(), "storytree-retake-"));
-  t.after(() => removeTemp(folder));
-  const said: string[] = [];
-  t.mock.method(console, "error", (line: string) => { said.push(line); });
-  assert.equal(captureOutput(folder, { argv: ["node", "capture.mjs", "--retake"], tmp: folder }), folder);
-  assert.match(said.join("\n"), /pnpm evidence:upload --pr <n>/, "a retake says its pictures go up with the evidence upload");
-  said.length = 0;
-  captureOutput(folder, { argv: ["node", "capture.mjs"], tmp: folder });
-  assert.match(said.join("\n"), /--retake/, "a check run says how to retake");
-  assert.match(said.join("\n"), /pnpm evidence:upload --pr <n>/, "and that a retake's pictures are uploaded");
-});
-
-test("14.19 · a capture run to check it starts its scratch folder empty, and keeps what it takes for the rest of the run", t => {
-  const tmp = mkdtempSync(path.join(tmpdir(), "storytree-scratch-"));
-  t.after(() => removeTemp(tmp));
-  t.mock.method(console, "error", () => {});
-  const run = { argv: ["node", "capture.mjs"], tmp };
-  const folder = path.join(checkout, "packages", "forest", "evidence", "panel-picked-on-island");
-  const scratch = outputFolder(folder, run);
-  mkdirSync(path.join(scratch, "older"), { recursive: true });
-  writeFileSync(path.join(scratch, "a-shot-no-longer-taken.png"), "stale");
-  writeFileSync(path.join(scratch, "older", "measurements.json"), "stale");
-  assert.equal(captureOutput(folder, run), scratch);
-  assert.deepEqual(readdirSync(scratch), [], "an older run's pictures are gone before this run takes any");
-  writeFileSync(path.join(scratch, "this-run.png"), "taken");
-  captureOutput(folder, run);
-  assert.deepEqual(readdirSync(scratch), ["this-run.png"], "a later call in the same run keeps what the run took");
-});
-
-test("14.19 · a capture run named by a prefix or label clears only its own scratch files, so side-by-side runs keep each other's", t => {
-  const tmp = mkdtempSync(path.join(tmpdir(), "storytree-scratch-"));
-  t.after(() => removeTemp(tmp));
-  t.mock.method(console, "error", () => {});
-  const run = { argv: ["node", "capture.mjs"], tmp, name: "before" };
-  const folder = path.join(checkout, "packages", "forest", "evidence", "tunnel-depth");
-  const scratch = outputFolder(folder, run);
-  mkdirSync(scratch, { recursive: true });
-  for (const file of ["before-tunnel-1.png", "before-measurements.json", "measurements-before.json", "after-tunnel-1.png", "after-measurements.json", "measurements-after.json"]) writeFileSync(path.join(scratch, file), "earlier");
-  captureOutput(folder, run);
-  assert.deepEqual(readdirSync(scratch).sort(), ["after-measurements.json", "after-tunnel-1.png", "measurements-after.json"], "the other run's pictures stay, this run's older ones go");
-});
-
-test("14.19 · a retake never empties the evidence folder it writes into", t => {
-  const folder = mkdtempSync(path.join(tmpdir(), "storytree-retake-"));
-  t.after(() => removeTemp(folder));
-  t.mock.method(console, "error", () => {});
-  writeFileSync(path.join(folder, "README.md"), "kept");
-  captureOutput(folder, { argv: ["node", "capture.mjs", "--retake"], tmp: folder });
-  assert.deepEqual(readdirSync(folder), ["README.md"]);
-});
-
-test("14.7 an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
+test("browser-pictures 4.1 · an evidence build writes its bundle to the checkout's ignored build folder, leaving nothing new beside the evidence it serves", () => {
   const files = (folder: string) => readdirSync(folder, { recursive: true }).map(String).sort();
   for (const [name, args, build] of [["sessions-list", [], "production"], ["view/pathway-repair", [checkout, "2-18-check"], "2-18-check"]] as const) {
     const folder = path.join(checkout, "packages", "map-renderer", "testing", name);

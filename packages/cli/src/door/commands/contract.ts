@@ -1,4 +1,5 @@
 import type { HealthColumn, NodeHealth } from "@storytree/library";
+import { inProject } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
 import type { Args } from "../args.js";
@@ -19,7 +20,7 @@ const list: Verb = {
     const matches = (part: { id: string; title: string }): boolean => named === undefined || part.id === named || part.title.toLowerCase() === named.toLowerCase();
     const capabilities = plan.stories.flatMap((story) => (matches(story) ? story.capabilities : story.capabilities.filter(matches)));
     if (named !== undefined && capabilities.length === 0) {
-      throw new Refusal(`no story or capability "${named}" in this project`, { next: [{ command: "storytree tree", why: "every story and capability" }] });
+      throw new Refusal(`no story or capability "${named}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "every story and capability" }] });
     }
     const edges = await Promise.all(
       plan.stories.filter(matches).flatMap((story) => (story.edges ?? []).map(async (edge) => ({ head: storyEdgeLabel(story, edge), contracts: await edgeContracts(library, edge) }))),
@@ -43,7 +44,7 @@ const show: Verb = {
     const id = args.word(0, "the contract's id", this.usage);
     const library = await context.library();
     const contract = await library.get(id);
-    if (contract?.type !== "contract") throw new Refusal(`no contract "${id}" in this project`, { next: [{ command: "storytree tree", why: "see every contract's id" }] });
+    if (contract?.type !== "contract") throw new Refusal(`no contract "${id}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "see every contract's id" }] });
     const fields = contract.fields as { title: string; capability?: string; edge?: string; description?: string };
     const titleOf = async (part: string): Promise<string | undefined> => ((await library.get(part))?.fields as { title?: string } | undefined)?.title;
     const [owner, health] = await Promise.all([fields.capability === undefined ? edgeOf(fields.edge!) : capabilityOf(fields.capability), library.health(id)]);

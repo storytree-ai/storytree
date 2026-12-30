@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
 import { activityFamilies } from "../activity/verbs.js";
@@ -113,7 +113,7 @@ const show = verb({
     const { machineNames } = await import("../machines/machines.js");
     const names = server === undefined ? undefined : await machineNames(server).catch(() => undefined);
     const text = await sessionShown(log, project, shown, { json, look, ...(names === undefined ? {} : { names }) });
-    if (text === undefined) throw new VerbRefusal(`The activity log has no line of session ${shown} in this project.`);
+    if (text === undefined) throw new VerbRefusal(`The activity log has no line of session ${shown}${inProject(project)}.`);
     return json ? { text } : { text, next: [{ command: "session list --all", why: "every session, the hidden ones too" }] };
   },
 });

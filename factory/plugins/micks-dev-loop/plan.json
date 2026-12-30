@@ -3466,6 +3466,14 @@
             "by": "test-criterion",
             "reason": "A test can scan a test whose expected value is respelled to an equal one and read no weakening, and read it re-pinned when the value differs or is built from a name or call the report cannot work out."
           }
+        },
+        {
+          "title": "25.31 · An assertion a paired test loses whose subject is a function's call, awaited or not, is not listed when the change adds to that test an assertion of the same matcher and the same expected value whose subject is a call of the same function, awaited just as it was, passing every old argument unchanged, in order and first, with one or more arguments after them; one such added assertion answers one lost one, and one whose old argument, function, matcher or expected value changed, whose matcher states no expected value, or whose old call the change's own added assertions still check with that matcher or a looser one, is listed as before",
+          "description": "The report paired a lost assertion with an added one by its subject's text, so a tested function that gained a parameter read as an assertion removed: assert.deepEqual(patchEdits(patch), edits) turned assert.deepEqual(patchEdits(patch, SESSION_FOLDER), edits) was hit 9882 on increment_298822185f2a, and a no-weakening rejection could not be confirmed (25.11). Not promised: a call inside a larger subject, such as f(a).length, and a check like assert.ok(f(a)) that states no expected value. The hit stood on packages/session-management/package.json, which the change does not touch, because 25.7 puts the weakenings under a contract amended in the library (3.91 there) on the package.json naming its story. friction_ded0b0fe5cfb, increment_251704701f16.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose asserted call gains an argument at its end and read no weakening, and read it listed when an old argument, the function, the matcher or the expected value changed with it."
+          }
         }
       ]
     }

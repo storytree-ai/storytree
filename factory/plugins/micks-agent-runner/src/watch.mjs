@@ -14,6 +14,7 @@ import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
 import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
+import { ownerVerdictEnds } from "./owner-verdict.mjs";
 import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap, RUNNER } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { boxRoom, readBoxReading } from "./pace.mjs";
@@ -27,7 +28,7 @@ import { reachOf, readFailures, redJob } from "./read-failures.mjs";
 export { workflowCount };
 export { blockedBy, boxRoom, wakeManager };
 export { reachOf, readFailures, FOLLOWERS, scanSetup };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "code-scan.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
+export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "code-scan.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "owner-verdict.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
   .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
@@ -624,14 +625,7 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     if (running.has(pr)) continue;
     if (record.fixing) { record.fixing = null; await save(dir, record); }
     await jobStarted(record, pull, { tell, dated, at: libraryOf(record) });
-    const asked = record.fixes.at(-1)?.verdict;
-    if (asked?.kind === "owner") {
-      if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${asked.question}`], at);
-      await letGo(record, `PR #${pr} waits on the owner's answer to ${asked.question}; released by the watcher`);
-      await ended(record, pull);
-      dated(`PR #${pr} ${pull.stranded ? "green" : pull.state}: its review put it to the owner in ${asked.question} (${asked.summary})`);
-      continue;
-    }
+    if (await ownerVerdictEnds(record, pull, { tell, letGo, ended, dated, at })) continue;
     if (now() - Date.parse(record.handedAt) > HELD_MS && !(record.noWorkflow && await noWorkflowHolds(record, { tell, storytree, workflows, dated, now, save: () => save(dir, record), at: libraryOf(record), on: repoOf(record) }))) {
       await backOnArc(record, pull, `has been open for ${HELD_DAYS} days since it was handed over`);
       dated(`PR #${pr} open past ${HELD_DAYS} days: its claims are released and ${increment} is back on its arc as ready work`);

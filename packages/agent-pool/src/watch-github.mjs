@@ -132,7 +132,8 @@ async function queueFailures(repo, commit, home = HOME, gh = ghRun) {
     const jobs = await Promise.all((await jobsOf(repo, one, api, gh)).map(async (job) => ({ ...job, log: redJob(job) ? await jobLog(repo, job.id, api, gh) : "" })));
     runs.push({ id, attempt: one.run_attempt, repo: home, jobs });
   }
-  return { checks, tests: readFailures(runs, new Set()).tests };
+  const unscanned = new Set(runs.flatMap((one) => one.jobs).filter((job) => isCodeScan(job.name) && SETUP_STEP.test(job.failed ?? "")).map((job) => job.name));
+  return { checks, tests: readFailures(runs, new Set()).tests, security: checks.filter((name) => isSecurityCheck(name) && !unscanned.has(name)) };
 }
 
 export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 10 * 60_000, home = HOME, seen = new Set(), gh = ghRun }) {

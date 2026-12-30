@@ -5,6 +5,7 @@ import type { QueueEntry } from "@storytree/leases";
 import type { Library, Line, WriteOptions } from "@storytree/library";
 import { isIncrement, workRecords } from "@storytree/work-records";
 
+import type { LockedLog } from "../activity/activity-log.js";
 import { thisRestart, type ActivityLog, type LogReads, type Restart } from "../activity/index.js";
 import { worktreeRoot } from "../activity/branch.js";
 import { attributeFrom, CLAIM_KINDS, claimOf, fixHolder, fixOf, holdersOf, LogFold, LONGEST_COMMAND_MS, partOf, pullHolder, pullOf, type Attributed, type Claim, type Beat, type ClaimsOptions, type Part } from "../fold/readings.js";
@@ -66,63 +67,153 @@ export type LandAnswer =
 type ClaimOptions = { readonly moveBranch?: true; readonly keepBranch?: true; readonly file?: string; readonly throughOwnerWait?: true; readonly standing?: readonly Claim[] };
 
 export async function claim(context: ClaimContext, id: string, reason: string, given: ClaimOptions = {}): Promise<ClaimAnswer> {
+  const answer = await claimEach(context, [id], reason, given);
+  return answer.ok ? answer.claims[0]! : answer.refusal;
+}
+
+type Won = Extract<ClaimAnswer, { ok: true }>;
+
+type Refused = Exclude<ClaimAnswer, { ok: true }>;
+
+interface Asked {
+  readonly id: string;
+  readonly found: Won | Found | Refused;
+}
+
+interface Call {
+  readonly context: ClaimContext;
+  readonly reason: string;
+  readonly moves: boolean;
+  readonly file: { file?: string };
+}
+
+interface Take {
+  readonly id: string;
+  readonly found: Found;
+  readonly current: Claim | undefined;
+  readonly live: (entry: QueueEntry) => boolean;
+  readonly branch: string | undefined;
+  readonly under: { under?: string };
+}
+
+async function claimEach(context: ClaimContext, ids: readonly string[], reason: string, given: ClaimOptions): Promise<ClaimAllAnswer> {
   const options: ClaimOptions = given.moveBranch || given.keepBranch || !inLinkedWorktree(context.folder) ? given : { ...given, moveBranch: true };
-  const file = options.file === undefined ? {} : { file: options.file };
+  const call: Call = { context, reason, moves: options.moveBranch === true, file: options.file === undefined ? {} : { file: options.file } };
   const reading = options.standing ?? (await readHeld(context.log, context.project, context));
-  const standing = reading.find((claim) => (claim.increment ?? claim.capability) === id);
-  const moves = options.moveBranch && context.branch !== undefined && context.branch !== standing?.branch;
-  if (standing?.session === context.session && standing.holder === "live" && !moves) return { ok: true, claim: standing, alreadyHeld: true };
-  const found = await claimable(context, id, options.throughOwnerWait === true);
-  if (!("part" in found)) return found;
-  await freeDead(context.log, context.project, reading, context, id);
-  const answer = await context.log.locked<ClaimAnswer>(context.project, async (log) => {
-    const standing = await heldNow(log, context);
+  const asked: Asked[] = [];
+  for (const id of ids) {
+    const found = kept(context, call.moves, reading.find((claim) => (claim.increment ?? claim.capability) === id), context.branch) ?? (await claimable(context, id, options.throughOwnerWait === true));
+    if ("ok" in found && !found.ok && asked.every((earlier) => "ok" in earlier.found)) return { ok: false, id, refusal: found };
+    asked.push({ id, found });
+  }
+  const settled = asked.flatMap(({ found }) => ("ok" in found && found.ok ? [found] : []));
+  if (settled.length === asked.length) return { ok: true, claims: settled };
+  await freeDead(context.log, context.project, reading, context, ids);
+  const answer = await context.log.locked<ClaimAllAnswer>(context.project, async (log) => {
+    const decided = await decideEach(call, log, asked);
+    return decided.ok ? { ok: true, claims: await takeEach(call, log, decided.steps) } : decided;
+  });
+  if (answer.ok) {
+    for (const { claim, alreadyHeld } of answer.claims) {
+      if (alreadyHeld !== true && claim.increment !== undefined) await clearCapabilityWaits(context, claim.increment, reason);
+    }
+  }
+  return answer;
+}
+
+async function decideEach({ context, reason, moves, file }: Call, log: LockedLog, asked: readonly Asked[]): Promise<{ ok: true; steps: (Won | Take)[] } | Extract<ClaimAllAnswer, { ok: false }>> {
+  const now = await log.now();
+  const standing = await heldIn(log, now.getTime(), context.quietMs ?? idleAfterMs(), context.restarted ?? thisRestart());
+  const lists = listsOf(context.library);
+  const steps: (Won | Take)[] = [];
+  let taking = false;
+  for (const { id, found } of asked) {
     const current = standing.get(id);
-    const mine = current?.session === context.session;
+    const already = "ok" in found && found.ok ? found : taking ? kept(context, moves, current, context.branch) : undefined;
+    if (already !== undefined) {
+      steps.push(already);
+      continue;
+    }
+    if (!("part" in found)) return { ok: false, id, refusal: found as Refused };
     const under = underOf(standing, context.session, found.part);
     const branch = branchFor(standing, context.branch, found.part.increment ?? under.under);
-    if (mine && current.holder === "live" && !(options.moveBranch && context.branch !== undefined && branch !== current.branch)) return { ok: true, claim: current, alreadyHeld: true };
-    if (!mine && current?.holder === "live" && !takesOver(current, context, heldBy(context.session, standing.values()))) {
-      await holdFor(context, id, current, (entry) => entry.session === current.session);
-      await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: current.session, reason, ...file, ...underOf(standing, context.session, found.part) });
-      return held(standing.values(), current);
+    const stays = kept(context, moves, current, branch);
+    if (stays !== undefined) {
+      steps.push(stays);
+      continue;
     }
-    const listing = current?.holder === "live" ? undefined : await listingOf(context, standing.values(), found.part);
-    if (listing !== undefined) {
-      await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: listing.holder.session, reason, ...file, ...underOf(standing, context.session, found.part), ...throughOf(listing) });
-      return held(standing.values(), listing.holder, listing);
+    const driving = heldBy(context.session, standing.values());
+    const other = current !== undefined && current.session !== context.session && current.holder === "live" && !takesOver(current, context, driving) ? current : undefined;
+    if (other !== undefined) await holdFor(context, id, other, (entry) => entry.session === other.session);
+    const listing = current?.holder === "live" ? undefined : await listingOf(context, standing.values(), found.part, lists);
+    const holder = other ?? listing?.holder;
+    if (holder !== undefined) {
+      await log.append({ ...who(context), kind: "claim-refused", ...found.part, holder: holder.session, reason, ...file, ...under, ...(listing === undefined ? {} : throughOf(listing)) });
+      return { ok: false, id, refusal: held(standing.values(), holder, listing) };
     }
-    await holdFor(context, id, { session: context.session, reason }, liveHold(context, standing, id));
-    let line: Line;
-    try {
+    steps.push({ id, found, current, live: liveHold(context, current, driving), branch, under });
+    taking = true;
+    seeTaken(standing, id, { ...claimOf(context.session, context.harness, found.part, reason, now.toISOString(), branch), ...under, holder: "live" } as Claim);
+  }
+  return { ok: true, steps };
+}
+
+function seeTaken(standing: Map<string, Claim>, id: string, taken: Claim): void {
+  for (const [on, claim] of standing) {
+    if (claim.session !== taken.session || claim.holder === "live") continue;
+    const revived: Claim = { ...claim, holder: "live" };
+    delete revived.quiet;
+    standing.set(on, revived);
+  }
+  standing.delete(id);
+  standing.set(id, taken);
+}
+
+async function takeEach({ context, reason, file }: Call, log: LockedLog, steps: readonly (Won | Take)[]): Promise<Won[]> {
+  const claims: Won[] = [];
+  const leased: string[] = [];
+  try {
+    for (const step of steps) {
+      if ("ok" in step) {
+        claims.push(step);
+        continue;
+      }
+      const { id, found: { part, status }, current, live, branch, under } = step;
+      const mine = current?.session === context.session;
+      await holdFor(context, id, { session: context.session, reason }, live);
+      if (!mine) leased.push(id);
       context.writer?.signal?.throwIfAborted();
-      if (found.status === "proposal") await workRecords(context.library).advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
-      line = await log.append({
+      if (status === "proposal") await workRecords(context.library).advanceIncrement(id, "active", { ...context.writer, actor: `session:${context.session}` });
+      const line = await log.append({
         ...who(context),
         kind: "claimed",
-        ...found.part,
+        ...part,
         reason,
         ...(current === undefined || mine ? {} : { takenOverFrom: current.session, ...(current.quiet === undefined ? {} : { quietSince: current.quiet.since, takenBecause: current.quiet.because }) }),
         ...(branch === undefined ? {} : { branch }),
         ...file,
         ...under,
       });
-    } catch (error) {
-      if (!mine) await dropHold(context, id, context.session);
-      throw error;
+      const claimed: Claim = { ...claimOf(line.session, line.harness, part, reason, line.at, branch), holder: "live" } as Claim;
+      claims.push(current === undefined || mine ? { ok: true, claim: claimed } : { ok: true, claim: claimed, takenOverFrom: current });
     }
-    const claimed: Claim = { ...claimOf(line.session, line.harness, found.part, reason, line.at, branch), holder: "live" } as Claim;
-    return current === undefined || mine ? { ok: true, claim: claimed } : { ok: true, claim: claimed, takenOverFrom: current };
-  });
-  if (answer.ok && answer.alreadyHeld !== true && found.part.increment !== undefined) await clearCapabilityWaits(context, found.part.increment, reason);
-  return answer;
+  } catch (error) {
+    for (const id of leased) await dropHold(context, id, context.session);
+    throw error;
+  }
+  return claims;
 }
 
-function liveHold(context: ClaimContext, standing: ReadonlyMap<string, Claim>, id: string): (entry: QueueEntry) => boolean {
+function kept(context: ClaimContext, moves: boolean, current: Claim | undefined, branch: string | undefined): Won | undefined {
+  if (current?.session !== context.session || current.holder !== "live") return undefined;
+  if (moves && context.branch !== undefined && branch !== current.branch) return undefined;
+  return { ok: true, claim: current, alreadyHeld: true };
+}
+
+function liveHold(context: ClaimContext, holder: Claim | undefined, mine: ReadonlySet<string>): (entry: QueueEntry) => boolean {
   return (entry) => {
     if (entry.session === context.session) return true;
-    const holder = standing.get(id);
-    return holder !== undefined && holder.session === entry.session && holder.holder === "live" && !takesOver(holder, context, heldBy(context.session, standing.values()));
+    return holder !== undefined && holder.session === entry.session && holder.holder === "live" && !takesOver(holder, context, mine);
   };
 }
 
@@ -138,18 +229,7 @@ export type ClaimAllAnswer =
   | { ok: false; id: string; refusal: Exclude<ClaimAnswer, { ok: true }> };
 
 export async function claimAll(context: ClaimContext, ids: readonly string[], reason: string, given?: readonly Claim[]): Promise<ClaimAllAnswer> {
-  const reading = given ?? (await readHeld(context.log, context.project, context));
-  const shared = reading.some((claim) => claim.session === context.session && claim.holder !== "live") ? {} : { standing: reading };
-  const claims: Extract<ClaimAnswer, { ok: true }>[] = [];
-  for (const id of [...new Set(ids)].sort()) {
-    const answer = await claim(context, id, reason, shared);
-    if (!answer.ok) {
-      for (const taken of claims) if (taken.alreadyHeld !== true) await release(context, taken.claim.capability ?? taken.claim.increment!);
-      return { ok: false, id, refusal: answer };
-    }
-    claims.push(answer);
-  }
-  return { ok: true, claims };
+  return claimEach(context, [...new Set(ids)].sort(), reason, given === undefined ? {} : { standing: given });
 }
 
 export async function claimClearingOwnerWait(context: ClaimContext, increment: string, reason: string): Promise<ClaimAnswer> {
@@ -189,26 +269,48 @@ function throughOf({ through, listedOn }: Listing): { through: string; listedOn?
   return listedOn === undefined ? { through } : { through, listedOn };
 }
 
-async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part: Part): Promise<Listing | undefined> {
+async function listedBy(library: Library, increment: string): Promise<string[]> {
+  return ((await library.get(increment))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
+}
+
+function listsOf(library: Library) {
+  const listed = new Map<string, Promise<string[]>>();
+  let parents: ReturnType<typeof parentsOf> | undefined;
+  return {
+    nested: async (capability: string) => nestedWith(await (parents ??= parentsOf(library)), capability),
+    listed: (increment: string) => {
+      const read = listed.get(increment) ?? listedBy(library, increment);
+      listed.set(increment, read);
+      return read;
+    },
+  };
+}
+
+async function listingOf(context: ClaimContext, standing: Iterable<Claim>, part: Part, lists = listsOf(context.library)): Promise<Listing | undefined> {
   if (part.capability === undefined) return undefined;
-  const nested = await nestedWith(context.library, part.capability);
   const all = [...standing];
   const mine = heldBy(context.session, all);
-  for (const claim of all) {
-    if (claim.session === context.session || claim.holder !== "live" || takesOver(claim, context, mine)) continue;
+  const others = all.filter((claim) => claim.session !== context.session && claim.holder === "live" && !takesOver(claim, context, mine));
+  const [nested, listedByEach] = await Promise.all([
+    lists.nested(part.capability),
+    Promise.all(others.map(async (claim) => (claim.increment === undefined ? [] : lists.listed(claim.increment)))),
+  ]);
+  for (const [at, claim] of others.entries()) {
     if (claim.increment === undefined) {
       if (claim.capability !== undefined && claim.capability !== part.capability && nested.has(claim.capability)) return { holder: claim, through: claim.capability };
       continue;
     }
-    const listed = ((await context.library.get(claim.increment))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
-    const through = listed.find((id) => nested.has(id));
+    const through = listedByEach[at]!.find((id) => nested.has(id));
     if (through !== undefined) return { holder: claim, through, listedOn: claim.increment };
   }
   return undefined;
 }
 
-async function nestedWith(library: Library, capability: string): Promise<Set<string>> {
-  const parents = new Map((await library.list("capability")).flatMap(({ id, fields }) => (fields.parent === undefined ? [] : [[id, fields.parent] as const])));
+async function parentsOf(library: Library): Promise<Map<string, string>> {
+  return new Map((await library.list("capability")).flatMap(({ id, fields }) => (fields.parent === undefined ? [] : [[id, fields.parent] as const])));
+}
+
+function nestedWith(parents: ReadonlyMap<string, string>, capability: string): Set<string> {
   const above = (id: string): string[] => {
     const chain: string[] = [];
     for (let at = parents.get(id); at !== undefined && at !== id && !chain.includes(at); at = parents.get(at)) chain.push(at);
@@ -392,8 +494,8 @@ const REAPER_SESSION = "claims-reaper";
 
 const diedWithItsMachine = (claim: Claim): boolean => claim.holder === "idle" && claim.quiet?.because === "restart";
 
-async function freeDead(log: ActivityLog, project: string, held: readonly Claim[], options: ClaimsOptions, except?: string): Promise<Set<string>> {
-  const dead = held.filter((claim) => diedWithItsMachine(claim) && (claim.increment ?? claim.capability) !== except);
+async function freeDead(log: ActivityLog, project: string, held: readonly Claim[], options: ClaimsOptions, except: readonly string[] = []): Promise<Set<string>> {
+  const dead = held.filter((claim) => diedWithItsMachine(claim) && !except.includes((claim.increment ?? claim.capability)!));
   if (dead.length === 0) return new Set();
   const now = (options.now ?? new Date()).getTime();
   const quietMs = options.quietMs ?? idleAfterMs();
@@ -413,7 +515,7 @@ async function freeDead(log: ActivityLog, project: string, held: readonly Claim[
 }
 
 export async function reapDead(log: ActivityLog, project: string, options: ClaimsOptions, except?: string): Promise<void> {
-  await freeDead(log, project, await readHeld(log, project, options), options, except);
+  await freeDead(log, project, await readHeld(log, project, options), options, except === undefined ? [] : [except]);
 }
 
 export async function readClaims(log: ActivityLog, project: string, options: ClaimsOptions = {}): Promise<Claim[]> {
@@ -448,8 +550,7 @@ async function waitingOn(context: ClaimContext, found: Found): Promise<Waiting[]
 async function claimedByOthers(context: ClaimContext, waiter: string): Promise<Set<string>> {
   const others = (await readClaims(context.log, context.project, context)).filter((claim) =>
     claim.holder === "live" && claim.session !== context.session && claim.increment !== waiter && claim.under !== waiter);
-  const listed = await Promise.all(others.flatMap((claim) => (claim.increment === undefined ? [] : [claim.increment])).map(async (increment) =>
-    ((await context.library.get(increment))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? []));
+  const listed = await Promise.all(others.flatMap((claim) => (claim.increment === undefined ? [] : [claim.increment])).map((increment) => listedBy(context.library, increment)));
   return new Set([...others.flatMap((claim) => (claim.capability === undefined ? [] : [claim.capability])), ...listed.flat()]);
 }
 

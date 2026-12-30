@@ -3,6 +3,7 @@
   "exceptions": {
     "app-token.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "claude-kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+    "code-scan.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "engine.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "exemptions-watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "flake-retry.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",

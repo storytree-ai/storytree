@@ -597,3 +597,16 @@ test("14.2 · pnpm lint's Oxlint step judges a sticky regex like any other: PR #
   assert.deepEqual(problems.map((problem) => problem.replace(/(: ).*$/, "")), ["packages/a/src/report.mjs:2 regexp/no-super-linear-move"], problems.join("\n"));
   assert.match(problems[0], SAYS["regexp/no-super-linear-move"]);
 });
+
+test("14.2 · pnpm lint's Oxlint step refuses an ambiguous repeat even where nothing after it can fail: PR #2314's /(?<=^|[|;&(])(?=((?:[ \\t]*[^\\s|;&>]+)+))/gm is refused by regexp/no-super-linear-backtracking, one line naming file, line, the rule and its message, and its rewrite /(?<=^|[|;&(])(?=([ \\t]*[^\\s|;&>]+(?:[ \\t]+[^\\s|;&>]+)*))/gm gives no problem", async (t) => {
+  const root = checkout(t, {
+    "packages/a/src/window.mjs": lines(
+      String.raw`export const rewritten = /(?<=^|[|;&(])(?=([ \t]*[^\s|;&>]+(?:[ \t]+[^\s|;&>]+)*))/gm;`,
+      String.raw`export const ambiguous = /(?<=^|[|;&(])(?=((?:[ \t]*[^\s|;&>]+)+))/gm;`,
+    ),
+  });
+
+  const problems = await oxlintProblems(root);
+  assert.deepEqual(problems.map((problem) => problem.replace(/(: ).*$/, "")), [`packages/a/src/window.mjs:2 ${BACKTRACKING}`], problems.join("\n"));
+  assert.match(problems[0], /: This quantifier can reach itself via the loop .+ exponential backtracking/);
+});

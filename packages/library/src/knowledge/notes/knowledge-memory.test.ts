@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
 import { connect, LIBRARY_SCHEMA, SCHEMA_VERSIONS } from "../../project/index.js";
 import { MemoryTransactions, MissingReferenceError, SchemaError, SchemaRecords, type RecordEnvelope, type RecordType, type Transactions } from "../../records/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { Knowledge, type Note } from "../index.js";
 
 interface Library {
@@ -56,19 +57,8 @@ const NO_MEMORY = "memory_000000000000";
 
 const UNSTORABLE = ["story_\u0000", "story_\uD83C"];
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("6.1", "a definition is found by search on any word it contains, whatever its case", async ({ knowledge, records, transactions }) => {
+for (const backend of [memory, postgres]) describe(backend.label, () => {
+  test("6.1 a definition is found by search on any word it contains, whatever its case", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const signup = await knowledge.defineTerm({ term: "Signup", meaning: "Joining the site" });
     await laterThan(signup);
@@ -124,9 +114,9 @@ for (const backend of [memory, postgres]) {
     const accented = await knowledge.defineTerm({ term: "Déjà vu", meaning: "Élan, café and naïveté" });
     assert.deepEqual(await knowledge.search("DÉJÀ élan"), [accented]);
     assert.deepEqual(await knowledge.search("CAFÉ naÏvetÉ"), [accented]);
-  });
+  }));
 
-  contract("6.2", "relatedNotes(noteId) returns every note, decision and definition that links to that note", async ({ knowledge, records }) => {
+  test("6.2 relatedNotes(noteId) returns every note, decision and definition that links to that note", () => withLibrary(backend, async ({ knowledge, records }) => {
     const target = await knowledge.defineTerm({ term: "Signup", meaning: "Joining the site" });
     const other = await knowledge.defineTerm({ term: "Delivery", meaning: "Sign in comes next" });
     const quiet = await knowledge.defineTerm({ term: "Delivery", meaning: "Nothing links here" });
@@ -165,9 +155,9 @@ for (const backend of [memory, postgres]) {
     await clockPast(joined?.updatedAt ?? assert.fail("the note was not edited"));
     const revised = await knowledge.editNote(at(linking, 2).id, { text: "Chosen again" });
     assert.deepEqual(await knowledge.relatedNotes(target.id), [revised, ...linking.slice(3), joined]);
-  });
+  }));
 
-  contract("6.3", "editing a decision keeps its old wording in history", async ({ knowledge, records, transactions }) => {
+  test("6.3 editing a decision keeps its old wording in history", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const story = await records.create("story", { title: "Visitor can sign up" });
     const domain = await knowledge.defineTerm({ term: "Sending domain", meaning: "The domain our mail comes from" });
     const decision = await knowledge.recordDecision({ status: "accepted", title: "Use Mailgun", text: "Its API is the simplest to call", links: [domain.id] });
@@ -224,9 +214,9 @@ for (const backend of [memory, postgres]) {
     await assert.rejects(knowledge.editNote(decision.id, { text: "" }), schemaError("decision", ["text"]));
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
     assert.deepEqual(await transactions.get(story.id), story, "the story keeps its title");
-  });
+  }));
 
-  contract("6.4", "a link to a record that does not exist is refused", async ({ knowledge, records, transactions }) => {
+  test("6.4 a link to a record that does not exist is refused", () => withLibrary(backend, async ({ knowledge, records, transactions }) => {
     const memory = await knowledge.defineTerm({ term: "Delivery", meaning: "Mailgun needs a verified domain" });
     const decision = await knowledge.recordDecision({ status: "accepted", title: "Use Mailgun", text: "Its API is the simplest" });
     const definition = await knowledge.defineTerm({ term: "Bounce", meaning: "A message sent back" });
@@ -271,9 +261,9 @@ for (const backend of [memory, postgres]) {
     await assertCreated(transactions, defined, "definition", { term: "Everything", meaning: "All of it", links: notes });
     const relinked = await knowledge.editNote(memory.id, { links: [decision.id, definition.id] });
     assert.deepEqual(relinked?.fields, { term: "Delivery", meaning: "Mailgun needs a verified domain", links: [decision.id, definition.id] });
-  });
+  }));
 
-  contract("6.5", "definitions() returns every live definition, and nothing else, in creation order", async ({ knowledge, records }) => {
+  test("6.5 definitions() returns every live definition, and nothing else, in creation order", () => withLibrary(backend, async ({ knowledge, records }) => {
     const claim = await knowledge.defineTerm({ term: "Claim", meaning: "Holding a capability while you build it" });
     await laterThan(claim);
     await knowledge.recordDecision({ status: "accepted", title: "Claim first", text: "Claim before you build" });
@@ -283,8 +273,8 @@ for (const backend of [memory, postgres]) {
     await records.retire(retired.id, "not in 0.3");
     const edited = await knowledge.editNote(claim.id, { meaning: "Holding a capability while you build it, so nobody else takes it" });
     assert.deepEqual(await knowledge.definitions(), [edited, quiet]);
-  });
-}
+  }));
+});
 
 async function assertCreated(
   transactions: Transactions,

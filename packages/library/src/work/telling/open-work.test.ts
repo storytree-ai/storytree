@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
-import { BACKENDS, contractOn, later, smallPlan } from "../../map/health/testing/health-record.js";
+import { BACKENDS, later, smallPlan } from "../../map/health/testing/health-record.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("32.4", "each capability in the annotated tree carries the open increments naming it, the active ones first, then the rest in parked order; one no open increment names carries none (ADR-1253 D1)", async ({ health, work, flight }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("32.4 each capability in the annotated tree carries the open increments naming it, the active ones first, then the rest in parked order; one no open increment names carries none (ADR-1253 D1)", () => withLibrary(backend, async ({ health, work, flight }) => {
     const { story, capability } = await smallPlan(work);
     const other = await work.addCapability({ title: "Elsewhere", story: story.id });
     const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -30,9 +30,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await openOf(other.id), [{ increment: second.id, title: "Second parked" }]);
     await flight.closeIncrement(second.id, { disposition: "withdrawn", note: "Not needed" });
     assert.equal(await openOf(other.id), undefined, "no open increment names it");
-  });
+  }));
 
-  contract("32.7", "a capability one of whose contracts an open increment links carries that increment among its open work, as one the increment names does, once and in the same order", async ({ health, work, flight }) => {
+  test("32.7 a capability one of whose contracts an open increment links carries that increment among its open work, as one the increment names does, once and in the same order", () => withLibrary(backend, async ({ health, work, flight }) => {
     const { story, capability, contract, sibling } = await smallPlan(work);
     const other = await work.addCapability({ title: "Elsewhere", story: story.id });
     const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -55,9 +55,9 @@ for (const backend of BACKENDS) {
     assert.equal(await openOf(other.id), undefined, "no open increment names it or links its contracts");
     await flight.closeIncrement(started.id, { disposition: "withdrawn", note: "Not needed" });
     assert.deepEqual((await openOf(capability.id))!.map(({ increment }) => increment), [linking.id, both.id], "a closed one is left off");
-  });
+  }));
 
-  contract("32.8", "the open increment that moves a capability, its first, says what still holds it: the work it waits on, by title and whether that is under way or ready to take, a claim, a question, or a wait for the owner or an event; the increments behind it say nothing", async ({ health, work, flight }) => {
+  test("32.8 the open increment that moves a capability, its first, says what still holds it: the work it waits on, by title and whether that is under way or ready to take, a claim, a question, or a wait for the owner or an event; the increments behind it say nothing", () => withLibrary(backend, async ({ health, work, flight }) => {
     const { story } = await smallPlan(work);
     const harness = await work.addCapability({ title: "Test harness", story: story.id });
     const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state", stories: [story.id] });
@@ -100,5 +100,5 @@ for (const backend of BACKENDS) {
     assert.deepEqual(waits.get(task.id), [{ kind: "work", on: oracle.id, title: "Test harness and DB oracle", state: "active" }], "a started blocker is under way");
     await flight.closeIncrement(oracle.id, { disposition: "landed", pr: "1" });
     assert.equal((await waitsOf()).get(task.id), undefined, "a landed blocker holds nothing");
-  });
-}
+  }));
+});

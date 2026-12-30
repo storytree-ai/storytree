@@ -600,7 +600,7 @@
     },
     {
       "title": "20 · The box acts on GitHub as automation's App, never as the owner's login",
-      "description": "Who the Mint box acts as on GitHub: automation's GitHub App (storytree-automation), with no setting to act as the owner and no fallback to his gh login (increment_331543417334, the plan's retirement step). Every gh call of the watcher, the dispatcher, the runner and a lane carries a one-hour installation token made on the box from the App's key, git's https credential for github.com is that token, and a lane's commits are by the App's bot; with the App's files missing it refuses rather than act as anyone else. Pushes stay on the deploy keys. Only a machine-only pool (the owner's own laptop, ADR-1179's machineOnly) runs as whoever is signed in on that machine, since the App's key lives on the box alone.\n\nsrc/github-app.mjs (the token command, its cache and the credential helper), box/gh/gh (the gh wrapper), the services' and the runner's environments, box/run-lane.sh. The App's files: ~/.storytree/github-app/automation.json (appId, installationId, name) and automation.pem (0600, folder 0700); the key never reaches an agent's text, a log, a pull request or the library. Steps 1 and 5 of the plan research_3e2413cf2e8e (arc_b76a6e9e295d, increment_5668a5b39767, increment_331543417334; ADR-1177, ADR-1336). It is this plugin's alone.",
+      "description": "Who the Mint box acts as on GitHub: automation's GitHub App (storytree-automation), with no setting to act as the owner and no fallback to his gh login (increment_331543417334, the plan's retirement step). Every gh call of the watcher, the dispatcher, the runner and a lane carries a one-hour installation token made on the box from the App's key, git's https credential for github.com is that token, and a lane's commits are by the App's bot; with the App's files missing it refuses rather than act as anyone else. Pushes stay on the deploy keys. Only a machine-only pool (the owner's own laptop, ADR-1179's machineOnly) runs as whoever is signed in on that machine, since the App's key lives on the box alone.\n\nsrc/github-app.mjs (the token command, its cache and the credential helper), src/app-token.mjs (one installation token from the App's files), src/token-helper.mjs (the helper that holds those files under a user of its own and hands out the token over a local socket) and box/token-helper/ (its service and installer), box/gh/gh (the gh wrapper), the services' and the runner's environments, box/run-lane.sh. The App's files: ~/.storytree/github-app/automation.json (appId, installationId, name) and automation.pem (0600, folder 0700); the key never reaches an agent's text, a log, a pull request or the library. Steps 1 and 5 of the plan research_3e2413cf2e8e (arc_b76a6e9e295d, increment_5668a5b39767, increment_331543417334; ADR-1177, ADR-1336). It is this plugin's alone.",
       "proposed": false,
       "contracts": [
         {
@@ -649,6 +649,38 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run main([\"hand\", ...]) with no env of its own on a box-shaped home (a lanes folder holding run-lane.sh, a shared pool's configuration, an App home with a cached token) from a plain PATH whose only gh is a fake that answers the pull request only with the App's token, and check the hand-over is accepted; and that a machine-only pool's or an off-box run's environment is unchanged."
+          }
+        },
+        {
+          "title": "20.7 · The token helper answers each connection to its socket with the App's name and an installation token that has ten minutes or more left",
+          "description": "`node token-helper.mjs <App folder> <socket>` listens on that Unix socket, mode 0660, and answers every connection, which sends nothing, with one line of JSON, then closes it: `{ token, expiresAt, name }`, the token made from the App folder's automation.json and automation.pem as 20.1 makes one, and the name automation.json's. It hands the same token to every caller while ten minutes or more are left, then makes a new one; the token is held in memory and written nowhere. When it can make none (a missing or badly kept key, GitHub's refusal) the line is `{ error }`, holding none of the key, and it goes on answering the next connection. A caller that hangs up early does not stop it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start it on a temporary folder with a stand-in key and GitHub faked, connect, and read each answer, the reuse and renewal around the ten-minute mark, the socket's mode and each error."
+          }
+        },
+        {
+          "title": "20.8 · With a token helper's socket in the home's App folder, every act on GitHub takes its token and the App's name from the helper, and is refused when the helper gives none",
+          "description": "When ~/.storytree/github-app/helper.sock is there (a socket or a link to one), installationToken, and so the token command, the gh wrapper and the git credential helper, returns the token the helper answers with, and botAuthor takes the App's name from the same answer: automation.json, automation.pem and the token cache are neither needed, read nor written. When the helper cannot be reached, answers an error or does not answer within 30 seconds, the act is refused saying why, and a key in the same folder is not used in its place. With no helper.sock, 20.1 to 20.6 hold as they are.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put a stand-in helper's socket, or a link to nothing, in a temporary home with and without a key beside it, and check the token command's, the wrapper's, git's and the lane environment's answers."
+          }
+        },
+        {
+          "title": "20.9 · The token helper's installer prints each command it would run and changes nothing, until --apply runs those same commands",
+          "description": "`box/token-helper/install.sh --agents <user> --app-files <folder> [--node <node>]` prints, in order, the commands that make the helper's own system user, copy node and the helper's files to a folder root owns, put the App's two files in a folder only the helper's user can read, install and start its systemd service, and link helper.sock into the agents' user's App folder; it runs none of them. With --apply it runs those commands in that order, stopping at the first that fails, and can be run again. `--undo --agents <user>` prints, or with --apply runs, the commands that remove the link, the service and the copy, leaving the App's files and the helper's user. An unknown agents' user, a missing App file or no node is refused before any command.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put recording stand-ins for the system's commands on PATH, run the installer with and without --apply, and compare what was printed with what was run."
+          }
+        },
+        {
+          "title": "20.10 · The token helper runs from the files its installer copies alone, with no checkout beside them",
+          "description": "The helper's files the installer copies, put in an empty folder with nothing of the repository beside or above them, start under plain node and answer a connection with a token, so the installed helper loads no code a merge can change.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the copied files from the installer's own dry run, copy them to an empty folder and start the helper there with a stand-in key and GitHub faked."
           }
         }
       ]

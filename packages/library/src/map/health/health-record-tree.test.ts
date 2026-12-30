@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import type { ProjectTree } from "../plan/index.js";
 import { wordAndWhy } from "./index.js";
-import { BACKENDS, contractOn, later, smallPlan } from "./testing/health-record.js";
+import { BACKENDS, later, smallPlan } from "./testing/health-record.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("5.13", "a capability not proven carries the arcs that park it in the annotated tree; a healthy or unhealthy one, or one not parked, carries none (ADR-0992)", async ({ health, work }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("5.13 a capability not proven carries the arcs that park it in the annotated tree; a healthy or unhealthy one, or one not parked, carries none (ADR-0992)", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const other = await work.addCapability({ title: "Elsewhere", story: capability.fields.story });
     const parked = new Map([[capability.id, [{ arc: "arc-1", title: "Shelved" }]]]);
@@ -22,9 +22,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await parkedOf(capability.id), [{ arc: "arc-1", title: "Shelved" }], "untested and parked");
     await health.recordVerified(sibling.id, "passing");
     assert.equal(await parkedOf(capability.id), undefined, "green is unchanged");
-  });
+  }));
 
-  contract("5.22", "each edge in the annotated tree carries its contracts with their own health; an edge contract's health rolls into neither capability's nor its story's", async ({ health, work, records }) => {
+  test("5.22 each edge in the annotated tree carries its contracts with their own health; an edge contract's health rolls into neither capability's nor its story's", () => withLibrary(backend, async ({ health, work, records }) => {
     const { story, capability: form, contract } = await smallPlan(work);
     const link = await work.addCapability({ title: "Confirmation link", story: story.id, dependsOn: [form.id] });
     const edge = (await records.list("edge"))[0]!;
@@ -42,9 +42,9 @@ for (const backend of BACKENDS) {
     assert.equal(capabilities.get(form.id)!.health.verified.state, "not-checked", "the form's own contracts: one passing, one not checked");
     assert.equal(capabilities.get(link.id)!.health.verified.state, "not-checked", "the dependent holds no contract of its own");
     assert.equal(annotated!.health.verified.state, "not-checked", "the story rolls up its capabilities' contracts only, never the failing edge contract");
-  });
+  }));
 
-  contract("5.35", "a parent capability's health in the annotated tree is the worst of its own contracts and every capability inside it, at any depth; a child's own health is not changed by its parent", async ({ health, work }) => {
+  test("5.35 a parent capability's health in the annotated tree is the worst of its own contracts and every capability inside it, at any depth; a child's own health is not changed by its parent", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Host keeps running" });
     const watch = await work.addCapability({ title: "Watching the host", story: story.id });
     const restart = await work.addCapability({ title: "Restarting it", story: story.id });
@@ -91,9 +91,9 @@ for (const backend of BACKENDS) {
       { reported: "passing", verified: "passing", status: "healthy" },
       { reported: "passing", verified: "passing", status: "healthy" },
     ], "every contract passing, every capability healthy");
-  });
+  }));
 
-  contract("5.36", "a parent capability red only from a capability inside it gives its why as failing inside that capability, naming it and its failing contracts; a parent whose own contract fails keeps its own why", async ({ health, work }) => {
+  test("5.36 a parent capability red only from a capability inside it gives its why as failing inside that capability, naming it and its failing contracts; a parent whose own contract fails keeps its own why", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Host keeps running" });
     const watch = await work.addCapability({ title: "Watching the host", story: story.id });
     const restart = await work.addCapability({ title: "Restarting it", story: story.id });
@@ -124,5 +124,5 @@ for (const backend of BACKENDS) {
     await record(sees.id, "failing");
     const ownFailing = await parentOf();
     assert.deepEqual(withoutSince(ownFailing.why), { reason: "failing", mover: "agent", contracts: [sees.id] }, "its own contract failing gives its own why, with nothing inside");
-  });
-}
+  }));
+});

@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { Knowledge } from "../../knowledge/index.js";
 import { supersede } from "../../knowledge/decisions/supersede.js";
 import { LIBRARY_SCHEMA } from "../../project/index.js";
 import { MemoryTransactions, SchemaError, SchemaRecords, type SchemaRecord } from "../../records/index.js";
 import { withLibrary } from "../../testing/pg.js";
+import { withLibrary as withBackend } from "../../testing/with-library.js";
 import { WorkModel, type PluginPlan } from "./index.js";
-import { BACKENDS, contractOn, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, schemaError, untyped } from "./testing/work-model.js";
+import { BACKENDS, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, schemaError, untyped } from "./testing/work-model.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("4.62", "an edge planned while the pending changes retire its reverse edge is written, the reverse edge left live; a loop through an edge not retired is refused, with nothing written", async ({ work, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("4.62 an edge planned while the pending changes retire its reverse edge is written, the reverse edge left live; a loop through an edge not retired is refused, with nothing written", () => withBackend(backend, async ({ work, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const a = await work.addCapability({ title: "A", story: story.id });
     const b = await work.addCapability({ title: "B", story: story.id });
@@ -39,9 +38,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addEdge({ from: q.id, to: p.id }, { pending: retirePr }), dependencyLoop([q.id, p.id, q.id]), "another edge's retire leaves P → Q live");
     await assert.rejects(work.addEdge({ from: q.id, to: p.id }, { pending: [...editPq, ...retirePr] }), dependencyLoop([q.id, p.id, q.id]), "a pending edit of P → Q is no retire");
     assert.deepEqual(await transactions.history(), before, "none of them wrote anything");
-  });
+  }));
 
-  contract("4.25", "importPluginPlan writes a plugin's story, capabilities and contracts from its plan, adopting a live story the first time; a later import matches capabilities by number and contracts by theirs, edits what changed, adds what is new and retires what the plan no longer holds, keeping ids", async ({ work, records }) => {
+  test("4.25 importPluginPlan writes a plugin's story, capabilities and contracts from its plan, adopting a live story the first time; a later import matches capabilities by number and contracts by theirs, edits what changed, adds what is new and retires what the plan no longer holds, keeping ids", () => withBackend(backend, async ({ work, records }) => {
     const voice = await work.addStory({ title: "Voice", description: "old" });
     const address = await work.addCapability({ title: "1 · The address", story: voice.id, proposed: false });
     const notFound = await work.addContract({ title: "1.1 · A wrong path is answered 404", capability: address.id });
@@ -80,9 +79,9 @@ for (const backend of BACKENDS) {
     const made = (await records.get(fresh.story)) as SchemaRecord<"story">;
     assert.deepEqual(made.fields, { title: "Notes", plugin: "notes" }, "with no story to adopt, the plugin's story is made");
     assert.equal(fresh.added.length, 3);
-  });
+  }));
 
-  contract("4.26", "a plugin's story, its capabilities and its contracts are refused every plan edit (story, capability, proposed flag, contract), each naming the plugin's plan; nothing is written", async ({ work, transactions }) => {
+  test("4.26 a plugin's story, its capabilities and its contracts are refused every plan edit (story, capability, proposed flag, contract), each naming the plugin's plan; nothing is written", () => withBackend(backend, async ({ work, transactions }) => {
     const { story } = await work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }] }] });
     const { stories } = await work.projectTree();
     const capability = stories.find(({ id }) => id === story)!.capabilities[0]!;
@@ -104,9 +103,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.editCapability(outside.id, { story }), naming, "nor is a capability moved into it");
     assert.deepEqual((await transactions.history()).slice(0, before.length), before);
     assert.equal((await transactions.history()).length, before.length + 2, "only the two writes outside the plugin's story were made");
-  });
+  }));
 
-  contract("4.27", "a plugin plan with a capability or contract carrying no number, a number twice, or a contract numbered under another capability is refused, as is adopting an imported story or another plugin's, with nothing written", async ({ work, transactions }) => {
+  test("4.27 a plugin plan with a capability or contract carrying no number, a number twice, or a contract numbered under another capability is refused, as is adopting an imported story or another plugin's, with nothing written", () => withBackend(backend, async ({ work, transactions }) => {
     const mine = await work.addStory({ title: "Voice" });
     const { added: [mapped] } = await work.mapStories("/code/shop", [{ package: ".", title: "shop", folders: ["."] }]);
     const { story: theirs } = await work.importPluginPlan("notes", { story: { title: "Notes" }, capabilities: [] });
@@ -124,9 +123,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [] }, { adopt: mapped!.id }), SchemaError, "an imported story is its import's");
     await assert.rejects(work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [] }, { adopt: theirs }), SchemaError, "another plugin's story is its own");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.38", "an edge joins two live capabilities of one story and the dependent's dependsOn reads it: a same-story id in dependsOn becomes an edge and only another story's ids are stored; an edge across stories, to itself, twice, to no live capability or closing a loop is refused, with nothing written", async ({ work, records, transactions }) => {
+  test("4.38 an edge joins two live capabilities of one story and the dependent's dependsOn reads it: a same-story id in dependsOn becomes an edge and only another story's ids are stored; an edge across stories, to itself, twice, to no live capability or closing a loop is refused, with nothing written", () => withBackend(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const elsewhere = await work.addStory({ title: "Mail" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -165,9 +164,9 @@ for (const backend of BACKENDS) {
     const edited = await work.editCapability(link.id, { dependsOn: [mailer.id, captcha.id] });
     assert.deepEqual(edited?.fields.dependsOn, [captcha.id, mailer.id], "edges read first, then the stored ids");
     assert.deepEqual((await records.list("edge")).filter(({ fields }) => fields.from === link.id).map(({ fields }) => fields.to), [captcha.id], "the edge to the form is retired");
-  });
+  }));
 
-  contract("4.39", "an edge holds its own contracts: one added to an edge keeps a number given, a number another live contract of its story carries is refused, and one given none gets its dependent capability's next free number, past every number the story's contracts carry, which that capability never gives again; the tree lists it under the story's edge, never among either capability's contracts", async ({ work, records, transactions }) => {
+  test("4.39 an edge holds its own contracts: one added to an edge keeps a number given, a number another live contract of its story carries is refused, and one given none gets its dependent capability's next free number, past every number the story's contracts carry, which that capability never gives again; the tree lists it under the story's edge, never among either capability's contracts", () => withBackend(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const own = await work.addContract({ title: "Rejects a bad email", capability: form.id });
@@ -208,9 +207,9 @@ for (const backend of BACKENDS) {
     assert.equal((await work.addContract({ title: "Empties itself", capability: cart.id })).fields.title, "1.2 · Empties itself", "a number moved onto an edge is not given again");
     assert.equal((await work.addContract({ title: "Refunds the card", capability: pay.id })).fields.title, "2.4 · Refunds the card", "nor is one an edge contract was given");
     assert.equal(charged.fields.title, "2.1 · Charges the card");
-  });
+  }));
 
-  contract("4.40", "moving a capability to another story turns its edges and its dependents' edges to it into stored dependsOn ids, and stored ids of its new story into edges; a dependsOn edit or move that would drop an edge holding contracts is refused, with nothing written", async ({ work, records, transactions }) => {
+  test("4.40 moving a capability to another story turns its edges and its dependents' edges to it into stored dependsOn ids, and stored ids of its new story into edges; a dependsOn edit or move that would drop an edge holding contracts is refused, with nothing written", () => withBackend(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const mail = await work.addStory({ title: "Mail" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -232,9 +231,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.editCapability(link.id, { dependsOn: [form.id] }), schemaError("capability", ["dependsOn"]), "dropping the edge would lose its contract");
     await assert.rejects(work.editCapability(link.id, { story: story.id }), schemaError("capability", ["dependsOn"]), "so would moving it out of the edge's story");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.41", "moveDependsOnToEdges moves every stored same-story dependsOn id onto an edge with no contracts, leaving another story's ids stored, and every capability's dependsOn reads back the same ids; a second run writes nothing", async ({ work, records, transactions }) => {
+  test("4.41 moveDependsOnToEdges moves every stored same-story dependsOn id onto an edge with no contracts, leaving another story's ids stored, and every capability's dependsOn reads back the same ids; a second run writes nothing", () => withBackend(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const mail = await work.addStory({ title: "Mail" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -256,9 +255,9 @@ for (const backend of BACKENDS) {
     const before = await transactions.history();
     assert.deepEqual(await work.moveDependsOnToEdges(), { edges: [], capabilities: [] });
     assert.deepEqual(await transactions.history(), before, "a second run writes nothing");
-  });
+  }));
 
-  contract("4.42", "importPluginPlan writes a plan capability's same-story dependsOn as edges and another story's as stored ids; a re-import naming the same ids writes nothing", async ({ work, records, transactions }) => {
+  test("4.42 importPluginPlan writes a plan capability's same-story dependsOn as edges and another story's as stored ids; a re-import naming the same ids writes nothing", () => withBackend(backend, async ({ work, records, transactions }) => {
     const other = await work.addStory({ title: "Desktop app" });
     const window = await work.addCapability({ title: "Window", story: other.id });
     const first = await work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }] });
@@ -285,9 +284,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(fourth.edited, [speech]);
     assert.deepEqual(await work.dependsOn(speech), [window.id], "the edge the plan no longer names is gone");
     await assert.rejects(work.addEdge({ from: speech, to: address }), schemaError("edge", ["from"]), "an edge on a plugin's story is its plan's to write");
-  });
+  }));
 
-  contract("4.42", "a re-import dropping another story's id from a plan capability's dependsOn removes it from the stored ids, keeping the other story's ids and the same-story edge the plan still names", async ({ work, records, transactions }) => {
+  test("4.42 a re-import dropping another story's id from a plan capability's dependsOn removes it from the stored ids, keeping the other story's ids and the same-story edge the plan still names", () => withBackend(backend, async ({ work, records, transactions }) => {
     const other = await work.addStory({ title: "Desktop app" });
     const window = await work.addCapability({ title: "Window", story: other.id });
     const tray = await work.addCapability({ title: "Tray", story: other.id });
@@ -303,9 +302,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await transactions.get(speech))?.fields.dependsOn, [tray.id], "the dropped id is gone from the stored ids and the other stays");
     assert.deepEqual(await work.dependsOn(speech), [address, tray.id]);
     assert.deepEqual((await records.list("edge")).map(({ fields }) => fields), [{ from: speech, to: address }]);
-  });
+  }));
 
-  contract("4.43", "importPluginPlan given the numbers its plan's source ever held retires only a live capability or contract among them; any other (one another lane landed after the source was cut) stays live with its id and is reported left, not retired", async ({ work, records }) => {
+  test("4.43 importPluginPlan given the numbers its plan's source ever held retires only a live capability or contract among them; any other (one another lane landed after the source was cut) stays live with its id and is reported left, not retired", () => withBackend(backend, async ({ work, records }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const address = { title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, { title: "1.2 · A wrong method is answered 405" }] };
     const first = await work.importPluginPlan("voice", plan([address, { title: "2 · Speech", contracts: [{ title: "2.1 · Speaks" }] }]));
@@ -321,9 +320,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(new Set(removed.retired), new Set([landed.get("1.2 · A wrong method is answered 405"), landed.get("2 · Speech"), landed.get("2.1 · Speaks")]), "what the source's own history held and dropped is retired");
     assert.deepEqual(removed.left, []);
     assert.equal(await records.get(landed.get("2 · Speech")!), null);
-  });
+  }));
 
-  contract("4.44", "importPluginPlan given the versions of its plan its source ever held edits a kept record's field only from a value one of them held; a field another lane changed since the source was cut stays as it stands and the record is reported stood", async ({ work, records }) => {
+  test("4.44 importPluginPlan given the versions of its plan its source ever held edits a kept record's field only from a value one of them held; a field another lane changed since the source was cut stays as it stands and the record is reported stood", () => withBackend(backend, async ({ work, records }) => {
     const plan = (capability: string, contract: string): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", description: capability, contracts: [{ title: "1.1 · A wrong path is answered 404", description: contract }] }] });
     const cut = plan("Where it listens.", "Any path it does not serve.");
     const first = await work.importPluginPlan("voice", cut);
@@ -342,9 +341,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(merged.edited, [contract]);
     assert.deepEqual(merged.stood, []);
     assert.equal(((await records.get(contract))?.fields as { description?: string } | undefined)?.description, "A path it never serves.");
-  });
+  }));
 
-  contract("4.51", "importPluginPlan given the versions its source held retires a live capability or contract under a held number only when its title is one that source held there; another lane's record under a number the source once held and renumbered stays live and is reported left", async ({ work, records }) => {
+  test("4.51 importPluginPlan given the versions its source held retires a live capability or contract under a held number only when its title is one that source held there; another lane's record under a number the source once held and renumbered stays live and is reported left", () => withBackend(backend, async ({ work, records }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const address = (...contracts: string[]) => ({ title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, ...contracts.map((title) => ({ title }))] });
     const cut = plan([address()]);
@@ -356,9 +355,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(mine.retired, [], "nothing of lane A's is retired under a number lane B's folder once held");
     assert.deepEqual(new Set(mine.left), new Set(theirs.added.filter((id) => !id.startsWith("story_"))), "lane A's contract and capability are left, and said");
     for (const id of theirs.added) assert.notEqual(await records.get(id), null, `${id} stays live`);
-  });
+  }));
 
-  contract("4.64", "importPluginPlan retiring a capability carries each live decision front-covering it onto the plugin's story and reports it edited, so that decision can still be superseded", async ({ work, records, transactions }) => {
+  test("4.64 importPluginPlan retiring a capability carries each live decision front-covering it onto the plugin's story and reports it edited, so that decision can still be superseded", () => withBackend(backend, async ({ work, records, transactions }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const first = await work.importPluginPlan("voice", plan([{ title: "1 · The address", contracts: [] }, { title: "2 · Speech", contracts: [] }]));
     const capabilities = (await work.projectTree()).stories.find(({ id }) => id === first.story)!.capabilities;
@@ -380,9 +379,9 @@ for (const backend of BACKENDS) {
     const successor = await supersede({ inOneWrite: (write) => transactions.inOneWrite(write), decision: (id) => knowledge.decision(id), editNote: (id, changes, writer) => knowledge.editNote(id, changes, writer), recordDecision: (decision, writer) => knowledge.recordDecision(decision, writer) }, [cover.id], { title: "Speak through a server", text: "Speech goes through a server voice." }, undefined, { [cover.id]: "A server voice replaces the browser's." });
     assert.deepEqual(successor.fields.frontCoverOf, [first.story], "the successor takes the cover onto the story");
     assert.equal((await knowledge.decision(cover.id))?.status, "superseded");
-  });
+  }));
 
-  contract("4.63", "importPluginPlan given the versions its source held refuses, with nothing written, a plan contract whose number a live contract of the same capability holds under titles that source never held there, naming that contract, its title and who wrote it; a live contract the source held there under any of its titles is matched as before", async ({ work, transactions }) => {
+  test("4.63 importPluginPlan given the versions its source held refuses, with nothing written, a plan contract whose number a live contract of the same capability holds under titles that source never held there, naming that contract, its title and who wrote it; a live contract the source held there under any of its titles is matched as before", () => withBackend(backend, async ({ work, transactions }) => {
     const plan = (...contracts: string[]): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, ...contracts.map((title) => ({ title }))] }] });
     const cut = plan();
     await work.importPluginPlan("voice", cut);
@@ -402,9 +401,9 @@ for (const backend of BACKENDS) {
       },
     );
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.47", "a plugin plan's contract may carry its proof: importPluginPlan writes it, changes it and, when the plan holds none, removes it; a proof another lane landed stands against a stale source; any other proof is refused with nothing written", async ({ work, records, transactions }) => {
+  test("4.47 a plugin plan's contract may carry its proof: importPluginPlan writes it, changes it and, when the plan holds none, removes it; a proof another lane landed stands against a stale source; any other proof is refused with nothing written", () => withBackend(backend, async ({ work, records, transactions }) => {
     const byTest = { by: "test-criterion", reason: "The status code is a returned value a test reads." } as const;
     const onScreen = { by: "agentic-user-acceptance-testing", reason: "Whether a speaker can tell it is listening is judged on screen." } as const;
     const plan = (proof?: typeof byTest | typeof onScreen): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404", ...(proof === undefined ? {} : { proof }) }] }] });
@@ -426,9 +425,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.importPluginPlan("voice", plan({ by: "a hunch", reason: "Seems fine." } as never)), schemaError("contract", ["proof"]));
     await assert.rejects(work.importPluginPlan("voice", plan({ by: "test-criterion", reason: "" } as never)), schemaError("contract", ["proof"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.48", "a contract moved onto an edge, or retitled there, with a new title carrying no number keeps its own number; one with no number moved onto an edge gets its dependent capability's next free one, past its tests", async ({ work, records }) => {
+  test("4.48 a contract moved onto an edge, or retitled there, with a new title carrying no number keeps its own number; one with no number moved onto an edge gets its dependent capability's next free one, past its tests", () => withBackend(backend, async ({ work, records }) => {
     const shop = await work.addStory({ title: "Shopper checks out" });
     const cart = await work.addCapability({ title: "1 · Cart", story: shop.id });
     const pay = await work.addCapability({ title: "2 · Payment", story: shop.id, dependsOn: [cart.id] });
@@ -445,8 +444,8 @@ for (const backend of BACKENDS) {
     assert.equal(titleOf(await work.editContract(kept.id, { title: "Payment reads the whole basket" })), "1.1 · Payment reads the whole basket", "so does a bare retitle on the edge");
     assert.equal(titleOf(await work.editContract(bare.id, { edge: reads.id }, { testedNumbers: ["2.2"] })), "2.3 · Notes a gift", "past the dependent's contracts and its tests");
     assert.equal(titleOf(await work.editContract(plain.id, { edge: reads.id, title: "Payment applies the coupon" })), "2.4 · Payment applies the coupon", "a bare title on a contract with no number");
-  });
-}
+  }));
+});
 
 test("4.70 · a plugin plan import adopting an id that is not a live story, missing or retired, is refused naming the project whose library was searched, and no project where the records have no name, writing nothing", async () => {
   const plan = { story: { title: "Voice" }, capabilities: [] };

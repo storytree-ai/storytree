@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { connect, LIBRARY_SCHEMA } from "../../project/index.js";
 import { handedStoryKinds, MemoryTransactions, SchemaRecords, withStoryKinds } from "../../records/index.js";
 import { useStoryKinds, type StoryRecordKind } from "../../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { withLibrary } from "../../testing/with-library.js";
 import { Knowledge, MemoryVectors, type Embedder, type EmbedderSource } from "../index.js";
 
 const MEANINGS: Record<string, string> = { email: "mail", mailer: "mail", mail: "mail", sender: "mail", ship: "ship", deploy: "ship", deploys: "ship", release: "ship" };
@@ -106,25 +107,19 @@ const postgres: Backend = {
   },
 };
 
-for (const backend of [memory, postgres]) {
-  const contract = (number: string, title: string, body: (embedder: ReturnType<typeof fakeEmbedder>, opened: Opened) => Promise<void>, kinds: readonly StoryRecordKind[] = []): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const embedder = fakeEmbedder();
-      const undo = useStoryKinds(kinds);
-      try {
-        const opened = await backend.open(async () => embedder);
-        try {
-          await body(embedder, opened);
-        } finally {
-          await opened.cleanup();
-        }
-      } finally {
-        undo();
-      }
-    });
-  };
+async function withEmbedder(backend: Backend, body: (embedder: ReturnType<typeof fakeEmbedder>, opened: Opened) => Promise<void>, kinds: readonly StoryRecordKind[] = []): Promise<void> {
+  const embedder = fakeEmbedder();
+  const undo = useStoryKinds(kinds);
+  try {
+    await withLibrary({ open: () => backend.open(async () => embedder) }, (opened) => body(embedder, opened));
+  } finally {
+    undo();
+  }
+}
 
-  contract("14.1", "rank orders artifacts by meaning, best first, finding one that shares no word with the question", async (_, { knowledge }) => {
+for (const backend of [memory, postgres]) {
+  describe(backend.label, () => {
+  test("14.1 rank orders artifacts by meaning, best first, finding one that shares no word with the question", () => withEmbedder(backend, async (_, { knowledge }) => {
     const deploys = await knowledge.defineTerm({ term: "Deploys", meaning: "Deploys go out on Tuesdays." });
     const mailer = await knowledge.defineTerm({ term: "Mailer", meaning: "The mailer needs a verified sender domain." });
 
@@ -133,9 +128,9 @@ for (const backend of [memory, postgres]) {
     assert.equal(ranked.by, "meaning");
     assert.deepEqual(ranked.hits.map(({ note }) => note.id), [mailer.id, deploys.id]);
     assert.ok(ranked.hits[0]!.score! > ranked.hits[1]!.score!);
-  });
+  }));
 
-  contract("14.2", "an artifact scores by its best chunk, and at most `limit` come back", async (_, { knowledge }) => {
+  test("14.2 an artifact scores by its best chunk, and at most `limit` come back", () => withEmbedder(backend, async (_, { knowledge }) => {
     const filler = "The forest and its islands and their trees. ".repeat(36);
     const long = await knowledge.defineTerm({ term: "Handbook", meaning: `${filler}\n\nRelease: we ship on Fridays, and we ship again on Mondays.\n\n${filler}` });
     await knowledge.defineTerm({ term: "Pricing", meaning: "Plans cost ten a month." });
@@ -144,9 +139,9 @@ for (const backend of [memory, postgres]) {
     const ranked = await knowledge.rank("when do we deploy", { limit: 1 });
 
     assert.deepEqual(ranked.hits.map(({ note }) => note.id), [long.id]);
-  });
+  }));
 
-  contract("14.3", "an edited artifact ranks by its new words, and kept vectors are not embedded again, even by a new process", async (embedder, { knowledge, reopen }) => {
+  test("14.3 an edited artifact ranks by its new words, and kept vectors are not embedded again, even by a new process", () => withEmbedder(backend, async (embedder, { knowledge, reopen }) => {
     const note = await knowledge.defineTerm({ term: "Notes", meaning: "The mailer needs a verified sender." });
     const other = await knowledge.defineTerm({ term: "Other", meaning: "Plans cost ten a month." });
     await knowledge.rank("email");
@@ -160,9 +155,9 @@ for (const backend of [memory, postgres]) {
     const fresh = await reopen(async () => again);
     assert.deepEqual((await fresh.rank("plans")).hits.map(({ note }) => note.id)[0], other.id);
     assert.deepEqual(again.embedded, ["plans"], "a new process reads the kept vectors");
-  });
+  }));
 
-  contract("14.8", "rankAll ranks the plan's stories, capabilities and contracts by their own wording, with the artifacts", async (_, { knowledge, records }) => {
+  test("14.8 rankAll ranks the plan's stories, capabilities and contracts by their own wording, with the artifacts", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Library", description: "The library keeps the plan." });
     const capability = await records.create("capability", { title: "Outbox", story: story.id, proposed: true });
     const mailer = await records.create("contract", { title: "The mailer needs a verified sender domain", capability: capability.id });
@@ -176,9 +171,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(new Map(ranked.hits.map(({ note }) => [note.id, note.type])), new Map([
       [story.id, "story"], [capability.id, "capability"], [mailer.id, "contract"], [deploys.id, "definition"],
     ]), "every plan kind is ranked alongside artifacts, with its own type");
-  });
+  }));
 
-  contract("14.7", "a record whose title holds every word of the search, or that the search names by its contract number, ranks first", async (_, { knowledge, records }) => {
+  test("14.7 a record whose title holds every word of the search, or that the search names by its contract number, ranks first", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Sessions" });
     const capability = await records.create("capability", { title: "Sessions list", story: story.id, proposed: true });
     const filler = "The forest and its islands and their trees. ".repeat(40);
@@ -193,9 +188,9 @@ for (const backend of [memory, postgres]) {
 
     assert.equal((await knowledge.rankAll("7.17 sessions caret", { limit: 1 })).hits[0]!.note.id, strip.id, "named by its number");
     assert.equal((await knowledge.rankAll("how do I send an email", { limit: 1 })).hits[0]!.note.id, near.id, "a search by meaning ranks as before");
-  });
+  }));
 
-  contract("14.7", "the title lift matches whole words, a plural finding its singular, never letters inside a word", async (_, { knowledge, records }) => {
+  test("14.7 the title lift matches whole words, a plural finding its singular, never letters inside a word", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Library" });
     const capability = await records.create("capability", { title: "Ranked search", story: story.id, proposed: true });
     const filler = "The forest and its islands and their trees. ".repeat(10);
@@ -211,9 +206,9 @@ for (const backend of [memory, postgres]) {
     assert.notEqual(on.hits[1]?.note.id, connecting.id);
     assert.equal((await knowledge.rankAll("claims switch", { limit: 1 })).hits[0]!.note.id, switches.id, "no title holds both words, so meaning decides");
     assert.equal((await knowledge.rankAll("claims", { limit: 1 })).hits[0]!.note.id, claim.id, "a plural finds its singular title");
-  });
+  }));
 
-  contract("14.7", "a record whose title is the search, its contract number aside, ranks above one whose title only holds its words", async (_, { knowledge, records }) => {
+  test("14.7 a record whose title is the search, its contract number aside, ranks above one whose title only holds its words", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const filler = "The forest and its islands and their trees. ".repeat(10);
     const own = await knowledge.defineTerm({ term: "Edit-first curation", meaning: `${filler} Change a note before adding one.` });
     await knowledge.defineTerm({ term: "Edit-first curation steps", meaning: "Edit first: curation." });
@@ -225,9 +220,9 @@ for (const backend of [memory, postgres]) {
     assert.equal((await knowledge.rankAll("Edit-first curation", { limit: 1 })).hits[0]!.note.id, own.id);
     assert.equal((await knowledge.rankAll("edit-first  CURATION", { limit: 1 })).hits[0]!.note.id, own.id, "case and spacing aside");
     assert.equal((await knowledge.rankAll("title lift", { limit: 1 })).hits[0]!.note.id, numbered.id, "a contract's number is not part of its title");
-  });
+  }));
 
-  contract("14.16", "the patterns a ranked search compiles do not grow with the records it ranks", async (_, { knowledge }) => {
+  test("14.16 the patterns a ranked search compiles do not grow with the records it ranks", () => withEmbedder(backend, async (_, { knowledge }) => {
     const compiledBy = async (search: () => Promise<unknown>): Promise<number> => {
       const original = globalThis.RegExp;
       let compiled = 0;
@@ -249,9 +244,9 @@ for (const backend of [memory, postgres]) {
     const many = await compiledBy(() => knowledge.rankAll("release train", { limit: 1 }));
 
     assert.equal(many, few, "three times the records and title words, the same patterns compiled");
-  });
+  }));
 
-  contract("14.18", "rankAll ranks current state unless told: superseded decisions and records of a kind that keeps history come back with history, such a kind when it is named, and a decision superseded in part (clause-scoped, or a narrows not yet moved) names the decisions that supersede its clauses, and the clauses each names", async (_, { knowledge, records }) => {
+  test("14.18 rankAll ranks current state unless told: superseded decisions and records of a kind that keeps history come back with history, such a kind when it is named, and a decision superseded in part (clause-scoped, or a narrows not yet moved) names the decisions that supersede its clauses, and the clauses each names", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const old = await knowledge.recordDecision({ status: "accepted", title: "Email through Mailgun", text: "Every email goes through Mailgun." });
     const successor = await knowledge.recordDecision({ status: "accepted", title: "Email through Postmark", text: "Every email goes through Postmark.", supersedes: [old.id], justifications: { [old.id]: "It replaces the earlier rule." } });
     const narrowed = await knowledge.recordDecision({ status: "accepted", title: "Email the sender", text: "The sender gets an email copy." });
@@ -275,9 +270,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(hits.find(({ note }) => note.id === partly.id)?.narrowedBy, [{ id: legacy.id }], "a narrows not yet moved reads as partial");
     assert.ok(hits.filter(({ note }) => note.id !== narrowed.id && note.id !== partly.id).every(({ narrowedBy }) => narrowedBy === undefined), "only the decisions superseded in part are marked");
     await assert.rejects(knowledge.rankAll("email", { kinds: ["question" as "story"] }), /unknown kind to search: question/);
-  }, [slip]);
+  }, [slip]));
 
-  contract("14.19", "rankAll finds an arc by its title, intent or end state and an increment by its title, objective or body, each ranked under its own type with the rest", async (_, { knowledge, records }) => {
+  test("14.19 rankAll finds an arc by its title, intent or end state and an increment by its title, objective or body, each ranked under its own type with the rest", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Library", description: "The library keeps the plan." });
     const deploys = await knowledge.defineTerm({ term: "Deploys", meaning: "Deploys go out on Tuesdays." });
     const arc = await records.create("arc", { title: "Outbox", intent: "Visitors pay by invoice.", endState: "Every receipt is archived." });
@@ -294,9 +289,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(new Map((await knowledge.rankAll("invoice", { limit: 20 })).hits.map(({ note }) => [note.id, note.type])), new Map<string, string>([
       [story.id, "story"], [deploys.id, "definition"], [arc.id, "arc"], [increment.id, "increment"],
     ]), "arcs and increments are ranked alongside the rest, with their own type");
-  });
+  }));
 
-  contract("14.19", "a kind naming arc or increment narrows rankAll to that kind, closed ones included, and naming both gives both", async (_, { knowledge, records }) => {
+  test("14.19 a kind naming arc or increment narrows rankAll to that kind, closed ones included, and naming both gives both", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const story = await records.create("story", { title: "Invoices", description: "Invoice refunds." });
     const term = await knowledge.defineTerm({ term: "Refunds", meaning: "Invoice refunds go out monthly." });
     const open = await records.create("arc", { title: "Invoice refunds", intent: "Invoice refunds are issued.", endState: "Invoice refunds are settled." });
@@ -312,9 +307,9 @@ for (const backend of [memory, postgres]) {
     assert.deepEqual(await ids(["increment"]), new Set([active.id, closed.id]));
     assert.deepEqual(await ids(["arc", "increment"]), new Set([open.id, done.id, active.id, closed.id]));
     assert.deepEqual(await ids(["story", "definition"]), new Set([story.id, term.id]), "naming other kinds leaves arcs and increments out");
-  });
+  }));
 
-  contract("14.19", "a closed increment, and an arc whose increments are all closed with no open question, rank after every open record, however well they match; within each group the meaning order holds", async (_, { knowledge, records }) => {
+  test("14.19 a closed increment, and an arc whose increments are all closed with no open question, rank after every open record, however well they match; within each group the meaning order holds", () => withEmbedder(backend, async (_, { knowledge, records }) => {
     const wording = { title: "Invoice refunds", intent: "Invoice refunds are issued.", endState: "Invoice refunds are settled." };
     const landed = { status: "closed", outcome: { date: "2026-11-19", pr: "#1", disposition: "landed" } } as const;
     const paperwork = (arc: string, status: "closed" | "active") =>
@@ -353,9 +348,9 @@ for (const backend of [memory, postgres]) {
       assert.deepEqual(new Set(hits.slice(start, start + group.length)), new Set(group), `positions ${start} to ${start + group.length - 1} of ${JSON.stringify(hits)}`);
       start += group.length;
     }
-  });
+  }));
 
-  contract("14.12", "a long note's late paragraph is embedded, so a search finds the note by what that paragraph says", async (embedder, { reopen }) => {
+  test("14.12 a long note's late paragraph is embedded, so a search finds the note by what that paragraph says", () => withEmbedder(backend, async (embedder, { reopen }) => {
     const knowledge = await reopen(async () => reads512Tokens(embedder));
     await knowledge.defineTerm({ term: "Pricing", meaning: "Plans cost ten a month." });
     const sentence = "The forest and its islands and their trees. ";
@@ -365,6 +360,7 @@ for (const backend of [memory, postgres]) {
 
     assert.equal(ranked.hits[0]!.note.id, long.id);
     assert.ok(ranked.hits[0]!.score! > 0, "the release line was embedded");
+  }));
   });
 
   test(`14.15 [${backend.label}] the question is embedded after the model's query prefix, and an artifact's chunks without it`, async () => {

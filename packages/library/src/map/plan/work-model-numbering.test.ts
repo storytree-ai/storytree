@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { SchemaError, type SchemaRecord } from "../../records/index.js";
 import { ANCHOR_ID, anchorGaps } from "./index.js";
-import { at, BACKENDS, contractOn, laterThan, schemaError, untyped } from "./testing/work-model.js";
+import { at, BACKENDS, laterThan, schemaError, untyped } from "./testing/work-model.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("4.7", "a contract planned without a number gets its capability's next free one, and a number another live contract of the capability carries is refused", async ({ work, records, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("4.7 a contract planned without a number gets its capability's next free one, and a number another live contract of the capability carries is refused", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "3 · Email form", story: story.id });
     const other = await work.addCapability({ title: "4 · Confirmation link", story: story.id });
@@ -31,9 +31,9 @@ for (const backend of BACKENDS) {
     assert.equal((await work.editContract(next.id, { title: "3.6 · Lowercases the whole address" }))?.fields.title, "3.6 · Lowercases the whole address", "a contract keeps its own number");
     await records.retire(next.id, "out of scope");
     assert.equal(titleOf(await work.addContract({ title: "3.6 · Lowercases the domain, again", capability: form.id })), "3.6 · Lowercases the domain, again", "only a live contract holds its number");
-  });
+  }));
 
-  contract("4.8", "a capability planned without a number gets its story's next free one, so a contract planned on it moments later is numbered; a number given is kept", async ({ work }) => {
+  test("4.8 a capability planned without a number gets its story's next free one, so a contract planned on it moments later is numbered; a number given is kept", () => withLibrary(backend, async ({ work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const first = await work.addCapability({ title: "Email form", story: story.id });
     assert.equal(first.fields.title, "1 · Email form", "the first of a story is 1");
@@ -57,9 +57,9 @@ for (const backend of BACKENDS) {
     assert.equal((await work.addCapability({ title: "Y", story: gapped.id })).fields.title, "13 · Y", "the next number given none follows the highest");
     const titles = (await work.projectTree()).stories.find((story) => story.id === gapped.id)!.capabilities.map((capability) => capability.title).sort();
     assert.deepEqual(titles, [...held.map((number) => `${number} · Part ${number}`), "11 · X", "13 · Y"].sort(), "no other capability was renumbered");
-  });
+  }));
 
-  contract("4.10", "a contract planned without a number skips the numbers the capability's tests already carry; a number given is kept", async ({ work }) => {
+  test("4.10 a contract planned without a number skips the numbers the capability's tests already carry; a number given is kept", () => withLibrary(backend, async ({ work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "3 · Email form", story: story.id });
     await work.addContract({ title: "Rejects a bad email", capability: form.id });
@@ -67,9 +67,9 @@ for (const backend of BACKENDS) {
     assert.equal((await work.addContract({ title: "Trims spaces", capability: form.id }, tested)).fields.title, "3.5 · Trims spaces", "past the highest a test carries");
     assert.equal((await work.addContract({ title: "3.4 · Accepts a plus address", capability: form.id }, tested)).fields.title, "3.4 · Accepts a plus address", "a landed test's own number is kept");
     assert.equal((await work.addContract({ title: "Lowercases the domain", capability: form.id })).fields.title, "3.6 · Lowercases the domain", "with no tests named, the plan alone numbers");
-  });
+  }));
 
-  contract("4.11", "a contract planned without a number never takes the number of a numbered test no live contract carries: it gets the next free number past it, and only a number given binds it to that test", async ({ work }) => {
+  test("4.11 a contract planned without a number never takes the number of a numbered test no live contract carries: it gets the next free number past it, and only a number given binds it to that test", () => withLibrary(backend, async ({ work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "3 · Email form", story: story.id });
     await work.addContract({ title: "Rejects a bad email", capability: form.id });
@@ -77,9 +77,9 @@ for (const backend of BACKENDS) {
     const orphan = { testedNumbers: ["3.1", "3.2", "3.3", "7.9"] };
     assert.equal((await work.addContract({ title: "Trims spaces", capability: form.id }, orphan)).fields.title, "3.4 · Trims spaces", "past the orphan test, not onto it");
     assert.equal((await work.addContract({ title: "3.3 · Lowercases the domain", capability: form.id }, orphan)).fields.title, "3.3 · Lowercases the domain", "the planner gives the orphan's number to take it");
-  });
+  }));
 
-  contract("4.24", "a capability planned or retitled with a number another live capability of its story carries is refused, naming that one and the story's next free number; nothing is written", async ({ work, records, transactions }) => {
+  test("4.24 a capability planned or retitled with a number another live capability of its story carries is refused, naming that one and the story's next free number; nothing is written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Factory host" });
     const running = await work.addCapability({ title: "3 · Keeping the host running", story: story.id });
     const other = await work.addCapability({ title: "4 · Reading the logs", story: story.id });
@@ -116,9 +116,9 @@ for (const backend of BACKENDS) {
       return true;
     });
     assert.deepEqual(await transactions.history(), unwritten, "nothing was written");
-  });
+  }));
 
-  contract("4.12", "only mapStories makes an imported story: a mapped field given to addStory or editStory is refused and nothing is written", async ({ work, records, transactions }) => {
+  test("4.12 only mapStories makes an imported story: a mapped field given to addStory or editStory is refused and nothing is written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const before = await transactions.history();
     const mapped = { from: "/code/shop", package: ".", folders: ["."] };
@@ -128,9 +128,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.editStory(story.id, { plugin: "voice" } as never), schemaError("story", ["plugin"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
     assert.deepEqual((await records.get(story.id))?.fields, { title: "Visitor can sign up" });
-  });
+  }));
 
-  contract("4.13", "mapStories adds an imported story per new package, retires those of the same import whose package is gone, and leaves every other story as it stands", async ({ work, records }) => {
+  test("4.13 mapStories adds an imported story per new package, retires those of the same import whose package is gone, and leaves every other story as it stands", () => withLibrary(backend, async ({ work, records }) => {
     const own = await work.addStory({ title: "Visitor can sign up" });
     const first = await work.mapStories("/code/shop", [
       { package: "packages/cart", title: "@shop/cart", description: "The cart", folders: ["packages/cart"] },
@@ -155,17 +155,17 @@ for (const backend of BACKENDS) {
     assert.equal(await records.get(pay!.id), null);
     assert.deepEqual(((await records.get(elsewhere.added[0]!.id)) as SchemaRecord<"story"> | null)?.fields.mapped, { from: "git@github.com:shop/admin.git", package: ".", folders: ["."] }, "another import's story is untouched");
     assert.deepEqual((await records.get(own.id))?.fields, { title: "Visitor can sign up" }, "a story storytree built is untouched");
-  });
+  }));
 
-  contract("4.14", "the plan's tree carries an imported story's import, package and folders as mapStories recorded them; a story storytree built carries none", async ({ work }) => {
+  test("4.14 the plan's tree carries an imported story's import, package and folders as mapStories recorded them; a story storytree built carries none", () => withLibrary(backend, async ({ work }) => {
     const own = await work.addStory({ title: "Visitor can sign up" });
     const { added: [cart] } = await work.mapStories("/code/shop", [{ package: "packages/cart", title: "@shop/cart", folders: ["packages/cart"] }]);
     const { stories } = await work.projectTree();
     assert.deepEqual(stories.find((story) => story.id === cart!.id)?.mapped, { from: "/code/shop", package: "packages/cart", folders: ["packages/cart"] });
     assert.equal(Object.hasOwn(stories.find((story) => story.id === own.id)!, "mapped"), false);
-  });
+  }));
 
-  contract("4.54", "a story planned with folders keeps them, editStory replaces them, the tree node carries folders and no mapped, and folders given with mapped or a blank folder are refused with nothing written", async ({ work, records, transactions }) => {
+  test("4.54 a story planned with folders keeps them, editStory replaces them, the tree node carries folders and no mapped, and folders given with mapped or a blank folder are refused with nothing written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Checkout", folders: ["src/checkout", "."] });
     assert.deepEqual((await records.get(story.id))?.fields, { title: "Checkout", folders: ["src/checkout", "."] });
     await work.editStory(story.id, { folders: ["tests"] });
@@ -179,18 +179,18 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.editStory(story.id, { folders: ["."], mapped } as never), schemaError("story", ["mapped"]));
     await assert.rejects(work.addStory({ title: "Blank", folders: [""] }), SchemaError);
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.15", "a number given in a contract's title without its separator is written as number then \" · \", on planning and on correcting; a title already in that form is kept", async ({ work }) => {
+  test("4.15 a number given in a contract's title without its separator is written as number then \" · \", on planning and on correcting; a title already in that form is kept", () => withLibrary(backend, async ({ work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "3 · Email form", story: story.id });
     const bare = await work.addContract({ title: "3.4 Accepts a plus address", capability: form.id });
     assert.equal(bare.fields.title, "3.4 · Accepts a plus address", "the separator is written in");
     assert.equal((await work.addContract({ title: "3.5 · Trims spaces", capability: form.id })).fields.title, "3.5 · Trims spaces", "a numbered title is kept");
     assert.equal((await work.editContract(bare.id, { title: "3.4 Accepts a plus address, any case" }))?.fields.title, "3.4 · Accepts a plus address, any case", "a correction is written in the same form");
-  });
+  }));
 
-  contract("4.16", "a capability on an imported story is planned with the folders and files of its import it covers, several roots allowed and written plainly; one with none, or a path outside its story's folders, is refused, as are covers on a built story", async ({ work, transactions }) => {
+  test("4.16 a capability on an imported story is planned with the folders and files of its import it covers, several roots allowed and written plainly; one with none, or a path outside its story's folders, is refused, as are covers on a built story", () => withLibrary(backend, async ({ work, transactions }) => {
     const own = await work.addStory({ title: "Visitor can sign up" });
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const { added: [cart] } = await work.mapStories("/code/shop", [{ package: "packages/cart", title: "@shop/cart", folders: ["packages/cart"] }]);
@@ -203,9 +203,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addCapability({ title: "Email form", story: own.id, covers: ["src"] }), schemaError("capability", ["covers"]), "a built story's capabilities are found by their tests");
     assert.deepEqual(await transactions.history(), before, "nothing was written");
     assert.deepEqual((await work.addCapability({ title: "Cart lines", story: cart!.id, covers: ["packages/cart/src/lines"] })).fields.covers, ["packages/cart/src/lines"]);
-  });
+  }));
 
-  contract("4.17", "no two capabilities of an imported story cover one file: a path equal to, inside or around another's is refused, naming the capability that covers it, on planning and on correcting", async ({ work, records, transactions }) => {
+  test("4.17 no two capabilities of an imported story cover one file: a path equal to, inside or around another's is refused, naming the capability that covers it, on planning and on correcting", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const { added: [other] } = await work.mapStories("/code/admin", [{ package: ".", title: "admin", folders: ["."] }]);
     const stats = await work.addCapability({ title: "Stats page", story: app!.id, covers: ["app/stats", "lib/stats.ts"] });
@@ -228,9 +228,9 @@ for (const backend of BACKENDS) {
     const { stories } = await work.projectTree();
     const covers = new Map(stories.find((story) => story.id === app!.id)?.capabilities.map((capability) => [capability.id, capability.covers]));
     assert.deepEqual(covers, new Map([[stats.id, ["app/stats"]], [charts.id, ["app/charts", "lib/stats.ts"]]]), "the plan's tree carries each one's covers");
-  });
+  }));
 
-  contract("4.49", "a capability carries the store links the mapping agent judged, each naming a store, a table, a direction and the file and line that sends the statement; one with no cite, a cite with no line, or another direction is refused with nothing written, a correction replaces them, and the plan's tree carries them", async ({ work, records, transactions }) => {
+  test("4.49 a capability carries the store links the mapping agent judged, each naming a store, a table, a direction and the file and line that sends the statement; one with no cite, a cite with no line, or another direction is refused with nothing written, a correction replaces them, and the plan's tree carries them", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const retrieval = await work.addCapability({ title: "Retrieval", story: app!.id, covers: ["src/retrieve.py"] });
     const read = { store: "postgres://db/ctx", table: "chunks", direction: "read" as const, cites: ["src/retrieve.py:16"] };
@@ -247,9 +247,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(((await records.get(retrieval.id)) as SchemaRecord<"capability">).fields.storeLinks, [{ ...read, direction: "both" }], "a correction replaces the list");
     const { stories } = await work.projectTree();
     assert.deepEqual(stories.find((story) => story.id === app!.id)?.capabilities.find((one) => one.id === retrieval.id)?.storeLinks, [{ ...read, direction: "both" }], "the plan's tree carries them");
-  });
+  }));
 
-  contract("4.19", "the project's anchor is written a half at a time, what it is and who it is for, at one id, and read back by anchor() and the plan's tree; an empty half is refused with nothing written", async ({ work, records, transactions }) => {
+  test("4.19 the project's anchor is written a half at a time, what it is and who it is for, at one id, and read back by anchor() and the plan's tree; an empty half is refused with nothing written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     assert.equal(await work.anchor(), undefined, "a new project has no anchor");
     assert.ok(!("anchor" in (await work.projectTree())), "nor does its tree");
     await assert.rejects(work.setAnchor({ what: "" }), schemaError("anchor", ["what"]));
@@ -265,18 +265,18 @@ for (const backend of BACKENDS) {
     assert.equal((await records.list("anchor")).length, 1, "a project has one anchor");
     await work.setAnchor({ what: undefined });
     assert.deepEqual(await work.anchor(), { audience: "people building software with coding agents" }, "a half given as undefined is removed");
-  });
+  }));
 
-  contract("4.20", "anchorGaps reads what the plan has not said, the anchor's missing halves only, and nothing when both are said; no story is ever named (ADR-1096)", async ({ work }) => {
+  test("4.20 anchorGaps reads what the plan has not said, the anchor's missing halves only, and nothing when both are said; no story is ever named (ADR-1096)", () => withLibrary(backend, async ({ work }) => {
     await work.addStory({ title: "Visitor can sign up" });
     assert.deepEqual(anchorGaps(await work.projectTree()), { anchor: ["what", "audience"] });
     await work.setAnchor({ audience: "small shops" });
     assert.deepEqual(anchorGaps(await work.projectTree()), { anchor: ["what"] });
     await work.setAnchor({ what: "a shop builder" });
     assert.deepEqual(anchorGaps(await work.projectTree()), { anchor: [] });
-  });
+  }));
 
-  contract("4.21", "a story carries no audience (ADR-1096): one given an audience is refused with nothing written, and one stored with an audience before reads without failing, its tree node carries none, and its next edit stores it without one", async ({ work, records, transactions }) => {
+  test("4.21 a story carries no audience (ADR-1096): one given an audience is refused with nothing written, and one stored with an audience before reads without failing, its tree node carries none, and its next edit stores it without one", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const before = await transactions.history();
     await assert.rejects(work.addStory(untyped({ title: "Admin", audience: "admins" })), schemaError("story", ["audience"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
@@ -287,9 +287,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.editStory("story-old", untyped({ audience: "visitors" })), schemaError("story", ["audience"]), "nor is one written on an edit");
     assert.deepEqual((await work.editStory("story-old", { description: "By email" }))?.fields, { title: "Visitor can sign up", description: "By email" });
     assert.deepEqual((await transactions.get("story-old"))?.fields, { title: "Visitor can sign up", description: "By email" }, "stored without it");
-  });
+  }));
 
-  contract("4.22", "the plan's tree carries a story's guardrails and a capability's guardrails, as stored; one without them carries none", async ({ work }) => {
+  test("4.22 the plan's tree carries a story's guardrails and a capability's guardrails, as stored; one without them carries none", () => withLibrary(backend, async ({ work }) => {
     const guardrails = [{ check: "a real-app run", trigger: "change" as const }];
     const desktop = await work.addStory({ title: "Desktop app", guardrails });
     const plain = await work.addStory({ title: "Visitor can sign up" });
@@ -301,9 +301,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(withChecks!.capabilities.find(({ id }) => id === install.id)?.guardrails, [{ check: "a fresh-install sweep", trigger: "release" }]);
     assert.ok(!("guardrails" in visitor!), "a story without them carries none");
     assert.ok(!("guardrails" in visitor!.capabilities.find(({ id }) => id === other.id)!), "nor does a capability");
-  });
+  }));
 
-  contract("4.37", "a contract may name the existing tests that prove it (provedBy, each a pytest node id or a test's title): addContract and editContract store them, projectTree gives them, and an empty list or name is refused", async ({ work, transactions }) => {
+  test("4.37 a contract may name the existing tests that prove it (provedBy, each a pytest node id or a test's title): addContract and editContract store them, projectTree gives them, and an empty list or name is refused", () => withLibrary(backend, async ({ work, transactions }) => {
     const story = await work.addStory({ title: "Checkout" });
     const capability = await work.addCapability({ title: "Totals", story: story.id });
     const proved = await work.addContract({ title: "Sums the cart", capability: capability.id, provedBy: ["tests/test_total.py::test_sums"] });
@@ -320,9 +320,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addContract({ title: "Empty", capability: capability.id, provedBy: [] }), schemaError("contract", ["provedBy"]));
     await assert.rejects(work.editContract(proved.id, { provedBy: [""] }), schemaError("contract", ["provedBy"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.45", "a contract moved to a numbered capability, its title carrying no number or one of another prefix, takes the new capability's next free number, past its contracts and tests; one given a title, or moved within its prefix, keeps its own", async ({ work }) => {
+  test("4.45 a contract moved to a numbered capability, its title carrying no number or one of another prefix, takes the new capability's next free number, past its contracts and tests; one given a title, or moved within its prefix, keeps its own", () => withLibrary(backend, async ({ work }) => {
     const story = await work.addStory({ title: "Context service" });
     const retrieval = await work.addCapability({ title: "3 · Retrieval", story: story.id });
     const api = await work.addCapability({ title: "5 · Context API", story: story.id });
@@ -351,9 +351,9 @@ for (const backend of BACKENDS) {
     assert.equal(titleOf(await work.editContract(logs.id, { capability: retrieval.id }, { testedNumbers: ["3.11"] })), "3.12 · Logs each read", "a title with no number is numbered past the new capability's contracts and tests");
     assert.equal(titleOf(await work.editContract(counts.id, { capability: retrieval.id })), "3.13 · Counts each read", "the next after one moved in");
     assert.equal(titleOf(await work.editContract(times.id, { capability: retrieval.id, title: "Times every read" })), "Times every read", "a title given with no number is kept");
-  });
+  }));
 
-  contract("4.46", "a contract may record how it is proved (proof: a test criterion or agentic user acceptance testing, with a one-line reason): addContract and editContract store it, projectTree gives it, and any other proof or an empty reason is refused", async ({ work, transactions }) => {
+  test("4.46 a contract may record how it is proved (proof: a test criterion or agentic user acceptance testing, with a one-line reason): addContract and editContract store it, projectTree gives it, and any other proof or an empty reason is refused", () => withLibrary(backend, async ({ work, transactions }) => {
     const story = await work.addStory({ title: "Checkout" });
     const capability = await work.addCapability({ title: "Totals", story: story.id });
     const byTest = { by: "test-criterion", reason: "The total is a returned value a test reads." } as const;
@@ -372,5 +372,5 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addContract({ title: "Guessed", capability: capability.id, proof: { by: "a hunch", reason: "Seems fine." } as never }), schemaError("contract", ["proof"]));
     await assert.rejects(work.editContract(sums.id, { proof: { by: "test-criterion", reason: "" } }), schemaError("contract", ["proof"]));
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
-}
+  }));
+});

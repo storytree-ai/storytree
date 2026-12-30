@@ -5,6 +5,7 @@ import { after, test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { browserTests } from "./index.js";
 import { config, filesUnder, fixtureFolder, once, playwrightTest, testFile, write } from "../testing/playwright-run.js";
 
 const made: string[] = [];
@@ -80,6 +81,18 @@ for (const [name, wanted] of [["holds", "here"], ["breaks", "elsewhere"]]) {
   assert.equal(traces.length, 1, `${filesUnder(output).join(", ")}\n${ran.output}`);
   assert.match(traces[0]!, /breaks/);
   assert.ok(statSync(path.join(output, traces[0]!)).size > 0);
+});
+
+test("5.4 · a browser test draws in software even when the environment asks captures for the graphics card", t => {
+  const before = process.env.CAPTURE_GRAPHICS;
+  process.env.CAPTURE_GRAPHICS = "card";
+  t.after(() => {
+    if (before === undefined) delete process.env.CAPTURE_GRAPHICS;
+    else process.env.CAPTURE_GRAPHICS = before;
+  });
+  const args = browserTests({ testDir: "tests", output: "output" }).use?.launchOptions?.args ?? [];
+  assert.deepEqual(args.filter(arg => !["--no-sandbox", "--disable-dev-shm-usage"].includes(arg)).toSorted(),
+    ["--enable-unsafe-swiftshader", "--in-process-gpu", "--use-angle=swiftshader-webgl", "--use-gl=angle"]);
 });
 
 const compared = once(async () => {

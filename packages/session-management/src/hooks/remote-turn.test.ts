@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -36,7 +35,7 @@ test("3.52 one hook at a time on a machine holds the turn to reach a wss:// libr
     assert.ok(release !== undefined, "a free turn is taken");
     writeFileSync(path.join(dir, TURN_FILE), String(process.ppid));
     assert.equal(takeTurn(dir), undefined, "held by a live process: refused");
-    const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+    const gone = String(2 ** 31 - 1);
     writeFileSync(path.join(dir, TURN_FILE), gone);
     const taken = takeTurn(dir);
     assert.ok(taken !== undefined, "left by a gone process: taken");

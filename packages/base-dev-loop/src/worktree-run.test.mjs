@@ -23,7 +23,7 @@ const HELD_AND_LET_GO = "held, then let go";
 const readUnfailed = fs.readFileSync;
 const briefly = (calls) => calls <= 3;
 const elsewhere = (pid) => JSON.stringify({ pid, token: "elsewhere", what: "units: packages/forest", startedAt: "2026-11-10T05:37:00.000Z" });
-const endedPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+const endedPid = () => 2 ** 31 - 1;
 
 function worktree(t) {
   const work = path.join(folder(t, "worktree-run-"), ".pgtest");
@@ -240,7 +240,7 @@ test("4.31 · a worktree's test run is held by one live run at a time: a second 
   assert.deepEqual((({ pid, what }) => ({ pid, what }))(JSON.parse(readFileSync(other, "utf8"))), { pid: process.pid, what: "files: b.test.mjs" }, "the second run holds it now");
   secondRun.release();
 
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   writeFileSync(other, JSON.stringify({ pid: gone, token: "elsewhere", what: "units: packages/forest", startedAt: "2026-11-10T05:37:00.000Z" }));
   const third = await takeWorktreeRun(work, { what: "files: c.test.mjs", log: () => assert.fail("a stale record is not waited for") });
   third.release();

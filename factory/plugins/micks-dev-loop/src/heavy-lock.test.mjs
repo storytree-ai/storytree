@@ -659,7 +659,7 @@ test("13.15 clearing an abandoned lease removes one whose holder has gone and ke
   });
   await clearAbandonedHeavyLock(dir);
   assert.deepEqual(await tickets(), []);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   await takeLease({ db, key, capacity: 1, holder: { reason: "gone", machine: hostname(), pid: gone }, alive: () => true });
   assert.equal((await tickets()).length, 1);
   await clearAbandonedHeavyLock(dir);
@@ -762,7 +762,7 @@ test("13.8 a light slot whose holder has gone is taken over", { timeout: 60_000 
   const full = run("full");
   await until(() => full.output().includes("holding full"));
   assert.deepEqual((await tickets()).map(({ pid }) => pid), [full.child.pid]);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   for (const slot of [1, 2]) writeFileSync(path.join(dir, `heavy-run.light-${slot}.lock`), JSON.stringify({ id: `ghost-${slot}`, pid: gone }));
   const light = run("light", "files");
   await until(() => light.output().includes("holding light"));
@@ -1302,7 +1302,7 @@ test("13.17 clearing under one container's label drops its own gone ticket, keep
   const readerA = await leaseReader(t, dir, labelA);
   const readerB = await leaseReader(t, dir, labelB);
   const leases = leaseOpener();
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   const plant = (reader, machine) => takeLease({ db: reader.db, key: reader.key, capacity: 3, holder: { reason: machine, machine, pid: gone }, alive: () => true });
   await plant(readerA, labelA);
   await plant(readerA, labelB);
@@ -1341,7 +1341,7 @@ test("13.17 on a machine that is not a cloud container the label is the hostname
   const release = await acquireHeavyLock({ root: dir, what: "plain run", env: plain, leases, log: () => {} });
   assert.deepEqual((await tickets()).map((entry) => ({ key: entry.key, machine: entry.machine })), [{ key, machine: hostname() }]);
   await release();
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   await takeLease({ db, key, capacity: 1, holder: { reason: "gone", machine: hostname(), pid: gone }, alive: () => true });
   await clearAbandonedHeavyLock(dir, leases, { env: plain });
   assert.deepEqual(await tickets(), []);

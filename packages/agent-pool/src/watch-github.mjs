@@ -28,8 +28,10 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   };
   const security = names.filter(isSecurityCheck);
   if (security.length) {
+    const scans = failed.filter((check) => isSecurityCheck(check.name ?? check.context));
+    const failedAt = scans.map((check) => check.completedAt).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
     return { state: "red", head, why: `${security.join(", ")} failed`, logs: [], checks: security, security,
-      ...runsOf(failed.filter((check) => isSecurityCheck(check.name ?? check.context))) };
+      ...(failedAt ? { failedAt } : {}), ...runsOf(scans) };
   }
   if (pull.mergeable === "CONFLICTING") {
     return { state: "red", head, why: `it conflicts with main: merge origin/main and resolve the conflicts${why ? `; also ${why}` : ""}`, logs,

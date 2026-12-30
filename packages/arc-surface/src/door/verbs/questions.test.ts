@@ -78,7 +78,7 @@ test("3.22 · the question family declares predict, prediction, score and prep, 
     ["score", { recommendation: "match" }],
     ["prep", { stance: "agrees" }],
   ] as const) {
-    await assert.rejects(run(name, { question: ghost, ...input }), (error: unknown) => error instanceof VerbRefusal && error.message === `no question "${ghost}" in this project`, `${name} names the missing question`);
+    await assert.rejects(run(name, { question: ghost, ...input }), (error: unknown) => error instanceof VerbRefusal && error.message === `no question "${ghost}" in project "${context.project}"`, `${name} names the missing question`);
   }
 });
 

@@ -784,7 +784,7 @@ test("17.90 · library edit of a record retired after the edit read it is refuse
       );
 
       assert.ok(refusal instanceof VerbRefusal, `${which}: ${String(refusal)}`);
-      assert.match(refusal.message, new RegExp(`no live ${type}\\b.*in this project`), `${which}: ${refusal.message}`);
+      assert.match(refusal.message, new RegExp(`no live ${type}\\b.*in project "${editor.name}"`), `${which}: ${refusal.message}`);
       assert.doesNotMatch(refusal.message, /account/i, `${which}: ${refusal.message}`);
       assert.equal((await ownerPlan.history({ id })).at(-1)?.action, "retired", `${which}: it was retired during the edit, and nothing was written after`);
     }
@@ -960,8 +960,8 @@ test("17.94 · library retire of an id under which no live record reads in the p
   assert.deepEqual(
     { neverWritten: await answerTo(never), alreadyRetired: await answerTo(gone.id) },
     {
-      neverWritten: ["refused", `no live record "${never}" in this project`],
-      alreadyRetired: ["refused", `no live record "${gone.id}" in this project`],
+      neverWritten: ["refused", `no live record "${never}" in project "${project}"`],
+      alreadyRetired: ["refused", `no live record "${gone.id}" in project "${project}"`],
     },
   );
   assert.deepEqual(await library.history(), history, "nothing was written");
@@ -1195,4 +1195,51 @@ test("17.96 · library edit of an increment or an arc given a --read that is no 
       assert.equal(await valueOf(id, field), value);
     }
   }
+});
+
+test("17.97 · A library command naming an id its library does not hold is refused naming the project searched", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [project, productName] = [uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      await storytree.dropProject(productName);
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  await library.markFactory();
+  await (await storytree.openProject(productName)).recordFactory(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const answerTo = (name: string, input: Record<string, unknown>) => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!.act(input as never, context, WORDS).then(
+    (answer) => `answered: ${answer.text}`,
+    (error: unknown) => (error instanceof VerbRefusal ? error.message : `failed: ${String(error)}`),
+  );
+  const [never, other] = ["definition_000000000000", "definition_111111111111"];
+  const read = (ids: string[], named?: string) => answerTo("read", { ids, linked: false, bare: false, field: undefined, out: undefined, project: named });
+
+  assert.deepEqual(
+    {
+      related: await answerTo("related", { artifact: never, unlinked: false, kind: undefined, limit: undefined }),
+      read: await read([never, other]),
+      readNumber: await read(["9999"]),
+      readElsewhere: await read([never], productName),
+      readNumberElsewhere: await read(["9999"], productName),
+      edit: await answerTo("edit", { "<id>": never, "<fields>": { meaning: "Where it goes." } }),
+      refile: await answerTo("refile", { "<id>": never, "<kind>": "research", "<fields>": { title: "Analytics", description: "Services compared", researched: "2026-10-02", findings: "Plausible counts pages without cookies" } }),
+      retire: await answerTo("retire", { id: never, reason: "Overtaken" }),
+    },
+    {
+      related: `no artifact "${never}" in project "${project}"`,
+      read: `no record "${never}" in project "${project}"\nno record "${other}" in project "${project}"`,
+      readNumber: `no decision numbered 9999 in project "${project}"`,
+      readElsewhere: `no record "${never}" in project "${productName}"`,
+      readNumberElsewhere: `no decision numbered 9999 in project "${productName}"`,
+      edit: `no record "${never}" in project "${project}"`,
+      refile: `no live artifact "${never}" in project "${project}"`,
+      retire: `no live record "${never}" in project "${project}"`,
+    },
+  );
 });

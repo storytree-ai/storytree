@@ -275,15 +275,62 @@ async function returnsToOpening({ page, steady, press }, start) {
   backAtOpening(await steady(), start, '3.60 a click on the compass');
 }
 
-async function hovers({ page, read }, { seed }, start) {
+const HOVER_ROOM = 6;
+
+const roomiestSpot = (page, territories) => page.evaluate(territories => {
+  const { scene, camera } = window.__globe;
+  scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
+  const canvas = document.querySelector('canvas'), box = canvas.getBoundingClientRect();
+  const around = [-1, 0, 1].flatMap(dx => [-1, 0, 1].map(dy => [dx, dy]));
+  const side = (from, to, x, y) => (to[0] - from[0]) * (y - from[1]) - (to[1] - from[1]) * (x - from[0]);
+  let best = null;
+  for (const { story, capability } of territories) {
+    const mesh = scene.getObjectByName(`planet:${story}`)?.getObjectByName(`territory:${capability}`);
+    if (mesh === undefined) continue;
+    const position = mesh.geometry.getAttribute('position');
+    const corners = Array.from({ length: position.count }, (_, at) => {
+      const seen = new camera.position.constructor().fromBufferAttribute(position, at).applyMatrix4(mesh.matrixWorld).project(camera);
+      return [box.left + (seen.x + 1) / 2 * box.width, box.top + (1 - seen.y) / 2 * box.height];
+    });
+    let core = new Set();
+    for (let at = 0; at + 2 < corners.length; at += 3) {
+      const [a, b, c] = corners.slice(at, at + 3);
+      for (let x = Math.ceil(Math.min(a[0], b[0], c[0])); x <= Math.max(a[0], b[0], c[0]); x++) {
+        for (let y = Math.ceil(Math.min(a[1], b[1], c[1])); y <= Math.max(a[1], b[1], c[1]); y++) {
+          const sides = [side(a, b, x, y), side(b, c, x, y), side(c, a, x, y)];
+          if ((sides.every(value => value >= 0) || sides.every(value => value <= 0)) && document.elementFromPoint(x, y) === canvas) core.add(`${x},${y}`);
+        }
+      }
+    }
+    if (core.size === 0) continue;
+    for (let room = 0; ; room++) {
+      const inner = [...core].filter(key => { const [x, y] = key.split(',').map(Number); return around.every(([dx, dy]) => core.has(`${x + dx},${y + dy}`)); });
+      if (inner.length === 0) {
+        const [x, y] = [...core][Math.floor(core.size / 2)].split(',').map(Number);
+        if (best === null || room > best.room) best = { story, capability, x, y, room };
+        break;
+      }
+      core = new Set(inner);
+    }
+  }
+  return best;
+}, territories);
+
+async function hovers({ page, read }, { seed, library }) {
   phase('hover a territory');
-  const island = (await read()).islands.find(candidate => candidate.title !== 'The library') ?? start.islands[0];
-  await page.mouse.move(island.x, island.y);
+  const described = seed.tree.stories.filter(story => story.id !== library.id).flatMap(story => story.capabilities.filter(capability => capability.description?.length > 40).map(capability => ({ story: story.id, capability: capability.id, title: capability.title, description: capability.description })));
+  const spot = await roomiestSpot(page, described);
+  const roomy = spot !== null && spot.room >= HOVER_ROOM;
+  check(roomy, `3.32 the opening view has a described capability's territory with ${HOVER_ROOM} px of room on every side of a point to hover`, spot);
+  if (!roomy) return;
+  const aimed = described.find(candidate => candidate.capability === spot.capability);
+  await page.mouse.move(spot.x, spot.y);
   await page.waitForSelector('[role=tooltip]', { timeout: 60000 });
   const state = await read();
-  const named = seed.tree.stories.find(story => story.id === island.story).capabilities.find(capability => unnumbered(capability.title) === state.tooltip.title);
-  const first = state.tooltip.detail.length > 40 && !/\n\s*\n/.test(state.tooltip.detail) && named?.description.startsWith(state.tooltip.detail);
-  check(first === true, '3.32 pointing at a territory shows its capability\'s name without its number and its description, whole to its first paragraph', { shown: state.tooltip, description: named?.description });
+  const { title, detail = '' } = state.tooltip ?? {};
+  const whole = aimed.description.trim();
+  const first = title === unnumbered(aimed.title) && detail.length > 40 && !/\n\s*\n/.test(detail) && whole.startsWith(detail) && /^(?:$|[^\S\r\n]*\r?\n\s*\r?\n)/.test(whole.slice(detail.length));
+  check(first, '3.32 pointing at a territory shows its capability\'s name without its number and its description, whole to its first paragraph', { shown: state.tooltip, at: spot, capability: aimed.title, description: aimed.description });
   check(state.cursor === 'pointer', 'hovering a territory shows a pointer cursor', { cursor: state.cursor });
   await page.mouse.move(2, 2);
   await page.waitForFunction(() => document.querySelector('[role=tooltip]') === null && document.querySelector('canvas').style.cursor === '', undefined, { timeout: 60000 });
@@ -371,7 +418,7 @@ async function drive(context, world) {
   await rotatingDrags(t, start);
   await pans(t);
   await returnsToOpening(t, start);
-  await hovers(t, world, start);
+  await hovers(t, world);
   await selectsAStory(t, world);
   await marksFailingIslands(t, world);
   await opensParts(t, world);

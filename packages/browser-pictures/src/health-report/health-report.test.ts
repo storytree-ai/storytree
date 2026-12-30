@@ -112,3 +112,28 @@ test("6.2 · a load failure whose error names no file, as a missing named export
     assert.match(written[0]!.body, COULD_NOT_LOAD);
   }
 });
+
+const LEFT = 'the worker\'s <server> did not stop & "stayed"';
+
+test("6.1 · an error Playwright reports outside any test, as a worker fixture's teardown throwing is, is written as one failure carrying it beside the tests' own results, and not as a file that did not load", async () => {
+  const { folder, ran, cases } = await reported({ "held.browser.test.ts": `
+const held = test.extend({ server: [async ({}, use) => { await use(1); throw new Error(${JSON.stringify(LEFT)}); }, { scope: "worker" }] });
+held("used the server", async ({ server }) => { expect(server).toBe(1); });
+test("needed none", async () => {});` });
+  assert.equal(ran.status, 1, ran.output);
+  const file = path.join(folder, "tests", "held.browser.test.ts");
+  const written = cases();
+  const own = ["used the server", "needed none"];
+  assert.deepEqual(byName(written.filter(({ name }) => own.includes(name)).map(({ name, file, suites, status }) => ({ name, file, suites, status }))), byName([
+    { name: "used the server", file, suites: [], status: "passed" },
+    { name: "needed none", file, suites: [], status: "passed" },
+  ]), ran.output);
+  const outside = written.filter(({ name }) => !own.includes(name));
+  assert.equal(outside.length, 1, ran.output);
+  assert.equal(outside[0]!.status, "failed");
+  assert.ok(`${outside[0]!.message}\n${outside[0]!.body}`.includes(LEFT), JSON.stringify(outside[0]));
+  assert.doesNotMatch(`${outside[0]!.name}\n${outside[0]!.message}\n${outside[0]!.body}`, /\[\d+m/);
+  assert.notEqual(outside[0]!.name, "a browser test file that did not load");
+  assert.ok(!outside[0]!.name.endsWith(".browser.test.ts"), outside[0]!.name);
+  assert.doesNotMatch(outside[0]!.body, COULD_NOT_LOAD);
+});

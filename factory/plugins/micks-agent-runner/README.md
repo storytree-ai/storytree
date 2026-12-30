@@ -39,8 +39,9 @@ What is his, on top of the copy:
   folder holds `helper.sock` takes its token from it. As root, `install.sh --agents <user> --app-files <folder>` prints the
   commands (the dry run) and `--apply` runs them (`--node <node>` names the node copied);
   `install.sh --undo --agents <user> [--apply]` takes it out, leaving the helper's user and its copy of the App's files.
-  The agents' user must start a new session after joining the helper's group. A changed helper reaches the box only by
-  running the installer again.
+  A process takes up a new group only when it starts from a fresh login, and a lingering user's systemd manager outlives a
+  login: install the helper before the agents' user is given lingering, or restart its `user@<uid>.service` afterwards.
+  A changed helper reaches the box only by running the installer again.
 - **Its own story**, `plan.json` ("Mick's agent runner", imported with `storytree plugin import-plan micks-agent-runner`):
   only the promises this plugin alone keeps, the laptop's dispatcher (capability 10) and the box's git ssh (capability
   11), numbered past every number the copied base tests name, so a copy never credits it; the copy's own tests keep the

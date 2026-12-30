@@ -1,6 +1,5 @@
-import { inCi, logReading, machineLabel, modelLabel, QUIET_MS, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
+import { inCi, logReading, machineLabel, modelLabel, QUIET_MS, sessionColour, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
 import type { AnnotatedTree, ArcView, Line } from "@storytree/library";
-import { sessionColour } from "@storytree/forest/claim-mark";
 import type { ClaimRow } from "@storytree/forest";
 
 export type RosterEntry = { session: string; label: string; colour: string; members: readonly string[] };

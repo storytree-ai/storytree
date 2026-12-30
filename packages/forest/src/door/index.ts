@@ -17,7 +17,7 @@ export type { ForestReadingOptions, ForestReads } from "../render/forest-reading
 export { drillDown, NO_DESCRIPTION } from "../drill-down/drill-down.js";
 export type { AcceptanceState, CapabilityLine, ContractLine, CheckReading, EdgeLine, StoryPanel, WhyLine } from "../drill-down/drill-down.js";
 export type { Microscope, ScopeChild, ScopeGate, ScopeLevel } from "../drill-down/microscope.js";
-export { claimTints, replayWisps, sessionColour, sessionWisps } from "../agent-claims/agent-claims.js";
+export { claimTints, replayWisps, sessionWisps } from "../agent-claims/agent-claims.js";
 export type { ClaimRow, ClaimTint, SessionWisp } from "../agent-claims/agent-claims.js";
 export { sceneParts, type SceneParts } from "../render/scene-parts.js";
 export { isTopPart, plannedTops, topCapability, topId } from "../render/top-parts.js";

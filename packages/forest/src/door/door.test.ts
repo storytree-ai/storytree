@@ -35,7 +35,7 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
   "./code-survey": ["forestPageAnswers", "offThreadSurveyReader"],
   "./page": ["FOREST_CHANNELS", "forestPageChannels"],
   "./page-reading": ["pageReading", "heldReading", "joinedReads", "liveReading", "pageKeptReading", "pageTimers", "ASK_EVERY_MS", "CLOCK_EVERY_MS"],
-  "./claim-mark": ["pennantOutline", "quietColour", "quietHsl", "sessionColour"],
+  "./claim-mark": ["pennantOutline", "quietColour", "quietHsl"],
   "./territory-worker": ["answerSearch", "answerAsk"],
 };
 
@@ -55,6 +55,7 @@ test("8.1 · every code export and every storytree manifest entry of the forest'
   }
 
   assert.equal(srcIndex.storyNodes, doorIndex.storyNodes, "src/index.ts re-exports the door's names");
+  assert.equal("sessionColour" in claimMark, false, "./claim-mark no longer exports sessionColour");
   for (const [entry, file] of codeExports) {
     assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${entry} -> ${file} exists`);
     const loaded = MODULES[file];

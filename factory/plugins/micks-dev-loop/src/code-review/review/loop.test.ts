@@ -1612,7 +1612,7 @@ test("16.12, 17.1 · the reviewed worktree removed leaves both slices unreviewed
   });
 });
 
-test("16.12, 17.1 · a factory worktree of the increment first committed to after the reviews leaves the slice it changes unreviewed; recreated at another path it reads reviewed, and removed it leaves that slice unreviewed with no error", async () => {
+test("16.12, 17.1 · a factory worktree of the increment first committed to after the reviews leaves the slice it changes unreviewed, and recreated at another path it reads reviewed; removed with its branch kept, whether or not a review read it, it leaves both slices unreviewed with no error", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
     await codeCheck(library);
@@ -1633,6 +1633,10 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
 
       committed(half, "plugins/voice/src/door.test.ts", "export const doorPinned = 1;\n");
       assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+
+      inCheckout(factory, "worktree", "remove", half);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+      inCheckout(factory, "worktree", "add", "-q", half, branch);
       await reviewSlice(library, reviews, testChange, dir, [half]);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
 
@@ -1641,7 +1645,7 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
 
       inCheckout(factory, "worktree", "remove", recreated);
-      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
     } finally {
       if (ambient === undefined) delete process.env.STORYTREE_FACTORY;
       else process.env.STORYTREE_FACTORY = ambient;

@@ -25,14 +25,14 @@ async function helperSocket(home) {
   return socket;
 }
 
-function askHelper(socket, limitMs) {
+function askHelper(socket) {
   return new Promise((done, fail) => {
     const refuse = (why) => fail(new Error(`automation's App: the token helper ${why} (${socket})`));
     const connection = createConnection(socket);
     const timer = setTimeout(() => {
       connection.destroy();
-      refuse(`did not answer within ${limitMs / 1000} s`);
-    }, limitMs);
+      refuse(`did not answer within ${HELPER_LIMIT_MS / 1000} s`);
+    }, HELPER_LIMIT_MS);
     let text = "";
     connection.setEncoding("utf8");
     connection.on("data", (chunk) => { text += chunk; });
@@ -53,9 +53,9 @@ async function cachedToken(file) {
   catch { return undefined; }
 }
 
-async function appToken({ home, now, fetch, helperTimeoutMs = HELPER_LIMIT_MS }) {
+async function appToken({ home, now, fetch }) {
   const socket = await helperSocket(home);
-  if (socket) return askHelper(socket, helperTimeoutMs);
+  if (socket) return askHelper(socket);
   const folder = appFolder(home);
   const cache = join(folder, "automation.token.json");
   const held = await cachedToken(cache);
@@ -69,8 +69,8 @@ async function appToken({ home, now, fetch, helperTimeoutMs = HELPER_LIMIT_MS })
   return given;
 }
 
-export async function installationToken({ home = homedir(), now = Date.now, fetch = globalThis.fetch, helperTimeoutMs } = {}) {
-  return (await appToken({ home, now, fetch, helperTimeoutMs })).token;
+export async function installationToken({ home = homedir(), now = Date.now, fetch = globalThis.fetch } = {}) {
+  return (await appToken({ home, now, fetch })).token;
 }
 
 export async function botAuthor({ home = homedir(), now = Date.now, fetch = globalThis.fetch } = {}) {

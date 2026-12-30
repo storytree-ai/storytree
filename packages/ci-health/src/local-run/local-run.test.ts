@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
@@ -165,7 +165,7 @@ test("5.3 · `health local` credits a flat Python project's numbered pytest test
   assert.equal((await library.health(contract.id)).verified.state, "passing", "credited from tests/test_api.py, in the imported story's folder");
 });
 
-test("5.5 · `health local` whose test command reports no results it can read says what the command printed, or that it could not be started, naming the runner it chose, and fails, since nothing was verified", async (t) => {
+async function scratchProject(t: TestContext) {
   const url = process.env.STORYTREE_TEST_PG_URL;
   if (url === undefined) throw new Error("run the tests via `pnpm test`, which starts a local Postgres");
   const storytree = await connect({ url });
@@ -180,6 +180,11 @@ test("5.5 · `health local` whose test command reports no results it can read sa
       await removeTemp(folder);
     }
   });
+  return { library, name, folder };
+}
+
+test("5.5 · `health local` whose test command reports no results it can read says what the command printed, or that it could not be started, naming the runner it chose, and fails, since nothing was verified", async (t) => {
+  const { library, name, folder } = await scratchProject(t);
   const local = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "local")!;
   const place = { library, project: name, session: "test", folder };
   const refused = (said: RegExp) => (error: unknown) => error instanceof VerbRefusal && said.test(error.message) && /nothing was verified/i.test(error.message);
@@ -198,6 +203,60 @@ test("5.5 · `health local` whose test command reports no results it can read sa
   mkdirSync(path.join(folder, ".venv"));
   const read = await recordLocalTests({ library, folder, run: async () => ({ output: "/bin/sh: 1: uv: not found\n", code: 127 }) });
   assert.ok(!read.written && /could not be started/.test(read.why) && /\buv\b is not/.test(read.why), JSON.stringify(read));
+});
+
+const cmd = (name: string) => `'${name}' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n`;
+const itself = {
+  "npx vitest": "npx",
+  "uv run pytest": "uv",
+  "vitest run && A=1 tsc": "vitest",
+  "CI=1": "CI=1",
+  "command -v vitest": "command",
+};
+const behind = {
+  "NODE_ENV=test vitest run": "vitest",
+  'NODE_OPTIONS="--max-old-space-size=4096 --no-warnings" vitest': "vitest",
+  "A='x y' vitest": "vitest",
+  "env A=1 vitest": "vitest",
+  "time vitest": "vitest",
+  "timeout 600 vitest": "vitest",
+  "sudo vitest": "vitest",
+  "then vitest": "vitest",
+  "do vitest": "vitest",
+  "NODE_ENV=test vitest && tsc": "vitest",
+  "NODE_ENV=test npx vitest": "npx",
+  "timeout 600 pnpm exec vitest": "pnpm",
+  "CI=1 C:\\tools\\vitest.cmd run": "C:\\tools\\vitest.cmd",
+  'timeout 600 "C:\\Program Files\\node\\node.exe" --test': '"C:\\Program Files\\node\\node.exe"',
+};
+const shells = [
+  ["timeout 60 vitest", "sh: 1: timeout: not found\n", "timeout"],
+  ["time vitest", "/bin/sh: 1: time: not found\n", "time"],
+  ['"/opt/my tools/timeout" 60 vitest', "sh: 1: /opt/my tools/timeout: not found\n", "/opt/my tools/timeout"],
+  ["vitest run && tsc", "3 files checked\nsh: 1: tsc: not found\n", "tsc"],
+  ["NODE_ENV=test vitest", "sh: 1: vitest: not found\n", "vitest"],
+  ["env A=1 vitest", "/bin/sh: line 1: env: command not found\n", "env"],
+  ["sudo vitest", "sh: line 1: sudo: command not found\n", "sudo"],
+  ["A=1 vitest", "sh: line 1: vitest: command not found\n", "vitest"],
+  ["timeout 600 vitest", "sh: timeout: command not found\n", "timeout"],
+  ["setsid vitest", "/bin/sh: setsid: command not found\n", "setsid"],
+  ["CI=1 vitest", "sh: vitest: command not found\n", "vitest"],
+  ["timeout 60 vitest", "timeout: failed to run command 'vitest': No such file or directory\n", "vitest"],
+  ["env A=1 vitest", "env: 'vitest': No such file or directory\n", "vitest"],
+  ["nohup vitest", "nohup: failed to run command 'vitest': No such file or directory\n", "vitest"],
+  ["NODE_ENV=test timeout 60 vitest", "warning: .nvmrc: not found\ntimeout: failed to run command 'vitest': No such file or directory\n", "vitest"],
+] as const;
+const cmds = [
+  ["FOO=1 vitest", cmd("FOO"), "FOO"],
+  ["NODE_ENV=test vitest run", cmd("NODE_ENV"), "NODE_ENV"],
+  ["env A=1 vitest", cmd("env"), "env"],
+  ['"C:\\Program Files\\GNU\\env.exe" vitest', cmd('"C:\\Program Files\\GNU\\env.exe"'), '"C:\\Program Files\\GNU\\env.exe"'],
+  ["timeout 60 vitest", cmd("vitest"), "vitest"],
+] as const;
+const cmds9009 = [["nohup vitest", cmd("nohup"), "nohup"]] as const;
+
+test("5.5 · `health local` that could not start its test command names what the shell printed as not found and, when it printed none, the command behind a keyword, NAME=value word or wrapper, a launcher being named itself", async (t) => {
+  const { library, folder } = await scratchProject(t);
 
   const named = async (expected: Readonly<Record<string, string>>) => {
     const answers: [string, string][] = [];
@@ -209,33 +268,9 @@ test("5.5 · `health local` whose test command reports no results it can read sa
     }
     return Object.fromEntries(answers);
   };
-  const itself = {
-    "npx vitest": "npx",
-    "uv run pytest": "uv",
-    "vitest run && A=1 tsc": "vitest",
-    "CI=1": "CI=1",
-    "command -v vitest": "command",
-  };
-  const behind = {
-    "NODE_ENV=test vitest run": "vitest",
-    'NODE_OPTIONS="--max-old-space-size=4096 --no-warnings" vitest': "vitest",
-    "A='x y' vitest": "vitest",
-    "env A=1 vitest": "vitest",
-    "time vitest": "vitest",
-    "timeout 600 vitest": "vitest",
-    "sudo vitest": "vitest",
-    "then vitest": "vitest",
-    "do vitest": "vitest",
-    "NODE_ENV=test vitest && tsc": "vitest",
-    "NODE_ENV=test npx vitest": "npx",
-    "timeout 600 pnpm exec vitest": "pnpm",
-    "CI=1 C:\\tools\\vitest.cmd run": "C:\\tools\\vitest.cmd",
-    'timeout 600 "C:\\Program Files\\node\\node.exe" --test': '"C:\\Program Files\\node\\node.exe"',
-  };
   assert.deepEqual(await named({ ...itself }), itself, "a launcher, or a script with no command behind its first word, is named as it was");
   assert.deepEqual(await named(behind), behind, "the command behind a keyword, NAME=value word or wrapper is the one named");
 
-  const cmd = (name: string) => `'${name}' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n`;
   const printing = async (code: number, rows: readonly (readonly [script: string, output: string, names: string])[]) => {
     const answers: (readonly [string, string, string])[] = [];
     for (const [script, output] of rows) {
@@ -246,31 +281,6 @@ test("5.5 · `health local` whose test command reports no results it can read sa
     }
     return answers;
   };
-  const shells = [
-    ["timeout 60 vitest", "sh: 1: timeout: not found\n", "timeout"],
-    ["time vitest", "/bin/sh: 1: time: not found\n", "time"],
-    ['"/opt/my tools/timeout" 60 vitest', "sh: 1: /opt/my tools/timeout: not found\n", "/opt/my tools/timeout"],
-    ["vitest run && tsc", "3 files checked\nsh: 1: tsc: not found\n", "tsc"],
-    ["NODE_ENV=test vitest", "sh: 1: vitest: not found\n", "vitest"],
-    ["env A=1 vitest", "/bin/sh: line 1: env: command not found\n", "env"],
-    ["sudo vitest", "sh: line 1: sudo: command not found\n", "sudo"],
-    ["A=1 vitest", "sh: line 1: vitest: command not found\n", "vitest"],
-    ["timeout 600 vitest", "sh: timeout: command not found\n", "timeout"],
-    ["setsid vitest", "/bin/sh: setsid: command not found\n", "setsid"],
-    ["CI=1 vitest", "sh: vitest: command not found\n", "vitest"],
-    ["timeout 60 vitest", "timeout: failed to run command 'vitest': No such file or directory\n", "vitest"],
-    ["env A=1 vitest", "env: 'vitest': No such file or directory\n", "vitest"],
-    ["nohup vitest", "nohup: failed to run command 'vitest': No such file or directory\n", "vitest"],
-    ["NODE_ENV=test timeout 60 vitest", "warning: .nvmrc: not found\ntimeout: failed to run command 'vitest': No such file or directory\n", "vitest"],
-  ] as const;
-  const cmds = [
-    ["FOO=1 vitest", cmd("FOO"), "FOO"],
-    ["NODE_ENV=test vitest run", cmd("NODE_ENV"), "NODE_ENV"],
-    ["env A=1 vitest", cmd("env"), "env"],
-    ['"C:\\Program Files\\GNU\\env.exe" vitest', cmd('"C:\\Program Files\\GNU\\env.exe"'), '"C:\\Program Files\\GNU\\env.exe"'],
-    ["timeout 60 vitest", cmd("vitest"), "vitest"],
-  ] as const;
-  const cmds9009 = [["nohup vitest", cmd("nohup"), "nohup"]] as const;
   assert.deepEqual(
     { shells: await printing(127, shells), cmds: await printing(1, cmds), cmds9009: await printing(9009, cmds9009) },
     { shells, cmds, cmds9009 },

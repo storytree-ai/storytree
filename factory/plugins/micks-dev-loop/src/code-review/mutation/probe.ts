@@ -151,11 +151,12 @@ if (given !== undefined && process.env.NODE_TEST_CONTEXT !== undefined) {
     }
     const texts = Object.keys(targets).map((file) => readFileSync(file, "utf8"));
     const escaped = texts.map((one) => JSON.stringify(one).slice(1, -1));
+    const names = urls.map((url) => url.slice(url.lastIndexOf("/")));
     for (const name of readdirSync(children)) {
       const at = join(children, name);
       const text = readFileSync(at, "utf8");
       const plain = spelt(text);
-      if (urls.some((url) => plain.includes(url)) || escaped.some((one) => text.includes(one))) {
+      if (urls.some((url) => plain.includes(url)) || escaped.some((one) => text.includes(one)) || names.some((one) => plain.includes(one + '"'))) {
         let child;
         try {
           child = JSON.parse(text);
@@ -170,7 +171,8 @@ if (given !== undefined && process.env.NODE_TEST_CONTEXT !== undefined) {
           if (own !== undefined) credit(hits, script, "child " + script.url, () => entry?.data ? { lineLengths: entry.lineLengths, payload: entry.data } : undefined, own);
           else Object.keys(targets).forEach((file, at) => {
             const index = (entry?.data?.sources ?? []).findIndex((source, one) => spelt(source) === urls[at] ||entry.data.sourcesContent?.[one] === texts[at]);
-            if (index !== -1) credit(hits, script, "child " + script.url + " " + file, () => ({ lineLengths: entry.lineLengths, payload: entry.data }), file, index);
+            const copy = !entry?.data && url.split("?")[0].endsWith(names[at]) && script.functions[0]?.ranges[0].endOffset === texts[at].length;
+            if (index !== -1 || copy) credit(hits, script, "child " + script.url + " " + file, () => copy ? undefined : { lineLengths: entry.lineLengths, payload: entry.data }, file, index);
           });
         }
       } else if (!text.trimEnd().endsWith("}")) continue;

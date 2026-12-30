@@ -1174,7 +1174,7 @@ test("15.89 · a whole change's brief names each drive its last review taken had
 });
 
 const EVIDENCE = "https://storage.cloud.google.com/example-project-evidence/increment_0a1b2c3d4e5f";
-const EVIDENCE_LINKS = [`${EVIDENCE}/panel.png`, `${EVIDENCE}/menu open (dark) [2].png`, `${EVIDENCE}/drawer.png`, `${EVIDENCE}/rail.png`, `${EVIDENCE}/clip.webm`] as const;
+const EVIDENCE_LINKS = [`${EVIDENCE}/panel.png`, `${EVIDENCE}/menu open (dark) [2].png`, `${EVIDENCE}/drawer(2).png`, `${EVIDENCE}/rail[3].png`, `${EVIDENCE}/clip.webm`] as const;
 const OTHER_LINKS = [
   "https://github.com/example/widget-evidence/pull/412",
   "https://storage.cloud.google.com/example-project-lane-reports/increment_0a1b2c3d4e5f/report.md",

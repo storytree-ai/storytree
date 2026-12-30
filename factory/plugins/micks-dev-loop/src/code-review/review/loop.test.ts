@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
@@ -13,6 +13,7 @@ import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 
+import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
 import { branchCheckout, clean, codeCheck, commitLane, cutNextLane, DIFF, drivenCheckout, drivenStory, judged, leftToDrives, LANE_FILE, plan, planReturn, lineNaming, sliceReturn, unverifying, type PlanHit } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
@@ -963,7 +964,8 @@ test("17.4 · the tools this package registers record the same answer to a hit a
 
     const tools: Record<string, (args: object, call: { library: Library; storytree: typeof storytree; project: string }) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
     qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
-    const call = { library, storytree, project: library.name };
+    const folder = branchCheckout();
+    const call = { library, storytree, project: library.name, folder };
 
     await assert.rejects(tools.quality_answer!({ hit: byTool!.id, answer: "rejected" }, call), /reason/);
     assert.deepEqual((await reviews.standing(library.name, increment)).map(({ id }) => id), [byTool!.id, byApi!.id]);
@@ -972,7 +974,11 @@ test("17.4 · the tools this package registers record the same answer to a hit a
 
     const standing = await reviews.standing(library.name, increment);
     assert.deepEqual(standing.map(({ id, answer, reason }) => ({ id, answer, reason })), [{ id: byApi!.id, answer: "rejected", reason: "BASE is a worked number" }]);
-    assert.deepEqual(await tools.quality_standing!({ increment }, call), { text: standingText(standing), data: { standing, unmet: [], failed: [], inconclusive: [], onMain: [], unverified: [], unreviewed: [] } });
+    try {
+      assert.deepEqual(await tools.quality_standing!({ increment }, call), { text: standingText(standing), data: { standing, unmet: [], failed: [], inconclusive: [], onMain: [], unverified: [] } });
+    } finally {
+      await removeTemp(folder);
+    }
   });
 });
 
@@ -1429,7 +1435,7 @@ test("16.12, 17.1 · quality standing names each slice with no review of the cur
       await reviews.take(library.name, whole, clean(wholeBrief.checks.map(({ id }) => id), wholeBrief.contracts.map(({ id }) => id)));
       assertUnreviewed(await standingAt(library, storytree, dir, whole), []);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
   });
 });
@@ -1460,8 +1466,255 @@ test("16.12, 17.1 · a production commit after the reviews reopens code only, a 
       execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "nothing in either slice"], { cwd: dir });
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await removeTemp(dir);
     }
+  });
+});
+
+function inCheckout(dir: string, ...args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+}
+
+function committed(dir: string, file: string, contents: string): void {
+  mkdirSync(dirname(join(dir, file)), { recursive: true });
+  writeFileSync(join(dir, file), contents);
+  inCheckout(dir, "add", "--", file);
+  inCheckout(dir, "commit", "-qm", `write ${file}`);
+}
+
+function bothSlicesCheckout(): string {
+  const dir = branchCheckout();
+  committed(dir, "packages/library/src/a.test.ts", "export const pinned = 1;\n");
+  return dir;
+}
+
+async function reviewSlice(library: Library, reviews: Awaited<ReturnType<typeof openReviews>>, change: string, checkout: string, also: readonly string[] = [], tripped: Parameters<typeof sliceReturn>[1] = {}) {
+  const brief = await reviews.brief(library, change, worktreeChange(checkout), undefined, undefined, also.map((other) => worktreeChange(other)));
+  return reviews.take(library.name, change, sliceReturn(brief, tripped));
+}
+
+async function reviewBothSlices(library: Library, reviews: Awaited<ReturnType<typeof openReviews>>, increment: string, checkout: string, also: readonly string[] = []) {
+  await reviewSlice(library, reviews, qa.sliceChange(increment, "code"), checkout, also);
+  await reviewSlice(library, reviews, qa.sliceChange(increment, "test"), checkout, also);
+}
+
+test("16.12, 17.1 · a merge of a main that changed other production and test files into the change after the reviews leaves both slices reviewed", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const dir = bothSlicesCheckout();
+    try {
+      await reviewBothSlices(library, reviews, increment, dir);
+      const branch = inCheckout(dir, "rev-parse", "--abbrev-ref", "HEAD").trim();
+      inCheckout(dir, "checkout", "-q", "-b", "trunk", "origin/main");
+      committed(dir, "packages/library/src/other.ts", "export const other = 1;\n");
+      committed(dir, "packages/library/src/other.test.ts", "export const otherPinned = 1;\n");
+      inCheckout(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+      inCheckout(dir, "checkout", "-q", branch);
+      inCheckout(dir, "merge", "-q", "--no-edit", "origin/main");
+
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("16.12, 17.1 · a commit in an --also checkout after the reviews reopens only the slice it touches; that checkout moved leaves the slices it changed unreviewed, until a brief of each, refused there as nothing new to review, reads it reviewed", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const testChange = qa.sliceChange(increment, "test");
+    const dir = bothSlicesCheckout();
+    const other = branchCheckout();
+    const parent = mkdtempSync(join(tmpdir(), "qa-moved-"));
+    try {
+      commitLane(other, "alsoHalf");
+      await reviewBothSlices(library, reviews, increment, dir, [other]);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(other, "packages/library/src/other.test.ts", "export const otherPinned = 1;\n");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await reviewSlice(library, reviews, testChange, dir, [other]);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      const moved = join(parent, "moved");
+      renameSync(other, moved);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      const nothingNew = (slice: string) => (error: Error) => new RegExp(`${slice} slice[^]*nothing new to review`).test(error.message);
+      await assert.rejects(reviews.brief(library, codeChange, worktreeChange(dir), undefined, undefined, [worktreeChange(moved)]), nothingNew("code"));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await assert.rejects(reviews.brief(library, testChange, worktreeChange(dir), undefined, undefined, [worktreeChange(moved)]), nothingNew("test"));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+    } finally {
+      await removeTemp(dir);
+      await removeTemp(other);
+      await removeTemp(parent);
+    }
+  });
+});
+
+test("16.12, 17.1 · a change reviewed from a checkout outside the project reads ready by both doors called in the project's folder, a later commit there reopens its slice, and that checkout no longer readable leaves both slices unreviewed with no error", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const project = branchCheckout();
+    const outside = bothSlicesCheckout();
+    try {
+      commitLane(outside, "outsideOnly");
+      await reviewBothSlices(library, reviews, increment, outside);
+      assertUnreviewed(await standingAt(library, storytree, project, increment), []);
+
+      commitLane(outside, "laterOutside");
+      assertUnreviewed(await standingAt(library, storytree, project, increment), ["code"]);
+
+      await removeTemp(join(outside, ".git"));
+      assertUnreviewed(await standingAt(library, storytree, project, increment), ["code", "test"]);
+    } finally {
+      await removeTemp(project);
+      await removeTemp(outside);
+    }
+  });
+});
+
+test("16.12, 17.1 · the reviewed worktree removed leaves both slices unreviewed with the standing finding still listed by both doors and no error, though the session claims its branch, and the increment's next worktree on a branch carrying its id reads reviewed", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment, checks } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const primary = bothSlicesCheckout();
+    const lanes = mkdtempSync(join(tmpdir(), "qa-lanes-"));
+    const carried = `claude/${increment.replace("_", "-")}`;
+    const first = join(lanes, "first");
+    const resumed = join(lanes, "resumed");
+    try {
+      inCheckout(primary, "worktree", "add", "-q", "-b", `${carried}-first`, first, "HEAD");
+      inCheckout(primary, "reset", "-q", "--hard", "origin/main");
+      await reviewSlice(library, reviews, qa.sliceChange(increment, "code"), first);
+      const { hits: [hit] } = await reviewSlice(library, reviews, qa.sliceChange(increment, "test"), first, [], { [checks[0]!]: [{ file: "packages/library/src/a.test.ts", line: 1, found: "a tautology" }] });
+      const read = () => standingAt(library, storytree, primary, increment, `${carried}-first`);
+      assertUnreviewed(await read(), [], hit!.id);
+
+      inCheckout(primary, "worktree", "remove", "--force", first);
+      assertUnreviewed(await read(), ["code", "test"], hit!.id);
+
+      inCheckout(primary, "worktree", "add", "-q", "-b", `${carried}-resumed`, resumed, `${carried}-first`);
+      assertUnreviewed(await read(), [], hit!.id);
+    } finally {
+      await removeTemp(primary);
+      await removeTemp(lanes);
+    }
+  });
+});
+
+test("16.12, 17.1 · a factory worktree of the increment first committed to after the reviews leaves the slice it changes unreviewed; recreated at another path it reads reviewed, and removed it leaves that slice unreviewed with no error", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const testChange = qa.sliceChange(increment, "test");
+    const dir = bothSlicesCheckout();
+    const factory = branchCheckout();
+    const lanes = mkdtempSync(join(tmpdir(), "qa-factory-lanes-"));
+    const branch = `claude/${increment.replace("_", "-")}-factory`;
+    const half = join(lanes, "half");
+    const recreated = join(lanes, "recreated");
+    const ambient = process.env.STORYTREE_FACTORY;
+    process.env.STORYTREE_FACTORY = factory;
+    try {
+      await reviewBothSlices(library, reviews, increment, dir);
+      inCheckout(factory, "worktree", "add", "-q", "-b", branch, half, "origin/main");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(half, "plugins/voice/src/door.test.ts", "export const doorPinned = 1;\n");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await reviewSlice(library, reviews, testChange, dir, [half]);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      inCheckout(factory, "worktree", "remove", half);
+      inCheckout(factory, "worktree", "add", "-q", recreated, branch);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      inCheckout(factory, "worktree", "remove", recreated);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+    } finally {
+      if (ambient === undefined) delete process.env.STORYTREE_FACTORY;
+      else process.env.STORYTREE_FACTORY = ambient;
+      await removeTemp(dir);
+      await removeTemp(factory);
+      await removeTemp(lanes);
+    }
+  });
+});
+
+test("16.12, 17.1 · the newest review of a slice, its own or the whole change's, decides, so an older one matching the change does not keep it reviewed; a review given only a diff counts until the slice is reviewed again", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const testChange = qa.sliceChange(increment, "test");
+    const dir = bothSlicesCheckout();
+    const at = () => inCheckout(dir, "rev-parse", "HEAD").trim();
+    try {
+      await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, DIFF)));
+      await reviews.take(library.name, testChange, sliceReturn(await reviews.brief(library, testChange, DIFF)));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      await reviewSlice(library, reviews, codeChange, dir);
+      const first = at();
+      commitLane(dir, "second");
+      committed(dir, "packages/library/src/a.test.ts", "export const pinned = 2;\n");
+      const second = at();
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
+
+      const whole = await reviews.brief(library, increment, worktreeChange(dir));
+      await reviews.take(library.name, increment, clean(whole.checks.map(({ id }) => id), whole.contracts.map(({ id }) => id)));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+      inCheckout(dir, "reset", "-q", "--hard", first);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      commitLane(dir, "third");
+      await reviewSlice(library, reviews, codeChange, dir);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      inCheckout(dir, "reset", "-q", "--hard", second);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
+test("17.1 · the take of one slice with nothing standing or unverified never reads the change ready, saying only that no finding stands in that slice, by takenText and both doors; a whole review's take still reads ready", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const { verb, tool } = doors(library, storytree);
+    const codeChange = qa.sliceChange(increment, "code");
+    const testChange = qa.sliceChange(increment, "test");
+    const planChange = qa.sliceChange(increment, "plan");
+    const sliceAlone = (text: string, slice: string) => {
+      assert.doesNotMatch(text, /ready for the gate/, text);
+      assert.match(text, new RegExp(`^No finding stands in (?:the ${slice}|that|this) slice\\b`, "m"), text);
+    };
+
+    const codeBrief = await reviews.brief(library, codeChange, DIFF);
+    sliceAlone(await verb("take", { increment, slice: "code", diff: DIFF, return: JSON.stringify(sliceReturn(codeBrief)) }), "code");
+    const testBrief = await reviews.brief(library, testChange, DIFF);
+    sliceAlone((await tool("quality_take", { increment, slice: "test", return: sliceReturn(testBrief) })).text, "test");
+    const planBrief = await reviews.brief(library, planChange, "");
+    sliceAlone(takenText(await reviews.take(library.name, planChange, planReturn(planBrief))), "plan");
+
+    const { increment: whole } = await plan(library);
+    const wholeBrief = await reviews.brief(library, whole, DIFF);
+    const taken = await reviews.take(library.name, whole, clean(wholeBrief.checks.map(({ id }) => id), wholeBrief.contracts.map(({ id }) => id)));
+    assert.match(takenText(taken), /^No finding stands: the change is ready for the gate\.$/m);
   });
 });
 
@@ -2336,10 +2589,10 @@ test("17.23 · the review panel and the owner's grant are the plan slice's own, 
   });
 });
 
-function doors(library: Library, storytree: Parameters<typeof openReviews>[0], folder = process.cwd(), increment?: string) {
+function doors(library: Library, storytree: Parameters<typeof openReviews>[0], folder = process.cwd(), claim?: { increment: string; branch: string }) {
   const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
   const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
-  const claimed = increment === undefined ? {} : { claims: async () => [{ increment, branch: execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: folder, encoding: "utf8" }).trim() }] };
+  const claimed = claim === undefined ? {} : { claims: async () => [claim] };
   const context = { folder, library, project: library.name, session: "person:test", server: storytree, ...claimed } as unknown as SessionVerbContext;
   const tools: Record<string, (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
   const inputs: Record<string, { parse(args: object): object }> = {};
@@ -2352,17 +2605,18 @@ function doors(library: Library, storytree: Parameters<typeof openReviews>[0], f
 
 interface Left { check: string; title: string; why: string; slice?: string }
 
-async function standingAt(library: Library, storytree: Parameters<typeof openReviews>[0], folder: string, increment: string) {
-  const { verb, tool } = doors(library, storytree, folder, increment);
+async function standingAt(library: Library, storytree: Parameters<typeof openReviews>[0], folder: string, increment: string, branch?: string) {
+  const { verb, tool } = doors(library, storytree, folder, branch === undefined ? undefined : { increment, branch });
   const text = await verb("standing", { increment });
   const answer = await tool("quality_standing", { increment });
   assert.ok(answer.data !== undefined, answer.text);
   assert.equal(answer.text, text);
-  return { text, unreviewed: answer.data["unreviewed"] };
+  return { text, unreviewed: answer.data["unreviewed"] ?? [] };
 }
 
-function assertUnreviewed(read: { text: string; unreviewed: unknown }, expected: readonly string[]) {
-  if (expected.length === 0) assert.equal(read.text, "No finding stands: the change is ready for the gate.");
+function assertUnreviewed(read: { text: string; unreviewed: unknown }, expected: readonly string[], standing?: number) {
+  if (standing !== undefined) assert.ok(read.text.includes(`  hit ${standing} `), read.text);
+  if (expected.length === 0 && standing === undefined) assert.equal(read.text, "No finding stands: the change is ready for the gate.");
   else assert.doesNotMatch(read.text, /ready for the gate/);
   assert.deepEqual(read.text.split("\n").filter((line) => /^  (?:code|test) slice has no review of the current change\.$/.test(line)), expected.map((slice) => `  ${slice} slice has no review of the current change.`), read.text);
   assert.deepEqual(read.unreviewed, expected, read.text);
@@ -2532,7 +2786,7 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
     const [panel, menu] = await drivenStory(library, capability, ["Drive the real app", "Drive the menu"]) as [string, string];
     const reviews = await openReviews(storytree);
     const dir = drivenCheckout();
-    const { verb, tool } = doors(library, storytree, dir, increment);
+    const { verb, tool } = doors(library, storytree, dir);
     const codeChange = qa.sliceChange(increment, "code");
     const why = "the app had not been driven yet";
     const left = { [code]: { why, drives: [panel, menu] } };
@@ -2544,6 +2798,7 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
       assert.equal((await tool("quality_standing", { increment })).text, standing, when);
     };
     try {
+      await reviewSlice(library, reviews, qa.sliceChange(increment, "test"), dir);
       const first = await reviews.brief(library, codeChange, worktreeChange(dir));
       assert.deepEqual(first.guardrails?.map(({ id }) => id), [panel, menu]);
       await reviews.take(library.name, codeChange, leftToDrives(sliceReturn(first), left));
@@ -2565,11 +2820,10 @@ test("17.29, 17.24 · a check left to two drives stays named by both doors while
       await drove(2, judged(menu, "passed", "menu-3.png"));
       const standing = await verb("standing", { increment });
       assert.ok(!standing.includes(why), standing);
-      assert.doesNotMatch(standing, /ready for the gate/);
+      assert.match(standing, /ready for the gate/);
       const answered = await tool("quality_standing", { increment });
       assert.equal(answered.text, standing);
       assert.deepEqual(answered.data!["unverified"], []);
-      assert.deepEqual(answered.data!["unreviewed"], ["test"]);
       await assert.rejects(reviews.brief(library, codeChange, worktreeChange(dir)), (error: Error) => /code slice[^]*nothing new to review/.test(error.message));
     } finally {
       await removeTemp(dir);

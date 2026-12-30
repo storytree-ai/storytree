@@ -855,10 +855,11 @@ test("16.16 · `quality standing` on the increment lists an unanswered plan hit 
     const reviews = await openReviews(storytree);
     const planChange = qa.sliceChange(increment, "plan");
     const { hits } = await reviews.take(library.name, planChange, planReturn(await reviews.brief(library, planChange, ""), { "plan-done": [{ part: "done", found: "Done names no check an agent can run" }] }));
-    const tools: Record<string, (args: object, call: { library: typeof library; storytree: typeof storytree }) => Promise<{ text: string }>> = {};
+    const tools: Record<string, (args: object, call: { library: typeof library; storytree: typeof storytree; folder: string }) => Promise<{ text: string }>> = {};
     qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
+    const folder = branchCheckout();
 
-    const { text } = await tools.quality_standing!({ increment }, { library, storytree });
+    const { text } = await tools.quality_standing!({ increment }, { library, storytree, folder }).finally(() => removeTemp(folder));
 
     assert.deepEqual(text.split("\n").slice(1), [
       `  hit ${hits[0]!.id}  plan-done  done:1  plan slice, planner  unanswered`,

@@ -1194,7 +1194,7 @@
       ],
       "contracts": [
         {
-          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives.",
+          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the brief's sections: the diff, every contract, every live check, the arc's and increment's rules, and no increment body."

@@ -59,7 +59,7 @@ test("4.41 windows: a running program's installer reads as running, and one that
   assert.equal(installerRunning(path.join(tmpdir(), "storytree-no-such-installer-setup.exe"), 60_000), false);
 });
 
-const FLAGS = { smoke: false, startCheck: false, callbackCheck: false, quit: false, background: false };
+const FLAGS = { smoke: false, startCheck: false, quit: false, background: false };
 
 function start(over: Partial<StartWhileInstalling>, seen: unknown[]): StartWhileInstalling {
   return {
@@ -102,7 +102,7 @@ test("4.41 a start goes ahead when no install is underway, off Windows, when it 
   assert.equal(answerStartWhileInstalling(start({ underway: () => undefined }, seen)), false);
   assert.equal(answerStartWhileInstalling(start({ platform: "darwin", underway }, seen)), false);
   assert.equal(answerStartWhileInstalling(start({ installed: () => false, underway }, seen)), false);
-  for (const check of ["smoke", "startCheck", "callbackCheck"] as const) {
+  for (const check of ["smoke", "startCheck"] as const) {
     assert.equal(answerStartWhileInstalling(start({ args: { ...FLAGS, [check]: true }, underway }, seen)), false, check);
   }
   assert.equal(read, 0, "only an installed Windows start that is no check reads the marker");

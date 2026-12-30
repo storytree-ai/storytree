@@ -115,40 +115,6 @@ function throwawayUser(name) {
   return { ...env, CI: "true", USERPROFILE: user, STORYTREE_HOME: home, LOCALAPPDATA: path.join(user, "AppData", "Local"), APPDATA: path.join(user, "AppData", "Roaming") };
 }
 
-async function checkCallbackDelivery(env) {
-  const exe = path.join(installed, "storytree-0.3.exe");
-  const code = "fabricated-code-0f3a";
-  const offered = Boolean(process.env.STORYTREE_WORKOS_CLIENT_ID);
-  const first = spawn(exe, ["--callback-check"], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-  let said = "";
-  const heard = (pattern, what) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { first.stdout.off("data", listen); reject(new Error(`the running app did not report ${what} within 60 s: ${said.trim()}`)); }, 60_000);
-    const listen = () => { if (pattern.test(said)) { clearTimeout(timer); first.stdout.off("data", listen); resolve(); } };
-    first.stdout.on("data", listen);
-    listen();
-  });
-  first.stdout.on("data", (chunk) => { said += chunk.toString("utf8"); });
-  first.stderr.on("data", (chunk) => { said += chunk.toString("utf8"); });
-  const exited = new Promise((resolve) => first.on("exit", (status) => resolve(status)));
-  try {
-    await heard(/callback check: waiting for sign-in callbacks/, "that it was waiting for callbacks");
-    const callback = `storytree-auth://callback?code=${code}&state=x`;
-    const second = offered
-      ? spawnSync(`start "" "${callback}"`, { env, shell: true, windowsHide: true, timeout: 60_000, encoding: "utf8" })
-      : spawnSync(exe, [callback], { env, windowsHide: true, timeout: 60_000, encoding: "utf8" });
-    assert.equal(second.status, 0, `${offered ? "the shell opens the callback" : "the second start hands its callback over and exits"}: ${second.error ?? ""}${second.stdout}${second.stderr}`);
-    const outcome = offered ? "reached the sign-in session" : "this build offers no sign-in";
-    await heard(new RegExp(`sign-in callback received: storytree-auth://callback/?; ${outcome}`), `the callback (${outcome})`);
-    assert.ok(!said.includes(code), "the report never prints the callback's code");
-    const quit = spawnSync(exe, ["--quit"], { env, windowsHide: true, timeout: 60_000 });
-    assert.equal(quit.status, 0, "a --quit start reaches the running app");
-    assert.equal(await Promise.race([exited, new Promise((resolve) => setTimeout(() => resolve("still running"), 30_000))]), 0, `the callback check ends on --quit: ${said.trim()}`);
-  } finally {
-    if (first.exitCode === null) first.kill();
-  }
-  console.log(`1.15 PASS (Windows x64): ${offered ? "a storytree-auth callback opened through the shell" : "a second start's storytree-auth callback"} reached the installed app's running instance, which reported it (${offered ? "routed to the sign-in session" : "no sign-in offered by this build"})`);
-}
-
 try {
   execFileSync(path.join(release, installer), ["/S", `/D=${installed}`], { timeout: 180_000 });
   assert.deepEqual(readFileSync(path.join(installed, "resources", "LICENSE")), license, "the installed app carries the repository license unchanged");
@@ -163,7 +129,6 @@ try {
   assert.deepEqual(await fuseMismatches(path.join(installed, "storytree-0.3.exe")), [], "the packaged app's fuses are set as the build sets them");
   const cannotStart = await startsCleanly({ execPath: path.join(installed, "storytree-0.3.exe"), args: ["--page-check"], env: throwawayUser("starting user") });
   assert.equal(cannotStart, undefined, `the installed app cannot start: ${cannotStart}`);
-  await checkCallbackDelivery(throwawayUser("signing-in user"));
   const postgres = execFileSync(path.join(installed, "resources", "postgres", "bin", "postgres.exe"), ["--version"], { encoding: "utf8", timeout: 30_000 });
   assert.match(postgres, /PostgreSQL/);
   const tools = path.join(installed, "resources", "agent-tools");

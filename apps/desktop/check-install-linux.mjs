@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { toolPaths, verifyPayload } from "@storytree/app-setup/deliver";
-import { AUTH_SCHEME } from "@storytree/project-and-caller/identity/desktop";
 import { checkTools } from "./check-tools.mjs";
 import { archiveVersion, fuseMismatches } from "./packaged-app.mjs";
 import { startsCleanly } from "./src/main/start-check.ts";
@@ -23,7 +22,6 @@ try {
   const entry = readdirSync(app).find((name) => name.endsWith(".desktop"));
   assert.ok(entry, "the AppImage carries no desktop entry");
   const desktop = readFileSync(path.join(app, entry), "utf8");
-  assert.match(desktop, new RegExp(`^MimeType=.*x-scheme-handler/${AUTH_SCHEME};`, "m"), `the desktop entry does not declare ${AUTH_SCHEME}:\n${desktop}`);
   assert.match(desktop, /^Exec=AppRun %U$/m, `the desktop entry does not start the app with its sandbox on:\n${desktop}`);
   assert.deepEqual(readFileSync(path.join(resources, "LICENSE")), readFileSync("LICENSE"), "the app carries the repository license unchanged");
   const update = readFileSync(path.join(resources, "app-update.yml"), "utf8");
@@ -55,7 +53,6 @@ try {
   console.log(`4.4 PASS (Linux x64): built ${version} as an AppImage with latest-linux.yml; its Electron, Postgres and update configuration work from the AppImage's own contents`);
   console.log("4.17 PASS (Linux x64): the app's main process started with a throwaway home, reached its handlers and exited 0");
   console.log("1.41 PASS (Linux x64): the packaged app's page loaded from its own scheme, with file:// extra privileges off, and its road worker answered");
-  console.log(`Context 6.5 PASS (Linux x64): the AppImage's desktop entry declares the ${AUTH_SCHEME} scheme, so sign-in callbacks reach it`);
   console.log("app setup 4.2 PASS (Linux x64): the app carries the repository license");
   console.log("app setup 1.1 PASS (Linux x64): bundled Node, CLI, hook, setup and MCP run from the app's verified payload");
 } finally {

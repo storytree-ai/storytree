@@ -85,15 +85,12 @@ test("3.14 the guide's actions that fail are written to the console, and Connect
   } finally { mounted.stop(); }
 });
 
-test("3.14 feedback's failures are written to the console; the draft says what failed, and sign-in's stays private on screen", async () => {
+test("3.14 feedback's failures are written to the console, and the draft says what failed", async () => {
   const mounted = mountSetupHelp(document.body, helpBridge({
     openFeedbackDraft: failing("no browser"),
-    feedbackIdentity: { status: async () => null, signIn: failing("private-token"), signOut: async () => {} },
   }));
   try {
     click('[data-page="feedback"]'); await setImmediate();
-    click("[data-feedback-sign-in]"); await setImmediate();
-    assert.doesNotMatch(text("[data-feedback-identity-status]"), /private-token/);
     document.querySelector<HTMLInputElement>("[name=title]")!.value = "A title";
     document.querySelector<HTMLTextAreaElement>("[name=body]")!.value = "A message";
     document.querySelector<HTMLFormElement>("[data-feedback-form]")!.dispatchEvent(new window.Event("submit", { cancelable: true }) as unknown as Event);
@@ -101,7 +98,6 @@ test("3.14 feedback's failures are written to the console; the draft says what f
     assert.match(text("[data-feedback-status]"), /The draft could not be opened: no browser\./);
     alerted("[data-feedback-status]");
     assert.deepEqual(errors().filter(([what]) => what.startsWith("app-setup feedback")), [
-      ["app-setup feedback: the storytree account could not be updated (signIn)", "private-token"],
       ["app-setup feedback: the GitHub draft could not be opened", "no browser"],
     ]);
   } finally { mounted.stop(); }

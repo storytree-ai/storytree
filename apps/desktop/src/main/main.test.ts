@@ -176,7 +176,7 @@ async function bundledMain(t: TestContext, standIn: string) {
   await build({
     ...main,
     entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))],
-    define: { ...main.define, STORYTREE_JOURNEY_KEY: "undefined", STORYTREE_WORKOS_CLIENT_ID: "undefined" },
+    define: { ...main.define, STORYTREE_JOURNEY_KEY: "undefined" },
     logLevel: "silent",
   });
   const runner = path.join(dist, "run.cjs");

@@ -127,6 +127,24 @@ test("1.7 a command it does not have answers with the real command for that job,
   });
 });
 
+test("1.7 `storytree sign-in`, `storytree status` and `storytree sign-out` are each refused, exit 2, as commands it does not have, and `storytree` alone lists none of them", async () => {
+  await inWorld(command, async (world) => {
+    for (const verb of ["sign-in", "status", "sign-out"]) {
+      const ran = await storytree(command.script, [verb], { cwd: world.elsewhere, home: world.home });
+
+      assert.equal(ran.code, 2, `${verb}\nstderr:\n${ran.stderr}\nstdout:\n${ran.stdout}`);
+      assert.ok(ran.stderr.includes(`storytree has no "${verb}"`), ran.stderr);
+      assert.equal(ran.stdout, "", verb);
+    }
+    const listed = await world.run([]);
+    assert.equal(listed.code, 0, listed.stderr);
+    const names = [...listed.stdout.split("Families:")[1]!.split("next:")[0]!.matchAll(/^  ([\w-]+) /gm)].map((line) => line[1]!);
+    assert.ok(names.includes("library"), listed.stdout);
+    assert.deepEqual(names.filter((name) => ["sign-in", "status", "sign-out"].includes(name)), []);
+    assert.doesNotMatch(listed.stdout, /storytree (sign-in|status|sign-out)\b/);
+  });
+});
+
 test("1.7 `storytree owners README.md` is refused, exit 2, naming `storytree workspace owners <path>` as the command for the job", async () => {
   await inWorld(command, async (world) => {
     const ran = await storytree(command.script, ["owners", "README.md"], { cwd: world.elsewhere, home: world.home });

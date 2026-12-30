@@ -352,7 +352,6 @@ st_install_appimage() {
   st_apps="$HOME/.local/share/applications"
   mkdir -p "$st_apps" && st_desktop_entry "$st_root/storytree-0.3.desktop" "$2/storytree-0.3" "$2/storytree-0.3.png" > "$st_apps/storytree-0.3.desktop.tmp" &&
     mv "$st_apps/storytree-0.3.desktop.tmp" "$st_apps/storytree-0.3.desktop" || { st_fail "the menu entry could not be written in $st_apps"; return; }
-  # The entry names the scheme sign-in returns through; the menu's cache learns it when the tool is there.
   if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$st_apps" >/dev/null 2>&1 || :; fi
 }
 

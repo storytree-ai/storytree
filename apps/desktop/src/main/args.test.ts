@@ -16,16 +16,14 @@ test("1.30 · `--stress <rounds>` asks the smoke check for that many stress roun
   assert.throws(() => parseArgs(["--smoke", "--stress", "many"]), /--stress/);
 });
 
-test("1.39 · a start carrying a sign-in link takes no flag from it, and reading stops at '--'", () => {
-  const linked = parseArgs(["electron", ".", "--quit", "--smoke", "--project", "x", "storytree-auth://callback?code=a&state=b"]);
-  assert.deepEqual(linked, parseArgs([]));
-  assert.equal(parseArgs(["electron", "STORYTREE-AUTH://callback", "--background"]).background, false);
-  assert.equal(parseArgs(["electron", "--background", "--", "--quit"]).quit, false);
-  assert.equal(parseArgs(["electron", "--background", "--", "--quit"]).background, true);
+test("1.39 · reading stops at '--': a flag after it is not taken, and one before it is", () => {
+  const read = parseArgs(["electron", "--background", "--", "--quit"]);
+  assert.equal(read.quit, false);
+  assert.equal(read.background, true);
 });
 
 test("1.39 · an installed build takes its developer and check flags only under CI", () => {
-  const dev = ["--smoke", "--screenshot", "shot.png", "--stress", "2", "--start-check", "--callback-check", "--forest-mode", "library", "--project", "p", "--background"];
+  const dev = ["--smoke", "--screenshot", "shot.png", "--stress", "2", "--start-check", "--forest-mode", "library", "--project", "p", "--background"];
   const installed = parseArgs(dev, { packaged: true, env: {} });
   assert.deepEqual(installed, { ...parseArgs([]), project: "p", background: true });
   assert.deepEqual(parseArgs(dev, { packaged: true, env: { CI: "true" } }), parseArgs(dev));

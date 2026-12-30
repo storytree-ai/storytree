@@ -32,7 +32,7 @@ const uploads = readdirSync(WORKFLOWS).sort().flatMap((file) => stepsOf(file)
   .filter((step) => /^[ \t]*(?:- )?uses: actions\/upload-artifact@/m.test(step))
   .map((step) => ({ file, name: step.match(/^[ \t]+name: (.+)$/m)?.[1], retention: Number(field(step, "retention-days")), condition: field(step, "if") })));
 
-test("13.7 · diagnostic, acceptance and update evidence uploads retain one day, every main timing-history upload two, and the staging installer uploads for one day only on dispatch while pull requests still build and install-check it", () => {
+test("13.7 · diagnostic, acceptance and update evidence uploads retain one day, and every main timing-history upload two", () => {
   const oneDay = [
     ["ci.yml", "windows-test-evidence-${{ github.run_attempt }}-shard-${{ matrix.shard }}"],
     ["ci.yml", "test-postgres-log-${{ runner.os }}-${{ github.run_attempt }}${{ matrix.shard && format('-shard-{0}', matrix.shard) || '' }}"],
@@ -51,17 +51,4 @@ test("13.7 · diagnostic, acceptance and update evidence uploads retain one day,
     { file: "macos-nightly.yml", name: "test-timings-history-${{ runner.os }}", retention: 2 },
   ]);
 
-  assert.deepEqual(uploads.filter(({ file, name }) => file === "staging-desktop.yml" && name === "storytree-staging-windows-${{ github.sha }}").map(({ condition, retention }) => ({ condition, retention })), [
-    { condition: "github.event_name == 'workflow_dispatch'", retention: 1 },
-  ]);
-  const staging = textOf("staging-desktop.yml");
-  assert.match(staging, /^on:\n  workflow_dispatch:\n  pull_request:\n/m);
-  const stagingSteps = stepsOf("staging-desktop.yml");
-  for (const command of ["pnpm desktop:dist", "node apps/desktop/check-install.mjs"]) {
-    assert.deepEqual(stagingSteps.filter((step) => step.split("\n")[0].trim() === `- run: ${command}`).map((step) => field(step, "if")), [undefined], command);
-  }
-  const stagingLines = staging.split("\n");
-  const windowsJob = stagingLines.findIndex((line) => line === "  windows:");
-  assert.notEqual(windowsJob, -1);
-  assert.doesNotMatch(blockAt(stagingLines, windowsJob), /^    if:/m);
 });

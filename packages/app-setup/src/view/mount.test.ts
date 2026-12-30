@@ -372,81 +372,37 @@ test("3.15 the guide's troubleshooting is for the platform it runs on, read from
   for (const each of [/SmartScreen/, /FUSE/, /Privacy & Security/]) assert.match(unknown, each, "a platform it cannot tell gets every platform's steps");
 });
 
-test("3.22 · feedback sign-in is optional and only explicitly added identity enters the editable draft", async () => {
-  let statuses = 0;
-  let signIns = 0;
+test("3.22 · the feedback page has no account step, even handed a bridge that carries a feedbackIdentity member, which is never called; the draft opened and the text copied are exactly the title and message typed", async () => {
+  const asked: string[] = [];
   const drafts: unknown[] = [];
   const copied: string[] = [];
-  const user = { id: "76c80829-6cfd-4f1e-95e8-9a9c781529ce", email: "me@example.test" };
+  const account = { id: "76c80829-6cfd-4f1e-95e8-9a9c781529ce", email: "me@example.test" };
+  const feedbackIdentity = {
+    status: async () => { asked.push("status"); return account; },
+    signIn: async () => { asked.push("signIn"); return account; },
+    signOut: async () => { asked.push("signOut"); },
+  };
   const mounted = mountSetupHelp(document.body, helpBridge({
-    feedbackIdentity: {
-      status: async () => { statuses++; return null; },
-      signIn: async () => { signIns++; return user; },
-      signOut: async () => {},
-    },
-    openFeedbackDraft: async draft => { drafts.push(draft); return { status: "opened" }; },
-    copyHelpText: async text => { copied.push(text); },
-  }));
+    feedbackIdentity,
+    openFeedbackDraft: async (draft: unknown) => { drafts.push(draft); return { status: "opened" }; },
+    copyHelpText: async (text: string) => { copied.push(text); },
+  } as Partial<SetupHelpBridge & JourneyBridge>));
   const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
-  const message = document.querySelector<HTMLTextAreaElement>("[name=body]")!;
-  const title = document.querySelector<HTMLInputElement>("[name=title]")!;
   try {
     await setImmediate();
-    assert.equal(statuses, 0, "first run never asks identity");
     click('[data-page="feedback"]');
     await setImmediate();
-    assert.equal(statuses, 1);
-    assert.equal(signIns, 0);
-    title.value = "Suggestion"; message.value = "Please add this.";
-    click('[type="submit"]'); await setImmediate();
-    assert.deepEqual(drafts, [{ title: "Suggestion", body: "Please add this." }]);
-    click("[data-feedback-sign-in]"); await setImmediate();
-    assert.equal(signIns, 1);
-    assert.equal(message.value, "Please add this.", "sign-in alone attaches nothing");
-    click("[data-feedback-include-identity]");
-    assert.match(message.value, /me@example.test/);
-    assert.match(message.value, /76c80829-6cfd-4f1e-95e8-9a9c781529ce/);
-    const reviewed = message.value;
-    click("[data-feedback-include-identity]");
-    assert.equal(message.value, reviewed, "does not repeat attribution");
-    click("[data-copy-feedback]"); await setImmediate();
-    assert.equal(copied[0], `Suggestion\n\n${reviewed}`);
-    message.value = "Only this text now.";
-    click('[type="submit"]'); await setImmediate();
-    assert.deepEqual(drafts[1], { title: "Suggestion", body: "Only this text now." });
-    click("[data-feedback-sign-out]"); await setImmediate();
-    assert.equal(document.querySelector<HTMLElement>("[data-feedback-include-identity]")!.hidden, true);
-  } finally { mounted.stop(); }
-});
-
-test("3.23 · a page whose bridge offers no feedback sign-in shows Send feedback with no sign-in, and feedback stays open", async () => {
-  const drafts: unknown[] = [];
-  const mounted = mountSetupHelp(document.body, helpBridge({ openFeedbackDraft: async draft => { drafts.push(draft); return { status: "opened" }; } }));
-  try {
-    document.querySelector<HTMLButtonElement>('[data-page="feedback"]')!.click(); await setImmediate();
-    assert.equal(document.querySelector<HTMLElement>("[data-feedback-identity]")!.hidden, true);
+    const page = document.querySelector<HTMLElement>('[data-content="feedback"]')!;
+    assert.equal(page.hidden, false);
+    assert.deepEqual([...page.querySelectorAll("button")].map((button) => button.textContent), ["Open GitHub draft", "Copy prepared text"]);
+    assert.doesNotMatch(page.textContent!, /sign(ed|ing)?[ -]?(in|out)|storytree account|me@example\.test/i);
     document.querySelector<HTMLInputElement>("[name=title]")!.value = "Suggestion";
-    document.querySelector<HTMLTextAreaElement>("[name=body]")!.value = "Please add this.";
-    document.querySelector<HTMLButtonElement>('[type="submit"]')!.click(); await setImmediate();
-    assert.deepEqual(drafts, [{ title: "Suggestion", body: "Please add this." }]);
-  } finally { mounted.stop(); }
-});
-
-test("3.22 · unavailable sign-in leaves feedback open and does not expose private errors", async () => {
-  const mounted = mountSetupHelp(document.body, helpBridge({
-    feedbackIdentity: {
-      status: async () => null,
-      signIn: async () => { throw new Error("private-token"); },
-      signOut: async () => {},
-    },
-  }));
-  try {
-    document.querySelector<HTMLButtonElement>('[data-page="feedback"]')!.click(); await setImmediate();
-    document.querySelector<HTMLButtonElement>("[data-feedback-sign-in]")!.click(); await setImmediate();
-    const status = document.querySelector<HTMLElement>("[data-feedback-identity-status]")!;
-    assert.match(status.textContent!, /without signing in/i);
-    assert.doesNotMatch(status.textContent!, /private-token/);
-    assert.equal(document.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled, false);
+    document.querySelector<HTMLTextAreaElement>("[name=body]")!.value = "Please add this.\n\nIt happens on every start.";
+    click('[type="submit"]'); await setImmediate();
+    click("[data-copy-feedback]"); await setImmediate();
+    assert.deepEqual(drafts, [{ title: "Suggestion", body: "Please add this.\n\nIt happens on every start." }]);
+    assert.deepEqual(copied, ["Suggestion\n\nPlease add this.\n\nIt happens on every start."]);
+    assert.deepEqual(asked, []);
   } finally { mounted.stop(); }
 });
 

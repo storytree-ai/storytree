@@ -37,6 +37,16 @@ const GYP = "import subprocess\n\ndef build():\n    return subprocess.call([\"ma
 const GYP_TEST = "def test_gyp():\n    assert 1 == 1\n";
 const HARNESS_TEST = "from harness import run\n\ndef test_runtime():\n    assert run(\"process.stdout.write('1')\").stdout == \"1\"\n";
 
+const OS_CALLS: Record<string, string> = {
+  "via-exec": "os.execvp(\"node\", [\"node\", \"-v\"])",
+  "via-popen": "os.popen(\"node -v\").read()",
+  "via-posix-spawn": "os.posix_spawn(\"/usr/bin/node\", [\"node\", \"-v\"], os.environ)",
+  "via-spawn": "os.spawnlp(os.P_WAIT, \"node\", \"node\", \"-v\")",
+  "via-system": "os.system(\"node -v\")",
+};
+const osPlugin = ([plugin, call]: [string, string]): Record<string, string> =>
+  inPlugin(plugin, { "src/os.js": ONE, "launch.py": `import os\n\ndef launch():\n    return ${call}\n`, "tests/test_launch.py": "def test_launch():\n    assert 1 == 1\n" });
+
 const why = (report: MutationReport, file: string): string => (report.ran ? report.notRun.find((one) => one.file === file)?.why : undefined) ?? "";
 
 test("20.73 · a break in a file no JavaScript or TypeScript test was seen to reach, in a plugin whose Python tests stand beside a Python helper or product file that starts a process, is not run, saying reach is not known and naming those Python tests, never a survivor; where the plugin's Python starts none, or only another plugin has any, or what starts a process or tests stands only in node_modules, it survives untried, and a file a JavaScript test does run is still judged", { timeout: 300_000 }, async () => {
@@ -46,18 +56,20 @@ test("20.73 · a break in a file no JavaScript or TypeScript test was seen to re
     ...inPlugin("calm", { "src/idle.mjs": ONE, "tests/test_idle.py": "def test_idle():\n    assert 1 == 1\n", "node_modules/node-gyp/gyp.py": GYP }),
     ...inPlugin("product", { "src/view.js": ONE, "engine.py": "import subprocess\n\ndef engine():\n    return subprocess.check_output([\"node\", \"-v\"])\n", "tests/test_engine.py": "from engine import engine\n\ndef test_engine():\n    assert engine()\n", "node_modules/node-gyp/test_gyp.py": GYP_TEST }),
     ...inPlugin("still", { "src/still.mjs": ONE, "node_modules/node-gyp/gyp.py": GYP, "node_modules/node-gyp/test_gyp.py": GYP_TEST }),
+    ...Object.assign({}, ...Object.entries(OS_CALLS).map(osPlugin)) as Record<string, string>,
   };
+  const launched = Object.keys(OS_CALLS).map((plugin) => `plugins/${plugin}/src/os.js`);
   try {
     write(dir, files);
-    const changed = ["plugins/bench/src/cli.mjs", "plugins/bench/src/runtime.js", "plugins/calm/src/idle.mjs", "plugins/product/src/view.js", "plugins/still/src/still.mjs"];
+    const changed = ["plugins/bench/src/cli.mjs", "plugins/bench/src/runtime.js", "plugins/calm/src/idle.mjs", "plugins/product/src/view.js", "plugins/still/src/still.mjs", ...launched];
     const report = await mutationReport(dir, adding(Object.fromEntries(changed.map((file) => [file, files[file]!]))));
     assert.ok(report.ran, JSON.stringify(report));
     const evidence = JSON.stringify(report, null, 2);
     assert.deepEqual({ planted: report.planted, caught: report.caught, survivors: report.survivors.map(({ file, untried }) => ({ file, untried })), notRun: report.notRun.map(({ file, line }) => `${file}:${line}`) }, {
-      planted: 5,
+      planted: 10,
       caught: 1,
       survivors: [{ file: "plugins/calm/src/idle.mjs", untried: true }, { file: "plugins/still/src/still.mjs", untried: true }],
-      notRun: ["plugins/bench/src/runtime.js:1", "plugins/product/src/view.js:1"],
+      notRun: ["plugins/bench/src/runtime.js:1", "plugins/product/src/view.js:1", ...launched.map((file) => `${file}:1`)],
     }, evidence);
     const runtime = why(report, "plugins/bench/src/runtime.js");
     assert.match(runtime, NOT_KNOWN);

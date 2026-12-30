@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { changesOf, type ContractEntry, RACERS, warmUp } from "./behaviour-suite-helpers.js";
 import type { HistoryEntry, RecordEnvelope, Transactions } from "./types.js";
 
-async function historyOrdersAndFilters(store: Transactions): Promise<void> {
+export async function historyOrdersAndFilters(store: Transactions): Promise<void> {
   const a1 = await store.save({ id: "a", type: "note", fields: { v: 1 }, actor: "ann" });
   const b1 = await store.save({ id: "b", type: "task", fields: { v: 1 } });
   const a2 = await store.edit({ id: "a", fields: { v: 2 } });
@@ -75,7 +75,7 @@ async function historyOrdersAndFilters(store: Transactions): Promise<void> {
   assert.equal(followed.length, RACERS);
 }
 
-async function historyNarrowsOnServer(store: Transactions): Promise<void> {
+export async function historyNarrowsOnServer(store: Transactions): Promise<void> {
   await store.save({ id: "a", type: "note", fields: { v: 1 } });
   await store.save({ id: "h", type: "health", fields: { v: 1 } });
   await sleep(5);
@@ -118,7 +118,7 @@ async function historyNarrowsOnServer(store: Transactions): Promise<void> {
   }
 }
 
-async function listNarrowsAndProjects(store: Transactions): Promise<void> {
+export async function listNarrowsAndProjects(store: Transactions): Promise<void> {
   const a = await store.save({ id: "a", type: "note", fields: { status: "closed", arc: "one", outcome: { disposition: "landed", note: "long" }, body: "heavy", flag: false, count: 2, nullable: null } });
   const b = await store.save({ id: "b", type: "note", fields: { status: "active", arc: "one", body: "heavy" } });
   const c = await store.save({ id: "c", type: "note", version: 2, fields: { status: "closed", arc: "two", body: "upgrade needs this" } });
@@ -155,7 +155,7 @@ async function listNarrowsAndProjects(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note", { where: { "quote'--": "yes" }, projection: { version: 1, fields: ["quote'--"] } }), [{ ...odd, fields: { "quote'--": "yes" } }]);
 }
 
-async function validateSeesMergedResult(store: Transactions): Promise<void> {
+export async function validateSeesMergedResult(store: Transactions): Promise<void> {
   const seen: RecordEnvelope[] = [];
   const witness = (candidate: RecordEnvelope): void => {
     seen.push(structuredClone(candidate));
@@ -206,7 +206,7 @@ async function validateSeesMergedResult(store: Transactions): Promise<void> {
   assert.deepEqual(changesOf(history.slice(-1)), [{ recordId: "v-1", type: "note", action: "updated", record: after }]);
 }
 
-async function historyNarrowsToWriter(store: Transactions): Promise<void> {
+export async function historyNarrowsToWriter(store: Transactions): Promise<void> {
   await store.save({ id: "a-1", type: "note", fields: { v: 1 }, actor: "session:one" });
   await store.save({ id: "a-2", type: "note", fields: { v: 1 } });
   await store.edit({ id: "a-2", fields: { v: 2 }, actor: "session:one" });
@@ -218,7 +218,7 @@ async function historyNarrowsToWriter(store: Transactions): Promise<void> {
   assert.deepEqual(await store.history({ actor: "nobody" }), []);
 }
 
-async function historyNarrowsToActions(store: Transactions): Promise<void> {
+export async function historyNarrowsToActions(store: Transactions): Promise<void> {
   await store.save({ id: "s-1", type: "story", fields: { v: 1 } });
   await store.edit({ id: "s-1", fields: { v: 2 } });
   await store.save({ id: "n-1", type: "note", fields: { v: 1 } });
@@ -233,7 +233,7 @@ async function historyNarrowsToActions(store: Transactions): Promise<void> {
   await assert.rejects(store.history({ actions: ["deleted" as "created"] }), RangeError, "an action no change has is refused before anything is read");
 }
 
-async function historyNarrowsToIds(store: Transactions): Promise<void> {
+export async function historyNarrowsToIds(store: Transactions): Promise<void> {
   await store.save({ id: "a", type: "note", fields: { v: 1 } });
   await store.save({ id: "b", type: "task", fields: { v: 1 } });
   await store.save({ id: "c", type: "note", fields: { v: 1 } });

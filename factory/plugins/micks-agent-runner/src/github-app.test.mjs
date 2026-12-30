@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { verify } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { APP, KEYS, appHome, keyLines } from "./fixtures/github-app.mjs";
-import { GH_WRAPPER, appEnv, installationToken, servicePath } from "./github-app.mjs";
+import { HELPED, HELPED_NAME, deadSocket, linkToNothing, run, standInHelper } from "./fixtures/helper-socket.mjs";
+import { GH_WRAPPER, appEnv, botAuthor, installationToken, servicePath } from "./github-app.mjs";
 import { poolConfig } from "./pool-config.mjs";
 
 const skip = process.platform === "win32" && "platform:posix: the App's 0600 key and 0700 folder are the Mint box's file modes";
@@ -233,4 +234,113 @@ test("20.4 · a get whose pipe git leaves open after a github.com request, its i
   const ended = await closed;
 
   assert.deepEqual({ ...ended, stdout }, { code: 0, signal: null, stdout: `username=x-access-token\npassword=${TOKEN}\n` }, stderr);
+});
+
+const helped = process.platform !== "linux" && "platform:linux: the token helper is the Mint box's, on a Unix socket";
+const HELPED_BOT = { name: "storytree-automation-box[bot]", email: "251234567+storytree-automation-box[bot]@users.noreply.github.com" };
+const folderOf = (home) => join(home, ".storytree", "github-app");
+const bare = (t) => appHome(t, { json: false, pem: false });
+const beside = (t) => appHome(t, { cache: { token: TOKEN, expiresAt: new Date(Date.now() + 50 * MINUTE).toISOString() } });
+const keptFiles = async (home) => Promise.all(["automation.json", "automation.pem", "automation.token.json"]
+  .map(async (name) => [name, await readFile(join(folderOf(home), name), "utf8"), statSync(join(folderOf(home), name)).mtimeMs]));
+const refusalOf = (promise) => promise.then((value) => assert.fail(`not refused: ${JSON.stringify(value)}`), (error) => error);
+
+function botRecords() {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push({ url: decodeURIComponent(String(url)), method: init.method ?? "GET", authorization: new Headers(init.headers).get("authorization") });
+    if (decodeURIComponent(String(url)) !== `https://api.github.com/users/${HELPED_NAME}[bot]`) return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+    return new Response(JSON.stringify({ login: `${HELPED_NAME}[bot]`, id: BOT_ID, type: "Bot" }), { status: 200 });
+  };
+  return { fetch, calls };
+}
+
+test("20.8 · with a helper.sock that is a socket or a link to one, and no automation.json, key or cache, the token is the helper's and the bot takes the App's name from the same answer, GitHub asked only for the bot's user record and nothing written", { skip: helped }, async (t) => {
+  for (const linked of [false, true]) {
+    const home = await bare(t);
+    await standInHelper(t, home, linked ? { linkedFrom: await bare(t) } : {});
+    const github = botRecords();
+    assert.equal(await installationToken({ home, fetch: github.fetch }), HELPED);
+    assert.equal(github.calls.length, 0, "no call to GitHub for a token");
+    assert.deepEqual(await botAuthor({ home, fetch: github.fetch }), HELPED_BOT);
+    assert.deepEqual(github.calls, [{ url: `https://api.github.com/users/${HELPED_NAME}[bot]`, method: "GET", authorization: `Bearer ${HELPED}` }]);
+    assert.deepEqual(await readdir(folderOf(home)), ["helper.sock"]);
+  }
+});
+
+test("20.8 · with a helper.sock, a key, automation.json and a fresh token cache beside it are neither used nor changed: the token and the bot's name are the helper's", { skip: helped }, async (t) => {
+  const home = await beside(t);
+  const before = await keptFiles(home);
+  await standInHelper(t, home);
+  const github = botRecords();
+  assert.equal(await installationToken({ home, fetch: github.fetch }), HELPED);
+  assert.deepEqual(await botAuthor({ home, fetch: github.fetch }), HELPED_BOT);
+  assert.deepEqual(await keptFiles(home), before);
+});
+
+test("20.8 · with a helper.sock the token command, git's credential helper and a lane's environment take the helper's token and the App's name", { skip: helped }, async (t) => {
+  const home = await bare(t);
+  await standInHelper(t, home);
+  const env = { ...process.env, HOME: home };
+  const token = await run(process.execPath, [SCRIPT, "token"], { env });
+  assert.deepEqual([token.status, token.stdout], [0, `${HELPED}\n`], token.stderr);
+  const git = await run(process.execPath, [SCRIPT, "git-credential", "get"], { env, input: "protocol=https\nhost=github.com\n\n" });
+  assert.deepEqual([git.status, git.stdout], [0, `username=x-access-token\npassword=${HELPED}\n`], git.stderr);
+  const lane = await appEnv({ PATH: "/usr/bin" }, { home, config: await appConfig(t, {}), fetch: botRecords().fetch });
+  assert.deepEqual([lane.GIT_AUTHOR_NAME, lane.GIT_AUTHOR_EMAIL, lane.GIT_COMMITTER_NAME, lane.GIT_COMMITTER_EMAIL],
+    [HELPED_BOT.name, HELPED_BOT.email, HELPED_BOT.name, HELPED_BOT.email]);
+});
+
+const WHY = "GitHub made no installation token (401: Bad credentials)";
+const NO_TOKEN = [
+  ["a link to nothing", (t, home) => linkToNothing(home), /helper/i],
+  ["a socket nothing listens on", (t, home) => deadSocket(home), /helper/i],
+  ["a helper answering an error", (t, home) => standInHelper(t, home, { reply: { error: WHY } }), /401: Bad credentials/],
+  ["a helper that closes without answering", (t, home) => standInHelper(t, home, { reply: "nothing" }), /helper/i],
+];
+
+test("20.8 · when the helper cannot be reached, answers an error or closes without answering, the token, the bot and a lane's environment are refused saying why, and the key and cache in the same folder are not used in its place", { skip: helped }, async (t) => {
+  for (const [what, place, why] of NO_TOKEN) {
+    const home = await beside(t);
+    const before = await keptFiles(home);
+    await place(t, home);
+    const github = botRecords();
+    for (const [act, attempt] of [
+      ["the token", () => installationToken({ home, fetch: github.fetch })],
+      ["the bot", () => botAuthor({ home, fetch: github.fetch })],
+      ["a lane's environment", async () => appEnv({ PATH: "/usr/bin" }, { home, config: await appConfig(t, {}), fetch: github.fetch })],
+    ]) {
+      assert.match((await refusalOf(attempt())).message, why, `${what}, ${act}`);
+    }
+    assert.equal(github.calls.length, 0, `${what}: GitHub not asked`);
+    assert.deepEqual(await keptFiles(home), before, what);
+  }
+});
+
+test("20.8 · when the helper gives no token the token command and git's credential helper print nothing and say why, the key and cache beside it unused", { skip: helped }, async (t) => {
+  for (const [what, place, why] of NO_TOKEN) {
+    const home = await beside(t);
+    await place(t, home);
+    const env = { ...process.env, HOME: home };
+    const token = await run(process.execPath, [SCRIPT, "token"], { env });
+    assert.deepEqual([token.status, token.stdout], [1, ""], `${what}: ${token.stderr}`);
+    assert.match(token.stderr, why, what);
+    const git = await run(process.execPath, [SCRIPT, "git-credential", "get"], { env, input: "protocol=https\nhost=github.com\n\n" });
+    assert.deepEqual([git.status, git.stdout], [1, ""], `${what}: ${git.stderr}`);
+  }
+});
+
+test("20.8 · a helper that does not answer is given up on and the token refused, the key beside it unused; one that answers after a second and a half is waited for", { skip: helped }, async (t) => {
+  const silent = await beside(t);
+  await standInHelper(t, silent, { reply: "silence" });
+  let bound;
+  const stillWaiting = new Promise((done) => { bound = setTimeout(done, 10_000, "still waiting after 10 s"); });
+  t.after(() => clearTimeout(bound));
+  const outcome = await Promise.race([installationToken({ home: silent, helperTimeoutMs: 300 }).then((token) => `answered ${token}`, (error) => error), stillWaiting]);
+  assert.ok(outcome instanceof Error, `refused: ${outcome}`);
+  assert.match(outcome.message, /helper/i);
+
+  const slow = await bare(t);
+  await standInHelper(t, slow, { afterMs: 1_500 });
+  assert.equal(await installationToken({ home: slow }), HELPED);
 });

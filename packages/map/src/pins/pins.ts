@@ -22,6 +22,7 @@ export interface PinWorld {
 }
 
 export interface PinShelf {
+  readonly project: string;
   readonly list: () => Promise<readonly Pin[]>;
   readonly record: (pin: Omit<FieldsOf<"pin">, "at">) => Promise<Pin>;
   readonly get: (id: string) => Promise<{ readonly type: string } | null>;
@@ -137,7 +138,11 @@ export async function readPins(shelf: PinShelf, world: PinWorld): Promise<PinRea
 }
 
 export async function retirePin(shelf: PinShelf, id: string, reason: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly refused: string }> {
-  if ((await shelf.get(id))?.type !== "pin") return { ok: false, refused: `${id} is no live pin.` };
+  const found = await shelf.get(id);
+  if (found?.type !== "pin") {
+    const where = found ? "" : (await import("@storytree/library/verbs")).inProject(shelf.project);
+    return { ok: false, refused: `${id} is no live pin${where}.` };
+  }
   await shelf.retire(id, reason);
   return { ok: true };
 }

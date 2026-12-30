@@ -287,3 +287,24 @@ test("18.5 · questions-to-prep selects no open question a later question, open 
     assert.deepEqual((await questionsToPrep(library)).toPrep, [kept], "a settled replacing question still hides the one it replaced");
   });
 });
+
+test("18.6 · `schedule ran` of an id the library does not hold, never there or retired, is refused naming the project searched and records nothing; an id of another kind keeps its words", async () => {
+  await withRunner(async (context, library, log) => {
+    const searched = { ...context, project: `${library.name}-log` };
+    const retired = await library.writeKnowledge("process", { ...PROCESS, title: "Read the spend", schedule: "every day" });
+    await library.retire(retired.id, "no longer run");
+    const decision = await library.recordDecision({ title: "Mail by queue", text: "Send mail from a queue.", status: "proposed" });
+    const refused = async (process: string): Promise<string> => {
+      const error = await ran.act({ process, outcome: "ok" }, searched, WORDS).then((answer) => answer.text, (thrown: unknown) => thrown);
+      assert.ok(error instanceof VerbRefusal, String(error));
+      return error.message;
+    };
+
+    for (const id of ["process_000000000000", retired.id]) {
+      assert.equal(await refused(id), `${id} is no process record in project "${library.name}": give a scheduled process's id, as schedule due lists it.`);
+    }
+    assert.equal(await refused(decision.id), `${decision.id} is no process record: give a scheduled process's id, as schedule due lists it.`);
+    assert.deepEqual(await log.lines(searched.project, { kinds: ["process-ran"] }), []);
+    assert.deepEqual(await log.lines(library.name, { kinds: ["process-ran"] }), []);
+  });
+});

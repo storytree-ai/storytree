@@ -48,22 +48,7 @@ export interface ProjectSentence {
   audience?: string;
 }
 
-export interface FeedbackAccount { readonly id: string; readonly email: string }
-export interface FeedbackIdentityBridge {
-  status(): Promise<FeedbackAccount | null>;
-  signIn(): Promise<FeedbackAccount>;
-  signOut(): Promise<void>;
-}
-
-export const FEEDBACK_IDENTITY_OFFERED = "storytree:feedback-identity-offered";
-export const FEEDBACK_IDENTITY_CHANNELS = {
-  status: "storytree:feedback-identity-status",
-  signIn: "storytree:feedback-identity-sign-in",
-  signOut: "storytree:feedback-identity-sign-out",
-} as const satisfies Record<keyof FeedbackIdentityBridge, string>;
-
 export interface SetupHelpBridge {
-  readonly feedbackIdentity?: FeedbackIdentityBridge;
   readSetupLicense(): Promise<string>;
   agentConnections(): Promise<AgentConnection[]>;
   agentsToConnect(): Promise<AgentOnOffer[] | { notInstalled: string }>;
@@ -97,4 +82,4 @@ export const SETUP_HELP_CHANNELS = {
   deleteProject: "storytree:delete-project",
   openFeedbackDraft: "storytree:open-feedback-draft",
   copyHelpText: "storytree:copy-help-text",
-} as const satisfies Record<Exclude<keyof SetupHelpBridge, "feedbackIdentity">, string>;
+} as const satisfies Record<keyof SetupHelpBridge, string>;

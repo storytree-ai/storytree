@@ -3,7 +3,7 @@
   "story": "story_6def59292b78",
   "private": true,
   "type": "module",
-  "description": "The Context story (story_6def59292b78, ADR-1025, ADR-1071 D3): which project a folder is, what the user set on this computer, which session is calling, and who is signed in (Identity, in src/identity).",
+  "description": "The Context story (story_6def59292b78, ADR-1025, ADR-1071 D3): which project a folder is, what the user set on this computer, and which session is calling.",
   "exports": {
     ".": "./src/door/index.ts",
     "./bridge": "./src/settings/bridge.ts",
@@ -14,12 +14,7 @@
     "./testing/pg": "./src/testing/pg.ts",
     "./testing/github-remotes": "./src/testing/github-remotes.ts",
     "./testing/folders": "./src/testing/folders.ts",
-    "./testing/egress": "./src/testing/egress.ts",
-    "./identity/client": "./src/identity/client.ts",
-    "./identity/session-store": "./src/identity/session-store.ts",
-    "./identity/command": "./src/identity/command.ts",
-    "./identity/desktop": "./src/identity/desktop.ts",
-    "./identity/verbs": "./src/identity/verbs.ts"
+    "./testing/egress": "./src/testing/egress.ts"
   },
   "storytree": {
     "pageChannels": [
@@ -40,12 +35,6 @@
         "export": "decisionRightsGuidance",
         "order": 30
       }
-    ],
-    "verbs": [
-      {
-        "from": "./identity/verbs",
-        "export": "IDENTITY_FAMILIES"
-      }
     ]
   },
   "scripts": {
@@ -55,7 +44,6 @@
   "dependencies": {
     "@storytree/file-replacement": "workspace:*",
     "@storytree/library": "workspace:*",
-    "jose": "6.2.12",
     "koffi": "^3.3.2",
     "pg": "^8.23.0"
   },

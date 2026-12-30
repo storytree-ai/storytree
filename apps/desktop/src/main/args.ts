@@ -3,7 +3,6 @@ export interface AppArgs {
   smoke: boolean;
   startCheck: boolean;
   pageCheck: boolean;
-  callbackCheck: boolean;
   background: boolean;
   quit: boolean;
   screenshot?: string;
@@ -11,7 +10,7 @@ export interface AppArgs {
   forestMode?: "forest" | "library";
 }
 
-const DEVELOPER_FLAGS = new Set(["--smoke", "--screenshot", "--stress", "--start-check", "--page-check", "--callback-check", "--forest-mode"]);
+const DEVELOPER_FLAGS = new Set(["--smoke", "--screenshot", "--stress", "--start-check", "--page-check", "--forest-mode"]);
 const VALUE_FLAGS = new Set(["--screenshot", "--stress", "--forest-mode"]);
 
 export interface ArgsContext {
@@ -20,8 +19,7 @@ export interface ArgsContext {
 }
 
 export function parseArgs(argv: readonly string[], { packaged = false, env = {} }: ArgsContext = {}): AppArgs {
-  const args: AppArgs = { smoke: false, startCheck: false, pageCheck: false, callbackCheck: false, background: false, quit: false, stress: 0 };
-  if (argv.some(arg => arg.toLowerCase().startsWith("storytree-auth:"))) return args;
+  const args: AppArgs = { smoke: false, startCheck: false, pageCheck: false, background: false, quit: false, stress: 0 };
   const developer = !packaged || Boolean(env.CI);
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] ?? "";
@@ -35,7 +33,6 @@ export function parseArgs(argv: readonly string[], { packaged = false, env = {} 
     if (flag === "--smoke") args.smoke = true;
     else if (flag === "--start-check") args.startCheck = true;
     else if (flag === "--page-check") args.pageCheck = true;
-    else if (flag === "--callback-check") args.callbackCheck = true;
     else if (flag === "--background") args.background = true;
     else if (flag === "--quit") args.quit = true;
     else if (flag === "--project") {

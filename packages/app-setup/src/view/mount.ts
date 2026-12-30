@@ -1,4 +1,4 @@
-import type { AgentOnOffer, FeedbackAccount, SetupHelpBridge } from "./bridge.js";
+import type { AgentOnOffer, SetupHelpBridge } from "./bridge.js";
 import type { JourneyBridge } from "../journey-events/bridge.js";
 import { draftSaid, feedbackText } from "../journey-events/feedback.js";
 import type { SetupLine } from "../setup/index.js";
@@ -38,9 +38,7 @@ export function mountSetupHelp(host: HTMLElement, bridge: SetupHelpBridge & Part
     panel.scrollTop = 0;
     if (name === "license") void showLicense(help);
     if (name === "guide") { void showAgents(help); void offerAgents(help); }
-    if (name === "feedback") void identity("status");
   }
-  const identity = wireIdentity(help, feedbackStatus);
   wireFeedbackForm(help, feedbackStatus);
   get("[data-request]").textContent = recoveryRequest;
   get("[data-recover]").addEventListener("click", () => { void copyPrepared(help, recoveryRequest, checkStatus); });
@@ -115,15 +113,6 @@ function helpPanelHtml(embedded: boolean | undefined, platform: GuidePlatform | 
     <div data-content="feedback" hidden><h3>Prepare a GitHub issue</h3>
       <p>Review your message here, then open a draft on storytree-ai/storytree. You need a GitHub account to submit a public issue. Include only what you want to share.</p>
       <p>Only the title and message you write are included. Project contents, paths, transcripts and logs are never attached automatically.</p>
-      <div data-feedback-identity hidden>
-        <p>Signing in to storytree is optional. Use Google, GitHub or Microsoft to add your account to this message. You may be asked once to confirm your email.</p>
-        <p data-feedback-identity-status role="status"></p>
-        <div class="setup-help-actions">
-          <button type="button" data-feedback-sign-in>Sign in to storytree</button>
-          <button type="button" data-feedback-include-identity hidden>Add account to message</button>
-          <button type="button" data-feedback-sign-out hidden>Sign out of storytree</button>
-        </div>
-      </div>
       <form data-feedback-form>
         <label>Title<input name="title" required autocomplete="off"></label>
         <label>Message<textarea name="body" required></textarea></label>
@@ -255,51 +244,6 @@ async function showLicense({ bridge, get }: Help): Promise<void> {
 async function copyPrepared({ bridge }: Help, text: string, status: HTMLElement): Promise<void> {
   try { await bridge.copyHelpText(text); say(status, "Copied. Paste the text where you want to use it."); }
   catch (error) { console.error("app-setup help: the text could not be copied", error); say(status, "Could not copy. Select and copy the text shown here, or try again.", true); }
-}
-
-function wireIdentity(help: Help, feedbackStatus: HTMLElement): (action: "status" | "signIn" | "signOut") => Promise<void> {
-  const { bridge, get } = help;
-  let account: FeedbackAccount | null = null;
-  let identityBusy = false;
-  async function identity(action: "status" | "signIn" | "signOut"): Promise<void> {
-    const identityBridge = bridge.feedbackIdentity;
-    if (!identityBridge || identityBusy) return;
-    identityBusy = true;
-    get("[data-feedback-identity]").hidden = false;
-    const status = get("[data-feedback-identity-status]");
-    const signIn = get<HTMLButtonElement>("[data-feedback-sign-in]");
-    const signOut = get<HTMLButtonElement>("[data-feedback-sign-out]");
-    const include = get<HTMLButtonElement>("[data-feedback-include-identity]");
-    signIn.disabled = signOut.disabled = include.disabled = true;
-    say(status, action === "signIn" ? "Finish signing in in your browser. You can still prepare feedback here." : "Checking your storytree account…");
-    try {
-      if (action === "signOut") { await identityBridge.signOut(); account = null; }
-      else account = await identityBridge[action]();
-      if (help.stopped()) return;
-      say(status, account ? `Signed in as ${account.email}. Your account is added only when you choose Add account to message.` : "You can send feedback without signing in to storytree.");
-    } catch (error) {
-      console.error(`app-setup feedback: the storytree account could not be updated (${action})`, error);
-      if (help.stopped()) return;
-      if (action !== "signOut") account = null;
-      say(status, "Your account could not be updated. You can continue preparing feedback without signing in.", true);
-    } finally {
-      signIn.disabled = signOut.disabled = include.disabled = false;
-      signIn.hidden = account !== null;
-      signOut.hidden = include.hidden = account === null;
-      identityBusy = false;
-    }
-  }
-  get("[data-feedback-sign-in]").addEventListener("click", () => { void identity("signIn"); });
-  get("[data-feedback-sign-out]").addEventListener("click", () => { void identity("signOut"); });
-  get("[data-feedback-include-identity]").addEventListener("click", () => {
-    if (!account || identityBusy) return;
-    const message = get<HTMLTextAreaElement>("[name=body]");
-    const attribution = `Storytree account: ${account.email}\nStorytree user: ${account.id}`;
-    if (!message.value.includes(attribution)) message.value = `${message.value}${message.value ? "\n\n" : ""}${attribution}`;
-    say(feedbackStatus, "Your account is now in the message. Review, edit or remove it before sharing.");
-    message.focus();
-  });
-  return identity;
 }
 
 function wireFeedbackForm(help: Help, feedbackStatus: HTMLElement): void {

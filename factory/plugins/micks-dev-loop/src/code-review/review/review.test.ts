@@ -1173,6 +1173,79 @@ test("15.89 · a whole change's brief names each drive its last review taken had
   });
 });
 
+const EVIDENCE = "https://storage.cloud.google.com/example-project-evidence/increment_0a1b2c3d4e5f";
+const EVIDENCE_LINKS = [`${EVIDENCE}/panel.png`, `${EVIDENCE}/menu open (dark) [2].png`, `${EVIDENCE}/drawer.png`, `${EVIDENCE}/rail.png`, `${EVIDENCE}/clip.webm`] as const;
+const OTHER_LINKS = [
+  "https://github.com/example/widget-evidence/pull/412",
+  "https://storage.cloud.google.com/example-project-lane-reports/increment_0a1b2c3d4e5f/report.md",
+  "https://storage.cloud.google.com/example-project-website/shots-evidence/home.png",
+] as const;
+
+async function linkEvidence(library: Library, increment: string): Promise<void> {
+  const [panel, menu, drawer, rail, clip] = EVIDENCE_LINKS;
+  const [pull, report, site] = OTHER_LINKS;
+  await library.editIncrement(increment, { body: [
+    "SECRET BODY: build the panel before the menu.",
+    "",
+    `Looked at [SECRET PANEL LABEL](${panel}) and [SECRET MENU LABEL](${menu}) beside [SECRET PULL LABEL](${pull}).`,
+    `The drawer as it opens: ${drawer}.`,
+    `SECRET RESIDUE: the rail stays narrow (see ${rail}).`,
+    `The lane's report is at ${report} and the site's picture at ${site}.`,
+    `The panel once more: ${panel}`,
+  ].join("\n") });
+  await library.closeIncrement(increment, { disposition: "landed", pr: "#412", note: `SECRET OUTCOME: landed after a second look at [${panel}](${panel}) and [SECRET CLIP LABEL](${clip}), from ${pull}.` });
+}
+
+test("15.99 · a code slice's and a whole change's brief name each evidence bucket link the increment's body and its outcome's note hold, once each, whole and in the order they stand, and carry none of the other text or other links of either", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await linkEvidence(library, increment);
+    const reviews = await openReviews(storytree);
+
+    for (const change of [`${increment}/code`, increment]) {
+      const brief = await reviews.brief(library, change, DIFF);
+      assert.deepEqual((brief as Brief & { evidence?: readonly string[] }).evidence, EVIDENCE_LINKS, change);
+      for (const said of [JSON.stringify(brief), briefText(brief)]) {
+        assert.doesNotMatch(said, /SECRET/, change);
+        for (const link of OTHER_LINKS) assert.ok(!said.includes(link), `${change} carries ${link}:\n${said}`);
+      }
+    }
+  });
+});
+
+test("15.99 · a code slice's and a whole change's brief text lists each evidence link once under Evidence links, as evidence a check may rest on, with the gcloud command that opens its gs:// form; a test slice's brief names none, and one whose increment holds no evidence link has no such field or part", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await library.editIncrement(increment, { body: `No picture was uploaded: see ${OTHER_LINKS.join(" and ")}.` });
+    const reviews = await openReviews(storytree);
+    const namesNone = async (change: string) => {
+      const brief = await reviews.brief(library, change, DIFF);
+      assert.equal("evidence" in brief, false, `${change} has an evidence field`);
+      assert.doesNotMatch(briefText(brief), /evidence links|gcloud storage|example-project/i, change);
+    };
+    await namesNone(`${increment}/code`);
+    await namesNone(increment);
+
+    await linkEvidence(library, increment);
+    await namesNone(`${increment}/test`);
+
+    for (const change of [`${increment}/code`, increment]) {
+      const text = briefText(await reviews.brief(library, change, DIFF));
+      const lines = text.split("\n");
+      const from = lines.findIndex((line) => line.startsWith("Evidence links"));
+      assert.notEqual(from, -1, `${change}'s brief has no Evidence links part:\n${text}`);
+      const end = lines.indexOf("", from);
+      const part = lines.slice(from, end === -1 ? undefined : end).join("\n");
+      for (const link of EVIDENCE_LINKS) {
+        assert.ok(part.includes(link), `${change}'s part lacks ${link}:\n${part}`);
+        assert.equal(text.split(link).length - 1, 1, `${change} names ${link} more than once:\n${text}`);
+      }
+      assert.match(part, /check asking whether a surface was looked at may rest on/);
+      assert.match(part, /gcloud storage cp [^\n]*gs:\/\/(<bucket>\/<path>|example-project-evidence\/increment_0a1b2c3d4e5f\/panel\.png)/);
+    }
+  });
+});
+
 test("15.90 · a return leaving a check to drives is refused, recording nothing, when drives is empty, names a drive the brief does not list or stands beside a check not answered unverified; one naming a listed drive is taken", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, capability, contracts, checks } = await plan(library);

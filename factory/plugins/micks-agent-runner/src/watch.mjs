@@ -82,7 +82,7 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
 }
 
 export const SETUP_ATTEMPTS = 3;
-const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout)/i;
+const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout|CodeQL analysed|Read the alerts)/i;
 const isCodeScan = (name) => isSecurityCheck(name) && name !== "secret-check";
 
 export function scanSetup(pull, runs, alerts) {
@@ -174,7 +174,8 @@ async function queueFailures(repo, commit, home = HOME, gh = ghRun) {
     const jobs = await Promise.all((await jobsOf(repo, one, api, gh)).map(async (job) => ({ ...job, log: redJob(job) ? await jobLog(repo, job.id, api, gh) : "" })));
     runs.push({ id, attempt: one.run_attempt, repo: home, jobs });
   }
-  return { checks, tests: readFailures(runs, new Set()).tests };
+  const unscanned = new Set(runs.flatMap((one) => one.jobs).filter((job) => isCodeScan(job.name) && SETUP_STEP.test(job.failed ?? "")).map((job) => job.name));
+  return { checks, tests: readFailures(runs, new Set()).tests, security: checks.filter((name) => isSecurityCheck(name) && !unscanned.has(name)) };
 }
 
 export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 10 * 60_000, home = HOME, seen = new Set(), gh = ghRun }) {
@@ -777,14 +778,16 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     const fixLogs = record.fixes.filter((one) => one.log && !one.review).map((one) => one.log);
     const lag = !reviewing && behind ? await behind(pull.head, repoOf(record)).catch(() => undefined) : undefined;
     const where = at ? { ...folders, checkout: at.folder, pool: folders.checkout } : folders;
-    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : pull.security ? { security: true } : {}),
+    const queued = record.queueReds?.find((red) => red.at === pull.removedAt)?.security;
+    const security = pull.security ?? (queued?.length ? queued : undefined);
+    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : security ? { security: true } : {}),
       ...(pull.conflict ? { conflict: true } : {}), ...(failures && !reviewing ? { units: failures.units, tests: failures.tests } : {}) };
     record.starting = { kind: reviewing ? "review" : "fix", n, entry };
     await save(dir, record);
     const session = reviewing
       ? await startReview({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(reviewBrief({ pr, increment, why: pull.why, logs: pull.logs, fixLogs, n, cap, closed: record.closed, project: at }), where) })
       : await startFix({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(fixBrief({ pr, increment, why: pull.why, logs: pull.logs, n: counted + 1, limit: allowed, keepOpen: record.keepOpen, closed: record.closed,
-        review: verdict?.summary, lag, project: at, security: pull.security }), where) });
+        review: verdict?.summary, lag, project: at, security }), where) });
     record.fixing = { pid: session.pid };
     record.fixes.push({ ...entry, pid: session.pid, log: session.log });
     delete record.starting;

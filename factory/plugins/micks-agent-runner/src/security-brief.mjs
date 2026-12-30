@@ -5,7 +5,15 @@ export function securitySteps({ pr, increment, checks, closed, repo, use }) {
   say only that a security check's finding was fixed. Suspect a stale branch first: ${use.stale}.${scans.length ? `
 - Code scanning (${scans.join(", ")}): read its open alerts signed in,
   \`gh api "repos/${repo}/code-scanning/alerts?ref=refs/pull/${pr}/merge&state=open"\`, and fix the code each one flags
-  so the pattern is gone; never dismiss an alert. See ${use.gate} green and push.` : ""}${checks.includes("secret-check") ? `
+  so the pattern is gone; never dismiss an alert. See ${use.gate} green and push.
+  When GitHub refuses that read (403), or lists no alert because only the merge queue's full scan found it, reproduce it on
+  the box, in a new folder outside the worktree:
+  \`curl -fsSL https://github.com/github/codeql-action/releases/latest/download/codeql-bundle-linux64.tar.gz | tar -xzf - -C <folder>\`
+  \`<folder>/codeql/codeql database create <folder>/db --language=javascript-typescript --build-mode=none --source-root=<a package the pull request changes>\`
+  \`<folder>/codeql/codeql database analyze <folder>/db javascript-code-scanning.qls --format=csv --output=<folder>/alerts.csv\`
+  Each CSV row names the rule, file and line. A result the same scan of origin/main also gives is not this red; if the changed
+  packages show nothing new, scan the whole checkout. For a red in workflows or C code use --language=actions with
+  actions-code-scanning.qls, or c-cpp with cpp-code-scanning.qls.` : ""}${checks.includes("secret-check") ? `
 - Secret check: run \`pnpm check:secrets\` in the worktree, which names only the file and the kind of each hit, and judge each by them.
   A plain test fixture or made-up sample: reshape it so it no longer matches (build it from parts, or give it another shape),
   never by editing .github/secret-check-exemptions.txt; see ${use.gate} green and push.

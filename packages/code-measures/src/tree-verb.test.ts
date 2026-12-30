@@ -264,6 +264,28 @@ interface Inverted {
   readonly to: string;
   readonly fanIn: { readonly from: number; readonly to: number };
   readonly imports: readonly { readonly from: string; readonly to: string; readonly types: readonly string[] }[];
+  readonly planned: boolean | null;
+  readonly reexports: readonly string[];
+}
+
+const RECORDED = "the plan records this direction as a dependency";
+const UNRECORDED = "the plan records no dependency in this direction";
+const CANNOT_SAY = "the plan cannot say: an end stands for no planned capability";
+const EDGE_BACK = "the edge back comes only from files of re-exports: ";
+
+const BARREL_FILES = {
+  ...CYCLE_FILES,
+  "y.ts": "export interface Queue { readonly queue: number }\nexport const y = () => 1;\n",
+  "barrel.ts": 'export { x } from "./x.js";\n',
+  "gamma.test.ts": 'import { test } from "node:test";\nimport { x } from "./barrel.js";\nimport { y } from "./y.js";\ntest("2.1 · gamma", () => void [x, y]);\n',
+};
+
+async function inversionRead(tree: Verb<VerbInputs, VerbContext>, context: VerbContext, inputs: { readonly story: string; readonly tree?: string }): Promise<{ inversions: readonly Inverted[]; line: string }> {
+  const card = JSON.parse((await tree.act({ ...inputs, json: true }, context, WORDS)).text) as Scorecard & { readings: { inversions: readonly Inverted[] } };
+  const text = (await tree.act({ ...inputs, json: false }, context, WORDS)).text;
+  const line = text.slice(0, text.search(/^Guidance\b/m)).split("\n").find((one) => /^ {2}inverted\b/.test(one));
+  assert.ok(line !== undefined, `an inverted line among the readings:\n${text}`);
+  return { inversions: card.readings.inversions, line };
 }
 
 test("5.16 · storytree code-measures tree <story> --tree <file> names an inversion from a sibling cycle, another story's package importing into a node raising its fan-in, in JSON and on the printed inverted line", async (t) => {
@@ -282,7 +304,7 @@ test("5.16 · storytree code-measures tree <story> --tree <file> names an invers
     await library.addStory({ title: "Other fixture" });
     const context: VerbContext = { folder, project: library.name, session: "s", library };
     const card = JSON.parse((await tree.act({ story: "Tree fixture", tree: proposal, json: true }, context, WORDS)).text) as Scorecard & { readings: { inversions?: readonly Inverted[] } };
-    assert.deepEqual(card.readings.inversions, [{ parent: null, from: "A", to: "G", fanIn: { from: 2, to: 1 }, imports: [{ from: "A", to: "G", types: ["Queue"] }] }], "Alpha is imported by Gamma and by Other fixture's o.ts, Gamma by Alpha alone");
+    assert.deepEqual(card.readings.inversions, [{ parent: null, from: "A", to: "G", fanIn: { from: 2, to: 1 }, imports: [{ from: "A", to: "G", types: ["Queue"] }], planned: null, reexports: [] }], "Alpha is imported by Gamma and by Other fixture's o.ts, Gamma by Alpha alone");
     const text = (await tree.act({ story: "Tree fixture", tree: proposal, json: false }, context, WORDS)).text;
     const inverted = text.slice(0, text.search(/^Guidance\b/m)).split("\n").find((line) => /^ {2}inverted\b/.test(line));
     assert.ok(inverted !== undefined, `an inverted line among the readings:\n${text}`);
@@ -301,9 +323,58 @@ test("5.16 · storytree code-measures tree <story> without --tree names an inver
     const gamma = await library.addCapability({ story: story.id, title: "2 · Gamma" });
     const context: VerbContext = { folder, project: library.name, session: "s", library };
     const card = JSON.parse((await tree.act({ story: story.id, json: true }, context, WORDS)).text) as Scorecard & { readings: { inversions?: readonly Inverted[] } };
-    assert.deepEqual(card.readings.inversions, [{ parent: null, from: alpha.id, to: gamma.id, fanIn: { from: 2, to: 1 }, imports: [{ from: alpha.id, to: gamma.id, types: ["Queue"] }] }], "Alpha's tests reach a.ts and x.ts, Gamma's y.ts; Other fixture's o.ts imports a.ts through the package's entry");
+    assert.deepEqual(card.readings.inversions, [{ parent: null, from: alpha.id, to: gamma.id, fanIn: { from: 2, to: 1 }, imports: [{ from: alpha.id, to: gamma.id, types: ["Queue"] }], planned: false, reexports: [] }], "Alpha's tests reach a.ts and x.ts, Gamma's y.ts; Other fixture's o.ts imports a.ts through the package's entry");
     const text = (await tree.act({ story: story.id, json: false }, context, WORDS)).text;
     assert.match(text.slice(0, text.search(/^Guidance\b/m)), /^ {2}inverted .*under the top level, 1 · Alpha \(fan-in 2\) → 2 · Gamma \(fan-in 1\).*1 · Alpha → 2 · Gamma: Queue/m);
+  });
+});
+
+test("5.20 · storytree code-measures tree <story> without --tree says of an inverted edge that the plan records no dependency in its direction, and, once the first capability depends on the second, that it records one, in JSON and on the printed inverted line, naming no file of re-exports for an ordinary edge back", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t, CYCLE_FILES, OTHER_STORY);
+  await withLibrary(async (library) => {
+    const story = await library.addStory({ title: "Tree fixture" });
+    await library.addStory({ title: "Other fixture" });
+    const alpha = await library.addCapability({ story: story.id, title: "1 · Alpha" });
+    const gamma = await library.addCapability({ story: story.id, title: "2 · Gamma" });
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+    const before = await inversionRead(tree, context, { story: story.id });
+    assert.deepEqual(before.inversions.map(({ from, to, planned }) => [from, to, planned]), [[alpha.id, gamma.id, false]]);
+    assert.match(before.line, new RegExp(`\\[1 · Alpha → 2 · Gamma: Queue\\]\\W*${UNRECORDED}`));
+    await library.editCapability(alpha.id, { dependsOn: [gamma.id] });
+    const after = await inversionRead(tree, context, { story: story.id });
+    assert.deepEqual(after.inversions.map(({ from, to, planned }) => [from, to, planned]), [[alpha.id, gamma.id, true]]);
+    assert.match(after.line, new RegExp(`\\[1 · Alpha → 2 · Gamma: Queue\\]\\W*${RECORDED}`));
+    assert.doesNotMatch(after.line, /edge back/);
+  });
+});
+
+test("5.20, 5.21 · storytree code-measures tree <story> --tree <file> reads a node's capability from the id it carries or the number it names, says it cannot say for a node standing for none, and names the re-export file that alone makes the edge back, in JSON and on the printed inverted line", async (t) => {
+  const tree = treeVerb();
+  const folder = checkout(t, BARREL_FILES, OTHER_STORY);
+  const at = (file: string) => `${PACKAGE}/src/${file}`;
+  const gammaFiles = [at("y.ts"), at("barrel.ts"), at("c.ts"), at("e.ts")];
+  await withLibrary(async (library) => {
+    const story = await library.addStory({ title: "Tree fixture" });
+    await library.addStory({ title: "Other fixture" });
+    const gamma = await library.addCapability({ story: story.id, title: "2 · Gamma" });
+    await library.addCapability({ story: story.id, title: "1 · Alpha", dependsOn: [gamma.id] });
+    const context: VerbContext = { folder, project: library.name, session: "s", library };
+    const proposed = async (name: string, gammaId: string) => {
+      const proposal = path.join(folder, name);
+      writeFileSync(proposal, JSON.stringify({ nodes: [{ id: "A", title: "Alpha", capabilities: [1], files: [at("a.ts"), at("x.ts")] }, { id: gammaId, title: "Gamma", files: gammaFiles }] }));
+      return inversionRead(tree, context, { story: story.id, tree: proposal });
+    };
+    const bracket = `\\[Alpha → Gamma: Queue\\]\\W*`;
+    const back = `\\W+${EDGE_BACK}packages/tree-fixture/src/barrel\\.ts`;
+
+    const stood = await proposed("stood.json", gamma.id);
+    assert.deepEqual(stood.inversions.map(({ from, to, planned, reexports }) => [from, to, planned, reexports]), [["A", gamma.id, true, [at("barrel.ts")]]]);
+    assert.match(stood.line, new RegExp(`${bracket}${RECORDED}${back}`));
+
+    const unstood = await proposed("unstood.json", "G");
+    assert.deepEqual(unstood.inversions.map(({ from, to, planned, reexports }) => [from, to, planned, reexports]), [["A", "G", null, [at("barrel.ts")]]]);
+    assert.match(unstood.line, new RegExp(`${bracket}${CANNOT_SAY}${back}`));
   });
 });
 

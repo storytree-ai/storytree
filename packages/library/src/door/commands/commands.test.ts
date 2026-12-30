@@ -1219,6 +1219,10 @@ test("17.97 · A library command naming an id its library does not hold is refus
   );
   const [never, other] = ["definition_000000000000", "definition_111111111111"];
   const read = (ids: string[], named?: string) => answerTo("read", { ids, linked: false, bare: false, field: undefined, out: undefined, project: named });
+  const gone = [await library.defineTerm({ term: "Parcel", meaning: "What is sent." }), await library.defineTerm({ term: "Postcode", meaning: "Where it goes." })].map(({ id }) => id);
+  const linking = await library.defineTerm({ term: "Delivery", meaning: "Sending a parcel.", links: gone });
+  for (const id of gone) await library.retire(id, "Overtaken");
+  const readLinked = await answerTo("read", { ids: [linking.id], linked: true, bare: false, field: undefined, out: undefined, project: undefined });
 
   assert.deepEqual(
     {
@@ -1226,6 +1230,7 @@ test("17.97 · A library command naming an id its library does not hold is refus
       read: await read([never, other]),
       readNumber: await read(["9999"]),
       readElsewhere: await read([never], productName),
+      linkedButNotThere: readLinked.split("\n").at(-1),
       readNumberElsewhere: await read(["9999"], productName),
       edit: await answerTo("edit", { "<id>": never, "<fields>": { meaning: "Where it goes." } }),
       refile: await answerTo("refile", { "<id>": never, "<kind>": "research", "<fields>": { title: "Analytics", description: "Services compared", researched: "2026-10-02", findings: "Plausible counts pages without cookies" } }),
@@ -1236,6 +1241,7 @@ test("17.97 · A library command naming an id its library does not hold is refus
       read: `no record "${never}" in project "${project}"\nno record "${other}" in project "${project}"`,
       readNumber: `no decision numbered 9999 in project "${project}"`,
       readElsewhere: `no record "${never}" in project "${productName}"`,
+      linkedButNotThere: `Linked but not in project "${project}": ${gone.join(", ")}`,
       readNumberElsewhere: `no decision numbered 9999 in project "${productName}"`,
       edit: `no record "${never}" in project "${project}"`,
       refile: `no live artifact "${never}" in project "${project}"`,

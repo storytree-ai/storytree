@@ -30,6 +30,16 @@ async function withBuiltProject(body: (world: World & { other: string; built: Li
 type Asked = readonly (readonly [string, Record<string, unknown>, string])[];
 type Ask = (tool: string, input: Record<string, unknown>) => Promise<{ refused: boolean; text: string }>;
 
+function writingNothing(library: Library): Library {
+  return new Proxy(library, {
+    get(target, key) {
+      if (key === "editCapability" || key === "editEdge") return async () => null;
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 async function answered(groups: readonly (readonly [Ask, Asked])[]): Promise<void> {
   const said: unknown[] = [];
   const expected: unknown[] = [];
@@ -106,7 +116,12 @@ test("9.65 · A plan tool given an id its library does not hold is refused namin
     const capability = (await library.addCapability({ story: story.id, title: "Email form" })).id;
     const closed = (await library.addIncrement({ arc, title: "Sign-up page", objective: "Build it", body: "Steps." })).id;
     await library.closeIncrement(closed, { pr: "#1", disposition: "landed" });
+    const password = (await library.addCapability({ story: story.id, title: "Password" })).id;
+    const edge = (await library.addEdge({ from: password, to: capability })).id;
     const [noCapability, noIncrement] = ["capability_000000000000", "increment_000000000000"];
+    const goneAsWritten = handled({ ...world, library: writingNothing(library) });
+    const notFound = `Nothing in project "${project}" has the id ${noCapability}`;
+    const notShown = ": give show_plan a story's, a capability's or an arc's id, or none for the whole plan.";
     const notOpen = (id: string, where = "") => `${id} is not an open increment${where}, so no contract was planned: give the open increment that makes it true, or none.`;
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -116,7 +131,14 @@ test("9.65 · A plan tool given an id its library does not hold is refused namin
           ["plan_contract", { capability, title: "Rejects a blank address", increment: closed }, notOpen(closed)],
           ["plan_contract", { capability, title: "Rejects a blank address", increment: arc }, notOpen(arc)],
         ]],
+        [goneAsWritten, [
+          ["edit_plan", { id: capability, title: "Address form" }, `Nothing in project "${project}" has the id ${capability} any more.`],
+          ["plan_edge", { from: password, to: capability, description: "The address" }, `Nothing in project "${project}" has the id ${edge} any more.`],
+        ]],
         [through(agent, project), [
+          ["edit_plan", { id: noCapability, title: "Address form" }, `${notFound}; show_plan lists every id.`],
+          ["show_plan", { id: noCapability }, `${notFound}${notShown}`],
+          ["show_plan", { id: noCapability, project: other }, `Nothing in project "${other}" has the id ${noCapability}${notShown}`],
           ["retire_from_plan", { id: noCapability, reason: "Overtaken" }, `${noCapability} is not a capability, contract or edge in project "${project}": only those are retired here.`],
           ["mark_built", { capability: noCapability, built: true }, `${noCapability} is not a capability in project "${project}".`],
           ["mark_built", { capability: noCapability, built: true, project: other }, `${noCapability} is not a capability in project "${other}".`],

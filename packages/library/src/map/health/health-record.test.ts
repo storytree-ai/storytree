@@ -629,3 +629,41 @@ test("5.29 [postgres] recordVerifiedAll writes a story's verdicts in as many rou
     }
   }
 });
+
+async function inNamedProject(body: (name: string, health: Library["health"]) => Promise<void>): Promise<void> {
+  const name = uniqueProjectName();
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    await body(name, (await storytree.openProject(name)).health);
+  } finally {
+    try {
+      await storytree.close();
+    } finally {
+      await dropTestDatabases([`storytree_${name}`]);
+    }
+  }
+}
+
+function refusedAsMissing(kind: "contract" | "capability", id: string, project: string): { name: string; message: string } {
+  return { name: "MissingReferenceError", message: `field "node" names "${id}": there is no ${kind} with that id in project "${project}" (it is missing or retired)` };
+}
+
+test("5.45 [postgres] each way of writing a contract's health, for an id that is not in the library, is refused naming the project whose library was searched", async () => {
+  await inNamedProject(async (name, health) => {
+    const writes: Readonly<Record<string, () => Promise<unknown>>> = {
+      reportHealth: () => health.reportHealth(NO_CONTRACT, "passing", { by: "agent" }),
+      recordVerified: () => health.recordVerified(NO_CONTRACT, "failing", { by: "storytree" }),
+      recordVerifiedAll: () => health.recordVerifiedAll([{ contractId: NO_CONTRACT, state: "passing" }]),
+      recordObserved: () => health.recordObserved(NO_CONTRACT, "passing", { machine: "the Mint box", evidence: "one real run" }),
+      markVerifiedPending: () => health.markVerifiedPending(NO_CONTRACT),
+    };
+    for (const [door, write] of Object.entries(writes)) await assert.rejects(write(), refusedAsMissing("contract", NO_CONTRACT, name), door);
+  });
+});
+
+test("5.45 [postgres] a capability's unclaimed reading, for an id that is not in the library, is refused naming the project whose library was searched", async () => {
+  await inNamedProject(async (name, health) => {
+    const missing = "capability_000000000000";
+    await assert.rejects(health.recordUnclaimed(missing, "failing", { by: "a local test run" }), refusedAsMissing("capability", missing, name));
+  });
+});

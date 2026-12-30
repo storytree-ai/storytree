@@ -139,11 +139,14 @@ test("10.14 · an island's key changes when its lines of code change, though no 
   assert.notEqual(after.key, before.key, "the island's lines changed");
 });
 
-test("10.14 · an island's key changes with a territory, its capability count or its title, and is equal for equal inputs", () => {
+test("10.14 · an island's key changes with its row, a territory, its capability count or its title, and is equal for equal inputs", () => {
   const [a, b] = PAIR;
   const before = islandA(drawnOf([a, b], surveyedA(100, 200)));
   assert.equal(islandA(drawnOf(structuredClone([a, b]), surveyedA(100, 200))).key, before.key, "equal inputs, equal key");
   assert.notEqual(islandA(drawnOf([a, b], surveyedA(200, 100))).key, before.key, "the territories changed, the lines did not");
   assert.notEqual(islandA(drawnOf([holding("a", [...a.capabilities, planned("cap_a3")]), b], surveyedA(100, 200))).key, before.key, "a capability more");
   assert.notEqual(islandA(drawnOf([{ ...a, title: "Story a renamed" }, b], surveyedA(100, 200))).key, before.key, "a new title");
+  const rooted = islandA(drawnOf([a])), raised = islandA(drawnOf([holding("a", [planned("cap_a1", { dependsOn: ["cap_b"] }), planned("cap_a2")]), b]));
+  assert.deepStrictEqual([rooted.place, raised.place], [{ row: 0, slot: 0, slots: 1 }, { row: 1, slot: 0, slots: 1 }]);
+  assert.notEqual(raised.key, rooted.key, "a moved to another row, at the same centred place in it");
 });

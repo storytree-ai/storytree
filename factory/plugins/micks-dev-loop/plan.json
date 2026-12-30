@@ -807,6 +807,14 @@
             "by": "test-criterion",
             "reason": "A test can hand the unit's writer a PATH holding such folders among ordinary ones and read the unit's PATH line."
           }
+        },
+        {
+          "title": "8.61 · pnpm lag:desktop --chromium draws in software even when the environment asks captures for the graphics card",
+          "description": "In: CAPTURE_GRAPHICS=card in the environment of a --chromium run. Out: a browser launched with the software drawing flags. The box's lag times compare only with other software-drawn runs on the box (ADR-0848), so a card there would move the baseline.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the environment's choice and read the launch options the instrument asks for."
+          }
         }
       ]
     },

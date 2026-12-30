@@ -78,7 +78,7 @@ test("4.2 · a capture named by its prefix or label keeps the other side-by-side
   assert.deepEqual(readdirSync(scratch), ["after-tunnel-1.png"]);
 });
 
-test("2.6 · a capture that names no drawing launches its browser to draw in software, and one that asks for the graphics card leaves drawing to Chromium", async t => {
+test("2.6 · a whole capture asked to draw in software launches its browser to draw so in its own process, and one asked not to leaves drawing to Chromium", async t => {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-capture-drawing-"));
   t.after(async () => { await removeTemp(folder); await removeTemp(outputFolder(folder)); });
   t.mock.method(console, "error", () => {});
@@ -89,7 +89,7 @@ test("2.6 · a capture that names no drawing launches its browser to draw in sof
     asked.push(options.args ?? []);
     return Object.assign(new EventEmitter(), { isConnected: () => true, async close() {} }) as unknown as Browser;
   });
-  await withCapture({ folder }, async () => {});
+  await withCapture({ folder, softwareGL: true }, async () => {});
   await withCapture({ folder, softwareGL: false }, async () => {});
   assert.deepEqual(asked.map(args => ["--use-angle=swiftshader-webgl", "--in-process-gpu"].map(flag => args.includes(flag))), [[true, true], [false, false]]);
 });

@@ -443,12 +443,12 @@ export function namedFolders({ root, workspace, testArgs }) {
   return { only, testArgs: rest, refusal };
 }
 
-function withAlone(root, units, alone, select = {}) {
+function withAlone(root, units, alone, select = {}, holders = units) {
   const chosen = (file) => {
-    const held = select[units.find((unit) => file.startsWith(`${unit}/`))];
+    const held = select[holders.find((unit) => file.startsWith(`${unit}/`))];
     return held === undefined || held.includes(file);
   };
-  const own = alone.filter((file) => !units.includes(file) && units.some((unit) => file.startsWith(`${unit}/`)) && chosen(file) && existsSync(path.join(root, file)));
+  const own = alone.filter((file) => !units.includes(file) && holders.some((unit) => file.startsWith(`${unit}/`)) && chosen(file) && existsSync(path.join(root, file)));
   return [...units, ...own];
 }
 
@@ -480,8 +480,9 @@ export function planRun({ root, workspace, decision, flags = {}, record, alone =
   if (decision.mode === "full") return { decision, units: withAlone(root, all, alone) };
   const always = alwaysRun.filter((file) => existsSync(path.join(root, file)));
   const select = decision.select ?? {};
-  const dirs = decision.dirs.filter((dir) => all.includes(dir) && (select[dir] === undefined || select[dir].some((file) => !alone.includes(file))));
-  return { decision, units: withAlone(root, [...dirs, ...always], alone, select) };
+  const tested = decision.dirs.filter((dir) => all.includes(dir));
+  const dirs = tested.filter((dir) => select[dir] === undefined || select[dir].some((file) => !alone.includes(file)));
+  return { decision, units: withAlone(root, [...dirs, ...always], alone, select, tested) };
 }
 
 export function unitGlobs(unit, { root, alone = [], select = {} } = {}) {

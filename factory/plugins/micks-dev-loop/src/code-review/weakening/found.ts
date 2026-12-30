@@ -33,7 +33,8 @@ export function sameWeakening(found: string, one: { readonly kind: string; reado
   }
   const match = new RegExp(`^${literal(head ?? "")}"([\\s\\S]*)"${literal(rest)}$`).exec(earlier);
   if (match === null) return false;
-  const quoted = match[1]!.split('", "');
+  const whole = [...titles, ...held].sort((a, b) => b.length - a.length).map(literal);
+  const quoted = [...`${match[1]!}", "`.matchAll(new RegExp(`(${[...whole, "[\\s\\S]*?"].join("|")})", "`, "g"))].map((each) => each[1]!);
   const sameTitle = (was: string, title: string): boolean => {
     if (was === title) return true;
     const number = NUMBERED.exec(title)?.[0];
@@ -41,7 +42,6 @@ export function sameWeakening(found: string, one: { readonly kind: string; reado
     const unquoted = held.filter((other) => NUMBERED.exec(other)?.[0] === number && !quoted.includes(other));
     return unquoted.length === 1 && unquoted[0] === title;
   };
-  if (one.kind !== "fails-on-change") return quoted.length === titles.length && titles.every((title, at) => sameTitle(quoted[at]!, title));
   let at = 0;
   return titles.every((title) => {
     while (at < quoted.length) {

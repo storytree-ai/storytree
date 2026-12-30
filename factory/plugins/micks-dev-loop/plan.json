@@ -3023,7 +3023,7 @@
           }
         },
         {
-          "title": "20.73 · A break in a changed file that no JavaScript or TypeScript test reaches, where Python tests stand in its package or plugin (or, for a file in none, anywhere in the checkout) and some Python file there starts a process, is not run, saying whether a test reaches the file is not known and naming those tests; never a survivor, nor recorded as a hit",
+          "title": "20.73 · A break in a changed file that no JavaScript or TypeScript test was seen to reach, by import or by running those that start a process, where Python tests stand in its package or plugin (or, for a file in none, anywhere in the checkout) and some Python file there starts a process, is not run, saying whether a test reaches the file is not known and naming those tests; never a survivor, nor recorded as a hit",
           "description": "The report follows a child process by V8 coverage from JavaScript and TypeScript tests only. In SlopCodeBench's test_translator, Python tests ran a JavaScript runtime inlined into a generated program: 15 breaks were reported reached by no test and recorded as hits, 14 of them already caught (friction_056d0315ab6d, increment_b0046870b809). Python that starts no process cannot run the file, so its presence changes nothing.",
           "proof": {
             "by": "test-criterion",
@@ -3031,11 +3031,11 @@
           }
         },
         {
-          "title": "20.74 · A survivor in a file that tests starting a process or importing a computed specifier were run for, none seen to load it, says no test was seen to reach the file, that its reach is not known, and names those tests, in the brief's report and in its hit; only a file with no such test says no test reaches it",
-          "description": "A child started with an environment that drops NODE_V8_COVERAGE, one killed before it writes its coverage, or a renamed copy leaves nothing to see, so 'reached by no test' claimed more than the run showed. It stays a hit, since inherited coverage that shows nothing is evidence against reach (increment_b0046870b809).",
+          "title": "20.74 · An untried survivor, in a file no test was seen to reach, says its reach is not known, since no test the report can follow (a JavaScript or TypeScript one, by its imports or a node child process) was seen to reach the file, and names the tests it ran to see whether they load the file, when there were any; in the brief's report and in its hit, neither ever saying that no test reaches it",
+          "description": "A child started with an environment that drops NODE_V8_COVERAGE, one killed before it writes its coverage, a renamed copy, a shell command or another language's test leaves nothing the report can see, so 'reached by no test' claimed more than the run showed. It stays a hit, since coverage that shows nothing is evidence against reach (increment_b0046870b809).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can run the report on a fixture whose one test runs the file in a child with no NODE_V8_COVERAGE, and read the survivor's report text and hit text; and on one with no candidate test, and read the text unchanged."
+            "reason": "A test can run the report on a fixture whose one test runs the file in a child with no NODE_V8_COVERAGE, and on one with no candidate test, and read each survivor's report text and hit text."
           }
         },
         {

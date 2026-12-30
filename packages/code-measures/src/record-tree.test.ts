@@ -170,7 +170,7 @@ async function loopFixture(t: TestContext, looped: boolean, version = 1) {
 
 const parkLine = (answer: string) => answer.split("\n").find((line) => /\bqueue/i.test(line));
 
-test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading says to cut; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
+test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading names; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
   const { library, alpha, beta, caps, repo, record, nextDay, loops, parked } = await loopFixture(t, false);
 
   const first = await record();
@@ -195,8 +195,9 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   assert.ok(one.fields.noneNeeded?.endsWith("when it is queued."), `the none-needed reason says when it is queued: ${one.fields.noneNeeded}`);
   assert.match(body, /\b0\b[^\n]*\b1\b/, `the old count, then the new one: ${body}`);
   assert.ok(body.includes(caps.alpha.fields.title) && body.includes(caps.gamma.fields.title), `the loop's members: ${body}`);
-  assert.match(body, /1 · Alpha[^\n→]*→[^\n]*2 · Gamma/, `the edge to cut runs from Alpha, imported also by Beta kit, to Gamma: ${body}`);
+  assert.match(body, /1 · Alpha[^\n→]*→[^\n]*2 · Gamma/, `the inverted edge runs from Alpha, imported also by Beta kit, to Gamma: ${body}`);
   assert.doesNotMatch(body, /2 · Gamma[^\n→]*→[^\n]*1 · Alpha/, `never the other way: ${body}`);
+  assert.match(body, /Inverted edge, under the top level: 1 · Alpha → 2 · Gamma\W+the plan records no dependency in this direction\W*$/m, `the edge says the plan records no dependency that way, and nothing of an ordinary edge back: ${body}`);
   assert.ok(rose.split("\n").some((line) => line.startsWith("Queued for rising sibling loops: queued " + one.id)), `the answer names the increment queued: ${rose}`);
 
   repo.write("packages/alpha-tools/src/a.ts", "export function a(x: number): number {\n  return x;\n}\n");
@@ -215,6 +216,23 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   const added = grown.slice(body.length);
   assert.match(added, /\b1\b[^\n]*\b2\b/, `and gains the new reading, from 1 to 2: ${grown}`);
   assert.ok(added.includes(caps.delta.fields.title) && added.includes(caps.epsilon.fields.title), `naming the new loop's members: ${grown}`);
+});
+
+test("3.8 · recordMeasures ends the parked increment's inverted edge with the plan recording that direction as a dependency and the edge back coming only from a file of re-exports, naming it", async (t) => {
+  const { library, alpha, caps, repo, record, nextDay, parked } = await loopFixture(t, false);
+  await library.editCapability(caps.alpha.id, { dependsOn: [caps.gamma.id] });
+  repo.write("packages/alpha-tools/src/y.ts", "export const y = () => 1;\n");
+  repo.write("packages/alpha-tools/src/barrel.ts", 'export { x } from "./x.js";\n');
+  repo.write("packages/alpha-tools/src/gamma.test.ts", 'import { test } from "node:test";\nimport { x } from "./barrel.js";\nimport { y } from "./y.js";\ntest("2.1 · gamma", () => void [x, y]);\n');
+  repo.commitAsOrigin("2026-11-10T12:30:00Z");
+
+  await record();
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+  const rose = await record();
+  const [one] = await parked(alpha.id);
+  assert.ok(one !== undefined, `one increment is parked: ${rose}`);
+  const body = one.fields.body;
+  assert.match(body, /Inverted edge, under the top level: 1 · Alpha → 2 · Gamma\W+the plan records this direction as a dependency\W+the edge back comes only from files of re-exports: packages\/alpha-tools\/src\/barrel\.ts\W*$/m, body);
 });
 
 test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood at its first reading, on later runs while the count stays", async (t) => {

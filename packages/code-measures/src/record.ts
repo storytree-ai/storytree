@@ -13,7 +13,7 @@ import type { MutationPart, Sampled } from "./measures.js";
 import { pairMeasures, pairingText, type MeasureReader, type MeasureRecord } from "./pair.js";
 import { commitOf, readStoryMeasures } from "./read.js";
 import { writeReadings, type MeasureReadingRow, type MeasureReadingsDb } from "./readings.js";
-import { scorecardGroundAt, storyScorecardOf, type Scorecard } from "./scorecard.js";
+import { inversionNote, scorecardGroundAt, storyScorecardOf, type Scorecard } from "./scorecard.js";
 
 type Stories = Parameters<typeof readStoryMeasures>[0]["stories"];
 
@@ -159,7 +159,7 @@ function loopReading({ title, card }: { readonly title: string; readonly card: S
   return [
     `- ${title} at origin/main ${short}: sibling loops rose from ${from} to ${to}.`,
     ...card.readings.cycles.map(({ parent, members }) => `  Loop under ${named(parent)}: ${members.map(named).join(", ")}.`),
-    ...card.readings.inversions.map(({ parent, from: cut, to: into }) => `  Edge to cut, under ${named(parent)}: ${named(cut)} → ${named(into)}.`),
+    ...card.readings.inversions.map(({ parent, from: cut, to: into, ...said }) => `  Inverted edge, under ${named(parent)}: ${named(cut)} → ${named(into)}; ${inversionNote(said)}.`),
   ].join("\n");
 }
 

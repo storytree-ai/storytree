@@ -58,7 +58,7 @@ export async function sandbox(t) {
     await save({ ...world(), failAt });
     await rm(join(root, "calls.jsonl"), { force: true });
     const PATH = [stubs, ...(withNode ? [nodeOnPath] : []), tools].join(delimiter);
-    const done = spawnSync("/bin/bash", [INSTALLER, ...args], { cwd: root, encoding: "utf8", timeout: 60_000, env: { PATH } });
+    const done = spawnSync("/bin/bash", [INSTALLER, ...args], { cwd: root, encoding: "utf8", timeout: 10_000, env: { PATH } });
     const calls = existsSync(join(root, "calls.jsonl")) ? readFileSync(join(root, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
     return { status: done.status, stdout: done.stdout, stderr: done.stderr, lines: done.stdout.split("\n").filter(Boolean), calls };
   };
@@ -106,7 +106,7 @@ export function installed(commands, box) {
     if (folders) {
       for (const path of operands) {
         for (let above = dirname(path); above.startsWith(`${box.home}/`); above = dirname(above)) entries.set(above, { folder: true, owner: invoker });
-        entries.set(path, { folder: true, owner, mode });
+        entries.set(path, { folder: true, owner, mode, made: at });
       }
     } else if (name === "install") {
       for (const source of options.t ? operands : operands.slice(0, -1)) {

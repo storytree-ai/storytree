@@ -2,34 +2,22 @@ import { spawn } from "node:child_process";
 import { mkdir, symlink } from "node:fs/promises";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 
 export const HELPED = ["ghs", "hP4sW8nD2kV6yQ9bM3cT7xL1jR5gF0aZ4eUi"].join("_");
 export const HELPED_NAME = "storytree-automation-box";
 
-export function ask(socket, limitMs = 10_000) {
-  return new Promise((done, fail) => {
-    const client = createConnection(socket);
-    let text = "";
-    const bound = setTimeout(() => {
-      client.destroy();
-      fail(new Error(`no answer closed within ${limitMs} ms: ${JSON.stringify(text)}`));
-    }, limitMs);
-    client.setEncoding("utf8");
-    client.on("data", (chunk) => { text += chunk; });
-    client.on("error", (error) => { clearTimeout(bound); fail(error); });
-    client.on("end", () => { clearTimeout(bound); done(text); });
-  });
-}
+const bound = AbortSignal.timeout.bind(AbortSignal);
 
-export function run(command, args, { input = "", limitMs = 20_000, ...options } = {}) {
-  return new Promise((done, fail) => {
-    const child = spawn(command, args, options);
+export const ask = (socket) => text(createConnection({ path: socket, signal: bound(10_000) }));
+
+export function run(command, args, { input = "", ...options } = {}) {
+  return new Promise((done) => {
+    const child = spawn(command, args, { ...options, timeout: 20_000, killSignal: "SIGKILL" });
     let stdout = "", stderr = "";
-    const bound = setTimeout(() => child.kill("SIGKILL"), limitMs);
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.stderr.on("data", (chunk) => { stderr += chunk; });
-    child.on("error", fail);
-    child.on("close", (status, signal) => { clearTimeout(bound); done({ status, signal, stdout, stderr }); });
+    child.on("close", (status, signal) => { done({ status, signal, stdout, stderr }); });
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });

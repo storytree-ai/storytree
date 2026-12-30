@@ -58,6 +58,10 @@ test("20.9 · the commands make the helper's own system user, add the agents' us
   for (const [path, entry] of entries) {
     if (within(path, COPY)) assert.deepEqual([entry.owner, entry.mode & 0o022], ["root", 0], `${path} is root's to change`);
   }
+  const folder = entries.get(COPY);
+  assert.deepEqual([folder?.folder, folder?.owner, folder?.mode & 0o022], [true, "root", 0], `makes ${COPY} itself, a folder root's to change: ${listed}`);
+  const copiedAt = [...entries].flatMap(([path, entry]) => path !== COPY && within(path, COPY) ? [entry.at] : []);
+  assert.ok(folder.made < Math.min(...copiedAt), `${COPY} is made before anything is put in it: ${listed}`);
 
   const kept = entries.get(KEPT);
   assert.deepEqual([kept?.owner, kept?.mode.toString(8)], [HELPER, "700"], `the App files' folder is the helper's alone: ${listed}`);
@@ -130,20 +134,22 @@ test("20.9 · --apply can be run again over its own install", { skip }, async (t
   assert.equal(readlinkSync(linkIn(box.home)), SOCKET);
 });
 
-test("20.9 · an unknown agents' user, a missing App file or no node is refused before any command, with and without --apply", { skip }, async (t) => {
+test("20.9 · a mistyped argument or none, an unknown agents' user, a missing App file or no node is refused before any command, with and without --apply", { skip }, async (t) => {
   const box = await sandbox(t);
   await box.dryRun(["--agents", AGENT, "--app-files", box.appFiles]);
 
   const refused = async (what, subject, args, options) => {
     for (const all of [args, [...args, "--apply"]]) {
       const done = await subject.run(all, options);
-      assert.notEqual(done.status, 0, `${what}: refused (${all.join(" ")})`);
+      assert.ok(done.status > 0, `${what}: refused (${all.join(" ")}), not left running: status ${done.status}`);
       assert.deepEqual(done.calls, [], `${what}: no command ran`);
       assert.equal(done.stdout, "", `${what}: no command printed`);
       assert.ok(done.stderr.trim(), `${what}: says why`);
     }
   };
 
+  await refused("a mistyped argument", box, [...box.installArgs, "--aply"]);
+  await refused("no argument at all", box, []);
   await refused("an unknown agents' user", box, ["--agents", "nobody-of-that-name", "--app-files", box.appFiles]);
   await refused("an unknown agents' user, undoing", box, ["--undo", "--agents", "nobody-of-that-name"]);
   await refused("a --node that is not there", box, ["--agents", AGENT, "--app-files", box.appFiles, "--node", join(dirname(box.chosenNode), "no-such-node")]);

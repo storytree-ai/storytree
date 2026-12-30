@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,8 +22,7 @@ function effect() {
   const inner = line.slice(line.indexOf("--") + 1);
   const path = inner.at(-1);
   if (!path.startsWith(`${root}${sep}`)) return 0;
-  if (inner[0] === "ln") execFileSync("/usr/bin/ln", inner.slice(1));
-  if (inner[0] === "mkdir") mkdirSync(path, { recursive: true });
+  if (inner[0] === "ln" || inner[0] === "mkdir") execFileSync(`/usr/bin/${inner[0]}`, inner.slice(1));
   if (inner[0] === "rm") rmSync(path, { force: true });
   return 0;
 }

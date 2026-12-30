@@ -229,7 +229,8 @@ async function updateCapability(run: PlanImport, stored: SchemaRecord<"capabilit
   const relinks = !sameMembers(await faceOf(run.records, stored.id), wanted);
   await update(run, stored, { ...fields, ...(relinks ? {} : { dependsOn: stored.fields.dependsOn }) }, relinks ? PLUGIN_CAPABILITY_FIELDS.filter((field) => field !== "dependsOn") : PLUGIN_CAPABILITY_FIELDS, key);
   if (!relinks) return;
-  await applyRelink(run.records, await relink(run.records, { id: stored.id, story: fields.story, face: wanted }, { id: stored.id, story: fields.story, face: wanted }), run.options);
+  const own = { id: stored.id, story: fields.story, face: wanted, listed: stored.fields.dependsOn ?? [] };
+  await applyRelink(run.records, await relink(run.records, own, own), run.options);
   if (run.done.kept.at(-1) === stored.id) run.done.kept.pop();
   if (!run.done.edited.includes(stored.id)) run.done.edited.push(stored.id);
 }

@@ -1,5 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
-
 import { type FieldsOf, SchemaError, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 
 import { facesOf, storyEdges } from "./plan-tree.js";
@@ -32,12 +30,14 @@ export interface Relinked {
   readonly id: string;
   readonly story: string;
   readonly face: readonly string[];
+  readonly listed: readonly string[];
 }
 export interface RelinkPlan {
   readonly id: string;
   readonly add: string[];
   readonly retire: string[];
   readonly cross: string[];
+  readonly listed: readonly string[];
 }
 
 export async function capabilitiesOf(records: SchemaRecords, story: string, pending: readonly PendingPlanChange[] = []): Promise<SchemaRecord<"capability">[]> {
@@ -82,10 +82,24 @@ export async function split(records: SchemaRecords, story: string, dependsOn: re
   return { same: unique.filter((to) => stories.get(to) === story), cross: unique.filter((to) => stories.get(to) !== story) };
 }
 
+async function linked(records: SchemaRecords): Promise<Relinked[]> {
+  const [capabilities, edges] = await Promise.all([records.list("capability"), records.list("edge")]);
+  const known = facesOf(capabilities, storyEdges(capabilities, edges));
+  return capabilities.map(({ id, fields }) => ({ id, story: fields.story, face: known.get(id) ?? [], listed: fields.dependsOn ?? [] }));
+}
+
+export async function linksNow(records: SchemaRecords, id: string): Promise<Pick<Relinked, "face" | "listed">> {
+  return (await linked(records)).find((capability) => capability.id === id) ?? { face: [], listed: [] };
+}
+
 export async function dependentsOf(records: SchemaRecords, id: string): Promise<Relinked[]> {
-  const known = await faces(records);
-  const capabilities = await records.list("capability");
-  return capabilities.filter((capability) => capability.id !== id && (known.get(capability.id) ?? []).includes(id)).map((capability) => ({ id: capability.id, story: capability.fields.story, face: known.get(capability.id) ?? [] }));
+  return (await linked(records)).filter((capability) => capability.id !== id && capability.face.includes(id));
+}
+
+export function relisted(listed: readonly string[], cross: readonly string[]): { remove: { dependsOn: string[] }; add: { dependsOn: string[] } } | undefined {
+  const remove = listed.filter((to) => !cross.includes(to));
+  const add = cross.filter((to) => !listed.includes(to));
+  return remove.length === 0 && add.length === 0 ? undefined : { remove: { dependsOn: remove }, add: { dependsOn: add } };
 }
 
 export async function relink(records: SchemaRecords, capability: Relinked, moved: Relinked): Promise<RelinkPlan> {
@@ -103,12 +117,16 @@ export async function relink(records: SchemaRecords, capability: Relinked, moved
     }
   }
   const add = same.filter((to) => !edges.some((edge) => edge.fields.to === to));
-  return { id: capability.id, add, retire: retire.map((edge) => edge.id), cross: unique.filter((to) => !same.includes(to)) };
+  return { id: capability.id, add, retire: retire.map((edge) => edge.id), cross: unique.filter((to) => !same.includes(to)), listed: capability.listed };
 }
 
 export async function applyRelink(records: SchemaRecords, plan: RelinkPlan, options?: WriteOptions): Promise<void> {
   for (const edge of plan.retire) await records.retire(edge, "its capability no longer depends on that one inside its story", options);
   for (const to of plan.add) await records.create("edge", { from: plan.id, to }, options);
+  const lists = relisted(plan.listed, plan.cross);
+  if (lists === undefined) return;
   const stored = (await records.get(plan.id)) as SchemaRecord<"capability"> | null;
-  if (stored !== null && !isDeepStrictEqual(stored.fields.dependsOn ?? [], plan.cross)) await records.edit(plan.id, { dependsOn: plan.cross }, options);
+  if (stored === null) return;
+  const held = stored.fields.dependsOn ?? [];
+  if (lists.remove.dependsOn.some((to) => held.includes(to)) || lists.add.dependsOn.some((to) => !held.includes(to))) await records.edit(plan.id, {}, { ...options, ...lists });
 }

@@ -803,19 +803,21 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
   const copy = copyCheckout(root, copied, scratch);
   const postgres = new TestPostgres(true, scratch);
   const scene = { root, copy, run, left, env: async () => ({ ...(await postgres.env()), ...options.env }), ...(options.machine === undefined ? {} : { machine: options.machine }) };
-  const measure = async (test: string, env: NodeJS.ProcessEnv): Promise<Set<string>> => {
+  const measure = async (test: string, env: NodeJS.ProcessEnv): Promise<{ found: Set<string>; cut: boolean }> => {
     const coverage = mkdtempSync(path.join(scratch, "st-mutation-coverage-"));
     const found = new Set<string>();
+    let cut = false;
     try {
       const result = await run(copy, [test], left(), { ...env, NODE_V8_COVERAGE: coverage });
-      if (!result.timedOut || left() > 0) unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
+      cut = result.timedOut === true && left() <= 0;
+      if (!cut) unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
       for (const one of loadedFiles(coverage, realpathSync(copy), byFile.keys())) found.add(one);
     } finally {
       try {
         rmSync(coverage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       } catch {}
     }
-    return found;
+    return { found, cut };
   };
   const later: Later[] = [];
   const importing = new Set<string>();

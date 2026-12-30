@@ -814,6 +814,8 @@ type Tool = (args: object, call: object) => Promise<{ text: string; data?: Recor
 
 const TRIAGE_TITLE = "The check self-equal-assertion on trial missed a place: what is the root cause, and is the check worth keeping?";
 
+const NONE_NEEDED = /\bplan has no capability\b[^.]*"22 · Graduated checks"/i;
+
 const partLine = (check: string, part = PART) => `Part on trial: self-equal-assertion, part of ${check}: "${part}"`;
 
 const placesOf = (increment: { readonly fields: { readonly body: string } }) => increment.fields.body.split("\n").filter((line) => line.startsWith("- "));
@@ -872,7 +874,7 @@ test("18.6 · a reviewer's hit that leaks, taken through quality_take, writes no
       assert.deepEqual(placesOf(triage!), [placeLine(change, 30)]);
       assert.equal(triage!.fields.arc, plan.arc);
       assert.deepEqual(triage!.fields.capabilities ?? [], [], "the triage is queued naming no capability");
-      assert.ok(typeof triage!.fields.noneNeeded === "string" && triage!.fields.noneNeeded.trim() !== "", "and carries a none-needed reason, the plan having no 22 · Graduated checks (contract 18.11)");
+      assert.match(triage!.fields.noneNeeded ?? "", NONE_NEEDED, "and carries a none-needed reason saying the plan has no 22 · Graduated checks (contract 18.11)");
       assert.equal(settled.text, `Answered hit ${first.at(30)}: fixed.\n${queuedLine(plan.tautology, triage!.id, plan.arc)}`);
 
       const again = await take(change, 2, [30]);
@@ -1012,7 +1014,7 @@ test("18.11 · with 22 · Graduated checks in the plan, the open triage a settle
   });
 });
 
-test("18.11 · with no 22 · Graduated checks in the plan, the open triage a settled leak queues names no capability and carries a nonblank none-needed reason", async () => {
+test("18.11 · with no 22 · Graduated checks in the plan, the open triage a settled leak queues names no capability and carries a none-needed reason saying the plan has no capability \"22 · Graduated checks\"", async () => {
   await withLibrary(async (library, storytree) => {
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
       const { plan, tools, call, take, triages } = await leakRig(library, storytree, checkout, diff);
@@ -1021,8 +1023,7 @@ test("18.11 · with no 22 · Graduated checks in the plan, the open triage a set
       const [triage, ...extra] = await triages();
       assert.ok(triage !== undefined && extra.length === 0, `one triage queued: ${answered.text}`);
       assert.deepEqual(triage.fields.capabilities ?? [], []);
-      const reason = triage.fields.noneNeeded;
-      assert.ok(typeof reason === "string" && reason.trim() !== "", `a nonblank none-needed reason, got ${JSON.stringify(reason)}`);
+      assert.match(triage.fields.noneNeeded ?? "", NONE_NEEDED, "its none-needed reason says the plan has no 22 · Graduated checks");
     });
   });
 });

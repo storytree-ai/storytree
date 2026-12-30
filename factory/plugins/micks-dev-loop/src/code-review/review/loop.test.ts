@@ -1413,6 +1413,27 @@ test("16.12 · a contract the code slice's latest review found not met stands in
   });
 });
 
+test("16.12 · `quality standing <increment> --drill`, and the tool with drill, name no slice as unreviewed and carry none in their data, while the increment's own standing names both", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const dir = branchCheckout();
+    try {
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      const { verb, tool } = doors(library, storytree, dir);
+      const text = await verb("standing", { increment, drill: true });
+      const answer = await tool("quality_standing", { increment, drill: true });
+      assert.equal(text, "No finding stands: the change is ready for the gate.");
+      assert.equal(answer.text, text);
+      assert.ok(answer.data !== undefined, answer.text);
+      assert.equal("unreviewed" in answer.data, false, JSON.stringify(answer.data));
+    } finally {
+      await removeTemp(dir);
+    }
+  });
+});
+
 test("16.12, 17.1 · quality standing names each slice with no review of the current change, names only the other after one slice is reviewed, and reads ready after a current code and test pair or one whole-change review, with both doors agreeing", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
@@ -1498,22 +1519,71 @@ async function reviewBothSlices(library: Library, reviews: Awaited<ReturnType<ty
   await reviewSlice(library, reviews, qa.sliceChange(increment, "test"), checkout, also);
 }
 
-test("16.12, 17.1 · a merge of a main that changed other production and test files into the change after the reviews leaves both slices reviewed", async () => {
+const STEPS = Array.from({ length: 30 }, (_, index) => `  step(${index + 1});`);
+const MAINS_IMPORTS = Array.from({ length: 8 }, (_, index) => `import { helper${index} } from "./a-module-main-brought-in-number-${index}.js";`);
+
+function paged(heading: string, addedAfter?: number, above: readonly string[] = []): string {
+  const steps = addedAfter === undefined ? STEPS : [...STEPS.slice(0, addedAfter), "  added();", ...STEPS.slice(addedAfter)];
+  return [...above, `export function ${heading}() {`, ...steps, "}", ""].join("\n");
+}
+
+test("16.12, 17.1 · a merge of a main that changed other files, or a distant part of production and test files the branch changes or renames, into the change after the reviews leaves both slices reviewed, and a later branch commit that changes a binary file it adds, or moves an added line elsewhere in its file, reopens that slice", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
     await codeCheck(library);
     const reviews = await openReviews(storytree);
-    const dir = bothSlicesCheckout();
+    const codeChange = qa.sliceChange(increment, "code");
+    const testChange = qa.sliceChange(increment, "test");
+    const dir = branchCheckout();
+    const production = "packages/library/src/long.ts";
+    const tests = "packages/library/src/long.test.ts";
+    const kept = "packages/library/src/kept.ts";
+    const moved = "packages/library/src/moved.ts";
+    const icon = "packages/library/src/icon.bin";
     try {
+      inCheckout(dir, "reset", "-q", "--hard", "origin/main");
+      committed(dir, production, paged("head"));
+      committed(dir, tests, paged("pinned"));
+      committed(dir, kept, paged("kept"));
+      inCheckout(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+      inCheckout(dir, "checkout", "-q", "-b", "lane");
+      committed(dir, production, paged("head", 25));
+      committed(dir, tests, paged("pinned", 25));
+      inCheckout(dir, "mv", kept, moved);
+      committed(dir, moved, paged("kept", 25));
+      committed(dir, icon, "\u0000\u0001\u0002");
       await reviewBothSlices(library, reviews, increment, dir);
-      const branch = inCheckout(dir, "rev-parse", "--abbrev-ref", "HEAD").trim();
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+      const read = worktreeChange(dir).diff;
+
       inCheckout(dir, "checkout", "-q", "-b", "trunk", "origin/main");
       committed(dir, "packages/library/src/other.ts", "export const other = 1;\n");
       committed(dir, "packages/library/src/other.test.ts", "export const otherPinned = 1;\n");
+      committed(dir, production, paged("renamedHead", undefined, MAINS_IMPORTS));
+      committed(dir, tests, paged("renamedPinned", undefined, MAINS_IMPORTS));
+      committed(dir, kept, paged("renamedKept", undefined, MAINS_IMPORTS));
       inCheckout(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
-      inCheckout(dir, "checkout", "-q", branch);
+      inCheckout(dir, "checkout", "-q", "lane");
       inCheckout(dir, "merge", "-q", "--no-edit", "origin/main");
 
+      const similarity = (diff: string) => /^similarity index (\d+)%$/m.exec(diff)?.[1];
+      const merged = worktreeChange(dir).diff;
+      assert.notEqual(similarity(merged), similarity(read), merged);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(dir, icon, "\u0000\u0001\u0003");
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
+      await reviewSlice(library, reviews, codeChange, dir);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(dir, production, paged("renamedHead", 8, MAINS_IMPORTS));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
+      await reviewSlice(library, reviews, codeChange, dir);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+
+      committed(dir, tests, paged("renamedPinned", 8, MAINS_IMPORTS));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+      await reviewSlice(library, reviews, testChange, dir);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
     } finally {
       await removeTemp(dir);
@@ -1720,7 +1790,7 @@ test("16.12, 17.1 · a factory worktree of the increment first committed to afte
   });
 });
 
-test("16.12, 17.1 · the newest review of a slice, its own or the whole change's, decides, so an older one matching the change does not keep it reviewed; a review given only a diff counts until the slice is reviewed again", async () => {
+test("16.12, 17.1 · the newest review of a slice, its own or the whole change's, decides, so an older one matching the change does not keep it reviewed until a brief of that slice, refused as nothing new to review, confirms it, and a later whole-change review outranks that confirmation; a review given only a diff counts until the slice is reviewed again", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
     await codeCheck(library);
@@ -1741,9 +1811,20 @@ test("16.12, 17.1 · the newest review of a slice, its own or the whole change's
       const second = at();
       assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code"]);
 
-      const whole = await reviews.brief(library, increment, worktreeChange(dir));
-      await reviews.take(library.name, increment, clean(whole.checks.map(({ id }) => id), whole.contracts.map(({ id }) => id)));
+      const reviewWhole = async (iteration: number) => {
+        const whole = await reviews.brief(library, increment, worktreeChange(dir));
+        await reviews.take(library.name, increment, clean(whole.checks.map(({ id }) => id), whole.contracts.map(({ id }) => id), {}, iteration));
+      };
+      await reviewWhole(1);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), []);
+      inCheckout(dir, "reset", "-q", "--hard", first);
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
+
+      await assert.rejects(reviews.brief(library, codeChange, worktreeChange(dir)), (error: Error) => /code slice[^]*nothing new to review/.test(error.message));
+      assertUnreviewed(await standingAt(library, storytree, dir, increment), ["test"]);
+
+      inCheckout(dir, "reset", "-q", "--hard", second);
+      await reviewWhole(2);
       inCheckout(dir, "reset", "-q", "--hard", first);
       assertUnreviewed(await standingAt(library, storytree, dir, increment), ["code", "test"]);
 

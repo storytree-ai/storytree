@@ -287,6 +287,24 @@ for (const backend of BACKENDS) {
     await assert.rejects(work.addEdge({ from: speech, to: address }), schemaError("edge", ["from"]), "an edge on a plugin's story is its plan's to write");
   });
 
+  contract("4.42", "a re-import dropping another story's id from a plan capability's dependsOn removes it from the stored ids, keeping the other story's ids and the same-story edge the plan still names", async ({ work, records, transactions }) => {
+    const other = await work.addStory({ title: "Desktop app" });
+    const window = await work.addCapability({ title: "Window", story: other.id });
+    const tray = await work.addCapability({ title: "Tray", story: other.id });
+    const first = await work.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }] });
+    const address = first.added.find((id) => id.startsWith("capability_"))!;
+    const plan = (dependsOn: string[]): PluginPlan => ({ story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }, { title: "2 · Speech", dependsOn, contracts: [] }] });
+    const second = await work.importPluginPlan("voice", plan([address, window.id, tray.id]));
+    const speech = second.added.find((id) => id.startsWith("capability_"))!;
+    assert.deepEqual((await transactions.get(speech))?.fields.dependsOn, [window.id, tray.id]);
+
+    const third = await work.importPluginPlan("voice", plan([address, tray.id]));
+    assert.deepEqual(third.edited, [speech]);
+    assert.deepEqual((await transactions.get(speech))?.fields.dependsOn, [tray.id], "the dropped id is gone from the stored ids and the other stays");
+    assert.deepEqual(await work.dependsOn(speech), [address, tray.id]);
+    assert.deepEqual((await records.list("edge")).map(({ fields }) => fields), [{ from: speech, to: address }]);
+  });
+
   contract("4.43", "importPluginPlan given the numbers its plan's source ever held retires only a live capability or contract among them; any other (one another lane landed after the source was cut) stays live with its id and is reported left, not retired", async ({ work, records }) => {
     const plan = (capabilities: PluginPlan["capabilities"]): PluginPlan => ({ story: { title: "Voice" }, capabilities });
     const address = { title: "1 · The address", contracts: [{ title: "1.1 · A wrong path is answered 404" }, { title: "1.2 · A wrong method is answered 405" }] };

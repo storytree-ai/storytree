@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { pennantOutline, quietColour, quietHsl, sessionColour } from "./claim-mark.js";
+import { sessionColour } from "@storytree/session-management/readings";
+
+import { pennantOutline, quietColour, quietHsl } from "./claim-mark.js";
 
 test("5.8 a quiet holder's colour is a third less saturated and four points darker, on a session's colour or on plain numbers", () => {
   assert.match(sessionColour("session-1"), /^hsl\(\d+, 80%, 68%\)$/, "the form quietColour reads");
@@ -19,11 +21,4 @@ test("5.8 the pennant runs from the pole's top out to its tip and back, and a qu
   assert.ok(Math.abs(widest(quiet)[0] - 17 * 0.42) < 1e-9, "furled to 0.42 of its width");
   assert.ok(widest(quiet)[1] < widest(held)[1], "drooped");
   assert.deepEqual(pennantOutline(0.5, 0)[0], [0.3, 13], "it scales with k");
-});
-
-test("5.8 no session wears red, the alarm colour where red means failing: every hue stays clear of 320° to 30°", () => {
-  for (let n = 0; n < 2000; n++) {
-    const hue = Number(/^hsl\((\d+),/u.exec(sessionColour(`session-${n}`))![1]);
-    assert.ok(hue >= 170 && hue < 320, `session-${n} wears hue ${hue}`);
-  }
 });

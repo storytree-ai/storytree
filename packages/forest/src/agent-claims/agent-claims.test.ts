@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
-import { logReading } from "@storytree/session-management/readings";
-import { claimTints, replayWisps, sessionColour, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
+import { logReading, sessionColour } from "@storytree/session-management/readings";
+import { claimTints, replayWisps, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
 
 const START = Date.UTC(2026, 8, 27, 12);
 const MINUTE = 60_000;

@@ -180,7 +180,14 @@ class ServerConnection implements Storytree {
       if (error instanceof ProjectGoneError) return undefined;
       throw error;
     });
-    if (factory === undefined || (await factory.lineage.factory()).kind === "factory") return factory;
+    if (factory === undefined) return undefined;
+    try {
+      if ((await factory.lineage.factory()).kind === "factory") return factory;
+    } catch (error) {
+      await factory.close();
+      if (await factory.deleted(error)) return undefined;
+      throw error;
+    }
     await factory.close();
     return undefined;
   }
@@ -281,7 +288,7 @@ class ProjectLibrary implements Project {
     this.#cache = recordCache === null ? undefined : new CachedTransactions(new PgTransactions(pool), pool, recordCache, domain);
     this.transactions = recordVersioned(this.#cache ?? new PgTransactions(pool), pool, merged);
     const schema = pluginSchema(kinds, storySchema());
-    const records = factory === undefined ? new SchemaRecords(this.transactions, schema, name) : new InheritedRecords(this.transactions, factory.records, schema, name);
+    const records = factory === undefined ? new SchemaRecords(this.transactions, schema, name) : new InheritedRecords(this.transactions, factory.records, schema, name, factory.deleted);
     this.records = system === undefined ? records : new SwitchedRecords(this.transactions, records, system, schema);
     this.factory = factory;
     this.work = new WorkModel(this.records);

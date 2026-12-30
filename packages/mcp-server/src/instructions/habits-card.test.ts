@@ -14,6 +14,8 @@ import { decisionRights, readStandIns } from "@storytree/project-and-caller";
 import { CONCEPTS } from "@storytree/shown-words";
 import { CONTRACT_DEFINITION, habitsCard } from "./habits.js";
 
+const ADOPTED_STORY_DEFINITION = "A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.";
+
 async function sessionStart(harness = "claude-code", off?: readonly string[]): Promise<{ client: Client; harnessTools: readonly string[]; close(): Promise<void> }> {
   const folder = mkdtempSync(path.join(tmpdir(), "habits-card-"));
   if (off !== undefined) writeFileSync(path.join(folder, "settings.json"), JSON.stringify({ "modules-off": off }));
@@ -164,7 +166,7 @@ test("7.10 the card handed at session start is composed from the guidance each s
   }
 });
 
-test("7.11 the part of the card Claude Code keeps, its first 2,048 characters, tells the agent to plan work the user asks for in storytree before building it, even when the user never mentions storytree (regression: the stable acceptance run's first builds planned nothing, 2026-10-16)", async () => {
+test("7.11 the part of the card Claude Code keeps, its first 2,048 characters, tells the agent to plan work the user asks for in storytree before building it, even when the user never mentions storytree and the work is small, and names a story, capabilities and contracts as what to plan (regression: the stable acceptance run's first builds planned nothing, 2026-10-16)", async () => {
   const session = await sessionStart();
   try {
     const kept = (session.client.getInstructions() ?? "").slice(0, 2048);
@@ -172,6 +174,9 @@ test("7.11 the part of the card Claude Code keeps, its first 2,048 characters, t
       "When the user asks you to build or change something, plan it in storytree before you build it",
       "even when they never mention storytree and the work is small",
     ]) assert.ok(kept.includes(said), `the card's first 2,048 characters lack: ${said}`);
+    const toPlan = kept.split("the work is small")[1]!.split("`queue_increment`")[0]!;
+    for (const noun of [/\bstory\b/i, /\bcapabilities\b|\bcapability\b/i, /\bcontracts\b/i]) assert.match(toPlan, noun, `the card's first 2,048 characters do not name what to plan, ${noun}: ${toPlan}`);
+    assert.ok(!kept.includes("a story for what they will be able to do"), "the kept planning guidance retains the old user-only story definition");
   } finally {
     await session.close();
   }
@@ -189,7 +194,7 @@ test("7.15 the card handed at session start says the layout the map draws for Py
   }
 });
 
-test("7.16 the card handed at session start says to park and claim a change's increment before building it, never afterwards, and to park a small fix that adds or changes no contract on the active arc that owns its part, or on a new arc of its own, titled after it and done once it has landed, with no new story, capability or contract, anything bigger on an arc of its own", async () => {
+test("7.16 the card handed at session start says to park and claim a change's increment before building it, never afterwards, and to park a small fix that adds or changes no contract on the active arc that owns its part, or on a new arc of its own, titled after it and done once it has landed, with no new story, capability or contract, anything bigger on an arc of its own; plan_story's guidance quotes the adopted story definition", async () => {
   const session = await sessionStart();
   try {
     const served = session.client.getInstructions() ?? "";
@@ -197,6 +202,9 @@ test("7.16 the card handed at session start says to park and claim a change's in
       "Queue the change's increment with `queue_increment` and `claim` it before you build, never afterwards to record work already done",
       "A small fix, adding or changing no contract, is one increment with a one-line objective on an active arc that owns its part, else on its own new arc: title and intent the fix's title, end state \"this fix has landed\". It plans no story, capability or contract (it may name one it restores); anything bigger gets its own arc.",
     ]) assert.ok(served.includes(said), `the served card lacks: ${said}`);
+    const planStory = served.split("\n").find((line) => line.startsWith("- Plan a story ")) ?? "";
+    assert.ok(planStory.includes(ADOPTED_STORY_DEFINITION), `plan_story's served guidance lacks the adopted sentence: ${planStory}`);
+    assert.ok(!planStory.includes("something a user can do"), `plan_story's served guidance retains the old user-only definition: ${planStory}`);
   } finally {
     await session.close();
   }

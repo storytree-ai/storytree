@@ -1,0 +1,41 @@
+{
+ "src/app-window/index.ts": {
+  "7": 3
+ },
+ "src/browser/launch.ts": {
+  "2": 144,
+  "3": 39,
+  "4": 13,
+  "5": 48,
+  "6": 10,
+  "7": 9
+ },
+ "src/health-report/index.ts": {
+  "1": 2,
+  "6": 85
+ },
+ "src/output/output.ts": {
+  "1": 2,
+  "3": 18,
+  "4": 48
+ },
+ "src/page/contact-sheet.ts": {
+  "3": 9,
+  "4": 3
+ },
+ "src/page/page.ts": {
+  "3": 21,
+  "4": 7
+ },
+ "src/runner/index.ts": {
+  "5": 8,
+  "6": 5
+ },
+ "src/testing/junit-read.ts": {
+  "6": 35
+ },
+ "src/testing/playwright-run.ts": {
+  "5": 104,
+  "6": 50
+ }
+}

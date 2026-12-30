@@ -3894,3 +3894,180 @@ test("16.12 · a removal made after a flake retry on the same head is put back o
   assert.equal(queue.fixes.length, 1);
   assert.match(queue.fixes[0].brief, /Fix session 1 of 2: /);
 });
+
+const removedOn = (minute, reason) => readPull(pull({ checks: [passed], removed: [ejectedAt(minute, reason)] }), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+const queueRed = (minute, security, checks = security) => ({ at: minutes(minute), commit: `queue${minute}`, parents: ["main", "h1"], checks: [...checks, "verify on Linux"], tests: [],
+  ...(security ? { security } : {}) });
+async function fixFor(t, look) {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = look;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "one fix session");
+  return { brief: b.fixes[0].brief, security: (await saved(b)).fixes[0].security };
+}
+function assertReproducesScan(brief) {
+  const step = /\n- Code scanning \([^]*?(?=\n- |$)/.exec(brief)?.[0];
+  assert.ok(step, `no code-scanning step:\n${brief}`);
+  assert.match(step, /refus|\b403\b/i, "when GitHub refuses the session the alert");
+  assert.match(step, /\bnone\b|\bempty\b|\bno (?:open )?alerts?\b/i, "or lists none on the pull request's ref");
+  assert.match(step, /\bcurl\b[^|`]*\s(?:-[A-KM-Za-z]*L|--location\b)/, "the download follows GitHub's redirect");
+  assert.match(step, /https:\/\/github\.com\/github\/codeql-action\/releases\/latest\/download\/codeql-bundle-linux64\.tar\.gz[^|`]*\|\s*tar\b/);
+  assert.match(step, /\bdatabase\s+create\b/);
+  assert.match(step, /--language[= ]+javascript-typescript\b/);
+  assert.match(step, /--build-mode[= ]+none\b/);
+  assert.match(step, /--source-root[= ]+\S/);
+  assert.match(step, /\bdatabase\s+analyze\b/);
+  assert.match(step, /javascript-code-scanning\.qls\b/);
+  assert.match(step, /--format[= ]+csv\b/);
+  assert.match(step, /--output[= ]+["']?(?:\/|~|\$|<)/, "the results are not written to a path inside the folder the session works in");
+  assert.match(step, /outside\s+the\s+worktree/);
+}
+const NO_SCAN = /codeql-bundle|\bdatabase\s+(?:create|analyze)\b|javascript-code-scanning/;
+
+test("16.14 · a pull request the merge queue removed on failed security checks starts a fix session on the security brief, naming them and how to reproduce a code-scanning alert, recorded as a security one, though the session starts a look after the queue red was read", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.noRoom();
+  b.looks[41] = { ...removedOn(-20), queueReds: [queueRed(-20, ["CodeQL verdict", "secret-check"])] };
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0);
+  b.options.room = async () => true;
+  b.looks[41] = removedOn(-20);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  const { brief } = b.fixes[0];
+  assert.match(brief, /security check \(CodeQL verdict, secret-check\)/);
+  assert.match(brief, /no alert text/);
+  assert.match(brief, /code-scanning\/alerts\?ref=refs\/pull\/41\/merge/);
+  assert.match(brief, /pnpm check:secrets/);
+  assert.doesNotMatch(brief, /--log-failed/, "not the ordinary brief's failing log");
+  assertReproducesScan(brief);
+  assert.equal((await saved(b)).fixes[0].security, true);
+});
+
+test("16.14 · only the failed security checks of the removal the red is for count: an earlier removal's, checks that could not be read and a removal with no security check left get the ordinary brief", async (t) => {
+  const mine = await fixFor(t, { ...removedOn(-20), queueReds: [queueRed(-40, ["secret-check"]), queueRed(-20, ["CodeQL"])] });
+  assert.match(mine.brief, /security check \(CodeQL\)/);
+  assert.doesNotMatch(mine.brief, /check:secrets/, "the earlier removal's secret check is not this red's");
+  assert.equal(mine.security, true);
+
+  for (const [what, look] of Object.entries({
+    "the security check failed on an earlier removal only": { ...removedOn(-20), queueReds: [queueRed(-40, ["CodeQL"]), queueRed(-20, [], [])] },
+    "this removal is one no queue commit is read for": { ...removedOn(-20, "branch_protection_failure"), queueReds: [queueRed(-40, ["CodeQL"])] },
+    "this removal's failed checks could not be read": { ...removedOn(-20), queueReds: [{ ...queueRed(-20, undefined, []), checks: [] }] },
+    "its only code-scanning check analysed nothing": { ...removedOn(-20), queueReds: [queueRed(-20, [], ["CodeQL analyze (c-cpp)"])] },
+  })) {
+    const { brief, security } = await fixFor(t, look);
+    assert.match(brief, /gh run view <run> --log-failed/, what);
+    assert.doesNotMatch(brief, /security check \(|code-scanning\/alerts/, what);
+    assert.doesNotMatch(brief, NO_SCAN, what);
+    assert.equal(security, undefined, what);
+  }
+});
+
+test("16.14 · a pull request's own code-scanning red is told how to reproduce the alert too, and a red of the secret check alone, its own or the queue's, is told no scan", async (t) => {
+  const own = (check) => ({ state: "red", head: "h1", why: `${check} failed`, logs: [], checks: [check], security: [check] });
+  assertReproducesScan((await fixFor(t, own("CodeQL"))).brief);
+  for (const look of [own("secret-check"), { ...removedOn(-20), queueReds: [queueRed(-20, ["secret-check"])] }]) {
+    const { brief } = await fixFor(t, look);
+    assert.match(brief, /pnpm check:secrets/);
+    assert.doesNotMatch(brief, NO_SCAN);
+  }
+});
+
+const QUEUE_TEST = "9.9 · queue-test-marker, a test the queue saw fail";
+const QUEUE_LOG = logged("=== packages/agent-pool ===", "src/alert.ts:41 queue-log-marker", `✖ ${QUEUE_TEST} (9ms)`, "  FAIL    packages/agent-pool — 3 s");
+const QUEUE_TEXT = /queue-(?:log|test)-marker/;
+function queueGh(removals) {
+  const api = `repos/${HOME}`;
+  const removed = removals.map(({ commit, minute }) => ({ createdAt: minutes(minute), reason: "FAILED_CHECKS", beforeCommit: { oid: commit, parents: { nodes: [{ oid: "main" }, { oid: "h1" }] } } }));
+  const routes = {};
+  for (const { commit, run, jobs } of removals) {
+    if (!jobs) continue;
+    routes[`${api}/commits/${commit}/check-runs?per_page=100`] = { check_runs: jobs.map(([name], i) => ({ name, conclusion: "failure", details_url: `https://github.com/${HOME}/actions/runs/${run}/job/${run}${i}` })) };
+    routes[`${api}/actions/runs/${run}`] = { id: run, run_attempt: 1, status: "completed", repository: { full_name: HOME } };
+    routes[`${api}/actions/runs/${run}/jobs?filter=latest&per_page=100`] = { jobs: jobs.map(([name, step], i) => ({ id: Number(`${run}${i}`), name, conclusion: "failure", runner_name: "linux-1",
+      steps: [{ name: "Set up job", conclusion: step === "Set up job" ? "failure" : "success" }, { name: step, conclusion: "failure" }] })) };
+  }
+  return async (args) => {
+    if (args[1] === "graphql") return { stdout: JSON.stringify({ data: { repository: { pullRequest: pull({ checks: [passed], removed }) } } }) };
+    if (/\/actions\/jobs\/\d+\/logs$/.test(args[1])) return { stdout: QUEUE_LOG };
+    if (!(args[1] in routes)) throw new Error(`no route ${args.join(" ")}`);
+    return { stdout: JSON.stringify(routes[args[1]]) };
+  };
+}
+
+test("16.14 · the watcher's read of a merge-queue removal names its failed security jobs, a code-scanning job that failed at a setup step left out, and the fix session it starts is a security one naming those, or an ordinary one when none is left", async (t) => {
+  const unread = { commit: "q790", minute: -50, run: 7900 };
+  const setupOnly = { commit: "q791", minute: -40, run: 7901, jobs: [
+    ["CodeQL analyze (c-cpp)", "Initialize CodeQL"], ["CodeQL verdict", "CodeQL analysed"], ["Analyze (actions)", "Run actions/checkout@v5"], ["verify on Linux", "test"]] };
+  const mixed = { commit: "q792", minute: -30, run: 7902, jobs: [
+    ["CodeQL analyze (javascript-typescript)", "Initialize CodeQL"], ["CodeQL analyze (python)", "Set up job"], ["CodeQL verdict", "Judge new alerts"],
+    ["Analyze (actions)", "Perform CodeQL Analysis"], ["secret-check", "Run actions/checkout@v5"], ["verify on Linux", "test"]] };
+  const read = (gh) => (pr) => lookOnGitHub(pr, { repo: join(tmpdir(), "no-checkout-16-14"), since: minutes(-60), now: () => at, gh });
+
+  const session = async (removals) => {
+    const b = await box(t);
+    await handOff(b);
+    b.options.look = read(queueGh(removals));
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 1);
+    const [{ brief }] = b.fixes;
+    assert.doesNotMatch(brief, QUEUE_TEXT, "the brief holds no text of the queue's failure");
+    assert.doesNotMatch(b.lines.join("\n"), QUEUE_TEXT, "nor do the watcher's log lines");
+    return { brief, security: (await saved(b)).fixes[0].security };
+  };
+  const real = await session([mixed]);
+  const named = /security check \((.*?)\)\. /.exec(real.brief)?.[1];
+  for (const name of ["Analyze (actions)", "CodeQL verdict", "secret-check"]) assert.ok(named?.includes(name), `${name} is named: ${real.brief}`);
+  assert.doesNotMatch(named, /javascript-typescript|python|verify/);
+  assert.equal(real.security, true);
+
+  const look = await read(queueGh([unread, setupOnly, mixed]))(41);
+  assert.deepEqual(look.queueReds?.map((one) => [one.commit, [...one.security ?? []].sort()]), [
+    ["q790", []],
+    ["q791", []],
+    ["q792", ["Analyze (actions)", "CodeQL verdict", "secret-check"]],
+  ]);
+  assert.deepEqual(look.queueReds[2].tests, [QUEUE_TEST], "the queue's failing test is read, so there is text to keep out");
+
+  const setup = await session([setupOnly]);
+  assert.match(setup.brief, /--log-failed/);
+  assert.doesNotMatch(setup.brief, /security check \(|code-scanning\/alerts/);
+  assert.equal(setup.security, undefined);
+});
+
+test("16.15 · a CodeQL verdict that judged nothing, its analysis unfinished or the alerts unread, is rerun with no fix session, then starts an ordinary one; a judged alert, a failed analysis or an open alert stays a security red", async (t) => {
+  const jobOf = (name, step) => ({ name, conclusion: "failure", steps: 6, failed: step });
+  const runsOf = (attempt, ...jobs) => [{ id: 7, attempt, status: "completed", repo: "storytree-ai/storytree", jobs }];
+  const verdictOnly = redChecks(securityCheck("CodeQL verdict", 7, minutes(-5)));
+  const both = redChecks(securityCheck("CodeQL analyze (c-cpp)", 7, minutes(-6)), securityCheck("CodeQL verdict", 7, minutes(-5)));
+
+  for (const [what, scan, jobs] of [
+    ["an analysis that did not finish", both, [jobOf("CodeQL analyze (c-cpp)", "Initialize CodeQL"), jobOf("CodeQL verdict", "CodeQL analysed")]],
+    ["alerts that could not be read", verdictOnly, [jobOf("CodeQL verdict", "Read the alerts")]],
+  ]) {
+    const b = await box(t);
+    const reruns = [];
+    b.options.rerun = async (run) => { reruns.push(run.id); };
+    await handOff(b);
+    for (const attempt of [1, 2]) {
+      b.looks[41] = scanSetup(scan, runsOf(attempt, ...jobs), undefined);
+      await watchOnce(b.options);
+    }
+    assert.deepEqual(reruns, [7, 7], `${what}: rerun below three attempts`);
+    assert.equal(b.fixes.length, 0, `${what}: with no fix session`);
+    b.looks[41] = scanSetup(scan, runsOf(3, ...jobs), undefined);
+    await watchOnce(b.options);
+    assert.deepEqual(reruns, [7, 7], `${what}: no rerun once spent`);
+    assert.equal(b.fixes.length, 1, what);
+    assert.match(b.fixes[0].brief, /--log-failed/, `${what}: an ordinary fix session`);
+    assert.doesNotMatch(b.fixes[0].brief, /code-scanning\/alerts/, what);
+    assert.equal((await saved(b)).fixes[0].security, undefined, what);
+  }
+
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Judge new alerts")), undefined), verdictOnly, "a verdict that judged a new alert");
+  assert.deepEqual(scanSetup(both, runsOf(1, jobOf("CodeQL analyze (c-cpp)", "Perform CodeQL Analysis"), jobOf("CodeQL verdict", "CodeQL analysed")), undefined), both, "a failed analysis proper");
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Read the alerts")), 2), verdictOnly, "an open alert on the pull request's ref");
+});

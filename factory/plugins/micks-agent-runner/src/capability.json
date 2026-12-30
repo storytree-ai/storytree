@@ -4,6 +4,7 @@
     "claude-kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "engine.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "exemptions-watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "flake-retry.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "github-app.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "health.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
     "interface.d.mts": "23 · storytree loads this plugin in agent-pool's place, through its declared interface",

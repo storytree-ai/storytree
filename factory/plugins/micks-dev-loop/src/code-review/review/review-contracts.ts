@@ -1,13 +1,15 @@
-import { existsSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
+import { changedFiles } from "@storytree/base-dev-loop/test-scope";
 import type { HistoryEntry, Library, PendingChange, PluginPlan, PluginPlanHeld } from "@storytree/library";
 import { capabilitiesOfFiles } from "@storytree/map/code-survey";
 
 import type { Slice } from "../checks/checks.js";
 import { capabilityNumberOf, checkoutOf, pluginPlans, type planChanges } from "./review-git.js";
 import { numberNamed } from "./review-touched.js";
-import type { Brief, PluginRead, PluginReader, RecordEntry, Writer } from "./review-types.js";
+import type { Brief, PluginRead, PluginReader, RecordEntry, WorktreeChange, Writer } from "./review-types.js";
 
 const RANGES: readonly (readonly [RegExp, string])[] = [
   [/\bzoom/i, "zoomed out, the whole view in the window, and zoomed in close: the check holds as it zooms"],
@@ -62,6 +64,35 @@ export function writtenRecords(entries: readonly HistoryEntry[], change: string,
     const head = { record: entry.recordId, type: entry.type, title: typeof fields["title"] === "string" ? fields["title"] : entry.recordId };
     return entry.action === "retired" ? { ...head, action: "retired", reason: entry.reason ?? "no reason given" } : { ...head, action: entry.action, fields };
   });
+}
+
+export async function refuseUnlisted(library: Library, increment: string, { root, mark }: Pick<WorktreeChange, "root" | "mark">): Promise<void> {
+  const listed = ((await library.get(increment))?.fields as { capabilities?: string[] } | undefined)?.capabilities ?? [];
+  if (listed.length === 0 || root === undefined || mark === undefined) return;
+  const { capabilitiesOf, importRewritesOnly, unlistedCapabilities } = await import("@storytree/repo-checks/capability-list");
+  const readBase = (file: string): string | undefined => {
+    try {
+      return execFileSync("git", ["show", `${mark.from}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    } catch {
+      return undefined;
+    }
+  };
+  const readText = (file: string): string | undefined => {
+    try {
+      return readFileSync(join(root, file), "utf8");
+    } catch {
+      return readBase(file);
+    }
+  };
+  const touched = changedFiles(root, mark.from);
+  const rewrites = importRewritesOnly(root, touched, mark.from);
+  const tree = await library.projectTree({ pendingOf: increment });
+  const owners = await capabilitiesOf(root, touched.filter((file) => !rewrites.has(file)), tree, { readText, readBase });
+  const unlisted = unlistedCapabilities(owners, listed, tree);
+  if (unlisted.length === 0) return;
+  const lines = unlisted.map(({ capability, title, files }) => `  ${title} (${capability}): ${files.join(", ")}`);
+  const list = [...listed, ...unlisted.map(({ capability }) => capability)].join(",");
+  throw new Error(`No brief was issued: this checkout's change edits capabilities ${increment} does not list:\n${lines.join("\n")}\nList each if the increment changes it (\`storytree arc increment edit ${increment} --capabilities ${list}\`, or the edit_plan tool), or take the change out of this branch.`);
 }
 
 export async function crossedFields(library: Library, fields: unknown, root: string, files: readonly string[]): Promise<unknown> {

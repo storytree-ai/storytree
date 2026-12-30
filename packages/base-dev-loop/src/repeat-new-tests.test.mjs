@@ -74,6 +74,20 @@ test("6.1 · the tests a change adds are its numbered tests whose titles open on
       "c.test.mjs › 3.5 · it\u2019s \"escaped\"", "c.test.mjs › 3.6 · below a regex holding a quote", "d.test.mjs › 5.1 · uncommitted"]);
 });
 
+test("6.1 · a numbered added test is still found below a regex whose character class holds a slash and a quote, and below a division followed by an array left open at its line's end", (t) => {
+  const { dir, git } = repository(t, { "src/c.mjs": `export const c = 1;\n` });
+  write(dir, {
+    "e.test.mjs": `const cls = /[/']/;\n`
+      + `test("7.1 · below a class holding a slash and a quote", () => { cls.test('x'); });\n`
+      + `const share = sum\n  / [count++ / '/'.length,\n  1].length;\n`
+      + `test("7.2 · below a bracket left open at its line's end", () => { use('x'); });\n`,
+  });
+  git("add", "-A");
+
+  assert.deepEqual(changeNewTests(dir).map(({ line, test }) => `${line} ${test}`),
+    ["2 7.1 · below a class holding a slash and a quote", "6 7.2 · below a bracket left open at its line's end"]);
+});
+
 test("6.2 · each new test runs five times through the test entry, old tests never; a failure among the repeats fails the run naming it flaky, and no new test runs nothing", (t) => {
   const { dir, git } = repository(t, { "a.test.mjs": `import { test } from "node:test";\ntest("1.1 · old", () => { throw new Error("an old test ran"); });\n` });
   writeFileSync(path.join(dir, "entry.mjs"), ENTRY);

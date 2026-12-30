@@ -34,8 +34,12 @@ export class HealthReporter implements Reporter {
 
   onEnd(): void {
     const ran = (this.suite?.allTests() ?? []).filter(test => test.results.length > 0);
-    const rows = ran.length > 0 ? ran.map(row) : this.errors.map(error => this.unloaded(error));
+    const rows = ran.length > 0 ? [...ran.map(row), ...this.errors.map(error => this.outside(error))] : this.errors.map(error => this.unloaded(error));
     writeFileSync(this.options.outputFile, `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n${rows.join("\n")}\n</testsuites>\n`);
+  }
+
+  private outside(error: TestError): string {
+    return testcase("an error outside any test", this.testDir, failure(error.message ?? error.value ?? "", error.stack ?? ""));
   }
 
   private unloaded(error: TestError): string {

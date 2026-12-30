@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const PROGRAM = "packages/map/src/survey-measures/benchmark.ts";
@@ -39,17 +39,7 @@ execFileSync("git", ["add", "-A"], { cwd: surveyed, env });
 const treeFile = path.join(temp, "tree.json");
 writeFileSync(treeFile, JSON.stringify({ arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-shop", title: "1 · Value" }] }] }));
 
-function start(folder) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join(folder, PROGRAM), surveyed, treeFile], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (folder) => runNode(["--import", import.meta.resolve("tsx"), path.join(folder, PROGRAM), surveyed, treeFile], { cwd: ROOT, env, timeout: 90_000 });
 
 function reading({ status, stdout, stderr }) {
   if (stdout === "") return { status, stderr, survey: "nothing printed" };

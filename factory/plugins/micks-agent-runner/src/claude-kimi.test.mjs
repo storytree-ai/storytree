@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 import { claudeKimi } from "./claude-kimi.mjs";
 
@@ -27,17 +26,11 @@ async function setup(t, { secrets = { KIMI_API_KEY: "secret-kimi-key" }, kimi } 
   return home;
 }
 
-function run(home, { env = {}, args = [], stdin = "", fakeExit = 0 } = {}) {
+async function run(home, { env = {}, args = [], stdin = "", fakeExit = 0 } = {}) {
   const command = [process.execPath, "-e", fake, "--"];
   const caller = { PATH: process.env.PATH, HOME: home, FAKE_EXIT: String(fakeExit), ...env };
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["-e", driver(home, caller, args, command)], { env: { PATH: process.env.PATH }, stdio: ["pipe", "pipe", "pipe"] });
-    let stdout = "", stderr = "";
-    child.stdout.on("data", (c) => { stdout += c; }); child.stderr.on("data", (c) => { stderr += c; });
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stdout, stderr }));
-    child.stdin.end(stdin);
-  });
+  const { status, stdout, stderr } = await runNode(["-e", driver(home, caller, args, command)], { env: { PATH: process.env.PATH }, input: stdin });
+  return { code: status, stdout, stderr };
 }
 
 const expected = (baseUrl, model, window, key) => ({
@@ -105,13 +98,7 @@ test("22.6 · claude-kimi with a secrets.json that is not valid JSON and no KIMI
 
 test("22.6 · the script run directly, as box/claude-kimi runs it, with no KIMI_API_KEY names KIMI_API_KEY and exits non-zero", async (t) => {
   const home = await setup(t, { secrets: null });
-  const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(import.meta.dirname, "claude-kimi.mjs"), "--help"], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home }, stdio: ["ignore", "pipe", "pipe"] });
-    let stderr = "";
-    child.stderr.on("data", (c) => { stderr += c; });
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stderr }));
-  });
-  assert.notEqual(result.code, 0);
+  const result = await runNode([join(import.meta.dirname, "claude-kimi.mjs"), "--help"], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home } });
+  assert.notEqual(result.status, 0);
   assert.match(result.stderr, /KIMI_API_KEY/);
 });

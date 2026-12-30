@@ -92,8 +92,17 @@ test("5.2 · text far longer than one read, of two, three and four byte characte
 });
 
 test("5.2 · the answer waits for the streams to close, holding what is written to them after the program itself has exited", async () => {
-  const later = 'setTimeout(() => { process.stdout.write("late out"); process.stderr.write("late err"); }, 500)';
-  const answer = await runNode(["-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(later)}], { detached: true, windowsHide: true, stdio: ["ignore", "inherit", "inherit"] }).unref();`]);
+  const later = `const program = Number(process.argv[1]);
+const looking = setInterval(() => {
+  try {
+    process.kill(program, 0);
+  } catch {
+    clearInterval(looking);
+    process.stdout.write("late out");
+    process.stderr.write("late err");
+  }
+}, 10);`;
+  const answer = await runNode(["-e", `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(later)}, String(process.pid)], { detached: true, windowsHide: true, stdio: ["ignore", "inherit", "inherit"] }).unref();`]);
 
   assert.deepEqual(answer, { status: 0, signal: null, stdout: "late out", stderr: "late err" });
 });

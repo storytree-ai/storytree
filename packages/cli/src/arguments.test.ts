@@ -5,14 +5,14 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runNode } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const home = mkdtempSync(path.join(tmpdir(), "storytree-arguments-home-"));
 process.env.STORYTREE_HOME = home;
 const { run } = await import("./door/index.js");
-after(() => rmSync(home, { recursive: true, force: true }));
+after(() => removeTemp(home));
 
 function pnpmStorytree(...words: string[]) {
   const pnpm = process.env.npm_execpath;

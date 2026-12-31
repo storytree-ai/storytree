@@ -161,6 +161,8 @@ async function startSource(): Promise<Source> {
   psql("postgres", `create database "storytree-voice" owner storytree_library`);
   psql("storytree-voice", "create table heard (item text primary key); alter table heard owner to storytree_library; grant select, insert on heard to storytree_voice");
   psql("storytree-voice", `insert into heard values ('${HEARD}')`);
+  psql("postgres", `create database "storytree-quality" owner storytree_library`);
+  psql("storytree-quality", "create table hit (found text); insert into hit values ('a reviewer hit')");
   psql("storytree_storytree", "grant usage on schema public to storytree_voice; grant select on all tables in schema public to storytree_voice");
 
   writeFileSync(join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: `postgres://storytree_library@127.0.0.1:${port}/postgres` } }));
@@ -208,12 +210,14 @@ async function mainRun() {
     { tool: "copy" },
   ];
   const { increment, pictures } = newIncrement();
+  mkdirSync(pictures);
+  chmodSync(pictures, 0o755);
   const before = from.snapshot();
   try {
     const output = await withEnv(env, () => hear({ increment, ask: JSON.stringify(steps) }, ROOT));
     const left = ofRun(mark, factory);
-    const files = existsSync(pictures) ? readdirSync(pictures).map((name) => ({ name, text: readFileSync(join(pictures, name), "utf8") })) : [];
-    return { factory, output, files, left, temp: filesUnder(temp), before, after: from.snapshot(), disk };
+    const files = existsSync(pictures) ? readdirSync(pictures).map((name) => ({ name, text: readFileSync(join(pictures, name), "utf8"), mode: statSync(join(pictures, name)).mode & 0o777 })) : [];
+    return { factory, output, files, folderMode: statSync(pictures).mode & 0o777, left, temp: filesUnder(temp), before, after: from.snapshot(), disk };
   } finally {
     web.close();
   }
@@ -239,7 +243,7 @@ function answers(run: Ran) {
     long: savedOnce(run, "the long answer", (text) => text.startsWith("LONG-START")),
     who: json("the door's own account", "repo"),
     reach: json("what the door could reach", "web"),
-    copy: savedOnce(run, "where the copy was", (text) => text.trimStart().startsWith("[")),
+    copy: json("where the copy was", "folders"),
   };
 }
 
@@ -280,11 +284,26 @@ test("15.103 · a `quality hear` run changes nothing in the databases it copies,
   assert.equal(run.after, run.before, "the source is as it was, though the steps wrote an FYI and a mark");
   assert.deepEqual(JSON.parse(saved.reach.text), { socket: "refused", source: "refused", web: "refused", disk: "refused" });
   assert.ok(!existsSync(run.disk), "nothing the door wrote is on disk");
-  const copies = JSON.parse(saved.copy.text) as string[];
+  const copies = (JSON.parse(saved.copy.text) as { folders: string[] }).folders;
   assert.ok(copies.length > 0, "the door found the data folder of the copy it read");
   assert.deepEqual(copies.filter((folder) => existsSync(folder)), [], "no copy is left");
   assert.deepEqual(run.left.map(({ argv }) => argv), [], "no process of the run is left");
   assert.deepEqual(run.temp, [], "no file is left in the temp folder");
+});
+
+test("15.102 · `quality hear` saves each answer readable by this account alone, a 0600 file in a 0700 folder, though the pictures folder stood open to others before the run", ON_THE_BOX, async () => {
+  const run = await (ran ??= mainRun());
+  answers(run);
+
+  assert.equal(run.folderMode.toString(8), "700");
+  assert.deepEqual(run.files.filter(({ mode }) => mode !== 0o600).map(({ name, mode }) => `${name} ${mode.toString(8)}`), []);
+});
+
+test("15.102 · the copy `quality hear` gives its door holds the library's databases and the door's own, and not the QA ledger's", ON_THE_BOX, async () => {
+  const run = await (ran ??= mainRun());
+
+  const { databases } = JSON.parse(answers(run).copy.text) as { databases: string[] };
+  assert.deepEqual(databases, ["storytree-activity", "storytree-voice", "storytree_storytree"]);
 });
 
 function checkoutWithDoor(): string {

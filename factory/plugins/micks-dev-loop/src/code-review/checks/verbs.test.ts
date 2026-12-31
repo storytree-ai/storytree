@@ -14,7 +14,7 @@ test("14.3 · Quality assurance declares the `quality` verbs the command line mo
   assert.equal(family!.name, "quality");
   assert.equal(family!.order, 10);
   const verbs = new Map(family!.verbs.map((one) => [(one.command as { name: string }).name, one]));
-  assert.deepEqual([...verbs.keys()], ["checks", "ledger", "load", "brief", "take", "drives", "on-main", "false-alarm", "answer", "standing", "grant", "panel", "graduate", "kill"]);
+  assert.deepEqual([...verbs.keys()], ["checks", "ledger", "load", "brief", "take", "drives", "on-main", "false-alarm", "hear", "answer", "standing", "grant", "panel", "graduate", "kill"]);
   assert.deepEqual(Object.fromEntries([...verbs].flatMap(([name, one]) => ("twin" in one.tool && one.tool.twin !== undefined ? [[name, one.tool.twin]] : []))), {
     checks: "quality_checks", ledger: "quality_ledger", load: "quality_load", brief: "quality_brief", take: "quality_take", drives: "quality_drives", "on-main": "quality_on_main", "false-alarm": "quality_false_alarm", answer: "quality_answer", standing: "quality_standing", grant: "quality_grant", panel: "quality_panel", graduate: "graduate_check",
   }, "each command names the tool this package serves its job under, so the doors learner reads the two as one verb");

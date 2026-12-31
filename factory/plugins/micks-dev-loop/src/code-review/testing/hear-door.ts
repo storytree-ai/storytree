@@ -122,7 +122,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<Said> 
       disk: keeps(String(args["disk"])),
     }));
   }
-  if (name === "copy") return said(JSON.stringify(copyFolders()));
+  if (name === "copy") return said(JSON.stringify({ folders: copyFolders(), databases: sql("postgres", "select datname from pg_database where datname like 'storytree%'").sort() }));
   if (name === "die") process.exit(3);
   if (name === "hang") {
     process.title = `hear-hang ${copyFolders().join(",")}`;

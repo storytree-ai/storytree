@@ -2317,6 +2317,27 @@ test("16.10 · a failed subtest the FAIL row does not list is still read beside 
   assert.equal(read.where[VICTIM], "packages/library");
 });
 
+const PASSED_WITH_MARK = "✔ 4.65 · a unit killed for a hung file reads as that file's failure alone: a file the kill cut short, whose ✖ line has no failed subtest of its own, is no failing test, and a failed subtest's ✖ line is still read (0.4427ms)";
+
+test("16.9 · in a plugin's log only a line that starts with the failure mark is a failed test: a passing title or printed output holding the mark is not one, and an indented failure or one behind gh's job and step columns still is", () => {
+  const read = (log) => readFailures([ci([job("verify on Linux", log)])], reachOf([]));
+  const red = read(logged("=== factory/plugins/micks-agent-runner ===", PASSED_WITH_MARK, "the watcher printed ✖ 9.9 · a quoted line (1ms)", "✖ 3.5 · a lane launches (9ms)", "  FAIL    factory/plugins/micks-agent-runner — 3 s"));
+  assert.deepEqual(red.tests, ["3.5 · a lane launches"]);
+  assert.deepEqual(red.where, { "3.5 · a lane launches": "factory/plugins/micks-agent-runner" });
+  assert.deepEqual(read(logged("    ✖ 3.6 · a nested test fails (4ms)")).tests, ["3.6 · a nested test fails"], "an indented failure");
+  assert.deepEqual(read(`verify on Linux\tRun the gate\t${logged("✖ 3.7 · a column test fails (5ms)")}`).tests, ["3.7 · a column test fails"], "a failure behind the job and step columns");
+  assert.deepEqual(read(`verify on Linux\tRun the gate\t${logged("the watcher printed ✖ 9.8 · a quoted column line (1ms)")}`).tests, [], "printed output behind the job and step columns");
+});
+
+test("16.10 · a unit killed for a hung file reads as that file's failure alone when its log holds a passing test whose title holds the failure mark", () => {
+  const unit = "factory/plugins/micks-agent-runner";
+  const hung = `${unit}/src/watch.test.mjs`;
+  const killed = `killed; ${hung}: its last reported test ended, and its process sat idle without exiting`;
+  const read = readFailures([ci([job("verify on Linux", logged(`=== ${unit} ===`, PASSED_WITH_MARK, `  FAIL    ${unit} — failed after 9 s, ${killed}`))])], reachOf([]));
+  assert.deepEqual(read.tests, [hung]);
+  assert.deepEqual(read.where, { [hung]: unit });
+});
+
 test("16.9 · a plugin under factory/plugins/ is a unit of its own: in the pull request's reach when it changes it and outside it when it does not, with its failed tests placed under its package or single-file heading and in the repeat pass", () => {
   const changed = reachOf(["factory/plugins/session-manager/src/run.ts", "factory/plugins/README.md", "packages/library/src/a.ts"]);
   assert.deepEqual([...changed].sort(), ["factory/plugins/session-manager", "packages/library"]);

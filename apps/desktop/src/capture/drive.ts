@@ -46,7 +46,7 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
     const driven = (async () => drive({ home, pgdata, process: child }))();
     const outcome = await Promise.race([driven.then(value => ({ value }), (error: unknown) => ({ error })), failed]);
     if ("value" in outcome) return outcome.value;
-    const exit = child.pid === undefined ? undefined : await Promise.race([exited, new Promise<undefined>(resolve => { exitWait = setTimeout(() => resolve(undefined), EXIT_WAIT_MS); })]);
+    const exit = await Promise.race([exited, new Promise<undefined>(resolve => { exitWait = setTimeout(() => resolve(undefined), EXIT_WAIT_MS); })]);
     if (exit === undefined) throw outcome.error;
     exit.cause = outcome.error;
     throw exit;

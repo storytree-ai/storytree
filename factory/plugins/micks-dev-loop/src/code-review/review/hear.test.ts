@@ -632,3 +632,13 @@ test("15.104 · `quality hear` names only what is missing: bubblewrap, or Postgr
     assert.doesNotMatch(noPostgres, /bubblewrap|bwrap/i);
   }
 });
+
+test("15.103 · a `quality hear` run in which the dump of one database fails after it has written fails, naming that database and what the dump said, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
+  const shim = scratch("hear-shim-");
+  writeFileSync(join(shim, "pg_dump"), `#!/bin/sh\ncase " $* " in *" -d storytree-voice "*) ${PG}/pg_dump "$@"; echo 'pg_dump: error: HEAR-DUMP-BROKE part way' >&2; exit 1;; esac\nexec ${PG}/pg_dump "$@"\n`);
+  chmodSync(join(shim, "pg_dump"), 0o755);
+
+  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), shim);
+
+  assert.match(said, /storytree-voice[^\n]*HEAR-DUMP-BROKE part way/);
+});

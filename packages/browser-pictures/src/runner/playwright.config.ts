@@ -1,4 +1,5 @@
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type { PlaywrightTestConfig, ReporterDescription } from "@playwright/test";
 
@@ -8,12 +9,12 @@ const { root, files, output, results, timeoutMs, titles, reporters = [] } = JSON
 process.env.CAPTURE_CHANNEL ??= "chrome";
 const shared = browserTests({ testDir: root, output, ...(results === undefined ? {} : { results }) });
 const listed = files.map(file => path.resolve(root, file));
+const picker: ReporterDescription[] = titles?.length ? [[fileURLToPath(new URL("./title-picker.ts", import.meta.url)), { titles }]] : [];
 
 export default {
   ...shared,
   respectGitIgnore: true,
   testMatch: listed.map(file => new RegExp(`^${file.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}$`)),
-  reporter: [["line"], ...((shared.reporter ?? []) as ReporterDescription[]).map(([reporter, options]): ReporterDescription => [reporter, { ...options, files: listed }]), ...reporters.map(reporter => [reporter] as [string])],
+  reporter: [...picker, ["line"], ...((shared.reporter ?? []) as ReporterDescription[]).map(([reporter, options]): ReporterDescription => [reporter, { ...options, files: listed }]), ...reporters.map(reporter => [reporter] as [string])],
   ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
-  ...(titles?.length ? { grep: titles.map(title => new RegExp(title.replace(/^\^/, "(?:^| )"))) } : {}),
 } satisfies PlaywrightTestConfig;

@@ -8,6 +8,7 @@ export const UNIT_LIMIT_MS = 180_000;
 const CLOUD_UNIT_LIMIT_MS = 810_000;
 export const UNIT_LIMIT_FLOOR_MS = 60_000;
 export const UNIT_LIMIT_CEILING_MS = 900_000;
+const BROWSER_FILE_MS = 60_000;
 export const LEARN_FROM_PASSES = 5;
 export const RECENT_PASSES = 20;
 const limitsFile = (home) => path.join(home, "test-limits.json");
@@ -30,7 +31,7 @@ export function statedLimit(root, unit) {
   }
 }
 
-export function unitLimit(unit, { root = checkout, home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1 } = {}) {
+export function unitLimit(unit, { root = checkout, home = defaultHome(), platform = process.platform, arch = process.arch, env = process.env, jobs = 1, browserFiles } = {}) {
   const here = readJsonLines(path.join(home, "test-timings.jsonl")).filter((row) => row.unit === unit && row.platform === platform && row.arch === arch);
   const rows = here.filter((row) => (row.jobs ?? 1) === jobs);
   const set = readLimits(home)[unit];
@@ -49,6 +50,12 @@ export function unitLimit(unit, { root = checkout, home = defaultHome(), platfor
     const stated = statedLimit(root, unit);
     if (stated > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, stated), "its package.json's testLimitMs"];
     if (anyPasses.length > 0 && twiceSlowest(anyPasses) > ms) [ms, source] = [Math.min(UNIT_LIMIT_CEILING_MS, twiceSlowest(anyPasses)), "twice its slowest pass, too few to learn from"];
+  }
+  if (browserFiles !== undefined && !set) {
+    const base = defaultUnitLimit(env);
+    if (base.ms > ms) [ms, source] = [base.ms, base.source];
+    if (browserFiles * BROWSER_FILE_MS > ms) [ms, source] = [browserFiles * BROWSER_FILE_MS, `${BROWSER_FILE_MS / 1000} s a browser file`];
+    ms = Math.min(UNIT_LIMIT_CEILING_MS, ms);
   }
   const lastPass = rows.findLastIndex((row) => row.result === "pass");
   const kills = rows.slice(lastPass + 1).filter((row) => row.timedOut).length;

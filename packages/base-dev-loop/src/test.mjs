@@ -339,7 +339,7 @@ function nodeAttempt(env, unit) {
 
 function browserAttempt(env) {
   sayNotForBrowserTests({ junit: false });
-  const limit = unitLimit(BROWSER_UNIT, { jobs });
+  const limit = unitLimit(BROWSER_UNIT, { jobs, browserFiles: browserFiles.length });
   const testLimit = namedFilesLimit(browserFiles, { jobs, moves }).test;
   return () => runFiles(env, { unit: BROWSER_UNIT, files: browserFiles, limit, testLimit, runner: browser });
 }
@@ -354,7 +354,7 @@ async function runNamed(env) {
   if (chosen.length === 0 || nodeFiles.length > 0) runs.push(await runFiles(env, { args: report?.args ?? nodeArgs, files: [], limit: named.unit, testLimit: named.test }));
   if (chosen.length > 0 && !interrupted) {
     sayNotForBrowserTests({ junit: report.asked });
-    const learned = unitLimit(BROWSER_UNIT, { jobs });
+    const learned = unitLimit(BROWSER_UNIT, { jobs, browserFiles: chosen.length });
     const limit = learned.ms > named.unit.ms ? { ms: learned.ms, source: `${learned.source} for ${BROWSER_UNIT}` } : named.unit;
     const run = await runFiles(env, { files: chosen, limit, testLimit: named.test, runner: browser, junit: report.asked });
     report.write(run.junit);

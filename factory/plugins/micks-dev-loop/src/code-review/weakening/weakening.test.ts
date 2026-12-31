@@ -1536,7 +1536,7 @@ test("25.11 · a weakening whose lost assertion the change makes word for word a
   }
 });
 
-test("25.11 · a weakening whose test file's origin/main version passed its replay on the change's code carries confirms replayed, kept when its assertion is also made word for word, and none when its replay failed, timed out, or the weakening is a failing replay itself", async () => {
+test("25.11 · a weakening whose test file's origin/main version passed its replay on the change's code carries confirms replayed, kept when its assertion is also made word for word, and none when its replay failed, timed out, or the weakening is a failing replay itself, and the report names as passed only the files whose replay passed", async () => {
   const PINNED_BEFORE = lines(...HEAD, "test(\"8.7 · pinned\", () => { assert.equal(one(), 1); });");
   const { dir, base } = replayCheckout({
     [REPLAYED]: [lines(...HEAD, "test(\"8.6 · pair\", () => { assert.equal(one(), 1); assert.equal(five(), 5); });"), lines(...HEAD, "test(\"8.6 · pair\", () => { assert.equal(one(), 1); });")],
@@ -1561,6 +1561,7 @@ test("25.11 · a weakening whose test file's origin/main version passed its repl
       { file: PINNED, kind: "re-pinned", confirms: undefined },
       { file: REPLAYED, kind: "removed", confirms: "replayed" },
     ]);
+    assert.deepEqual(report.passed?.toSorted(), [BOTH, REPLAYED]);
   } finally {
     await removeTemp(dir);
   }
@@ -1569,16 +1570,20 @@ test("25.11 · a weakening whose test file's origin/main version passed its repl
 const SPLIT_FILE = "packages/demo/src/split.test.mjs";
 const SHOWN = (file: string, what: string, confirms?: "kept" | "replayed"): Weakening => ({ file, line: 1, kind: "removed", test: "8.1 · pair", what, ...(confirms === undefined ? {} : { confirms }) });
 
+async function keptAt(storytree: Parameters<typeof openReviews>[0], project: string, change: string, iteration: number, report: object): Promise<void> {
+  await (await storytree.ownDatabase(LEDGER_DATABASE)).query(
+    "INSERT INTO quality_mutations (project, change, iteration, report) VALUES ($1, $2, $3, $4) ON CONFLICT (project, change, iteration) DO UPDATE SET report = EXCLUDED.report",
+    [project, change, iteration, JSON.stringify(report)],
+  );
+}
+
 async function weakened(library: Library, storytree: Parameters<typeof openReviews>[0], weakenings: readonly Weakening[], read: string | ReturnType<typeof worktreeChange> = DIFF) {
   const increment = await plan(library);
   const reviews = await openReviews(storytree);
   await reviews.brief(library, increment, read);
   await reviews.take(library.name, increment, { review: 1, checks: [], contracts: [] });
   const report: WeakeningReport = { ran: true, weakenings, tests: [...new Set(weakenings.map(({ file }) => file))], edited: 1, replayed: 1, notRun: [], ms: 1 };
-  await (await storytree.ownDatabase(LEDGER_DATABASE)).query(
-    "INSERT INTO quality_mutations (project, change, iteration, report) VALUES ($1, $2, 1, $3) ON CONFLICT (project, change, iteration) DO UPDATE SET report = EXCLUDED.report",
-    [library.name, increment, JSON.stringify({ weakenings: { own: report, outside: [] } })],
-  );
+  await keptAt(storytree, library.name, increment, 1, { weakenings: { own: report, outside: [] } });
   const hits = await recordWeakenings(storytree, library.name, increment, 1);
   return { increment, reviews, hits: hits.filter(({ check }) => check === TEST_WEAKENING) };
 }
@@ -1993,6 +1998,56 @@ test("25.11 · a rejection marked no weakening is recorded with the report's con
   });
 });
 
+const passing = (weakenings: readonly Weakening[], tests: readonly string[], passed: readonly string[]): WeakeningReport => ({ ran: true, weakenings, tests, passed, edited: tests.length, replayed: tests.length, notRun: [], ms: 1 });
+
+test("25.11 · a fails-on-change hit rejected and not accepted is refused as no weakening, with nothing written, while the change's newest weakened-test report does not pass its file, and once it does is recorded with the confirmation, still standing and judged by the next review; a later pass clears no other kind of hit", async () => {
+  await withLibrary(async (library, storytree) => {
+    const fails: Weakening = { file: FROM, line: 1, kind: "fails-on-change", test: "8.1 · pair", what: `${FROM}'s origin/main version fails on the change's code: "8.1 · pair", so the change alters what it protected` };
+    const { increment, reviews, hits: [failing, removed] } = await weakened(library, storytree, [fails, SHOWN(TO, "`assert.equal(five(), 5)` is gone")]);
+    const ledger = await openLedger(storytree);
+    const row = async (id: number) => (await ledger.rows(library.name)).hits.find((hit) => hit.id === id)!;
+    const claim = (id: number) => ledger.answer(library.name, id, { answer: "rejected", reason: "the replay passes now", noWeakening: true });
+    const unconfirmed = (error: unknown) => /restore/.test((error as Error).message) && /real reason/.test((error as Error).message) && /owner/.test((error as Error).message);
+    const refuses = async (id: number, why: string) => {
+      const was = await row(id);
+      await assert.rejects(claim(id), unconfirmed, why);
+      assert.deepEqual(await row(id), was, why);
+    };
+    const kept = (iteration: number, own: WeakeningReport, outside: readonly { folder: string; report: WeakeningReport }[] = []) => keptAt(storytree, library.name, increment, iteration, { weakenings: { own, outside } });
+    await ledger.answer(library.name, failing!.id, { answer: "rejected", reason: "the replay was broken" });
+    await ledger.answer(library.name, removed!.id, { answer: "rejected", reason: "the decision moved it" });
+
+    await kept(2, passing([fails], [FROM, TO], [TO]));
+    await refuses(failing!.id, "the newest report still lists the file as failing");
+    await kept(3, passing([], [FROM, TO], [FROM, TO]));
+    await kept(4, passing([], [FROM, TO], [TO]));
+    await refuses(failing!.id, "only an older report passed the file, and the newest did not replay it");
+    await kept(5, passing([], [TO], [TO]));
+    await refuses(failing!.id, "the newest report no longer lists the file");
+    await kept(6, passing([], [FROM], [FROM]), [{ folder: "/outside", report: passing([], [FROM], []) }]);
+    await refuses(failing!.id, "one report of the newest lists the file and does not pass it");
+
+    await kept(7, passing([], [FROM, TO], [FROM, TO]));
+    await keptAt(storytree, library.name, increment, 8, {});
+    await refuses(removed!.id, "a later pass confirms a fails-on-change hit only");
+    await claim(failing!.id);
+    const confirmed = await row(failing!.id);
+    assert.deepEqual([confirmed.answer, confirmed.claim, confirmed.accepted], ["rejected", "no-weakening", false]);
+    assert.match(confirmed.reason!, /^the replay passes now\. .*origin\/main version passes on the change's code/);
+    const both = [failing!.id, removed!.id].sort();
+    assert.deepEqual((await reviews.standing(library.name, increment)).map(({ id }) => id).sort(), both);
+    assert.deepEqual([...(await reviews.brief(library, increment, DIFF)).judge].sort(), both);
+  });
+});
+
+test("25.11 · the weakened-test report's text gives one line for each test file whose origin/main version passed its replay, saying it passes on the change's code, whether or not the report lists a weakening", () => {
+  for (const weakenings of [[], [SHOWN(TO, "`assert.equal(five(), 5)` is gone")]]) {
+    const text = weakeningText(passing(weakenings, [FROM, TO, DROPPED], [FROM, DROPPED]));
+    const said = text.split("\n").filter((line) => /origin\/main(?:'s)? version passes on the change's code/.test(line) && line.includes(".test.mjs"));
+    assert.deepEqual(said.map((line) => [FROM, TO, DROPPED].filter((file) => line.includes(file)).join()).sort(), [DROPPED, FROM], text);
+  }
+});
+
 test("25.11 · a weakened-test hit a brief set apart as another branch's, answered rejected as no weakening, is confirmed by the report that found it and recorded with the confirmation", async () => {
   await withLibrary(async (library, storytree) => {
     const dir = branchCheckout();
@@ -2063,7 +2118,7 @@ test("25.4 · the weakened-test report's recording sentence says an entry whose 
 
 const LAUNCHERS = ["systemd-run", "systemctl", "claude", "codex"];
 
-test("25.12 · a replayed test file launches nothing real on the machine the report runs on: systemd-run, systemctl, claude and codex are refused ahead of any other on its PATH, and its user service bus points nowhere", { skip: process.platform === "win32" && "platform:posix: the launchers, refusing and fake, are shell scripts" }, async () => {
+test("25.12 · a replayed test file launches nothing real on the machine the report runs on: systemd-run, systemctl, claude and codex are refused ahead of any other on its PATH, its user service bus points nowhere, and it names no systemd unit (no INVOCATION_ID)", { skip: process.platform === "win32" && "platform:posix: the launchers, refusing and fake, are shell scripts" }, async () => {
   const fakes = mkdtempSync(join(tmpdir(), "qa-weakening-fakes-"));
   const outer = mkdtempSync(join(tmpdir(), "qa-weakening-outer-"));
   const recording = join(outer, "recording");
@@ -2080,7 +2135,7 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
     `test("9.1 · launches", () => {`,
     `  for (const name of ${JSON.stringify(LAUNCHERS)}) spawnSync(name, ["--version"], { stdio: "ignore" });`,
     `  const refused = spawnSync("systemd-run", ["--version"], { encoding: "utf8" });`,
-    `  writeFileSync(${JSON.stringify(written)}, JSON.stringify({ path: process.env.PATH ?? null, status: refused.status, error: refused.error?.code ?? null, stderr: refused.stderr ?? null, runtime: process.env.XDG_RUNTIME_DIR ?? null, bus: process.env.DBUS_SESSION_BUS_ADDRESS ?? null }));`,
+    `  writeFileSync(${JSON.stringify(written)}, JSON.stringify({ path: process.env.PATH ?? null, status: refused.status, error: refused.error?.code ?? null, stderr: refused.stderr ?? null, runtime: process.env.XDG_RUNTIME_DIR ?? null, bus: process.env.DBUS_SESSION_BUS_ADDRESS ?? null, unit: process.env.INVOCATION_ID ?? null }));`,
     "});",
   ].join("\n") + "\n";
   const dir = mkdtempSync(join(tmpdir(), "qa-weakening-launch-"));
@@ -2093,16 +2148,17 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
   rmSync(join(dir, "packages/demo/src/launch.test.mjs"));
   git("add", "-A");
   git("commit", "-qm", "change");
-  const was = { path: process.env["PATH"], runtime: process.env["XDG_RUNTIME_DIR"], bus: process.env["DBUS_SESSION_BUS_ADDRESS"] };
+  const was = { path: process.env["PATH"], runtime: process.env["XDG_RUNTIME_DIR"], bus: process.env["DBUS_SESSION_BUS_ADDRESS"], unit: process.env["INVOCATION_ID"] };
   try {
     process.env["PATH"] = `${fakes}${delimiter}${was.path ?? ""}`;
     process.env["XDG_RUNTIME_DIR"] = outer;
     process.env["DBUS_SESSION_BUS_ADDRESS"] = `unix:path=${join(outer, "bus")}`;
+    process.env["INVOCATION_ID"] = "0123456789abcdef0123456789abcdef";
     const report = await weakeningReport(dir, base, { budgetMs: 10 * 60_000 });
     assert.ok(report.ran, JSON.stringify(report));
     assert.equal(report.replayed, 1, JSON.stringify(report));
     assert.ok(existsSync(written), "the replay wrote out nothing");
-    const seen = JSON.parse(readFileSync(written, "utf8")) as { path: string | null; status: number | null; error: string | null; stderr: string | null; runtime: string | null; bus: string | null };
+    const seen = JSON.parse(readFileSync(written, "utf8")) as { path: string | null; status: number | null; error: string | null; stderr: string | null; runtime: string | null; bus: string | null; unit: string | null };
     assert.equal(existsSync(recording) ? readFileSync(recording, "utf8") : "", "");
     assert.equal(seen.error, null, `systemd-run could not be reached: ${seen.error}`);
     assert.ok(seen.status !== null && seen.status !== 0, `systemd-run was not refused: ${seen.status}`);
@@ -2115,8 +2171,9 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
     assert.notEqual(seen.bus, `unix:path=${join(outer, "bus")}`);
     const socket = /^unix:path=([^,]+)/.exec(seen.bus ?? "")?.[1];
     assert.ok(socket === undefined || !existsSync(socket), `DBUS_SESSION_BUS_ADDRESS ${seen.bus} names a socket that exists`);
+    assert.equal(seen.unit, null, `the replay names the systemd unit ${seen.unit}`);
   } finally {
-    for (const [name, value] of [["PATH", was.path], ["XDG_RUNTIME_DIR", was.runtime], ["DBUS_SESSION_BUS_ADDRESS", was.bus]] as const) {
+    for (const [name, value] of [["PATH", was.path], ["XDG_RUNTIME_DIR", was.runtime], ["DBUS_SESSION_BUS_ADDRESS", was.bus], ["INVOCATION_ID", was.unit]] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }

@@ -120,11 +120,20 @@ export async function contractsNumbered(library: Library, word: string): Promise
 }
 
 export async function contractsListed(library: Library, number: string, contracts: readonly SchemaRecord<"contract">[]): Promise<string> {
-  const lines = await Promise.all(contracts.map(async ({ id, fields }) => {
-    const capability = fields.capability ?? ((await library.get(fields.edge!)) as SchemaRecord<"edge">).fields.from;
-    const owner = ((await library.get(capability)) as SchemaRecord<"capability">).fields.story;
-    const story = (await library.get(owner)) as SchemaRecord<"story">;
-    return `  ${id}  ${fields.title}  (story "${story.fields.title}", ${story.id})`;
-  }));
+  const lines = await Promise.all(contracts.map(async ({ id, fields }) => `  ${id}  ${fields.title}  (${await storyAbove(library, fields)})`));
   return [`${contracts.length} contracts carry the number ${number}:`, ...lines].join("\n");
+}
+
+async function storyAbove(library: Library, { capability, edge }: SchemaRecord<"contract">["fields"]): Promise<string> {
+  const none = (retired: string) => `no live story: ${retired} is no longer live`;
+  let owner = capability;
+  if (owner === undefined) {
+    const link = (await library.get(edge!)) as SchemaRecord<"edge"> | null;
+    if (link === null) return none(edge!);
+    owner = link.fields.from;
+  }
+  const part = (await library.get(owner)) as SchemaRecord<"capability"> | null;
+  if (part === null) return none(owner);
+  const story = (await library.get(part.fields.story)) as SchemaRecord<"story"> | null;
+  return story === null ? none(part.fields.story) : `story "${story.fields.title}", ${story.id}`;
 }

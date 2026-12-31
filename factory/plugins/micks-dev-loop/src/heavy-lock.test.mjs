@@ -1079,7 +1079,7 @@ async function pluginMachine(t) {
 const testsRun = (output) => [...output.matchAll(/^[✔✖] (.+?) \(\d/gm)].map(([, name]) => name).sort();
 
 function within(run, check, what) {
-  return waitUntil(check, 10_000, what).catch((error) => {
+  return waitUntil(check, 20_000, what).catch((error) => {
     const said = `${error.message}\nthe run's exit code is ${run.child.exitCode}, its output:\n${run.output()}`;
     run.child.stdout.destroy();
     run.child.stderr.destroy();

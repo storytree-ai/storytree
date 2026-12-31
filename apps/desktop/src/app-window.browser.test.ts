@@ -9,11 +9,16 @@ import { experimentalAppWindow } from "@storytree/browser-pictures";
 import { expect, test } from "@storytree/browser-pictures/runner";
 import { removeTemp, scaled } from "@storytree/test-waits";
 
+// @ts-expect-error: a plain .mjs script, outside the typed source
 import { throwawayApp } from "../throwaway-app.mjs";
 
 const ENTRIES = ["./door/main.ts", "./door/preload.ts", "./door/page.ts"];
 const desktop = fileURLToPath(new URL("..", import.meta.url));
 const STORY = "The only story in this library";
+
+interface Library {
+  openProject(name: string): Promise<{ addStory(story: { title: string }): Promise<unknown> }>;
+}
 
 function build(): void {
   for (const entry of ENTRIES) assert.ok(existsSync(new URL(entry, import.meta.url)), `the app has no entry file ${entry}`);
@@ -28,7 +33,7 @@ test("1.57 · the built app, started on a library holding one story, shows one w
   const kept = process.env.STORYTREE_HOME;
   const throwaway = await throwawayApp("storytree-app-window-");
   try {
-    await throwaway.seeded(async storytree => {
+    await throwaway.seeded(async (storytree: Library) => {
       const project = await storytree.openProject("smoke");
       await project.addStory({ title: STORY });
     });

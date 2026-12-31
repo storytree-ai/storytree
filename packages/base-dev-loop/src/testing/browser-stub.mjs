@@ -102,10 +102,10 @@ async function run() {
       const result = resultOf(entry, options.timeoutMs);
       test.results.push(result);
       await tell("onTestBegin", test, result);
-      if (entry.wait !== undefined) await new Promise((done) => setTimeout(done, entry.wait));
       if (entry.result === "open") continue;
       if (entry.result === "interrupt") process.kill(process.ppid, "SIGINT");
       if (entry.result === "hang" || entry.result === "interrupt") {
+        process.stdout.write("stub hangs\n");
         setInterval(() => {}, 1_000);
         await new Promise(() => {});
       }

@@ -375,7 +375,7 @@ test("4.57 · once the run is stopped no further file is started, the results so
   assert.deepEqual(readdirSync(directory).map((folder) => JSON.parse(readFileSync(path.join(directory, folder, "result.json"), "utf8")).code).sort(), [0, 1], run.output);
 });
 
-test("4.57 · a file run by itself is killed at what is left of the unit's deadline, and the joined run counts as timed out, names each test still running by its describe block, and keeps every file's skips and the whole time", async (t) => {
+test("4.57 · a file run by itself is given what is left of the unit's deadline and killed when it passes, and the joined run counts as timed out, names each test still running by its describe block, and keeps every file's skips and the whole time", async (t) => {
   const at = browserCheckout(t, {
     [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.2 · is skipped", result: "skip" }]),
     [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
@@ -391,10 +391,27 @@ test("4.57 · a file run by itself is killed at what is left of the unit's deadl
     return stubBrowser(options);
   };
 
-  const before = performance.now();
-  const run = await runBrowserUnit({ root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser, unitLimitMs: 70_000, hold: true });
-  const real = performance.now() - before;
-  assert.ok(real < 40_000, `the last file had 8 s of the deadline left and ran ${real} ms: ${run.output}`);
+  const real = globalThis.setTimeout;
+  const deadlines = [];
+  let pass;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...rest) => {
+    if (!(ms > 5_000)) return real(callback, ms, ...rest);
+    deadlines.push(ms);
+    pass = callback;
+    return real(() => {}, 0);
+  });
+  const onSpawn = (child) => {
+    let said = "";
+    child.stdout.on("data", (chunk) => {
+      said += chunk;
+      if (!said.includes("stub hangs")) return;
+      said = "";
+      pass();
+    });
+  };
+
+  const run = await runBrowserUnit({ root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser, unitLimitMs: 70_000, hold: true, onSpawn });
+  assert.deepEqual(deadlines, [70_000, 70_000, 70_000, 8_000], run.output);
   assert.deepEqual(at.starts().map(({ files }) => files), [[A, B, C], [A], [B], [C]], run.output);
   assert.equal(run.timedOut, true, run.output);
   assert.equal(run.code, 1, run.output);

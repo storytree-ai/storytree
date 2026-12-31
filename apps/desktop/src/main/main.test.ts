@@ -388,3 +388,14 @@ test("4.13 · 4.24 · 1.12 · in an installed copy that follows releases, while 
   await app.ask("storytree:set-sign-in", false);
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: false });
 });
+
+test("4.13 · 4.24 · 1.12 · once the library has failed for good and the window shows the problem, the gear's install choice, update channel, sign-in and update status still answer", { timeout: 120_000 }, async (t) => {
+  const library = await libraryThatRefusesThePassword(t);
+  const app = await running(t, [], {}, library);
+  await app.until(() => app.loaded.some((url) => new URL(url).searchParams.get("problem")?.includes("refused the password")), "the page to show the library's problem", 30_000);
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: false, choice: { mode: "quiet" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: false, channel: "stable" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: false, on: false });
+  const updates = await app.ask("storytree:check-for-updates", "status") as { phase: string };
+  assert.equal(updates.phase, "unavailable");
+});

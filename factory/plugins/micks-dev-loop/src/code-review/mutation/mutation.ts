@@ -18,7 +18,7 @@ import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
 import { judgeEachEdited, keepNamedWhole, movedInto, passingIn, STANDS_WHOLE } from "./edited.js";
 import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, resultsIn, watchStop, type Planting, type ProbeReading, type ProbeTargets, type Unbroken } from "./probe.js";
-import { BROWSER_TEST, pythonTests, readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
+import { chooseTests, pythonTests, readCommandGraph, TEST, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
 import { textAt } from "./old-text.js";
@@ -131,7 +131,6 @@ export type MutationReport =
   | { readonly ran: false; readonly reason: string };
 
 const CODE = /\.[cm]?[jt]sx?$/;
-const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const TEST_SUPPORT = /(?:^|\/)testing\//;
 const DECLARATION = /\.d\.[cm]?ts$/;
 const NUMBERED_TEST = /\b(?:test|it|describe)\s*\(\s*["'`](?:([a-z][a-z0-9-]*)\s+)?(\d+)\.\d+\b/g;
@@ -425,8 +424,6 @@ function addedTests(diff: string): string[] {
   return added;
 }
 
-const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;
-
 export function unitOf(file: string): string | undefined {
   return folderOf(file) ?? /^(?:infra|plugins)\/[^/]+(?=\/)/.exec(file.replace(/\\/g, "/"))?.[0];
 }
@@ -511,33 +508,8 @@ export function readReach(root: string, folders: readonly string[]): Reach {
     }
     return order;
   };
-  const runnable = (file: string): boolean => TEST.test(file) && !BROWSER_TEST.test(file);
-  const tests = (file: string, cap = TEST_CAP): string[] => {
-    const reached = closure(file).filter(runnable);
-    const own = [...new Set([...reached.filter((one) => unitOf(one) === unitOf(file)), ...measured(file).filter(runnable)])];
-    return own.length > 0 ? own : reached.slice(0, cap);
-  };
-  const texts = new Map(files.map((file) => [file.path, file.text]));
-  const downstream = (file: string, cap = TEST_CAP) => selectDownstream(
-    [...new Set([file, ...closure(file).filter((one) => unitOf(one) === unitOf(file))].flatMap((one) => [...(commands.dependents.get(one) ?? [])]))].filter((one) => unitOf(one) !== unitOf(file) && !BROWSER_TEST.test(one)),
-    closure(file).filter((one) => runnable(one) && unitOf(one) !== unitOf(file)),
-    cap,
-  );
   return {
-    tests,
-    candidates: (file) => {
-      const named = new Set(tests(file));
-      const segments = file.split("/");
-      const naming = (test: string): boolean => {
-        const text = texts.get(test) ?? "";
-        return text.includes(file) || segments.every((segment) => ["\"", "'", "`"].some((quote) => text.includes(`${quote}${segment}${quote}`)));
-      };
-      return [...texts.keys()].filter((test) => runnable(test) && !named.has(test) && (unitOf(test) === unitOf(file) || (unitOf(file) === undefined && naming(test))))
-        .filter((test) => [test, ...closure(test, imports)].some((one) => UNSEEN_LOAD.test(texts.get(one) ?? ""))).sort();
-    },
-    browser: (file) => [...new Set([...closure(file), ...measured(file)])].filter((one) => BROWSER_TEST.test(one)).sort(),
-    downstream: (file, cap) => downstream(file, cap).selected,
-    downstreamFallback: (file, cap) => downstream(file, cap).fallback,
+    ...chooseTests({ files, imports, commanded: commands.dependents, closure, measured }),
     damage: (file) => closure(file).filter((one) => !TEST.test(one) && !TEST_SUPPORT.test(one)).length,
     sources: (test) => closure(test, imports).filter((one) => mutable(one) && unitOf(one) === unitOf(test)),
   };

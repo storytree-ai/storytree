@@ -870,16 +870,23 @@ test("13.18 a light-slot waiter whose slots never change holder gives up after i
 async function separateFullHolder(t, what = "lag-measure") {
   const machine = commandMachine(t);
   const reader = await leaseReader(t, machine.dir);
+  const stopFile = path.join(machine.dir, "stop-full-holder");
   const holder = machine.start(["--input-type=module", "-e", `
+    import { existsSync } from 'node:fs';
     import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
-    await acquireHeavyLock({ root: process.cwd(), what: ${JSON.stringify(what)}, log: () => {} });
-    console.log('holding'); setInterval(() => {}, 1000);
+    const release = await acquireHeavyLock({ root: process.cwd(), what: ${JSON.stringify(what)}, log: () => {} });
+    console.log('holding');
+    const timer = setInterval(async () => { if (existsSync(${JSON.stringify(stopFile)})) { clearInterval(timer); await release(); } }, 25);
   `]);
   await until(() => holder.output().includes("holding"));
   const [held] = await reader.tickets();
   assert.ok(held?.heldAt, holder.output());
   assert.equal(held.pid, holder.child.pid);
-  return { ...machine, holder, held, tickets: reader.tickets };
+  const leave = async () => {
+    writeFileSync(stopFile, "stop");
+    assert.equal((await finished(holder)).code, 0, holder.output());
+  };
+  return { ...machine, holder, held, leave, tickets: reader.tickets };
 }
 
 const OLD_FACTORY = fileURLToPath(new URL("./testing/old-factory/", import.meta.url));
@@ -1071,16 +1078,32 @@ async function pluginMachine(t) {
 
 const testsRun = (output) => [...output.matchAll(/^[✔✖] (.+?) \(\d/gm)].map(([, name]) => name).sort();
 
-async function unqueued(run) {
-  await waitUntil(() => run.child.exitCode !== null || /waiting for/.test(run.output()), 30_000, "the run to end or wait");
-  assert.doesNotMatch(run.output(), /waiting for/);
+function within(run, check, what) {
+  return waitUntil(check, 20_000, what).catch((error) => {
+    const said = `${error.message}\nthe run's exit code is ${run.child.exitCode}, its output:\n${run.output()}`;
+    run.child.stdout.destroy();
+    run.child.stderr.destroy();
+    assert.fail(said);
+  });
+}
+
+async function finished(run) {
+  let closed = false;
+  run.done.finally(() => { closed = true; }).catch(() => {});
+  await within(run, () => closed, "the run to end");
   return run.done;
+}
+
+async function unqueued(run) {
+  await within(run, () => run.child.exitCode !== null || /waiting for/.test(run.output()), "the run to end or wait");
+  assert.doesNotMatch(run.output(), /waiting for/);
+  return finished(run);
 }
 
 const namesFolder = (folder) => new RegExp(`${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\\\/]?\\.?[\\w-])`);
 
 test("13.21 the factory's test run reads a path from the folder the run works in, the plugin's own, else from the factory root, and runs what it names there alone", { timeout: 180_000 }, async (t) => {
-  const { root, plugin, writeTests, run, holder, held, tickets } = await pluginMachine(t);
+  const { root, plugin, writeTests, run, held, leave, tickets } = await pluginMachine(t);
   writeTests("plugins/fake/src/named.test.mjs", "named");
   writeTests("plugins/fake/src/shared.test.mjs", "shared, the plugin's");
   writeTests("src/shared.test.mjs", "shared, the root's");
@@ -1096,8 +1119,8 @@ test("13.21 the factory's test run reads a path from the folder the run works in
   }
   assert.deepEqual(await tickets(), [held], "the holder keeps its lease");
 
-  killTree(holder.child);
-  const folder = await run(plugin, "src").done;
+  await leave();
+  const folder = await finished(run(plugin, "src"));
   assert.equal(folder.code, 0, folder.output);
   assert.deepEqual(testsRun(folder.output), ["named", "shared, the plugin's"], folder.output);
 });
@@ -1116,7 +1139,7 @@ test("13.21 a path found in neither the folder the run works in nor the factory 
 });
 
 test("13.22 --test-name-pattern=<pattern> runs only the tests whose name matches, of a named file under a light slot and, with no path, of every plugin under the whole lease", { timeout: 120_000 }, async (t) => {
-  const { root, writeTests, run, holder, held, tickets } = await pluginMachine(t);
+  const { root, writeTests, run, held, leave, tickets } = await pluginMachine(t);
   writeTests("plugins/fake/src/named.test.mjs", "the door=open case", "the door=shut case");
   writeTests("plugins/other/src/other.test.mjs", "another door=open case", "another door=shut case");
 
@@ -1126,12 +1149,12 @@ test("13.22 --test-name-pattern=<pattern> runs only the tests whose name matches
   assert.deepEqual(await tickets(), [held], "the holder keeps its lease");
 
   const every = run(root, "--test-name-pattern=door=open");
-  await waitUntil(() => every.child.exitCode !== null || /waiting for/.test(every.output()), 30_000, "the run to end or wait");
+  await within(every, () => every.child.exitCode !== null || /waiting for/.test(every.output()), "the run to end or wait");
   assert.equal(every.child.exitCode, null, every.output());
   assert.match(every.output(), /waiting for/);
   assert.doesNotMatch(every.output(), /light slot/);
-  killTree(holder.child);
-  const ended = await every.done;
+  await leave();
+  const ended = await finished(every);
   assert.equal(ended.code, 0, ended.output);
   assert.deepEqual(testsRun(ended.output), ["another door=open case", "the door=open case"], ended.output);
 });

@@ -1,9 +1,7 @@
-import { userInfo } from "node:os";
 import path from "node:path";
 
-import type { ClientConfig } from "pg";
-
-import { verb, VerbRefusal, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
+import { connectionString } from "@storytree/library";
+import { verb,VerbRefusal, type VerbFamilies, type VerbPlace } from "@storytree/library/verbs";
 import { readLibrary, storytreeHome } from "@storytree/project-and-caller";
 
 import type { OnDatabase, SharedOptions } from "./workspaces.js";
@@ -18,22 +16,16 @@ const ARM_INPUTS = {
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-const SOCKET_FOLDER = "/var/run/postgresql";
-
-export function localAdmin(address: string, database: string): ClientConfig {
-  const port = new URL(address).port;
-  return { host: SOCKET_FOLDER, port: port === "" ? 5432 : Number(port), user: userInfo().username, database };
-}
-
 async function cluster<T>(body: (admin: import("pg").Client, server: string, shared: SharedOptions) => Promise<T>): Promise<T> {
   const library = readLibrary();
   if (library.location !== "postgres" || !LOOPBACK.has(new URL(library.address).hostname)) {
     throw new VerbRefusal("An experiment's arms are made on the Postgres cluster that holds your library, on this machine: run this where the library setting is a postgres address on 127.0.0.1 (the Mint box).");
   }
   const pg = (await import("pg")).default;
-  const admin = new pg.Client(localAdmin(library.address, "postgres"));
+  const signedIn = (database: string) => new pg.Client({ connectionString: connectionString({ address: library.address }, database) });
+  const admin = signedIn("postgres");
   const onDatabase: OnDatabase = async (database, inside) => {
-    const client = new pg.Client(localAdmin(library.address, database));
+    const client = signedIn(database);
     await client.connect();
     try {
       return await inside(client);

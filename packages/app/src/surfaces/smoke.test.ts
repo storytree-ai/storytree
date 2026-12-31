@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, NodeHealth } from "@storytree/library";
+import type { Library } from "@storytree/library";
 
 import { smokeProblems } from "./smoke.js";
+
+type AnnotatedTree = Awaited<ReturnType<Library["projectTree"]>>;
+type AnnotatedStory = AnnotatedTree["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
+type NodeHealth = AnnotatedStory["health"];
 
 const HEALTH: NodeHealth = { reported: { state: "not-checked" }, verified: { state: "not-checked" } };
 const capability = (id: string, title: string): AnnotatedCapability => ({ id, title, dependsOn: [], proposed: true, contracts: [], health: HEALTH, status: "proposed" });

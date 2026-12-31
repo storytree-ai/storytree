@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
@@ -21,7 +22,7 @@ test("10.1 a story with capabilities and a contract prints in order with stored 
     const unnumbered = await library.editCapability(thankYou.id, { title: "Thank-you page" });
     assert.ok(unnumbered);
     const contract = await library.addContract({ title: "Rejects an email with no @", capability: capability.id });
-    await library.reportHealth(contract.id, "passing", { by: "agent" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "agent" });
 
     const ran = await world.run(["tree"]);
 
@@ -119,9 +120,9 @@ test("10.4 each capability's line gives its word, and for one not healthy its re
     const done = await library.addCapability({ title: "Thank-you page", story: story.id });
     const shown = await library.addContract({ title: "2.1 · Says thank you", capability: done.id });
     for (const built of [form, done]) await library.setProposed(built.id, false);
-    await library.recordVerified(good.id, "passing");
-    await library.recordVerified(owner.id, "not-checked", { skip: "owner" });
-    await library.recordVerified(shown.id, "passing");
+    await contractHealth(library).recordVerified(good.id, "passing");
+    await contractHealth(library).recordVerified(owner.id, "not-checked", { skip: "owner" });
+    await contractHealth(library).recordVerified(shown.id, "passing");
 
     const ran = await world.run(["tree"]);
 
@@ -140,7 +141,7 @@ test("10.6 in a project whose health nothing verifies, each part gives the agent
     const form = await library.addCapability({ title: "Email form", story: story.id });
     const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.setProposed(form.id, false);
-    await library.reportHealth(check.id, "passing", { by: "agent" });
+    await contractHealth(library).reportHealth(check.id, "passing", { by: "agent" });
 
     const ran = await world.run(["tree"]);
 
@@ -202,7 +203,7 @@ test("ci-health 3.31 `storytree health worklist` prints the oldest three capabil
     const form = await library.addCapability({ title: "Email form", story: story.id });
     const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.setProposed(form.id, false);
-    await library.recordVerified(check.id, "failing", { by: "storytree test run on CI", note: "0/1 tests passed; first failure: ENOENT: no such file or directory, at commit 6c38737" });
+    await contractHealth(library).recordVerified(check.id, "failing", { by: "storytree test run on CI", note: "0/1 tests passed; first failure: ENOENT: no such file or directory, at commit 6c38737" });
     let previous = form.createdAt;
     for (const title of ["Password rules", "Thank-you page", "Welcome email"]) {
       await waitUntil(() => Date.now() > Date.parse(previous), 5_000, `the clock to pass ${previous}`);
@@ -221,7 +222,7 @@ test("ci-health 3.31 `storytree health worklist` prints the oldest three capabil
     assert.equal(at("Welcome email"), -1, ran.stdout);
     assert.match(ran.stdout, /1 more wait/);
 
-    await library.markVerifiedPending(check.id, { by: "storytree test run on CI", note: "a test run at commit abc123 is recording it" });
+    await contractHealth(library).markVerifiedPending(check.id, { by: "storytree test run on CI", note: "a test run at commit abc123 is recording it" });
     const held = await world.run(["health", "worklist"]);
     assert.equal(held.code, 0, held.stderr);
     assert.ok(!held.stdout.includes(form.id), held.stdout);
@@ -237,7 +238,7 @@ test("10.9 `storytree plan` prints what the show_plan tool answers: each story, 
     const story = await library.addStory({ title: "Visitor can sign up" });
     const form = await library.addCapability({ title: "Email form", story: story.id });
     const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
-    await library.reportHealth(check.id, "passing", { by: "agent" });
+    await contractHealth(library).reportHealth(check.id, "passing", { by: "agent" });
     const arc = await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const ran = await world.run(["plan"]);
@@ -283,8 +284,8 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = await library.addCapability({ title: "4 · Email form", story: story.id });
     const contract = await library.addContract({ title: "4.1 · Rejects an email with no @", capability: capability.id, description: "A typed address with no @ is refused before it is sent." });
-    await library.reportHealth(contract.id, "passing", { by: "agent", note: "ran it here" });
-    await library.recordVerified(contract.id, "failing", { by: "storytree", note: "CI run 12" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "agent", note: "ran it here" });
+    await contractHealth(library).recordVerified(contract.id, "failing", { by: "storytree", note: "CI run 12" });
 
     const shown = await world.run(["contract", "show", contract.id]);
     assert.equal(shown.code, 0, shown.stderr);
@@ -345,18 +346,18 @@ test("10.12 `storytree contract report <contract> --result red|green [--note <te
     assert.equal(red.code, 0, red.stderr);
     assert.ok(red.stdout.startsWith(`Reported "4.1 · Rejects an email with no @" (${contract.id}) red: your report`), red.stdout);
     assert.doesNotMatch(red.stdout, /storytree contract show/, red.stdout);
-    let health = await library.health(contract.id);
+    let health = await contractHealth(library).health(contract.id);
     assert.deepEqual([health.reported.state, health.reported.by, health.reported.note, health.verified.state], ["failing", "claude-code claude-1", "written, fails on the missing check", "not-checked"]);
 
     const green = await world.run(["contract", "report", contract.id, "--result", "green", "--project", world.project], session);
     assert.equal(green.code, 0, green.stderr);
     assert.ok(green.stdout.startsWith(`Reported "4.1 · Rejects an email with no @" (${contract.id}) green: your report`), green.stdout);
     assert.doesNotMatch(green.stdout, /storytree contract show/, green.stdout);
-    health = await library.health(contract.id);
+    health = await contractHealth(library).health(contract.id);
     assert.deepEqual([health.reported.state, health.reported.by, health.reported.note, health.verified.state], ["passing", "claude-code claude-1", undefined, "not-checked"]);
     const shown = await world.run(["contract", "show", contract.id]);
     assert.match(shown.stdout, /reported: passing, by claude-code claude-1, /);
-    const history = await library.healthHistory(contract.id);
+    const history = await contractHealth(library).healthHistory(contract.id);
     assert.equal(history.length, 2);
 
     for (const [args, code, said] of [
@@ -370,7 +371,7 @@ test("10.12 `storytree contract report <contract> --result red|green [--note <te
       assert.equal(refused.code, code, `${args.join(" ")}: ${refused.stdout}${refused.stderr}`);
       assert.match(refused.stderr, said);
     }
-    assert.equal((await library.healthHistory(contract.id)).length, 2, "a refusal writes nothing");
+    assert.equal((await contractHealth(library).healthHistory(contract.id)).length, 2, "a refusal writes nothing");
 
     const help = await world.run(["contract", "--help"]);
     assert.match(help.stdout + help.stderr, /contract report <contract> --result red\|green/);
@@ -400,7 +401,7 @@ test("10.14 each `storytree contract` command refuses a flag it does not read, e
       assert.match(refused.stderr, usage);
       assert.equal(refused.stdout, "", refused.stdout);
     }
-    assert.equal((await library.healthHistory(contract.id)).length, 0, "a refused report writes nothing");
+    assert.equal((await contractHealth(library).healthHistory(contract.id)).length, 0, "a refused report writes nothing");
   });
 });
 
@@ -412,7 +413,7 @@ test("10.15 the plan view reads edges (ADR-1282 D1): `storytree tree` lists each
     const page = await library.addCapability({ title: "5 · Welcome page", story: story.id });
     const edge = await library.addEdge({ from: page.id, to: form.id });
     const contract = await library.addContract({ title: "Takes the address the form sent", edge: edge.id });
-    await library.reportHealth(contract.id, "passing", { by: "agent" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "agent" });
 
     const tree = await world.run(["tree"]);
     assert.equal(tree.code, 0, tree.stderr);

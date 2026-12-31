@@ -4,6 +4,7 @@ import { userInfo } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { LIBRARY_FAMILIES } from "@storytree/library/commands";
 import { workRecords } from "@storytree/work-records";
@@ -310,8 +311,8 @@ test("library 17.53 `history --fields` shows a contract's reported red then gree
     const story = await library.addStory({ title: "First build" });
     const capability = await library.addCapability({ story: story.id, title: "Build" });
     const contract = await library.addContract({ capability: capability.id, title: "It works" });
-    await library.reportHealth(contract.id, "failing", { by: "session:builder", note: "Test went red" });
-    await library.reportHealth(contract.id, "passing", { by: "session:builder", note: "Test went green" });
+    await contractHealth(library).reportHealth(contract.id, "failing", { by: "session:builder", note: "Test went red" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "session:builder", note: "Test went green" });
 
     const ran = await world.run(["library", "history", `health_${contract.id}_reported`, "--fields"]);
     assert.equal(ran.code, 0, ran.stderr);

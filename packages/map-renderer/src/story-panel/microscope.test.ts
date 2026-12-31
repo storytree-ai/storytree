@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { Window } from "happy-dom";
 import { waitUntil } from "@storytree/test-waits";
 
-import type { AnnotatedCapability, AnnotatedTree } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { type CapabilityLine, drillDown, microscope, type ScopeLevel, type StoryPanel } from "@storytree/forest";
 
@@ -11,6 +10,9 @@ import { PARKED_FILL, WORD_FILL } from "../map/territory-land.js";
 import { namesShown, scopeDrawing, scopeSection } from "./microscope.js";
 import { panelFolds } from "./panel-folds.js";
 import { renderStoryPanel } from "./story-panel.js";
+
+type AnnotatedTree = Parameters<typeof drillDown>[0];
+type AnnotatedCapability = AnnotatedTree["stories"][number]["capabilities"][number];
 
 const capability = (id: string): CapabilityLine => ({ id, title: `The ${id}`, description: `What ${id} does.`, reported: "passing", status: "healthy", contracts: [] });
 

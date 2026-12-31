@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import type { TestContext } from "node:test";
-import type { AnnotatedTree } from "@storytree/library";
+import type { ProjectMap } from "@storytree/map-renderer/project-map";
 import { Window } from "happy-dom";
 
 import { captureSeed } from "../../../../../apps/desktop/src/capture/index.js";
@@ -8,6 +8,7 @@ import type { ProjectSelection } from "../../projects/selection.js";
 import type { SurfacesResult } from "../../surfaces/bridge.js";
 import { openProjectPage, type ForestGlobe, type ForestSelection, type PageParts, type ProjectParts } from "../page.js";
 
+type AnnotatedTree = Parameters<ProjectMap["takeTree"]>[1];
 type NewsListener = Parameters<ProjectParts["page"]["subscribe"]>[0];
 type Reading = Parameters<ProjectParts["reading"]>[0];
 type TimedRead = Parameters<PageParts["project"]>[1];

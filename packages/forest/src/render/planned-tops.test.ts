@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { workStates } from "@storytree/arc-surface";
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { forestScene } from "./forest-scene.js";
 import type { CapabilityWord } from "./scene.js";
 

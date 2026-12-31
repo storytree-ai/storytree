@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { contractHealth } from "@storytree/contract-health";
 import { waitUntil } from "@storytree/test-waits";
 import { readClaims } from "@storytree/session-management";
 import { withTestClient } from "@storytree/library/testing/pg";
@@ -254,7 +255,7 @@ test("9.5 health_worklist gives the oldest three capabilities on the health work
       const story = (await library.projectTree()).stories[0]!.id;
       const check = idOf(await agent.call("plan_contract", { capability, title: "1.1 · Rejects a bad email" }));
       await library.setProposed(capability, false);
-      await library.recordVerified(check, "failing", { by: "storytree test run on CI", note: "0/1 tests passed; first failure: ENOENT: no such file or directory, at commit 6c38737" });
+      await contractHealth(library).recordVerified(check, "failing", { by: "storytree test run on CI", note: "0/1 tests passed; first failure: ENOENT: no such file or directory, at commit 6c38737" });
       const later = [];
       for (const title of ["Thank-you page", "Password rules", "Welcome email", "Sign-up button"]) {
         const at = Date.now();
@@ -276,14 +277,14 @@ test("9.5 health_worklist gives the oldest three capabilities on the health work
       assert.match(listed.text, /1 more wait/);
       assert.ok(!listed.text.includes(routed), listed.text);
 
-      await library.markVerifiedPending(check, { by: "storytree test run on CI", note: "a test run at commit abc123 is recording it" });
+      await contractHealth(library).markVerifiedPending(check, { by: "storytree test run on CI", note: "a test run at commit abc123 is recording it" });
       const held = await agent.call("health_worklist");
       assert.deepEqual((held.data.items as { capability: string }[]).map((item) => item.capability), [later[1], later[2], later[3]], "held back, its slot filled");
       assert.deepEqual(held.data.held, [capability]);
       assert.equal(held.data.more, 0);
       assert.match(held.text, /1 held back.*a test run at commit abc123 is recording it/);
 
-      const recorded = await library.recordVerified(check, "failing");
+      const recorded = await contractHealth(library).recordVerified(check, "failing");
       assert.deepEqual((await agent.call("health_worklist")).data.held, [], "the run recorded it");
       const after = new Date(Date.parse(recorded.at) + 1000).toISOString();
       const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Tool test", "-c", "user.email=tool@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: folder, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_COMMITTER_DATE: after, GIT_AUTHOR_DATE: after } }).trim();

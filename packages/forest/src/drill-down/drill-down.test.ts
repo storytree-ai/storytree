@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedCapability, AnnotatedContract, AnnotatedStory, AnnotatedTree, Change, HealthColumn, HealthState } from "@storytree/library";
+import type { Change } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 
+import type { AnnotatedCapability, AnnotatedContract, AnnotatedStory, AnnotatedTree, HealthColumn, HealthState } from "../story-nodes/plan-health.js";
 import { drillDown, NO_DESCRIPTION } from "./drill-down.js";
 
 const column = (state: HealthState, written = false): HealthColumn => (written ? { state, by: "someone", at: new Date(0).toISOString() } : { state });

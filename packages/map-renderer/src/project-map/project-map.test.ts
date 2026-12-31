@@ -3,12 +3,15 @@ import { test } from "node:test";
 import { Window } from "happy-dom";
 
 import { drawingOf, drillDown, forestScene, type ForestReadingOptions, type ForestScene } from "@storytree/forest";
-import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, Change, StorySurvey } from "@storytree/library";
+import type { Change, StorySurvey } from "@storytree/library";
 
 import { drawnScene } from "../map/drawn-scene.js";
 import { storyPanel } from "../story-panel/panel-state.js";
 import { openProjectMap, type ForestGlobe } from "./project-map.js";
 
+type AnnotatedTree = Parameters<typeof drawingOf>[0];
+type AnnotatedStory = AnnotatedTree["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
 type Parts = Parameters<typeof openProjectMap>[0];
 type PartStates = Parameters<typeof forestScene>[2];
 type Lines = Parameters<ForestReadingOptions["onTree"]>[1]["lines"];

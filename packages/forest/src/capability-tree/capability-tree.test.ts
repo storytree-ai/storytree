@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedCapability, AnnotatedStory, HealthState, Line, NewLine } from "@storytree/library";
+import type { Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 
+import type { AnnotatedCapability, AnnotatedStory, HealthState } from "../story-nodes/plan-health.js";
 import { grove } from "./capability-tree.js";
 
 function capability(id: string, reported: HealthState, dependsOn: string[] = []): AnnotatedCapability {

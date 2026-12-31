@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/client";
+import { contractHealth } from "@storytree/contract-health";
 import { connect, type Line } from "@storytree/library";
 import pg from "pg";
 import { readClaims } from "@storytree/session-management";
@@ -295,8 +296,8 @@ test("9.4 show_plan gives each capability's word, and for one not healthy its re
       const passing = idOf(await agent.call("plan_contract", { capability, title: "1.1 · Rejects a bad email" }));
       const owner = idOf(await agent.call("plan_contract", { capability, title: "1.2 · Sends through the real mail service" }));
       await library.setProposed(capability, false);
-      await library.recordVerified(passing, "passing");
-      await library.recordVerified(owner, "not-checked", { skip: "owner" });
+      await contractHealth(library).recordVerified(passing, "passing");
+      await contractHealth(library).recordVerified(owner, "not-checked", { skip: "owner" });
 
       const plan = await agent.call("show_plan");
       const line = plan.text.split("\n").find((each) => each.includes(capability)) ?? "";

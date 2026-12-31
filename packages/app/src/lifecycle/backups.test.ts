@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
@@ -162,13 +163,13 @@ test("10.4 · a daily snapshot carries the project's health runs and restores th
     const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
     const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
     const quiet = await library.addContract({ capability: capability.id, title: "1.2 · It clicks off" });
-    await library.recordHealthRun({
+    await contractHealth(library).recordHealthRun({
       commit: "a".repeat(40), by: "storytree test run on CI", source: "ci", run: "https://github.com/acme/kettle/actions/runs/7",
       verdicts: [{ contract: boil.id, state: "passing", note: "2/2 tests passed" }, { contract: quiet.id, state: "failing", note: "1/2 tests passed" }],
     });
-    await library.recordHealthRun({ commit: "b".repeat(40), by: "a local test run", verdicts: [{ contract: quiet.id, state: "passing" }] });
+    await contractHealth(library).recordHealthRun({ commit: "b".repeat(40), by: "a local test run", verdicts: [{ contract: quiet.id, state: "passing" }] });
     const ids = [boil.id, quiet.id];
-    const before = await library.healthRuns(ids);
+    const before = await contractHealth(library).healthRuns(ids);
     assert.equal(before.length, 2, "the two runs were recorded");
     await library.close();
     await (await storytree.openProject(bare)).close();
@@ -181,7 +182,7 @@ test("10.4 · a daily snapshot carries the project's health runs and restores th
 
     await storytree.restore(copy, snapshot);
     const restored = await storytree.openProject(copy);
-    assert.deepEqual(await restored.healthRuns(ids), before, "the restored project reads the same runs, oldest first");
+    assert.deepEqual(await contractHealth(restored).healthRuns(ids), before, "the restored project reads the same runs, oldest first");
     await restored.close();
 
     const [bareFile] = await backUp({ storytree, projects: [bare], dir, now: new Date("2026-12-08T00:00:00.000Z") });
@@ -206,7 +207,7 @@ test("10.5 · a daily snapshot carries the project's function descriptions, a li
     const story = await library.addStory({ title: "The kettle", description: "It boils water." });
     const capability = await library.addCapability({ story: story.id, title: "1 · Heating" });
     const boil = await library.addContract({ capability: capability.id, title: "1.1 · It reaches the boil" });
-    await library.recordHealthRun({ commit: "a".repeat(40), by: "a local test run", verdicts: [{ contract: boil.id, state: "passing" }] });
+    await contractHealth(library).recordHealthRun({ commit: "a".repeat(40), by: "a local test run", verdicts: [{ contract: boil.id, state: "passing" }] });
     const described = [
       { hash: "hash-boil", description: "Heats the water until it boils.", model: "describer-1" },
       { hash: "hash-click", description: "Switches the kettle off.", model: "describer-2" },

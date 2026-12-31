@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
-
 import { declaredCapabilities, isCode, readsCode } from "./file-readings.js";
+
+type AnnotatedTree = Parameters<typeof import("@storytree/map/code-survey").capabilitiesOfFiles>[2];
 
 test("18.3 the hook command setup registers places an edited file in its capability by the map's rule: its capability.json's exception or capability, or a test file's one numbered capability, never by an opening \"Capability N · …\" header or by the survey's inference; an edited capability.json is placed on the capability it declares and each its exceptions name", async () => {
   const tree = { arcs: [], stories: [{ id: "story_1", title: "Visitor can sign up", capabilities: [{ id: "cap_form", title: "1 · Email form" }, { id: "cap_reset", title: "2 · Password reset" }] }] } as unknown as AnnotatedTree;

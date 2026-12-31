@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { Library } from "@storytree/library";
 
 import { drewText, pageState, stressWindow, windowSteps } from "./smoke-stress.js";
+
+type AnnotatedTree = Awaited<ReturnType<Library["projectTree"]>>;
 
 function pageWindow(script: string[], passes: Array<{ loading: boolean; state?: unknown }>) {
   let pass = -1;

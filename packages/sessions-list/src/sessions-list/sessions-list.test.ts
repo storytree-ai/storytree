@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AnnotatedTree, Line, NewLine } from "@storytree/library";
+import type { Line, NewLine } from "@storytree/library";
 import { heldReading } from "@storytree/forest/page-reading";
-import { clickedSelection, listedRows, sessionRoster, sessionRows as rowsOf } from "./sessions-list.js";
+import { clickedSelection, listedRows, sessionRoster, sessionRows as rowsOf, type PlannedStories } from "./sessions-list.js";
 import { sessionColour } from "@storytree/session-management/readings";
 
 const now = new Date("2026-09-28T12:00:00Z");
 const health = { reported: { state: "not-checked" }, verified: { state: "not-checked" } } as const;
-const tree: AnnotatedTree = { stories: ["one", "two"].map(id => ({ id, title: id, health,
+const tree = { stories: ["one", "two"].map(id => ({ id, title: id, health,
   capabilities: [{ id: `cap-${id}`, title: id, dependsOn: [], proposed: true, status: "proposed" as const, contracts: [], health }] })), arcs: [] };
 function log(...events: (Partial<Line> & NewLine)[]): Line[] {
   return events.map((event, index) => ({ project: "demo", seq: index + 1, at: now.toISOString(), ...event }));
 }
-const sessionRows = (tree: AnnotatedTree, lines: readonly Line[], ...rest: Parameters<typeof rowsOf> extends [unknown, unknown, ...infer R] ? R : never) =>
+const sessionRows = (tree: PlannedStories, lines: readonly Line[], ...rest: Parameters<typeof rowsOf> extends [unknown, unknown, ...infer R] ? R : never) =>
   rowsOf(tree, heldReading({ changes: [], lines: [...lines] }), ...rest);
 const parent = { session: "parent", harness: "claude-code", source: "tool" } as const;
 const child = { session: "child", harness: "codex", source: "hook" } as const;

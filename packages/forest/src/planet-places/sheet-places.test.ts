@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
 import { SEA_GAP } from "./island-growth.js";
 import { sheetPlaces } from "./sheet-places.js";

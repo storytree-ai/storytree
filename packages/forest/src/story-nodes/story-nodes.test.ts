@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, Change, HealthState } from "@storytree/library";
+import type { Change } from "@storytree/library";
 
+import type { AnnotatedStory, HealthState } from "./plan-health.js";
 import { storyNodes, type StoryNode } from "./story-nodes.js";
 
 class Project {

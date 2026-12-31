@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { joinedReads, pageReading, type News, type Timers } from "../page-reading/index.js";
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 
 import { forestReading, treeAfter, type ForestReads } from "./forest-reading.js";
 

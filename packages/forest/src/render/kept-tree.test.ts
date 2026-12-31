@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { keptTree } from "./kept-tree.js";
 
 const tree: AnnotatedTree = { arcs: [{ id: "arc_1" }] as AnnotatedTree["arcs"], stories: [{

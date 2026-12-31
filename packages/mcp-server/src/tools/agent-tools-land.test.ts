@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { contractHealth } from "@storytree/contract-health";
 import { readClaims } from "@storytree/session-management";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
@@ -41,9 +42,9 @@ test("11.1 it claims the capability, sees who is on what, reports the contract r
       ]);
 
       assert.equal((await agent.call("report", { contract, result: "red" })).isError, false);
-      assert.deepEqual(await library.health(contract).then(({ reported, verified }) => [reported.state, verified.state]), ["failing", "not-checked"]);
+      assert.deepEqual(await contractHealth(library).health(contract).then(({ reported, verified }) => [reported.state, verified.state]), ["failing", "not-checked"]);
       assert.equal((await agent.call("report", { contract, result: "green" })).isError, false);
-      assert.deepEqual(await library.health(contract).then(({ reported, verified }) => [reported.state, verified.state]), ["passing", "not-checked"]);
+      assert.deepEqual(await contractHealth(library).health(contract).then(({ reported, verified }) => [reported.state, verified.state]), ["passing", "not-checked"]);
 
       assert.equal((await agent.call("land", { capability })).isError, false);
       assert.equal((await agent.call("release", { increment })).isError, false);

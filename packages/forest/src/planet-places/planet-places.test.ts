@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
 import { readCodeSurvey } from "../code-survey/read-survey.js";
 
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { rowOf } from "./planet-places.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
 

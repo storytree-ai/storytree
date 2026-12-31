@@ -6,9 +6,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { AnnotatedTree } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { forestPageAnswers } from "./read-survey.js";
 
 const tree = { arcs: [], stories: [] } as unknown as AnnotatedTree;

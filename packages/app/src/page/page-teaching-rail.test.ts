@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Window } from "happy-dom";
 import type { StoryPanel } from "@storytree/forest";
-import type { AnnotatedTree } from "@storytree/library";
+import type { ProjectMap } from "@storytree/map-renderer/project-map";
 import { storyPanel } from "@storytree/map-renderer/story-panel";
 
 import { page, settled, story, tree } from "./testing/page-fixture.js";
+
+type AnnotatedTree = Parameters<ProjectMap["takeTree"]>[1];
 
 test("13.11 · teaching cards hear whether the project on show is the factory and whether its Library is on, and each card is placed beside its target", async (t) => {
   const islands = [{ story: story.id, x: 10, y: 20, visible: true, box: { left: 0, top: 10, right: 20, bottom: 30 } }, { story: "story_unboxed", x: 1, y: 2, visible: true },

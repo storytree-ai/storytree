@@ -5,11 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { removeTemp } from "@storytree/test-waits";
-import type { HealthRun } from "@storytree/library";
+import type { contractHealth } from "@storytree/contract-health";
+import type { Library } from "@storytree/library";
 import { type CandidatePorts, type LagVerdict, type PublishedBuild, stableCandidate } from "./stable-candidate.js";
 import { appCode, lagVerdicts, releaseCommit, releasePlatforms, releaseRunPassed, sameAppCode } from "./stable-github.js";
 import * as stableGithub from "./stable-github.js";
 import type { StableManifest } from "./stable-pin.js";
+
+type Health = ReturnType<typeof contractHealth<Library>>;
+type HealthRun = Awaited<ReturnType<Health["healthRuns"]>>[number];
 
 const NOW = "2026-10-16T12:00:00.000Z";
 const hoursAgo = (h: number) => new Date(Date.parse(NOW) - h * 3600_000).toISOString();

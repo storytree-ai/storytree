@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { workStates } from '@storytree/arc-surface';
-import type { AnnotatedCapability, AnnotatedStory } from '@storytree/library';
+import type { AnnotatedCapability, AnnotatedStory } from '../story-nodes/plan-health.js';
 import type { ForestScene, Island } from '../index.js';
 import { forestScene, selectionLanes } from '../index.js';
 

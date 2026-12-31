@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { build } from "esbuild";
 
-import { connect, type AnnotatedTree } from "@storytree/library";
+import { connect } from "@storytree/library";
+import type { PageReadsBridge } from "@storytree/app/surfaces";
 import { randomBytes } from "node:crypto";
 import { ciTimesPool } from "@storytree/ci-health/store";
 
@@ -21,6 +22,8 @@ import pageChannels from "./parts/page-channels.js";
 import { createBridge } from "./bridge.js";
 import { answerPageParts } from "./page-operations.js";
 import { partsFromList } from "./main/parts-list.js";
+
+type AnnotatedTree = Awaited<ReturnType<PageReadsBridge["projectTree"]>>;
 
 const NO_FEEDBACK = { declaredSurfaces: [], server: () => undefined, captureWindow: async () => undefined };
 

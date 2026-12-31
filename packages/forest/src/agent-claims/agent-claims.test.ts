@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedTree, Line, NewLine } from "@storytree/library";
+import type { Line, NewLine } from "@storytree/library";
 import { logReading, sessionColour } from "@storytree/session-management/readings";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { claimTints, replayWisps, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
 
 const START = Date.UTC(2026, 8, 27, 12);

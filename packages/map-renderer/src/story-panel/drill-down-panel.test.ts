@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedCapability, AnnotatedContract, AnnotatedStory, AnnotatedTree, Change, HealthColumn, HealthState } from "@storytree/library";
+import type { Change } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { drillDown } from "@storytree/forest";
+
+import type { HealthState } from "./panel-shapes.js";
+
+type AnnotatedTree = Parameters<typeof drillDown>[0];
+type AnnotatedStory = AnnotatedTree["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
+type AnnotatedContract = AnnotatedCapability["contracts"][number];
+type HealthColumn = AnnotatedContract["health"]["verified"];
 
 const column = (state: HealthState, written = false): HealthColumn => (written ? { state, by: "someone", at: new Date(0).toISOString() } : { state });
 

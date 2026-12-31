@@ -401,3 +401,20 @@ test("6.7 · many short-titled new tests, each in its own file with a long path,
 test("6.7 · one title that is new in many files with long paths starts only commands under 32,767 characters, and every repeat names each of the files with the title in one command", (t) => {
   commandsFit(t, Array.from({ length: 300 }, (_, at) => ({ file: longPath(at + 1), test: "7.1 · shared by every backend file" })));
 });
+
+test("6.9 · when a repeat's command cannot start, the step fails printing the system's start error once, calls no test flaky and starts no further command or repeat", (t) => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "repeat-new-")));
+  t.after(() => removeTemp(dir));
+  const root = path.join(dir, "missing");
+  const { code } = spawnSync(process.execPath, ["--version"], { cwd: root }).error;
+  let started = 0;
+  const env = Object.defineProperty({ ...process.env }, "REPEAT_STARTS", { enumerable: true, get: () => String(started += 1) });
+  const tests = Array.from({ length: 300 }, (_, at) => ({ file: longPath(at + 1), test: `1.${at + 1} · short` }));
+  const lines = [];
+  const status = repeatTests({ root, tests, entry: [path.join(dir, "entry.mjs")], env, print: (line) => lines.push(line) });
+  assert.deepEqual(
+    { failed: status > 0, started, naming: lines.filter((line) => line.includes(code)).length, flaky: lines.filter((line) => /flaky/.test(line)).length },
+    { failed: true, started: 1, naming: 1, flaky: 0 },
+    `expected one line naming ${code}; the step printed ${lines.length} lines, of which:\n${lines.slice(1, 4).join("\n")}`,
+  );
+});

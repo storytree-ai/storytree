@@ -73,22 +73,22 @@ function replacersSql(row: string, other: string, closing: Extract<StoryClosing,
   return `FROM record ${other} WHERE ${other}.type = ANY(${bind(closing.kinds)}::text[]) AND ${other}.fields->${bind(closing.field)}::text ? ${row}.id`;
 }
 
-function closedSql(kind: string, row: string, bind: Bind, depth = 0): string {
+function closedSql(kind: string, row: string, bind: Bind, within: readonly string[] = []): string {
   const declared = declaredKind(kind);
   const closing = declared?.reading?.closes;
-  if (closing === undefined || depth > readingKinds().length) return "false";
-  if (closing.by === "replaced") return `EXISTS (SELECT 1 ${replacersSql(row, `other${depth}`, closing, bind)})`;
+  if (closing === undefined || within.includes(kind)) return "false";
+  if (closing.by === "replaced") return `EXISTS (SELECT 1 ${replacersSql(row, `other${within.length}`, closing, bind)})`;
   if (closing.by === "settled") {
     const state = stateDeclared(declared);
     return state === undefined ? "false" : `(${stateSql(row, state, bind)} = ANY(${bind(state.settled)}::text[]))`;
   }
-  const member = `member${depth}`;
-  const asked = `asked${depth}`;
+  const member = `member${within.length}`;
+  const asked = `asked${within.length}`;
   const members = membersSql(row, member, closing, bind);
   const { open } = closing;
   const state = stateDeclared(declaredKind(open.kind));
   const asking = state === undefined ? "" : ` AND NOT EXISTS (SELECT 1 FROM record ${asked} WHERE ${asked}.type = ${bind(open.kind)}::text AND ${asked}.fields->>${bind(open.field)}::text = ${row}.id AND ${stateSql(asked, state, bind)} = ${bind(open.value)}::text)`;
-  return `(NOT ${parkedSql(row, closing, bind)} AND EXISTS (SELECT 1 ${members}) AND NOT EXISTS (SELECT 1 ${members} AND NOT ${closedSql(closing.members.kind, member, bind, depth + 1)})${asking})`;
+  return `(NOT ${parkedSql(row, closing, bind)} AND EXISTS (SELECT 1 ${members}) AND NOT EXISTS (SELECT 1 ${members} AND NOT ${closedSql(closing.members.kind, member, bind, [...within, kind])})${asking})`;
 }
 
 function closingSql(bind: Bind): { readonly closed: string[]; readonly marks: string[] } {

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
@@ -18,15 +19,16 @@ const VERSION_FILES = [
 ];
 
 const HERE = import.meta.url === undefined ? undefined : path.dirname(fileURLToPath(import.meta.url));
+const SOURCES = HERE === undefined ? [] : VERSION_FILES.map((file) => path.join(HERE, file));
 
 type Standing = (kind: string) => SchemaMerged;
 
 type RecordVersionFence = { readonly published: Readonly<Record<string, number>>; readonly standing: Standing };
 
 function recordVersionsMerged(kind: string, merged: (file: string) => SchemaMerged): SchemaMerged {
-  if (HERE === undefined) return { merged: true };
+  if (!SOURCES.some(existsSync)) return { merged: true };
   const handed = handedStoryKinds().find((one) => one.kind === kind);
-  if (handed === undefined) return VERSION_FILES.map((file) => merged(path.join(HERE, file))).find((one) => !one.merged) ?? { merged: true };
+  if (handed === undefined) return SOURCES.map(merged).find((one) => !one.merged) ?? { merged: true };
   return handed.declaredIn === undefined ? { merged: false, why: `the kind ${kind} names no file that declares it` } : merged(fileURLToPath(handed.declaredIn));
 }
 

@@ -426,6 +426,44 @@ test("16.16 · a pull request that merged after an owner verdict still closes it
   assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
 });
 
+test("16.16 · a pull request whose head is not on its repository keeps its own handling despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [passed], cross: true, from: "mallory/storytree" });
+  assert.equal(b.looks[41].state, "foreign");
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", `PR #41's head is not on ${HOME}`],
+    ["workspace", "let-go", "41", "--reason", `PR #41's head is not on ${HOME}; released by the watcher`],
+  ], "cleared and let go for the head, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · a pull request whose increment closed withdrawn is held off the merge queue despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  const withheld = [];
+  b.options.disposition = async () => "withdrawn";
+  b.options.withhold = async (pr, repo) => { withheld.push([pr, repo]); };
+  b.looks[41] = draft();
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(withheld, [[41, HOME]], "held and dequeued");
+  assert.deepEqual(b.calls, [["workspace", "let-go", "41", "--reason", "PR #41 is not watched: increment_one closed withdrawn; released by the watcher"]], "let go for the withdrawal, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · the watcher's log names the pull request an owner verdict ends and the question it waits on, saying a green one is green and a draft pending", async (t) => {
+  for (const [look, state] of [[draft(), "pending"], [reading({ checks: [passed] }), "green"]]) {
+    const b = await askedOwner(t);
+    b.looks[41] = look;
+    b.live.clear();
+    await watchOnce(b.options);
+    assert.match(b.lines.join("\n"), new RegExp(`PR #41\\b.*\\b${state}\\b.*question_abc`), `${state}: said in the log`);
+  }
+});
+
 test("4.12 · a pull request that conflicts with main past the fix limit gets one more fix session, and no owner wait", async (t) => {
   const b = await box(t);
   await handOff(b);

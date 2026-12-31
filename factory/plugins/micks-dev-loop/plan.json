@@ -1143,6 +1143,14 @@
             "by": "test-criterion",
             "reason": "A test can survey a throwaway package holding a numbered browser test and read its map."
           }
+        },
+        {
+          "title": "13.29 · The urls storytree coverage survey hands its test files for the Postgres it started name a 30-second connect_timeout, as pnpm test's do",
+          "description": "A test that reads those urls passes under the survey as it does under pnpm test (4.18 of the Base dev loop), so it no longer leaves its package's map unwritten (13.27). A survey given STORYTREE_TEST_PG_URL hands that address on as it is. (increment_5d145832894c.) Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can survey a throwaway checkout, with no test server named, whose numbered test file reads the urls it was handed."
+          }
         }
       ]
     },

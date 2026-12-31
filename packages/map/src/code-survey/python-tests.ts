@@ -1,11 +1,10 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { AnnotatedTree } from "@storytree/library";
-
 import { packageOf } from "./package-of.js";
 import { PYTEST_FILE } from "./python-reader.js";
 import { gitText } from "./survey-source.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 const UNWALKED = new Set(["node_modules", "venv", "env", "__pycache__", "site-packages", "dist", "build"]);
 const NAMED = /^[ \t]*(?:async[ \t]+)?def[ \t]+test_((?:[a-z][a-z0-9]*_)*?)(\d+)_(\d+)(?![0-9])/gim;

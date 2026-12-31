@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 
 import { CAPABILITY_JSON } from "./capability-json.js";
 import { dependenciesOf, isCodeFile, isTestFile, packagesOf, readersReady, readsFile, storyEdges, surveyStory, type CoverageMap, type SourceFile, type SurveyPackage } from "./code-survey.js";
@@ -8,6 +8,7 @@ import { nestedParts } from "./nested-parts.js";
 import { pyprojectFrom } from "./pyproject.js";
 import { manifestFrom, SKIPPED, type SurveySource } from "./survey-source.js";
 import { packageFolders } from "./package-of.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 const COVERAGE_MAP = "survey-coverage.json";
 

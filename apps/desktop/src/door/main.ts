@@ -74,7 +74,7 @@ import { keepDrawingThroughGpuResets } from "../main/gpu-resets.js";
 import { askToReportErrors, mainErrorRecords, reportBox } from "../main/main-error-records.js";
 import { packagedBuild } from "../main/packaged-build.js";
 import { logMainErrors } from "../main/main-errors.js";
-import { logPageErrors } from "../main/page-errors.js";
+import { logPageErrors, recordsPageErrors } from "../main/page-errors.js";
 import { CLEAR_FIRST_LAUNCH } from "../main/smoke-first-launch.js";
 import { smokeElectronFiles, smokePhases } from "../main/smoke-phases.js";
 import { drewText, pageState, stressWindow, windowSteps } from "../main/smoke-stress.js";
@@ -465,7 +465,7 @@ function pageWindow(query: WindowQuery): { window: BrowserWindow; loaded: Promis
     webPreferences: pageWebPreferences(__dirname),
   });
   keepPageInWindow(window, { headless: args.smoke || args.pageCheck });
-  logPageErrors(window.webContents, line => console.error(line));
+  logPageErrors(window.webContents, line => console.error(line), recordsPageErrors({ ...args, home: process.env.STORYTREE_HOME }) ? errorRecords.record : undefined);
   titleWindow(window, build);
   freezes?.window(window);
   window.once("ready-to-show", () => marks.mark("window ready to show"));

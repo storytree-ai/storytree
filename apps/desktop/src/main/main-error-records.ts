@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 import type { Storytree } from "@storytree/library";
 
+import type { PageErrorKind } from "./page-errors.js";
+
 export const MAIN_ERRORS_DATABASE = "storytree-app-errors";
 
 const SCHEMA: readonly string[] = [
@@ -17,15 +19,22 @@ const SCHEMA: readonly string[] = [
   "ALTER TABLE main_errors ADD COLUMN IF NOT EXISTS submitted_at timestamptz",
   "ALTER TABLE main_errors DROP CONSTRAINT IF EXISTS main_errors_kind_check",
   "ALTER TABLE main_errors ADD CONSTRAINT main_errors_kind_check CHECK (kind IN ('uncaught-exception', 'unhandled-rejection', 'restarts-stopped'))",
+  "ALTER TABLE main_errors ADD COLUMN IF NOT EXISTS source text",
+  "ALTER TABLE main_errors DROP CONSTRAINT IF EXISTS main_errors_kind_check, ADD CONSTRAINT main_errors_kind_check CHECK (kind IN ('uncaught-exception', 'unhandled-rejection', 'restarts-stopped', 'page-error', 'renderer-gone'))",
 ];
 
-export type MainErrorKind = "uncaught-exception" | "unhandled-rejection" | "restarts-stopped";
+const MAIN_PROCESS_KINDS = ["uncaught-exception", "unhandled-rejection", "restarts-stopped"] as const;
+
+export type MainErrorKind = (typeof MAIN_PROCESS_KINDS)[number];
+
+type AppErrorKind = MainErrorKind | PageErrorKind;
 
 interface Held {
   readonly key: string;
-  readonly kind: MainErrorKind;
+  readonly kind: AppErrorKind;
   readonly build: string;
   readonly stack: string;
+  readonly source: string | undefined;
   count: number;
   readonly firstAt: Date;
   lastAt: Date;
@@ -34,7 +43,7 @@ interface Held {
 type Pool = Awaited<ReturnType<Storytree["ownDatabase"]>>;
 
 export interface MainErrorRecords {
-  record(kind: MainErrorKind, stack: string): void;
+  record(kind: AppErrorKind, stack: string, source?: string): void;
   open(server: Pick<Storytree, "ownDatabase">): Promise<void>;
   settled(): Promise<void>;
   unsubmitted(): Promise<readonly UnsubmittedError[]>;
@@ -63,21 +72,21 @@ export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50
     const rows = [...held.values()];
     held.clear();
     writing = writeRows(into, rows)
-      .catch((error: unknown) => log(`main process errors not recorded in the library (${rows.length}): ${described(error)}`))
+      .catch((error: unknown) => log(`app errors not recorded in the library (${rows.length}): ${described(error)}`))
       .finally(() => { writing = undefined; write(); });
   };
 
   return {
-    record(kind, stack) {
+    record(kind, stack, source) {
       const at = now();
       const running = build();
-      const key = createHash("sha256").update(`${kind}\0${running}\0${stack}`).digest("hex");
+      const key = createHash("sha256").update([kind, running, stack, ...(source === undefined ? [] : [source])].join("\0")).digest("hex");
       const same = held.get(key);
       if (same !== undefined) {
         same.count += 1;
         same.lastAt = at;
       } else if (held.size < hold) {
-        held.set(key, { key, kind, build: running, stack, count: 1, firstAt: at, lastAt: at });
+        held.set(key, { key, kind, build: running, stack, source, count: 1, firstAt: at, lastAt: at });
       }
       write();
     },
@@ -85,7 +94,7 @@ export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50
       try {
         pool = await server.ownDatabase(database, { tables: SCHEMA, declaredIn: [import.meta.url] });
       } catch (error) {
-        log(`main process errors will not be recorded in the library: ${described(error)}`);
+        log(`app errors will not be recorded in the library: ${described(error)}`);
         return;
       }
       write();
@@ -95,7 +104,7 @@ export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50
     },
     async unsubmitted() {
       if (pool === undefined) return [];
-      const { rows } = await pool.query<UnsubmittedError>("SELECT key, stack FROM main_errors WHERE submitted_at IS NULL ORDER BY first_at");
+      const { rows } = await pool.query<UnsubmittedError>("SELECT key, stack FROM main_errors WHERE submitted_at IS NULL AND kind = ANY($1) ORDER BY first_at", [MAIN_PROCESS_KINDS]);
       return rows;
     },
     async markSubmitted(keys) {
@@ -140,9 +149,9 @@ export async function askToReportErrors(
 async function writeRows(pool: Pool, rows: readonly Held[]): Promise<void> {
   for (const row of rows) {
     await pool.query(
-      `INSERT INTO main_errors (key, kind, build, stack, count, first_at, last_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO main_errors (key, kind, build, stack, source, count, first_at, last_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (key) DO UPDATE SET count = main_errors.count + excluded.count, last_at = greatest(main_errors.last_at, excluded.last_at)`,
-      [row.key, row.kind, row.build, row.stack, row.count, row.firstAt, row.lastAt],
+      [row.key, row.kind, row.build, row.stack, row.source, row.count, row.firstAt, row.lastAt],
     );
   }
 }

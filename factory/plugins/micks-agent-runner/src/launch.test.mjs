@@ -13,7 +13,7 @@ import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
 
 import * as launch from "./launch.mjs";
-import { LIVE_CONFIG, laneOnce, main, NOT_STARTED, planRules, poolRules, prepareCheckout, PUSH_URL, runPool, startHold } from "./launch.mjs";
+import { LIVE_CONFIG, laneOnce, main, NOT_STARTED, planRules, poolRules, prepareCheckout, PUSH_URL, readPowerLine, runPool, startHold } from "./launch.mjs";
 import { LOCAL_RUNNER, RUNNER } from "./pool-config.mjs";
 import { codeVersion, localBrief, reserveSlot, withLockFile } from "./queue.mjs";
 import { force } from "./fixtures/force-engine.mjs";
@@ -1170,6 +1170,20 @@ test("3.27 · the start rule holds a lane back on battery and while the library 
   for (const line of ["Online", "Unknown", ""]) assert.equal(await startHold({ power: async () => line, refusals: online }), undefined, `power line ${line || "unread"}`);
   assert.equal(await startHold({ power: async () => { throw new Error("no powershell"); }, refusals: online }), undefined, "an unread power line holds nothing back");
   assert.equal((await startHold({ power: async () => "Offline", refusals: () => assert.fail("probed while on battery") })).windows[0], "power");
+});
+
+test("3.27 · on Windows the power line is read by one PowerShell command that loads Microsoft.PowerShell.Utility by its full path under $PSHOME before its Add-Type, and is answered trimmed", async () => {
+  const ran = [];
+  const line = await readPowerLine({ platform: "win32", exec: async (command, args) => { ran.push({ command, args }); return { stdout: "Offline\r\n" }; } });
+  assert.equal(line, "Offline");
+  assert.equal(ran.length, 1);
+  assert.equal(ran[0].command, "powershell.exe");
+  assert.deepEqual(ran[0].args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-Command"]);
+  assert.deepEqual(ran[0].args.at(-1).split(/;|\n/).map((statement) => statement.trim()).filter(Boolean), [
+    "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "[System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus",
+  ]);
 });
 
 test("3.27 · a machine-only dispatcher on battery or offline starts nothing and says why once, then starts once plugged in and online; any other dispatcher never reads them", async (t) => {

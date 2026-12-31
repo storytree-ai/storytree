@@ -185,7 +185,7 @@ test("14.33 · a drive whose app is ended by a signal before the drive ends is r
   assert.match(message, /\bSIGUSR2\b/);
 });
 
-test("14.33 · a drive that fails with its own error just before its app exits by itself is rejected naming the exit code, the drive's own error as its cause", { timeout: 180_000 }, async t => {
+async function driveThatFailsWithItsAppUp(t: TestContext, atFailure: () => void = () => {}): Promise<{ own: Error; appExits: () => void; rejection: () => Promise<Error> }> {
   const { driveApp } = await import("./drive.js");
   const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
   let app: ChildProcess | undefined;
@@ -195,21 +195,51 @@ test("14.33 · a drive that fails with its own error just before its app exits b
   const script = `
     const fs = require("node:fs");
     fs.writeFileSync(process.env.STORYTREE_HOME + "/ready", "1");
-    const poll = setInterval(() => {
-      if (!fs.existsSync(process.env.STORYTREE_HOME + "/page-closed")) return;
-      clearInterval(poll);
-      setTimeout(() => process.exit(73), 900);
-    }, 10);`;
-  const driven = driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script] }, async handle => {
+    setInterval(() => { if (fs.existsSync(process.env.STORYTREE_HOME + "/exit-now")) process.exit(73); }, 10);`;
+  let failing!: () => void;
+  const failed = new Promise<void>(resolve => { failing = resolve; });
+  let rejected: Error | undefined;
+  const settled = driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script] }, async handle => {
     app = handle.process;
     await waitUntil(() => existsSync(path.join(home, "ready")), 30_000, "the stand-in app to be ready");
-    writeFileSync(path.join(home, "page-closed"), "1");
+    atFailure();
+    failing();
     throw own;
-  });
-  await assert.rejects(driven, (error: Error) => {
-    assert.match(error.message, /exited before the drive ended/);
-    assert.match(error.message, /\b73\b/);
-    assert.equal(error.cause, own);
-    return true;
-  });
+  }).then(() => { rejected = new Error("the drive was not rejected"); }, (error: Error) => { rejected = error; });
+  await Promise.race([failed, settled]);
+  const appExits = (): void => writeFileSync(path.join(home, "exit-now"), "1");
+  const rejection = (): Promise<Error> => waitUntil(() => rejected, 30_000, "the drive to be rejected");
+  return { own, appExits, rejection };
+}
+
+async function failingDriveWaitedOn(t: TestContext, waitedMs: number): Promise<Awaited<ReturnType<typeof driveThatFailsWithItsAppUp>>> {
+  const driven = await driveThatFailsWithItsAppUp(t, () => t.mock.timers.enable({ apis: ["setTimeout"] }));
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(waitedMs);
+  t.mock.timers.reset();
+  return driven;
+}
+
+test("14.33 · a drive that fails with its own error, whose app then exits by itself 2999 ms into the wait, is rejected naming the exit code, the drive's own error as its cause", { timeout: 180_000 }, async t => {
+  const { own, appExits, rejection } = await failingDriveWaitedOn(t, 2_999);
+  appExits();
+  const error = await rejection();
+  assert.match(error.message, /exited before the drive ended/);
+  assert.match(error.message, /\b73\b/);
+  assert.equal(error.cause, own);
+});
+
+test("14.33 · a drive that fails with its own error while its app stays up is rejected with that error once 3000 ms have passed", { timeout: 180_000 }, async t => {
+  const { own, rejection } = await failingDriveWaitedOn(t, 3_000);
+  assert.equal(await rejection(), own);
+});
+
+test("14.33 · a drive that failed and was then rejected at its app's exit leaves no timer of its own pending", { timeout: 180_000 }, async t => {
+  const pendingTimers = (): number => process.getActiveResourcesInfo().filter(kind => kind === "Timeout").length;
+  const before = pendingTimers();
+  const { appExits, rejection } = await driveThatFailsWithItsAppUp(t);
+  appExits();
+  assert.match((await rejection()).message, /exited before the drive ended/);
+  const after = pendingTimers();
+  assert.ok(after <= before, `${after} timers are pending once the drive has settled, ${before} before it began`);
 });

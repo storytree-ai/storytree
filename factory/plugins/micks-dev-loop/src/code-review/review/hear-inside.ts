@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -13,7 +14,6 @@ import type { Answered, Copied, Plan, Step } from "./hear.js";
 
 export const INSIDE = fileURLToPath(import.meta.url);
 
-const PLAN_WAIT_MS = 30_000;
 const SCRATCH = "/mnt";
 const FIRST_STREAM_FD = 3;
 const LIBRARY_ROLE = "storytree_library";
@@ -79,15 +79,11 @@ async function restore(copies: readonly Copied[], client: Client): Promise<void>
   }));
 }
 
-async function signInRoles(plan: Plan, client: Client, superuser: string): Promise<{ library: string; door: string; password: string }> {
-  const { out } = await client("reading the roles", "psql", ["-X", "-At", "-d", "postgres", "-c", "select rolname from pg_roles"], "");
-  const held = new Set(out.split("\n"));
-  const library = [LIBRARY_ROLE, plan.user].find((role) => held.has(role)) ?? superuser;
-  const door = held.has(DOOR_ROLE) ? DOOR_ROLE : library;
+async function signInRoles(client: Client): Promise<string> {
   const password = randomBytes(24).toString("hex");
-  const signIns = [...new Set([library, door])].map((role) => `alter role "${role.replaceAll('"', '""')}" login password '${password}';`);
+  const signIns = [LIBRARY_ROLE, DOOR_ROLE].map((role) => `alter role ${role} login password '${password}';`);
   await client("signing the roles in", "psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", "postgres"], signIns.join("\n"));
-  return { library, door, password };
+  return password;
 }
 
 function scratchHome(plan: Plan, name: string, role: string, password: string, port: number): string {
@@ -221,12 +217,11 @@ async function hearInside(plan: Plan): Promise<void> {
   let door: Door | undefined;
   try {
     const url = new URL(cluster.url);
-    const superuser = decodeURIComponent(url.username);
-    const client = clientOf(plan.bin, { ...ownEnv(), PGHOST: "127.0.0.1", PGPORT: url.port, PGUSER: superuser, PGPASSWORD: decodeURIComponent(url.password) });
+    const client = clientOf(plan.bin, { ...ownEnv(), PGHOST: "127.0.0.1", PGPORT: url.port, PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password) });
     await restore(plan.copies, client);
-    const roles = await signInRoles(plan, client, superuser);
-    const doorHome = scratchHome(plan, "door-home", roles.door, roles.password, cluster.port);
-    const stepHome = scratchHome(plan, "step-home", roles.library, roles.password, cluster.port);
+    const password = await signInRoles(client);
+    const doorHome = scratchHome(plan, "door-home", DOOR_ROLE, password, cluster.port);
+    const stepHome = scratchHome(plan, "step-home", LIBRARY_ROLE, password, cluster.port);
     const loader = pathToFileURL(join(plan.checkout, "node_modules/tsx/dist/loader.mjs")).href;
     const cli = [process.execPath, "--import", loader, join(plan.checkout, "packages/cli/src/bins/storytree.ts")];
     door = await startDoor(plan, loader, cli, doorHome);
@@ -235,22 +230,6 @@ async function hearInside(plan: Plan): Promise<void> {
     await door?.stop();
     await cluster.stop().catch(() => undefined);
   }
-}
-
-function givenPlan(): Promise<string> {
-  return new Promise((done, fail) => {
-    const chunks: Buffer[] = [];
-    const timer = setTimeout(() => {
-      process.stdin.destroy();
-      fail(new Error("the voice door's sandbox was given no plan"));
-    }, PLAN_WAIT_MS);
-    process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
-    process.stdin.on("error", fail);
-    process.stdin.on("end", () => {
-      clearTimeout(timer);
-      done(Buffer.concat(chunks).toString("utf8"));
-    });
-  });
 }
 
 function isEntry(): boolean {
@@ -264,7 +243,7 @@ function isEntry(): boolean {
 async function main(): Promise<never> {
   let code = 0;
   try {
-    await hearInside(JSON.parse(await givenPlan()) as Plan);
+    await hearInside(JSON.parse(await text(process.stdin)) as Plan);
   } catch (error) {
     code = 1;
     await say({ failed: (error as Error).message });

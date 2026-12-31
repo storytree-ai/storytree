@@ -29,7 +29,6 @@ export interface Plan {
   readonly bin: string;
   readonly settings: Readonly<Record<string, unknown>>;
   readonly files: Readonly<Record<string, string>>;
-  readonly user: string;
   readonly copies: readonly Copied[];
 }
 
@@ -155,7 +154,7 @@ function copyStreams(tools: Tools): Stream[] {
   ];
 }
 
-function homeRead(): Pick<Plan, "settings" | "files" | "user"> {
+function homeRead(): Pick<Plan, "settings" | "files"> {
   const home = storytreeHome();
   const read = (name: string): string | undefined => {
     try {
@@ -164,17 +163,12 @@ function homeRead(): Pick<Plan, "settings" | "files" | "user"> {
       return undefined;
     }
   };
-  const settings = JSON.parse(read("settings.json") ?? "{}") as { library?: { address?: string } };
-  let user = "";
-  try {
-    user = decodeURIComponent(new URL(settings.library?.address ?? "").username);
-  } catch {
-  }
+  const settings = JSON.parse(read("settings.json") ?? "{}") as Record<string, unknown>;
   const files = Object.fromEntries(["machine.json", "approved-trunks.json"].flatMap((name) => {
     const text = read(name);
     return text === undefined ? [] : [[name, text] as const];
   }));
-  return { settings, files, user };
+  return { settings, files };
 }
 
 function savingFolder(increment: string): string {

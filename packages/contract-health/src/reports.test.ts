@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { heldBack as libraryHeldBack, reportContract as libraryReportContract, type Library } from "@storytree/library";
+import {
+  heldBack as libraryHeldBack,
+  NOT_VERIFIED as LIBRARY_NOT_VERIFIED,
+  reportContract as libraryReportContract,
+  wordAndWhy as libraryWordAndWhy,
+  type Library,
+} from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
 
 const reports = () => import("./reports.js");
@@ -89,5 +95,58 @@ test("1.3 · Reporting a contract red or green, and the line saying what the wor
   for (const [what, items, line] of lines) {
     assert.equal(libraryHeldBack(items), line, `the library's own: ${what}`);
     assert.equal(heldBack(items), line, what);
+  }
+});
+
+test("1.4 · The words for a capability's health, with why, and the words for health nothing verifies, answer as The library's own wordAndWhy and NOT_VERIFIED do", async () => {
+  const { wordAndWhy, NOT_VERIFIED } = await reports();
+  const unchecked = "storytree does not check this project's tests yet";
+  assert.equal(LIBRARY_NOT_VERIFIED, unchecked, "the library's own words for health nothing verifies");
+  assert.equal(NOT_VERIFIED, unchecked);
+
+  type Described = Parameters<typeof libraryWordAndWhy>[0];
+  const described = (status: Described["status"], parts: Partial<Described> = {}): Described => ({
+    status,
+    contracts: [],
+    health: { reported: { state: "not-checked" }, verified: { state: "not-checked" } },
+    ...parts,
+  });
+  const contract = (id: string, title: string) => ({ id, title }) as Described["contracts"][number];
+  const reportOnly = (state: Described["health"]["reported"]["state"]): Described =>
+    described("untested", {
+      reportOnly: true,
+      health: { reported: { state }, verified: { state: "not-checked" } },
+      why: { reason: "no test names it", mover: "agent", contracts: [] },
+    });
+  const words: [string, Described, string][] = [
+    ["no why", described("healthy"), "healthy"],
+    ["a why naming no contract", described("proposed", { why: { reason: "not built", mover: "agent", contracts: [] } }), "proposed — not built, the agent's to move"],
+    [
+      "contracts named by number, in the why's order",
+      described("unhealthy", {
+        contracts: [contract("c1", "1.1 · Rejects a bad email"), contract("c2", "12.10 · Accepts a plus address")],
+        why: { reason: "failing", mover: "agent", contracts: ["c2", "c1"] },
+      }),
+      "unhealthy — failing, the agent's to move: 12.10, 1.1",
+    ],
+    [
+      "contracts with no number, or not listed, named by id",
+      described("untested", { contracts: [contract("c3", "Draws on a phone")], why: { reason: "needs owner", mover: "owner", contracts: ["c3", "c4"] } }),
+      "untested — needs owner, the owner's to move: c3, c4",
+    ],
+    [
+      "failing inside nested capabilities",
+      described("unhealthy", {
+        why: { reason: "failing", mover: "agent", contracts: ["c1"], inside: [{ capability: "a", title: "Backing off" }, { capability: "b", title: "Trying again" }] },
+      }),
+      "unhealthy — failing inside Backing off, Trying again, the agent's to move",
+    ],
+    ["report only, passing", reportOnly("passing"), `the agent reports passing; ${unchecked}`],
+    ["report only, failing", reportOnly("failing"), `the agent reports failing; ${unchecked}`],
+    ["report only, nothing reported", reportOnly("not-checked"), `the agent has reported nothing yet; ${unchecked}`],
+  ];
+  for (const [what, capability, said] of words) {
+    assert.equal(libraryWordAndWhy(capability), said, `the library's own: ${what}`);
+    assert.equal(wordAndWhy(capability), said, what);
   }
 });

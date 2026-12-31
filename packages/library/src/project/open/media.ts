@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { couldBeId, type WriteOptions } from "../../records/index.js";
+import { couldBeId, inProject, type WriteOptions } from "../../records/index.js";
 import type { Project } from "./storytree.js";
 
 export interface NewMedia {
@@ -63,7 +63,7 @@ export function mediaMethods(project: Project): MediaMethods {
       if (!(bytes instanceof Uint8Array)) throw new Error(`${name}'s bytes are not bytes`);
       if (bytes.length > MEDIA_MAX_BYTES) throw new Error(`${name} is ${bytes.length.toLocaleString("en")} bytes; a file kept in the library is at most 10 MB (${MEDIA_MAX_BYTES.toLocaleString("en")} bytes)`);
       const live = couldBeId(id) && (await project.pool.query("SELECT 1 FROM record WHERE id = $1", [id])).rowCount === 1;
-      if (!live) throw new Error(`no live record ${id}: a file is kept only beside a live record`);
+      if (!live) throw new Error(`no live record ${id}${inProject(project.name)}: a file is kept only beside a live record`);
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const held = (await project.pool.query<MediaRow>(`SELECT ${MEDIA_COLUMNS} FROM media WHERE record_id = $1 AND name = $2`, [id, name])).rows[0];
       if (held?.sha256 === sha256) return { ...mediaEntryOf(held), outcome: "same" };

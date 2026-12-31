@@ -215,13 +215,14 @@ export class PgTransactions implements Transactions {
     const input = revertInput(given);
     return this.#write(async (client) => {
       const current = await lockCurrent(client, input.id);
-      const { rows } = input.id.includes("\u0000") ? { rows: [] } : await client.query<{ action: HistoryEntry["action"]; record: RecordEnvelope; newest: string }>(
-        `SELECT action, record, (SELECT MAX(seq) FROM record_event WHERE record_id = $1) AS newest
-         FROM record_event WHERE record_id = $1 AND seq = $2`,
+      const { rows } = input.id.includes("\u0000") ? { rows: [] } : await client.query<{ action: HistoryEntry["action"] | null; record: RecordEnvelope; newest: string | null }>(
+        `SELECT action, record, newest FROM (SELECT MAX(seq) AS newest FROM record_event WHERE record_id = $1) AS latest
+         LEFT JOIN record_event ON record_id = $1 AND seq = $2`,
         [input.id, input.to],
       );
-      const target = rows[0];
-      const record = revertedRecord(input, target, target === undefined ? undefined : Number(target.newest), current, now());
+      const [found] = rows;
+      const target = found?.action == null ? undefined : { action: found.action, record: found.record };
+      const record = revertedRecord(input, target, found?.newest == null ? undefined : Number(found.newest), current, now());
       check(record, input.validate);
       await appendEvent(client, "updated", record, record.updatedAt, input.actor, revertReason(input), await this.#mark(input.outsideRead, record.type));
       await putRecord(client, record);

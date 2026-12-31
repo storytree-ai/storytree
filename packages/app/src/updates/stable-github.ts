@@ -217,6 +217,16 @@ export function sameAppCode(git: Git): (commit: string, later: string) => Promis
   };
 }
 
+export async function lagEvidence(library: Pick<Health, "healthHistory" | "healthRuns">) {
+  const contracts = [...new Set(CATALOGUE.map(action => action.owner.contract))];
+  const health = contractHealth(library);
+  const [histories, runs] = await Promise.all([
+    Promise.all(contracts.map(async contract => [contract, await health.healthHistory(contract)] as const)),
+    health.healthRuns(contracts),
+  ]);
+  return { contracts, verdicts: lagReadings(contracts, new Map(histories), runs) };
+}
+
 export async function findStableCandidate(options: { library: Pick<Library, "list" | "prCutover"> & Pick<Health, "healthHistory" | "healthRuns">; cwd: string }): Promise<StableCandidate> {
   const api = github(options.cwd);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: options.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 }).trim();
@@ -266,15 +276,7 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
           .map(q => ({ id: q.id, title: String(q.fields["title"]), text: text(q.fields, ["statement", "stakes", "context"]) })),
       ];
     },
-    async lag() {
-      const contracts = [...new Set(CATALOGUE.map(action => action.owner.contract))];
-      const health = contractHealth(options.library);
-      const [histories, runs] = await Promise.all([
-        Promise.all(contracts.map(async contract => [contract, await health.healthHistory(contract)] as const)),
-        health.healthRuns(contracts),
-      ]);
-      return { contracts, verdicts: lagReadings(contracts, new Map(histories), runs) };
-    },
+    lag: () => lagEvidence(options.library),
     commit: build => commitOf(build.version),
     sameApp,
     notes: async version => (await pinRelease(version, { ...options, preview: true })).releaseNotes,

@@ -15,6 +15,7 @@
     "./message-links": "./src/work/questions/message-links.ts",
     "./fyi": "./src/work/questions/fyi.ts",
     "./prep-mark": "./src/work/questions/prep-mark.ts",
+    "./owned-files": "./src/work/in-flight/owned-files.ts",
     "./reads": "./src/project/shared/reads.ts",
     "./printable": "./src/door/api/printable.ts",
     "./outside-writer": "./src/project/shared/outside-writer.ts",

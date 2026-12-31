@@ -721,3 +721,41 @@ test("5.9 · a name the library hands on by name from its work code stays refuse
     { taken: ["twin", "apart", "near", "more"], refused: ["twin"] },
   );
 });
+
+test("5.9 · a work name handed on by an export entry that names only a default or only an import file, or names both, is refused from the file an import would load, and an entry that names no file is passed over", async (t) => {
+  await assertHanded(
+    t,
+    handing(
+      ["export const connect = 1;"],
+      {
+        "packages/library/src/work/later.ts": lines("export const later = 1;"),
+        "packages/library/src/work/sooner.ts": lines("export const sooner = 1;"),
+        "packages/library/src/work/loaded.ts": lines("export const loaded = 1;"),
+        "packages/library/src/records/fallback.ts": lines("export const fallback = 1;"),
+      },
+      {
+        ".": "./src/index.ts",
+        "./later": { default: "./src/work/later.ts" },
+        "./sooner": { import: "./src/work/sooner.ts" },
+        "./loaded": { import: "./src/work/loaded.ts", default: "./src/records/fallback.ts" },
+        "./hidden": null,
+      },
+    ),
+    { taken: ["connect", "later", "sooner", "loaded", "fallback"], refused: ["later", "sooner", "loaded"] },
+  );
+});
+
+test("5.9 · a namespace the library hands on is refused only when it holds work code", async (t) => {
+  await assertHanded(
+    t,
+    handing(
+      ['export * as flight from "../work/flight.js";', 'export * as aside from "../records/aside.js";', 'export * as mixed from "../records/mixed.js";'],
+      {
+        "packages/library/src/work/flight.ts": lines("export const land = 1;"),
+        "packages/library/src/records/aside.ts": lines("export const wait = 1;"),
+        "packages/library/src/records/mixed.ts": lines('export { land } from "../work/flight.js";', "export const apart = 1;"),
+      },
+    ),
+    { taken: ["flight", "aside", "mixed"], refused: ["flight", "mixed"] },
+  );
+});

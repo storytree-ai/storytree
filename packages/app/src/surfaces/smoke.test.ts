@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { Library } from "@storytree/library";
-
+import type { AnnotatedTree } from "./reads.js";
 import { smokeProblems } from "./smoke.js";
 
-type AnnotatedTree = Awaited<ReturnType<Library["projectTree"]>>;
 type AnnotatedStory = AnnotatedTree["stories"][number];
 type AnnotatedCapability = AnnotatedStory["capabilities"][number];
 type NodeHealth = AnnotatedStory["health"];

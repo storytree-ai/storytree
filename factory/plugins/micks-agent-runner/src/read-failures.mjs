@@ -27,6 +27,18 @@ function listedKilled(row, name) {
   return false;
 }
 
+function failedTest(line) {
+  const stamp = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
+  const cells = line.split("\t");
+  const printed = stamp.test(cells[2]?.trimStart()) ? cells.slice(2).join("\t") : line;
+  const said = printed.trimStart().replace(stamp, "").trimStart();
+  if (!said.startsWith("✖ ")) return undefined;
+  const rest = said.slice(2).trimEnd();
+  const open = rest.lastIndexOf(" (");
+  if (open < 1 || !rest.endsWith("ms)") || !/^\d+(?:\.\d+)?$/.test(rest.slice(open + 2, -3))) return undefined;
+  return rest.slice(0, open);
+}
+
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
   let outside = true;
@@ -52,8 +64,7 @@ export function readFailures(runs, reach) {
         if (files.length) killed.set(unit, files);
         if (line.includes(KILLED)) midTest.set(unit, line.trimEnd());
       }
-      const timed = / \(\d+(?:\.\d+)?ms\)$/.exec(ended);
-      const test = timed ? between(ended, /✖ /, timed.index) : undefined;
+      const test = failedTest(line);
       if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
     }
     if (!failed.size) outside = false;

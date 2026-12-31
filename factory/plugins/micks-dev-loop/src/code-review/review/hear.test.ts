@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { connect } from "@storytree/library";
@@ -14,6 +14,7 @@ import { inMainCheckout } from "@storytree/project-and-caller";
 import { openActivityLog } from "@storytree/session-management";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
+import { alive } from "../mutation/test-postgres.js";
 import { standInFactory, voiceDoorIn } from "../testing/hear-factory.js";
 import { hear } from "../testing/hear-verb.js";
 
@@ -22,6 +23,7 @@ const RUNNER = fileURLToPath(new URL("../testing/hear-run.ts", import.meta.url))
 const PG = "/usr/lib/postgresql/16/bin";
 const PASSWORD = "source-secret";
 const BESIDE_THE_SANDBOX = "/var/tmp";
+const SCRATCH = "st-hear-test-";
 
 const CAN_HEAR = process.platform === "linux"
   && [`${PG}/initdb`, `${PG}/pg_dump`].every((tool) => existsSync(tool))
@@ -38,8 +40,16 @@ after(async () => {
   for (const clean of cleanups.reverse()) await clean();
 });
 
+before(async () => {
+  for (const base of [tmpdir(), BESIDE_THE_SANDBOX]) {
+    for (const name of readdirSync(base).filter((one) => one.startsWith(SCRATCH))) {
+      if (!alive(Number.parseInt(name.slice(SCRATCH.length), 10))) await removeTemp(join(base, name)).catch(() => undefined);
+    }
+  }
+});
+
 function scratch(prefix: string, base = tmpdir()): string {
-  const folder = realpathSync(mkdtempSync(join(base, prefix)));
+  const folder = realpathSync(mkdtempSync(join(base, `${SCRATCH}${process.pid}-${prefix}`)));
   cleanups.push(() => removeTemp(folder));
   return folder;
 }
@@ -137,8 +147,21 @@ async function startSource(): Promise<Source> {
   const data = join(dir, "data");
   const port = await freePort();
   execFileSync(`${PG}/initdb`, ["-D", data, "-U", "hear_source", "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8"], { stdio: "ignore" });
-  execFileSync(`${PG}/pg_ctl`, ["-D", data, "-w", "-l", join(dir, "log"), "-o", `-c listen_addresses=127.0.0.1 -p ${port} -k ${dir} -c fsync=off`, "start"], { stdio: "ignore" });
-  cleanups.push(() => execFileSync(`${PG}/pg_ctl`, ["-D", data, "-m", "immediate", "stop"], { stdio: "ignore" }));
+  const log = openSync(join(dir, "log"), "a");
+  const server = spawn("setpriv", ["--pdeathsig", "QUIT", `${PG}/postgres`, "-D", data, "-p", String(port), "-k", dir, "-c", "listen_addresses=127.0.0.1", "-c", "fsync=off"], { stdio: ["ignore", log, log] });
+  closeSync(log);
+  server.unref();
+  cleanups.push(async () => {
+    if (server.exitCode !== null || server.signalCode !== null) return;
+    server.ref();
+    const gone = new Promise((done) => server.once("exit", done));
+    server.kill("SIGQUIT");
+    await gone;
+  });
+  await waitUntil(() => {
+    if (server.exitCode !== null) throw new Error(`the source cluster did not start:\n${readFileSync(join(dir, "log"), "utf8")}`);
+    return spawnSync(`${PG}/pg_isready`, ["-q", "-h", dir, "-p", String(port)]).status === 0;
+  }, 60_000, "the source cluster to accept connections");
   const psql = (database: string, command: string) => execFileSync(`${PG}/psql`, ["-X", "-w", "-At", "-v", "ON_ERROR_STOP=1", "-h", dir, "-p", String(port), "-U", "hear_source", "-d", database, "-c", command], { encoding: "utf8" }).trim();
   psql("postgres", `create role storytree_library login createdb password '${PASSWORD}'`);
   psql("postgres", `create role storytree_voice login password '${PASSWORD}'`);
@@ -401,7 +424,7 @@ test("15.103 · a `quality hear` run killed while its door answers leaves no pro
   const asked = join(scratch("hear-ask-"), "run.json");
   writeFileSync(asked, JSON.stringify({ input: { increment, ask: JSON.stringify([{ tool: "hang" }]) }, folder: ROOT }));
 
-  const running = await withEnv(env, async () => spawn(process.execPath, ["--import", import.meta.resolve("tsx"), RUNNER, asked], { cwd: ROOT, env: { ...process.env }, stdio: ["ignore", "ignore", "pipe"] }));
+  const running = await withEnv(env, async () => spawn("setpriv", ["--pdeathsig", "KILL", process.execPath, "--import", import.meta.resolve("tsx"), RUNNER, asked], { cwd: ROOT, env: { ...process.env }, stdio: ["ignore", "ignore", "pipe"] }));
   let errors = "";
   running.stderr.on("data", (chunk) => { errors += String(chunk); });
   let seen: Proc[] = [];

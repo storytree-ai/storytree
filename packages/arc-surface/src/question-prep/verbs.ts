@@ -11,6 +11,7 @@ import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-ma
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
 import { workRecords } from "@storytree/work-records";
 
+import type { Question } from "../work-states/work-reads.js";
 import { boxSlotWaits } from "./question-prep-box-slots.js";
 import { cloudRoute } from "./question-prep-cloud.js";
 import { prepUnitCommand, wakeQuestionPrep, type PrepWakeInput } from "./question-prep.js";
@@ -85,7 +86,7 @@ async function unreplacedFailures(context: PrepContext, about: string) {
   return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
 }
 
-async function questionStillOpen(library: Library, questions: Awaited<ReturnType<typeof library.list<"question">>>, question: string): Promise<boolean> {
+async function questionStillOpen(library: Library, questions: readonly Question[], question: string): Promise<boolean> {
   const found = questions.find(({ id }) => id === question);
   if (found !== undefined) return found.fields.lifecycle === "open";
   return (await library.history({ id: question, actions: ["retired"] })).length === 0;

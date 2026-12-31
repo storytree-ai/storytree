@@ -353,7 +353,7 @@ async function releaseFixRecorded(t, { world = twoReds, limit = 2, now = 40 } = 
     mergedAt: async (pr) => { asked.push(pr); return merged.get(pr); },
   });
   const record = async (pr) => {
-    assert.equal(await main(["release-fix", "--pr", String(pr)], { dir: b.dir, out: () => {} }), 0);
+    assert.equal(await main(["release-fix", "--pr", String(pr)], { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
     b.live.clear();
   };
   const lookAt = async (next, seen = look) => {

@@ -1609,5 +1609,6 @@ test("19.4 · a release fix pull request that did not merge, or merged before th
     await f.lookAt(70);
     assert.deepEqual(f.counts(), [2, 0], `${what}: ${f.lines.join("\n")}`);
     assert.deepEqual(f.asked, [88], what);
+    assert.deepEqual(f.nightlies, [], what);
   }
 });

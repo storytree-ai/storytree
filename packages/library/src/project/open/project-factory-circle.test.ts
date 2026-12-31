@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { waitUntil } from "@storytree/test-waits";
 
 import { createReader, databaseOf, withStorytree } from "../../testing/project-libraries.js";
-import { dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
+import { beforeQuery, deleteDatabaseUnder, dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
 import { FactoryCircle, type InheritedRecords } from "./factory.js";
 import { amid } from "../../work/in-flight/testing/amid.js";
@@ -553,4 +553,84 @@ test("1.56 a project deleted while a factory's circle is being listed is left ou
     await deleting?.close();
     await dropTestRoles([reader]);
   }
+});
+
+const ASKING_WHETHER_A_FACTORY = /^SELECT key, value FROM library_meta/;
+
+async function writeSystem(project: Project, note: string) {
+  const principle = await project.knowledge.writeKnowledge("principle", { title: note, description: `${note}.`, statement: "Do it.", why: "It helps.", howToApply: "Do it." });
+  const role = await project.knowledge.writeKnowledge("agent", {
+    title: `${note} role`, description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [principle.id], tools: "All", workflow: "Build it.",
+  });
+  const check = await project.knowledge.writeKnowledge("check", { title: `${note} check`, description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [principle.id] });
+  return [principle, role, check] as const;
+}
+
+async function productOfFactory(storytree: Storytree, factory: string, product: string) {
+  const made = await storytree.openProject(factory);
+  await made.lineage.markFactory();
+  const theirs = await writeSystem(made, "Keep it small");
+  const unwanted = await made.knowledge.writeKnowledge("principle", { title: "Ship daily", description: "Ship daily.", statement: "Do it.", why: "It helps.", howToApply: "Do it." });
+  await made.close();
+  const built = await storytree.openProject(product);
+  await built.lineage.recordFactory(factory);
+  const own = await writeSystem(built, "Test first");
+  await built.close();
+  return { theirs, unwanted, own };
+}
+
+const idsOf = (records: readonly { readonly id: string }[]) => records.map((each) => each.id);
+const listedIds = async (project: Project) => idsOf(await project.records.list(["agent", "check", "principle"]));
+
+test("1.66 · a product project whose factory is deleted after the product opens it and before it is asked whether it is a factory opens with no factory, and reading its roles, notes and checks gives its own and none of the factory's; a factory still on the server that cannot be asked fails the open", async () => {
+  const [factory, product, unreadable, stuck] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factory, product, unreadable, stuck].map(databaseOf), async (storytree) => {
+    const { theirs, own } = await productOfFactory(storytree, factory, product);
+    await productOfFactory(storytree, unreadable, stuck);
+
+    await assert.rejects(
+      beforeQuery(databaseOf(unreadable), { query: ASKING_WHETHER_A_FACTORY }, () => withTestClient((client) => client.query("ALTER TABLE library_meta RENAME TO library_meta_moved"), databaseOf(unreadable)), () => storytree.openProject(stuck)),
+      /relation "library_meta" does not exist/,
+    );
+
+    const built = await beforeQuery(databaseOf(factory), { query: ASKING_WHETHER_A_FACTORY }, (pool) => deleteDatabaseUnder(databaseOf(factory), pool), () => storytree.openProject(product));
+
+    assert.equal(built.factory, undefined);
+    assert.deepEqual(await listedIds(built), idsOf(own).sort());
+    for (const record of theirs) assert.equal(await built.records.get(record.id), null);
+    for (const record of own) assert.deepEqual(await built.records.get(record.id), record);
+  });
+});
+
+test("1.66 · a product project already open whose factory is then deleted reads its own roles, notes and checks and none of the factory's, whether listed, selected, inherited or got, one it had retired still reading as nothing, and retiring a record only the factory held does nothing; a factory still on the server that cannot be read is an error to each", async () => {
+  const [factory, product, unreadable, stuck] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([factory, product, unreadable, stuck].map(databaseOf), async (storytree) => {
+    const { theirs, unwanted, own } = await productOfFactory(storytree, factory, product);
+    const kept = await productOfFactory(storytree, unreadable, stuck);
+    const built = await storytree.openProject(product);
+    const blocked = await storytree.openProject(stuck);
+    const selected = async (project: Project) => (await project.records.select("principle", ["title"])).map((each) => [each.id, each.fields.title]);
+    const inherited = async (project: Project) => idsOf(await (project.records as InheritedRecords).inherited());
+    await built.records.retire(unwanted.id, "not part of this product");
+    assert.equal(await built.records.get(unwanted.id), null);
+    assert.deepEqual(await listedIds(built), [...idsOf(theirs), ...idsOf(own)].sort(), "while its factory stands, the product reads it");
+
+    await withTestClient((client) => client.query("ALTER TABLE record RENAME TO record_moved"), databaseOf(unreadable));
+    const refused = /relation "record" does not exist/;
+    await assert.rejects(listedIds(blocked), refused);
+    await assert.rejects(selected(blocked), refused);
+    await assert.rejects(inherited(blocked), refused);
+    await assert.rejects(blocked.records.get(kept.theirs[0].id), refused);
+    await assert.rejects(blocked.records.retire(kept.theirs[0].id, "not part of this product"), refused);
+
+    await deleteDatabaseUnder(databaseOf(factory), built.factory!.pool);
+    assert.deepEqual(await listedIds(built), idsOf(own).sort());
+    assert.deepEqual(await selected(built), [[own[0].id, "Test first"]]);
+    assert.deepEqual(await inherited(built), []);
+    for (const record of theirs) assert.equal(await built.records.get(record.id), null);
+    assert.equal(await built.records.get(unwanted.id), null);
+    for (const record of own) assert.deepEqual(await built.records.get(record.id), record);
+    await built.records.retire(theirs[0].id, "not part of this product");
+    assert.deepEqual(await built.records.history({ id: theirs[0].id }), []);
+  });
 });

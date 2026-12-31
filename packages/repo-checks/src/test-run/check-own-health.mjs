@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { contractHealth } from "@storytree/contract-health";
 import { readLibrary } from "@storytree/project-and-caller";
 import { connect, useStoryKinds } from "@storytree/library";
 import { pinKinds } from "@storytree/map/kinds";
@@ -60,7 +61,7 @@ export async function main({ factory, loadedFrom } = {}) {
     const library = await storytree.openProject(PROJECT);
     try {
       let code = 0;
-      const { stories } = await library.projectTree();
+      const { stories } = await contractHealth(library).projectTree();
       if (factory !== undefined) return await recordFactory(library, stories, factory.folder, { unrecorded: factory.unrecorded, loadedFrom, env: withoutLibrarySignIn(process.env) });
       let pending = 0;
       for (const story of stories) pending += (await markPending(library, story, target.writer, { root })).length;

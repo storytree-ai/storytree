@@ -4,13 +4,15 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { AnnotatedTree, ChangedOnMain, Library, NamedOnMain, PluginOnMain } from "@storytree/library";
+import type { Library } from "@storytree/library";
 import { packageOf, packagesOf } from "./code-survey/code-survey.js";
 import { packageFolders } from "./code-survey/package-of.js";
 import { codeSurveyReader, type CodeSurveyReader } from "./code-survey/read-survey.js";
 import { buildGraph, type ChangeLabel, type MapEdge, type MapNode, type ProjectGraph } from "./graph.js";
 import { impact } from "./impact.js";
 import type { DiffSummary, FocusAnswer, FocusOptions } from "./focus.js";
+import { planWithHealth } from "./code-survey/plan-health.js";
+import type { AnnotatedTree, ChangedOnMain, NamedOnMain, PluginOnMain } from "./code-survey/plan-health.js";
 
 export type AffectedOptions = Omit<FocusOptions, "select"> & { readonly range?: string };
 const execute = promisify(execFile);
@@ -144,7 +146,7 @@ export async function affectedProject(library: Pick<Library, "projectTree">, fol
   const range = options.range || await defaultRange(root);
   const compared = await comparison(root, range);
   const changed = await changesAt(root, compared);
-  const tree = await library.projectTree();
+  const tree = await planWithHealth(library);
   const [base, target] = await Promise.all([
     historicalGraph(root, compared.base, tree),
     compared.target === "working-tree" ? working.read(root, tree).then(survey => buildGraph(tree, survey)) : historicalGraph(root, compared.target, tree),

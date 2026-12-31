@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
+import type { AnnotatedTree, HealthWorkItem, worklistWithHealth } from "./code-survey/plan-health.js";
 import { changedOnMain, focusProject, healthWorklistAt, mapCommand } from "./read.js";
 import { mapTools } from "./tools.js";
 
@@ -213,11 +213,11 @@ test("4.3 the health worklist read at a checkout names to the library each contr
     { id: "cart", title: "1 · Cart", health, dependsOn: [], contracts: [contract("adds", "1.1 · Adds an item"), contract("removes", "1.2 · Removes an item")] },
     { id: "till", title: "2 · Till", health, dependsOn: [], contracts: [contract("pays", "2.1 · Takes payment")] },
   ] }] } as unknown as AnnotatedTree;
-  const asked: Parameters<Library["healthWorklist"]>[0][] = [];
+  const asked: Parameters<typeof worklistWithHealth>[1][] = [];
   const item = (capability: string, contracts: string[]) => ({ capability, title: capability, story: "shop", status: "untested", since: "", why: { reason: "no test names it", mover: "agent", contracts } }) as HealthWorkItem;
   const library = {
     projectTree: async () => plan,
-    healthWorklist: async (options?: Parameters<Library["healthWorklist"]>[0]) => { asked.push(options); return [item("cart", ["adds", "removes"]), item("till", ["pays"])]; },
+    healthWorklist: async (options?: Parameters<typeof worklistWithHealth>[1]) => { asked.push(options); return [item("cart", ["adds", "removes"]), item("till", ["pays"])]; },
   };
 
   await healthWorklistAt(library, checkout);
@@ -261,10 +261,10 @@ test("4.5 the health worklist read at a checkout with a factory folder gives the
     { id: "missing", title: "A plugin with no folder", plugin: "never-made", health, capabilities: [] },
     { id: "shop", title: "Shop", health, capabilities: [] },
   ] } as unknown as AnnotatedTree;
-  const asked: Parameters<Library["healthWorklist"]>[0][] = [];
+  const asked: Parameters<typeof worklistWithHealth>[1][] = [];
   const library = {
     projectTree: async () => plan,
-    healthWorklist: async (options?: Parameters<Library["healthWorklist"]>[0]) => { asked.push(options); return []; },
+    healthWorklist: async (options?: Parameters<typeof worklistWithHealth>[1]) => { asked.push(options); return []; },
   };
   const plugins = () => asked.at(-1)?.plugins as ReadonlyMap<string, { plugin: string; commit: string; at: string }> | undefined;
 
@@ -329,10 +329,10 @@ test("4.6 · the health worklist reads each plugin's latest main commit from the
 
   const health = { reported: { state: "not-checked" }, verified: { state: "passing" } };
   const plan = { arcs: [], stories: ["inside", "outside", "unheld"].map(name => ({ id: name, title: name, plugin: name, health, capabilities: [] })) } as unknown as AnnotatedTree;
-  const asked: Parameters<Library["healthWorklist"]>[0][] = [];
+  const asked: Parameters<typeof worklistWithHealth>[1][] = [];
   const library = {
     projectTree: async () => plan,
-    healthWorklist: async (options?: Parameters<Library["healthWorklist"]>[0]) => { asked.push(options); return []; },
+    healthWorklist: async (options?: Parameters<typeof worklistWithHealth>[1]) => { asked.push(options); return []; },
   };
   const factories: Record<string, string> = { inside: path.join(repo.folder, "factory"), outside: computer };
   const factoryOf = (plugin: string) => factories[plugin];

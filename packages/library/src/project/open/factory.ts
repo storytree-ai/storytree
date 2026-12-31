@@ -61,17 +61,19 @@ export class ProjectLineage {
 export class InheritedRecords extends SchemaRecords {
   readonly #factory: SchemaRecords;
   readonly #transactions: Transactions;
+  readonly #factoryDeleted: (error: unknown) => Promise<boolean>;
 
-  constructor(transactions: Transactions, factory: SchemaRecords, schema: LibrarySchema, project: string) {
+  constructor(transactions: Transactions, factory: SchemaRecords, schema: LibrarySchema, project: string, factoryDeleted: (error: unknown) => Promise<boolean>) {
     super(transactions, schema, project);
     this.#factory = factory;
     this.#transactions = transactions;
+    this.#factoryDeleted = factoryDeleted;
   }
 
   override async get(id: string): Promise<SchemaRecord | null> {
     const own = await super.get(id);
     if (own !== null) return own;
-    const inherited = await this.#factory.get(id);
+    const inherited = await this.#fromFactory(() => this.#factory.get(id), null);
     if (inherited !== null) {
       if (!isSystem(inherited.type)) return null;
       const [shadow] = await super.list(inherited.type, { where: { title: (inherited.fields as { title: string }).title } });
@@ -85,7 +87,7 @@ export class InheritedRecords extends SchemaRecords {
     const where = { where: { title: (retired.fields as { title: string }).title } };
     const [shadow] = await super.list(retired.type, where);
     if (shadow !== undefined) return shadow;
-    const [theirs] = await this.#factory.list(retired.type, where);
+    const [theirs] = await this.#fromFactory(() => this.#factory.list(retired.type, where), []);
     return theirs === undefined || (await this.#retiredHere(theirs.id)) ? null : theirs;
   }
 
@@ -104,7 +106,7 @@ export class InheritedRecords extends SchemaRecords {
   }
 
   override async retire(id: string, reason: string, options: WriteOptions = {}): Promise<void> {
-    const inherited = (await super.get(id)) === null && (await super.history({ id })).length === 0 ? await this.#factory.get(id) : null;
+    const inherited = (await super.get(id)) === null && (await super.history({ id })).length === 0 ? await this.#fromFactory(() => this.#factory.get(id), null) : null;
     if (inherited === null || !isSystem(inherited.type)) return super.retire(id, reason, options);
     await this.#transactions.inOneWrite(async () => {
       const [shadow] = await super.list(inherited.type, { where: { title: (inherited.fields as { title: string }).title } });
@@ -116,6 +118,15 @@ export class InheritedRecords extends SchemaRecords {
       }
       await super.retire(id, reason, options);
     }, options.signal);
+  }
+
+  async #fromFactory<R>(read: () => Promise<R>, none: R): Promise<R> {
+    try {
+      return await read();
+    } catch (error) {
+      if (await this.#factoryDeleted(error)) return none;
+      throw error;
+    }
   }
 
   async #retiredHere(id: string): Promise<boolean> {
@@ -160,7 +171,7 @@ export class InheritedRecords extends SchemaRecords {
     for (const kind of inheritable) {
       for (const record of await super.select(kind, ["title" as never])) held.add(`${kind}\0${(record.fields as { title: string }).title}`);
     }
-    const inherited = (await Promise.all(inheritable.map((kind) => read([kind], this.#factory)))).flat();
+    const inherited = await this.#fromFactory(async () => (await Promise.all(inheritable.map((kind) => read([kind], this.#factory)))).flat(), []);
     return inherited.filter((record) => !held.has(`${record.type}\0${(record.fields as { title?: string }).title}`) && last.get(record.id) !== "retired");
   }
 }

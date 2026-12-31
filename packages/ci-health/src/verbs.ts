@@ -7,7 +7,7 @@ const worklist = verb({
   tool: { absent: "the MCP server's own health_worklist tool gives the worklist" },
   inputs: {},
   async act(_input, { library, folder }) {
-    const [{ heldBack }, { healthWorklistAt }, { readStandIns }, { pluginFolder }] = await Promise.all([import("@storytree/library"), import("@storytree/map/read"), import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
+    const [{ heldBack }, { healthWorklistAt }, { readStandIns }, { pluginFolder }] = await Promise.all([import("@storytree/contract-health/reports"), import("@storytree/map/read"), import("@storytree/project-and-caller"), import("@storytree/plugin-loader/factory")]);
     const standIns = readStandIns();
     const all = await healthWorklistAt(library, folder, (plugin) => pluginFolder(standIns, plugin));
     const held = heldBack(all);

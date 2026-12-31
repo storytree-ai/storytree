@@ -605,7 +605,7 @@ test("15.106 · the drives brief of a line of his words gives the `quality hear`
     };
     const factoryIn = (text: string) => {
       const named = /--factory\s+["']?([^\s"'`]+)/.exec(commandIn(text))?.[1];
-      return named === undefined ? undefined : realpathSync(named);
+      return named === undefined ? undefined : realpathSync.native(named);
     };
     assert.doesNotMatch(await briefedOn(change("none")), /quality hear/, "with no line of his there is nothing to hear");
 
@@ -621,7 +621,7 @@ test("15.106 · the drives brief of a line of his words gives the `quality hear`
     assert.match(alone, /"heard"/, "and how its answer gives the files");
 
     assert.equal(factoryIn(await briefedOn(change("b"), [other])), undefined, "another half with no voice door is no factory");
-    assert.equal(factoryIn(await briefedOn(change("c"), [other, factory])), realpathSync(factory), "the factory half");
-    assert.equal(factoryIn(await briefedOn(worktreeChange(factory))), realpathSync(factory), "the factory worktree read as the change itself");
+    assert.equal(factoryIn(await briefedOn(change("c"), [other, factory])), realpathSync.native(factory), "the factory half");
+    assert.equal(factoryIn(await briefedOn(worktreeChange(factory))), realpathSync.native(factory), "the factory worktree read as the change itself");
   });
 });

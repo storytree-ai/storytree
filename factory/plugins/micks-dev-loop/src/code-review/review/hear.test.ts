@@ -41,7 +41,7 @@ after(async () => {
 });
 
 before(async () => {
-  for (const base of [tmpdir(), BESIDE_THE_SANDBOX]) {
+  for (const base of [tmpdir(), BESIDE_THE_SANDBOX].filter((one) => existsSync(one))) {
     for (const name of readdirSync(base).filter((one) => one.startsWith(SCRATCH))) {
       if (!alive(Number.parseInt(name.slice(SCRATCH.length), 10))) await removeTemp(join(base, name)).catch(() => undefined);
     }

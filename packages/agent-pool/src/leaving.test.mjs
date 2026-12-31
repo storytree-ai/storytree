@@ -88,14 +88,15 @@ test("3.70 · a dispatcher process sent SIGUSR2 while a lane's engine runs exits
 });
 
 test("3.70 · LEAVE is SIGUSR2, and a dispatcher given no signal of its own leaves on the process's, listening only while it runs", async (t) => {
-  const before = process.listenerCount("SIGUSR2");
+  const before = process.listeners("SIGUSR2");
   const { b, start } = await dispatching(t, { leaving: undefined });
   const run = start();
   await waitUntil(() => b.events.includes("sleep"), 3_000, "the dispatcher to pause");
-  assert.equal(process.listenerCount("SIGUSR2"), before + 1);
-  process.emit("SIGUSR2", "SIGUSR2");
+  const added = process.listeners("SIGUSR2").filter((listener) => !before.includes(listener));
+  assert.equal(added.length, 1);
+  added[0]("SIGUSR2");
   assert.equal(await within(run, 3_000, "the dispatcher did not leave on SIGUSR2"), 0);
-  assert.equal(process.listenerCount("SIGUSR2"), before);
+  assert.deepEqual(process.listeners("SIGUSR2"), before);
   assert.ok(ended(b.lines), b.lines.join("\n"));
   assert.equal(launch.LEAVE, "SIGUSR2");
 });
@@ -267,3 +268,29 @@ test("3.70 · a lane the runner stops because the dispatcher is leaving has its 
   const requeued = left.b.lines.findIndex((line) => /requeued.*increment_live|increment_live.*requeued/.test(line));
   assert.ok(requeued >= 0 && requeued < left.b.lines.length - 1 && ended(left.b.lines), left.b.lines.join("\n"));
 });
+
+for (const code of [75]) {
+  test(`3.70 · a lane whose runLane returns ${code} while the dispatcher is leaving has its session's claims released and its record removed`, async (t) => {
+    const library = board([["increment", "increment_code", "session-code"], ["capability", "capability_code", "session-code"]]);
+    let up = false;
+    const stand = await dispatching(t, {
+      survey: async () => poolWork(["increment_code"]), storytreeFor: library.storytreeFor, exited: library.exited,
+      runLane: async (options) => {
+        await writeFile(options.log, said("session-code"));
+        await options.track?.({ pid: 8383, log: options.log });
+        up = true;
+        await new Promise((done) => (stand.leaving.aborted ? done() : stand.leaving.addEventListener("abort", done)));
+        await options.track?.({ pid: undefined });
+        return code;
+      },
+    });
+    const run = stand.start();
+    await waitUntil(() => up, 3_000, "the lane to start");
+    await waitUntil(async () => (await records(stand.b.lanesDir)).length === 1, 3_000, "the lane's record");
+    assert.deepEqual(library.released(), []);
+    stand.leave();
+    assert.equal(await within(run, 3_000, "the dispatcher did not leave"), 0);
+    assert.deepEqual(library.released(), ["capability_code from session-code", "increment_code from session-code"]);
+    assert.deepEqual(await records(stand.b.lanesDir), []);
+  });
+}

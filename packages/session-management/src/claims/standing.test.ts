@@ -5,6 +5,7 @@ import { after, before, test } from "node:test";
 import { connect, type Line, type NewLine, type Storytree } from "@storytree/library";
 import { createTestRole, dropTestRoles, withTestClient } from "@storytree/library/testing/pg";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { waitUntil } from "@storytree/test-waits";
 import type pg from "pg";
 
 import * as activity from "../activity/activity-log.js";
@@ -306,7 +307,7 @@ function recordingServer(server: Storytree, sent: string[]): Storytree {
 
 const TRANSACTION_STEP = /^\s*(BEGIN|COMMIT|ROLLBACK|SET)\b|pg_advisory_xact_lock/;
 
-test("5.140 · An opened log asks once whether the claimed ids' index serves it, for claims read outside the claim lock and under it, at once or one after another, and each such read then goes by the walk", async () => {
+test("5.140 · Once an opened log's first read of the claims has finished, reads outside the claim lock and under it, at once and in turn, ask nothing more whether the claimed ids' index serves it: one question in all, and every read goes by the walk", async () => {
   const server = await connect({ url: testServerUrl() });
   try {
     for (const firstUnderTheLock of [false, true]) {
@@ -316,17 +317,46 @@ test("5.140 · An opened log asks once whether the claimed ids' index serves it,
       const underTheLock = () => opened.locked(PROJECT, (locked) => standing(locked));
       const [first, other] = firstUnderTheLock ? [underTheLock, outside] : [outside, underTheLock];
 
-      const together = await Promise.all([first(), first(), other()]);
-      const later = [await other(), await first()];
-      for (const read of [...together, ...later]) assertFullFoldsClaims(read);
+      const alone = await first();
+      const together = await Promise.all([outside(), underTheLock(), outside(), underTheLock()]);
+      const inTurn = [await other(), await first()];
+      for (const read of [alone, ...together, ...inTurn]) assertFullFoldsClaims(read);
 
       const claimReads = [claimsRead.STANDING_CLAIMS, claimsRead.STANDING_BY_INDEX].map((query) => query?.text);
       const asked = sent.filter((text) => !claimReads.includes(text) && !TRANSACTION_STEP.test(text));
       assert.equal(asked.length, 1, `the log opened ${firstUnderTheLock ? "and first read under the lock" : "and first read outside it"} asked ${asked.length} times: ${asked.join(" | ")}`);
-      assert.deepEqual(sent.filter((text) => claimReads.includes(text)), Array.from({ length: 5 }, () => claimsRead.STANDING_BY_INDEX?.text), "every read of the claims goes by the walk");
+      assert.deepEqual(sent.filter((text) => claimReads.includes(text)), Array.from({ length: 7 }, () => claimsRead.STANDING_BY_INDEX?.text), "every read of the claims goes by the walk");
       await opened.close();
     }
   } finally {
+    await server.close();
+  }
+});
+
+test("5.140 · A freshly opened log given more claim reads under the lock at once than its pool has connections, with reads outside the lock beside them, finishes every one with a full fold's claims", { timeout: 90_000 }, async () => {
+  const server = await connect({ url: testServerUrl() });
+  const opened = await openActivityLog(server);
+  const pool = await server.ownDatabase(ACTIVITY_DATABASE);
+  const connections = pool.options.max ?? 10;
+  const reads = [
+    ...Array.from({ length: connections + 2 }, () => opened.locked(PROJECT, (locked) => standing(locked))),
+    ...Array.from({ length: 3 }, () => standing(opened.reading(PROJECT))),
+  ];
+  let finished: PromiseSettledResult<Line[]>[] | undefined;
+  const settling = Promise.allSettled(reads).then((results) => (finished = results));
+  try {
+    const results = await waitUntil(() => finished, 10_000, `${connections + 2} claim reads under the lock and 3 outside it to finish on a pool of ${connections}`);
+    for (const result of results) {
+      assert.ok(result.status === "fulfilled", String(result.status === "rejected" && result.reason));
+      assertFullFoldsClaims(result.value);
+    }
+  } finally {
+    if (finished === undefined) {
+      pool.options.max = connections + reads.length;
+      await Promise.all(reads.map(() => pool.query("SELECT 1")));
+      await settling;
+    }
+    await opened.close();
     await server.close();
   }
 });

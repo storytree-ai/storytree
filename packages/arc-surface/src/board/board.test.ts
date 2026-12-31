@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FieldsOf } from "@storytree/library";
-import type { ArcView, NoteWait } from "../work-states/work-reads.js";
+import type { ArcView, Increment, NoteWait } from "../work-states/work-reads.js";
 import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import { boardView, type BoardSnapshot } from "./board.js";
@@ -17,7 +16,7 @@ type Target = { increment: string } | { capability: string; under?: string };
 const held = (session: string, target: Target, since = START, holder: "live" | "idle" = "live", label = "Claude Code"): BoardClaim => ({ session, label, reason: "building", since, holder, ...target });
 const window = (session: string, label = "Claude Code", at = START): BoardSession => ({ session, label, startedAt: at, lastSeenAt: at, hooksRunning: true });
 
-const increment = (id: string, status: FieldsOf<"increment">["status"], at: string, disposition?: "landed" | "failed") => record(id, "increment", {
+const increment = (id: string, status: Increment["fields"]["status"], at: string, disposition?: "landed" | "failed") => record(id, "increment", {
   arc: "a", title: id, objective: id, body: id, status, parked: at,
   ...(disposition ? { outcome: { date: at, disposition } } : {}),
 }, at);
@@ -74,7 +73,7 @@ test("8.1 a lane whose open work all waits reads queued, ranks with blocked and 
 });
 
 test("8.1 an idle claim does not hide free work: the lane reads ready and keeps its idle claims for the chip's hover; only-idle work still reads idle (ADR-0938 D3)", () => {
-  const work = (id: string, arcId: string, status: FieldsOf<"increment">["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status }, "2026-09-20");
+  const work = (id: string, arcId: string, status: Increment["fields"]["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status }, "2026-09-20");
   const only = arc("only"); only.increments.push(work("o1", "only", "active"));
   const mixed = arc("mixed"); mixed.increments.push(work("m1", "mixed", "active"), work("m2", "mixed"), work("m3", "mixed"));
   const free = arc("free", "active", "2026-09-20"); free.increments.push(work("f1", "free"));
@@ -93,7 +92,7 @@ test("8.1 an idle claim does not hide free work: the lane reads ready and keeps 
 
 test("2.1 a pip carries only its own increment's claim: capability claims mark no pip, and the lane still counts every holder (ADR-0944 D1)", () => {
   const a = arc("a");
-  const touching = (id: string, status: FieldsOf<"increment">["status"], disposition?: "landed") => record(id, "increment", {
+  const touching = (id: string, status: Increment["fields"]["status"], disposition?: "landed") => record(id, "increment", {
     arc: "a", title: id, objective: id, body: id, status, parked: "2026-09-20", capabilities: ["c1", "c2"],
     ...(disposition ? { outcome: { date: "2026-09-21", disposition } } : {}),
   }, "2026-09-20");
@@ -107,7 +106,7 @@ test("2.1 a pip carries only its own increment's claim: capability claims mark n
 });
 
 test("8.1 an unclaimed increment listing a capability another live increment holds reads blocked by it until that one closes or releases (ADR-0949 D3)", () => {
-  const work = (id: string, arcId: string, capabilities: string[], status: FieldsOf<"increment">["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status, capabilities }, "2026-09-20");
+  const work = (id: string, arcId: string, capabilities: string[], status: Increment["fields"]["status"] = "proposal") => record(id, "increment", { arc: arcId, title: `Build ${id}`, objective: id, body: id, status, capabilities }, "2026-09-20");
   const mine = arc("mine"); mine.increments.push(work("waits", "mine", ["shared"]), work("free", "mine", ["own"]));
   const theirs = arc("theirs"); theirs.increments.push(work("holder", "theirs", ["shared"], "active"));
   const snapshot: BoardSnapshot = { arcs: [mine, theirs], waits: {}, heldOn: {} };

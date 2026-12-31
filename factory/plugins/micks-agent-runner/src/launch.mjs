@@ -81,7 +81,7 @@ export async function startHold({ power, refusals }) {
 export async function readPowerLine({ platform = process.platform, exec = (command, args, options) => run(command, args, options) } = {}) {
   if (platform !== "win32") return "";
   const { stdout } = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus"], { timeout: 30_000 });
+    "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1'); Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus"], { timeout: 30_000 });
   return String(stdout).trim();
 }
 

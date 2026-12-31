@@ -23,6 +23,7 @@
     "build": "tsx src/bins/build.ts"
   },
   "dependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@storytree/friction": "workspace:*",
     "@storytree/session-management": "workspace:*",
     "@storytree/app": "workspace:*",

@@ -35,6 +35,7 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@storytree/file-replacement": "workspace:*",
     "@storytree/mark": "workspace:*",
     "@storytree/friction": "workspace:*",

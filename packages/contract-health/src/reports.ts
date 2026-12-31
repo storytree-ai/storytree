@@ -1,1 +1,1 @@
-export { heldBack, reportContract } from "@storytree/library";
+export { heldBack, NOT_VERIFIED, reportContract, wordAndWhy } from "@storytree/library";

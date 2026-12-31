@@ -52,6 +52,7 @@
     "@storytree/shown-words": "workspace:*"
   },
   "devDependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@types/node": "^24.13.6",
     "@types/pg": "^8.23.1",
     "esbuild": "^0.28.2",

@@ -47,6 +47,7 @@
     "three": "^0.185.1"
   },
   "devDependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@storytree/browser-pictures": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",

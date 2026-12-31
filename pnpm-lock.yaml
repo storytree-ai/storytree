@@ -402,6 +402,9 @@ importers:
 
   packages/app:
     dependencies:
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/file-replacement':
         specifier: workspace:*
         version: link:../file-replacement
@@ -518,6 +521,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -748,6 +754,9 @@ importers:
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/forest':
         specifier: workspace:*
         version: link:../forest
@@ -1309,6 +1318,9 @@ importers:
       '@storytree/browser-pictures':
         specifier: workspace:*
         version: link:../browser-pictures
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
@@ -1384,6 +1396,9 @@ importers:
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/friction':
         specifier: workspace:*
         version: link:../friction

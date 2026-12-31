@@ -237,7 +237,7 @@ jobs:
       - run: pnpm check:capture-runs
       # packages/repo-checks/src/door/test.mjs starts a throwaway Postgres from this machine's @embedded-postgres package
       # (linux-x64, darwin-arm64 or windows-x64). Its first line is the `scope:` decision
-      # (packages/base-dev-loop/src/test-scope.mjs, the same one a local run takes) and its last the
+      # (packages/base-dev-loop/src/test-scope/test-scope.mjs, the same one a local run takes) and its last the
       # PASS / FAIL table per package.
       # A fresh runner has no timing history, so every unit would get the fixed 3 minutes; on main
       # Windows agent-link passed in 171.3 s and macOS forest in 170.0 s (run 37839884329), and

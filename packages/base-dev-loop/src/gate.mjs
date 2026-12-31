@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { startedDirectly } from "./started-directly.mjs";
-import { branchPlan } from "./test-scope.mjs";
-import { appendWholeRun, GATE_RUN_ENV, readWholeRuns, startClock, storytreeHome, wholeRunRow } from "./whole-runs.mjs";
+import { branchPlan } from "./test-scope/index.mjs";
+import { appendWholeRun, GATE_RUN_ENV, readWholeRuns, startClock, storytreeHome, wholeRunRow } from "./whole-runs/index.mjs";
 
 let loaded;
 function typescript() {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { storytreeHome as defaultHome } from "./whole-runs.mjs";
+import { storytreeHome as defaultHome } from "./whole-runs/index.mjs";
 
 export const UNIT_LIMIT_MS = 180_000;
 const CLOUD_UNIT_LIMIT_MS = 810_000;

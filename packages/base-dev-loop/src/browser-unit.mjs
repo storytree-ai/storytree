@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { joinReports } from "./junit.mjs";
-import { isBrowserTest } from "./test-scope.mjs";
+import { isBrowserTest } from "./test-scope/index.mjs";
 import { runUnit } from "./unit-run.mjs";
 
 const REPORTER = "--test-reporter=";

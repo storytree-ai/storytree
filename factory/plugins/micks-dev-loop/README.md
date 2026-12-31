@@ -175,7 +175,7 @@ Mutation and weakened-test reports
   folder. On Windows it is ended with `taskkill`: Node's SIGQUIT there writes a crash dump first.
 - The report's test run drops `NODE_TEST_CONTEXT`; with it, a report started inside a test run hands its results to that
   run. Its environment otherwise matches storytree's `packages/base-dev-loop/src/unit-run.mjs`, and its test units match
-  `test-scope.mjs` beside it: change them together.
+  `test-scope/test-scope.mjs` beside it: change them together.
 - Removing a temporary folder is best effort, because Windows can still hold files; the next report tries again. The
   checkout copy links folders as junctions, which need no privilege on Windows.
 - `evidence` folders and `docs/` are skipped: their scripts are run by hand and no test reaches them.

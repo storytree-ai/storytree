@@ -11,7 +11,7 @@ import { browserCommand, nodeCommand, removeOutput } from "./unit-command.mjs";
 
 import { endUnitTemp, killWindowsTree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
-import { storytreeHome as defaultHome } from "./whole-runs.mjs";
+import { storytreeHome as defaultHome } from "./whole-runs/index.mjs";
 import { defaultUnitLimit, LEARN_FROM_PASSES, readJsonLines, RECENT_PASSES, UNIT_LIMIT_CEILING_MS, UNIT_LIMIT_MS, unitLimit } from "./unit-limit.mjs";
 
 const LANE_VARIABLES = new Set([

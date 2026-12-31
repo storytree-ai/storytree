@@ -17,14 +17,14 @@
   "exports": {
     ".": "./src/gate.mjs",
     "./junit": "./src/junit.mjs",
-    "./measures": "./src/whole-run-measures.mjs",
+    "./measures": "./src/whole-runs/whole-run-measures.mjs",
     "./provision-worktree": "./src/provision-worktree.mjs",
     "./red-run-reporter": "./src/red-run-reporter.mjs",
     "./red-runs": "./src/red-runs.mjs",
     "./repeat-new-tests": "./src/repeat-new-tests.mjs",
     "./test": "./src/test.mjs",
     "./test-runs": "./src/test-runs.mjs",
-    "./test-scope": "./src/test-scope.mjs",
+    "./test-scope": "./src/test-scope/test-scope.mjs",
     "./unit-run": "./src/unit-run.mjs",
     "./worktree-run": "./src/worktree-run.mjs"
   },

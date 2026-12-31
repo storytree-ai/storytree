@@ -12,12 +12,12 @@ import { recordReds } from "./red-runs.mjs";
 import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
-import { branchPlan, BROWSER_UNIT, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
+import { branchPlan, BROWSER_UNIT, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope/index.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
 import { runWhat, takeWorktreeRun } from "./worktree-run.mjs";
-import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs.mjs";
+import { appendWholeRun, GATE_RUN_ENV, startClock, wholeRunRow } from "./whole-runs/index.mjs";
 import { clearUnitLimit, DEADLINE_GRACE_MS, killTree, movedTestFiles, namedFilesLimit, recentPassTimes, recordTimings, runDeadline, runUnit, setUnitLimit, statedLimit, unitLimit, unitReason, unitTestLimit, withinDeadline, withMacRetry } from "./unit-run.mjs";
 
 let root;

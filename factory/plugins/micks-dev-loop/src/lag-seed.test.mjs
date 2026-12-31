@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { reach } from "./reach.mjs";
 import { storytree as checkout } from "./testing.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const { chooseIsland, NAMED_STORY } = await reach(checkout, "@storytree/map-renderer/actions");
@@ -56,7 +57,7 @@ test("8.5 two seedings of the standard size hold the same library and its reads 
     assert.ok(seen[0].queries.every(({ queries }) => queries > 0), "every read asks the library");
     const islands = (await (await storytree.openProject(projects[0])).projectTree()).stories.map((story) => ({ story: story.id, title: story.title, capabilities: story.capabilities.length }));
     assert.equal(new Set([chooseIsland("fewest", islands), chooseIsland("most", islands), chooseIsland({ story: NAMED_STORY }, islands)]).size, 3);
-    const tree = await (await storytree.openProject(projects[0])).projectTree();
+    const tree = await contractHealth(await storytree.openProject(projects[0])).projectTree();
     const scene = forestScene(tree, [], { part: () => "planned" });
     assert.deepEqual(scene.islands[0].land?.territories.map((territory) => territory.capability), tree.stories[0].capabilities.map((capability) => capability.id));
     const named = tree.stories[0].capabilities.slice(0, 2).map((capability) => capability.id);

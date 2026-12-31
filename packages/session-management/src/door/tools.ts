@@ -1,4 +1,5 @@
-import { reportContract, type Library, type WriteOptions } from "@storytree/library";
+import { reportContract } from "@storytree/contract-health/reports";
+import type { Library, WriteOptions } from "@storytree/library";
 import { inProject, VerbRefusal, writtenLibrary, type Consumer } from "@storytree/library/verbs";
 import { locateStorytree, type LocateOptions } from "@storytree/project-and-caller";
 import { lineOf, type Caller } from "@storytree/project-and-caller/caller";

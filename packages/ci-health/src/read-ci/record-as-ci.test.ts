@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { createTestRole, dropTestDatabases, dropTestRoles, testRoleUrl, uniqueProjectName, withTestClient, withTestClientAs } from "@storytree/library/testing/pg";
 
@@ -38,7 +39,7 @@ test("3.25 · recordHealth signed in as CI's health role under packages/library-
     const recorder = await onCi.openProject(run);
     const writer = (n: number) => ({ by: "storytree test run on CI", source: "ci" as const, commit: `${n}`.repeat(7), run: `${n}00` });
     const read = async (number: string) => {
-      const { verified } = await onLaptop.health(id(number));
+      const { verified } = await contractHealth(onLaptop).health(id(number));
       return verified.state === "not-checked" ? [verified.state, verified.skip, verified.was?.state] : [verified.state];
     };
 
@@ -51,7 +52,7 @@ test("3.25 · recordHealth signed in as CI's health role under packages/library-
     ]), writer(1));
     assert.deepEqual(first, { passing: 3, failing: 2, notChecked: 0, marked: 0, untold: [`1.2 (${id("1.2")})`, `1.3 (${id("1.3")})`] });
     assert.deepEqual(await Promise.all(["1.1", "1.2", "1.3", "1.4", "1.5"].map(read)), [["passing"], ["failing"], ["failing"], ["passing"], ["passing"]]);
-    assert.equal((await onLaptop.health(id("1.2"))).verified.note, "0/1 tests passed, at commit 1111111, run 100");
+    assert.equal((await contractHealth(onLaptop).health(id("1.2"))).verified.note, "0/1 tests passed, at commit 1111111, run 100");
 
     const second = await recordHealth(recorder, contractIds, new Map<string, RecordedVerdict>([
       ["1.1", { state: "passing", note: "1/1 tests passed" }],
@@ -76,7 +77,7 @@ test("3.25 · recordHealth signed in as CI's health role under packages/library-
     assert.deepEqual(await Promise.all(["1.1", "1.2", "1.3", "1.4", "1.5"].map(read)), [
       ["passing"], ["failing"], ["passing"], ["passing"], ["not-checked", "owner", "passing"],
     ]);
-    assert.equal((await onLaptop.health(id("1.4"))).verified.note, "1/1 tests passed, at commit 3333333, run 300");
+    assert.equal((await contractHealth(onLaptop).health(id("1.4"))).verified.note, "1/1 tests passed, at commit 3333333, run 300");
   } finally {
     await Promise.allSettled(opened.map((storytree) => storytree.close()));
     await dropTestDatabases([database]);

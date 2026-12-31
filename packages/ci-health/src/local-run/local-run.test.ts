@@ -8,6 +8,7 @@ import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { mounted, VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { workRecords } from "@storytree/work-records";
@@ -49,7 +50,7 @@ test("5.1, 3.17 · `health local`, on the command line only (no tool), runs a pr
   const passing = await local.act({} as never, place as never, WORDS);
   assert.match(passing.text, /1 contracts verified passing, 0 failing, 1 not checked; 1 results named no contract of one story\./);
   assert.match(passing.text, /by `node --test`/, "it names the command it ran in the project");
-  const verified = (await library.health(contract.id)).verified;
+  const verified = (await contractHealth(library).health(contract.id)).verified;
   assert.equal(verified.state, "passing");
   assert.equal(verified.by, "a local test run");
   assert.equal(verified.source, "local", "verified locally");
@@ -57,14 +58,14 @@ test("5.1, 3.17 · `health local`, on the command line only (no tool), runs a pr
   writeFileSync(tests, readFileSync(tests, "utf8").replace(`"hello, world");`, `"goodbye");`));
   const failing = await local.act({} as never, place as never, WORDS);
   assert.match(failing.text, /0 contracts verified passing, 1 failing/);
-  assert.equal((await library.health(contract.id)).verified.state, "failing");
+  assert.equal((await contractHealth(library).health(contract.id)).verified.state, "failing");
 
   assert.match((await local.act({} as never, { ...place, folder: path.join(folder, "packages") } as never, WORDS)).text, /no package\.json/);
   const bare = mkdtempSync(path.join(tmpdir(), "storytree-local-"));
   t.after(() => removeTemp(bare));
   writeFileSync(path.join(bare, "package.json"), JSON.stringify({ name: "bare" }));
   assert.match((await local.act({} as never, { ...place, folder: bare } as never, WORDS)).text, /no test command/);
-  assert.equal((await library.healthHistory(contract.id)).length, 2, "nothing more was written");
+  assert.equal((await contractHealth(library).healthHistory(contract.id)).length, 2, "nothing more was written");
 });
 
 test("5.2 · `health local` runs a Python project's own tests by pytest -rA (through uv run or poetry run when its lockfile is uv's or Poetry's), crediting its numbered pytest tests from its .py files as CI does; a run with no results names pytest -rA", async (t) => {
@@ -94,7 +95,7 @@ test("5.2 · `health local` runs a Python project's own tests by pytest -rA (thr
   const read = await recordLocalTests({ library, folder, run: pytest("PASSED packages/check-out/tests/test_checkout.py::test_1_1_shows_the_form\n") });
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.deepEqual(commands, ["pytest -rA"]);
-  assert.equal((await library.health(contract.id)).verified.state, "passing", "credited from packages/check-out/tests/test_checkout.py");
+  assert.equal((await contractHealth(library).health(contract.id)).verified.state, "passing", "credited from packages/check-out/tests/test_checkout.py");
 
   writeFileSync(path.join(folder, "uv.lock"), "version = 1\n");
   const empty = await recordLocalTests({ library, folder, run: pytest("no tests ran in 0.01s\n") });
@@ -162,7 +163,7 @@ test("5.3 · `health local` credits a flat Python project's numbered pytest test
 
   const read = await recordLocalTests({ library, folder, run: async () => ({ output: "PASSED tests/test_api.py::test_1_1_creates_a_todo\n", code: 0 }) });
   assert.ok(read.written && read.unmatched === 0, JSON.stringify(read));
-  assert.equal((await library.health(contract.id)).verified.state, "passing", "credited from tests/test_api.py, in the imported story's folder");
+  assert.equal((await contractHealth(library).health(contract.id)).verified.state, "passing", "credited from tests/test_api.py, in the imported story's folder");
 });
 
 async function scratchProject(t: TestContext) {
@@ -312,7 +313,7 @@ test("5.6 · `health local` records, on each explored capability its tests no co
   mkdirSync(path.join(folder, "tests"));
   writeFileSync(path.join(folder, "tests", "test_api.py"), "from src.todos import *\n\ndef test_creates():\n    pass\n");
   writeFileSync(path.join(folder, "tests", "test_users.py"), "from src.users import *\n\ndef test_signs_up():\n    pass\n");
-  const stateOf = async (id: string) => (await library.health(id)).verified.state;
+  const stateOf = async (id: string) => (await contractHealth(library).health(id)).verified.state;
 
   const first = await recordLocalTests({ library, folder, run: async () => ({ output: "XFAIL tests/test_api.py::test_creates - leaks between tenants\nPASSED tests/test_users.py::test_signs_up\n", code: 0 }) });
   assert.ok(first.written && first.unmatched === 2, JSON.stringify(first));
@@ -325,7 +326,7 @@ test("5.6 · `health local` records, on each explored capability its tests no co
   execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "start"]);
   const commit = execFileSync("git", ["-C", folder, "rev-parse", "HEAD"], { encoding: "utf8" }).trim().slice(0, 12);
   await recordLocalTests({ library, folder, run: async () => ({ output: "XFAIL tests/test_api.py::test_creates - leaks between tenants\n", code: 0 }) });
-  const unclaimed = async (id: string) => (await library.projectTree()).stories[0]!.capabilities.find((capability) => capability.id === id)!.unclaimed;
+  const unclaimed = async (id: string) => (await contractHealth(library).projectTree()).stories[0]!.capabilities.find((capability) => capability.id === id)!.unclaimed;
   assert.equal((await unclaimed(users.id))?.state, "not-checked");
   assert.equal((await unclaimed(users.id))?.note, `no test that no contract claims reached it, at commit ${commit}`);
   assert.equal(await stateOf(todos.id), "failing");
@@ -371,7 +372,7 @@ test("5.7 · `health local` on an imported story whose tests fail names each red
   const arc = await workRecords(library).createArc({ title: "Fix checkbox and add sharing", intent: "Its tests pass, and todos can be shared", endState: "Every capability reads green and sharing works" });
   for (const { id, title } of read.red) await workRecords(library).addIncrement({ arc: arc.id, title: `Fix ${title}`, objective: `${title}'s tests pass`, body: "Fix the failing test", capabilities: [id] });
   await workRecords(library).addIncrement({ arc: arc.id, title: "Share a todo", objective: "A user shares a todo", body: "The user's request" });
-  const ringed = (await library.projectTree()).stories.flatMap(({ capabilities }) => capabilities).filter(({ openWork }) => openWork !== undefined).map(({ id }) => id);
+  const ringed = (await contractHealth(library).projectTree()).stories.flatMap(({ capabilities }) => capabilities).filter(({ openWork }) => openWork !== undefined).map(({ id }) => id);
   assert.deepEqual(ringed, [todos.id], "selecting the arc rings exactly the red capabilities");
 
   const passing = await recordLocalTests({ library, folder, run: async () => ({ output: "PASSED tests/test_api.py::test_creates\nPASSED tests/test_users.py::test_signs_up\n", code: 0 }) });
@@ -409,7 +410,7 @@ test("5.8 · storytree health local records a local test titled with an edge con
   const local = HEALTH_FAMILIES[0]!.verbs.find((one) => "name" in one.command && one.command.name === "local")!;
   const reading = await local.act({} as never, { library, project: name, session: "test", folder } as never, WORDS);
   assert.match(reading.text, /1 contracts verified passing, 0 failing/, reading.text);
-  const verified = (await library.health(contract.id)).verified;
+  const verified = (await contractHealth(library).health(contract.id)).verified;
   assert.equal(verified.state, "passing");
   assert.equal(verified.source, "local");
 });
@@ -447,20 +448,20 @@ test("5.9 · `health local` runs and records a project's tests as local while st
   const place = { library, project: name, session: "test", folder };
   const first = await local.act({} as never, place as never, WORDS);
   assert.match(first.text, /1 contracts verified passing, 0 failing, 1 not checked\./, first.text);
-  const verified = (await library.health(contract.id)).verified;
+  const verified = (await contractHealth(library).health(contract.id)).verified;
   assert.equal(verified.state, "passing");
   assert.equal(verified.by, "a local test run");
   assert.equal(verified.source, "local");
 
-  await library.recordVerified(other.id, "passing", { by: "the project's CI", source: "ci" });
-  const histories = [(await library.healthHistory(contract.id)).length, (await library.healthHistory(other.id)).length];
+  await contractHealth(library).recordVerified(other.id, "passing", { by: "the project's CI", source: "ci" });
+  const histories = [(await contractHealth(library).healthHistory(contract.id)).length, (await contractHealth(library).healthHistory(other.id)).length];
   writeFileSync(tests, readFileSync(tests, "utf8").replace(`"hello, world");`, `"goodbye");`));
   const second = await local.act({} as never, place as never, WORDS);
   assert.match(second.text, /health ci/, second.text);
   assert.doesNotMatch(second.text, /verified passing/, second.text);
-  assert.equal((await library.health(contract.id)).verified.state, "passing", "the failing local run wrote nothing over 1.1");
-  const ci = (await library.health(other.id)).verified;
+  assert.equal((await contractHealth(library).health(contract.id)).verified.state, "passing", "the failing local run wrote nothing over 1.1");
+  const ci = (await contractHealth(library).health(other.id)).verified;
   assert.equal(ci.state, "passing");
   assert.equal(ci.source, "ci", "the local run never overrides CI's reading");
-  assert.deepEqual([(await library.healthHistory(contract.id)).length, (await library.healthHistory(other.id)).length], histories, "nothing more was written");
+  assert.deepEqual([(await contractHealth(library).healthHistory(contract.id)).length, (await contractHealth(library).healthHistory(other.id)).length], histories, "nothing more was written");
 });

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { contractHealth } from "@storytree/contract-health";
 import { packageFolder } from "@storytree/map/package-of";
 
 import { applyJobProofs } from "./job-proofs.mjs";
@@ -97,7 +98,7 @@ async function logHealth({ library, story, writer, verdicts, unreached, platform
       if (verdict === undefined) continue;
       let line = `    ${number.padEnd(5)} ${verdict.state.padEnd(12)} ${verdict.note ?? verdict.reason ?? ""}`;
       if (verdict.state === "not-checked") {
-        const earlier = (await retrying(() => library.health(contract.id), { pause, log })).verified;
+        const earlier = (await retrying(() => contractHealth(library).health(contract.id), { pause, log })).verified;
         if (unreached(verdict) && earlier.state === "passing") line += `; its earlier pass (${earlier.at}) stands: this ${platform} run cannot re-run a ${verdict.skip} test`;
         else if (verdict.unrun === true && earlier.state === "passing") line += `; its earlier pass (${earlier.at}) stands: the ${verdict.skip} CI run did not reach its tests`;
         else if (earlier.state !== "not-checked") line += `; its earlier entry (${earlier.state}, ${earlier.at}) is marked not re-run`;

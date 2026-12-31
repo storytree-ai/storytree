@@ -1,9 +1,9 @@
-import type { AnnotatedTree, CapabilityStatus, CapabilityWhy } from "@storytree/library";
 import { PLACES } from "@storytree/shown-words";
 
 import { packageFolder } from "./code-survey/package-of.js";
 import type { ProjectSurvey } from "./code-survey/read-survey.js";
 import { normalizePath } from "./graph.js";
+import type { AnnotatedTree, CapabilityStatus, CapabilityWhy } from "./code-survey/plan-health.js";
 
 export interface TreeFile {
   readonly path: string;

@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { removeTemp } from "@storytree/test-waits";
@@ -68,16 +69,16 @@ test("7.8, 7.11 · a story whose code is a factory plugin has that folder's test
     const planned = stories.find(({ title }) => title === "The cli");
     assert.equal(await recordFactory(lib, [planned], linked, { ...quiet }), 0);
     assert.equal(await recordFactory(lib, stories, linked, { ...quiet }), 1, "a plugin whose run left no report fails the recording");
-    assert.deepEqual(await lib.healthHistory(boils.id), [], "and records nothing for its story");
+    assert.deepEqual(await contractHealth(lib).healthHistory(boils.id), [], "and records nothing for its story");
 
     const { contractIds } = contractsOf(planned);
-    const passed = (await lib.health(contractIds.get("1.1"))).verified;
+    const passed = (await contractHealth(lib).health(contractIds.get("1.1"))).verified;
     assert.equal(passed.state, "passing");
     assert.equal(passed.by, "factory test run");
     assert.equal(passed.source, "local", "verified locally");
     assert.ok(passed.note.includes(commit), "the factory's commit is in the note");
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.3")), [], "a package's test titled with the story's package counts for nothing");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "failing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.3")), [], "a package's test titled with the story's package counts for nothing");
   });
 });
 
@@ -113,7 +114,7 @@ test("7.26 · in a factory run, a test file that fails to load fails every contr
     const { contractIds } = contractsOf(stories[0]);
     const lines = [];
     const record = () => recordFactory(lib, stories, factory, { log: (line) => lines.push(line), error: (line) => lines.push(line) });
-    const verified = async (number) => (await lib.health(contractIds.get(number))).verified;
+    const verified = async (number) => (await contractHealth(lib).health(contractIds.get(number))).verified;
     const redFyis = async () => (await workRecords(lib).unheardFyis()).filter(({ fields }) => fields.title.startsWith("Red: "));
 
     assert.equal(await record(), 0);
@@ -196,7 +197,7 @@ test("7.9 · a factory run with --unrecorded skips each plugin whose story alrea
     }
     const runs = [];
     const record = async (only, unrecorded = true) => {
-      const { stories } = await lib.projectTree();
+      const { stories } = await contractHealth(lib).projectTree();
       runs.length = 0;
       const chosen = only === undefined ? stories : stories.filter(({ title }) => title === only);
       const code = await recordFactory(lib, chosen, factory, {
@@ -277,7 +278,7 @@ test("7.20 · a factory run names each story whose own plugin field names a plug
     assert.equal(code, 0, "the recorded plugin passed, so the missing one fails nothing");
     assert.deepEqual(runs, ["plugins/a"], "only the plugin the factory holds is run");
     const { contractIds } = contractsOf(stories.find(({ title }) => title === "Pour the tea"));
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing", "the rest is recorded");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.state, "passing", "the rest is recorded");
     assert.ok(lines.some((line) => line.includes("Ring the bell") && line.includes("plugins/gone")), `a line names the story and its missing folder: ${JSON.stringify(lines)}`);
     assert.deepEqual(lines.filter((line) => /teacup/i.test(line)), [], "a story with no plugin field is named by no line");
   });
@@ -307,7 +308,7 @@ test("7.29 · recording a factory folder leaves out, naming its folder and the o
     }
     await lib.addStory({ title: "The teacup" });
     const { stories } = await lib.projectTree();
-    const health = (plugin) => lib.healthHistory(contractsOf(stories.find((story) => story.plugin === plugin)).contractIds.get("1.1"));
+    const health = (plugin) => contractHealth(lib).healthHistory(contractsOf(stories.find((story) => story.plugin === plugin)).contractIds.get("1.1"));
     const lines = [];
     const runs = [];
     const record = async (loadedFrom, only = stories) => {

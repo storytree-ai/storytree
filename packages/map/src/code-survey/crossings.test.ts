@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "./plan-health.js";
 
 import { crossingsOf, formatCrossing } from "./crossings.js";
 import { codeSurveyReader } from "./read-survey.js";

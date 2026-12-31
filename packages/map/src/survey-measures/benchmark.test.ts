@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "../code-survey/plan-health.js";
 
 import { surveyBenchmark, type SurveyBenchmark } from "./benchmark.js";
 

@@ -5,6 +5,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { appLog } from "./app-log.js";
+import { parseArgs } from "./args.js";
+import * as pageErrors from "./page-errors.js";
 import { logPageErrors, type PageContents } from "./page-errors.js";
 
 function entries(file: string): string[] {
@@ -28,4 +30,28 @@ test("9.1 the page's console errors and its renderer going away reach app.log wi
     "page error (file:///app/renderer.js:812): storytree sessions list: reading the arcs failed: Error: connection reset",
     "page's renderer gone: oom (exit code 9)",
   ]);
+});
+
+test("9.9 · a smoke run, a start check or page check, and a start on a home named by STORYTREE_HOME do not record window errors; any other start does", () => {
+  const records = (argv: string[], home: string | undefined) => {
+    const { smoke, startCheck, pageCheck } = parseArgs(argv);
+    return pageErrors.recordsPageErrors({ smoke, startCheck, pageCheck, home });
+  };
+  const starts: [string[], string | undefined, boolean][] = [
+    [[], undefined, true],
+    [[], "", true],
+    [["--background"], undefined, true],
+    [["--project", "storytree"], undefined, true],
+    [["--smoke"], undefined, false],
+    [["--start-check"], undefined, false],
+    [["--page-check"], undefined, false],
+    [["--page-check", "--start-check"], undefined, false],
+    [[], "/tmp/storytree-capture-home", false],
+    [["--background"], "C:\\Users\\starting user\\home", false],
+    [["--smoke"], "/tmp/storytree-smoke-home", false],
+  ];
+  assert.deepEqual(
+    starts.map(([argv, home]) => [argv, home, records(argv, home)]),
+    starts,
+  );
 });

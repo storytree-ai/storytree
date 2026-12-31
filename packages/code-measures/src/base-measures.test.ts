@@ -207,6 +207,56 @@ test("1.9 · each function's cyclomatic complexity is 1 plus each if, loop, case
   assert.deepEqual(cyclomatic(nested), [[1, 2], [3, 4]], "the callback's if, && and ?: are its own, not total's");
 });
 
+test("1.10 · a function handed straight to a call carries that call's callee as dotted names, its name, line, scores and length unchanged; a function that is no call's argument, or whose callee is not plain names joined by dots, carries none", () => {
+  const source = file("packages/p/src/calls.test.ts", [
+    'describe("store", () => {',
+    '  test.skip("reads", async () => {',
+    "    if (ready) {",
+    "      await read();",
+    "    }",
+    "  });",
+    '  test("writes", () => write());',
+    "});",
+    'describe.skip("skipped", () => {});',
+    'describe.only("focused", function suite() {});',
+    "rows.map((row) => row);",
+    "app.routes.all(() => 1);",
+    "handlers[kind](() => 2);",
+    'rows["map"](() => 3);',
+    "handlers[0].map(() => 4);",
+    "load().then(() => 5);",
+    'test.each([1])("n", () => 6);',
+    "(() => 7)();",
+    "wrap({ run: () => 8 });",
+    "all([() => 9]);",
+    "const kept = () => 10;",
+    "function declared() {}",
+  ]);
+  const found = [...functionsOf(source)].sort((a, b) => a.line - b.line);
+  assert.deepEqual(
+    found.map((fn) => [fn.line, fn.name, fn.complexity, fn.cyclomatic, fn.length, (fn as { callee?: unknown }).callee ?? null]),
+    [
+      [1, "<callback of describe>", 0, 1, 8, "describe"],
+      [2, "<callback of skip>", 1, 2, 5, "test.skip"],
+      [7, "<callback of test>", 0, 1, 1, "test"],
+      [9, "<callback of skip>", 0, 1, 1, "describe.skip"],
+      [10, "suite", 0, 1, 1, "describe.only"],
+      [11, "<callback of map>", 0, 1, 1, "rows.map"],
+      [12, "<callback of all>", 0, 1, 1, "app.routes.all"],
+      [13, "<callback of kind>", 0, 1, 1, null],
+      [14, "<callback of map>", 0, 1, 1, null],
+      [15, "<callback of map>", 0, 1, 1, null],
+      [16, "<callback of then>", 0, 1, 1, null],
+      [17, "<anonymous>", 0, 1, 1, null],
+      [18, "<anonymous>", 0, 1, 1, null],
+      [19, "run", 0, 1, 1, null],
+      [20, "<anonymous>", 0, 1, 1, null],
+      [21, "kept", 0, 1, 1, null],
+      [22, "declared", 0, 1, 1, null],
+    ],
+  );
+});
+
 interface ErosionReading {
   readonly mass: number;
   readonly eroded: number;

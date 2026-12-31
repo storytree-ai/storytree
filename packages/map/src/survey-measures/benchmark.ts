@@ -7,9 +7,8 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { AnnotatedTree } from "@storytree/library";
-
 import { codeSurveyReader } from "../code-survey/read-survey.js";
+import type { AnnotatedTree } from "../code-survey/plan-health.js";
 
 const run = promisify(execFile);
 

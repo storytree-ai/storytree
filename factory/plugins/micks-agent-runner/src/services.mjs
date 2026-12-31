@@ -100,8 +100,9 @@ export function poolService(kind, box = {}) {
         },
         start: async () => {
           const out = openSync(join(lanesDir, dispatcher ? "pool.runner.log" : "watch.runner.log"), "a");
-          const [file, args] = outsideHost(command);
-          const child = spawn(file, args, { cwd: checkout, env: laneEnv(process.env, { config }), detached: true, stdio: ["ignore", out, out] });
+          const env = box.env ?? process.env;
+          const [file, args] = outsideHost(command, { env });
+          const child = spawn(file, args, { cwd: checkout, env: laneEnv(env, { config }), detached: true, stdio: ["ignore", out, out] });
           child.unref();
           return child.pid;
         },

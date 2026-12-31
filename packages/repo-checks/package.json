@@ -10,6 +10,7 @@
     "@storytree/code-measures": "workspace:*",
     "@storytree/evidence-seed": "workspace:*",
     "@storytree/work-records": "workspace:*",
+    "@storytree/contract-health": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/map": "workspace:*",

@@ -16,9 +16,10 @@ import { declaredPlumbing, surveyOwnStory, withDerivedEdges, type Kept, type Sur
 import { CAPABILITY_JSON, capabilityJsonFrom, foldersAbove, homeOf, isCapabilityJson, sameTitle, titleNumber, type CapabilityJson } from "./capability-json.js";
 
 import { renameIntoPlace } from "@storytree/file-replacement";
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 
 import { ALSO_OWNED, declaredNumberOf, isCodeFile, isTestFile, packageOf, packagesOf, readersReady, surveyStory, type SourceFile } from "./code-survey.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 usePythonParser({ load: pythonLanguage, parse: parsePythonNow });
 

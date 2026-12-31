@@ -1,6 +1,5 @@
-import type { AnnotatedTree } from "@storytree/library";
-
 import { surveyBenchmark, type SurveyBenchmark } from "./benchmark.js";
+import type { AnnotatedTree } from "../code-survey/plan-health.js";
 
 export type SurveySeries = "pinned" | "head";
 export type SurveyQuantity = "wall" | "peak";

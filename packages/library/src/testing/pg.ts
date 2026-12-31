@@ -175,7 +175,7 @@ export async function dropTestRoles(roles: Iterable<string>): Promise<void> {
   });
 }
 
-function assertTestName(action: "create" | "drop", what: "role", name: string): void {
+function assertTestName(action: "create" | "drop", what: "role" | "database", name: string): void {
   if (!TEST_TOKEN.test(name)) {
     throw new Error(`refusing to ${action} ${what} ${JSON.stringify(name)}: test ${what}s are named with uniqueProjectName()`);
   }
@@ -187,6 +187,39 @@ function quoteIdentifier(name: string): string {
 
 function quoteLiteral(text: string): string {
   return `'${text.replaceAll("'", "''")}'`;
+}
+
+export async function deleteDatabaseUnder(database: string, pool: pg.Pool): Promise<void> {
+  assertTestName("drop", "database", database);
+  await withTestClient((client) => client.query(`DROP DATABASE ${quoteIdentifier(database)} WITH (FORCE)`));
+  await waitUntil(() => pool.totalCount === 0, 5_000, `the pool to lose its connections to ${database}`);
+}
+
+export async function beforeQuery<T>(
+  database: string,
+  at: { readonly query: RegExp; readonly nth?: number },
+  act: (pool: pg.Pool) => Promise<unknown>,
+  body: () => Promise<T>,
+): Promise<T> {
+  const original = pg.Pool.prototype.query as (this: pg.Pool, ...args: unknown[]) => unknown;
+  let seen = 0;
+  let acted: Promise<unknown> | undefined;
+  const acting = function (this: pg.Pool, ...args: unknown[]): unknown {
+    const run = (): unknown => original.apply(this, args);
+    const url = (this as unknown as { options: { connectionString?: string } }).options.connectionString;
+    const matches = url !== undefined && decodeURIComponent(new URL(url).pathname.slice(1)) === database && typeof args[0] === "string" && at.query.test(args[0]);
+    if (!matches || (acted === undefined && ++seen < (at.nth ?? 1))) return run();
+    acted ??= act(this);
+    return acted.then(run);
+  };
+  pg.Pool.prototype.query = acting as typeof pg.Pool.prototype.query;
+  try {
+    const value = await body();
+    if (acted === undefined) throw new Error(`no query of ${database} matched ${String(at.query)} ${String(at.nth ?? 1)} times, so nothing was done before it`);
+    return value;
+  } finally {
+    pg.Pool.prototype.query = original as typeof pg.Pool.prototype.query;
+  }
 }
 
 export async function withCountedProject(body: (project: Project, received: () => number) => Promise<void>): Promise<void> {

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,4 +28,20 @@ export function browserTests({ testDir, output, results, pictures }: BrowserTest
     ...(pictures === undefined ? {} : { snapshotPathTemplate: path.join(pictures, "{platform}", "{testFilePath}", "{arg}{ext}") }),
     ...(results === undefined ? {} : { reporter: [[fileURLToPath(new URL("../door/health-reporter.ts", import.meta.url)), { outputFile: results }]] }),
   };
+}
+
+export interface BrowserTestRun {
+  readonly root: string;
+  readonly files: readonly string[];
+  readonly output: string;
+  readonly results?: string;
+  readonly timeoutMs?: number;
+  readonly titles?: readonly string[];
+  readonly reporters?: readonly string[];
+}
+
+export function browserTestCommand(run: BrowserTestRun): { args: string[]; env: Record<string, string> } {
+  const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
+  const config = fileURLToPath(new URL("./playwright.config.ts", import.meta.url));
+  return { args: [cli, "test", "-c", config, "--pass-with-no-tests"], env: { STORYTREE_BROWSER_RUN: JSON.stringify(run) } };
 }

@@ -1,12 +1,14 @@
 import type { Related } from "../../knowledge/index.js";
-import type { SchemaRecord } from "../../records/index.js";
+import { readingKinds, type RecordType, type SchemaRecord } from "../../records/index.js";
 
 import { markedWrites, newNotes, type MarkedWrite, type NewNote } from "../catalogue.js";
 import { memoryWorklist, processGaps, type MemoryItem, type ProcessGaps } from "../graduation.js";
 import { brokenEdges, relatedUnlinked, unfiledDecisions, unrestedDecisions, type BrokenEdge } from "../links.js";
 import { allNotes, type LibrarianLibrary } from "../notes.js";
 
-export const CURATED: readonly string[] = ["decision", "question", "principle", "guardrail", "pattern", "process", "definition", "agent"];
+const CURATED: readonly string[] = ["decision", "principle", "guardrail", "pattern", "process", "definition", "agent"];
+
+const curatedKinds = (): RecordType[] => [...CURATED, ...readingKinds().flatMap(({ kind, reading }) => (reading?.curated === undefined ? [] : [kind]))] as RecordType[];
 
 export interface RoundDue {
   readonly graduation: true;
@@ -41,7 +43,7 @@ export interface Worklist {
     readonly marked?: MarkedWrite[];
     readonly unread?: string;
     readonly processes?: ProcessGaps;
-    readonly questions: SchemaRecord<"question">[];
+    readonly questions: SchemaRecord[];
     readonly wholeProject: number;
   };
   readonly plugins?: PluginGuidance[];
@@ -50,7 +52,7 @@ export interface Worklist {
 export async function roundDue(library: LibrarianLibrary, { since, pluginKinds }: { since?: number; pluginKinds?: readonly string[] }): Promise<RoundDue> {
   const plugins = pluginKinds === undefined ? {} : { plugins: await pluginsDue(library, since, pluginKinds) };
   if (since === undefined) return { graduation: true, rest: true, ...plugins };
-  const curated = await library.history({ since, types: CURATED, oldest: 1 });
+  const curated = await library.history({ since, types: curatedKinds(), oldest: 1 });
   return { graduation: true, rest: curated.length > 0, ...plugins };
 }
 
@@ -114,7 +116,7 @@ export async function worklist(library: LibrarianLibrary, options: WorklistOptio
   if (options.tools !== undefined) await phase("processes");
   const processes = options.tools === undefined ? undefined : await processGaps(library, options.tools, notes);
   await phase("questions");
-  const questions = await library.lapsedQuestions(options.now);
+  const questions = (await Promise.all(readingKinds().flatMap(({ reading }) => (reading?.curated === undefined ? [] : [reading.curated.lapsed(library, options.now)])))).flat();
   const offered = await plugins();
   const wholeProject = (await library.decisions()).filter(({ status, record }) => status === "accepted" && record.fields.wholeProject === true && record.createdAt >= WHOLE_PROJECT_FROM).length;
   return {

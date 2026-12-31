@@ -111,6 +111,7 @@ function frictionMove(before: FieldsOf<"friction">, edit: FrictionEdit): Frictio
 export const frictionKinds: readonly StoryRecordKind[] = [
   {
     kind: "friction",
+    declaredIn: import.meta.url,
     version: 2,
     schema: frictionSchema,
     upgrades: [
@@ -145,6 +146,7 @@ export const frictionKinds: readonly StoryRecordKind[] = [
   },
   {
     kind: "resteer",
+    declaredIn: import.meta.url,
     version: 1,
     schema: resteerSchema,
     note: {

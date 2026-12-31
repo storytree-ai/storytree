@@ -1,5 +1,8 @@
-import { sqlState } from "./connection-error.js";
+import "../open/record-schemas.js";
+import { readingKinds } from "../../records/index.js";
 import { VerbRefusal, type VerbInputs } from "../../verbs/verb.js";
+import { WORK_PLACE_INPUTS } from "../../work/kinds.js";
+import { sqlState } from "./connection-error.js";
 
 export interface WhereLibrary<L> {
   readonly name: string;
@@ -8,33 +11,41 @@ export interface WhereLibrary<L> {
   reachAll(): Promise<readonly { readonly opened?: L | undefined }[]>;
 }
 
+const either = (nouns: readonly string[]): string => nouns.map((noun) => `the ${noun}`).join(" or ");
+
 export const WHERE_INPUTS = {
-  project: { kind: "text", optional: true, describe: "The project this write is about, whose library it lands in: this folder's own, its factory, or a project that factory builds. Name it, the arc or the increment: at least one" },
-  arc: { kind: "text", optional: true, describe: "The arc this write is about: it lands in the library holding that arc" },
-  increment: { kind: "text", optional: true, describe: "The increment this write is about: it lands in the library holding that increment" },
+  project: { kind: "text", optional: true, describe: `The project this write is about, whose library it lands in: this folder's own, its factory, or a project that factory builds. Name it, ${either(Object.keys(WORK_PLACE_INPUTS))}: at least one` },
+  ...WORK_PLACE_INPUTS,
 } as const satisfies VerbInputs;
 
 export interface WhereNamed {
   readonly project?: string | undefined;
-  readonly arc?: string | undefined;
-  readonly increment?: string | undefined;
+  readonly [kind: string]: string | undefined;
 }
+
+interface Place {
+  readonly kind: string;
+  readonly noun: string;
+}
+
+const places = (): Place[] => readingKinds().flatMap(({ kind, reading }) => (reading?.place === undefined ? [] : [{ kind, noun: reading.place.noun }]));
 
 export function whereOf(given: Readonly<Record<string, unknown>>): WhereNamed {
   const named = (value: unknown): string | undefined => typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
-  return { project: named(given.project), arc: named(given.arc), increment: named(given.increment) };
+  return { project: named(given.project), ...Object.fromEntries(places().map(({ kind }) => [kind, named(given[kind])])) };
 }
 
 export async function writtenLibrary<L extends WhereLibrary<L>>(library: L, named: WhereNamed): Promise<L> {
-  const { project, arc, increment } = named;
-  if (project === undefined && arc === undefined && increment === undefined) {
-    throw new VerbRefusal(`A write names where it goes (ADR-1348 D3): give project, the project it is about (this folder's is "${library.name}"), or the arc or the increment it is on.`, { misuse: true });
+  const { project } = named;
+  const on = places().flatMap((place) => {
+    const id = named[place.kind];
+    return id === undefined ? [] : [{ ...place, id }];
+  });
+  if (project === undefined && on.length === 0) {
+    throw new VerbRefusal(`A write names where it goes (ADR-1348 D3): give project, the project it is about (this folder's is "${library.name}"), or ${either(places().map(({ noun }) => noun))} it is on.`, { misuse: true });
   }
   let target = project === undefined ? undefined : await projectLibrary(library, project);
-  for (const [kind, id] of [["arc", arc], ["increment", increment]] as const) {
-    if (id === undefined) continue;
-    target = await holding(library, target, kind, id);
-  }
+  for (const place of on) target = await holding(library, target, place, place.id);
   return target!;
 }
 
@@ -50,11 +61,12 @@ async function projectLibrary<L extends WhereLibrary<L>>(library: L, project: st
   }
 }
 
-async function holding<L extends WhereLibrary<L>>(library: L, within: L | undefined, kind: "arc" | "increment", id: string): Promise<L> {
+async function holding<L extends WhereLibrary<L>>(library: L, within: L | undefined, { kind, noun }: Place, id: string): Promise<L> {
   const holds = async (each: L): Promise<boolean> => (await each.get(id))?.type === kind;
   if (within !== undefined) {
     if (await holds(within)) return within;
-    throw new VerbRefusal(`Project "${within.name}" holds no ${kind} ${id}: name the project, arc and increment of one place.`, { misuse: true });
+    const one = ["project", ...places().map((place) => place.noun)];
+    throw new VerbRefusal(`Project "${within.name}" holds no ${noun} ${id}: name the ${one.slice(0, -1).join(", ")} and ${one.at(-1)} of one place.`, { misuse: true });
   }
   if (await holds(library)) return library;
   const memberHolds = async (each: L): Promise<boolean> => {
@@ -72,5 +84,5 @@ async function holding<L extends WhereLibrary<L>>(library: L, within: L | undefi
     }
   };
   for (const each of await library.reachAll()) if (each.opened !== undefined && (await memberHolds(each.opened))) return each.opened;
-  throw new VerbRefusal(`No library this folder reads holds ${kind} ${id}: check its id, or name the project it is about instead.`, { misuse: true });
+  throw new VerbRefusal(`No library this folder reads holds ${noun} ${id}: check its id, or name the project it is about instead.`, { misuse: true });
 }

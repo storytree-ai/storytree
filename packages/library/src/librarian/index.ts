@@ -6,7 +6,7 @@ export { newNotes, retire } from "./catalogue.js";
 export type { NewNote } from "./catalogue.js";
 export { claudeCodeMemoryFolder, graduate, memoryWorklist, PARK_DAYS, park, processGaps } from "./graduation.js";
 export type { GraduationKind, MemoryItem, ProcessGaps } from "./graduation.js";
-export { CURATED, librarianToolParts, librarianTools, roundDue, worklist } from "./rounds/index.js";
+export { librarianToolParts, librarianTools, roundDue, worklist } from "./rounds/index.js";
 export type { RoundDue, ToolAnswer, ToolCall, Worklist, WorklistOptions } from "./rounds/index.js";
 export { LibrarianRefusal } from "./notes.js";
 export type { Reference } from "./notes.js";

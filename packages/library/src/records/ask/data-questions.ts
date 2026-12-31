@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { handedNoteKinds } from "../rules/index.js";
+import { declaredKind, handedNoteKinds, readingKinds, stateDeclared, type StoryClosing, type StoryState } from "../rules/index.js";
 
 export const ANSWER_ROWS = 20;
 
@@ -33,18 +33,85 @@ export interface TitleHit {
 
 const TITLE = "coalesce(fields->>'title', fields->>'term')";
 
-function statusOf(after = 0): { readonly sql: string; readonly values: string[] } {
-  const stated = handedNoteKinds().flatMap(({ kind, note }) => (note.state === undefined ? [] : [[kind, note.state.field] as const]));
-  const when = stated.map((_, at) => `WHEN $${after + 2 * at + 1}::text THEN fields->>$${after + 2 * at + 2}::text`).join("\n  ");
-  return {
-    sql: `CASE type
-  WHEN 'increment' THEN CASE fields->>'status' WHEN 'ready' THEN 'proposal' ELSE fields->>'status' END
-  WHEN 'question' THEN fields->>'lifecycle'
+type Bind = (value: unknown) => string;
+
+type Members = Extract<StoryClosing, { by: "members" }>;
+
+const binding = (values: unknown[]): Bind => (value) => `$${values.push(value)}`;
+
+const day = (column: string): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+
+function stateSql(row: string, { field, readsAs }: StoryState, bind: Bind): string {
+  const held = `${row}.fields->>${bind(field)}::text`;
+  return readsAs === undefined ? held : `coalesce(${bind(JSON.stringify(readsAs))}::jsonb->>(${held}), ${held})`;
+}
+
+function statusSql(bind: Bind): string {
+  const when = readingKinds().flatMap((declared) => {
+    const state = stateDeclared(declared);
+    return state === undefined ? [] : [`WHEN ${bind(declared.kind)}::text THEN ${stateSql("record", state, bind)}`];
+  });
+  return `CASE type
   WHEN 'decision' THEN fields->>'status'
-  ${when}
-END`,
-    values: stated.flat(),
-  };
+  ${when.join("\n  ")}
+END`;
+}
+
+function parkedSql(row: string, { parked }: Members, bind: Bind): string {
+  if (parked === undefined) return "false";
+  const flag = `${row}.fields->>${bind(parked.flag)}::text = 'true'`;
+  if (parked.until === undefined) return `coalesce(${flag}, false)`;
+  const until = `${row}.fields->>${bind(parked.until)}::text`;
+  return `coalesce(${flag} AND (${until} IS NULL OR ${until} > ${day("now()")}), false)`;
+}
+
+function membersSql(row: string, member: string, { members }: Members, bind: Bind): string {
+  return `FROM record ${member} WHERE ${member}.type = ${bind(members.kind)}::text AND ${member}.fields->>${bind(members.field)}::text = ${row}.id`;
+}
+
+function replacersSql(row: string, other: string, closing: Extract<StoryClosing, { by: "replaced" }>, bind: Bind): string {
+  return `FROM record ${other} WHERE ${other}.type = ANY(${bind(closing.kinds)}::text[]) AND ${other}.fields->${bind(closing.field)}::text ? ${row}.id`;
+}
+
+function closedSql(kind: string, row: string, bind: Bind, depth = 0): string {
+  const declared = declaredKind(kind);
+  const closing = declared?.reading?.closes;
+  if (closing === undefined || depth > readingKinds().length) return "false";
+  if (closing.by === "replaced") return `EXISTS (SELECT 1 ${replacersSql(row, `other${depth}`, closing, bind)})`;
+  if (closing.by === "settled") {
+    const state = stateDeclared(declared);
+    return state === undefined ? "false" : `(${stateSql(row, state, bind)} = ANY(${bind(state.settled)}::text[]))`;
+  }
+  const member = `member${depth}`;
+  const asked = `asked${depth}`;
+  const members = membersSql(row, member, closing, bind);
+  const { open } = closing;
+  const state = stateDeclared(declaredKind(open.kind));
+  const asking = state === undefined ? "" : ` AND NOT EXISTS (SELECT 1 FROM record ${asked} WHERE ${asked}.type = ${bind(open.kind)}::text AND ${asked}.fields->>${bind(open.field)}::text = ${row}.id AND ${stateSql(asked, state, bind)} = ${bind(open.value)}::text)`;
+  return `(NOT ${parkedSql(row, closing, bind)} AND EXISTS (SELECT 1 ${members}) AND NOT EXISTS (SELECT 1 ${members} AND NOT ${closedSql(closing.members.kind, member, bind, depth + 1)})${asking})`;
+}
+
+function closingSql(bind: Bind): { readonly closed: string[]; readonly marks: string[] } {
+  const closed: string[] = [];
+  const marks: string[] = [];
+  for (const { kind, reading } of readingKinds()) {
+    const closing = reading?.closes;
+    if (closing === undefined) continue;
+    const type = `type = ${bind(kind)}::text`;
+    const is = `(${type} AND ${closedSql(kind, "record", bind)})`;
+    const says = `${bind(closing.says)}::text`;
+    const path = (dotted: string): string => `${bind(dotted.split("."))}::text[]`;
+    closed.push(is);
+    if (closing.by === "members") {
+      marks.push(`WHEN ${is} THEN concat_ws(' ', ${says}, (SELECT max(member0.fields #>> ${path(closing.date)}) ${membersSql("record", "member0", closing, bind)}))`);
+      marks.push(`WHEN ${type} THEN CASE WHEN ${parkedSql("record", closing, bind)} THEN 'parked ' ELSE 'active ' END || ${day("updated_at")}`);
+    } else if (closing.by === "settled") {
+      marks.push(`WHEN ${is} THEN concat_ws(' ', ${[says, ...closing.mark.map((field) => `record.fields #>> ${path(field)}`)].join(", ")})`);
+    } else {
+      marks.push(`WHEN ${is} THEN ${says} || ' ' || (SELECT ${day("min(other0.created_at)")} ${replacersSql("record", "other0", closing, bind)})`);
+    }
+  }
+  return { closed, marks };
 }
 
 function patterns(words: readonly string[]): string[] {
@@ -59,18 +126,14 @@ export class DataQuestions {
   }
 
   async counts(): Promise<Counts> {
-    const status = statusOf();
+    const values: unknown[] = [];
+    const status = statusSql(binding(values));
     const [byStatus, byArc] = await Promise.all([
       this.#pool.query<{ type: string; status: string | null; count: string }>(
-        `SELECT type, ${status.sql} AS status, count(*) AS count FROM record WHERE type <> 'health' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`,
-        status.values,
+        `SELECT type, ${status} AS status, count(*) AS count FROM record WHERE type <> 'health' GROUP BY 1, 2 ORDER BY 1, 3 DESC, 2`,
+        values,
       ),
-      this.#pool.query<{ arc: string; title: string | null; open: string }>(
-        `SELECT i.fields->>'arc' AS arc, a.fields->>'title' AS title, count(*) AS open
-           FROM record i LEFT JOIN record a ON a.id = i.fields->>'arc'
-          WHERE i.type = 'increment' AND i.fields->>'status' <> 'closed'
-          GROUP BY 1, 2 ORDER BY 3 DESC, 1 LIMIT ${ANSWER_ROWS}`,
-      ),
+      this.#openByOwner(),
     ]);
     const kinds = new Map<string, { count: number; statuses: { status: string; count: number }[] }>();
     for (const row of byStatus.rows) {
@@ -81,8 +144,24 @@ export class DataQuestions {
     }
     return {
       kinds: [...kinds].map(([kind, { count, statuses }]) => ({ kind, count, statuses })),
-      openByArc: byArc.rows.map((row) => ({ arc: row.arc, title: row.title, open: Number(row.open) })),
+      openByArc: byArc.map((row) => ({ arc: row.arc, title: row.title, open: Number(row.open) })),
     };
+  }
+
+  async #openByOwner(): Promise<{ arc: string; title: string | null; open: string }[]> {
+    const closing = readingKinds().map(({ reading }) => reading?.closes).find((one): one is Members => one?.by === "members");
+    if (closing === undefined) return [];
+    const values: unknown[] = [];
+    const bind = binding(values);
+    const owner = `i.fields->>${bind(closing.members.field)}::text`;
+    const { rows } = await this.#pool.query<{ arc: string; title: string | null; open: string }>(
+      `SELECT ${owner} AS arc, a.fields->>'title' AS title, count(*) AS open
+         FROM record i LEFT JOIN record a ON a.id = ${owner}
+        WHERE i.type = ${bind(closing.members.kind)}::text AND NOT ${closedSql(closing.members.kind, "i", bind)}
+        GROUP BY 1, 2 ORDER BY 3 DESC, 1 LIMIT ${ANSWER_ROWS}`,
+      values,
+    );
+    return rows;
   }
 
   async latestChanges(limit = ANSWER_ROWS): Promise<RecentChange[]> {
@@ -106,48 +185,39 @@ export class DataQuestions {
     return rows[0] ?? null;
   }
 
-  async #hits(where: string, values: unknown[], history: boolean): Promise<TitleHit[]> {
-    const kept = handedNoteKinds().filter(({ note }) => note.history === true).map(({ kind }) => kind);
-    const at = values.length;
-    const status = statusOf(at + 2);
-    const day = (column: string): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+  async #hits(where: string, given: unknown[], history: boolean): Promise<TitleHit[]> {
+    const values = [...given];
+    const bind = binding(values);
+    const kept = `${bind(handedNoteKinds().filter(({ note }) => note.history === true).map(({ kind }) => kind))}::text[]`;
+    const { closed, marks } = closingSql(bind);
     const named = (field: "supersedes" | "partly"): string =>
       `EXISTS (SELECT 1 FROM record other WHERE other.type = 'decision' AND other.fields->>'status' = 'accepted' AND ${
         field === "supersedes"
           ? "other.fields->'supersedes' ? record.id"
           : "(other.fields->'narrows' ? record.id OR other.fields->'supersedesClauses' @> jsonb_build_array(jsonb_build_object('decision', record.id)))"
       })`;
-    const replacers = "FROM record other WHERE other.type IN ('fyi', 'question') AND other.fields->'replaces' ? record.id";
-    const parkedNow = `coalesce(fields->>'parked' = 'true' AND (fields->>'parkedUntil' IS NULL OR fields->>'parkedUntil' > ${day("now()")}), false)`;
-    const members = "FROM record member WHERE member.type = 'increment' AND member.fields->>'arc' = record.id";
-    const closedArc = `(type = 'arc' AND NOT ${parkedNow} AND EXISTS (SELECT 1 ${members}) AND NOT EXISTS (SELECT 1 ${members} AND member.fields->>'status' <> 'closed') AND NOT EXISTS (SELECT 1 FROM record asked WHERE asked.type = 'question' AND asked.fields->>'arc' = record.id AND asked.fields->>'lifecycle' = 'open'))`;
-    const closedIncrement = "(type = 'increment' AND fields->>'status' = 'closed')";
-    const replacedFyi = `(type = 'fyi' AND EXISTS (SELECT 1 ${replacers}))`;
     const { rows } = await this.#pool.query<TitleHit>(
       `SELECT id, type, title, mark FROM (
          SELECT id, type, ${TITLE} AS title, updated_at,
                 CASE
-                  WHEN type = ANY($${at + 1}::text[]) OR type = 'research' OR ${closedArc} OR ${closedIncrement} OR ${replacedFyi} OR (type = 'decision' AND ${named("supersedes")}) THEN 2
+                  WHEN ${[`type = ANY(${kept})`, "type = 'research'", ...closed, `(type = 'decision' AND ${named("supersedes")})`].join(" OR ")} THEN 2
                   WHEN type = 'decision' AND ${named("partly")} THEN 1
                   ELSE 0
                 END AS rank,
                 CASE
-                  WHEN ${closedArc} THEN 'closed ' || (SELECT max(member.fields->'outcome'->>'date') ${members})
-                  WHEN type = 'arc' THEN CASE WHEN ${parkedNow} THEN 'parked ' ELSE 'active ' END || ${day("updated_at")}
-                  WHEN ${closedIncrement} THEN 'closed ' || (fields->'outcome'->>'disposition') || ' ' || (fields->'outcome'->>'date')
-                  WHEN ${replacedFyi} THEN 'replaced ' || (SELECT ${day("min(other.created_at)")} ${replacers})
+                  ${marks.join("\n                  ")}
                   WHEN type = 'research' THEN ${day("created_at")}
                   WHEN type = 'decision' AND ${named("supersedes")} THEN 'superseded ' || ${day("updated_at")}
                   WHEN type = 'decision' AND ${named("partly")} THEN 'narrowed ' || ${day("updated_at")}
-                  ELSE coalesce(${status.sql} || ' ', '') || ${day("updated_at")}
+                  ELSE coalesce(${statusSql(bind)} || ' ', '') || ${day("updated_at")}
                 END AS mark
            FROM record
           WHERE type <> 'health' AND ${where}
        ) found
-       WHERE $${at + 2}::boolean OR rank < 2
+       WHERE ${bind(history)}::boolean OR rank < 2
        ORDER BY rank, updated_at DESC, id
        LIMIT ${ANSWER_ROWS}`,
-      [...values, kept, history, ...status.values],
+      values,
     );
     return rows;
   }

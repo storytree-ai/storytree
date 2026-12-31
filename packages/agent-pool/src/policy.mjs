@@ -34,7 +34,7 @@ const schema = z.object({
   change: z.object({ by: text, fields: z.array(text), said: text, at: text }).strict(),
 }).strict();
 
-export const poolPolicyKinds = [{ kind: POLICY_KIND, version: 1, schema }];
+export const poolPolicyKinds = [{ kind: POLICY_KIND, version: 1, declaredIn: import.meta.url, schema }];
 
 export const policyRecord = async (library, machine) => (await library.list(POLICY_KIND)).find((record) => record.fields.machine === machine);
 

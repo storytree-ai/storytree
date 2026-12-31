@@ -28,4 +28,4 @@ declare module "@storytree/library" {
   }
 }
 
-export const pinKinds: readonly StoryRecordKind[] = [{ kind: "pin", version: 1, schema }];
+export const pinKinds: readonly StoryRecordKind[] = [{ kind: "pin", version: 1, declaredIn: import.meta.url, schema }];

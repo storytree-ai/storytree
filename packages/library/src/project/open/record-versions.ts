@@ -2,9 +2,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
 
+import { handedStoryKinds } from "../../records/index.js";
 import type { EditInput, HistoryEntry, HistoryFilter, ListFilter, RecordEnvelope, RetireInput, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Transactions, Validate } from "../../records/index.js";
 import { isInsufficientPrivilege } from "../shared/connection-error.js";
-import { LIBRARY_SCHEMA } from "./record-schemas.js";
+import { storySchema } from "./record-schemas.js";
 import type { SchemaMerged } from "./schema-merged.js";
 
 const VERSION_FILES = [
@@ -18,18 +19,22 @@ const VERSION_FILES = [
 
 const HERE = import.meta.url === undefined ? undefined : path.dirname(fileURLToPath(import.meta.url));
 
-type RecordVersionFence = { readonly published: Readonly<Record<string, number>>; readonly why: string };
+type Standing = (kind: string) => SchemaMerged;
 
-function recordVersionsMerged(merged: (file: string) => SchemaMerged): SchemaMerged {
+type RecordVersionFence = { readonly published: Readonly<Record<string, number>>; readonly standing: Standing };
+
+function recordVersionsMerged(kind: string, merged: (file: string) => SchemaMerged): SchemaMerged {
   if (HERE === undefined) return { merged: true };
-  return VERSION_FILES.map((file) => merged(path.join(HERE, file))).find((one) => !one.merged) ?? { merged: true };
+  const handed = handedStoryKinds().find((one) => one.kind === kind);
+  if (handed === undefined) return VERSION_FILES.map((file) => merged(path.join(HERE, file))).find((one) => !one.merged) ?? { merged: true };
+  return handed.declaredIn === undefined ? { merged: false, why: `the kind ${kind} names no file that declares it` } : merged(fileURLToPath(handed.declaredIn));
 }
 
-async function settleRecordVersions(pool: Pool, standing: SchemaMerged): Promise<RecordVersionFence | undefined> {
+async function settleRecordVersions(pool: Pool, standing: Standing): Promise<RecordVersionFence | undefined> {
   const stored = await publishedVersions(pool);
-  if (!standing.merged) return stored === undefined ? undefined : { published: stored, why: standing.why };
-  const own: Record<string, number> = LIBRARY_SCHEMA.versions;
-  if (stored !== undefined && Object.entries(own).every(([kind, version]) => (stored[kind] ?? 0) >= version)) return undefined;
+  const fence = stored === undefined ? undefined : { published: stored, standing };
+  const raised = Object.entries(storySchema().versions).filter(([kind, version]) => (stored?.[kind] ?? 0) < version && standing(kind).merged);
+  if (raised.length === 0) return fence;
   try {
     await pool.query(
       `INSERT INTO library_meta (key, value) VALUES ('record-versions', $1)
@@ -42,12 +47,12 @@ async function settleRecordVersions(pool: Pool, standing: SchemaMerged): Promise
              ) both_sides GROUP BY k
            ) raised
          )`,
-      [JSON.stringify(own)],
+      [JSON.stringify(Object.fromEntries(raised))],
     );
   } catch (error) {
     if (!isInsufficientPrivilege(error)) throw error;
   }
-  return undefined;
+  return fence;
 }
 
 async function publishedVersions(pool: Pool): Promise<Record<string, number> | undefined> {
@@ -62,23 +67,23 @@ async function publishedVersions(pool: Pool): Promise<Record<string, number> | u
 }
 
 export function recordVersioned(inner: Transactions, pool: Pool, merged: ((file: string) => SchemaMerged) | undefined): Transactions {
-  return merged === undefined ? inner : new VersionedTransactions(inner, pool, () => recordVersionsMerged(merged));
+  return merged === undefined ? inner : new VersionedTransactions(inner, pool, (kind) => recordVersionsMerged(kind, merged));
 }
 
 class VersionedTransactions implements Transactions {
   readonly #inner: Transactions;
   readonly #pool: Pool;
-  readonly #standing: () => SchemaMerged;
+  readonly #standing: Standing;
   #settled: Promise<RecordVersionFence | undefined> | undefined;
 
-  constructor(inner: Transactions, pool: Pool, standing: () => SchemaMerged) {
+  constructor(inner: Transactions, pool: Pool, standing: Standing) {
     this.#inner = inner;
     this.#pool = pool;
     this.#standing = standing;
   }
 
   #fence(): Promise<RecordVersionFence | undefined> {
-    this.#settled ??= settleRecordVersions(this.#pool, this.#standing()).catch((error: unknown) => {
+    this.#settled ??= settleRecordVersions(this.#pool, this.#standing).catch((error: unknown) => {
       this.#settled = undefined;
       throw error;
     });
@@ -89,10 +94,11 @@ class VersionedTransactions implements Transactions {
     if (fence === undefined) return validate;
     return (candidate: RecordEnvelope) => {
       const published = fence.published[candidate.type];
-      if (typeof published === "number" && candidate.version > published) {
+      const standing = typeof published === "number" && candidate.version > published ? fence.standing(candidate.type) : undefined;
+      if (standing !== undefined && !standing.merged) {
         throw new Error(
           `Record "${candidate.id}" (${candidate.type}) would be written at version ${candidate.version}, but the shared library has published version ${published} for ${candidate.type}, ` +
-            `and this storytree's record-version files are not merged (${fence.why}). Run from a checkout of origin/main, or against a throwaway library.`,
+            `and this storytree's record-version files are not merged (${standing.why}). Run from a checkout of origin/main, or against a throwaway library.`,
         );
       }
       validate?.(candidate);

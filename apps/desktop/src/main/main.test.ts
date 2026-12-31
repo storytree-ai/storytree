@@ -104,7 +104,10 @@ if (installed) {
   globalThis.fetch = async () => { throw new Error("a test reaches no network"); };
 }
 const handlers = new Map();
-const ipcMain = standIn({ handle: (channel, listener) => handlers.set(channel, listener) });
+const ipcMain = standIn({ handle: (channel, listener) => {
+  if (handlers.has(channel)) throw new Error("Attempted to register a second handler for '" + channel + "'");
+  handlers.set(channel, listener);
+} });
 const answer = async ({ id, channel, args }) => {
   try {
     if (!handlers.has(channel)) throw new Error("No handler registered for '" + channel + "'");

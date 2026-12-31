@@ -6,7 +6,6 @@ import type { Pool } from "pg";
 import { connect } from "../../project/index.js";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { assertPgWarningStillAudible, warningsDuring } from "../../testing/warnings.js";
-import { transactionsBehaviourSuite } from "./behaviour-suite.js";
 import { PgTransactions } from "./pg.js";
 
 test("2.32 [postgres] reads started together inside one inOneWrite each give their own answer, and the process prints no database warning", async () => {
@@ -56,26 +55,6 @@ test("2.33 [postgres] additions to one list made at once from separate library i
     } finally {
       await dropTestDatabases([`storytree_${name}`]);
     }
-  }
-});
-
-transactionsBehaviourSuite("postgres", async () => {
-  const name = uniqueProjectName();
-  const database = `storytree_${name}`;
-  const storytree = await connect({ url: testServerUrl() });
-  const dispose = async (): Promise<void> => {
-    try {
-      await storytree.close();
-    } finally {
-      await dropTestDatabases([database]);
-    }
-  };
-  try {
-    const project = await storytree.openProject(name);
-    return { store: new PgTransactions(project.pool), cleanup: dispose };
-  } catch (error) {
-    await dispose();
-    throw error;
   }
 });
 

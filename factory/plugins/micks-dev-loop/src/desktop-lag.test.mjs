@@ -17,7 +17,7 @@ after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const { CATALOGUE } = await reach(checkout, "@storytree/map-renderer/actions");
 const { openActivityLog } = await reach(checkout, "@storytree/session-management");
-const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
+const { scaled, waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 const { connect } = await reach(checkout, "@storytree/library");
 const { leasesPool, queueOf } = await reach(checkout, "@storytree/leases", ["@storytree/session-management"]);
 
@@ -928,7 +928,7 @@ function fetchBaseline() {
   }
 }
 
-test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each checkout's own schema and gives both sides the same logical news writes", { timeout: 300_000 }, async () => {
+test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each checkout's own schema and gives both sides the same logical news writes", { timeout: scaled(300_000) }, async () => {
   fetchBaseline();
   await withAgainst("06ce3f09", { root: checkout }, async (appDir) => {
     const comparedCheckout = path.resolve(appDir, "..", "..");

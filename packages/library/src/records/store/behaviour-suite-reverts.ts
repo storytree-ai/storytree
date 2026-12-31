@@ -4,7 +4,7 @@ import { assertTimestamp, changesOf, type ContractEntry } from "./behaviour-suit
 import { LaterWriterError, StaleRevertError } from "./records.js";
 import type { Transactions } from "./types.js";
 
-async function revertWritesEntryBack(store: Transactions): Promise<void> {
+export async function revertWritesEntryBack(store: Transactions): Promise<void> {
   const created = await store.save({ id: "r-1", type: "note", fields: { title: "Good", body: "kept" }, actor: "ann" });
   const [first] = await store.history({ id: "r-1" });
   const bad = await store.edit({ id: "r-1", fields: { title: "Bad", body: undefined, junk: "added" }, actor: "bob" });
@@ -29,7 +29,7 @@ async function revertWritesEntryBack(store: Transactions): Promise<void> {
   );
 }
 
-async function revertBringsRetiredBack(store: Transactions): Promise<void> {
+export async function revertBringsRetiredBack(store: Transactions): Promise<void> {
   const created = await store.save({ id: "gone", type: "note", fields: { title: "Gone", links: ["other"] } });
   await store.edit({ id: "gone", fields: { title: "Renamed" } });
   await store.retire({ id: "gone", reason: "thought a duplicate", actor: "bob" });
@@ -47,7 +47,7 @@ async function revertBringsRetiredBack(store: Transactions): Promise<void> {
   );
 }
 
-async function revertRefusesStaleOrForeign(store: Transactions): Promise<void> {
+export async function revertRefusesStaleOrForeign(store: Transactions): Promise<void> {
   await store.save({ id: "s-1", type: "note", fields: { v: 1 } });
   await store.save({ id: "s-2", type: "note", fields: { v: 1 } });
   const [first] = await store.history({ id: "s-1" });
@@ -71,7 +71,7 @@ async function revertRefusesStaleOrForeign(store: Transactions): Promise<void> {
   assert.deepEqual(await store.get("s-1"), before.record);
 }
 
-async function revertWritesUndoesWriter(store: Transactions): Promise<void> {
+export async function revertWritesUndoesWriter(store: Transactions): Promise<void> {
   const kept = await store.save({ id: "w-kept", type: "note", fields: { title: "Kept", body: "good" }, actor: "ann" });
   const gone = await store.save({ id: "w-gone", type: "note", fields: { title: "Gone" }, actor: "ann" });
   await store.save({ id: "w-health", type: "health", fields: { state: "red" }, actor: "ann" });
@@ -111,7 +111,7 @@ async function revertWritesUndoesWriter(store: Transactions): Promise<void> {
   assert.deepEqual(await store.revertWrites({ of: "nobody" }), [], "a writer who wrote nothing reverts nothing");
 }
 
-async function revertWritesRefusesLaterWriter(store: Transactions): Promise<void> {
+export async function revertWritesRefusesLaterWriter(store: Transactions): Promise<void> {
   await store.save({ id: "x-1", type: "note", fields: { v: 1 } });
   await store.save({ id: "x-2", type: "note", fields: { v: 1 } });
   await store.save({ id: "x-3", type: "note", fields: { v: 1 } });
@@ -135,7 +135,7 @@ async function revertWritesRefusesLaterWriter(store: Transactions): Promise<void
   assert.deepEqual(await store.list("note"), before.records);
 }
 
-async function outsideReadIsKept(store: Transactions): Promise<void> {
+export async function outsideReadIsKept(store: Transactions): Promise<void> {
   const read = ["WebFetch https://example.com/issue", "gh pr view 12"];
   const outsideRead = (type: string) => (type === "principle" ? read : undefined);
   await store.save({ id: "p-1", type: "principle", fields: { v: 1 }, actor: "session:one", outsideRead });
@@ -161,7 +161,7 @@ async function outsideReadIsKept(store: Transactions): Promise<void> {
   assert.ok(!("outsideRead" in (await store.history({ id: "p-2" }))[0]!), "an unmarked entry has no mark at all");
 }
 
-async function inOneWriteIsAtomic(store: Transactions): Promise<void> {
+export async function inOneWriteIsAtomic(store: Transactions): Promise<void> {
   await store.save({ id: "o-1", type: "note", fields: { v: 1 } });
   await store.save({ id: "o-2", type: "note", fields: { v: 1 } });
   const before = { history: await store.history(), records: await store.list("note") };
@@ -241,7 +241,7 @@ function holdOpen(store: Transactions, throws: boolean): { written: Promise<void
   return { written: Promise.race([written, settled]), release, settled };
 }
 
-async function saveAllIsAtomic(store: Transactions): Promise<void> {
+export async function saveAllIsAtomic(store: Transactions): Promise<void> {
   await store.save({ id: "b-2", type: "note", fields: { v: 1 } });
   const before = await store.history();
   const saved = await store.saveAll([

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { contractHealth } from "@storytree/contract-health";
 import { ALSO_OWNED, packageFolder, packageOf } from "@storytree/map/package-of";
 
 import { CI_PLATFORMS, recordHealth, unseenPlatform, verdictOf } from "@storytree/ci-health";
@@ -293,7 +294,7 @@ export async function markPending(library, story, writer, { root }) {
       const number = /^(\d+\.\d+) · /.exec(contract.title)?.[1];
       const { state, skip } = contract.health.verified;
       if (number === undefined || !named.has(number) || state === "passing" || (state === "not-checked" && skip !== undefined)) continue;
-      await library.markVerifiedPending(contract.id, { by: writer.by, note });
+      await contractHealth(library).markVerifiedPending(contract.id, { by: writer.by, note });
       marked.push(number);
     }
   }

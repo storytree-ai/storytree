@@ -5,6 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { contractHealth } from "@storytree/contract-health";
 import { describeSize, seedLagProject, seedSize, SIZES } from "./lag-seed.mjs";
 import { libraryAnswers, snapshotAnswers } from "./page-answers.mjs";
 import { comeReady, countedReads } from "./page-reads.mjs";
@@ -655,7 +656,7 @@ async function newsSource(storytree, project) {
 }
 
 function reportNews({ library, contracts }, n) {
-  return library.reportHealth(contracts[n % contracts.length].id, n % 2 === 0 ? "failing" : "passing");
+  return contractHealth(library).reportHealth(contracts[n % contracts.length].id, n % 2 === 0 ? "failing" : "passing");
 }
 
 export async function seededNews(storytree, project, options) {

@@ -1,4 +1,5 @@
 import { checkoutOf, reach } from "./reach.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const { openActivityLog } = await reach(checkoutOf(), "@storytree/session-management");
@@ -29,7 +30,7 @@ export async function seedLagProject(storytree, url, project, size = "standard",
       await library.recordDecision({ status: "accepted", title: `Founding ${s + 1}.${c + 1}`, text: "Why it is shaped so", frontCoverOf: capability.id });
       for (let k = 0; k < seed.contractsPerCapability; k++) {
         const contract = await library.addContract({ title: `Promise ${s + 1}.${c + 1}.${k + 1}`, capability: capability.id });
-        await library.recordVerified(contract.id, "passing", { by: "lag seed" });
+        await contractHealth(library).recordVerified(contract.id, "passing", { by: "lag seed" });
       }
     }
   }

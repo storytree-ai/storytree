@@ -304,3 +304,33 @@ test("13.27 · storytree coverage survey leaves the map of a package with a test
     named: ["packages/kept/src/a-fail.test.mjs", "packages/kept/src/z-fail.test.mjs", "packages/fresh/src/fail.test.mjs"],
   }, said);
 });
+
+test("13.28 · the coverage survey runs a numbered *.browser.test.ts file on Browser pictures' runner, credits the files it executes as it credits a node test's, and names one that does not pass without crediting it", async () => {
+  const work = realpathSync(mkdtempSync(path.join(tmpdir(), "survey-runner-")));
+  const pkg = path.join(work, "keys");
+  try {
+    mkdirSync(path.join(pkg, "src"), { recursive: true });
+    mkdirSync(path.join(work, "node_modules/@playwright"), { recursive: true });
+    symlinkSync(path.join(storytree, "packages/browser-pictures/node_modules/@playwright/test"), path.join(work, "node_modules/@playwright/test"), "junction");
+    const write = (file, text) => writeFileSync(path.join(pkg, file), text);
+    write("package.json", JSON.stringify({ name: "keys", type: "module" }));
+    write("src/work.mjs", "export function work() {\n  return 1;\n}\n");
+    write("src/steep.ts", "export function steep(n: number): number {\n  return n + 1;\n}\n");
+    write("src/idle.mjs", "export function idle() {\n  return 0;\n}\n");
+    write("src/failed.mjs", "export function failed() {\n  return 9;\n}\n");
+    write("src/view.browser.test.ts", [
+      'import { expect, test } from "@playwright/test";',
+      'import { steep } from "./steep.js";',
+      'import { work } from "./work.mjs";',
+      'test("4.1 works", () => { expect(work()).toBe(1); });',
+      'test("keys 6.1 steeps", () => { expect(steep(1)).toBe(2); });',
+      "",
+    ].join("\n"));
+    write("src/failed.browser.test.ts", 'import { expect, test } from "@playwright/test";\nimport { failed } from "./failed.mjs";\ntest("9.1 fails after execution", () => { expect(failed()).toBe(0); });\n');
+    const failures = [];
+    const map = await coverageOf({ root: pkg, pkgDir: pkg, env: process.env, failed: (file) => failures.push(file.replaceAll("\\", "/")) });
+    assert.deepEqual({ map, failures }, { map: { "src/steep.ts": { 4: 1, 6: 1 }, "src/work.mjs": { 4: 1, 6: 1 } }, failures: ["src/failed.browser.test.ts"] });
+  } finally {
+    await removeTemp(work);
+  }
+});

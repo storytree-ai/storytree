@@ -3,11 +3,11 @@
   "5": 48
  },
  "src/agent-claims/claim-mark.ts": {
-  "5": 32
+  "5": 12
  },
  "src/capability-tree/capability-tree.ts": {
   "2": 28,
-  "10": 117,
+  "10": 147,
   "16": 28
  },
  "src/code-survey/read-survey.ts": {
@@ -24,23 +24,20 @@
  },
  "src/page-reading/live-reading.ts": {
   "10": 36,
-  "15": 133
+  "15": 145
  },
  "src/page-reading/page-reading.ts": {
   "8": 1,
   "10": 219,
-  "15": 1204
+  "15": 1324
  },
  "src/page-reading/testing/fakes.ts": {
-  "15": 826
- },
- "src/planet-places/island-growth.ts": {
-  "10": 30
+  "15": 910
  },
  "src/planet-places/planet-places.ts": {
   "1": 2,
   "9": 14,
-  "10": 17
+  "10": 42
  },
  "src/planet-places/sheet-places.ts": {
   "9": 7
@@ -49,22 +46,22 @@
   "10": 288
  },
  "src/render/forest-scene.ts": {
-  "10": 888
+  "10": 1241
  },
  "src/render/scene-parts.ts": {
-  "10": 17
+  "10": 33
  },
  "src/render/selection-lanes.ts": {
-  "10": 9
+  "10": 18
  },
  "src/render/top-parts.ts": {
-  "10": 338,
+  "10": 458,
   "16": 12
  },
  "src/story-nodes/story-nodes.ts": {
   "1": 56,
   "9": 201,
-  "10": 359
+  "10": 497
  },
  "src/territories/island-roads.ts": {
   "11": 497

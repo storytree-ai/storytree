@@ -5,6 +5,7 @@ import { workStates } from '@storytree/arc-surface';
 import { forestScene, storyNodes } from '@storytree/forest';
 import { SHEET_RADIUS } from '@storytree/forest-world/planet';
 import { sheetLayout } from './sheet-navigation.js';
+import { drawnScene } from './drawn-scene.js';
 import { buildPlanetPathways, islandSurface, PLATE_CLEARANCE } from '@storytree/forest-world/geometry';
 
 const health = { reported: { state: 'not-checked' as const }, verified: { state: 'not-checked' as const } };
@@ -14,8 +15,9 @@ const tree = { arcs: [], stories: [
   { id: 'a', title: 'A', health, capabilities: [capability('a1', []), capability('a2', ['a1']), capability('a3', ['a2'])] },
   { id: 'b', title: 'B', health, capabilities: [capability('b1', ['a1']), capability('b2', ['b1', 'a2'])] },
 ] };
-const scene = forestScene(tree, [], workStates([]));
-const spots = sheetLayout(scene, new Map(storyNodes(tree, []).map(({ id, place }) => [id, place]))).spots;
+const built = forestScene(tree, [], workStates([]));
+const scene = drawnScene(built);
+const spots = sheetLayout(built, new Map(storyNodes(tree, []).map(({ id, place }) => [id, place]))).spots;
 const plates = buildPlanetPathways(scene, spots, SHEET_RADIUS).plates;
 
 function all(root: Object3D): Object3D[] {

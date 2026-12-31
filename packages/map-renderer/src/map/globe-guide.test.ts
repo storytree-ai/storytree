@@ -128,7 +128,7 @@ test("3.40 the panel closed while its slide still glides sends the sheet home, n
 test("3.41 the page's locator gives each drawn island's capability count and client point, each note's point, turns to face one at once, and says when the glide is over", () => {
   const f = fixture();
   const note = new Group(); note.name = "knowledge-point:note_1"; note.position.set(0, 5, 0); f.globe.add(note);
-  const island = (story: string, capabilities: (string | undefined)[]) => ({ story, title: story, x: 0, z: 0, key: story,
+  const island = (story: string, capabilities: (string | undefined)[]) => ({ story, title: story, place: { row: 0, slot: 0, slots: 1 }, capabilities: capabilities.filter((id) => id !== undefined).length, key: story,
     trees: capabilities.map(capability => ({ capability, form: "pale" as const, contracts: 0 })) });
   const scene = { islands: [island("shop", ["checkout", "cart"]), island("gone", [undefined])] };
   let controls: (typeof f.guide & { aside(): number }) | undefined;
@@ -165,7 +165,7 @@ test("3.41 the page's locator gives each drawn island's capability count and cli
 test("3.41 the page's locator gives each drawn island's ground box in client pixels, which a teaching card keeps clear of", () => {
   const f = fixture();
   const ground = new Mesh(new BoxGeometry(4, 2, .2), new MeshBasicMaterial()); ground.name = "island-ground"; f.story.add(ground);
-  const scene = { islands: [{ story: "shop", title: "shop", x: 0, z: 0, key: "shop", trees: [] }] };
+  const scene = { islands: [{ story: "shop", title: "shop", place: { row: 0, slot: 0, slots: 1 }, capabilities: 0, key: "shop", trees: [] }] };
   const locator = globeLocator({ controls: () => ({ ...f.guide, aside: () => 0 }), scene: () => scene, box: () => ({ left: 100, top: 50 }), aside: () => 0 });
   const box = locator.islands()[0]!.box!;
   for (const [side, want] of Object.entries({ left: 580, top: 340, right: 620, bottom: 360 })) assert.ok(Math.abs(box[side as keyof typeof box] - want) < 1e-6, `${side} ${box[side as keyof typeof box]} is ${want}`);
@@ -178,7 +178,7 @@ test("3.41 the locator places every island in one walk of the scene, so a large 
     const island = new Group(); island.name = `planet:${story}`; island.position.set(index % 10, Math.floor(index / 10), 0);
     island.add(new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial())); f.globe.add(island);
   }
-  const scene = { islands: stories.map(story => ({ story, title: story, x: 0, z: 0, key: story, trees: [] })) };
+  const scene = { islands: stories.map(story => ({ story, title: story, place: { row: 0, slot: 0, slots: 1 }, capabilities: 0, key: story, trees: [] })) };
   const locator = globeLocator({ controls: () => ({ ...f.guide, aside: () => 0 }), scene: () => scene, box: () => ({ left: 0, top: 0 }), aside: () => 0 });
   const one = f.guide.position({ kind: "story", story: "s17" })!;
   let walks = 0;
@@ -192,7 +192,7 @@ test("3.41 the locator places every island in one walk of the scene, so a large 
 
 test("3.41 the locator's point for an island is one a click there picks it by: under another story's name, its own name", () => {
   const f = fixture();
-  const scene = { islands: [{ story: "shop", title: "shop", x: 0, z: 0, key: "shop", trees: [] }] };
+  const scene = { islands: [{ story: "shop", title: "shop", place: { row: 0, slot: 0, slots: 1 }, capabilities: 0, key: "shop", trees: [] }] };
   let names: DrawnName[] = [];
   const locator = globeLocator({ controls: () => ({ ...f.guide, aside: () => 0 }), scene: () => scene, box: () => ({ left: 100, top: 50 }), aside: () => 0,
     names: () => names });

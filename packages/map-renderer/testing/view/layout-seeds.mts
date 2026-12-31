@@ -20,8 +20,7 @@ function fiveStoryRow() {
 
 function seedOf(tree: any, survey: any) {
   const places = new Map(storyNodes(tree, [], survey).map(({ id, place }) => [id, place]));
-  const scene = forestScene(tree, [], workStates([]), survey);
-  const { spots, radius } = sheetLayout(scene, places);
+  const { scene, spots, radius } = sheetLayout(forestScene(tree, [], workStates([]), survey), places);
   return { scene, spots: [...spots], radius };
 }
 

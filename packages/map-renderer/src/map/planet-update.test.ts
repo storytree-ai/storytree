@@ -104,12 +104,13 @@ const few = <T>(item: fc.Arbitrary<T>) => fc.array(item, { maxLength: 3 });
 const island: fc.Arbitrary<Island> = fc.record({
   story,
   title: name,
-  x: fc.double({ min: -500, max: 500, noNaN: true }),
-  z: fc.double({ min: -500, max: 500, noNaN: true }),
+  place: fc.record({ row: fc.nat(8), slot: fc.nat(11), slots: fc.integer({ min: 1, max: 12 }) }).map(({ row, slot, slots }) => ({ row, slot: slot % slots, slots })),
+  lines: fc.integer({ min: 1, max: 200_000 }),
+  capabilities: fc.nat(40),
+  imported: fc.constant(true as const),
   trees: few(fc.record({ capability: fc.option(capability, { nil: undefined }), form: fc.constantFrom("seedling" as const, "pale" as const, "green" as const, "dead" as const), status: word, contracts: fc.nat(12) })),
   land: fc.record({ territories: few(fc.record({ capability, status: word, lines: fc.integer({ min: 1, max: 4000 }) })), files: few(fc.record({ path: fc.constantFrom("src/a.ts", "src/b.ts", "src/c.ts"), lines: fc.integer({ min: 1, max: 900 }), capability })) }),
-  area: fc.integer({ min: 100, max: 90000 }),
-}, { requiredKeys: ["story", "title", "x", "z", "trees"] }).map(({ story, ...drawn }) => ({ story, ...drawn, key: JSON.stringify(drawn) }));
+}, { requiredKeys: ["story", "title", "place", "capabilities", "trees"] }).map(({ story, ...drawn }) => ({ story, ...drawn, key: JSON.stringify(drawn) }));
 const link = fc.record({ from: capability, to: capability });
 const fields: { readonly [K in keyof Required<ForestScene>]-?: fc.Arbitrary<NonNullable<ForestScene[K]>> } = {
   islands: fc.uniqueArray(island, { selector: ({ story }) => story, minLength: 1, maxLength: 4 }),

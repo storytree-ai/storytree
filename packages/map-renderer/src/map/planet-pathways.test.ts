@@ -4,6 +4,7 @@ import { Vector3 } from 'three';
 import { forestScene, selectionLanes, sheetPlaces, storyNodes } from '@storytree/forest';
 import { workStates } from '@storytree/arc-surface';
 import { sheetLayout } from './sheet-navigation.js';
+import { drawnScene } from './drawn-scene.js';
 import { territories, territoryAt } from '@storytree/forest/territories';
 import type { InstanceDescriptor } from '@storytree/forest-world';
 import { buildPlanetPathways, growthPlan, islandCoastReach, linkKey, planetPathwayDrawing, clipToCoast, plateTransform, rimLoops, routeTrails, SHIPPED_COAST } from '@storytree/forest-world/geometry';
@@ -17,8 +18,9 @@ const tree = { arcs: [], stories: [
   { id: 'b', title: 'B', health, capabilities: [capability('b1', ['a1']), capability('b2', ['b1', 'a2'])] },
   { id: 'c', title: 'C', health, capabilities: [capability('c1', ['a1', 'b2']), capability('c2', ['c1'])] },
 ] };
-const scene = forestScene(tree, [], workStates([]));
-const { spots, radius: RADIUS } = sheetLayout(scene, new Map(storyNodes(tree, []).map(({ id, place }) => [id, place])));
+const built = forestScene(tree, [], workStates([]));
+const scene = drawnScene(built);
+const { spots, radius: RADIUS } = sheetLayout(built, new Map(storyNodes(tree, []).map(({ id, place }) => [id, place])));
 const owner = new Map(tree.stories.flatMap(s => s.capabilities.map(c => [c.id, s.id])));
 const links = tree.stories.flatMap(s => s.capabilities.flatMap(c => c.dependsOn.filter(to => owner.get(to) !== s.id).map(to => `${c.id}->${to}`))).sort();
 
@@ -45,7 +47,7 @@ test('3.6 every recorded builds-on link between stories has one continuous lane 
     assert.deepEqual([...segment.links].sort(), [...users.get(segment.id)!].sort(), 'no invented or orphan trail');
   }
   assert.ok(plan.lanes.segments.some(s => s.links.length > 1), 'the cost-grid still merges lanes');
-  assert.equal(buildPlanetPathways(forestScene({ arcs: [], stories: [] }, [], workStates([])), new Map(), RADIUS).lanes.edges.length, 0);
+  assert.equal(buildPlanetPathways(drawnScene(forestScene({ arcs: [], stories: [] }, [], workStates([]))), new Map(), RADIUS).lanes.edges.length, 0);
 });
 
 test('3.7 cross-story chains land at both actual clipped shores', () => {
@@ -91,7 +93,7 @@ test('3.6 a change on one island routes nothing again (ADR-0836 D1)', () => {
   const route: typeof routeTrails = (...args) => { routed.push(args[2]); return routeTrails(...args); };
   const before = buildPlanetPathways(scene, spots, RADIUS, route);
   const healthy = { ...tree, stories: tree.stories.map(s => s.id !== 'c' ? s : { ...s, capabilities: s.capabilities.map(c => c.id !== 'c2' ? c : { ...c, proposed: false, status: 'healthy' as const }) }) };
-  const changed = forestScene(healthy, [], workStates([]));
+  const changed = drawnScene(forestScene(healthy, [], workStates([])));
   const next = { ...changed, islands: changed.islands.map(island => scene.islands.find(old => old.key === island.key) ?? island) };
   assert.notEqual(next.islands[2], scene.islands[2], 'island c changed');
   routed.length = 0;
@@ -139,7 +141,7 @@ test('3.6 every recorded builds-on link to a capability drawn inside a group has
   ] };
   const drawn = forestScene(nested, [], workStates([]));
   const layout = sheetLayout(drawn, new Map(storyNodes(nested, []).map(({ id, place }) => [id, place])));
-  const drawing = planetPathwayDrawing(drawn, layout.spots, layout.radius);
+  const drawing = planetPathwayDrawing(drawnScene(drawn), layout.spots, layout.radius);
   assert.equal(drawing.issue, undefined);
   assert.deepEqual(drawing.plan.lanes.edges.map(e => `${e.from}->${e.to}`), ['p1->top:lib:G']);
 });
@@ -177,7 +179,7 @@ const plannedStories = fc.record({
 
 test('3.6 · every builds-on link between two islands, its ends nested in a group at any depth included, keeps its lane chain, its selection lanes and its growth road (escape_f5c2158b0896)', async (t) => {
   await propertyCheck(t, { why: { pattern: 'escape_f5c2158b0896' }, runs: 2 }, fc.property(plannedStories, ({ planned, ownerOf }) => {
-    const drawn = forestScene(planned, [], workStates([]));
+    const drawn = drawnScene(forestScene(planned, [], workStates([])));
     const crossing = (drawn.links ?? []).filter(link => {
       assert.ok(ownerOf.has(link.from) && ownerOf.has(link.to), `the scene's link ${link.from}->${link.to} names an end the plan knows`);
       return ownerOf.get(link.from) !== ownerOf.get(link.to);

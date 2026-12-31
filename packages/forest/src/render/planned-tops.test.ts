@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { workStates } from "@storytree/arc-surface";
-import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 import { forestScene } from "./forest-scene.js";
+import type { CapabilityWord } from "./scene.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const planned = (id: string, status: CapabilityWord, more: { parent?: string; dependsOn?: string[]; parked?: boolean } = {}) =>
@@ -24,7 +24,6 @@ const capabilities = [
   planned("D3", "unhealthy", { parent: "D", parked: true }),
 ];
 const tree: AnnotatedTree = { arcs: [], stories: [{ id: "plan", title: "plan", health, capabilities }] };
-const flatTree: AnnotatedTree = { arcs: [], stories: [{ ...tree.stories[0]!, capabilities: capabilities.map(({ parent: _parent, ...capability }) => capability) }] };
 const files = [
   { path: "a.ts", lines: 10, capability: "A" }, { path: "a1.ts", lines: 20, capability: "A1" }, { path: "a1a.ts", lines: 5, capability: "A1a" },
   { path: "a2.ts", lines: 30, capability: "A2" }, { path: "b.ts", lines: 7, capability: "B" }, { path: "c.ts", lines: 4, capability: "C" },
@@ -55,11 +54,9 @@ test("10.7 · a planned island with nothing nested draws as before: a territory 
   assert.equal(drawn.parts, undefined);
 });
 
-test("10.7 · with no survey a planned top part's lines are the count of capabilities inside it, and the island's area is the same as drawn flat", () => {
+test("10.7 · with no survey a planned top part's lines are the count of capabilities inside it", () => {
   const bare = forestScene(tree, [], workStates([]));
   assert.deepEqual(territories(bare).map((territory) => (territory as { capability: string; lines: number })).map(({ capability, lines }) => [capability, lines]), [["top:plan:A", 4], ["B", 1], ["top:plan:C", 3], ["top:plan:D", 4]]);
-  assert.equal(bare.islands[0]!.area, forestScene(flatTree, [], workStates([])).islands[0]!.area, "unsurveyed area unchanged by the nesting");
-  assert.equal(scene.islands[0]!.area, forestScene(flatTree, [], workStates([]), survey).islands[0]!.area, "surveyed area unchanged by the nesting");
 });
 
 test("10.7 · a planned top part opens into one loose share per file of its root, then one per child, a grandchild's lines counted in the child it sits in, with the roads between the children and the lanes of each rolled-up road", () => {

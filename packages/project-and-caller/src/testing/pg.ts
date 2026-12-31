@@ -9,7 +9,7 @@ import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import pg from "pg";
 
 import { requireApproval } from "../routing/routing.js";
-import { approveTrunk, machineOf, registerTrunk } from "../routing/trunks.js";
+import { approveTrunk, forgetTrunk, machineOf, registerTrunk } from "../routing/trunks.js";
 import { writeMarker } from "./folders.js";
 
 export function testServerUrl(): string {
@@ -88,6 +88,32 @@ export async function databasesOnTestServer(): Promise<string[]> {
     throw lost ?? error;
   } finally {
     await client.end();
+  }
+}
+
+export const STORYTREE_PROJECT_TURN = "SELECT pg_advisory_lock(hashtext('storytree.test-storytree-project'))";
+
+export async function withStorytreeProject<T>(body: () => Promise<T>): Promise<T> {
+  const turn = new pg.Client({ connectionString: testServerUrl() });
+  turn.on("error", () => undefined);
+  await turn.connect();
+  try {
+    await clearStorytreeProject();
+    const value = await body();
+    await clearStorytreeProject();
+    return value;
+  } finally {
+    await turn.end();
+  }
+}
+
+async function clearStorytreeProject(): Promise<void> {
+  const storytree = await connect({ url: testServerUrl() });
+  try {
+    await forgetTrunk(storytree, { project: "storytree" }, path.dirname(path.resolve(testServerDataDir())));
+    if ((await storytree.listProjects()).includes("storytree")) await storytree.dropProject("storytree");
+  } finally {
+    await storytree.close();
   }
 }
 

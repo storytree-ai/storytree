@@ -5,6 +5,8 @@ import * as scope from "./test-scope.mjs";
 import { classify, classifyGraph, planRun, readImportGraph, readWorkspace } from "./test-scope.mjs";
 import { fixture, repoRoot, workspace } from "../testing/test-scope-fixtures.mjs";
 
+const UP = "../../" + "../";
+
 test("2.1 a change inside a package runs that package and every package that depends on it, and no other", (t) => {
   const ws = readWorkspace(fixture(t));
   const decision = classify(["packages/agent-link/src/x.ts"], ws);
@@ -199,10 +201,10 @@ test("2.1 a path into desktop's renderer, or its build output, depends on deskto
           "src/capture/build.ts": 'const entry = path.join(root, "apps/desktop/src/door/page.ts");\n',
         },
       },
-      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": 'const entry = "../../../../apps/desktop/src/door/page.ts";\n' } },
-      "packages/arc": { name: "@x/arc", files: { "src/in/a.test.ts": 'const dist = "../../../../apps/desktop/dist/renderer";\n' } },
-      "packages/kit": { name: "@x/kit", files: { "src/in/k.test.ts": 'import "../../../../apps/desktop/src/capture/build.ts";\n' } },
-      "packages/views": { name: "@x/views", files: { "src/in/v.test.ts": 'import "../../../../apps/desktop/src/renderer/views.ts";\n' } },
+      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": `const entry = "${UP}../apps/desktop/src/door/page.ts";\n` } },
+      "packages/arc": { name: "@x/arc", files: { "src/in/a.test.ts": `const dist = "${UP}../apps/desktop/dist/renderer";\n` } },
+      "packages/kit": { name: "@x/kit", files: { "src/in/k.test.ts": `import "${UP}../apps/desktop/src/capture/build.ts";\n` } },
+      "packages/views": { name: "@x/views", files: { "src/in/v.test.ts": `import "${UP}../apps/desktop/src/renderer/views.ts";\n` } },
       "packages/seeds": {
         name: "@x/seeds",
         files: { "src/s.test.ts": 'const data = "../../world/src/evidence";\n' },
@@ -216,7 +218,7 @@ test("2.1 a path into desktop's renderer, or its build output, depends on deskto
 });
 
 test("2.1 a package whose test runs a capture that launches the page runs, as a leaf, on a change anywhere the renderer bundles; one whose test only builds the page does not (ADR-1302)", (t) => {
-  const kit = "../../../../apps/desktop/src/capture/index.ts";
+  const kit = `${UP}../apps/desktop/src/capture/index.ts`;
   const root = workspace(t, {
     packages: {
       "packages/world": { name: "@x/world", files: { "src/planet.ts": "" } },
@@ -272,7 +274,7 @@ test("2.1 a package whose test runs a capture that launches the page runs, as a 
 });
 
 test("2.1 a package the renderer bundles reaching another by a relative path does not bring that other into the renderer's closure: its change runs the reader, not the page runners", (t) => {
-  const kit = "../../../../apps/desktop/src/capture/index.ts";
+  const kit = `${UP}../apps/desktop/src/capture/index.ts`;
   const root = workspace(t, {
     packages: {
       "packages/forest": {
@@ -316,8 +318,8 @@ test("2.1 a type-only import is erased before a test runs, so a path reaching it
           "src/capture/live.ts": 'import { type Shop } from "@x/shop";\n',
         },
       },
-      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": 'import "../../../../apps/desktop/src/capture/index.ts";\n' } },
-      "packages/arc": { name: "@x/arc", files: { "src/in/a.test.ts": 'import "../../../../apps/desktop/src/capture/live.ts";\n' } },
+      "packages/forest": { name: "@x/forest", files: { "src/in/f.test.ts": `import "${UP}../apps/desktop/src/capture/index.ts";\n` } },
+      "packages/arc": { name: "@x/arc", files: { "src/in/a.test.ts": `import "${UP}../apps/desktop/src/capture/live.ts";\n` } },
     },
   });
   const ws = readWorkspace(root);

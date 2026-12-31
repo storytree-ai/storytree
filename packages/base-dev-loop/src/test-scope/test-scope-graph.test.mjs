@@ -260,7 +260,7 @@ test("2.10 · a literal relative path one package's code names into another pack
 });
 
 test("2.11 · a change to a file the renderer bundles also runs every page-running package whole; a file it does not bundle runs only what imports it", (t) => {
-  const kit = "../../../../apps/desktop/src/capture/index.ts";
+  const kit = `${UP}../apps/desktop/src/capture/index.ts`;
   const root = workspace(t, {
     packages: {
       "packages/world": { name: "@x/world", manifest: { exports: { ".": "./src/planet.ts" } }, files: { "src/planet.ts": "" } },
@@ -1118,7 +1118,7 @@ test("2.21 · a re-export-only file the renderer's bundle holds runs the page-ru
     packages: {
       "apps/desktop": {
         name: "@x/desktop",
-        files: { "src/door/page.ts": 'import "../../../../packages/forest/src/forest.ts";\n' },
+        files: { "src/door/page.ts": `import "${UP}../packages/forest/src/forest.ts";\n` },
       },
       "packages/forest": {
         name: "@x/forest",

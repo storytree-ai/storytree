@@ -235,11 +235,22 @@ test("14.33 · a drive that fails with its own error while its app stays up is r
 });
 
 test("14.33 · a drive that failed and was then rejected at its app's exit leaves no timer of its own pending", { timeout: 180_000 }, async t => {
-  const pendingTimers = (): number => process.getActiveResourcesInfo().filter(kind => kind === "Timeout").length;
-  const before = pendingTimers();
+  const realSetTimeout = globalThis.setTimeout;
+  const armed: { readonly ms: number | undefined; readonly timer: NodeJS.Timeout }[] = [];
+  const clearArmed = (): void => { for (const { timer } of armed) clearTimeout(timer); };
+  const holding = t.mock.method(globalThis, "setTimeout", ((callback: () => void, ms?: number) => {
+    const timer = realSetTimeout(callback, ms === 3_000 ? 3_600_000 : ms);
+    armed.push({ ms, timer });
+    return timer;
+  }) as typeof setTimeout);
+  t.after(clearArmed);
   const { appExits, rejection } = await driveThatFailsWithItsAppUp(t);
   appExits();
   assert.match((await rejection()).message, /exited before the drive ended/);
-  const after = pendingTimers();
-  assert.ok(after <= before, `${after} timers are pending once the drive has settled, ${before} before it began`);
+  holding.mock.restore();
+  assert.deepEqual(armed.map(({ ms }) => ms).filter(ms => ms === 60_000 || ms === 3_000), [60_000, 3_000], "the drive armed its limit and its wait for the exit where this test sees them");
+  const pendingTimers = (): number => process.getActiveResourcesInfo().filter(kind => kind === "Timeout").length;
+  const settled = pendingTimers();
+  clearArmed();
+  assert.equal(settled - pendingTimers(), 0, "timers armed during the drive and still pending once it had settled");
 });

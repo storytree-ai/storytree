@@ -3104,7 +3104,7 @@
         },
         {
           "title": "20.77 · The mutation report runs no *.browser.test.ts file: a break that only browser tests reach is not run, saying so, never a survivor, and an edited browser test is not judged, saying so",
-          "description": "Browser tests run on Playwright's own runner, which takes neither the report's probe nor its reporter; under node --test they fail with no break planted. (increment_2672c540b348.) Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/reach.test.ts.",
+          "description": "Browser tests run on Playwright's own runner, which takes neither the report's probe nor its reporter; under node --test they fail with no break planted. quality kill, which runs a named test against a planted break, refuses such a file for the same reason and says so. (increment_2672c540b348.) Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/reach.test.ts.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can report on a change reached only by a browser test and read its rows."

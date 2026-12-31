@@ -3,13 +3,17 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
-import type { AnnotatedStory, AnnotatedTree, Library } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
+import type { Library } from "@storytree/library";
 import { isIncrement, workRecords } from "@storytree/work-records";
 
 import { readClaims, type Claim, type ClaimContext } from "./claims.js";
 import { factoryCheckoutOf, gitRootOf, isWithin, realOf } from "./factory-checkout.js";
 import { lapseMessage, lapsesOf, type Lapse } from "./lapses.js";
 import { patched, type PatchHunk } from "./patch-hunks.js";
+
+type AnnotatedTree = Awaited<ReturnType<ReturnType<typeof contractHealth<Library>>["projectTree"]>>;
+type AnnotatedStory = AnnotatedTree["stories"][number];
 
 type PendingChange = NonNullable<Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listIncrements"]>>[number]["fields"]["pending"]>[number];
 
@@ -80,7 +84,7 @@ async function refusalsOf(context: GateContext, checkout: string, files: readonl
   });
   if (placed.length === 0 && inImports.length === 0) return [];
   const [tree, claims] = await Promise.all([
-    context.library.projectTree(),
+    contractHealth(context.library).projectTree(),
     readClaims(context.log, context.project, {
       ...(context.quietMs === undefined ? {} : { quietMs: context.quietMs }),
       ...(context.restarted === undefined ? {} : { restarted: context.restarted }),

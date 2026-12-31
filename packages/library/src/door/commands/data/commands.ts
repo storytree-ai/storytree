@@ -1,7 +1,8 @@
 import { ANSWER_ROWS, type Library, type TitleHit } from "../../api/index.js";
 import { libraryNamed, PROJECT_INPUT } from "../../../knowledge/index.js";
 import { verb, VerbRefusal, type VerbContext } from "../../../verbs/verb.js";
-import { inProject } from "../../../records/index.js";
+import { inProject, type SchemaRecord } from "../../../records/index.js";
+import { contractNumber } from "../../../map/index.js";
 
 type LibraryContext = VerbContext<Library>;
 
@@ -111,4 +112,28 @@ export async function decisionNamed(library: Library, name: string): Promise<str
   const hit = await library.decisionNumbered(number);
   if (hit === null) throw new VerbRefusal(`no decision numbered ${number}${inProject(library.name)}`);
   return hit.id;
+}
+
+export async function contractsNumbered(library: Library, word: string): Promise<SchemaRecord<"contract">[]> {
+  if (contractNumber(word) !== word) return [];
+  return (await library.list("contract")).filter((contract) => contractNumber(contract.fields.title) === word);
+}
+
+export async function contractsListed(library: Library, number: string, contracts: readonly SchemaRecord<"contract">[]): Promise<string> {
+  const lines = await Promise.all(contracts.map(async ({ id, fields }) => `  ${id}  ${fields.title}  (${await storyAbove(library, fields)})`));
+  return [`${contracts.length} contracts carry the number ${number}:`, ...lines].join("\n");
+}
+
+async function storyAbove(library: Library, { capability, edge }: SchemaRecord<"contract">["fields"]): Promise<string> {
+  const none = (retired: string) => `no live story: ${retired} is no longer live`;
+  let owner = capability;
+  if (owner === undefined) {
+    const link = (await library.get(edge!)) as SchemaRecord<"edge"> | null;
+    if (link === null) return none(edge!);
+    owner = link.fields.from;
+  }
+  const part = (await library.get(owner)) as SchemaRecord<"capability"> | null;
+  if (part === null) return none(owner);
+  const story = (await library.get(part.fields.story)) as SchemaRecord<"story"> | null;
+  return story === null ? none(part.fields.story) : `story "${story.fields.title}", ${story.id}`;
 }

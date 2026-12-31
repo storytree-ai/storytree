@@ -1,3 +1,4 @@
+import { contractHealth } from "@storytree/contract-health";
 import { inProject, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
@@ -30,7 +31,7 @@ const observe = verb({
     const freshness = proof?.freshness ?? given ?? FRESHNESS;
     if (freshnessMs(freshness) === undefined) throw new VerbRefusal(`"${freshness}" is no freshness: give a whole number of hours or days, as 36h or 2d.`, { misuse: true });
     const reading = await readTwoMachines(context.log, context.project, freshness);
-    if (record !== undefined) await context.library.recordObserved(record, reading.state, { machine: thisMachine() ?? "unknown", evidence: reading.evidence, ...context.writer });
+    if (record !== undefined) await contractHealth(context.library).recordObserved(record, reading.state, { machine: thisMachine() ?? "unknown", evidence: reading.evidence, ...context.writer });
     return {
       text: `${reading.state}: ${reading.evidence}${record === undefined ? "" : `. Recorded as ${record}'s live reading.`}`,
       data: { state: reading.state, freshness, machines: reading.machines, ...(record === undefined ? {} : { recorded: record }) },

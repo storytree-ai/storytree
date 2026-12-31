@@ -1,12 +1,13 @@
 import path from "node:path";
 
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 
 import { dependenciesOf, readersReady, specifiersOf } from "./code-survey.js";
 import { packageFolder } from "./package-of.js";
 import { pythonReader } from "./python-reader.js";
 import { manifestFrom } from "./survey-source.js";
 import { aliasesOf, aliasTargets, type PathAliases } from "./tsconfig.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 export type CrossingOptions = {
   readonly patterns: readonly string[];

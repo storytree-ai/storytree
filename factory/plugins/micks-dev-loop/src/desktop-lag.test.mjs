@@ -10,6 +10,7 @@ import { WAIT_LIMIT_MS } from "./heavy-lock.mjs";
 import { reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import { refuseStaleFactory } from "./verbs.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const FORCE_EXIT_AFTER_MS = 5000;
@@ -971,7 +972,7 @@ test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each ch
             ...library,
             reportHealth: async (id, state) => {
               reports.push([titles.get(id), state]);
-              return library.reportHealth(id, state);
+              return contractHealth(library).reportHealth(id, state);
             },
           };
         },

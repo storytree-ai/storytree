@@ -8,7 +8,8 @@ import { test } from "node:test";
 
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
+import type { AnnotatedTree } from "./plan-health.js";
 
 import { codeSurveyReader, noMergedMain } from "./read-survey.js";
 import { importedSource } from "./survey-source.js";

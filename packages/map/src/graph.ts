@@ -1,8 +1,9 @@
-import type { AnnotatedTree, NodeHealth, SurveyedTest } from "@storytree/library";
+import type { SurveyedTest } from "@storytree/library";
 
 import { packageOf, packagesOf } from "./code-survey/code-survey.js";
 import { packageFolder } from "./code-survey/package-of.js";
 import type { ProjectSurvey } from "./code-survey/read-survey.js";
+import type { AnnotatedTree, NodeHealth } from "./code-survey/plan-health.js";
 
 export type SnapshotOrigin = "base" | "target" | "both";
 export type ChangeLabel = "added" | "modified" | "deleted" | "renamed-from" | "renamed-to" | "untracked";

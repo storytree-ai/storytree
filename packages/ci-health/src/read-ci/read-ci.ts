@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { contractHealth } from "@storytree/contract-health";
 import type { Library } from "@storytree/library";
 import { parseTestLog, scopeOfLog } from "../run-results/run-results.js";
 import { recordHealth, recordUnclaimed } from "./record.js";
@@ -106,7 +107,7 @@ export async function readProjectCi({ library, git, github }: { library: Library
   const queueRuns: Run[] = ((await github.json(`repos/${repository}/actions/runs?${queued}`)).workflow_runs ?? [])
     .filter((run: Run) => String(run.head_branch).startsWith(`gh-readonly-queue/${branch}/`));
   const candidates = finished.flatMap((push) => [push, ...queueRuns.filter(({ head_sha, workflow_id }) => head_sha === push.head_sha && workflow_id === push.workflow_id)]);
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const byRun = new Map<number, { commit: string; run: string; platformsSeen: Set<string>; verdicts: Map<string, Verdict> }>();
   const done = new Set<string>();
   let newest: { run: Run; tests: number; unmatched: ReturnType<typeof judgeRun>["unmatched"]; uncredited: Uncredited[]; files: { path: string; text: string }[] } | undefined;

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { removeTemp } from "@storytree/test-waits";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect, type Library } from "@storytree/library";
 import { ghApi, gitIn, readProjectCi, repositoryOf, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "../index.js";
 
@@ -30,7 +31,7 @@ async function shopLibrary(t: { after(fn: () => Promise<void>): void }): Promise
   const contracts = [];
   for (const title of ["1.1 · Your information page shows the form", "1.2 · Missing details show the error"]) {
     const contract = await library.addContract({ title, capability: capability.id });
-    await library.reportHealth(contract.id, "passing", { by: "an agent" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "an agent" });
     contracts.push(contract.id);
   }
   return { library, capability: capability.id, contracts };
@@ -88,13 +89,13 @@ const pushRunsOnTrunk = (commit: string) => (query: URLSearchParams) =>
 test("3.1, 3.17 reading a project's CI writes each contract's verified column from the newest finished push run on the default branch, by the project's CI with its tally, commit and run; the agent's reported column is never written, so CI alone turns the capability unhealthy or healthy", async (t) => {
   const { library, capability, contracts } = await shopLibrary(t);
   const { folder, commit } = projectFolder(t);
-  const word = async () => (await library.projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status;
+  const word = async () => (await contractHealth(library).projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status;
 
   const failing = github(pushRunsOnTrunk(commit), tap("not ok"));
   const read = await readProjectCi({ library, git: gitIn(folder), github: failing });
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(await word(), "unhealthy", "the agent reports both passing; CI failed one");
-  const [first, second] = await Promise.all(contracts.map((id) => library.health(id)));
+  const [first, second] = await Promise.all(contracts.map((id) => contractHealth(library).health(id)));
   assert.equal(first!.verified.state, "passing");
   assert.equal(second!.verified.state, "failing");
   assert.equal(second!.verified.by, VERIFIED_BY_PROJECT_CI);
@@ -128,7 +129,7 @@ test("3.1 · a run whose commit this clone lacks is read all the same: the commi
   const [fetch] = fetches;
   assert.ok(fetch!.includes("origin"), `fetched from origin: ${JSON.stringify(fetch)}`);
   assert.deepEqual(fetch!.slice(-2), ["--", commit], "the commit comes after --, so it is never read as an option");
-  const [first, second] = await Promise.all(contracts.map((id) => library.health(id)));
+  const [first, second] = await Promise.all(contracts.map((id) => contractHealth(library).health(id)));
   assert.equal(first!.verified.state, "passing", "the fetched commit's tests were read and judged");
   assert.equal(second!.verified.state, "passing");
   assert.match(second!.verified.note ?? "", new RegExp(`at commit ${commit.slice(0, 12)}`));
@@ -148,8 +149,8 @@ test("3.2 a project with no GitHub origin, or with no finished push run on its d
   assert.equal(noRuns.written, false);
   assert.match(noRuns.written ? "" : noRuns.why, /no finished push run on trunk/);
 
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "not-checked");
-  assert.equal((await library.projectTree()).unverified, true, "nothing verifies the project's health");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "not-checked");
+  assert.equal((await contractHealth(library).projectTree()).unverified, true, "nothing verifies the project's health");
 });
 
 test("3.2 · an SSH host-alias origin (git@github.com-website:owner/repo.git) reads as owner/repo, plain github.com origins read as before, and a non-GitHub origin reads undefined", () => {
@@ -190,7 +191,7 @@ test("3.18 · a Python story's pytest tests are verified from its CI as a JavaSc
   ].join("\n");
   const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(git("rev-parse", "HEAD")), log) });
   assert.equal(read.written, true, read.written ? "" : read.why);
-  assert.equal((await library.projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy", "both contracts verified passing from packages/check-out/tests/test_checkout.py");
+  assert.equal((await contractHealth(library).projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy", "both contracts verified passing from packages/check-out/tests/test_checkout.py");
 });
 
 test("3.19 · on an imported repository, reading its CI writes each explored capability's own reading from the newest run's tests no contract claims, from CI with its commit and run; a reading no such test makes any more turns not checked", async (t) => {
@@ -225,20 +226,20 @@ test("3.19 · on an imported repository, reading its CI writes each explored cap
   git("remote", "add", "origin", "https://github.com/acme/shop.git");
   const commit = git("rev-parse", "HEAD");
   const log = (...lines: string[]) => ["2026-11-07T10:00:00.0000000Z TAP version 13", ...lines.map((line) => `2026-11-07T10:00:00.1000000Z ${line}`)].join("\n");
-  const unclaimed = async (id: string) => (await library.projectTree()).stories[0]!.capabilities.find((capability) => capability.id === id)!.unclaimed;
+  const unclaimed = async (id: string) => (await contractHealth(library).projectTree()).stories[0]!.capabilities.find((capability) => capability.id === id)!.unclaimed;
 
   const first = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), log("not ok 1 - sums the cart", "ok 2 - adds the tax")) });
   assert.equal(first.written, true, first.written ? "" : first.why);
-  assert.equal((await library.health(total.id)).verified.state, "failing", "its failing test, which no contract claims, reaches shop/src/total.js");
-  assert.equal((await library.health(tax.id)).verified.state, "passing");
-  assert.equal((await library.health(story!.id)).verified.state, "failing", "the island reads red");
+  assert.equal((await contractHealth(library).health(total.id)).verified.state, "failing", "its failing test, which no contract claims, reaches shop/src/total.js");
+  assert.equal((await contractHealth(library).health(tax.id)).verified.state, "passing");
+  assert.equal((await contractHealth(library).health(story!.id)).verified.state, "failing", "the island reads red");
   const reading = await unclaimed(total.id);
   assert.equal(reading?.by, VERIFIED_BY_PROJECT_CI);
   assert.match(reading?.note ?? "", new RegExp(`at commit ${commit.slice(0, 12)}.*actions/runs/7`), reading?.note);
 
   await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), log("not ok 1 - sums the cart")) });
   assert.equal((await unclaimed(tax.id))?.state, "not-checked", "the tax test is gone from the newest run");
-  assert.equal((await library.health(total.id)).verified.state, "failing");
+  assert.equal((await contractHealth(library).health(total.id)).verified.state, "failing");
 });
 
 test("3.4 a story whose tests live in its package's own test folder, outside src, is verified from its CI as one with them under src is", async (t) => {
@@ -246,7 +247,7 @@ test("3.4 a story whose tests live in its package's own test folder, outside src
   const { folder, commit } = projectFolder(t, "https://github.com/acme/shop.git", "test");
   const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), tap("ok")) });
   assert.equal(read.written, true, read.written ? "" : read.why);
-  assert.equal((await library.projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy", "both contracts verified passing from packages/check-out/test");
+  assert.equal((await contractHealth(library).projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy", "both contracts verified passing from packages/check-out/test");
 });
 
 test("3.5 a job the run skipped, which has no log, is passed over: the run's other jobs are read all the same", async (t) => {
@@ -257,7 +258,7 @@ test("3.5 a job the run skipped, which has no log, is passed over: the run's oth
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.tests, 2, "the job that ran is read");
   assert.equal(asked.asked.includes("repos/acme/shop/actions/jobs/71/logs"), false, "the skipped job's log is not asked for");
-  assert.equal((await library.projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy");
+  assert.equal((await contractHealth(library).projectTree()).stories[0]!.capabilities.find(({ id }) => id === capability)!.status, "healthy");
 });
 
 test("3.6 a cancelled job without a log leaves available results readable and contracts without evidence not checked", async (t) => {
@@ -270,8 +271,8 @@ test("3.6 a cancelled job without a log leaves available results readable and co
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.tests, 1);
   assert.equal(read.written && read.passing, 1);
-  assert.equal((await library.health(contracts[0]!)).verified.state, "passing");
-  assert.equal((await library.health(contracts[1]!)).verified.state, "not-checked", "no result must not become a pass");
+  assert.equal((await contractHealth(library).health(contracts[0]!)).verified.state, "passing");
+  assert.equal((await contractHealth(library).health(contracts[1]!)).verified.state, "not-checked", "no result must not become a pass");
 });
 
 test("3.6 available test results in a cancelled job beside a whole one still count, including failures", async (t) => {
@@ -282,8 +283,8 @@ test("3.6 available test results in a cancelled job beside a whole one still cou
   asked.text = async (route) => (route.endsWith("/72/logs") ? "ok 1 - 1.1 your information page shows the form" : readLog(route));
   const read = await readProjectCi({ library, git: gitIn(folder), github: asked });
   assert.equal(read.written && read.tests, 3);
-  assert.equal((await library.health(contracts[0]!)).verified.state, "passing");
-  assert.equal((await library.health(contracts[1]!)).verified.state, "failing");
+  assert.equal((await contractHealth(library).health(contracts[0]!)).verified.state, "passing");
+  assert.equal((await contractHealth(library).health(contracts[1]!)).verified.state, "failing");
 });
 
 test("3.6 authentication and unrelated log errors remain visible without writing partial verdicts", async (t) => {
@@ -301,7 +302,7 @@ test("3.6 authentication and unrelated log errors remain visible without writing
       return readLog(route);
     };
     await assert.rejects(readProjectCi({ library, git: gitIn(folder), github: asked }), (caught) => caught === error, `${conclusion}: ${message}`);
-    for (const id of contracts) assert.equal((await library.health(id)).verified.state, "not-checked");
+    for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "not-checked");
   }
 });
 
@@ -322,7 +323,7 @@ test("3.7 each job's results are read as its platform's: a test skipped on Windo
   asked.text = async (route) => logs[Number(/jobs\/(\d+)\/logs$/.exec(route)?.[1])] ?? "";
   const read = await readProjectCi({ library, git: gitIn(folder), github: asked });
   assert.equal(read.written, true, read.written ? "" : read.why);
-  const [first, second] = await Promise.all(contracts.map((id) => library.health(id)));
+  const [first, second] = await Promise.all(contracts.map((id) => contractHealth(library).health(id)));
   assert.equal(first!.verified.state, "passing", "Linux and macOS, the platforms it needs, passed it");
   assert.equal(second!.verified.state, "not-checked");
   assert.equal(second!.verified.skip, "owner", "the skip's kind is recorded, so the worklist says who moves it");
@@ -338,7 +339,7 @@ test("3.16 · a reading whose run had no macOS job leaves a contract's earlier m
     asked.text = async (route) => [logs[Number(/jobs\/(\d+)\/logs$/.exec(route)?.[1])], "ok 2 - 1.2 missing details show the error"].join("\n");
     const reading = await readProjectCi({ library, git: gitIn(folder), github: asked });
     assert.equal(reading.written, true, reading.written ? "" : reading.why);
-    return (await library.health(contracts[0]!))!.verified;
+    return (await contractHealth(library).health(contracts[0]!))!.verified;
   };
   const linux = job(71, "verify on Linux", "ubuntu-latest");
   const windows = job(72, "verify on Windows", "windows-latest");
@@ -360,13 +361,13 @@ test("3.8 a cancelled push run, superseded before its slowest job finished, is p
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the run that ran to its end is read");
   assert.equal(asked.asked.some((route) => /runs\/9\d\/jobs/.test(route)), false, "no cancelled run's jobs are asked for");
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing");
 
   const { library: other, contracts: untouched } = await shopLibrary(t);
   const none = await readProjectCi({ library: other, git: gitIn(folder), github: github(runs(["cancelled", "cancelled"]), tap("ok")) });
   assert.equal(none.written, false);
   assert.match(none.written ? "" : none.why, /cancelled/);
-  for (const id of untouched) assert.equal((await other.health(id)).verified.state, "not-checked");
+  for (const id of untouched) assert.equal((await contractHealth(other).health(id)).verified.state, "not-checked");
 });
 
 test("3.8 a push run that concludes failure only because a newer push cancelled the jobs that ran its tests is passed over like a cancelled run: the next run back is read, while a run with one whole test job beside a cancelled one is read", async (t) => {
@@ -392,7 +393,7 @@ test("3.8 a push run that concludes failure only because a newer push cancelled 
   const read = await readProjectCi({ library, git: gitIn(folder), github: fake([run(91, "failure"), run(7, "success")]) });
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the run whose test jobs were cancelled is passed over");
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing");
 
   jobsOf[92] = [{ id: 70, conclusion: "success", name: "verify on Linux" }, { id: 81, conclusion: "cancelled", name: "verify on Windows" }, { id: 82, conclusion: "failure", name: "verify" }];
   const partly = await readProjectCi({ library, git: gitIn(folder), github: fake([run(92, "failure"), run(7, "success")]) });
@@ -402,7 +403,7 @@ test("3.8 a push run that concludes failure only because a newer push cancelled 
   const none = await readProjectCi({ library: other, git: gitIn(folder), github: fake([run(91, "failure")]) });
   assert.equal(none.written, false);
   assert.match(none.written ? "" : none.why, /cancelled/);
-  for (const id of untouched) assert.equal((await other.health(id)).verified.state, "not-checked");
+  for (const id of untouched) assert.equal((await contractHealth(other).health(id)).verified.state, "not-checked");
 });
 
 test("3.10 on a branch that merges through GitHub's merge queue, whose push runs are cancelled by the next merge, the queue's finished run of a commit the default branch holds is read in its push run's place; a queue run of a commit that never reached the default branch, or of another branch's queue, is not", async (t) => {
@@ -421,7 +422,7 @@ test("3.10 on a branch that merges through GitHub's merge queue, whose push runs
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the queue's run of the default branch's commit is read");
   assert.equal(read.written && read.commit, commit);
   assert.equal(asked.asked.some((route) => /runs\/9\d\/jobs/.test(route)), false, "neither the cancelled push run nor a queue run of another commit or branch is read");
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing");
 });
 
 test("3.11 of the merge queue's runs of a commit, only the one of the push run's own workflow is read: a newer queue run of another workflow, which uploads no test results, is passed over", async (t) => {
@@ -438,7 +439,7 @@ test("3.11 of the merge queue's runs of a commit, only the one of the push run's
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the CI workflow's queue run is read");
   assert.equal(asked.asked.some((route) => route.includes("runs/98/")), false, "the other workflow's queue run is never read");
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing");
 });
 
 test("3.15 a push run that ran no tests, because it stands on the merge queue's run of its commit, is passed over: the queue's run is read and judges every story, rather than the empty push run ending the looking", async (t) => {
@@ -462,7 +463,7 @@ test("3.15 a push run that ran no tests, because it stands on the merge queue's 
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the queue's run, which ran the tests, is the reading's");
   assert.equal(read.written && read.tests, 2);
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing");
 });
 
 test("3.13 each run is scoped by the 'scope:' line its log opens with: a contract whose package the newest run left out is verified from the newest run that scoped it in, and a run that scoped every package in ends the looking", async (t) => {
@@ -492,7 +493,7 @@ test("3.13 each run is scoped by the 'scope:' line its log opens with: a contrac
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.equal(read.written && read.run, "https://github.com/acme/shop/actions/runs/7", "the newest run is the reading's");
   for (const id of contracts) {
-    const { verified } = await library.health(id);
+    const { verified } = await contractHealth(library).health(id);
     assert.equal(verified.state, "passing", "the newest run that scoped check-out in passed both");
     assert.match(verified.note ?? "", /run https:\/\/github\.com\/acme\/shop\/actions\/runs\/6$/, "the verdict names the run it came from");
   }
@@ -500,7 +501,7 @@ test("3.13 each run is scoped by the 'scope:' line its log opens with: a contrac
 
   const whole = fake([run(5), run(6)]);
   await readProjectCi({ library, git: gitIn(folder), github: whole });
-  assert.equal((await library.health(contracts[1]!)).verified.state, "failing");
+  assert.equal((await contractHealth(library).health(contracts[1]!)).verified.state, "failing");
   assert.equal(whole.asked.some((route) => route.includes("runs/6/")), false);
 });
 
@@ -527,7 +528,7 @@ test("3.1 · a plugin story's tests under factory/plugins/<name>/ in the run's c
 
   const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), heard("ok")) });
   assert.equal(read.written, true, read.written ? "" : read.why);
-  assert.equal((await library.health(contract)).verified.state, "passing");
+  assert.equal((await contractHealth(library).health(contract)).verified.state, "passing");
 });
 
 test("3.13 · a run whose 'scope:' line names factory/plugins/<name> judges that plugin's contracts, and a plugin the newest run left out is verified from the newest run that scoped it in", async (t) => {
@@ -551,29 +552,29 @@ test("3.13 · a run whose 'scope:' line names factory/plugins/<name> judges that
 
   const read = await readProjectCi({ library, git: gitIn(folder), github: asked });
   assert.equal(read.written, true, read.written ? "" : read.why);
-  const { verified } = await library.health(contract);
+  const { verified } = await contractHealth(library).health(contract);
   assert.equal(verified.state, "failing", "the run that scoped the plugin in failed its test");
   assert.match(verified.note ?? "", /run https:\/\/github\.com\/acme\/shop\/actions\/runs\/6$/);
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "passing", "check-out is read from the newest run");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "passing", "check-out is read from the newest run");
 });
 
 test("4.2 a CI reading writes a skip as a test run does: a verdict the newest run skipped is marked not re-run at its commit and run, carrying that verdict, and the same mark is not written again", async (t) => {
   const { library, contracts } = await shopLibrary(t);
   const { folder, commit } = projectFolder(t);
   await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), tap("ok")) });
-  const passed = (await library.health(contracts[1]!)).verified;
+  const passed = (await contractHealth(library).health(contracts[1]!)).verified;
   assert.equal(passed.state, "passing");
 
   const skipped = [tap("ok").split("\n")[1]!, "ok 2 - 1.2 missing details show the error # SKIP owner: needs a signed-in account"].join("\n");
   await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), skipped) });
-  const marked = (await library.health(contracts[1]!)).verified;
+  const marked = (await contractHealth(library).health(contracts[1]!)).verified;
   assert.equal(marked.state, "not-checked");
   assert.equal(marked.skip, "owner");
   assert.deepEqual(marked.was, { state: "passing", at: passed.at }, "the verdict it did not reproduce is carried");
   assert.match(marked.note ?? "", new RegExp(`^not re-run at commit ${commit.slice(0, 12)}, run https://github\\.com/acme/shop/actions/runs/7: 1 of 1 tests skipped`));
 
   await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), skipped) });
-  assert.equal((await library.healthHistory(contracts[1]!)).filter(({ column }) => column === "verified").length, 2, "an entry already saying the same is not written again");
+  assert.equal((await contractHealth(library).healthHistory(contracts[1]!)).filter(({ column }) => column === "verified").length, 2, "an entry already saying the same is not written again");
 });
 
 test("3.28 · reading a project's CI reads the run's commit's files under a planned story's folders, the project's top included, so a numbered pytest test in tests/ credits that story's contract", async (t) => {
@@ -593,7 +594,7 @@ test("3.28 · reading a project's CI reads the run's commit's files under a plan
   const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), log) });
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.deepEqual(read.written && read.uncredited, []);
-  const health = await library.health(contract.id);
+  const health = await contractHealth(library).health(contract.id);
   assert.equal(health!.verified.state, "passing");
   assert.match(health!.verified.note ?? "", new RegExp(`1/1 tests passed, at commit ${commit.slice(0, 12)}`));
 });
@@ -615,7 +616,7 @@ test("3.30 · reading a project's CI credits a planned story's numbered node:tes
   const read = await readProjectCi({ library, git: gitIn(folder), github: github(pushRunsOnTrunk(commit), log) });
   assert.equal(read.written, true, read.written ? "" : read.why);
   assert.deepEqual(read.written && read.uncredited, []);
-  const health = await library.health(contract.id);
+  const health = await contractHealth(library).health(contract.id);
   assert.equal(health!.verified.state, "passing");
   assert.match(health!.verified.note ?? "", new RegExp(`1/1 tests passed, at commit ${commit.slice(0, 12)}`));
 });

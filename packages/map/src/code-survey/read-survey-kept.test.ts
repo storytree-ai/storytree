@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "./plan-health.js";
 
 import { codeSurveyReader, offThreadSurveyReader, surveyCodeName } from "./read-survey.js";
 import "./survey-worker.js";

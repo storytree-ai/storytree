@@ -10,7 +10,7 @@ import { Worker } from "node:worker_threads";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "./code-survey/plan-health.js";
 import { capabilitiesCommand, incrementOfBranch, mapCommand } from "./read.js";
 import { capabilityTreeOf } from "./capability-tree.js";
 

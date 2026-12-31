@@ -126,6 +126,8 @@ test("38.1 · Mick's agent runner declares the project-ci service, run every fiv
   assert.deepEqual(manifest.storytree.services.filter(({ name }) => name === "project-ci"),
     [{ name: "project-ci", from: "./project-ci", export: "projectCi", run: { every: "5m" } }]);
   assert.equal(manifest.exports["./project-ci"], "./src/project-ci.mjs");
+  const { projectCi } = await import("./project-ci.mjs");
+  assert.equal(typeof projectCi?.start, "function", "./project-ci.mjs exports the projectCi service the manifest names");
   const loaded = pluginServices(FACTORY, "micks-agent-runner").filter(({ name }) => name === "project-ci");
   assert.deepEqual(loaded.map(({ run, start }) => ({ run, start: typeof start })), [{ run: { every: "5m" }, start: "function" }]);
 });

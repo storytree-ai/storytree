@@ -637,8 +637,7 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
 
   const home = await mkdtemp(join(tmpdir(), "lane-watch-home-"));
   t.after(() => removeTemp(home));
-  const repo = join(home, "code", "storytree03");
-  const codeRepo = join(repo, "factory");
+  const repo = join(home, "code", "storytree03", "factory");
   await mkdir(join(home, ".storytree"), { recursive: true });
   await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03" }));
   const git = (...args) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -649,56 +648,56 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
     await git("commit", "-qm", path);
   };
   await mkdir(repo, { recursive: true });
-  await git("init", "-q");
-  await commit(`factory/${RUNNER}/watch.mjs`, "watcher v1");
-  await commit("packages/dev-loop/src/test-runner.mjs", "tests v1");
-  const merges = [() => commit("packages/dev-loop/src/test-runner.mjs", "tests v2"),
-    () => commit(`factory/${RUNNER}/watch.mjs`, "watcher v2")];
+  await git("init", "-q", "..");
+  await commit(`${RUNNER}/watch.mjs`, "watcher v1");
+  await commit("../packages/dev-loop/src/test-runner.mjs", "tests v1");
+  const merges = [() => commit("../packages/dev-loop/src/test-runner.mjs", "tests v2"),
+    () => commit(`${RUNNER}/watch.mjs`, "watcher v2")];
   looks = 0;
   b.looks[41] = { state: "pending", head: "h1" };
   const { codeVersion: _, ...unpinned } = watching;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(merges.length, "it restarts once its own code changes"); await merges.shift()(); } }), RESTART);
   assert.equal(looks, 2, "the test runner changed: it looked again; then its own code changed: it restarted");
 
-  await commit("packages/claude-code-mod/src/index.mjs", "mod v1"), await commit("packages/library/src/index.ts", "library v1");
-  const packageMerges = [() => commit("packages/library/src/index.ts", "library v2"), () => commit("packages/claude-code-mod/src/index.mjs", "mod v2")];
+  await commit("../packages/claude-code-mod/src/index.mjs", "mod v1"), await commit("../packages/library/src/index.ts", "library v1");
+  const packageMerges = [() => commit("../packages/library/src/index.ts", "library v2"), () => commit("../packages/claude-code-mod/src/index.mjs", "mod v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(packageMerges.length, "it restarts once a package it loads at start changes"); await packageMerges.shift()(); } }), RESTART);
   assert.equal(looks, 2, "the library changed: it looked again; then a package it loads at start changed: it restarted");
 
-  await commit(`factory/${RUNNER}/node-watch.mjs`, "node look v1");
-  const nodeMerges = [() => commit(`factory/${RUNNER}/node-watch.mjs`, "node look v2")];
+  await commit(`${RUNNER}/node-watch.mjs`, "node look v1");
+  const nodeMerges = [() => commit(`${RUNNER}/node-watch.mjs`, "node look v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(nodeMerges.length, "it restarts once its node look changes"); await nodeMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its node look changed: it restarted");
 
-  await commit(`factory/${RUNNER}/security-brief.mjs`, "security brief v1");
-  const briefMerges = [() => commit(`factory/${RUNNER}/security-brief.mjs`, "security brief v2")];
+  await commit(`${RUNNER}/security-brief.mjs`, "security brief v1");
+  const briefMerges = [() => commit(`${RUNNER}/security-brief.mjs`, "security brief v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(briefMerges.length, "it restarts once its security brief changes"); await briefMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its security brief changed: it restarted");
 
-  await commit(`factory/${RUNNER}/merge-queue.mjs`, "merge queue v1");
-  const queueMerges = [() => commit(`factory/${RUNNER}/merge-queue.mjs`, "merge queue v2")];
+  await commit(`${RUNNER}/merge-queue.mjs`, "merge queue v1");
+  const queueMerges = [() => commit(`${RUNNER}/merge-queue.mjs`, "merge queue v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(queueMerges.length, "it restarts once its merge-queue steps change"); await queueMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its merge-queue steps changed: it restarted");
 
-  await commit(`factory/${RUNNER}/flake-retry.mjs`, "flake retry v1");
-  const retryMerges = [() => commit(`factory/${RUNNER}/flake-retry.mjs`, "flake retry v2")];
+  await commit(`${RUNNER}/flake-retry.mjs`, "flake retry v1");
+  const retryMerges = [() => commit(`${RUNNER}/flake-retry.mjs`, "flake retry v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(retryMerges.length, "it restarts once its flake retry changes"); await retryMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its flake retry changed: it restarted");
 
   looks = 0;
   const configured = [() => writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03", watcher: { fixesPerRed: 3 } }))];
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(configured.length, "it restarts once its configuration changes"); await configured.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its configuration changed: it restarted");
 });

@@ -47,7 +47,7 @@ test("9.9 · a smoke run, a start check or page check, and a start on a home nam
     [["--page-check"], undefined, false],
     [["--page-check", "--start-check"], undefined, false],
     [[], "/tmp/storytree-capture-home", false],
-    [["--background"], "C:\\Users\\starting user\\home", false],
+    [["--background"], "D:\\storytree captures\\home", false],
     [["--smoke"], "/tmp/storytree-smoke-home", false],
   ];
   assert.deepEqual(

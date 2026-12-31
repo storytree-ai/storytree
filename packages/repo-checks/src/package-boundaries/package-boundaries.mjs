@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { packageProblems } from "../rules/package-rule/package-rule.ts";
-import { workImportProblems } from "./work-imports.mjs";
+import { HEALTH } from "./health-imports.mjs";
+import { libraryNameProblems } from "./library-names.mjs";
+import { WORK } from "./work-imports.mjs";
 
 const STORY_ID = /^story_[0-9a-f]{12}$/;
 
@@ -156,5 +158,5 @@ export function boundaryProblems(root) {
   const stories = marked.map(({ folder }) => folder);
   const plugins = packagesIn(root, "factory/plugins");
   const storyless = plugins.filter(({ story }) => story === undefined).map(({ dir }) => `${dir} names no story in its package.json: every package belongs to a story (ADR-0805 D5)`);
-  return [...sharedStoryProblems([...marked, ...plugins.filter(({ story }) => story !== undefined)]), ...storyless, ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES }), ...undiscoveredPartProblems(root), ...workImportProblems(root)];
+  return [...sharedStoryProblems([...marked, ...plugins.filter(({ story }) => story !== undefined)]), ...storyless, ...packageProblems(root, { stories, frames: FRAMES, notYetMoved: NOT_YET_MOVED, edges: EDGES }), ...undiscoveredPartProblems(root), ...libraryNameProblems(root, [WORK, HEALTH])];
 }

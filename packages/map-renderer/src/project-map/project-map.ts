@@ -1,5 +1,7 @@
 import { drawingOf, drillDown, forestDrawn, forestScene, linkedStores, storyNodes, type ForestReadingOptions, type ForestScene, type KeptDrawing, type StoryPanel } from "@storytree/forest";
-import type { AnnotatedTree, SharedStore } from "@storytree/library";
+import type { SharedStore } from "@storytree/library";
+
+type AnnotatedTree = Parameters<typeof drawingOf>[0];
 
 type PageReading = NonNullable<ForestReadingOptions["reading"]>;
 type News = Parameters<ForestReadingOptions["onTree"]>[1];

@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { AnnotatedTree, SchemaRecord } from "@storytree/library";
+import type { SchemaRecord } from "@storytree/library";
 import { pinWorldOf, unresolved, type PinReading } from "@storytree/map/pins";
 import { noMergedMain, offThreadSurveyReader, type CodeSurveyReader, type ImportedFolder, type ProjectSurvey } from "@storytree/map/code-survey";
 
 import { FOREST_CHANNELS, type ForestBridge } from "../render/page.js";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 
 export * from "@storytree/map/code-survey";
 

@@ -1,8 +1,8 @@
-import type { AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, Change, EarlierVerdict, HealthColumn, HealthSource, HealthState, OpenWait } from "@storytree/library";
-
+import type { Change } from "@storytree/library";
 
 import { grove, type PartStates } from "../capability-tree/capability-tree.js";
 import { insideOf, plannedTops, topParts } from "../render/top-parts.js";
+import type { AnnotatedContract, AnnotatedStory, AnnotatedTree, CapabilityStatus, CapabilityWhy, EarlierVerdict, HealthColumn, HealthSource, HealthState, OpenWait } from "../story-nodes/plan-health.js";
 import { microscope, type Microscope, type ScopeSurvey } from "./microscope.js";
 
 export interface ContractLine {

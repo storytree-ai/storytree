@@ -1,4 +1,17 @@
-import type { AnnotatedStory, CapabilityStatus, CapabilityWhy, EarlierVerdict, HealthSource, HealthState, OpenWait } from "@storytree/library";
+import type { Library } from "@storytree/library";
+
+type PlanStory = Awaited<ReturnType<Library["projectTree"]>>["stories"][number];
+
+export type HealthState = "passing" | "failing" | "not-checked";
+export type HealthSource = "local" | "ci";
+export type CapabilityStatus = "proposed" | "healthy" | "unhealthy" | "untested";
+export type HealthReason = "not built" | "failing" | "not re-run" | "no test names it" | "no live reading" | "acceptance test not run" | "out of CI's reach" | "needs owner";
+export type EarlierVerdict = { state: "passing" | "failing"; at: string };
+export type OpenWait =
+  | { kind: "work"; on: string; title: string; state?: "active" | "ready" }
+  | { kind: "claim"; on: string; title: string }
+  | { kind: "question"; on: string }
+  | { kind: "owner" | "event"; note: string };
 
 export interface ContractLine {
   id: string;
@@ -23,8 +36,8 @@ export interface CheckReading {
 export type AcceptanceState = "passed" | "failed" | "not-run";
 
 export interface WhyLine {
-  reason: CapabilityWhy["reason"];
-  mover: CapabilityWhy["mover"];
+  reason: HealthReason;
+  mover: "agent" | "owner";
   contracts: string[];
   since?: string;
   sources?: HealthSource[];
@@ -72,7 +85,7 @@ export type Microscope = { readonly story: string; readonly levels: Readonly<Rec
 
 export interface ExtraCheck {
   check: string;
-  trigger: NonNullable<AnnotatedStory["guardrails"]>[number]["trigger"];
+  trigger: NonNullable<PlanStory["guardrails"]>[number]["trigger"];
   capability?: string;
 }
 

@@ -1,5 +1,4 @@
-import type { AcceptanceState, CapabilityLine, CheckReading, ContractLine, EdgeLine, StoryPanel, WhyLine } from "./panel-shapes.js";
-import type { HealthSource, HealthState } from "@storytree/library";
+import type { AcceptanceState, CapabilityLine, CheckReading, ContractLine, EdgeLine, HealthSource, HealthState, StoryPanel, WhyLine } from "./panel-shapes.js";
 import { scopeSection } from "./microscope.js";
 
 export function renderStoryPanel(panel: StoryPanel, selected: string | undefined, { details = true, gate, open }: { details?: boolean; gate?: readonly [string, string] | undefined; open?: readonly string[] | undefined } = {}): string {

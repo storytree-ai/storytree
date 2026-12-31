@@ -1,9 +1,8 @@
 import { ASK_EVERY_MS, pageReading, type LiveReading, type LiveReads, type News, type PageReading, type Timers } from "../page-reading/index.js";
-import type { AnnotatedTree } from "@storytree/library";
-
 import type { StorySurvey } from "@storytree/library";
 
 import type { ForestBridge, ForestPin } from "./page.js";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 
 export interface ForestReads extends LiveReads {
   projectTree(project: string): Promise<AnnotatedTree>;

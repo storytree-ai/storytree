@@ -1,6 +1,10 @@
 import { inCi, logReading, machineLabel, modelLabel, QUIET_MS, sessionColour, type LogReading, type PullState, type Session, type SessionState } from "@storytree/session-management/readings";
-import type { AnnotatedTree, Line } from "@storytree/library";
+import type { Line } from "@storytree/library";
 import type { ClaimRow } from "@storytree/forest";
+
+export interface PlannedStories {
+  readonly stories: readonly { readonly id: string; readonly capabilities: readonly { readonly id: string }[] }[];
+}
 
 export interface ArcView {
   readonly increments: readonly { readonly id: string; readonly fields: { readonly title: string; readonly objective?: string | undefined } }[];
@@ -48,7 +52,7 @@ export interface SessionRow extends ClaimRow {
 
 const LABEL_LIMIT = 40;
 
-export function sessionRows(tree: AnnotatedTree, log: readonly Line[] | LogReading, arcs: readonly ArcView[], now: Date,
+export function sessionRows(tree: PlannedStories, log: readonly Line[] | LogReading, arcs: readonly ArcView[], now: Date,
   details: ReadonlyMap<string, SessionDetails> = new Map(), quietMs?: number, leaveMs?: number, names?: ReadonlyMap<string, string>): SessionRow[] {
   const judged = quietMs === undefined ? { now } : { now, quietMs };
   const { fold, lines } = logReading(log);

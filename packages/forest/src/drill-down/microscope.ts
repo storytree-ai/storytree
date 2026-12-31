@@ -1,4 +1,5 @@
-import type { CapabilityStatus, CodeEdge, FileImport, SurveyedFile, SurveyedPart } from "@storytree/library";
+import type { CodeEdge, FileImport, SurveyedFile, SurveyedPart } from "@storytree/library";
+import type { CapabilityStatus } from "../story-nodes/plan-health.js";
 
 export type ScopeChild = { readonly id: string; readonly title: string; readonly lines: number; readonly opens?: string; readonly word?: CapabilityStatus; readonly parked?: true };
 export type ScopeGate = { readonly name: string; readonly reaches: readonly string[] };

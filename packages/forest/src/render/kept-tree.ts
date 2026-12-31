@@ -1,7 +1,8 @@
 import { pageKept, type Kept, type PageStorage } from "@storytree/arc-surface";
-import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
+import type { Change, StorySurvey } from "@storytree/library";
 
 import type { PartState, PartStates } from "../capability-tree/capability-tree.js";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { KEPT_DRAWING_KEY, KEPT_TREE_KEY } from "./kept-keys.js";
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

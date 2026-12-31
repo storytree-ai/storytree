@@ -1,4 +1,4 @@
-import type { AnnotatedCapability, AnnotatedStory, HealthState } from "@storytree/library";
+import type { AnnotatedCapability, AnnotatedStory, HealthState } from "../story-nodes/plan-health.js";
 
 export type PartState = "planned" | "in-progress" | "landed";
 export type PartStates = { part(id: string): PartState };

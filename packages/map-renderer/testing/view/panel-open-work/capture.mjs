@@ -35,12 +35,13 @@ if (seeded) {
   source = { seed, survey, answers: { boardArcs: async () => arcs } };
 } else {
   const { connect } = await import('@storytree/library');
+  const { contractHealth } = await import('@storytree/contract-health');
   const { route } = await import('@storytree/project-and-caller/routing');
   const { liveAnswers } = await import('../../../../../apps/desktop/src/capture/live.ts');
   const routed = route(path.join(here, '../../../../..'));
   if (routed.status !== 'routed') throw new Error(`no library to read: ${routed.message ?? routed.status}`);
   storytree = await connect(routed.library);
-  tree = await (await storytree.openProject(routed.project)).projectTree();
+  tree = await contractHealth(await storytree.openProject(routed.project)).projectTree();
   live = await liveAnswers({ storytree, project: routed.project });
   source = { live, answers: live.answers };
 }

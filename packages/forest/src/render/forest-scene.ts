@@ -1,8 +1,9 @@
-import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
+import type { Change, StorySurvey } from "@storytree/library";
 import { linkedStores } from "@storytree/map/stores";
 
 import { grove, type PartStates, type TreeForm } from "../capability-tree/capability-tree.js";
 import { rowOf } from "../planet-places/planet-places.js";
+import type { AnnotatedTree } from "../story-nodes/plan-health.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
 import type { ForestPin } from "./page.js";
 import { sceneParts, type SceneParts } from "./scene-parts.js";

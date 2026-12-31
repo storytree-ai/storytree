@@ -123,6 +123,17 @@ async function call(name: string, args: Record<string, unknown>): Promise<Said> 
     }));
   }
   if (name === "copy") return said(JSON.stringify({ folders: copyFolders(), databases: sql("postgres", "select datname from pg_database where datname like 'storytree%'").sort() }));
+  if (name === "parted") return said("PARTED-START\u2028between the separators\u2029PARTED-END");
+  if (name === "kept") {
+    const count = (database: string, table: string) => Number(sql(database, `select count(*) from ${table}`)[0]);
+    return said(JSON.stringify({
+      media: count("storytree_storytree", "media"),
+      screenshots: count("storytree_storytree", "feedback_screenshot"),
+      transcripts: count("storytree-activity", "transcript_records"),
+      readings: count("storytree-activity", "transcript_readings"),
+      activity: sql("storytree-activity", "select session from activity where session like 'hear-%' order by session"),
+    }));
+  }
   if (name === "die") process.exit(3);
   if (name === "hang") {
     process.title = `hear-hang ${copyFolders().join(",")}`;

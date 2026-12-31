@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ function scratch(prefix: string, base = tmpdir()): string {
 function newIncrement(): { increment: string; pictures: string } {
   const increment = `increment_${randomBytes(6).toString("hex")}`;
   const pictures = `/tmp/qa-${increment}-pictures`;
-  cleanups.push(() => rmSync(pictures, { recursive: true, force: true }));
+  cleanups.push(() => removeTemp(pictures));
   return { increment, pictures };
 }
 
@@ -133,7 +133,7 @@ interface Source {
 let source: Promise<Source> | undefined;
 
 async function startSource(): Promise<Source> {
-  const dir = scratch("hear-src-", "/tmp");
+  const dir = scratch("hear-src-", BESIDE_THE_SANDBOX);
   const data = join(dir, "data");
   const port = await freePort();
   execFileSync(`${PG}/initdb`, ["-D", data, "-U", "hear_source", "--auth-local=trust", "--auth-host=scram-sha-256", "-E", "UTF8"], { stdio: "ignore" });
@@ -163,7 +163,12 @@ async function startSource(): Promise<Source> {
   psql("storytree-voice", `insert into heard values ('${HEARD}')`);
   psql("postgres", `create database "storytree-quality" owner storytree_library`);
   psql("storytree-quality", "create table hit (found text); insert into hit values ('a reviewer hit')");
-  psql("storytree_storytree", "grant usage on schema public to storytree_voice; grant select on all tables in schema public to storytree_voice");
+  psql("storytree_storytree", "insert into media (record_id, name, type, size, sha256, bytes) values ('fyi_000000000001', 'shot.png', 'image/png', 3, 'abc', '\\x010203')");
+  psql("storytree_storytree", "insert into feedback_screenshot (record_id, jpeg) values ('fyi_000000000001', '\\x010203')");
+  psql("storytree-activity", `insert into transcript_records (project, session, part, start, finish, record) values ('storytree', 'hear-recent', 'main', 0, 24, '{"said":"a private line"}')`);
+  psql("storytree-activity", "insert into transcript_readings (project, session, reading) values ('storytree', 'hear-recent', '{}')");
+  for (const [session, days] of [["hear-old", 10], ["hear-recent", 8]] as const) psql("storytree-activity", `insert into activity (project, at, session, source, kind, detail) values ('storytree', now() - interval '${days} days', '${session}', 'hear-test', 'note', '{}')`);
+  for (const database of ["storytree_storytree", "storytree-activity"]) psql(database, "grant usage on schema public to storytree_voice; grant select on all tables in schema public to storytree_voice");
 
   writeFileSync(join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: `postgres://storytree_library@127.0.0.1:${port}/postgres` } }));
   writeFileSync(join(home, "auth.json"), JSON.stringify({ postgres: { key: PASSWORD } }));
@@ -208,6 +213,7 @@ async function mainRun() {
     { tool: "who" },
     { tool: "reach", arguments: { socket: from.socket, source: from.port, web: (web.address() as net.AddressInfo).port, disk } },
     { tool: "copy" },
+    { tool: "kept" },
   ];
   const { increment, pictures } = newIncrement();
   mkdirSync(pictures);
@@ -244,6 +250,7 @@ function answers(run: Ran) {
     who: json("the door's own account", "repo"),
     reach: json("what the door could reach", "web"),
     copy: json("where the copy was", "folders"),
+    kept: json("what the copy kept", "transcripts"),
   };
 }
 
@@ -263,8 +270,8 @@ test("15.102 · `quality hear` starts the voice door of the box's configured fac
   assert.deepEqual({ factory: who.factory, repo: who.repo, writes: who.writes }, { factory: run.factory, repo: ROOT, writes: true });
   assert.ok(who.cli.includes(join(ROOT, "packages", "cli")), `the door runs the checkout's storytree: ${who.cli}`);
 
-  const inOrder = [saved.before, saved.marked, saved.after, saved.broken, saved.long, saved.who, saved.reach, saved.copy];
-  assert.equal(new Set(inOrder.map(({ name }) => name)).size, 8, "each answer has its own file");
+  const inOrder = [saved.before, saved.marked, saved.after, saved.broken, saved.long, saved.who, saved.reach, saved.copy, saved.kept];
+  assert.equal(new Set(inOrder.map(({ name }) => name)).size, 9, "each answer has its own file");
   const others = run.files.filter(({ name }) => !inOrder.some((one) => one.name === name));
   assert.ok(others.length <= 1 && others.every(({ text }) => text.includes("Recorded FYI")), `nothing is left beside the answers and the command's output: ${others.map(({ name }) => name).join(", ")}`);
   const at = inOrder.map(({ name }) => run.output.indexOf(name));
@@ -306,6 +313,48 @@ test("15.102 · the copy `quality hear` gives its door holds the library's datab
   assert.deepEqual(databases, ["storytree-activity", "storytree-voice", "storytree_storytree"]);
 });
 
+test("15.102 · the copy `quality hear` gives its door has the tables of pictures, session transcripts and activity, none of the pictures, none of the transcripts and no activity of 10 days ago, and the activity of 8 days ago", ON_THE_BOX, async () => {
+  const run = await (ran ??= mainRun());
+
+  assert.deepEqual(JSON.parse(answers(run).kept.text), { media: 0, screenshots: 0, transcripts: 0, readings: 0, activity: ["hear-recent"] });
+});
+
+test("15.102 · `quality hear` saves an answer and a storytree step's output holding line and paragraph separators whole", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  const title = "PARTED-title\u2028between the separators\u2029of an FYI";
+  const steps = [{ tool: "parted" }, { storytree: ["fyi", "new", "--title", title, "--what", "told", "--about", "PR 3", "--project", "storytree"] }];
+
+  await withEnv(env, () => hear({ increment, ask: JSON.stringify(steps) }, ROOT));
+
+  const saved = readdirSync(pictures).map((name) => readFileSync(join(pictures, name), "utf8"));
+  assert.equal(saved.length, 2);
+  assert.ok(saved.some((text) => text.trimEnd() === "PARTED-START\u2028between the separators\u2029PARTED-END"), `the answer is saved whole: ${JSON.stringify(saved)}`);
+  assert.ok(saved.some((text) => text.includes("Recorded FYI") && text.includes(title)), `the command's output is saved whole: ${JSON.stringify(saved)}`);
+});
+
+test("15.102 · `quality hear` refuses a pictures path that is a link, writing nothing through it and leaving the folder it points at as it was", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  const pointed = scratch("hear-pointed-");
+  chmodSync(pointed, 0o755);
+  symlinkSync(pointed, pictures);
+
+  await withEnv(env, () => assert.rejects(hear({ increment, ask: JSON.stringify([{ tool: "who" }]) }, ROOT), (error: Error) => error.message.includes(pictures)));
+
+  assert.deepEqual(readdirSync(pointed), []);
+  assert.equal((statSync(pointed).mode & 0o777).toString(8), "755");
+});
+
+test("15.102 · `quality hear` refuses when the databases it would copy cannot be read, saying so, and saves nothing", ON_THE_BOX, async () => {
+  const { increment, pictures } = newIncrement();
+
+  const said = await refusal(nowhere(process.env["PATH"]!), { increment, ask: JSON.stringify([{ tool: "catch_up" }]), factory: doorFactory() });
+
+  assert.match(said, /databases[^\n]*could not be read/i);
+  assert.deepEqual(filesUnder(pictures), []);
+});
+
 function checkoutWithDoor(): string {
   const checkout = scratch("hear-checkout-", BESIDE_THE_SANDBOX);
   voiceDoorIn(join(checkout, "factory"));
@@ -332,12 +381,14 @@ test("15.102 · `quality hear` starts the door of `--factory`, over the checkout
   assert.equal(await heardBy(named), named);
 });
 
-test("15.103 · a `quality hear` run whose door dies part way fails, saying so of the door, and leaves no process and no temp file", ON_THE_BOX, async () => {
+test("15.103 · a `quality hear` run whose door dies part way fails, saying the door ended before answering that step, with the step before answered and saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
   const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
   const { env, mark, temp } = await hearing(factory);
-  const { increment } = newIncrement();
+  const { increment, pictures } = newIncrement();
 
-  await withEnv(env, () => assert.rejects(hear({ increment, ask: JSON.stringify([{ tool: "who" }, { tool: "die" }, { tool: "who" }]) }, ROOT), /door/i));
+  await withEnv(env, () => assert.rejects(hear({ increment, ask: JSON.stringify([{ tool: "who" }, { tool: "die" }, { tool: "who" }]) }, ROOT), /door ended[^\n]*before answering step 2\b/));
+  const saved = readdirSync(pictures).map((name) => JSON.parse(readFileSync(join(pictures, name), "utf8")) as { factory: string });
+  assert.deepEqual(saved.map((answer) => answer.factory), [factory], "the step before was answered");
 
   await waitUntil(() => ofRun(mark, factory).length === 0, 20_000, "every process of the failed run to end");
   assert.deepEqual(filesUnder(temp), []);
@@ -476,7 +527,7 @@ test("15.104 · `quality hear` on a computer with neither bubblewrap nor Postgre
   assert.ok(!existsSync(pictures));
 });
 
-test("15.104 · `quality hear` names only what is missing: bubblewrap, or Postgres 16's tools where there are none or another version's, starting nothing", { skip: process.platform === "win32" && "platform: the stand-in tools are shell scripts" }, async () => {
+test("15.104 · `quality hear` names only what is missing: bubblewrap, or Postgres 16's tools where there are none or another version's, starting nothing", { skip: process.platform === "win32" ? "platform:posix: the stand-in tools are shell scripts" : false }, async () => {
   const ask = JSON.stringify([{ tool: "catch_up" }]);
   const factory = doorFactory();
   const said = async (tools: ReturnType<typeof fakeTools>) => {

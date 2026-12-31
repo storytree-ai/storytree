@@ -7,10 +7,12 @@ const ADDRESS = "capability_19ce7a3f5b82";
 const SPEECH = "capability_d3a0c64e9f57";
 const SHOP = { id: "story_6a2f9c1e0b47", title: "Shop" };
 const VOICE = { id: "story_c58d3e7a1f09", title: "Voice" };
+const RADIO = { id: "story_e1b47c2d9a63", title: "Radio" };
 const PLAN = {
   stories: [
     { ...SHOP, capabilities: [{ id: CART, title: "1 · Cart" }, { id: TILL, title: "2 · Till" }] },
     { ...VOICE, plugin: "voice", capabilities: [{ id: ADDRESS, title: "1 · The address" }, { id: SPEECH, title: "2 · Speech" }] },
+    { ...RADIO, plugin: "radio", capabilities: [] },
   ],
 };
 
@@ -18,11 +20,13 @@ const CART_FILE = "packages/shop/src/cart.ts";
 const TILL_FILE = "packages/shop/src/till/total.ts";
 const UNOWNED = ["packages/shop/package.json", "packages/shop/src/index.ts"];
 const VOICE_FILES = ["plugins/voice/src/listen.ts", "plugins/voice/box/trunks-grants.sql", "plugins/voice/src/role.test.ts"];
+const RADIO_FILE = "plugins/radio/src/tune.ts";
 const PLACES: Readonly<Record<string, { story: typeof SHOP; capability?: string }>> = Object.fromEntries([
   [CART_FILE, { story: SHOP, capability: CART }],
   [TILL_FILE, { story: SHOP, capability: TILL }],
   ...UNOWNED.map((file) => [file, { story: SHOP }]),
   ...VOICE_FILES.map((file) => [file, { story: VOICE }]),
+  [RADIO_FILE, { story: RADIO }],
 ]);
 
 interface Increment {
@@ -66,6 +70,11 @@ test("10.109 · a file in a plugin's story with no capability resolved is refuse
   for (const file of VOICE_FILES) {
     assertNames(await refusal({ title: "Hear better", body: `Change ${file}`, capabilities: [] }), [file, ADDRESS, SPEECH], [CART, TILL]);
   }
+});
+
+test("10.109 · a file in a plugin's story that holds no capability is not refused, nor named beside a file that is", async () => {
+  assert.equal(await refusal({ title: "Tune in", body: `Change ${RADIO_FILE}`, capabilities: [] }), undefined);
+  assertNames(await refusal({ title: "Tune in", body: `Change ${RADIO_FILE} and ${CART_FILE}`, capabilities: [] }), [CART_FILE, CART], [RADIO_FILE]);
 });
 
 test("10.109 · a package story's file that no capability owns is not refused", async () => {

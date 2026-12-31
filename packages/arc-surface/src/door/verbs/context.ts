@@ -1,12 +1,14 @@
 import { contextIn, librariesNamed, PROJECT_INPUT, PROJECTS_INPUT, unopenedSaid } from "@storytree/library/commands";
 import { mounted, VerbRefusal, type Verb, type VerbInputs } from "@storytree/library/verbs";
 import type { VerbContext } from "@storytree/library/verbs";
+import type { refuseOwnedFiles } from "@storytree/work-records/commands";
 
 import type { ArcSessions } from "./sessions.js";
 
 export type ArcVerbContext = VerbContext & {
   readonly journey?: () => Promise<{ incrementClosed(outcome: unknown): unknown }>;
   readonly sessions: ArcSessions;
+  readonly placeFiles?: Parameters<typeof refuseOwnedFiles>[2];
 };
 
 export function valueOf(text: string): unknown {

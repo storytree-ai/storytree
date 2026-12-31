@@ -524,11 +524,17 @@ async function finishLane(lane) {
   return ended(lane, result.code, last.log);
 }
 
+function sessionEnvironment(env, as) {
+  const own = { ...env, STORYTREE_SESSION_ID: as };
+  for (const name of ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID"]) delete own[name];
+  return own;
+}
+
 export async function runLane({ brief, log, err, addDirs = [], cwd = process.cwd(), home = homedir(), env = process.env,
   commands = { codex: ["codex"], claude: ["claude"] }, now = Date.now, say = console.log, increment, project = "storytree",
   heads = (id) => remoteHeads(id, cwd), git = async (args, folder) => (await run("git", args, { cwd: folder, maxBuffer: 16 * 1024 * 1024 })).stdout,
   failed = (failure, where) => recordLaneFailure(failure, where), exited = (line) => recordLaneExit(line, project),
-  storytree = async (args) => (await run(...storytreeCommand(args, process.platform, project, commands.storytree), { cwd, env, maxBuffer: 16 * 1024 * 1024 })).stdout,
+  storytree = async (args, as) => (await run(...storytreeCommand(args, process.platform, project, commands.storytree), { cwd, env: as ? sessionEnvironment(env, as.as) : env, maxBuffer: 16 * 1024 * 1024 })).stdout,
   reachable = () => bothAnswer({ cwd, env, project, installed: commands.storytree }), sleep = (ms) => new Promise((done) => setTimeout(done, ms)), offline: limits = {}, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs = 2000 }) {
   const lane = await beginLane({ brief, log, err, addDirs, cwd, home, env, commands, now, say, increment, project, heads, git, failed, exited, storytree, reachable, sleep, limits, reap, holdersEveryMs, onSpawn, fix, sessionEveryMs });
   await firstAttempt(lane);

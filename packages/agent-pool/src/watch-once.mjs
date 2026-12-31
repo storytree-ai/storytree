@@ -324,7 +324,7 @@ async function tally(c, record, pull) {
   }
   const counted = record.fixes.filter((fix) => !fix.refused && !fix.moved && !fix.flake && !fix.review).length;
   const spent = counted >= allowed || record.fixes.length >= c.cap;
-  const verdict = (spent && last?.review) || last?.security || last?.verdict?.kind === "owner" ? last.verdict : undefined;
+  const verdict = (spent && last?.review) || last?.security ? last.verdict : undefined;
   return { last, failures: pull.failures, allowed, counted, spent, verdict, reviewing: spent && verdict?.kind !== "fix" };
 }
 
@@ -389,13 +389,14 @@ async function atCap(c, record, pull, { counted }) {
   return true;
 }
 
-async function ownerVerdict(c, record, pull, { verdict }) {
+async function ownerVerdict(c, record, pull) {
   const { pr, increment } = record, at = libraryOf(record);
+  const verdict = record.fixes.at(-1)?.verdict;
   if (verdict?.kind !== "owner") return false;
   if (!record.closed) await c.tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${verdict.question}`], at);
   await c.letGo(record, `PR #${pr} waits on the owner's answer to ${verdict.question}; released by the watcher`);
   await ended(c, record, pull);
-  c.dated(`PR #${pr} still red: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
+  c.dated(`PR #${pr} ${pull.stranded ? "green" : pull.state}: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
   return true;
 }
 
@@ -450,8 +451,8 @@ async function launch(c, record, pull, { failures, allowed, counted, verdict, re
     : `PR #${pr} red (${pull.why}): fix session ${counted + 1}${verdict ? ", after its review," : ` of ${allowed}`} started, log ${session.log}`);
 }
 
-const BEFORE_TALLY = [foreign, finished, withdrawn, idle, overHeld, stranded, notRed, runnerOnly, putBack, flaked];
-const AFTER_TALLY = [spentClosed, spentConflict, atCap, ownerVerdict, flakeVerdict, heldBack, notOpen];
+const BEFORE_TALLY = [foreign, finished, withdrawn, idle, ownerVerdict, overHeld, stranded, notRed, runnerOnly, putBack, flaked];
+const AFTER_TALLY = [spentClosed, spentConflict, atCap, flakeVerdict, heldBack, notOpen];
 
 async function watchRecord(c, record) {
   if (await cutOver(c, record)) return;

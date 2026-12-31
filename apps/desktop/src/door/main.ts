@@ -213,12 +213,13 @@ async function run(): Promise<void> {
   answerParts(page, appVersion, treesRead);
   answerSetupAndLibrary(page, treesRead);
   if (args.startCheck) return startCheck();
+  const { installing, canRestart, quiet, signingIn } = answerSettings(page);
+  if (!args.smoke) releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
   phases.phase("opening the library");
   const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
   build = await whichBuild();
   if ("stopped" in started || stopping.stopping()) return;
   const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
-  const { installing, canRestart, quiet, signingIn } = answerSettings(page);
   console.log(`storytree 0.3: ${build}`);
   windowQuery = problem === undefined ? {} : { problem };
   if (args.smoke) {
@@ -231,7 +232,6 @@ async function run(): Promise<void> {
     libraryWork();
     try { signingIn.apply(); } catch (error) { console.error(`opening at sign-in: ${messageOf(error)}`); }
     setInterval(() => void asReader("app lookAround", () => reads?.lookAround()), LOOK_EVERY_MS).unref();
-    releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
     if ("unreachable" in started && started.unreachable) {
       void keepTryingBehind({ open: openLibrary, opened: libraryWork, show: (query) => showPage(query, false), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
     }

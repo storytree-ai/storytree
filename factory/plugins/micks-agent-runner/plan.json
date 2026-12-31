@@ -1486,7 +1486,7 @@
       "contracts": [
         {
           "title": "38.1 · The project-ci service, every five minutes, reads the CI of every project in the pool configuration that names a checkout, signed in to GitHub as the watcher is, and says in its log what it read and what failed",
-          "description": "Its projects are the pool configuration's that name a checkout, so storytree's own entry is not read. gh runs through box/gh with the App's token, as the watcher's does, and no new secret is added. The library is the one the machine is set to, opened only when there is a run to read and closed at the end. The last run read of each project is kept in project-ci.json in the lanes folder, so the next turn, a new process, does not read it again.",
+          "description": "Its projects are the pool configuration's that name a checkout, so storytree's own entry is not read. gh runs through box/gh with the App's token, as the watcher's does, and no new secret is added. The library server is the one the machine is set to; a project it holds no library for is said and none is made, and a project's library is opened only when there is a run to read. The last run read is kept in project-ci.json in the lanes folder under the server, project and database identity it was read into, so the next turn, a new process, does not read it again, while another server or a recreated library is read afresh.",
           "proof": {
             "by": "test-criterion",
             "reason": "a pool configuration, a stand-in gh and a test library show which projects are asked for, under which sign-in, and what is said and written"

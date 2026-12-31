@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 
-import type { Line, NewLine } from "@storytree/library";
+import { connect, type Line, type NewLine, type Storytree } from "@storytree/library";
 import { createTestRole, dropTestRoles, withTestClient } from "@storytree/library/testing/pg";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import type pg from "pg";
 
-import { ACTIVITY_DATABASE, openActivityLog, type ActivityLog } from "../activity/index.js";
+import * as activity from "../activity/activity-log.js";
+import { ACTIVITY_DATABASE, openActivityLog, type ActivityLog, type LogQuery } from "../activity/index.js";
 import { CLAIM_KINDS, claimsFrom, LogFold, standingFrom } from "../fold/readings.js";
-import { standing, STANDING_CLAIMS } from "./standing.js";
+import * as claimsRead from "./standing.js";
+import { standing } from "./standing.js";
 
 const PROJECT = uniqueProjectName();
 const CLAIM_INDEX = "activity_claim_on_idx";
@@ -120,6 +122,20 @@ function assertFullFoldsClaims(read: readonly Line[]): void {
   assert.deepEqual([...standingFrom(read)].map(([id, held]) => [id, held.session, held.handedOn, held.under]), STANDING, "the claims that stand");
 }
 
+async function claimsReadThrough(client: pg.Client): Promise<{ read: Line[]; sent: LogQuery }> {
+  const reads = activity.readsOn(client, PROJECT);
+  const sent: LogQuery[] = [];
+  const read = await standing({
+    ...reads,
+    read: (query) => {
+      sent.push(query);
+      return reads.read(query);
+    },
+  });
+  assert.equal(sent.length, 1, "one statement is sent for the claims");
+  return { read, sent: sent[0]! };
+}
+
 interface PlanNode {
   readonly "Node Type": string;
   readonly "Relation Name"?: string;
@@ -165,10 +181,11 @@ function assertGoesByTheClaimIndex(plan: PlanNode): void {
 }
 
 test("5.140 · On a log of thousands of claims since ended and a few standing, reading who holds what gives a full fold's claims, goes by the claimed ids' index, makes no scan of every claim line and fetches fewer pages than one pass over them", async () => {
-  assertFullFoldsClaims(await standing(log.reading(PROJECT)));
   await withTestClient(async (client) => {
+    const { read: lines, sent } = await claimsReadThrough(client);
+    assertFullFoldsClaims(lines);
     const onePass = await explain(client, "SELECT seq, session, detail FROM activity WHERE project = $1 AND kind = ANY ($2)", [PROJECT, CLAIM_KINDS]);
-    const read = await explain(client, STANDING_CLAIMS.text, [PROJECT, ...STANDING_CLAIMS.values]);
+    const read = await explain(client, sent.text, [PROJECT, ...sent.values]);
     assertGoesByTheClaimIndex(read);
     assert.ok(pagesOf(read) < pagesOf(onePass), `the read fetched ${pagesOf(read)} pages, one pass over the claim lines ${pagesOf(onePass)}`);
   }, ACTIVITY_DATABASE);
@@ -198,10 +215,13 @@ async function readAs(client: pg.Client, role: string | undefined): Promise<{ re
   await client.query("ANALYZE pg_temp.activity");
   if (role !== undefined) await client.query(`SET ROLE "${role}"`);
   await client.query("SET statement_timeout = '8s'");
-  const plan = await explain(client, STANDING_CLAIMS.text, [PROJECT, ...STANDING_CLAIMS.values]);
-  const { rows } = await client.query<{ seq: string }>(STANDING_CLAIMS.text, [PROJECT, ...STANDING_CLAIMS.values]);
-  const bySeq = new Map(whole.map((line) => [line.seq, line]));
-  return { read: rows.map((row) => bySeq.get(Number(row.seq))!), plan };
+  const { read, sent } = await claimsReadThrough(client);
+  return { read, plan: await explain(client, sent.text, [PROJECT, ...sent.values]) };
+}
+
+function assertWalkNotPlanned(plan: PlanNode): void {
+  const walks = nodesOf(plan).filter((node) => node["Node Type"] === "Recursive Union");
+  assert.equal(walks.length, 0, "the statement sent for the claims has no walk through the ids in its plan, run or not");
 }
 
 function assertNeverOnePassForEachId(plan: PlanNode): void {
@@ -244,15 +264,16 @@ test("5.140 · An account whose row-level policy lets it see every row, beside a
   }));
 });
 
-test("5.141 · On a log with no index on the claimed id, reading who holds what gives a full fold's claims and runs no scan of the log once for each id", async () => {
+test("5.141 · On a log with no index on the claimed id, reading who holds what gives a full fold's claims by a statement that plans no walk through the ids and runs no scan of the log once for each id", async () => {
   await onOwnCopyOfTheLog(async (client) => {
     const { read, plan } = await readAs(client, undefined);
     assertFullFoldsClaims(read);
+    assertWalkNotPlanned(plan);
     assertNeverOnePassForEachId(plan);
   });
 });
 
-test("5.141 · From a cloud session's account, whose policy keeps the claimed ids' index from serving it, reading who holds what gives a full fold's claims and runs no scan of the log once for each id", async () => {
+test("5.141 · From a cloud session's account, whose policy keeps the claimed ids' index from serving it, reading who holds what gives a full fold's claims by a statement that plans no walk through the ids and runs no scan of the log once for each id", async () => {
   const cloud = `${PROJECT}-cloud`;
   await withRoles([cloud], () => onOwnCopyOfTheLog(async (client) => {
     const index = await claimIndexOn(client);
@@ -260,7 +281,52 @@ test("5.141 · From a cloud session's account, whose policy keeps the claimed id
     await limitTo(client, [cloud], [cloudPolicy(cloud)]);
     const { read, plan } = await readAs(client, cloud);
     assertFullFoldsClaims(read);
+    assertWalkNotPlanned(plan);
     assertNeverOnePassForEachId(plan);
     assert.ok(index !== undefined, `the log has ${CLAIM_INDEX}, so only the policy keeps it from serving this account`);
   }));
+});
+
+function recordingServer(server: Storytree, sent: string[]): Storytree {
+  const record = <On extends pg.Pool | pg.PoolClient>(on: On) => (text: string, values?: unknown[]) => {
+    sent.push(text);
+    return on.query(text, values);
+  };
+  return {
+    ownDatabase: async (...asked: Parameters<Storytree["ownDatabase"]>) => {
+      const pool = await server.ownDatabase(...asked);
+      const connectRecorded = async () => {
+        const client = await pool.connect();
+        return { query: record(client), release: (broken?: boolean) => client.release(broken) };
+      };
+      return { query: record(pool), connect: connectRecorded };
+    },
+  } as unknown as Storytree;
+}
+
+const TRANSACTION_STEP = /^\s*(BEGIN|COMMIT|ROLLBACK|SET)\b|pg_advisory_xact_lock/;
+
+test("5.140 · An opened log asks once whether the claimed ids' index serves it, for claims read outside the claim lock and under it, at once or one after another, and each such read then goes by the walk", async () => {
+  const server = await connect({ url: testServerUrl() });
+  try {
+    for (const firstUnderTheLock of [false, true]) {
+      const sent: string[] = [];
+      const opened = await openActivityLog(recordingServer(server, sent));
+      const outside = () => standing(opened.reading(PROJECT));
+      const underTheLock = () => opened.locked(PROJECT, (locked) => standing(locked));
+      const [first, other] = firstUnderTheLock ? [underTheLock, outside] : [outside, underTheLock];
+
+      const together = await Promise.all([first(), first(), other()]);
+      const later = [await other(), await first()];
+      for (const read of [...together, ...later]) assertFullFoldsClaims(read);
+
+      const claimReads = [claimsRead.STANDING_CLAIMS, claimsRead.STANDING_BY_INDEX].map((query) => query?.text);
+      const asked = sent.filter((text) => !claimReads.includes(text) && !TRANSACTION_STEP.test(text));
+      assert.equal(asked.length, 1, `the log opened ${firstUnderTheLock ? "and first read under the lock" : "and first read outside it"} asked ${asked.length} times: ${asked.join(" | ")}`);
+      assert.deepEqual(sent.filter((text) => claimReads.includes(text)), Array.from({ length: 5 }, () => claimsRead.STANDING_BY_INDEX?.text), "every read of the claims goes by the walk");
+      await opened.close();
+    }
+  } finally {
+    await server.close();
+  }
 });

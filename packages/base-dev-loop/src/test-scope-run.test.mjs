@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { removeTemp } from "@storytree/test-waits";
 
 import { resultsTable as gateTable } from "./gate.mjs";
+import { browserCheckout } from "./testing/browser-checkout.mjs";
+import { browserSpec } from "./testing/browser-stub.mjs";
 import { changedFiles, classify, classifyGraph, namedFolders, parseTestArgs, planRun, readImportGraph, readWorkspace, RERUN_HINT, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
 import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
 
@@ -338,4 +340,127 @@ test("2.8 a package folder named to pnpm test runs that package, and any other f
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /docs is a folder/);
   assert.doesNotMatch(refused.stdout + refused.stderr, /^scope:|test Postgres/m);
+});
+
+test("2.23 · given a browser runner, the *.browser.test.ts files that the change's scope, --only, --rerun-failed or --full chooses across every package are the one unit browser-tests, and no package's own unit holds one", (t) => {
+  const web = "packages/web/src/a.browser.test.ts";
+  const webNode = "packages/web/src/a.test.ts";
+  const pages = "packages/pages/src/p.browser.test.ts";
+  const brew = "factory/plugins/brew/src/b.browser.test.ts";
+  const root = workspace(t, {
+    packages: {
+      "packages/web": { name: "@x/web", files: { "src/a.test.ts": "", "src/a.browser.test.ts": "" } },
+      "packages/pages": { name: "@x/pages", files: { "src/p.browser.test.ts": "" } },
+      "packages/plain": { name: "@x/plain", files: { "src/c.test.mjs": "" } },
+      "factory/plugins/brew": { name: "@x/brew", files: { "src/b.browser.test.ts": "" } },
+    },
+  });
+  const ws = readWorkspace(root);
+  const browser = () => ({ args: [], env: {} });
+  const planned = (decision, given = {}) => {
+    const plan = planRun({ root, workspace: ws, decision, browser, ...given });
+    return { units: [...plan.units].sort(), browserFiles: [...(plan.browserFiles ?? [])].sort() };
+  };
+  const all = classify(["README.md"], ws);
+  const one = classify(["packages/web/src/x.ts"], ws);
+  const graph = (select) => ({ mode: "graph", dirs: Object.keys(select), select, reason: "the graph chose them" });
+  const whole = { units: ["browser-tests", "packages/plain", "packages/web"], browserFiles: [brew, pages, web] };
+
+  assert.deepEqual(planned(all), whole);
+  assert.deepEqual(planned(one, { flags: { full: true } }), whole);
+  assert.deepEqual(planned(one), { units: ["browser-tests", "packages/web"], browserFiles: [web] });
+  assert.deepEqual(planned(graph({ "packages/web": [webNode], "packages/pages": [pages] })), { units: ["browser-tests", "packages/web"], browserFiles: [pages] });
+  assert.deepEqual(planned(graph({ "packages/web": [web] })), { units: ["browser-tests"], browserFiles: [web] });
+  assert.deepEqual(planned(one, { flags: { only: ["pages"] } }), { units: ["browser-tests"], browserFiles: [pages] });
+  assert.deepEqual(planned(one, { flags: { only: ["web"] } }), { units: ["browser-tests", "packages/web"], browserFiles: [web] });
+  assert.deepEqual(planned(one, { flags: { only: ["plain"] } }), { units: ["packages/plain"], browserFiles: [] });
+  assert.deepEqual(planned(one, { flags: { only: ["browser-tests"] } }), { units: ["browser-tests"], browserFiles: [brew, pages, web] });
+  assert.deepEqual(planned(one, { flags: { rerunFailed: true }, record: { units: { "browser-tests": "fail", "packages/web": "pass" } } }), { units: ["browser-tests"], browserFiles: [brew, pages, web] });
+
+  const run = (given) => globSync(unitGlobs("packages/web", { root, ...given }), { cwd: root }).map((file) => file.replaceAll("\\", "/")).sort();
+  assert.deepEqual(run({ browser }), [webNode]);
+  assert.deepEqual(run({ browser, select: { "packages/web": [web, webNode] } }), [webNode]);
+
+  assert.deepEqual(planned(all, { browser: undefined }), { units: ["factory/plugins/brew", "packages/pages", "packages/plain", "packages/web"], browserFiles: [] });
+  assert.deepEqual(run({}), [web, webNode]);
+});
+
+test("2.23 · given a browser runner, pnpm test --shard gives the one unit browser-tests to one shard, and neither shard a unit for a package whose only tests are browser tests", (t) => {
+  const at = browserCheckout(t, {
+    "packages/web/src/a.test.ts": "",
+    "packages/web/src/a.browser.test.ts": browserSpec([]),
+    "packages/pages/src/p.browser.test.ts": browserSpec([]),
+  });
+  const shards = [1, 2].map((index) => {
+    const run = at.run(["--full", `--shard=${index}/2`, "--scope"]);
+    assert.equal(run.status, 0, run.output);
+    return /^this run is shard \d\/2: (.*)$/m.exec(run.output)[1].split(", ");
+  });
+  assert.deepEqual(shards.flat().sort(), ["browser-tests", "packages/web"]);
+});
+
+const noBrowserRunner = () => ({ args: [], env: {} });
+
+function planner(root, alone = [], alwaysRun = []) {
+  const ws = readWorkspace(root);
+  return (decision, flags = {}, record) => {
+    const plan = planRun({ root, workspace: ws, decision, flags, record, alone, alwaysRun, browser: noBrowserRunner });
+    return { units: plan.units.toSorted(), browserFiles: plan.browserFiles };
+  };
+}
+
+test("2.23 · given a browser runner, --rerun-failed keeps a failed package's own unit and a failed run-alone file's unit beside browser-tests, leaves out a failed unit that now holds no node test, and takes no browser file when browser-tests passed", (t) => {
+  const web = "packages/web/src/a.browser.test.ts";
+  const pages = "packages/pages/src/p.browser.test.ts";
+  const proof = "packages/web/src/proof.test.ts";
+  const root = workspace(t, {
+    packages: {
+      "packages/web": { name: "@x/web", files: { "src/a.test.ts": "", "src/proof.test.ts": "", "src/a.browser.test.ts": "" } },
+      "packages/pages": { name: "@x/pages", files: { "src/p.browser.test.ts": "" } },
+    },
+  });
+  const planned = planner(root, [proof]);
+  const rerun = (units) => planned(classify(["README.md"], readWorkspace(root)), { rerunFailed: true }, { units });
+
+  assert.deepEqual(rerun({ "browser-tests": "fail", "packages/web": "fail", [proof]: "not run", "packages/pages": "fail" }), { units: ["browser-tests", "packages/web", proof], browserFiles: [pages, web] });
+  assert.deepEqual(rerun({ "browser-tests": "pass", "packages/web": "fail" }), { units: ["packages/web"], browserFiles: [] });
+});
+
+test("2.23 · given a browser runner, a browser file named to run alone or on every run is one of browser-tests' files, listed once, and no unit of its own, and one that is not there is left out", (t) => {
+  const web = "packages/web/src/a.browser.test.ts";
+  const pages = "packages/pages/src/p.browser.test.ts";
+  const root = workspace(t, {
+    packages: {
+      "packages/web": { name: "@x/web", files: { "src/a.test.ts": "", "src/a.browser.test.ts": "" } },
+      "packages/pages": { name: "@x/pages", files: { "src/p.browser.test.ts": "" } },
+    },
+  });
+  const ws = readWorkspace(root);
+  const planned = planner(root, [web], [pages, web, "packages/web/src/gone.browser.test.ts"]);
+  const whole = { units: ["browser-tests", "packages/web"], browserFiles: [pages, web] };
+
+  assert.deepEqual(planned(classify(["README.md"], ws)), whole);
+  assert.deepEqual(planned(classify(["packages/web/src/x.ts"], ws)), whole);
+  assert.deepEqual(planner(root, [web])(classify(["README.md"], ws), { only: ["web"] }), { units: ["browser-tests", "packages/web"], browserFiles: [web] });
+});
+
+test("2.23 · given a browser runner, an infra folder's browser files are in browser-tests and none in the folder's own unit, a folder holding only browser tests being no unit, --only takes such a folder, and --only=browser-tests is named among what was chosen, and refused where no runner is given", (t) => {
+  const both = "infra/both/src/b.browser.test.ts";
+  const node = "infra/both/src/b.test.ts";
+  const pages = "infra/pages/p.browser.test.ts";
+  const root = workspace(t, { packages: { "packages/web": { name: "@x/web", files: { "src/a.test.ts": "" } } } });
+  for (const file of [both, node, pages]) write(root, file, "");
+  const ws = readWorkspace(root);
+  const planned = planner(root);
+  const none = classify([], ws);
+
+  assert.deepEqual(planned(none, { full: true }), { units: ["browser-tests", "infra/both", "packages/web"], browserFiles: [both, pages] });
+  assert.deepEqual(planned(none, { only: ["infra/pages"] }), { units: ["browser-tests"], browserFiles: [pages] });
+  assert.deepEqual(planned(none, { only: ["infra/both"] }), { units: ["browser-tests", "infra/both"], browserFiles: [both] });
+  const named = planRun({ root, workspace: ws, decision: none, flags: { only: ["web", "browser-tests"] }, browser: noBrowserRunner });
+  assert.equal(scopeLine(named.decision), "scope: only — packages/web, browser-tests — --only named them");
+  assert.throws(() => planRun({ root, workspace: ws, decision: none, flags: { only: ["browser-tests"] } }), { message: "--only browser-tests: no workspace package or infra folder by that dir or name" });
+  const run = (given) => unitGlobs("infra/both", { root, ...given }).flatMap((glob) => globSync(glob, { cwd: root })).map((file) => file.replaceAll("\\", "/")).sort();
+  assert.deepEqual(run({ browser: noBrowserRunner }), [node]);
+  assert.deepEqual(run({}), [both, node]);
 });

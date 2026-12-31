@@ -1,2 +1,2 @@
-export { browserTests, expect, test } from "../runner/index.ts";
-export type { BrowserTestSettings } from "../runner/index.ts";
+export { browserTestCommand, browserTests, expect, test } from "../runner/index.ts";
+export type { BrowserTestRun, BrowserTestSettings } from "../runner/index.ts";

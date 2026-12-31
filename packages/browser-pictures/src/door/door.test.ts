@@ -16,7 +16,7 @@ test("1.1 · the package has three entries, each a file of its front door, and e
   assert.deepEqual(manifest.exports, { ".": "./src/door/index.ts", "./runner": "./src/door/runner.ts", "./health-reporter": "./src/door/health-reporter.ts" });
   const handedOut = async (entry: () => Promise<object>) => Object.entries(await entry()).map(([name, value]) => `${name}: ${typeof value}`).sort();
   assert.deepEqual(await handedOut(() => import("@storytree/browser-pictures")), MAIN.map(name => `${name}: function`).sort());
-  assert.deepEqual(await handedOut(() => import("@storytree/browser-pictures/runner")), ["browserTests: function", "expect: function", "test: function"]);
+  assert.deepEqual(await handedOut(() => import("@storytree/browser-pictures/runner")), ["browserTestCommand: function", "browserTests: function", "expect: function", "test: function"]);
   assert.deepEqual(await handedOut(() => import("@storytree/browser-pictures/health-reporter")), ["default: function"]);
 });
 

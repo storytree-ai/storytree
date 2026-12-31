@@ -355,6 +355,15 @@ jobs:
         run: pnpm run test:repeat
         env:
           STORYTREE_UNIT_LIMIT_MS: 360000
+      - name: Keep the browser tests' traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-traces-${{ runner.os }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: .pgtest/browser-tests/**/trace.zip
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
       # Only main's own runs carry their times forward, a failed or cut one too: its kills grow the
       # next run's deadline for that unit.
       - name: Keep this run's test timing history for the next

@@ -166,5 +166,8 @@ A drive of the real app (Electron and the embedded Postgres it starts) launches 
 `driveApp({ timeoutMs }, async app => { ... })` (`import { driveApp } from '.../capture/drive.ts'`, imported on its
 own so the kit's other captures do not reach the app's Postgres), never with a bare `spawn`: it runs the app in its own
 process group on a scratch `STORYTREE_HOME` (or the `home` you pass), and however the drive ends, by
-returning, throwing or passing `timeoutMs` (rejected naming the limit), it ends that group and stops
-the Postgres on the home's `pgdata`, so nothing outlives the drive.
+returning, throwing, passing `timeoutMs` (rejected naming the limit) or the app exiting first (rejected at
+that exit, naming its exit code or signal), it ends that group and stops the Postgres on the home's `pgdata`,
+so nothing outlives the drive. An app closes its page before its process exits, so a drive that throws is given up to
+3 s for the app to exit by itself before it is stopped: if it does, the drive is rejected naming the exit code or
+signal, with the drive's own error as its `cause`; if the app stays up, the drive's own error rejects unchanged.

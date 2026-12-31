@@ -3,7 +3,7 @@ import path from "node:path";
 
 import type { SourceFile } from "@storytree/map";
 
-import { unitOf } from "./mutation.js";
+import { TEST_CAP, unitOf } from "./mutation.js";
 import { programOf } from "./probe.js";
 
 export interface Reach {
@@ -13,6 +13,7 @@ export interface Reach {
   damage(file: string): number;
   sources?(test: string): string[];
   candidates?(file: string): string[];
+  browser?(file: string): string[];
 }
 
 export interface CommandGraph {
@@ -41,11 +42,53 @@ export function readCommandGraph(sources: readonly SourceFile[], tests: readonly
   return { reaching, dependents };
 }
 
-export function selectDownstream(exact: readonly string[], ordinary: readonly string[], cap: number): { selected: string[]; fallback: string[] } {
+export const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+export const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
+
+function selectDownstream(exact: readonly string[], ordinary: readonly string[], cap: number): { selected: string[]; fallback: string[] } {
   const selected = (exact.length > 0 ? exact : ordinary).slice(0, cap);
   const exactSet = new Set(exact);
   const fallback = exact.length === 0 ? [] : ordinary.filter((test) => !exactSet.has(test)).slice(0, Math.max(0, cap - selected.length));
   return { selected, fallback };
+}
+
+const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;
+
+export function chooseTests({ files, imports, commanded, closure, measured }: {
+  readonly files: readonly SourceFile[];
+  readonly imports: Map<string, Set<string>>;
+  readonly commanded: CommandGraph["dependents"];
+  readonly closure: (file: string, edges?: Map<string, Set<string>>) => string[];
+  readonly measured: (file: string) => string[];
+}): Pick<Reach, "tests" | "candidates" | "browser" | "downstream" | "downstreamFallback"> {
+  const runnable = (file: string): boolean => TEST.test(file) && !BROWSER_TEST.test(file);
+  const tests = (file: string, cap = TEST_CAP): string[] => {
+    const reached = closure(file).filter(runnable);
+    const own = [...new Set([...reached.filter((one) => unitOf(one) === unitOf(file)), ...measured(file).filter(runnable)])];
+    return own.length > 0 ? own : reached.slice(0, cap);
+  };
+  const texts = new Map(files.map((file) => [file.path, file.text]));
+  const downstream = (file: string, cap = TEST_CAP) => selectDownstream(
+    [...new Set([file, ...closure(file).filter((one) => unitOf(one) === unitOf(file))].flatMap((one) => [...(commanded.get(one) ?? [])]))].filter((one) => unitOf(one) !== unitOf(file) && !BROWSER_TEST.test(one)),
+    closure(file).filter((one) => runnable(one) && unitOf(one) !== unitOf(file)),
+    cap,
+  );
+  return {
+    tests,
+    candidates: (file) => {
+      const named = new Set(tests(file));
+      const segments = file.split("/");
+      const naming = (test: string): boolean => {
+        const text = texts.get(test) ?? "";
+        return text.includes(file) || segments.every((segment) => ["\"", "'", "`"].some((quote) => text.includes(`${quote}${segment}${quote}`)));
+      };
+      return [...texts.keys()].filter((test) => runnable(test) && !named.has(test) && (unitOf(test) === unitOf(file) || (unitOf(file) === undefined && naming(test))))
+        .filter((test) => [test, ...closure(test, imports)].some((one) => UNSEEN_LOAD.test(texts.get(one) ?? ""))).sort();
+    },
+    browser: (file) => [...new Set([...closure(file), ...measured(file)])].filter((one) => BROWSER_TEST.test(one)).sort(),
+    downstream: (file, cap) => downstream(file, cap).selected,
+    downstreamFallback: (file, cap) => downstream(file, cap).fallback,
+  };
 }
 
 function commandedBy(file: SourceFile, declarations: ReadonlyMap<string, ReadonlySet<string>>): string[] {

@@ -9,6 +9,7 @@ import { branchFiles } from "../review/review-git.js";
 import { HIT_COLUMNS, hitRow, type HitRecord } from "../ledger/hit-rows.js";
 import { ledgerDatabase, unsliced } from "../ledger/ledger.js";
 import { BRIEF_BUDGET_MS, copyCheckout, fileBreaks, learnedKinds, mutable, MUTATION_SURVIVOR, runTests, sweepCopies, TestPostgres, unitOf, type Break, type KeptReport, type MutationReport, type Survivor, type TestRun } from "./mutation.js";
+import { BROWSER_TEST } from "./reach.js";
 
 type Pool = Awaited<ReturnType<typeof ledgerDatabase>>;
 
@@ -161,6 +162,7 @@ async function chosenBreak(pool: Pool, project: string, of: number | string, tes
 }
 
 export async function killRun(server: Pick<Storytree, "ownDatabase">, project: string, of: number | string, test: string, root: string, options: { run?: TestRun; scratch?: string; fallback?: string; break?: SpecifiedBreak; defaultCheckout?: boolean; name?: string } = {}): Promise<KillRun> {
+  if (BROWSER_TEST.test(test)) throw new Error(`${test} is a browser test: it runs on Playwright's runner, which \`quality kill\` does not start, so nothing was run or saved.`);
   const pool: Pool = await ledgerDatabase(server);
   const hit = typeof of === "number" ? of : null;
   const chosen = await chosenBreak(pool, project, of, test, root, options.fallback, options.break, options.defaultCheckout === true);

@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { touchedIn } from "../mutation/edited.js";
 import { copyCheckout, runTests, sweepCopies, TestPostgres, unitOf, type TestRun } from "../mutation/mutation.js";
+import { BROWSER_TEST } from "../mutation/reach.js";
 import type { SlotWait } from "../mutation/slot-wait.js";
 import { refusingLaunchers } from "./launchers.js";
 import { parseProgram, SKIPPED_KEYS, type Node } from "./syntax.js";
@@ -103,13 +104,17 @@ export async function replayEdited(root: string, found: { before: Readonly<Recor
   };
   try {
     for (const file of edited) {
+      const oldPath = renamedFrom[file] ?? file;
+      if ([oldPath, file].some((one) => BROWSER_TEST.test(one))) {
+        notRun.push({ file, why: "it runs on Playwright's runner, which the replay does not start" });
+        continue;
+      }
       const touched = after[file] === undefined ? undefined : touchedIn(file, before[file]!, after[file]);
       if (touched?.gone.length === 0 && before[file] !== after[file]) continue;
       if (left() <= 0) {
         notRun.push({ file, why: "the report's time ran out first" });
         continue;
       }
-      const oldPath = renamedFrom[file] ?? file;
       const replay = repairRelativeImports(oldPath, file, before[file]!, after[file], moved);
       const names = touched === undefined || touched.gone.length === 0 ? undefined : touched.gone;
       const ownNames = names === undefined ? undefined : touched?.added;

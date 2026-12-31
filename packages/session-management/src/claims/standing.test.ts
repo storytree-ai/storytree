@@ -181,14 +181,16 @@ function assertGoesByTheClaimIndex(plan: PlanNode): void {
   }
 }
 
-test("5.140 · On a log of thousands of claims since ended and a few standing, reading who holds what gives a full fold's claims, goes by the claimed ids' index, makes no scan of every claim line and fetches fewer pages than one pass over them", async () => {
+test("5.140 · On a log of thousands of claims since ended and a few standing, reading who holds what gives a full fold's claims, goes by the claimed ids' index, makes no scan of every claim line and fetches under half the pages of the one-pass read", async () => {
   await withTestClient(async (client) => {
     const { read: lines, sent } = await claimsReadThrough(client);
     assertFullFoldsClaims(lines);
     const onePass = await explain(client, "SELECT seq, session, detail FROM activity WHERE project = $1 AND kind = ANY ($2)", [PROJECT, CLAIM_KINDS]);
+    const onePassRead = await explain(client, claimsRead.STANDING_CLAIMS.text, [PROJECT, ...claimsRead.STANDING_CLAIMS.values]);
     const read = await explain(client, sent.text, [PROJECT, ...sent.values]);
     assertGoesByTheClaimIndex(read);
     assert.ok(pagesOf(read) < pagesOf(onePass), `the read fetched ${pagesOf(read)} pages, one pass over the claim lines ${pagesOf(onePass)}`);
+    assert.ok(pagesOf(read) < pagesOf(onePassRead) / 2, `the read fetched ${pagesOf(read)} pages, the one-pass read ${pagesOf(onePassRead)}`);
   }, ACTIVITY_DATABASE);
 });
 
@@ -298,7 +300,15 @@ function recordingServer(server: Storytree, sent: string[]): Storytree {
       const pool = await server.ownDatabase(...asked);
       const connectRecorded = async () => {
         const client = await pool.connect();
-        return { query: record(client), release: (broken?: boolean) => client.release(broken) };
+        const hear = () => undefined;
+        client.on("error", hear);
+        return {
+          query: record(client),
+          release: (broken?: boolean) => {
+            client.off("error", hear);
+            client.release(broken);
+          },
+        };
       };
       return { query: record(pool), connect: connectRecorded };
     },

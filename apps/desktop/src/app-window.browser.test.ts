@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { experimentalAppWindow } from "@storytree/browser-pictures";
 import { expect, test } from "@storytree/browser-pictures/runner";
@@ -13,7 +12,7 @@ import { removeTemp, scaled } from "@storytree/test-waits";
 import { throwawayApp } from "../throwaway-app.mjs";
 
 const ENTRIES = ["./door/main.ts", "./door/preload.ts", "./door/page.ts"];
-const desktop = fileURLToPath(new URL("..", import.meta.url));
+const desktop = path.join(import.meta.dirname, "..");
 const STORY = "The only story in this library";
 
 interface Library {

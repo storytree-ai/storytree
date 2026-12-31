@@ -3626,6 +3626,14 @@
             "by": "test-criterion",
             "reason": "A test can retitle a test, fail it in both versions and read nothing listed, then pass its own version and read it listed."
           }
+        },
+        {
+          "title": "25.31 · The weakened-test report replays no *.browser.test.ts file: an edited, moved or deleted one is listed as not replayed, saying it runs on Playwright's runner, which the replay does not start, and its scan still lists each weakening",
+          "description": "Under node --test a browser test file fails to load whatever the change's code does, so a deleted one read as failing on the change, and an edited one as replayed with no test run (increment_2672c540b348). Protected by factory/plugins/micks-dev-loop/src/code-review/weakening/weakening.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can edit one browser test file and delete another and read the report's list and its runs."
+          }
         }
       ]
     }

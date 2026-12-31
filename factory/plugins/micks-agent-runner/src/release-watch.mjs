@@ -145,6 +145,7 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
   const waiting = main.filter((run) => run.conclusion === "success" && Date.parse(run.created) > Date.parse(released)).at(-1);
   const reruns = [];
   const top = since[0];
+  const raised = (why, run) => ({ why, run: named(run), since: run.created });
   const spent = waiting ? now - Date.parse(waiting.updated) > limitMs : top && now - Date.parse(top.created) > limitMs;
   let held = false;
   if (top?.status === "completed" && RED.has(top.conclusion) && top.attempt === 1) {
@@ -160,21 +161,20 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
   const retrying = [since[0], head].some((run) => run && run.attempt > 1 && run.status !== "completed");
   if (reruns.length || retrying) return { reruns, alarm: null };
   if (head?.status === "completed" && MAIN_RED.has(head.conclusion)) {
-    return { reruns, alarm: { why: `main's CI is still red on ${head.sha.slice(0, 8)} after its rerun`, run: named(head) } };
+    return { reruns, alarm: raised(`main's CI is still red on ${head.sha.slice(0, 8)} after its rerun`, head) };
   }
   if (held) return { reruns, alarm: null };
   const stopped = (alarm) => top?.shortage && top.status === "completed" && published(top) && !(waiting && now - Date.parse(waiting.updated) > limitMs)
     ? { reruns, alarm: null, shortage: top.fault } : { reruns, alarm };
   if (since.length >= 2 && since.slice(0, 2).every((run) => run.status === "completed" && RED.has(run.conclusion))) {
-    return stopped({ why: "the last two release attempts both ended failed or cancelled", run: named(since[0]) });
+    return stopped(raised("the last two release attempts both ended failed or cancelled", since[0]));
   }
   if (since[0] && published(since[0]) && since[0].status === "completed" && RED.has(since[0].conclusion)) {
-    return stopped({ why: `${release.tag} published without one platform's new build, and its rerun ended ${since[0].conclusion} too`, run: named(since[0]) });
+    return stopped(raised(`${release.tag} published without one platform's new build, and its rerun ended ${since[0].conclusion} too`, since[0]));
   }
   if (waiting && now - Date.parse(waiting.updated) > limitMs) {
     const red = done.find((run) => RED.has(run.conclusion));
-    return { reruns, alarm: { why: `${waiting.sha.slice(0, 8)} has been green on main since ${waiting.updated} and is in no published release`,
-      run: named(red ?? waiting) } };
+    return { reruns, alarm: raised(`${waiting.sha.slice(0, 8)} has been green on main since ${waiting.updated} and is in no published release`, red ?? waiting) };
   }
   return { reruns, alarm: null };
 }
@@ -307,7 +307,7 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
     catch (error) { dated(`${start.why}: starting one was refused (${error.message.split("\n")[0]})`); }
   }
   if (shortage && !alarm) dated(`releases are stopped by GitHub's Mac runner shortage, the owner's call (question_0428a44ba8e1): ${shortage}`);
-  const stop = { dir, tail, alive, room, questionOpen, raise, raised, startFix, limit, storytree, folders, now, dated };
+  const stop = { dir, tail, alive, room, questionOpen, raise, raised, startFix, mergedAt, limit, storytree, folders, now, dated };
   if (alarm) {
     const since = (state ??= { stop: release.tag, since: release.at, fixes: [], fixing: null, pr: null, question: null }).since;
     await answerStop({ ...stop, state, alarm, file: "release", arc: RELEASE_ARC, name: stopName(since), subject: "Releases stopped",
@@ -324,7 +324,7 @@ export async function watchReleases({ dir, readReleases, rerun, startNightly, ta
     const night = held ?? { stop: nightly.key, since: judged.alarm.since, fixes: [], fixing: null, pr: null, question: null };
     const since = night.since;
     const said = verdictsSaid(run.failed);
-    await answerStop({ ...stop, mergedAt, startNightly: () => startNightly(nightly), started, state: night, alarm: judged.alarm, file: nightly.key, arc: nightly.arc,
+    await answerStop({ ...stop, startNightly: () => startNightly(nightly), started, state: night, alarm: judged.alarm, file: nightly.key, arc: nightly.arc,
       name: nightlyName(since, nightly), subject: `Main's ${nightly.name} red`,
       brief: (fix) => nightlyBrief({ nightly, alarm: judged.alarm, ...fix }),
       owner: {
@@ -369,14 +369,16 @@ async function ownerQuestion({ owner, counted, backoffs, alarm, tail }) {
   };
 }
 
-async function awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, dated }) {
+async function awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, now, dated }) {
   let merged;
   try { merged = await mergedAt(state.pr); }
   catch (error) { dated(`${file}: asking GitHub whether #${state.pr} merged failed (${error.message.split("\n")[0]})`); return true; }
-  if (!merged || Date.parse(alarm.since) >= Date.parse(merged)) return false;
+  const release = file === "release";
+  if (!merged || Date.parse(alarm.since) >= Date.parse(merged) || (release && now() - Date.parse(merged) > RELEASE_LIMIT_MS)) return false;
   if (state.proving === state.pr) return true;
   const said = `${file}: #${state.pr} merged after the red run began`;
-  if (!started) {
+  if (release) dated(`#${state.pr} merged after the alarm's run was created: waiting for a run from after the merge`);
+  else if (!started) {
     try { await startNightly(); dated(`${said}: started one on main`); }
     catch (error) { dated(`${said}: starting one on main was refused (${error.message.split("\n")[0]})`); return true; }
   }
@@ -389,7 +391,7 @@ async function answerStop({ dir, state, alarm, file, arc, name, subject, brief, 
   if (state.fixing && await alive(state.fixing.pid)) return;
   if (state.fixing) { state.fixing = null; await save(dir, state, file); }
   if (state.pr && existsSync(join(dir, `${state.pr}.json`))) return;
-  if (state.pr && mergedAt && await awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, dated })) return;
+  if (state.pr && await awaitsProof({ dir, state, alarm, file, mergedAt, startNightly, started, now, dated })) return;
   if (state.pr) { state.pr = null; await save(dir, state, file); }
   if (state.asking) {
     const { title, since } = state.asking;

@@ -578,3 +578,58 @@ test("13.6 · search_notes on a meaning-ranked answer groups a decision naming t
   const header = lines.slice(0, at[0]).reverse().find((line) => line.includes(" > "));
   assert.ok(header?.includes(billing.id) === true && !header.includes(email.id), `under the first shelf it names, Billing:\n${answer.text}`);
 });
+
+test("6.71 · library search --under and search_notes under, given an id that is not live in the library searched, never written or retired, are refused naming that project; a live record of another kind is refused without it", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [factoryName, productName] = [uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      for (const name of [productName, factoryName]) await storytree.dropProject(name).catch(() => undefined);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const factory = await storytree.openProject(factoryName);
+  await factory.markFactory();
+  await (await storytree.openProject(productName)).recordFactory(factoryName);
+  const story = await factory.addStory({ title: "Visitor can sign up" });
+  const gone = await factory.addCapability({ title: "Paper form", story: story.id });
+  await factory.retire(gone.id, "overtaken");
+  const contract = await factory.addContract({ title: "1.1 · Rejects a bad email", capability: (await factory.addCapability({ title: "Email form", story: story.id })).id });
+  const term = await factory.defineTerm({ term: "Courier", meaning: "A bird that carries post." });
+
+  const command = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "search")! as Verb<VerbInputs, LibraryVerbContext>;
+  const tool = NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === "search_notes")! as Verb<VerbInputs, NoteToolContext>;
+  const context: LibraryVerbContext & NoteToolContext = {
+    library: factory, project: factoryName, session: "lane", folder: process.cwd(),
+    claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }),
+    notesRead: async () => [], recordReads: async () => {}, presenterOf: async () => undefined,
+  };
+  const refusalOf = (answer: Promise<{ text: string }>) => answer.then(
+    ({ text }) => `answered: ${text}`,
+    (error: unknown) => (error instanceof VerbRefusal && error.misuse === true ? error.message : `failed: ${String(error)}`),
+  );
+  const doors = {
+    command: (under: string, project: string[]) => refusalOf(command.act({ words: ["courier"], limit: undefined, under, history: false, kind: [], project }, context, WORDS)),
+    tool: (under: string, projects: string[]) => refusalOf(tool.act({ query: "courier", limit: undefined, under, history: false, kinds: undefined, projects }, context, WORDS)),
+  };
+  const never = "capability_000000000000";
+  const neither = (under: string, project?: string) => `under takes a story or capability id; ${under} is neither${project === undefined ? "" : ` in project "${project}"`}`;
+
+  const answered = await Promise.all(Object.entries(doors).map(async ([door, search]) => [door, {
+    neverWritten: await search(never, []),
+    retired: await search(gone.id, []),
+    contract: await search(contract.id, []),
+    definition: await search(term.id, []),
+    neverWrittenInTheProjectNamed: await search(never, [productName]),
+  }] as const));
+  const owed = {
+    neverWritten: neither(never, factoryName),
+    retired: neither(gone.id, factoryName),
+    contract: neither(contract.id),
+    definition: neither(term.id),
+    neverWrittenInTheProjectNamed: neither(never, productName),
+  };
+
+  assert.deepEqual(Object.fromEntries(answered), { command: owed, tool: owed });
+});

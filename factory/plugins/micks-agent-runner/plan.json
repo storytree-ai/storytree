@@ -116,7 +116,7 @@
         },
         {
           "title": "13.4 · A nightly fix that has merged is proved on main before another fix session starts",
-          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. The release stop is not changed. (increment_7b94ff891133, from friction_510ce5a4a803) It holds for each nightly the watcher answers: a week-behind fix is proved by a week-behind nightly on main, a captures fix by a captures nightly.",
+          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. A merged release fix is 19.4's. (increment_7b94ff891133, from friction_510ce5a4a803) It holds for each nightly the watcher answers: a week-behind fix is proved by a week-behind nightly on main, a captures fix by a captures nightly.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record a fix pull request on a nightly stop, say it merged after or before the red run, or never, and count the nightlies and the fix sessions started."
@@ -618,6 +618,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed judgeReleases and releasesOnGitHub a release attempt red only on macOS jobs no runner took, published or not, beside a code red and a non-mac runner red, and check the alarm, and feed watchReleases the shortage and check it starts no fix, raises nothing and logs it."
+          }
+        },
+        {
+          "title": "19.4 · A merged release fix is given its own CI run and release attempt before another fix session starts",
+          "description": "When the pull request a release stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and the run the release alarm names was created before that merge, the alarm says nothing about the fix: the watcher starts no fix session and asks no one, starts nothing itself (main's CI and the release start on their own), and says once that it is waiting. It goes on as 4.17 says at the first look whose alarm names a main CI run or release attempt created after the merge, and, whatever the alarm names, once the release limit (2 hours) has passed since the merge, so a release attempt that never comes still gets a fix session, or past the fix limit the question. A merge GitHub cannot be asked about is said and asked again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing. A new release ends the stop as before. The base Agent runner's copy keeps the same rule. (increment_ecd8c40eb52c, found by increment_7b94ff891133)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record a fix pull request on a release stop, say it merged after or before the alarm's run, or never, move the clock past the limit, and count the fix sessions and questions."
           }
         }
       ]

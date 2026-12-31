@@ -1,10 +1,11 @@
 import { checkMessageLinks } from "./message-links.js";
 import { FYI_REASONS } from "../schema.js";
-import { couldBeId, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
+import { couldBeId, inProject, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 
 export type FyiNote = Omit<FieldsOf<"fyi">, "at" | "heardAt" | "arc" | "reason"> & { readonly at?: string | undefined; readonly arc?: string | undefined; readonly reason?: string | undefined };
 
 export interface FyiStore {
+  readonly project?: string | undefined;
   inOneWrite<T>(work: () => Promise<T>): Promise<T>;
   get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
@@ -113,7 +114,7 @@ function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiRea
       await checkMessageLinks(records, fyi);
       const about = couldBeId(fyi.about) ? await records.get(fyi.about) : null;
       const named = given === undefined ? undefined : couldBeId(given) ? await records.get(given) : null;
-      if (given !== undefined && named?.type !== "arc") throw new RangeError(`no arc ${given}; nothing was recorded`);
+      if (given !== undefined && named?.type !== "arc") throw new RangeError(`no arc ${given}${named === null ? inProject(records.project) : ""}; nothing was recorded`);
       const aboutArc = await arcOf(records, about);
       if (given !== undefined && aboutArc !== undefined && aboutArc !== given) throw new RangeError(`${fyi.about} is on ${aboutArc}, not ${given}; nothing was recorded`);
       const arc = aboutArc ?? given;
@@ -136,8 +137,9 @@ function fyiWriting(records: FyiStore): Pick<FyiInbox, "recordFyi" | "nameFyiRea
     },
     async nameFyiReason(id, word, options = {}) {
       const reason = statedReason(word);
-      const named = couldBeId(id) && (await records.get(id))?.type === "fyi" ? await records.edit(id, { reason }, options) : null;
-      if (named === null) throw new RangeError(`no FYI ${id}; nothing was recorded`);
+      const found = couldBeId(id) ? await records.get(id) : null;
+      const named = found?.type === "fyi" ? await records.edit(id, { reason }, options) : null;
+      if (named === null) throw new RangeError(`no FYI ${id}${found === null || found.type === "fyi" ? inProject(records.project) : ""}; nothing was recorded`);
       return named as SchemaRecord<"fyi">;
     },
   };
@@ -187,15 +189,24 @@ function fyiReading(records: FyiStore): Pick<FyiInbox, "unheardFyis" | "fyisWith
   };
 }
 
+async function askedFyis(records: FyiStore, ids: readonly string[], undone: string): Promise<SchemaRecord<"fyi">[]> {
+  const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
+  const absent = ids.filter((_, at) => found[at] === null);
+  const otherKind = ids.filter((_, at) => found[at] !== null && found[at]!.type !== "fyi");
+  const refused = [
+    ...(absent.length === 0 ? [] : [`no FYI ${absent.join(", ")}${inProject(records.project)}`]),
+    ...(otherKind.length === 0 ? [] : [`no FYI ${otherKind.join(", ")}`]),
+  ];
+  if (refused.length > 0) throw new Error(`${refused.join(", and ")}; ${undone}`);
+  return found as SchemaRecord<"fyi">[];
+}
+
 function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFyisUnheard" | "placeFyis"> {
   return {
     async markFyisHeard(ids, options = {}) {
-      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
-      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
-      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was marked heard`);
+      const asked = await askedFyis(records, ids, "nothing was marked heard");
       const heardAt = new Date().toISOString();
       const { unheard: live } = await liveMessages(records);
-      const asked = found as SchemaRecord<"fyi">[];
       const groups = groupFyis([...live, ...asked.filter(({ id }) => !live.some((one) => one.id === id))].filter(({ fields }) => reachesOwner(fields)));
       const marked: string[] = [];
       for (const record of asked) {
@@ -210,11 +221,9 @@ function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFy
       return marked;
     },
     async markFyisUnheard(ids, options = {}) {
-      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
-      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
-      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was marked unheard`);
+      const found = await askedFyis(records, ids, "nothing was marked unheard");
       const cleared: string[] = [];
-      for (const record of found as SchemaRecord<"fyi">[]) {
+      for (const record of found) {
         if (record.fields.heardAt === undefined || cleared.includes(record.id)) continue;
         await records.edit(record.id, { heardAt: undefined, ...(reachesOwner(record.fields) ? {} : { reason: "asked" }) }, options);
         cleared.push(record.id);
@@ -222,12 +231,9 @@ function fyiMarking(records: FyiStore): Pick<FyiInbox, "markFyisHeard" | "markFy
       return cleared;
     },
     async placeFyis(ids, arc, options = {}) {
-      const found = await Promise.all(ids.map(async (id) => (couldBeId(id) ? await records.get(id) : null)));
-      const missing = ids.filter((_, at) => found[at]?.type !== "fyi");
-      if (missing.length > 0) throw new Error(`no FYI ${missing.join(", ")}; nothing was placed`);
+      const fyis = await askedFyis(records, ids, "nothing was placed");
       const target = couldBeId(arc) ? await records.get(arc) : null;
-      if (target?.type !== "arc") throw new Error(`no arc ${arc}; nothing was placed`);
-      const fyis = found as SchemaRecord<"fyi">[];
+      if (target?.type !== "arc") throw new Error(`no arc ${arc}${target === null ? inProject(records.project) : ""}; nothing was placed`);
       const elsewhere = fyis.filter(({ fields }) => fields.arc !== undefined && fields.arc !== arc);
       if (elsewhere.length > 0) throw new Error(`${elsewhere.map(({ id, fields }) => `${id} is on ${fields.arc}`).join(", ")}; nothing was placed`);
       const placed: string[] = [];

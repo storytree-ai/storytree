@@ -52,3 +52,22 @@ test("13.7 · diagnostic, acceptance and update evidence uploads retain one day,
   ]);
 
 });
+
+test("13.14 · a failed run of CI's test step keeps the browser tests' traces, on Linux and on Windows, for 14 days, and a run with none is no error", () => {
+  const uploading = stepsOf("ci.yml").filter((step) => /uses: actions\/upload-artifact@/.test(step) && /\.pgtest\/browser-tests\//.test(step));
+  assert.equal(uploading.length, 1, "one step of ci.yml uploads from .pgtest/browser-tests/");
+  const [step] = uploading;
+  assert.equal(field(step, "path"), ".pgtest/browser-tests/**/trace.zip");
+  assert.match(field(step, "if") ?? "", /^(?:\$\{\{ *)?(?:failure\(\)|always\(\)|!cancelled\(\))(?: *\}\})?$/, "it runs after a failed test step, whatever the system and shard");
+  assert.equal(field(step, "include-hidden-files"), "true", ".pgtest is a hidden folder");
+  assert.match(field(step, "if-no-files-found") ?? "warn", /^(?:warn|ignore)$/);
+  assert.equal(Number(field(step, "retention-days")), 14);
+  const name = step.match(/^[ \t]+name: (.+)$/m)?.[1] ?? "";
+  for (const part of [/runner\.os|matrix\.system/, /matrix\.shard/, /github\.run_attempt/]) assert.match(name, part, "each job's upload has a name of its own");
+
+  const lines = textOf("ci.yml").split("\n");
+  const job = blockAt(lines, lines.indexOf("  platforms:"));
+  assert.match(job, /system: Linux[\s\S]*system: Windows|system: Windows[\s\S]*system: Linux/);
+  const tests = job.indexOf("- run: pnpm run test --shard=");
+  assert.ok(tests >= 0 && job.indexOf(step.trimEnd()) > tests, "the upload is a step of the job that runs the tests, after its test step");
+});

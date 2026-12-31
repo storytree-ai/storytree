@@ -87,14 +87,17 @@ export async function freshPage(t: { after(run: () => Promise<void>): void }, vi
   return page;
 }
 
-export async function openedMap(t: { after(run: () => Promise<void>): void }, linked = false, viewport = { width: 800, height: 600 }, { unclaimed = false, parted = false } = {}) {
-  const page = await freshPage(t, viewport);
+export async function openedMap(t: { after(run: () => Promise<void>): void }, linked = false, viewport = { width: 800, height: 600 }, contents: { unclaimed?: boolean; parted?: boolean } = {}) {
+  return openedOn(await freshPage(t, viewport), linked, contents);
+}
+
+export async function openedOn(page: Page, linked = false, { unclaimed = false, parted = false } = {}) {
   await page.setContent(`<div id="map" style="position:fixed;inset:0"></div>`);
   await page.addScriptTag({ content: await mapBundle(linked, { unclaimed, parted }) });
   await page.waitForFunction(() => {
     const { __globe: globe, __nav: nav } = window as unknown as { __globe?: { scene: { getObjectByName(name: string): unknown } }; __nav?: unknown };
     return nav !== undefined && globe?.scene.getObjectByName("planet:two") !== undefined;
-  }, undefined, { timeout: 60_000 });
+  }, undefined, { timeout: 60_000 }).catch((error: Error) => { throw new Error(`the map did not open with its second island drawn: ${error.message}`, { cause: error }); });
   const renders = () => page.evaluate(() => (window as unknown as { __renders: number }).__renders);
   const built = () => page.evaluate(() => {
     type Part = { uuid: string; geometry?: { drawRange: { count: number } } };

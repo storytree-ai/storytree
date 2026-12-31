@@ -619,7 +619,7 @@ function partOf(tree: PlanTree, id: string): { kind: "capability" | "contract" |
 }
 
 export async function untestedOf(capability: string, { folder, library, storytree, project }: Call, imports: ToolHost["imports"]): Promise<{ titles: string[]; seen: boolean; unreadable?: { languages: string[]; reads: readonly string[] } }> {
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const { numbers, seen, unreadable } = await storyTests(folder, tree, capability, { imports: await imports(storytree, project) });
   return { titles: untestedContracts(tree, capability, numbers), seen, ...(unreadable === undefined ? {} : { unreadable: { languages: unreadable, reads: SURVEYED_LANGUAGES } }) };
 }

@@ -23,6 +23,7 @@
     "dist": "node --import tsx build.mjs && node --import tsx dist.mjs"
   },
   "devDependencies": {
+    "@storytree/contract-health": "workspace:*",
     "@storytree/browser-pictures": "workspace:*",
     "@storytree/file-replacement": "workspace:*",
     "@babel/parser": "^7.29.9",

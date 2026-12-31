@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { contractHealth } from "@storytree/contract-health";
 import { readCodeSurvey } from "@storytree/forest/code-survey";
 import { sanitiseSeed } from "@storytree/evidence-seed";
 import { connect, type Change, type Storytree } from "@storytree/library";
@@ -29,7 +30,7 @@ export async function freshSeed({ storytree, project, checkout, folder = mkdtemp
   storytree: Storytree; project: string; checkout: string; folder?: string | undefined; scrub?: ((text: string) => string) | undefined;
 }): Promise<SeedPair & { folder: string }> {
   const library = await openNamedProject(storytree, project);
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const all = await library.changesSince(0);
   const kept = new Map<string, Change>();
   for (const change of all.changes) kept.set(`${change.recordId}:${change.action === "created" ? "c" : "u"}`, change);

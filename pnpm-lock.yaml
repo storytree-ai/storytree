@@ -90,6 +90,9 @@ importers:
       '@storytree/ci-health':
         specifier: workspace:*
         version: link:../../packages/ci-health
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../../packages/contract-health
       '@storytree/evidence-seed':
         specifier: workspace:*
         version: link:../../packages/evidence-seed

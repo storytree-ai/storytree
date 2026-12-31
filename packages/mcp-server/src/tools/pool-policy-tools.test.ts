@@ -6,8 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { connect, useStoryKinds } from "@storytree/library";
-import { forgetTrunk } from "@storytree/project-and-caller";
-import { approveCheckout, testServerDataDir, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { approveCheckout, testServerUrl, withStorytreeProject } from "@storytree/project-and-caller/testing/pg";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { removeTemp } from "@storytree/test-waits";
 
@@ -17,16 +16,6 @@ interface PolicyFields {
   machine: string;
   cloud: { cap: number; trigger: string };
   change: { by: string; fields: string[]; said: string; at: string };
-}
-
-async function clearOwnProject(): Promise<void> {
-  const storytree = await connect({ url: testServerUrl() });
-  try {
-    await forgetTrunk(storytree, { project: "storytree" }, path.dirname(path.resolve(testServerDataDir())));
-    if ((await storytree.listProjects()).includes("storytree")) await storytree.dropProject("storytree");
-  } finally {
-    await storytree.close();
-  }
 }
 
 test("agent-pool 3.52 · set_pool_policy saves the change {by, fields, said, at} with the calling session as who set it, refuses a field outside the policy, and show_pool_policy prints it back with his words", async (t) => {
@@ -43,9 +32,7 @@ test("agent-pool 3.52 · set_pool_policy saves the change {by, fields, said, at}
     if (before === undefined) delete process.env.AGENT_POOL_CONFIG;
     else process.env.AGENT_POOL_CONFIG = before;
   });
-  await clearOwnProject();
-  t.after(clearOwnProject);
-  await withTempDir(async (dir) => {
+  await withStorytreeProject(() => withTempDir(async (dir) => {
     const folder = path.join(dir, "site");
     mkdirSync(folder);
     writeMarker(folder, `${JSON.stringify({ project: "storytree" })}\n`);
@@ -92,5 +79,5 @@ test("agent-pool 3.52 · set_pool_policy saves the change {by, fields, said, at}
         await storytree.close();
       }
     });
-  });
+  }));
 });

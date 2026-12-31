@@ -13,6 +13,7 @@ export interface Reach {
   damage(file: string): number;
   sources?(test: string): string[];
   candidates?(file: string): string[];
+  browser?(file: string): string[];
 }
 
 export interface CommandGraph {
@@ -40,6 +41,8 @@ export function readCommandGraph(sources: readonly SourceFile[], tests: readonly
   }
   return { reaching, dependents };
 }
+
+export const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
 
 export function selectDownstream(exact: readonly string[], ordinary: readonly string[], cap: number): { selected: string[]; fallback: string[] } {
   const selected = (exact.length > 0 ? exact : ordinary).slice(0, cap);

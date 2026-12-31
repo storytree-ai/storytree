@@ -18,7 +18,7 @@ import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
 import { judgeEachEdited, keepNamedWhole, movedInto, passingIn, STANDS_WHOLE } from "./edited.js";
 import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, resultsIn, watchStop, type Planting, type ProbeReading, type ProbeTargets, type Unbroken } from "./probe.js";
-import { pythonTests, readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
+import { BROWSER_TEST, pythonTests, readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
 import { textAt } from "./old-text.js";
@@ -511,15 +511,16 @@ export function readReach(root: string, folders: readonly string[]): Reach {
     }
     return order;
   };
+  const runnable = (file: string): boolean => TEST.test(file) && !BROWSER_TEST.test(file);
   const tests = (file: string, cap = TEST_CAP): string[] => {
-    const reached = closure(file).filter((one) => TEST.test(one));
-    const own = [...new Set([...reached.filter((one) => unitOf(one) === unitOf(file)), ...measured(file)])];
+    const reached = closure(file).filter(runnable);
+    const own = [...new Set([...reached.filter((one) => unitOf(one) === unitOf(file)), ...measured(file).filter(runnable)])];
     return own.length > 0 ? own : reached.slice(0, cap);
   };
   const texts = new Map(files.map((file) => [file.path, file.text]));
   const downstream = (file: string, cap = TEST_CAP) => selectDownstream(
-    [...new Set([file, ...closure(file).filter((one) => unitOf(one) === unitOf(file))].flatMap((one) => [...(commands.dependents.get(one) ?? [])]))].filter((one) => unitOf(one) !== unitOf(file)),
-    closure(file).filter((one) => TEST.test(one) && unitOf(one) !== unitOf(file)),
+    [...new Set([file, ...closure(file).filter((one) => unitOf(one) === unitOf(file))].flatMap((one) => [...(commands.dependents.get(one) ?? [])]))].filter((one) => unitOf(one) !== unitOf(file) && !BROWSER_TEST.test(one)),
+    closure(file).filter((one) => runnable(one) && unitOf(one) !== unitOf(file)),
     cap,
   );
   return {
@@ -531,9 +532,10 @@ export function readReach(root: string, folders: readonly string[]): Reach {
         const text = texts.get(test) ?? "";
         return text.includes(file) || segments.every((segment) => ["\"", "'", "`"].some((quote) => text.includes(`${quote}${segment}${quote}`)));
       };
-      return [...texts.keys()].filter((test) => TEST.test(test) && !named.has(test) && (unitOf(test) === unitOf(file) || (unitOf(file) === undefined && naming(test))))
+      return [...texts.keys()].filter((test) => runnable(test) && !named.has(test) && (unitOf(test) === unitOf(file) || (unitOf(file) === undefined && naming(test))))
         .filter((test) => [test, ...closure(test, imports)].some((one) => UNSEEN_LOAD.test(texts.get(one) ?? ""))).sort();
     },
+    browser: (file) => [...new Set([...closure(file), ...measured(file)])].filter((one) => BROWSER_TEST.test(one)).sort(),
     downstream: (file, cap) => downstream(file, cap).selected,
     downstreamFallback: (file, cap) => downstream(file, cap).fallback,
     damage: (file) => closure(file).filter((one) => !TEST.test(one) && !TEST_SUPPORT.test(one)).length,
@@ -817,7 +819,7 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
       const candidates = imported.length > 0 ? [] : reach.candidates?.(file) ?? [];
       const tests = imported.length > 0 ? imported : await loadedBy(file, candidates);
       if (tests === undefined || tests.length === 0) {
-        const unjudged = unreached(file, planted, { timedOut: tests === undefined, damage, candidates, python: () => pythonTests(root, file) });
+        const unjudged = unreached(file, planted, { timedOut: tests === undefined, damage, candidates, python: () => pythonTests(root, file), browser: reach.browser?.(file) ?? [] });
         notRun.push(...unjudged.notRun);
         survivors.push(...unjudged.survivors);
         continue;

@@ -105,10 +105,14 @@ async function storytreeHome(t, address) {
   return path;
 }
 
-async function forwarder(t, target) {
+async function forwarder(t, target, opened = []) {
   const sockets = new Set();
   const server = createServer((socket) => {
     const upstream = createConnection({ host: target.hostname, port: Number(target.port) });
+    socket.once("data", (startup) => {
+      const fields = startup.subarray(8).toString().split("\0");
+      opened.push(fields[fields.indexOf("database") + 1]);
+    });
     for (const [end, other] of [[socket, upstream], [upstream, socket]]) {
       sockets.add(end);
       end.on("error", () => other.destroy());
@@ -187,8 +191,8 @@ async function verified(library, contracts) {
 const passingByCi = [["passing", "the project's CI", "ci"], ["passing", "the project's CI", "ci"]];
 const entries = (list) => list.map(({ state, by, source }) => [state, by, source]);
 
-test("38.1 · A turn of project-ci reads each configured project that names a checkout, with the App's token on gh, into the library the machine is set to, and says what it read and what failed; storytree's entry is not asked for, and the next turn reads the run no more", { skip }, async (t) => {
-  const { url } = server();
+test("38.1 · A turn of project-ci reads each configured project that names a checkout, with the App's token on gh, into the library the machine is set to, and says what it read and what failed; storytree's entry is not asked for, and the next turn reads the run no more and opens no project's library", { skip }, async (t) => {
+  const { url, address } = server();
   const { project, library, contracts } = await shopLibrary(t, url);
   const failing = await shopLibrary(t, url, unique("broken-shop"));
   const shop = await checkout(t, "acme/shop");
@@ -198,7 +202,12 @@ test("38.1 · A turn of project-ci reads each configured project that names a ch
     { name: "storytree" }, { name: failing.project, checkout: broken.path }, { name: project, checkout: shop.path },
   ] });
 
-  const first = await pool.turn();
+  const opened = [];
+  const through = Object.assign(new URL(address.href), { hostname: "127.0.0.1", port: String(await forwarder(t, address, opened)) }).href;
+  const libraries = () => [...new Set(opened.filter((database) => database.startsWith("storytree_")))];
+
+  const first = await pool.turnAgainst(through);
+  assert.deepEqual(libraries(), [`storytree_${project}`], `only the library of the project with a run to read is opened: ${JSON.stringify(first.lines)}`);
   const calls = await pool.asked();
   assert.deepEqual([...new Set(routes(calls).map((route) => route.split("/").slice(0, 3).join("/")))].sort(), ["repos/acme/broken", "repos/acme/shop"], JSON.stringify(first.lines));
   assert.deepEqual([...new Set(calls.map(({ token }) => token))], [TOKEN], "every gh call carries the App's token");
@@ -210,7 +219,10 @@ test("38.1 · A turn of project-ci reads each configured project that names a ch
   assert.deepEqual(Object.values(await pool.kept()), [7]);
   assert.deepEqual(entries(await verified(library, contracts)), passingByCi);
 
-  const second = await pool.turn();
+  opened.length = 0;
+  const second = await pool.turnAgainst(through);
+  assert.ok(opened.length > 0, "the second turn reached the library server");
+  assert.deepEqual(libraries(), [], `with no run to read no project's library is opened: ${JSON.stringify(second.lines)}`);
   const again = (await pool.asked()).slice(calls.length);
   assert.deepEqual(routes(again).filter((route) => route.startsWith("repos/acme/shop")), ["repos/acme/shop", "repos/acme/shop/actions/workflows/storytree.yml/runs"], JSON.stringify(second.lines));
   assert.deepEqual(jobsAndLogs(again), [], "no run is read again");
@@ -305,4 +317,25 @@ test("38.1 · A turn after the machine's library setting names the server by ano
     assert.equal(jobsAndLogs((await pool.asked()).slice(before)).length, 2, `the run is read again after ${change}: ${JSON.stringify(moved.lines)}`);
     assert.equal(saidRead(moved.lines, project).length, 1, JSON.stringify(moved.lines));
   }
+});
+
+test("38.1 · A turn whose library server is not reachable says so in one line of its log and asks GitHub nothing", { skip }, async (t) => {
+  const { address } = server();
+  const shop = await checkout(t, "acme/shop");
+  const pool = await box(t, { checkout: shop.path, commit: shop.commit, projects: [{ name: unique("t"), checkout: shop.path }] });
+  let tried = 0;
+  const dead = createServer((socket) => {
+    tried += 1;
+    socket.destroy();
+  });
+  await new Promise((done) => dead.listen(0, "127.0.0.1", done));
+  t.after(() => new Promise((done) => dead.close(done)));
+
+  const { lines } = await pool.turnAgainst(Object.assign(new URL(address.href), { hostname: "127.0.0.1", port: String(dead.address().port) }).href);
+
+  assert.ok(tried > 0, "the turn tried the server the machine is set to");
+  assert.equal(lines.length, 1, JSON.stringify(lines));
+  assert.match(lines[0], /librar[^\n]*(?:not reachable|unreachable|could not be reached)/i);
+  assert.doesNotMatch(lines[0], /\n/);
+  assert.deepEqual(await pool.asked(), []);
 });

@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { newLoopsAt, newLoopsOf } from "./new-loops.js";
 import { at, edges, flat } from "./testing/tree-score-fixtures.js";
 import { planTreeOf, type Tree } from "./tree.js";
 import type { Import } from "./tree-structure.js";
@@ -15,20 +16,7 @@ interface Side { readonly tree: Tree; readonly imports: Import[] }
 interface Named { readonly id: string; readonly title: string }
 interface Cut { readonly from: string; readonly to: string; readonly planned: boolean | null; readonly imports: readonly { readonly from: string; readonly to: string }[] }
 interface NewLoop { readonly members: readonly string[]; readonly parent: string | null; readonly cut: readonly Cut[] }
-interface Plan { readonly arcs: readonly never[]; readonly stories: readonly (Named & { readonly capabilities: readonly (Named & { readonly parent?: string; readonly dependsOn: readonly string[]; readonly contracts: readonly never[] })[] })[] }
-type Reading = { read: Named[]; loops: (NewLoop & { story: Named; titles: Record<string, string> })[] };
-
-interface NewLoops {
-  newLoopsOf(before: Side, after: Side): NewLoop[];
-  newLoopsAt(of: { folder: string; base: string; before: Plan; after: Plan }): Promise<Reading>;
-}
-
-async function exported<Name extends keyof NewLoops>(name: Name): Promise<NewLoops[Name]> {
-  const file: string = "./new-loops.js";
-  const module = (await import(file).catch(() => ({}))) as Partial<NewLoops>;
-  assert.equal(typeof module[name], "function", `code-measures/src/new-loops.ts exports no ${name}`);
-  return module[name] as NewLoops[Name];
-}
+type Plan = Parameters<typeof newLoopsAt>[0]["before"];
 
 const byText = (a: string, b: string) => a.localeCompare(b);
 
@@ -53,16 +41,12 @@ const AB = [["a.ts", "b.ts"], ["b.ts", "a.ts"]] as const;
 const CD = [["c.ts", "d.ts"], ["d.ts", "c.ts"]] as const;
 
 test("5.22 · a loop with the same members as one before, one that only lost members, and one whose siblings moved together under another parent are not new", async () => {
-  const newLoopsOf = await exported("newLoopsOf");
-
   assert.deepEqual(newLoopsOf(side(AB), side(AB)), [], "the same members");
   assert.deepEqual(newLoopsOf(side([["a.ts", "b.ts"], ["b.ts", "c.ts"], ["c.ts", "a.ts"]]), side(AB)), [], "C left the loop, though B now imports A, which it did not before");
   assert.deepEqual(newLoopsOf(side(AB), side(AB, UNDER_P)), [], "A and B both moved under P");
 });
 
 test("5.22 · a loop that gained a member, one that joins two loops, one beside a standing loop, one under a parent, and one in a story with no source before are new", async () => {
-  const newLoopsOf = await exported("newLoopsOf");
-
   assert.deepEqual(shapes(newLoopsOf(side(AB), side([...AB, ["b.ts", "c.ts"], ["c.ts", "a.ts"]]))), [{ parent: null, members: ["A", "B", "C"] }], "gained a member");
   assert.deepEqual(shapes(newLoopsOf(side([...AB, ...CD]), side([...AB, ...CD, ["b.ts", "c.ts"], ["d.ts", "a.ts"]]))), [{ parent: null, members: ["A", "B", "C", "D"] }], "joins two loops");
   assert.deepEqual(shapes(newLoopsOf(side(AB), side([...AB, ...CD]))), [{ parent: null, members: ["C", "D"] }], "only the loop main lacks");
@@ -80,8 +64,6 @@ const ring = (added: Parameters<typeof side>[0], standing: Parameters<typeof sid
 const cutOf = (from: string, to: string, planned: boolean | null, imports: readonly (readonly [string, string])[]) => ({ from, to, planned, imports: imports.map(([one, other]) => ({ from: at(one), to: at(other) })) });
 
 test("5.23 · a new loop names the edges the change added that the plan records no dependency for, each with every file-to-file import that makes it", async () => {
-  const newLoopsOf = await exported("newLoopsOf");
-
   const two = ring([["b.ts", "a.ts"], ["b1.ts", "a2.ts"]], [["a.ts", "b.ts"]], planned({ A: ["B"] }));
   assert.deepEqual(ordered(newLoopsOf(two.before, two.after)), [{ members: ["A", "B"], parent: null, cut: [cutOf("B", "A", false, [["b.ts", "a.ts"], ["b1.ts", "a2.ts"]])] }], "both imports of the edge, the one from a capability inside B included");
 
@@ -93,7 +75,6 @@ test("5.23 · a new loop names the edges the change added that the plan records 
 });
 
 test("5.23 · when the plan records every added edge, the loop's other edges it records no dependency for are named, and when it records them all, the added edges", async () => {
-  const newLoopsOf = await exported("newLoopsOf");
   const standing = [["a.ts", "b.ts"], ["b.ts", "c.ts"]] as const;
 
   const wrongBefore = ring([["c.ts", "a.ts"]], standing, planned({ C: ["A"], A: ["B"] }));
@@ -151,7 +132,6 @@ function repository(t: TestContext) {
 }
 
 test("5.24 · a checkout's new loops are read against a base commit, committed, edited and untracked files alike, each side under its own plan, for the stories the change touches or whose capability tree differs and no other, leaving the checkout as it was", async (t) => {
-  const newLoopsAt = await exported("newLoopsAt");
   const { root, git, write, state } = repository(t);
   write({
     ...packageFiles("till", { drawer: ["receipt"], receipt: [] }, [["drawer"], ["receipt"]]),
@@ -181,7 +161,7 @@ test("5.24 · a checkout's new loops are read against a base commit, committed, 
   ];
   const was = state();
 
-  const reading = await newLoopsAt({ folder: root, base, before: { arcs: [], stories: stories(false) }, after: { arcs: [], stories: stories(true) } });
+  const reading = await newLoopsAt({ folder: root, base, before: { arcs: [], stories: stories(false) } as unknown as Plan, after: { arcs: [], stories: stories(true) } as unknown as Plan });
 
   assert.deepEqual(state(), was, "the checkout is left as it was");
   assert.deepEqual([...reading.read].sort((a, b) => byText(a.id, b.id)), [["desk", "Desk"], ["kettle", "Kettle"], ["kiosk", "Kiosk"], ["shop", "Shop"], ["till", "Till"]].map(([name, title]) => ({ id: `story_${name}`, title })));

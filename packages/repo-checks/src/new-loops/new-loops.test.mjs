@@ -15,17 +15,11 @@ import pg from "pg";
 import { withLibrary } from "../capability-list/library-reach.mjs";
 import { checkout, cloudBranch, eventFile, personEvent } from "../capability-list/testing/fixtures.mjs";
 import { plannedLibrary } from "../capability-list/testing/planned-library.mjs";
+import { checkNewLoops } from "./new-loops.mjs";
 
 const REPO = fileURLToPath(new URL("../../../..", import.meta.url));
 const NAMED = "claude/increment-ca8ba53211b7-f8f424";
 const NOT_JUDGED = /not judged/i;
-
-async function checkNewLoops(options) {
-  const file = "./new-loops.mjs";
-  const module = await import(file).catch(() => ({}));
-  assert.equal(typeof module.checkNewLoops, "function", "src/new-loops/new-loops.mjs exports no checkNewLoops({ root, env, reach })");
-  return module.checkNewLoops(options);
-}
 
 const branchOf = (increment) => `claude/increment-${increment.slice("increment_".length)}-abc123`;
 const said = ({ out, err }) => [...out, ...err].join("\n");

@@ -43,5 +43,7 @@ export interface BrowserTestRun {
 export function browserTestCommand(run: BrowserTestRun): { args: string[]; env: Record<string, string> } {
   const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
   const config = fileURLToPath(new URL("./playwright.config.ts", import.meta.url));
-  return { args: [cli, "test", "-c", config, "--pass-with-no-tests"], env: { STORYTREE_BROWSER_RUN: JSON.stringify(run) } };
+  const against = (file: string) => path.resolve(run.root, file);
+  const placed = { ...run, output: against(run.output), ...(run.results === undefined ? {} : { results: against(run.results) }) };
+  return { args: [cli, "test", "-c", config, "--pass-with-no-tests"], env: { STORYTREE_BROWSER_RUN: JSON.stringify(placed) } };
 }

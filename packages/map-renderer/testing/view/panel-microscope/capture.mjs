@@ -64,6 +64,7 @@ const pickStory = (story, { laid = true } = {}) => async ({ page, settle }) => {
   }
   if (!await page.evaluate(id => window.storytreeGlobe.face({ kind: 'story', story: id }), story.id)) throw new Error(`no camera stop for ${story.title}`);
   await until(page, () => window.storytreeGlobe.still());
+  await settle(page, 6);
   const box = await page.locator(`.planet-nameplate[data-story-id="${story.id}"]`).first().boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await settle(page, 6);

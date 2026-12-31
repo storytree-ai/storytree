@@ -156,4 +156,6 @@ export const PROJECT_SCHEMA: readonly string[] = [
     model       text NOT NULL,
     written_at  timestamptz NOT NULL DEFAULT now()
   )`,
+
+  `CREATE INDEX IF NOT EXISTS record_event_retired_idx ON record_event (type, seq) WHERE action = 'retired'`,
 ];

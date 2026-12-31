@@ -1998,8 +1998,8 @@
           }
         },
         {
-          "title": "15.100 · A review of a change whose moved-tests.json records a folder copied from another repository (6.6) reads that folder against its files at the commit it was copied from: its brief's diff, new tests and touched contracts hold only what the change altered in them, and every other file is read against the default branch as before",
-          "description": "Of the copied folder, a line that came unchanged is no part of the diff, a line altered shows the old text beside the new, and a file left behind shows as deleted. The record counts only while the change's own diff edits moved-tests.json, by 15.84's rule. The later briefs of the same change, its standing slices and its since-last-review diff read the same way. (friction_7606a4d9d8f1, increment_10b3224ed6a4)",
+          "title": "15.100 · A review of a change whose moved-tests.json records a folder copied from another repository (6.8) reads that folder against its files at the commit it was copied from: its brief's diff, new tests and touched contracts hold only what the change altered in them, and every other file is read against the default branch as before",
+          "description": "Of the copied folder, a line that came unchanged is no part of the diff, a line altered shows the old text beside the new, and a file left behind shows as deleted. The record counts only when the change itself adds it: one the default branch already holds, from a move that landed, is passed over, even when the change edits the list. The later briefs of the same change, its standing slices and its since-last-review diff read the same way. (friction_7606a4d9d8f1, increment_10b3224ed6a4)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can copy a folder from a second repository, alter one line, record the copy, and read the brief's diff, new tests and contracts to answer."

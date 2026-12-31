@@ -48,6 +48,7 @@ export function foldersAbove(file: string): string[] {
 }
 
 export function homeOf(file: string, declarationAt: (folder: string) => CapabilityJson | undefined): Home | undefined {
+  let described: Home | undefined;
   let inherited: Home | undefined;
   for (const folder of foldersAbove(file)) {
     const declared = declarationAt(folder);
@@ -55,9 +56,11 @@ export function homeOf(file: string, declarationAt: (folder: string) => Capabili
     const declaredIn = within(folder, CAPABILITY_JSON);
     const key = below(folder, file);
     if (Object.hasOwn(declared.exceptions, key)) return { title: declared.exceptions[key]!, declaredIn };
+    const moduleKey = key.replace(/\.d\.(m?)ts$/, ".$1js");
+    if (described === undefined && Object.hasOwn(declared.exceptions, moduleKey)) described = { title: declared.exceptions[moduleKey]!, declaredIn };
     if (inherited === undefined && declared.capability !== undefined) inherited = { title: declared.capability, declaredIn };
   }
-  return inherited;
+  return described ?? inherited;
 }
 
 export const titleNumber = (title: string): number | undefined => {

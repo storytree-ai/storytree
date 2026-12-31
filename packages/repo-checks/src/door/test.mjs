@@ -10,6 +10,8 @@ const root = fileURLToPath(new URL("../../../..", import.meta.url));
 
 export { fromFolder };
 
+export const HARNESS = "packages/repo-checks/src/door/test.mjs";
+
 export const ALONE = ["packages/map-renderer/src/map/desktop-renderer-smoke.test.ts", "packages/sessions-list/src/view/row-detail-smoke.test.ts",
   "packages/knowledge-core/src/traversal-smoke.test.ts", "apps/desktop/src/renderer/named-surfaces.test.ts",
   "packages/session-management/src/hooks/hooks-recording.test.ts", "apps/desktop/src/renderer/left-rail.test.ts",
@@ -22,7 +24,7 @@ export const ALONE = ["packages/map-renderer/src/map/desktop-renderer-smoke.test
   "factory/plugins/micks-dev-loop/src/desktop-lag.test.mjs", "factory/plugins/micks-dev-loop/src/code-review/weakening/weakening.test.ts"];
 
 export function storytreeTest(argv = process.argv.slice(2)) {
-  testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), alone: ALONE });
+  testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), harness: HARNESS, alone: ALONE });
 }
 
 if (startedDirectly(import.meta.url)) storytreeTest();

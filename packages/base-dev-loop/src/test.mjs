@@ -11,7 +11,7 @@ import { recordReds } from "./red-runs.mjs";
 import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
-import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeFor, scopeLine, testScope, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
+import { branchPlan, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
@@ -144,7 +144,7 @@ async function main() {
     const workspace = readWorkspace(root);
     let plan;
     try {
-      plan = planRun({ root, workspace, decision: scopeFor(root, workspace, { graph: testScope({ flags, env: process.env }) === "graph", harness }), flags, record: readRecord(), alone, alwaysRun });
+      plan = branchPlan({ root, workspace, flags, env: process.env, harness, record: readRecord(), alone, alwaysRun });
     } catch (error) {
       console.error(`test harness: ${error.message}`);
       return 1;

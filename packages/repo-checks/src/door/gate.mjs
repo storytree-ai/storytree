@@ -6,6 +6,11 @@ import { startedDirectly } from "./started-directly.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 
+async function testLists() {
+  const { ALONE, HARNESS } = await import("./test.mjs");
+  return { harness: HARNESS, alone: ALONE };
+}
+
 export async function runGate({ root = repoRoot, guidance = false, provision = () => 0, hold, stopped = () => false, log = console.log, ...options } = {}) {
   const unready = provision(log) === 0 ? null : "worktree not installed: see the line above";
   let base;
@@ -21,6 +26,7 @@ export async function runGate({ root = repoRoot, guidance = false, provision = (
     log,
     ...options,
     hold: () => (hold ?? base.contributedHold({ root, log }))({ root, what: "pnpm gate", stopped }),
+    scope: testLists,
     flags: { guidance },
     rerunHint: `rerun: pnpm ${guidance ? "run gate --guidance" : "gate"}`,
     prepare: () => unready,
@@ -34,7 +40,7 @@ if (startedDirectly(import.meta.url)) {
     console.error(`gate: unknown argument ${unknown}; use pnpm run gate --help`);
     process.exitCode = 1;
   } else if (args.includes("--help")) {
-    console.log("pnpm run gate [--guidance]\nRuns the checks parts contribute first, holding nothing: in this checkout, the lint step (type-only imports between stories, package boundaries, source files no numbered test reaches), seed records, leaks added to changed files, and the capability list when the branch names an increment or an increment's claim is on it; with Mick's factory plugin named (storytree settings set module micks-dev-loop plugin micks-dev-loop), guidance when generated roles changed, its plan edges and owner applies too. Once they pass, takes the run hold, then runs typecheck and scoped tests.\nUse --guidance after editing a role or a note in the library, even if Git has no diff.");
+    console.log("pnpm run gate [--guidance]\nRuns the checks parts contribute first, holding nothing: in this checkout, the lint step (type-only imports between stories, package boundaries, source files no numbered test reaches), seed records, leaks added to changed files, and the capability list when the branch names an increment or an increment's claim is on it; with Mick's factory plugin named (storytree settings set module micks-dev-loop plugin micks-dev-loop), guidance when generated roles changed, its plan edges and owner applies too. Once they pass, takes the run hold, unless pnpm test would select no unit, then runs typecheck and scoped tests.\nUse --guidance after editing a role or a note in the library, even if Git has no diff.");
   } else {
     const controller = new AbortController();
     const force = new AbortController();

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { attempted, judgeReleases, raisedSince, readWait, RELEASE_LIMIT_MS, RUNNER_ATTEMPTS, runnerFault, runnerReruns, waitHolding, watchReleases } from "./release-watch.mjs";
-import { main } from "./watch.mjs";
+import { boxDefaults, HOME, main } from "./watch.mjs";
 
 const at = Date.parse("2026-10-13T12:00:00Z");
 const minutes = (n) => new Date(at + n * 60_000).toISOString();
@@ -335,4 +335,156 @@ test("4.62 · a watcher killed while it raises a release stop's owner question a
   assert.ok(asked[0].includes("arc=arc_312aa103bfca"), asked[0]);
   assert.equal(await raisedSince(storytree, { title: "Releases stopped", since: "2026-11-14T10:00:02.000Z" }), undefined);
   assert.equal(await raisedSince(storytree, { title: "Another title", since: "2026-11-14T09:00:00.000Z" }), undefined);
+});
+
+const published = mainRun({ id: 1, sha: "c0", created: -20 });
+const redAttempt = (id, created, more) => ({ ...attempt({ id, created, attempt: 2 }), ...more });
+const redMain = (id, sha, created) => mainRun({ id, sha, created, conclusion: "failure", attempt: 2 });
+const twoReds = { attempts: [redAttempt(50, 25), redAttempt(40, 10)], main: [published] };
+
+async function releaseFixRecorded(t, { world = twoReds, limit = 2, now = 40 } = {}) {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  let minute = now, look = world;
+  const merged = new Map(), asked = [];
+  Object.assign(b.options, {
+    limit,
+    now: () => at + minute * 60_000,
+    readReleases: async () => ({ release, ...judge({ ...look, now: minute }) }),
+    mergedAt: async (pr) => { asked.push(pr); return merged.get(pr); },
+  });
+  const record = async (pr) => {
+    assert.equal(await main(["release-fix", "--pr", String(pr)], { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
+    b.live.clear();
+  };
+  const lookAt = async (next, seen = look) => {
+    minute = next;
+    look = seen;
+    b.lines.length = 0;
+    await watchReleases(b.options);
+  };
+  const counts = () => [b.fixes.length, b.questions.length];
+  await watchReleases(b.options);
+  assert.deepEqual(counts(), [1, 0], b.lines.join("\n"));
+  await record(88);
+  return { ...b, merged, asked, record, lookAt, counts };
+}
+
+test("4.77 · a release fix that merged after the alarm's run was created is waited for: no fix session, no question and no rerun, said once across looks, until a new release ends the stop", async (t) => {
+  for (const limit of [2, 1]) {
+    const f = await releaseFixRecorded(t, { limit });
+    await writeFile(join(f.dir, "88.json"), JSON.stringify({ pr: 88 }));
+    await f.lookAt(50);
+    assert.deepEqual([f.counts(), f.asked], [[1, 0], []], "quiet, asking nothing, while the pull request is handed over");
+
+    await rm(join(f.dir, "88.json"));
+    f.merged.set(88, minutes(60));
+    const said = [];
+    for (const now of [70, 90, 120]) {
+      await f.lookAt(now);
+      assert.deepEqual(f.counts(), [1, 0], `limit ${limit}, look at minute ${now}: ${f.lines.join("\n")}`);
+      said.push(...f.lines);
+    }
+    assert.equal(said.length, 1, said.join("\n"));
+    assert.match(said[0], /#88\b/);
+    assert.match(said[0], /\bwait/i);
+    assert.deepEqual(f.reruns, [], "it starts nothing itself");
+
+    f.options.readReleases = async () => ({ release: { ...release, tag: "v0.3.1356" }, reruns: [], alarm: null });
+    await f.lookAt(130);
+    await assert.rejects(readFile(join(f.dir, "release.json"), "utf8"), { code: "ENOENT" });
+  }
+});
+
+test("4.77 · whichever release alarm stands, a run it names from before the merge starts no fix session, and the first main CI run or release attempt it names from after the merge starts one", async (t) => {
+  const unreleased = [mainRun({ id: 2, sha: "c1", created: 5 }), published];
+  const alarms = [
+    { what: "main's CI still red", now: 40, merge: 60, before: { main: [redMain(3, "c2", 10), published] }, old: 3,
+      after: { main: [redMain(4, "c3", 65), redMain(3, "c2", 10), published] }, next: 4, later: 80 },
+    { what: "the last two release attempts failed", now: 40, merge: 60, before: twoReds, old: 50,
+      after: { attempts: [redAttempt(60, 65), redAttempt(50, 25)], main: [published] }, next: 60, later: 90 },
+    { what: "published without one platform", now: 40, merge: 60, before: { attempts: [redAttempt(31, -5, { sha: "c0" })], main: [published] }, old: 31,
+      after: { attempts: [redAttempt(33, 65, { sha: "c0" })], main: [published] }, next: 33, later: 90 },
+    { what: "a green commit in no release", now: 150, merge: 160, before: { main: unreleased }, old: 2,
+      after: { attempts: [redAttempt(60, 165)], main: unreleased }, next: 60, later: 190 },
+  ];
+  for (const { what, now, merge, before, old, after, next, later } of alarms) {
+    assert.equal(judge({ ...before, now }).alarm?.run.id, old, what);
+    assert.equal(judge({ ...after, now: later }).alarm?.run.id, next, what);
+    const f = await releaseFixRecorded(t, { world: before, now });
+    f.merged.set(88, minutes(merge));
+    await f.lookAt(merge + 10);
+    assert.deepEqual(f.counts(), [1, 0], `${what}, run ${old} from before the merge: ${f.lines.join("\n")}`);
+    await f.lookAt(later, after);
+    assert.deepEqual(f.counts(), [2, 0], `${what}, run ${next} from after the merge: ${f.lines.join("\n")}`);
+    assert.match(f.fixes[1].brief, new RegExp(`https://ci/run/${next}\\b`), what);
+  }
+});
+
+test("4.77 · once 2 hours have passed since the merge the same old run starts the next fix session, whose own merge is waited for too, and past the fix limit the question", async (t) => {
+  const f = await releaseFixRecorded(t, { limit: 2 });
+  f.merged.set(88, minutes(60));
+  for (const now of [150, 179]) {
+    await f.lookAt(now);
+    assert.deepEqual(f.counts(), [1, 0], `minute ${now}, under 2 hours since the merge: ${f.lines.join("\n")}`);
+  }
+  await f.lookAt(181);
+  assert.deepEqual(f.counts(), [2, 0], f.lines.join("\n"));
+  assert.match(f.fixes[1].brief, /https:\/\/ci\/run\/50\b/);
+
+  await f.record(89);
+  f.merged.set(89, minutes(200));
+  await f.lookAt(210);
+  assert.deepEqual(f.counts(), [2, 0], f.lines.join("\n"));
+  assert.ok(f.lines.some((line) => /#89\b/.test(line)), f.lines.join("\n"));
+  await f.lookAt(319);
+  assert.deepEqual(f.counts(), [2, 0], f.lines.join("\n"));
+  await f.lookAt(321);
+  assert.deepEqual(f.counts(), [2, 1], f.lines.join("\n"));
+  assert.match(f.questions[0].statement, /https:\/\/ci\/run\/50\b/);
+});
+
+test("4.77 · a release fix whose merge GitHub cannot be asked about is said and asked again at each look, with no fix session or question meanwhile", async (t) => {
+  const f = await releaseFixRecorded(t, { limit: 1 });
+  const { mergedAt } = f.options;
+  let failed = 0;
+  f.options.mergedAt = async () => { failed++; throw new Error("HTTP 502: Bad Gateway"); };
+  for (const now of [70, 75]) {
+    await f.lookAt(now);
+    assert.deepEqual(f.counts(), [1, 0], `minute ${now}: ${f.lines.join("\n")}`);
+    assert.ok(f.lines.some((line) => /HTTP 502: Bad Gateway/.test(line)), f.lines.join("\n"));
+  }
+  assert.equal(failed, 2);
+
+  f.options.mergedAt = mergedAt;
+  f.merged.set(88, minutes(60));
+  await f.lookAt(80);
+  assert.deepEqual([f.counts(), f.asked], [[1, 0], [88]], f.lines.join("\n"));
+  await f.lookAt(90, { attempts: [redAttempt(60, 65), redAttempt(50, 25)], main: [published] });
+  assert.deepEqual(f.counts(), [1, 1], f.lines.join("\n"));
+});
+
+test("4.77 · a release fix pull request that did not merge, or merged before the alarm's run was created, is asked about and holds nothing: the next fix session starts at that look", async (t) => {
+  for (const [merged, what] of [[undefined, "not merged"], [minutes(20), "merged before run 50 was created"]]) {
+    const f = await releaseFixRecorded(t);
+    f.merged.set(88, merged);
+    await f.lookAt(70);
+    assert.deepEqual(f.counts(), [2, 0], `${what}: ${f.lines.join("\n")}`);
+    assert.deepEqual(f.asked, [88], what);
+  }
+});
+
+test("4.77 · the watcher reads when a release fix pull request merged from GitHub: the time it merged, nothing when it has not, and an error when GitHub cannot be asked", async (t) => {
+  const b = await box(t, { judged: { reruns: [], alarm: null } });
+  const calls = [];
+  let answer = async () => ({ stdout: JSON.stringify({ number: 88, state: "closed", merged_at: "2026-10-13T13:00:00Z" }) });
+  const watcher = boxDefaults({ home: b.dir, env: { LANES_DIR: b.dir }, exec: async (...call) => { calls.push(call); return answer(); } });
+  assert.equal(typeof watcher.mergedAt, "function", "the box gives the watcher a way to ask when a pull request merged");
+  assert.equal(await watcher.mergedAt(88), "2026-10-13T13:00:00Z");
+  assert.deepEqual(calls.map(([command, args]) => [command, ...args]), [["gh", "api", `repos/${HOME}/pulls/88`]]);
+  for (const state of ["closed", "open"]) {
+    answer = async () => ({ stdout: JSON.stringify({ number: 88, state, merged_at: null }) });
+    assert.equal(await watcher.mergedAt(88), undefined, state);
+  }
+  answer = async () => { throw new Error("HTTP 502: Bad Gateway"); };
+  await assert.rejects(watcher.mergedAt(88), /HTTP 502: Bad Gateway/);
 });

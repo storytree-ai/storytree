@@ -217,6 +217,7 @@ function releaseDoors({ repo, onBox, storytree, exec, pnpm }) {
       return /question_\w+/.exec(stdout)?.[0] ?? "a question";
     },
     raised: (asking) => raisedSince(storytree, asking),
+    mergedAt: async (pr) => JSON.parse((await exec("gh", ["api", `repos/${HOME}/pulls/${pr}`], { cwd: repo })).stdout).merged_at ?? undefined,
   };
 }
 

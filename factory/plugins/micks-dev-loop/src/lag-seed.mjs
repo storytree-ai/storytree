@@ -59,3 +59,16 @@ export function describeSize(size = "standard") {
   const capabilities = Array.from({ length: seed.stories }, (_, s) => capabilitiesOf(seed, s)).reduce((sum, n) => sum + n, 0);
   return `${seed.arcs} arcs x ${seed.incrementsPerArc} increments, a question each; ${seed.stories} stories, ${capabilities} capabilities x ${seed.contractsPerCapability} contracts; ${seed.sessions} sessions, ${seed.logLines} log lines`;
 }
+
+export async function newsSource(storytree, project) {
+  const library = await storytree.openProject(project);
+  const contracts = (await library.list("contract"))
+    .map(({ id, fields }) => ({ id, title: fields?.title ?? id }))
+    .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+  if (contracts.length === 0) throw new Error(`the seeded project ${project} holds no contract to report on`);
+  return { library, contracts };
+}
+
+export function reportNews({ library, contracts }, n) {
+  return contractHealth(library).reportHealth(contracts[n % contracts.length].id, n % 2 === 0 ? "failing" : "passing");
+}

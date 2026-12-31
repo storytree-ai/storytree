@@ -2027,7 +2027,7 @@ test("25.11 · a fails-on-change hit rejected and not accepted is refused as no 
     await kept(6, passing([], [FROM], [FROM]), [{ folder: "/outside", report: passing([], [FROM], []) }]);
     await refuses(failing!.id, "one report of the newest lists the file and does not pass it");
 
-    await kept(7, passing([], [FROM, TO], [FROM, TO]));
+    await kept(7, passing([], [FROM, TO], [FROM, TO]), [{ folder: "/outside", report: passing([], [TO], [TO]) }]);
     await keptAt(storytree, library.name, increment, 8, {});
     await refuses(removed!.id, "a later pass confirms a fails-on-change hit only");
     await claim(failing!.id);

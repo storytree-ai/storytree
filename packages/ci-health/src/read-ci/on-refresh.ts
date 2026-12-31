@@ -1,16 +1,15 @@
 import type { Library } from "@storytree/library";
-import { ghApi, gitIn, readProjectCi, repositoryOf, type Git, type GitHub } from "./read-ci.js";
+import { ghApi, gitIn, readProjectCi, repositoryOf, type CiReading, type Git, type GitHub } from "./read-ci.js";
 
 export const LOOK_EVERY_MS = 5 * 60 * 1000;
 
-export type CiLook = (project: string, folder: string) => Promise<void>;
+export type CiLook = (project: string, folder: string) => Promise<unknown>;
 
-export function readCiOnRefresh({ open, github = ghApi(), git = gitIn, now = () => new Date() }: { open: (project: string) => Promise<Library>; github?: GitHub | undefined; git?: (folder: string) => Git; now?: () => Date }): CiLook {
+export function readCiOnRefresh({ open, github = ghApi(), git = gitIn, now = () => new Date(), lastRun = new Map<string, number>() }: { open: (project: string) => Promise<Library>; github?: GitHub | undefined; git?: (folder: string) => Git; now?: () => Date; lastRun?: Map<string, number> }): (project: string, folder: string) => Promise<CiReading | undefined> {
   const lookedAt = new Map<string, number>();
-  const lastRun = new Map<string, number>();
-  const looking = new Map<string, Promise<void>>();
+  const looking = new Map<string, Promise<CiReading | undefined>>();
 
-  const look = async (project: string, folder: string): Promise<void> => {
+  const look = async (project: string, folder: string): Promise<CiReading | undefined> => {
     const repository = repositoryOf(await git(folder)(["remote", "get-url", "origin"]).catch(() => ""));
     if (repository === undefined) return;
     const branch: string = (await github.json(`repos/${repository}`)).default_branch;
@@ -25,8 +24,9 @@ export function readCiOnRefresh({ open, github = ghApi(), git = gitIn, now = () 
     const newest = runs[0];
     if (newest === undefined || lastRun.get(project) === newest.id) return;
     const library = await open(project);
-    await readProjectCi({ library, git: git(folder), github });
+    const reading = await readProjectCi({ library, git: git(folder), github });
     lastRun.set(project, newest.id);
+    return reading;
   };
 
   return async (project, folder) => {

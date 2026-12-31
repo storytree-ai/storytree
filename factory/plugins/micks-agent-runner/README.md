@@ -50,8 +50,8 @@ What is his, on top of the copy:
   it stands in (`factory/plugins/micks-agent-runner/src/...`), not when storytree's own pool code does.
 
 It reaches storytree only through the packages' declared entries, the Claude Code mod's among them, as a package of
-storytree's own workspace. Its manifest declares the same services (`dispatcher`, `watcher`) and the same interface
-(`./launch`, `./runner`) as the base module, so with `storytree settings set module agent-pool plugin micks-agent-runner`
+storytree's own workspace. Its manifest declares the same services (`dispatcher`, `watcher`), with `project-ci` of its
+own, and the same interface (`./launch`, `./runner`) as the base module, so with `storytree settings set module agent-pool plugin micks-agent-runner`
 the service host runs these services under the same names and experiments' dispatcher resolves these entries.
 The Mint box has run it in that place since 2026-11-03. Its tests run with
 storytree's (`pnpm test factory/plugins/micks-agent-runner`), in storytree's CI.
@@ -180,10 +180,11 @@ never of this repository.
 
 ## As a part, started as services (ADR-1216 D3)
 
-Its manifest makes it the part `agent-pool`, declaring two services, `dispatcher` and `watcher` (run always), that the
-service host runs once a machine turns them on (`storytree settings set service agent-pool/dispatcher on`, and the
-same for `agent-pool/watcher`), in place of the keeper below. Each adopts its process when one already runs, and
-starts it in a systemd scope of its own when the host runs under systemd, so the host's restart kills no lane.
+Its manifest makes it the part `agent-pool`, declaring three services, `dispatcher` and `watcher` (run always) and
+`project-ci` (every 5 minutes), that the service host runs once a machine turns them on (`storytree settings set service
+agent-pool/dispatcher on`, and the same for `agent-pool/watcher` and `agent-pool/project-ci`), the first two in place of
+the keeper below. The dispatcher and the watcher each adopt their process when one already runs, and start it in a
+systemd scope of its own when the host runs under systemd, so the host's restart kills no lane.
 Stopping the dispatcher's service ends the dispatcher alone; its lanes run on and finish. A dispatcher held after
 exit 75 is let go by `storytree services restart agent-pool/dispatcher`. The service host names the part as a
 development dependency, so switching the agent runner off takes its services off without taking the host's own
@@ -198,9 +199,13 @@ the two services, turned on in the box's settings (`storytree settings set servi
 same for `agent-pool/watcher`). They replace the crontab keeper (`keep.mjs`, increment_89c736caa64a) and the
 `launch-pool.sh run` loop, both retired. `pause.mjs` writes `pool-stop`, which the dispatcher's service reads as "leave it
 stopped"; `pause.mjs resume` removes it and starts nothing itself. `storytree settings set module agent-pool off` stops
-both services (a stand-in's run under the same names, if one is named).
+the part's services (a stand-in's run under the same names, if one is named).
 
 The dispatcher starts no new lane while the whole test runs waiting on the heavy-run lock number the pool configuration's `testLine` or more (a whole number of 1 or more, by default 8; a `machineOnly` dispatcher is not held; ADR-1625).
+
+The service `project-ci` (`storytree settings set service agent-pool/project-ci on`) reads the newest finished main run
+of `storytree.yml` of each project in the pool configuration that names a `checkout` into its verified health, signed in
+to GitHub as the watcher is, and keeps the runs it has read in `project-ci.json` in the lanes folder.
 
 ## The laptop's dispatcher (ADR-1179)
 

@@ -214,11 +214,32 @@ test("5.9 · the lint step's package-boundaries rule reports each work name take
     "factory/plugins/voice/src/say.ts": lines('import { SproutError } from "@storytree/library/fyi";'),
   });
 
-  const expected = await check(root);
   const reported = boundaryProblems(root);
 
-  assert.equal(expected.length, 2, expected.join("\n"));
-  for (const problem of expected) assert.ok(reported.includes(problem), `boundaryProblems reports "${problem}", in:\n${reported.join("\n")}`);
+  const taking = [["packages/till/src/plain.ts", "holdPlanChange"], ["factory/plugins/voice/src/say.ts", "SproutError"]];
+  assertRefused(reported.filter((problem) => taking.some(([file]) => problem.includes(file))), taking);
+});
+
+test("5.9 · a work name The library imports and then exports with no source, renamed or not, is refused where it is taken; a name handed on the same way from outside its work code is not", async (t) => {
+  const problems = await check(plant(t, {
+    ...LIBRARY,
+    ...PACKAGES,
+    "packages/library/src/door/index.ts": lines(
+      'import { listedNotice, LifecycleError as Refused } from "../work/index.js";',
+      'import type { ArcView } from "../work/index.js";',
+      'import { ANCHOR_ID } from "../records/index.js";',
+      'export { connect } from "./api/index.js";',
+      "export { listedNotice, ANCHOR_ID };",
+      "export { Refused as StepRefused };",
+      "export type { ArcView };",
+    ),
+    "packages/till/src/handed.ts": lines(
+      'import { listedNotice, StepRefused, ANCHOR_ID, connect } from "@storytree/library";',
+      'import type { ArcView } from "@storytree/library";',
+    ),
+  }));
+
+  assertRefused(problems, ["listedNotice", "StepRefused", "ArcView"].map((name) => ["packages/till/src/handed.ts", name]));
 });
 
 async function assertTaking(t, files) {

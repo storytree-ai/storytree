@@ -1,11 +1,13 @@
 import { contractHealth } from "@storytree/contract-health";
 import type { Library } from "@storytree/library";
 
-export function planWithHealth(library: Pick<Library, "projectTree">, options?: Parameters<Library["projectTree"]>[0]) {
+type Health = ReturnType<typeof contractHealth<Library>>;
+
+export function planWithHealth(library: Pick<Library, "projectTree">, options?: Parameters<Health["projectTree"]>[0]) {
   return contractHealth(library).projectTree(options);
 }
 
-export function worklistWithHealth(library: Pick<Library, "healthWorklist">, options?: Parameters<Library["healthWorklist"]>[0]) {
+export function worklistWithHealth(library: Pick<Health, "healthWorklist">, options?: Parameters<Health["healthWorklist"]>[0]) {
   return contractHealth(library).healthWorklist(options);
 }
 

@@ -123,7 +123,7 @@ export type { CrossingAnswer, CrossingOptions, ImportedFolder, LinksAnswer };
 
 const MAIN_READ_BACK = 24 * 60 * 60 * 1000;
 
-export async function healthWorklistAt(library: Pick<Library, "projectTree" | "healthWorklist">, folder: string, factoryOf?: FactoryOf): Promise<HealthWorkItem[]> {
+export async function healthWorklistAt(library: Pick<Library, "projectTree"> & Parameters<typeof worklistWithHealth>[0], folder: string, factoryOf?: FactoryOf): Promise<HealthWorkItem[]> {
   const tree = await planWithHealth(library);
   const [changed, plugins] = await Promise.all([changedOnMain(tree.stories, folder, { within: MAIN_READ_BACK }), movedInFactory(tree.stories, factoryOf)]);
   const offered = await worklistWithHealth(library, { changed, plugins });

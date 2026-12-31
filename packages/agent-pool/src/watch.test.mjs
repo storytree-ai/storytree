@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -60,6 +60,15 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
     sleep: async () => { assert.ok(merges.length, "it restarts once its own code changes"); await merges.shift()(); } }), RESTART);
   assert.equal(looks, 2, "the test runner changed: it looked again; then its own code changed: it restarted");
 
+  await commit("packages/claude-code-mod/src/index.mjs", "mod v1");
+  await commit("packages/library/src/index.ts", "library v1");
+  const packageMerges = [() => commit("packages/library/src/index.ts", "library v2"),
+    () => commit("packages/claude-code-mod/src/index.mjs", "mod v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home,
+    sleep: async () => { assert.ok(packageMerges.length, "it restarts once a package it loads at start changes"); await packageMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 2, "the library changed: it looked again; then a package it loads at start changed: it restarted");
+
   looks = 0;
   const configured = [() => writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03", watcher: { fixesPerRed: 3 } }))];
   assert.equal(await main(["watch"], { ...unpinned, home,
@@ -90,14 +99,19 @@ test("4.10 · an edit to any module the watcher is built from changes the code v
   }
 });
 
-test("4.10 · every module watch.mjs imports, directly or through another, is named in WATCH_CODE", async () => {
+test("4.10 · every module watch.mjs imports, directly or through another, its own or one another workspace package loads as it starts, is named in WATCH_CODE", async () => {
   const src = dirname(fileURLToPath(import.meta.url));
-  const reached = new Set(["watch.mjs"]);
-  for (const name of reached) {
-    const text = await readFile(join(src, name), "utf8");
-    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(posix.join(posix.dirname(name), path));
+  const reached = new Set([join(src, "watch.mjs")]);
+  for (const file of reached) {
+    const text = await readFile(file, "utf8");
+    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(join(dirname(file), path));
+    for (const [, name] of text.matchAll(/^(?:(?:import|export)\b(?!\s+type\b)[^"';]*?\bfrom\s*|import\s+)["']([^."'][^"']*)["']/gm)) {
+      const at = import.meta.resolve(name);
+      if (at.startsWith("file:") && !at.includes("/node_modules/")) reached.add(fileURLToPath(at));
+    }
   }
-  assert.ok(reached.has("queue.mjs") && reached.has("watch-briefs.mjs"), `the walk followed watch.mjs's imports and theirs: ${[...reached]}`);
-  const unlisted = [...reached].filter((name) => !WATCH_CODE.includes(`packages/agent-pool/src/${name}`)).sort();
+  const paths = [...reached].map((file) => relative(resolve(src, "../../.."), file).replaceAll("\\", "/"));
+  assert.ok(["packages/agent-pool/src/queue.mjs", "packages/agent-pool/src/watch-briefs.mjs", "packages/claude-code-mod/src/index.mjs"].every((path) => paths.includes(path)), `the walk followed watch.mjs's imports and theirs: ${paths}`);
+  const unlisted = paths.filter((path) => !WATCH_CODE.includes(path)).sort();
   assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });

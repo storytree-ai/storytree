@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import "../testing/no-host-factory.js";
 
 import { mutationReport, mutationText, readReach, runTests, type TestRun } from "../index.js";
-import { adding, write, PACKAGE, INFRA, FACTORY } from "./testing/mutation-fixtures.js";
+import { adding, write, browserTest, BROWSER_TEST, PACKAGE, INFRA, FACTORY } from "./testing/mutation-fixtures.js";
 
 test("20.2 · each break runs against the tests that reach its file: an untested branch survives, ranked by the files depending on it, a file no test reaches survives untried, and a file whose tests fail unbroken is not run", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-mutate-"));
@@ -515,16 +515,6 @@ test("20.2 · a break runs against every test of its own package that reaches it
     await removeTemp(dir);
   }
 });
-
-const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
-
-const browserTest = (imported: string, call: string, checks: readonly string[], title = "1.1 · shows") => [
-  "import { expect, test } from \"@playwright/test\";",
-  `import { ${call} } from ${JSON.stringify(imported)};`,
-  `test(${JSON.stringify(title)}, () => {`,
-  ...checks.map((check) => `  expect(${check}).toBe(true);`),
-  "});",
-].join("\n") + "\n";
 
 test("20.77 · the mutation report runs no *.browser.test.ts file: a break that only browser tests reach is not run, saying so, never a survivor, and one a node test reaches is still judged by it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-browser-reach-"));

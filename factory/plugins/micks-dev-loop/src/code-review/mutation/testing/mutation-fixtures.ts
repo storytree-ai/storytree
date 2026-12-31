@@ -29,6 +29,16 @@ export function write(dir: string, files: Record<string, string>): void {
   }
 }
 
+export const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
+
+export const browserTest = (imported: string, call: string, checks: readonly string[], title = "1.1 · shows") => [
+  "import { expect, test } from \"@playwright/test\";",
+  `import { ${call} } from ${JSON.stringify(imported)};`,
+  `test(${JSON.stringify(title)}, () => {`,
+  ...checks.map((check) => `  expect(${check}).toBe(true);`),
+  "});",
+].join("\n") + "\n";
+
 export const PACKAGE: Record<string, string> = {
   "packages/demo/package.json": JSON.stringify({ name: "@t/demo", type: "module", exports: { "./grade": "./src/grade.mjs" } }),
   "packages/report/package.json": JSON.stringify({ name: "@t/report", type: "module", dependencies: { "@t/demo": "workspace:*" } }),

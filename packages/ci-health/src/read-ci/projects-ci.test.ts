@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -11,11 +12,21 @@ import { removeTemp } from "@storytree/test-waits";
 import { notFound, projectFolder, shopGitHub, shopLibrary } from "../../testing/shop.js";
 import { gitIn, VERIFIED_BY_PROJECT_CI, type Git, type GitHub } from "./read-ci.js";
 
-type Pass = { projects: { name: string; folder: string }[]; open: (name: string) => Promise<Library>; state: string; log: (line: string) => void; github?: GitHub; git?: (folder: string) => Git };
+type Entry = { name: string; folder: string; identity: string };
+
+type Pass = { projects: Entry[]; open: (name: string) => Promise<Library>; state: string; log: (line: string) => void; github?: GitHub; git?: (folder: string) => Git };
 
 async function pass(options: Pass): Promise<void> {
   const { readProjectsCi } = await import("./projects-ci.js");
   await readProjectsCi(options);
+}
+
+const entry = (name: string, folder: string, identity = `db.local:5432/${name}#16384`): Entry => ({ name, folder, identity });
+
+function plainFolder(t: { after(fn: () => void): void }): string {
+  const folder = mkdtempSync(path.join(tmpdir(), "projects-ci-plain-"));
+  t.after(() => removeTemp(folder));
+  return folder;
 }
 
 function stateFile(t: { after(fn: () => void): void }): string {
@@ -66,7 +77,7 @@ test("3.32 · With no map open, a pass reads a project's newest finished run int
   const github = shopGitHub(commit);
   const { opened, open } = opening({ [project]: library });
   const lines: string[] = [];
-  const options = { projects: [{ name: project, folder }], open, state: stateFile(t), log: (line: string) => void lines.push(line), github };
+  const options = { projects: [entry(project, folder)], open, state: stateFile(t), log: (line: string) => void lines.push(line), github };
 
   await pass(options);
   assert.deepEqual((await verified(library, contracts)).map(({ state, by, source }) => [state, by, source]), [["passing", VERIFIED_BY_PROJECT_CI, "ci"], ["passing", VERIFIED_BY_PROJECT_CI, "ci"]], JSON.stringify(lines));
@@ -102,7 +113,7 @@ test("3.32 · A project with no storytree.yml workflow, or no finished push run 
   const { opened, open } = opening({ [project]: library });
   const lines: string[] = [];
 
-  await pass({ projects: [{ name: "bare-project", folder: bare.folder }, { name: "idle-project", folder: idle.folder }, { name: project, folder: shop.folder }], open, state: stateFile(t), log: (line) => void lines.push(line), github });
+  await pass({ projects: [entry("bare-project", bare.folder), entry("idle-project", idle.folder), entry(project, shop.folder)], open, state: stateFile(t), log: (line) => void lines.push(line), github });
 
   assert.deepEqual(await states(library, contracts), ["passing", "passing"], JSON.stringify(lines));
   assert.deepEqual(opened, [project]);
@@ -127,7 +138,7 @@ test("3.32 · A project whose look fails is said with its name and the failure, 
   const { open } = opening({ [broken.project]: broken.library, [shop.project]: shop.library });
   const lines: string[] = [];
   const options = {
-    projects: [{ name: "gone-project", folder: goneFolder.folder }, { name: broken.project, folder: brokenFolder.folder }, { name: shop.project, folder: shopFolder.folder }],
+    projects: [entry("gone-project", goneFolder.folder), entry(broken.project, brokenFolder.folder), entry(shop.project, shopFolder.folder)],
     open, state: stateFile(t), log: (line: string) => void lines.push(line), github,
   };
 
@@ -164,7 +175,7 @@ test("3.32 · A reading that wrote nothing, its commit neither in the clone nor 
       return real(args);
     };
   };
-  const options = { projects: [{ name: project, folder }], open, state: stateFile(t), log: (line: string) => void lines.push(line), github, git };
+  const options = { projects: [entry(project, folder)], open, state: stateFile(t), log: (line: string) => void lines.push(line), github, git };
 
   await pass(options);
   const why = `Run https://github.com/acme/shop/actions/runs/7 tested commit ${commit}, which this clone does not have and could not fetch; pull, then read again.`;
@@ -183,7 +194,7 @@ test("3.32 · A state file that is not readable JSON reads as none: the run is r
   const { open } = opening({ [project]: library });
   const lines: string[] = [];
   const state = stateFile(t);
-  const options = { projects: [{ name: project, folder }], open, state, log: (line: string) => void lines.push(line), github };
+  const options = { projects: [entry(project, folder)], open, state, log: (line: string) => void lines.push(line), github };
 
   await pass(options);
   const once = logsAsked(github.asked).length;
@@ -193,4 +204,63 @@ test("3.32 · A state file that is not readable JSON reads as none: the run is r
   assert.equal(logsAsked(github.asked).length, 2 * once, JSON.stringify(lines));
   await pass(options);
   assert.equal(logsAsked(github.asked).length, 2 * once, "the state file is whole again");
+});
+
+const unreadable: { what: string; folder: (t: { after(fn: () => void): void }) => string }[] = [
+  { what: "whose checkout folder is missing", folder: (t) => path.join(plainFolder(t), "moved-away") },
+  { what: "whose checkout folder is not a git repository", folder: plainFolder },
+  { what: "whose checkout has no origin remote", folder: (t) => {
+    const { folder } = projectFolder(t, "acme/lost");
+    execFileSync("git", ["-C", folder, "remote", "remove", "origin"]);
+    return folder;
+  } },
+  { what: "whose origin is not on GitHub", folder: (t) => {
+    const { folder } = projectFolder(t, "acme/lost");
+    execFileSync("git", ["-C", folder, "remote", "set-url", "origin", "https://gitlab.com/acme/lost.git"]);
+    return folder;
+  } },
+];
+
+for (const { what, folder: lost } of unreadable) {
+  test(`3.32 · A project ${what} is said by name, not opened, and the project after it is read`, async (t) => {
+    const { project, library, contracts } = await shopLibrary(t);
+    const shop = projectFolder(t);
+    const github = shopGitHub(shop.commit);
+    const { opened, open } = opening({ [project]: library });
+    const lines: string[] = [];
+
+    await pass({ projects: [entry("lost-project", lost(t)), entry(project, shop.folder)], open, state: stateFile(t), log: (line) => void lines.push(line), github });
+
+    assert.deepEqual(await states(library, contracts), ["passing", "passing"], JSON.stringify(lines));
+    assertSaid(lines, "lost-project", [/origin|repository|checkout|folder|director/i]);
+    assert.deepEqual(lines.filter((line) => line.includes("lost-project") && /passing/.test(line)), [], "nothing is said to have been read");
+    assert.deepEqual(opened, [project]);
+    assert.deepEqual(github.asked.filter((route) => !/^repos\/acme\/shop(?:[/?]|$)/.test(route)), []);
+  });
+}
+
+test("3.32 · The last run read is kept under the project's identity: the same name under another identity with the same state file is read again, into its library, and the first identity's entry is kept", async (t) => {
+  const first = await shopLibrary(t);
+  const second = await shopLibrary(t);
+  const { folder, commit } = projectFolder(t);
+  const github = shopGitHub(commit);
+  const lines: string[] = [];
+  const state = stateFile(t);
+  const passAs = (identity: string, library: Library) => pass({ projects: [entry("shop", folder, identity)], open: opening({ shop: library }).open, state, log: (line) => void lines.push(line), github });
+  const before = "db.old:5432/shop#16384";
+  const after = "db.new:5432/shop#16384";
+
+  await passAs(before, first.library);
+  const kept = JSON.parse(readFileSync(state, "utf8"));
+  const once = logsAsked(github.asked).length;
+
+  await passAs(after, second.library);
+  assert.equal(logsAsked(github.asked).length, 2 * once, `read again under the new identity: ${JSON.stringify(lines)}`);
+  assert.deepEqual(await states(second.library, second.contracts), ["passing", "passing"], JSON.stringify(lines));
+  assert.deepEqual(kept, { [before]: 7 });
+  assert.deepEqual(JSON.parse(readFileSync(state, "utf8")), { [before]: 7, [after]: 7 });
+
+  await passAs(before, first.library);
+  await passAs(after, second.library);
+  assert.equal(logsAsked(github.asked).length, 2 * once, "each identity's run is kept as read");
 });

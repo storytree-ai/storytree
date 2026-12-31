@@ -81,6 +81,26 @@ test("14.24 · a drive that throws leaves neither the app nor its Postgres runni
   await waitUntil(() => !alive(postmaster), 5_000, "the embedded Postgres to be gone");
 });
 
+test("14.24 · a drive whose callback throws before returning a promise rejects with its own error, and the exit its stop causes raises no unhandled rejection", { timeout: 120_000 }, async t => {
+  const { driveApp } = await import("./drive.js");
+  const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
+  t.after(() => removeTemp(home));
+  const unhandled: string[] = [];
+  const record = (reason: unknown): void => { unhandled.push(String(reason)); };
+  process.on("unhandledRejection", record);
+  t.after(() => { process.off("unhandledRejection", record); });
+  let app: ChildProcess | undefined;
+  const driven = driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", "setInterval(() => {}, 1000);"] }, handle => {
+    app = handle.process;
+    throw new Error("the drive failed before it returned a promise");
+  });
+  await assert.rejects(driven, { message: "the drive failed before it returned a promise" });
+  await new Promise(resolve => setImmediate(resolve));
+  const spawned = app ?? assert.fail("the drive never handed its callback the app");
+  assert.notEqual(spawned.exitCode ?? spawned.signalCode, null, "the stop ended the app");
+  assert.deepEqual(unhandled, []);
+});
+
 test("14.24 · a drive that runs past its limit is rejected naming the limit, and leaves neither the app nor its Postgres running", { timeout: 240_000 }, async t => {
   const { result, pids, appGone } = await drive(t, 30_000, async reported => {
     await reported();

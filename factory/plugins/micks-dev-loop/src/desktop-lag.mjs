@@ -9,6 +9,7 @@ import { describeSize, seedLagProject, seedSize, SIZES } from "./lag-seed.mjs";
 import { comeReady, countedReads } from "./page-reads.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
 import { onStop, sweepLeft } from "./stopped-run.mjs";
+import { workRecords } from "@storytree/work-records";
 
 export { comeReady, countedReads, notReadyReasons } from "./page-reads.mjs";
 
@@ -702,10 +703,10 @@ export async function libraryAnswers({ storytree, project, other, openActivityLo
       frontCovers: (name, id) => library(name).frontCovers(id),
       relatedNotes: (name, id) => library(name).relatedNotes(id),
       inherited: (name) => library(name).inherited(),
-      arcViews: (name) => library(name).arcViews(),
-      boardArcs: (name, closed) => library(name).boardArcs(closed),
-      closedArcs: (name, window) => library(name).closedArcs(window),
-      holds: (name) => library(name).holds(),
+      arcViews: (name) => workRecords(library(name)).arcViews(),
+      boardArcs: (name, closed) => workRecords(library(name)).boardArcs(closed),
+      closedArcs: (name, window) => workRecords(library(name)).closedArcs(window),
+      holds: (name) => workRecords(library(name)).holds(),
       prCutover: (name) => library(name).prCutover(),
       feedbackSetup: async () => ({ offered: true, surfaces: [] }),
     },

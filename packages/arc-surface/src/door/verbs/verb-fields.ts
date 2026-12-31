@@ -1,5 +1,5 @@
 import { VerbRefusal } from "@storytree/library/verbs";
-import type { WaitFor } from "@storytree/library";
+import type { Releaser } from "../../work-states/work-reads.js";
 
 export const NO_TOOL = "the MCP server's own plan tools do this";
 
@@ -27,11 +27,11 @@ export function actionRankOf(flag: string, value: string | undefined): { rank?: 
   return { rank };
 }
 
-export function releasedBy(releaser: WaitFor["releaser"]): string {
+export function releasedBy(releaser: Releaser): string {
   return releaser === "owner" ? "the owner" : "an outside event";
 }
 
-export function releaserOf(on: string | undefined, releaser: string | undefined): WaitFor["releaser"] | undefined {
+export function releaserOf(on: string | undefined, releaser: string | undefined): Releaser | undefined {
   if ((on !== undefined) === (releaser !== undefined)) throw new VerbRefusal("give exactly one of --on and --for", { misuse: true });
   if (releaser === undefined || releaser === "owner" || releaser === "event") return releaser;
   throw new VerbRefusal(`--for is owner or event, not "${releaser}"`, { misuse: true });

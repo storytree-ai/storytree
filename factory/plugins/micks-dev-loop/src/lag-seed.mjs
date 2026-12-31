@@ -1,4 +1,5 @@
 import { checkoutOf, reach } from "./reach.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const { openActivityLog } = await reach(checkoutOf(), "@storytree/session-management");
 const { NAMED_STORY } = await reach(checkoutOf(), "@storytree/map-renderer/actions");
@@ -33,13 +34,13 @@ export async function seedLagProject(storytree, url, project, size = "standard",
     }
   }
   for (let a = 0; a < seed.arcs; a++) {
-    const arc = await library.createArc({ title: `Arc ${a + 1}`, intent: "Ship it", endState: "It shipped" });
+    const arc = await workRecords(library).createArc({ title: `Arc ${a + 1}`, intent: "Ship it", endState: "It shipped" });
     for (let i = 0; i < seed.incrementsPerArc; i++) {
       const capabilities = named.slice(0, 2);
       const waits = a + i === 0 ? undefined : capabilities.map((on) => ({ on, reason: "Shares the named story's parts" }));
-      await library.addIncrement({ arc: arc.id, title: `Increment ${a + 1}.${i + 1}`, objective: "Build it", body: "One piece, then the next.", capabilities, waits });
+      await workRecords(library).addIncrement({ arc: arc.id, title: `Increment ${a + 1}.${i + 1}`, objective: "Build it", body: "One piece, then the next.", capabilities, waits });
     }
-    await library.raiseQuestion({ arc: arc.id, title: "Which way?", stakes: "Blocks the arc", statement: "Short or long?", context: "None yet", options: "Short or long" });
+    await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which way?", stakes: "Blocks the arc", statement: "Short or long?", context: "None yet", options: "Short or long" });
   }
   const log = await activityLog(url);
   try {

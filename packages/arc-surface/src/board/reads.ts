@@ -1,4 +1,5 @@
-import type { BoardArcView, Changes, DayWindow, Holds, LinesSince, PrCutover } from "@storytree/library";
+import type { Changes, LinesSince, PrCutover } from "@storytree/library";
+import type { BoardArcView, DayWindow, Holds } from "../work-states/work-reads.js";
 import type { BoardSnapshot } from "./board.js";
 import { recentWindow } from "./closed-range.js";
 

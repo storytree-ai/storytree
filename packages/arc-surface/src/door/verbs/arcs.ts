@@ -1,10 +1,12 @@
 import { inProject, verb, VerbRefusal, type VerbFamilies } from "@storytree/library/verbs";
-import { beforeCutover, pullSaid, type ArcMessage, type ArcView, type Holds, type NoteWait } from "@storytree/library";
+import { beforeCutover, pullSaid } from "@storytree/library";
 
-import { overtakenSaid } from "@storytree/library/commands";
+import { workRecords } from "@storytree/work-records";
+import { overtakenSaid } from "@storytree/work-records/commands";
 
 import { recentWindow, windowOf, type ClosedRange } from "../../board/closed-range.js";
 import { questionsBehind } from "../../work-states/board-states.js";
+import type { ArcMessage, ArcView, Holds, NoteWait } from "../../work-states/work-reads.js";
 import { oversizedSaid } from "./arc-size.js";
 import { holdsNow } from "./claimed.js";
 import { labelOf, listOf, readsAcross, readsElsewhere, type ArcVerbContext } from "./context.js";
@@ -97,12 +99,12 @@ const show = verb({
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" } },
   async act({ arc: id }, context: ArcVerbContext) {
     const { library } = context;
-    const [view, unread, cutover, messages] = await Promise.all([library.arcView(id), library.holds(), library.prCutover(), library.arcMessages(id)]);
+    const [view, unread, cutover, messages] = await Promise.all([workRecords(library).arcView(id), workRecords(library).holds(), library.prCutover(), workRecords(library).arcMessages(id)]);
     const holds = await holdsNow(context, unread);
     if (view === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     const { arc, state, increments, questions } = view;
     const routed = routedMessages(messages, context.project);
-    const overtaken = await library.overtakenBy(increments.map((increment) => increment.id));
+    const overtaken = await workRecords(library).overtakenBy(increments.map((increment) => increment.id));
     const overtakenLines = (increment: string): string[] => (overtaken.get(increment) ?? []).map((by) => `      ${overtakenSaid(by)}`);
     const lines = [`${arc.fields.title}  [${arc.id}]  ${stateOf(view)}`, "", `Intent: ${arc.fields.intent}`, `End state: ${arc.fields.endState}`, ...fromNotes(routed, arc.id, context.project, "  ")];
     if (arc.fields.rules !== undefined) lines.push(`Rules: ${arc.fields.rules}`);
@@ -171,7 +173,7 @@ const create = verb({
   writes: true,
   async act({ stories: given, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
-    const arc = await context.library.createArc({ ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...rulesOf(rules) } as never, context.writer);
+    const arc = await workRecords(context.library).createArc({ ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...rulesOf(rules) } as never, context.writer);
     return { text: `Created arc ${arc.id}.`, next: [{ command: `arc show ${arc.id}`, why: "see it whole" }] };
   },
 });
@@ -188,7 +190,7 @@ const edit = verb({
   writes: true,
   async act({ arc: id, stories: given, priority, rules, ...rest }, context: ArcVerbContext) {
     const stories = listOf(given, "stories");
-    const edited = await context.library.editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, context.writer);
+    const edited = await workRecords(context.library).editArc(id, { ...fieldsOf(rest), ...(stories === undefined ? {} : { stories }), ...priorityOf(priority), ...rulesOf(rules) } as never, context.writer);
     if (edited === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Edited arc ${id}.`, next: [{ command: `arc show ${id}`, why: "see it whole" }] };
   },
@@ -201,7 +203,7 @@ const park = verb({
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" }, until: { kind: "text", optional: true, describe: "the day it wakes" } },
   writes: true,
   async act({ arc: id, until }, context: ArcVerbContext) {
-    const done = await context.library.parkArc(id, { ...context.writer, ...(until === undefined ? {} : { until }) });
+    const done = await workRecords(context.library).parkArc(id, { ...context.writer, ...(until === undefined ? {} : { until }) });
     if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Parked arc ${id}${until === undefined ? "" : ` until ${until} (it wakes at UTC midnight)`}.` };
   },
@@ -213,7 +215,7 @@ const unpark = verb({
   inputs: { arc: { kind: "text", word: 0, describe: "the arc's id" } },
   writes: true,
   async act({ arc: id }, context: ArcVerbContext) {
-    const done = await context.library.unparkArc(id, context.writer);
+    const done = await workRecords(context.library).unparkArc(id, context.writer);
     if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `Unparked arc ${id}.` };
   },
@@ -226,7 +228,7 @@ const arcWait = verb({
   writes: true,
   async act({ arc: id, on, reason }, context: ArcVerbContext) {
     const blocker = needed(on, "on");
-    const done = await context.library.addWait(id, blocker, needed(reason, "reason"), context.writer);
+    const done = await workRecords(context.library).addWait(id, blocker, needed(reason, "reason"), context.writer);
     if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `${id} now waits on ${blocker}.` };
   },
@@ -243,7 +245,7 @@ const arcUnwait = verb({
   writes: true,
   async act({ arc: id, on, reason }, context: ArcVerbContext) {
     const blocker = needed(on, "on");
-    const done = await context.library.removeWait(id, blocker, { ...context.writer, reason: needed(reason, "reason") });
+    const done = await workRecords(context.library).removeWait(id, blocker, { ...context.writer, reason: needed(reason, "reason") });
     if (done === null) throw new VerbRefusal(`no arc "${id}"${inProject(context.library.name)}`);
     return { text: `${id} no longer waits on ${blocker}.` };
   },
@@ -295,7 +297,7 @@ const incrementApplyPending = verb({
     if (fields.status === "closed") throw new VerbRefusal(`increment ${id} is closed: \`storytree arc increment settle-pending\` settles a closed increment's leftover pending changes`);
     if ((fields.pending ?? []).length === 0) return { text: `Increment ${id} holds no pending plan changes; nothing to apply.` };
     const number = await mergedPull(context.folder, pr);
-    const done = await context.library.applyPending(id, `#${number}`, context.writer);
+    const done = await workRecords(context.library).applyPending(id, `#${number}`, context.writer);
     if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     const left = done.residue?.changes ?? [];
     const lines = left.map((change) => change.why === "stale"
@@ -343,7 +345,7 @@ const list = verb({
   async act({ closed, from, to }, { library }: ArcVerbContext) {
     const range = closedRangeOf(closed, from, to);
     const now = Date.now();
-    const read = range === undefined ? await library.boardArcs(recentWindow(now)) : await library.closedArcs(windowOf(range, now));
+    const read = range === undefined ? await workRecords(library).boardArcs(recentWindow(now)) : await workRecords(library).closedArcs(windowOf(range, now));
     const views = [...read].sort((one, other) => rankOf(one) - rankOf(other) || 0);
     const lines = views.map((view) => {
       const priority = view.arc.fields.priority === undefined ? "" : `  priority ${view.arc.fields.priority}`;
@@ -377,7 +379,7 @@ const waits = verb({
   inputs: { audit: { kind: "switch", describe: "list instead the actions of yours that need attention, oldest first, each with why" } },
   async act({ audit }, context: ArcVerbContext) {
     const { library } = context;
-    const [views, unread] = await Promise.all([library.arcViews(), library.holds()]);
+    const [views, unread] = await Promise.all([workRecords(library).arcViews(), workRecords(library).holds()]);
     const holds = await holdsNow(context, unread);
     if (audit) return auditOf(views, holds, new Date());
     const found = views.flatMap(({ arc, increments }) =>

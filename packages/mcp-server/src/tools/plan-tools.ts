@@ -1,7 +1,7 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, listedNotice, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
+import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
 
-import { bareSaid, editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, libraryNamed, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/library/commands";
+import { bareSaid, libraryNamed } from "@storytree/library/commands";
 import { inProject, VerbRefusal } from "@storytree/library/verbs";
 import { unimportedPackages, unimportedSentence } from "@storytree/app-setup/project";
 import { elsewhereSaid, type MapNode } from "@storytree/map";
@@ -9,6 +9,8 @@ import { readMap } from "@storytree/map/read";
 import { codeSurveyReader, drawsItself, storyTests, SURVEYED_LANGUAGES, testedNumbers as testedNumbersIn, untestedContracts } from "@storytree/map/code-survey";
 import { importsOf, machineOf, storytreeHome } from "@storytree/project-and-caller";
 import { readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
+import { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, listedNotice, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/work-records/commands";
 import type { Answer, Call, Define, ToolHost } from "./server.js";
 import { anchorLine, DAY, planAnswer, type Proof } from "./plan-view.js";
 import { quoted } from "./text.js";
@@ -100,7 +102,7 @@ function planArcTool(define: Define): void {
       stories: z.array(z.string().min(1)).optional().describe("The ids of the stories it grows"),
     }),
     async ({ title: name, description: about, intent: aim, end_state: end, stories }, { library, writer }) => {
-      const arc = await library.createArc({ title: name, intent: aim, endState: end, ...optional({ description: about, stories }) }, writer);
+      const arc = await workRecords(library).createArc({ title: name, intent: aim, endState: end, ...optional({ description: about, stories }) }, writer);
       return { text: `Planned arc ${quoted(name)} (${arc.id}).`, data: { id: arc.id } };
     },
     { writes: true },
@@ -184,7 +186,7 @@ function planContractTool(define: Define): void {
       }
       const linked = async (contract: string): Promise<string> => {
         if (increment === undefined) return "";
-        await call.library.editIncrement(increment, (stored) => ({ links: [...new Set([...(stored.links ?? []), contract])] }), call.writer);
+        await workRecords(call.library).editIncrement(increment, (stored) => ({ links: [...new Set([...(stored.links ?? []), contract])] }), call.writer);
         return ` It joins ${increment}'s links, so selecting that increment's arc rings its gate.`;
       };
       const tree = await call.library.projectTree();
@@ -333,7 +335,7 @@ function retireFromPlanTool(define: Define): void {
       if (waiting !== undefined) {
         const refused = waiting.change.type === "contract" ? await refuseHeldPlanWrite(library, await claimsOf(call), call.caller.session, target) : undefined;
         if (refused !== undefined) return { text: refused, refused: true };
-        await library.dropPending(waiting.increment, target, reason, writer);
+        await workRecords(library).dropPending(waiting.increment, target, reason, writer);
         return { text: `Dropped the waiting ${waiting.change.type} (${target}) from increment ${waiting.increment}: ${reason}.`, data: { id: target } };
       }
       const found = partOf(await library.projectTree(), target);
@@ -488,7 +490,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
   const title = (done.edited.fields as { title: string }).title;
   const to = /^(\d+\.\d+) · /.exec(title)?.[1];
   const renumbered = move === undefined ? "" : renumberedSaid(move.title, title, false);
-  const shared = kind === "increment" ? await library.openListing((listing ?? []).filter((capability) => !had.includes(capability)), target) : [];
+  const shared = kind === "increment" ? await workRecords(library).openListing((listing ?? []).filter((capability) => !had.includes(capability)), target) : [];
   const placed = kind === "contract" && to !== undefined && (changes.capability !== undefined || changes.edge !== undefined) ? placedSaid(await library.projectTree(), target, to) : "";
   const bare = await bareSaid(library, leaves, "plan_contract");
   const judged = storeLinks === undefined ? "" : ` It carries ${storeLinks.length} store ${storeLinks.length === 1 ? "link" : "links"}, drawn as judged on its stores' panels.`;

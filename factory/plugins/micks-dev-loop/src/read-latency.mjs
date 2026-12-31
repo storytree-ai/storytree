@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describeSize, seedLagProject, seedSize } from "./lag-seed.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const root = checkoutOf();
 const { openActivityLog } = await reach(root, "@storytree/session-management");
@@ -17,8 +18,8 @@ const READS = {
   projectTree: ({ library }) => library.projectTree(),
   changesSince: ({ library }) => library.changesSince(0),
   linesSince: ({ log }, project) => log.since(project, 0),
-  arcViews: ({ library }) => library.arcViews(),
-  holds: ({ library }) => library.holds(),
+  arcViews: ({ library }) => workRecords(library).arcViews(),
+  holds: ({ library }) => workRecords(library).holds(),
   frontCovers: ({ library }, project, ids) => library.frontCovers(ids.capability),
   relatedNotes: ({ library }, project, ids) => library.relatedNotes(ids.decision),
 };
@@ -75,7 +76,7 @@ export async function measureReads({ storytree, project, delayMs = 20, rounds = 
 }
 
 async function clickDuringArcViews(page, project, ids) {
-  const background = page.library.arcViews();
+  const background = workRecords(page.library).arcViews();
   await new Promise((resolve) => setTimeout(resolve, 5));
   const began = performance.now();
   await page.library.relatedNotes(ids.decision);

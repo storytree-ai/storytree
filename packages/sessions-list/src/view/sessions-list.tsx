@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { AnnotatedTree, ArcView, Line } from "@storytree/library";
+import type { AnnotatedTree, Line } from "@storytree/library";
 import { outageSaidOnce, saysUnreachable, type OutageSaidOnce } from "@storytree/library/connection-error";
 import { sessionColour, type LogReading } from "@storytree/session-management/readings";
 import { pageKept } from "@storytree/arc-surface";
 import { pageReading, type LiveReads, type PageReading } from "@storytree/forest/page-reading";
-import { clickedSelection, listedRows, sessionRoster, sessionRows, type RosterEntry, type SessionDetails, type SessionRow } from "../sessions-list/sessions-list.js";
+import { clickedSelection, listedRows, sessionRoster, sessionRows, type ArcView, type RosterEntry, type SessionDetails, type SessionRow } from "../sessions-list/sessions-list.js";
 import { sessionWisps, treeAfter, type SessionWisp } from "@storytree/forest";
 
 type ContextReading = { readonly session: string } & ({ readonly absent: string } | {

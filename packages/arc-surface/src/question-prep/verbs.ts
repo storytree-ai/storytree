@@ -9,6 +9,7 @@ import { verb, VerbRefusal, type DoorWords, type Verb, type VerbFamily, type Ver
 import { questionsToPrep } from "@storytree/session-management/schedules/prechecks";
 import { homeDir, poolProjects, withNamedLibraries } from "@storytree/session-management/schedules/pool-record";
 import { scheduleRan as ran } from "@storytree/session-management/schedules/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { boxSlotWaits } from "./question-prep-box-slots.js";
 import { cloudRoute } from "./question-prep-cloud.js";
@@ -27,7 +28,7 @@ function refuseMisshapen(given: readonly string[]): void {
 }
 
 async function openAmong(context: PrepContext, server: Storytree, words: readonly string[]) {
-  const openIn = async (library: Library) => (await library.list("question")).filter(({ fields }) => fields.lifecycle === "open").map(({ id }) => id);
+  const openIn = async (library: Library) => (await workRecords(library).listQuestions()).filter(({ fields }) => fields.lifecycle === "open").map(({ id }) => id);
   const open = new Set(await openIn(context.library));
   if (words.some((word) => word.includes(":"))) {
     await withNamedLibraries(server, context.project, async (others) => {
@@ -69,7 +70,7 @@ async function priorAttempts(context: PrepContext) {
     if (own !== "" && !notes.has(attempt)) notes.set(attempt, own);
     return [`${attempt}:${line.outcome}`];
   }));
-  const fyis = await context.library.list("fyi");
+  const fyis = await workRecords(context.library).listFyis();
   const told = new Set(fyis.flatMap(({ fields }) => {
     if (fields.title !== "Question prep failed" || fields.by !== "question prep launcher") return [];
     const attempt = ATTEMPT_MARK.exec(fields.what)?.[1];
@@ -79,7 +80,7 @@ async function priorAttempts(context: PrepContext) {
 }
 
 async function unreplacedFailures(context: PrepContext, about: string) {
-  const [fyis, questions] = await Promise.all([context.library.list("fyi"), context.library.list("question")]);
+  const [fyis, questions] = await Promise.all([workRecords(context.library).listFyis(), workRecords(context.library).listQuestions()]);
   const replaced = new Set([...fyis, ...questions].flatMap(({ fields }) => fields.replaces ?? []));
   return fyis.filter(({ id, fields }) => fields.title === "Question prep failed" && fields.about === about && !replaced.has(id)).map(({ id }) => id);
 }
@@ -91,7 +92,7 @@ async function questionStillOpen(library: Library, questions: Awaited<ReturnType
 }
 
 async function noLongerNeededIn(library: Library, ids: readonly string[], keepToScore: boolean): Promise<string[]> {
-  const [questions, predictions] = await Promise.all([library.list("question"), library.list("prediction")]);
+  const [questions, predictions] = await Promise.all([workRecords(library).listQuestions(), workRecords(library).listPredictions()]);
   const predicted = new Set(predictions.map(({ fields }) => fields.question));
   const done: string[] = [];
   for (const id of ids) {
@@ -131,17 +132,17 @@ async function librarySinks(context: PrepContext): Promise<Pick<PrepWakeInput, "
       const earlier = await unreplacedFailures(context, fyi.about);
       const withReplaces = earlier.length === 0 ? fields : { ...fields, replaces: earlier };
       if (attempt === undefined) {
-        await context.library.recordFyi(withReplaces);
+        await workRecords(context.library).recordFyi(withReplaces);
         return;
       }
       const key = `${attempt}:${fyi.about}`;
       if (told.has(key)) return;
-      await context.library.recordFyi(withReplaces);
+      await workRecords(context.library).recordFyi(withReplaces);
       told.add(key);
     },
     reported: (attempt) => (recorded.has(`${attempt}:ok`) ? "ok" : recorded.has(`${attempt}:failed`) ? "failed" : undefined),
     noted: (attempt) => notes.get(attempt),
-    stillOpen: async (question) => questionStillOpen(context.library, await context.library.list("question"), question),
+    stillOpen: async (question) => questionStillOpen(context.library, await workRecords(context.library).listQuestions(), question),
     async laneStarted({ lane, deadline }) {
       await context.log.append(context.project, { session: "question-prep", harness: "question-prep", source: "tool", kind: "cloud-lane-started", lane, deadline });
     },

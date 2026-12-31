@@ -1,6 +1,8 @@
 import { verb } from "@storytree/library/verbs";
 
-import { beforeCutover, pullSaid, type BoardIncrement, type PrCutover } from "@storytree/library";
+import { beforeCutover, pullSaid, type PrCutover } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
+import type { BoardIncrement } from "../../work-states/work-reads.js";
 import type { ArcVerbContext } from "./context.js";
 import { sinceOf, timeSaid } from "./status.js";
 
@@ -32,7 +34,7 @@ export const recent = verb({
     const now = Date.now();
     const since = sinceOf(given, now, DAY_MS);
     const said = timeSaid(new Date(since).toISOString());
-    const [arcs, cutover] = await Promise.all([library.boardArcs({ from: dayOf(since), to: dayOf(now + DAY_MS) }), library.prCutover()]);
+    const [arcs, cutover] = await Promise.all([workRecords(library).boardArcs({ from: dayOf(since), to: dayOf(now + DAY_MS) }), library.prCutover()]);
     const landed = arcs
       .map(({ arc, increments }) => ({ arc, landings: increments.filter((increment) => increment.fields.outcome?.disposition === "landed" && closedSince(increment, since)) }))
       .filter(({ landings }) => landings.length > 0);

@@ -3,13 +3,17 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { changedFiles } from "@storytree/base-dev-loop/test-scope";
-import type { HistoryEntry, Library, PendingChange, PluginPlan, PluginPlanHeld } from "@storytree/library";
+import type { HistoryEntry, Library, PluginPlan, PluginPlanHeld } from "@storytree/library";
 import { capabilitiesOfFiles } from "@storytree/map/code-survey";
+import { workRecords } from "@storytree/work-records";
 
 import type { Slice } from "../checks/checks.js";
 import { capabilityNumberOf, checkoutOf, pluginPlans, type planChanges } from "./review-git.js";
 import { numberNamed } from "./review-touched.js";
 import type { Brief, PluginRead, PluginReader, RecordEntry, WorktreeChange, Writer } from "./review-types.js";
+
+type Increment = Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listIncrements"]>>[number];
+export type PendingChange = NonNullable<Increment["fields"]["pending"]>[number];
 
 const RANGES: readonly (readonly [RegExp, string])[] = [
   [/\bzoom/i, "zoomed out, the whole view in the window, and zoomed in close: the check holds as it zooms"],
@@ -133,7 +137,7 @@ export async function plannedContracts(library: Library, increment: { readonly i
   const { body = "", links = [] } = increment.fields as { body?: string; links?: string[] };
   const own = new Set(links);
   const created = new Set(entries.filter(({ action }) => action === "created").map(({ recordId }) => recordId));
-  const elsewhere = new Set((await library.list("increment")).flatMap(({ id, fields }) => {
+  const elsewhere = new Set((await workRecords(library).listIncrements()).flatMap(({ id, fields }) => {
     const { status, links = [] } = fields as { status?: string; links?: string[] };
     return id === increment.id || status === "closed" ? [] : links;
   }));
@@ -205,7 +209,7 @@ export async function namedContracts(library: Library, fields: unknown) {
 export async function handedContracts(library: Library, change: string, fields: unknown): Promise<Map<string, string>> {
   const own = new Set((fields as { links?: string[] }).links ?? []);
   const handed = new Map<string, string>();
-  for (const other of await library.list("increment")) {
+  for (const other of await workRecords(library).listIncrements()) {
     const { status, links = [] } = other.fields as { status?: string; links?: string[] };
     if (other.id === change || status === "closed" || !(links.includes(change) || own.has(other.id))) continue;
     for (const id of links) if (!own.has(id) && !handed.has(id)) handed.set(id, other.id);

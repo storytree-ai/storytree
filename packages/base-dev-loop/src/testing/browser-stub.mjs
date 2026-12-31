@@ -50,6 +50,10 @@ async function run() {
   const files = options.files.map((file) => path.resolve(root, file));
   const titles = options.titles ?? [];
   appendFileSync(process.env.STUB_BROWSER_LOG, `${JSON.stringify({ files: files.map((file) => posix(path.relative(root, file))).sort(), titles, timeoutMs: options.timeoutMs })}\n`);
+  if (options.output) {
+    mkdirSync(path.resolve(root, options.output), { recursive: true });
+    writeFileSync(path.resolve(root, options.output, "trace.zip"), "");
+  }
   const reporters = [];
   for (const module of options.reporters ?? []) {
     const { default: Reporter } = await import(pathToFileURL(module).href);

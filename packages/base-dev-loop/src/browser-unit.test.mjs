@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { runBrowserUnit } from "./browser-unit.mjs";
 import { parseJunit } from "./junit.mjs";
 import { browserCheckout, junit, table } from "./testing/browser-checkout.mjs";
-import { browserSpec } from "./testing/browser-stub.mjs";
+import { browserSpec, stubBrowser } from "./testing/browser-stub.mjs";
 
 const A = "packages/web/src/a.browser.test.ts";
 const B = "packages/web/src/b.browser.test.ts";
@@ -129,9 +130,10 @@ test("4.56 · a browser unit killed at its deadline names the browser test still
     [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.2 · never ends", result: "hang" }]),
   });
 
-  const run = at.run(["--full"], { env: { STORYTREE_UNIT_LIMIT_MS: "10000" } });
+  at.run(["--set-limit=browser-tests=10", "--reason=a hang"]);
+  const run = at.run(["--full"]);
   assert.equal(run.status, 1, run.output);
-  assert.match(run.output, /^ {2}FAIL +browser-tests — timed out after [\d.]+ s \(limit 10 s, STORYTREE_UNIT_LIMIT_MS\), killed; still running: packages\/web\/src\/a\.browser\.test\.ts › 1\.2 · never ends$/m);
+  assert.match(run.output, /^ {2}FAIL +browser-tests — timed out after [\d.]+ s \(limit 10 s, set: a hang\), killed; still running: packages\/web\/src\/a\.browser\.test\.ts › 1\.2 · never ends$/m);
 });
 
 test("4.57 · a browser test file that does not load fails its run and is named, and costs no other browser file its results, in the run's records and in its junit report", (t) => {
@@ -192,3 +194,122 @@ test("4.58 · files named to pnpm test whose node test fails and browser test pa
     { file: PLAIN, name: "1.1 · node fails", suites: [], status: "failed" },
   ], run.output);
 });
+
+const passing = (folder, count) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`packages/${folder}/src/f${at}.browser.test.ts`, browserSpec([{ title: `1.${at + 1} · passes`, result: "pass" }])]));
+
+test("4.56 · the browser-tests unit's deadline is the largest of its learned or default limit, the default limit and 60 s a chosen browser file, never above the ceiling, unless it was set by hand", (t) => {
+  const at = browserCheckout(t, { ...passing("one", 1), ...passing("four", 4), ...passing("many", 16) });
+  mkdirSync(at.home, { recursive: true });
+  const history = (ms) => appendFileSync(path.join(at.home, "test-timings.jsonl"), `${JSON.stringify({ at: "2026-12-01T00:00:00.000Z", platform: process.platform, arch: process.arch, unit: "browser-tests", result: "pass", ms, timedOut: false, jobs: 1 })}\n`.repeat(5));
+  const seconds = (folder) => {
+    const run = at.run([`--only=${folder}`]);
+    assert.equal(run.status, 0, run.output);
+    return Number(/^ {2}PASS +browser-tests — .*?\(limit (\d+) s/m.exec(run.output)?.[1]);
+  };
+
+  history(1_000);
+  const quick = { one: seconds("one"), four: seconds("four"), many: seconds("many") };
+  history(300_000);
+  const slow = seconds("four");
+  at.run(["--set-limit=browser-tests=30", "--reason=by hand"]);
+  const byHand = seconds("many");
+  assert.deepEqual({ ...quick, slow, byHand }, { one: 180, four: 240, many: 900, slow: 600, byHand: 30 });
+});
+
+test("4.56 · --set-limit for a package whose only tests are browser tests is refused naming the unit that runs them, and --set-limit=browser-tests sets that unit's deadline", (t) => {
+  const at = browserCheckout(t, passing("pages", 1));
+
+  const refused = at.run(["--set-limit=pages=30", "--reason=slow"]);
+  assert.equal(refused.status, 1, refused.output);
+  assert.match(refused.output, /pages.*browser-tests/);
+  assert.equal(existsSync(path.join(at.home, "test-limits.json")), false, refused.output);
+
+  const set = at.run(["--set-limit=browser-tests=30", "--reason=slow"]);
+  assert.equal(set.status, 0, set.output);
+  const run = at.run(["--full"]);
+  assert.match(run.output, /^ {2}PASS +browser-tests — .*\(limit 30 s, set: slow\)/m);
+});
+
+test("4.56 · a run of named browser files is given the larger of the named files' limit and the browser-tests unit's", (t) => {
+  const at = browserCheckout(t, { [A]: browserSpec([{ title: "1.1 · never ends", result: "hang" }]) });
+  const killedAt = (unitSeconds, namedSeconds) => {
+    at.run([`--set-limit=browser-tests=${unitSeconds}`, "--reason=by hand"]);
+    const run = at.run([A], { env: { STORYTREE_UNIT_LIMIT_MS: `${namedSeconds}000` } });
+    return Number(/the named files timed out after [\d.]+ s \(limit (\d+) s/.exec(run.output)?.[1]);
+  };
+
+  assert.deepEqual([killedAt(6, 2), killedAt(2, 6)], [6, 6]);
+});
+
+test("4.56 · the browser runner is given an output folder under .pgtest/browser-tests, removed after a passing run and kept with its trace after a failing one", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }]),
+    [B]: browserSpec([{ title: "1.2 · fails", result: "fail" }]),
+  });
+  const traces = () => globSync(".pgtest/browser-tests/*/trace.zip", { cwd: at.root });
+
+  const passed = at.run([A]);
+  assert.equal(passed.status, 0, passed.output);
+  assert.deepEqual(traces(), [], passed.output);
+
+  const failed = at.run([B]);
+  assert.equal(failed.status, 1, failed.output);
+  assert.equal(traces().length, 1, failed.output);
+});
+
+test("4.57 · when the deadline passes while files are being run one by one, the run counts as timed out, starts no further file and keeps the results so far", async (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [C]: browserSpec([{ title: "1.3 · passes", result: "pass" }]),
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const browser = (options) => {
+    if (options.files.length === 1) t.mock.timers.tick(60_000);
+    return stubBrowser(options);
+  };
+
+  const run = await runBrowserUnit({ root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser, junit: true, unitLimitMs: 60_000, hold: true });
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A, B, C], [A]], run.output);
+  assert.equal(run.timedOut, true, run.output);
+  assert.equal(run.code, 1, run.output);
+  assert.deepEqual(run.tests.map(({ file, name, result }) => ({ file, name, result })), [{ file: A, name: "1.1 · passes", result: "pass" }], run.output);
+  assert.deepEqual(parseJunit(run.junit).map(({ file, status }) => `${status} ${path.relative(at.root, file).replaceAll("\\", "/")}`).sort(), [`failed ${B}`, `passed ${A}`], run.output);
+});
+
+test("4.57 · with STORYTREE_TEST_EVIDENCE set, a run whose files were then run one by one keeps each file's own result as evidence and not the combined run's", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+  });
+
+  const run = at.run(["--full"], { env: CI });
+  const kept = evidence(at.root).map(({ unit, code, results }) => ({ unit, code, results: results.map(({ file, status }) => ({ file, status })) }));
+  assert.deepEqual(kept.toSorted((a, b) => a.code - b.code), [
+    { unit: "browser-tests", code: 0, results: [{ file: A, status: "passed" }] },
+    { unit: "browser-tests", code: 1, results: [{ file: B, status: "failed" }] },
+  ], run.output);
+});
+
+test("4.58 · a junit reporter with no destination prints the joined report on stdout, and a run says which node --test options do not reach the browser tests", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "3.1 · passes", result: "pass" }]),
+    [PLAIN]: nodeTests("2.1 · node passes"),
+  });
+  const reaching = ["--test-name-pattern=.", "--test-timeout=45000"];
+  const told = (output) => output.split("\n").filter((line) => line.includes("--test-concurrency=1"));
+
+  const named = at.run([PLAIN, A, ...reaching, "--test-concurrency=1", "--test-reporter=junit"]);
+  assert.equal(named.status, 0, named.output);
+  assert.equal(named.stdout.match(/<testsuites[\s>]/g)?.length, 1, named.output);
+  const report = /<\?xml[\s\S]*<\/testsuites>/.exec(named.stdout)[0];
+  assert.deepEqual(parseJunit(report).map(({ name, status }) => `${status} ${name}`).sort(), ["passed 2.1 · node passes", "passed 3.1 · passes"], named.output);
+
+  const whole = at.run(["--only=web", ...reaching, "--test-concurrency=1"]);
+  for (const run of [named, whole]) {
+    assert.equal(told(run.output).length, 1, run.output);
+    assert.match(told(run.output)[0], /browser/);
+    assert.doesNotMatch(told(run.output)[0], /--test-name-pattern|--test-timeout|--test-reporter/);
+  }
+});
+

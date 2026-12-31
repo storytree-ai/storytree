@@ -23,8 +23,9 @@ export const ALONE = ["packages/map-renderer/src/map/desktop-renderer-smoke.test
   "factory/plugins/micks-dev-loop/src/code-review/mutation/probe.test.ts", "factory/plugins/micks-dev-loop/src/code-review/mutation/probe-copied.test.ts",
   "factory/plugins/micks-dev-loop/src/desktop-lag.test.mjs", "factory/plugins/micks-dev-loop/src/code-review/weakening/weakening.test.ts"];
 
-export function storytreeTest(argv = process.argv.slice(2)) {
-  testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), harness: HARNESS, alone: ALONE });
+export async function storytreeTest(argv = process.argv.slice(2)) {
+  const { browserTestCommand } = await import("@storytree/browser-pictures/runner");
+  testCommand({ argv: fromFolder(argv, { root, cwd: process.env.INIT_CWD ?? process.cwd() }), root, hold: contributedHold({ root }), harness: HARNESS, alone: ALONE, browser: browserTestCommand });
 }
 
 if (startedDirectly(import.meta.url)) storytreeTest();

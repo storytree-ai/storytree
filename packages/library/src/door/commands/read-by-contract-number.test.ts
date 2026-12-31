@@ -145,7 +145,7 @@ async function threeShareANumber(t: TestContext) {
   const scanned = await library.addContract({ title: "3.2 · A scan at the depot reaches the recipient's page", edge: link.id });
   const billing = await part("Parcel billing", "Weight band");
   const billed = await library.addContract({ title: "3.2 · The invoice lists each weight in grams", capability: billing.capability.id });
-  return { ...world, sending, printed, link, scanned, billed, stories: [sending.story, tracking.story, billing.story] };
+  return { ...world, sending, printed, link, scanned, billing, billed, stories: [sending.story, tracking.story, billing.story] };
 }
 
 async function assertListedWithoutAStory(
@@ -168,7 +168,8 @@ async function assertListedWithoutAStory(
   assert.ok(line.includes((orphan.fields as { title: string }).title), `its title: ${listed}`);
   assert.match(line, /\bno (live )?story\b/i, listed);
   assert.ok(line.includes(retired), `names ${retired}: ${listed}`);
-  assert.deepEqual(stories.filter((one) => line.includes(one.id) || line.includes((one.fields as { title: string }).title)), [], `no story named for it: ${listed}`);
+  const live = stories.filter((one) => one.id !== retired);
+  assert.deepEqual(live.filter((one) => line.includes(one.id) || line.includes((one.fields as { title: string }).title)), [], `no live story named for it: ${listed}`);
 
   await assert.rejects(read(["3.2"], { field: "title", out: "title.txt" }), (error: unknown) => {
     assert.ok(error instanceof VerbRefusal, String(error));
@@ -186,6 +187,11 @@ test("17.99 · `library read <contract number>` of a shared number still lists a
 test("17.99 · `library read <contract number>` of a shared number still lists a contract whose link has been retired, saying it has no live story and naming the link, the others' lines unchanged", async (t) => {
   const world = await threeShareANumber(t);
   await assertListedWithoutAStory(world, world.scanned, world.link.id);
+});
+
+test("17.99 · `library read <contract number>` of a shared number still lists a contract whose capability is live but whose story has been retired, saying it has no live story and naming the story, the others' lines unchanged", async (t) => {
+  const world = await threeShareANumber(t);
+  await assertListedWithoutAStory(world, world.billed, world.billing.story.id);
 });
 
 test("17.99 · `library read <contract number> --project` of a shared number lists that project's contracts under its name, and the next step names --project only when another project is read", async (t) => {

@@ -220,3 +220,167 @@ test("5.9 · the lint step's package-boundaries rule reports each work name take
   assert.equal(expected.length, 2, expected.join("\n"));
   for (const problem of expected) assert.ok(reported.includes(problem), `boundaryProblems reports "${problem}", in:\n${reported.join("\n")}`);
 });
+
+async function assertTaking(t, files) {
+  const problems = await check(plant(t, {
+    ...LIBRARY,
+    ...PACKAGES,
+    ...Object.fromEntries(Object.entries(files).map(([file, [source]]) => [file, lines(...source)])),
+  }));
+  assertRefused(problems, Object.entries(files).flatMap(([file, [, names]]) => names.map((name) => [file, name])));
+}
+
+test("5.9 · re-exporting every name of a library entry, plainly or under a namespace, is refused for each work name that entry hands on, and for none of an entry that hands on no work name", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/every.ts": [['export * from "@storytree/library/commands";'], ["holdPlanChange", "overtakenSaid"]],
+    "apps/desk/src/gathered.mjs": [['export * as commands from "@storytree/library/commands";'], ["holdPlanChange", "overtakenSaid"]],
+    "packages/till/src/reads.ts": [['export * from "@storytree/library/reads";', 'export * as reads from "@storytree/library/reads";'], []],
+    "packages/till/src/records.ts": [['export * from "@storytree/work-records";', 'export * as records from "@storytree/work-records/commands";'], []],
+  });
+});
+
+test("5.9 · a work name reached through a namespace import of the library, as a value, a type or destructured, is refused; its other names and another module's namespace are not", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/spaced.ts": [
+      [
+        'import * as lib from "@storytree/library";',
+        'import * as commands from "@storytree/library/commands";',
+        "export const said = [lib.listedNotice(), lib.listedNotice(), lib.connect(), lib.ANCHOR_ID, commands.bareSaid];",
+        "export const refused = (error: unknown) => error instanceof lib.LifecycleError;",
+        "export type Views = lib.ArcView[];",
+        "export type Named = lib.Library;",
+        "export const held = () => commands.holdPlanChange;",
+        "const { sproutRule } = lib;",
+        "export { sproutRule };",
+      ],
+      ["listedNotice", "LifecycleError", "ArcView", "holdPlanChange", "sproutRule"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        'import * as shop from "@storytree/shop";',
+        'import * as records from "@storytree/work-records/commands";',
+        'import * as lib from "@storytree/library";',
+        "const own = { listedNotice: 1 };",
+        "export const said = [shop.prepCurrent, records.listedNotice, records.holdPlanChange, own.listedNotice, lib.connect];",
+      ],
+      [],
+    ],
+  });
+});
+
+test("5.9 · a work name read straight off an awaited import of the library is refused; another name, and the same read off Work records, is not", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/straight.ts": [
+      [
+        "export async function held() {",
+        '  const bare = (await import("@storytree/library/commands")).bareSaid;',
+        '  return [bare, (await import("@storytree/library/commands")).holdPlanChange, (await import("@storytree/library")).listedNotice()];',
+        "}",
+      ],
+      ["holdPlanChange", "listedNotice"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        "export async function held() {",
+        '  return [(await import("@storytree/work-records/commands")).holdPlanChange, (await import("@storytree/shop")).prepCurrent, (await import("@storytree/library")).connect];',
+        "}",
+      ],
+      [],
+    ],
+  });
+});
+
+test("5.9 · a work name destructured in the then of a library import is refused; another name, and the same destructured from Work records, is not", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/thenned.ts": [
+      [
+        'export const said = import("@storytree/library/commands").then(({ overtakenSaid, bareSaid }) => [overtakenSaid, bareSaid]);',
+        'export const held = () => import("@storytree/library/commands").then(function ({ holdPlanChange: hold }) { return hold; });',
+      ],
+      ["overtakenSaid", "holdPlanChange"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        'export const records = import("@storytree/work-records/commands").then(({ overtakenSaid }) => overtakenSaid);',
+        'export const library = import("@storytree/library").then(({ connect }) => connect);',
+        "export const own = Promise.resolve({ listedNotice: 1 }).then(({ listedNotice }) => listedNotice);",
+      ],
+      [],
+    ],
+  });
+});
+
+test("5.9 · a work name read or destructured from a binding that holds an awaited library import is refused; another name, and one read from a same-named binding of Work records, is not", async (t) => {
+  await assertTaking(t, {
+    "apps/desk/src/bound.mjs": [
+      [
+        "export async function held() {",
+        '  const lib = await import("@storytree/library/commands");',
+        "  const { overtakenSaid, wholeRecord } = lib;",
+        "  return [lib.holdPlanChange, lib.bareSaid, overtakenSaid, wholeRecord];",
+        "}",
+      ],
+      ["holdPlanChange", "overtakenSaid"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        "export async function library() {",
+        '  const lib = await import("@storytree/library");',
+        "  const { connect } = lib;",
+        "  return [connect, lib.ANCHOR_ID];",
+        "}",
+        "export async function records() {",
+        '  const lib = await import("@storytree/work-records/commands");',
+        "  const { overtakenSaid } = lib;",
+        "  return [lib.holdPlanChange, overtakenSaid];",
+        "}",
+      ],
+      [],
+    ],
+  });
+});
+
+test("5.9 · a work name taken in a type from an import of the library is refused; another name, and the same type from Work records, is not", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/typed.ts": [
+      [
+        'export type Views = import("@storytree/library").ArcView[];',
+        'export const on = (hold: import("@storytree/library").Hold) => hold;',
+        'export type Held = typeof import("@storytree/library/commands").holdPlanChange;',
+        'export type Note = import("@storytree/library/fyi").FyiNote["id"];',
+      ],
+      ["ArcView", "Hold", "holdPlanChange", "FyiNote"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        'export type Named = import("@storytree/library").Library["name"];',
+        'export type Views = import("@storytree/work-records").ArcView[];',
+        'export type Bare = typeof import("@storytree/library/commands").bareSaid;',
+      ],
+      [],
+    ],
+  });
+});
+
+test("5.9 · a work name destructured from a Promise.all of imports is refused where its own place imports the library, and not where its place imports Work records", async (t) => {
+  await assertTaking(t, {
+    "packages/till/src/together.ts": [
+      [
+        "export async function held() {",
+        '  const [{ holdPlanChange, bareSaid }, , { fyiLine: line }] = await Promise.all([import("@storytree/library/commands"), Promise.resolve(1), import("@storytree/library/fyi")]);',
+        "  return [holdPlanChange, bareSaid, line];",
+        "}",
+      ],
+      ["holdPlanChange", "fyiLine"],
+    ],
+    "packages/till/src/elsewhere.ts": [
+      [
+        "export async function held() {",
+        '  const [{ listedNotice }, { connect }] = await Promise.all([import("@storytree/work-records/commands"), import("@storytree/library")]);',
+        "  return [listedNotice, connect];",
+        "}",
+      ],
+      [],
+    ],
+  });
+});

@@ -1,4 +1,6 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
+import { wordAndWhy } from "@storytree/contract-health/reports";
+import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, type DecisionView, type Library } from "@storytree/library";
 import { oversizedSaid } from "@storytree/arc-surface/verbs";
 import { readClaims, readSessions } from "@storytree/session-management";
 import { inProject } from "@storytree/library/verbs";
@@ -37,6 +39,9 @@ export async function planAnswer(
   return typeof window === "string" ? { text: window, refused: true } : showPlan(reading, window, id, budget);
 }
 
+export type AnnotatedTree = Awaited<ReturnType<ReturnType<typeof contractHealth<Library>>["projectTree"]>>;
+type NodeHealth = AnnotatedTree["stories"][number]["health"];
+type HealthState = NodeHealth["reported"]["state"];
 type Story = AnnotatedTree["stories"][number];
 type Capability = Story["capabilities"][number];
 type PlanArc = AnnotatedTree["arcs"][number];
@@ -49,7 +54,7 @@ export type DayWindow = Parameters<Door["closedArcs"]>[0];
 async function readPlan({ library, log, project, quietMs }: PlanReading, closed: DayWindow | undefined) {
   const now = Date.now();
   const arcRead = closed === undefined ? workRecords(library).boardArcs({ from: dayOf(now, -1), to: dayOf(now, 1) }) : workRecords(library).closedArcs(closed);
-  const [tree, views, claims, inView, decisions] = await Promise.all([library.projectTree(), arcRead, readClaims(log, project, { quietMs }), readSessions(log, project, { quietMs, of: "in-view" }), library.decisions()]);
+  const [tree, views, claims, inView, decisions] = await Promise.all([contractHealth(library).projectTree(), arcRead, readClaims(log, project, { quietMs }), readSessions(log, project, { quietMs, of: "in-view" }), library.decisions()]);
   const closedOn = new Map(views.map((view) => [view.arc.id, view.closed]));
   const arcs = tree.arcs.filter((arc) => closedOn.has(arc.id));
   const priorityOf = new Map(views.map((view) => [view.arc.id, view.arc.fields.priority]));

@@ -1,3 +1,4 @@
+import { contractHealth } from "@storytree/contract-health";
 import type { Library, PluginRecordKind, Storytree, SurveyedPart } from "@storytree/library";
 import type { Composition, PartsGraph } from "@storytree/plugin-loader";
 import type { ProvidingFamily } from "@storytree/plugin-loader/switch";
@@ -100,19 +101,19 @@ export async function recordKindsMounted(): Promise<{ kinds: PluginRecordKind[];
 
 async function testedNumbersOf(cwd: string, library: Library, capability: string): Promise<{ tested: string[]; untested: string[] }> {
   const { testedNumbers, untestedContracts } = await import("@storytree/map/code-survey");
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const tested = await testedNumbers(cwd, tree, capability);
   return { tested, untested: untestedContracts(tree, capability, tested) };
 }
 
 async function placeFilesOf(cwd: string, library: Library, paths: readonly string[]): Promise<FilePlaceOf[]> {
   const { placeFiles } = await import("@storytree/map/code-survey");
-  return placeFiles(cwd, paths, await library.projectTree());
+  return placeFiles(cwd, paths, await contractHealth(library).projectTree());
 }
 
 async function levelsBehindOf(cwd: string, library: Library, parent: string, pendingOf: string | undefined): Promise<string[]> {
   const { codeSurveyReader } = await import("@storytree/map/code-survey");
-  const tree = await library.projectTree({ pendingOf });
+  const tree = await contractHealth(library).projectTree({ pendingOf });
   const holding = tree.stories.filter(({ capabilities }) => capabilities.some(({ id }) => id === parent));
   const survey = await codeSurveyReader({ checkout: "current" }).read(cwd, { ...tree, stories: holding });
   const folders = (parts: readonly SurveyedPart[]): string[] => parts.flatMap((part) => [part.folder, ...folders(part.parts)]);

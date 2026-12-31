@@ -1,4 +1,4 @@
-import type { HealthColumn, NodeHealth } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
 import { inProject } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
@@ -6,7 +6,7 @@ import type { Args } from "../args.js";
 import type { Family, Verb } from "../door.js";
 import { WHERE_USAGE, writtenFor } from "../mount.js";
 import { commandSession, person } from "../../writer.js";
-import { edgeContracts, edgeLabel, healthOf, storyEdgeLabel } from "./tree.js";
+import { edgeContracts, edgeLabel, healthOf, storyEdgeLabel, type NodeHealth } from "./tree.js";
 
 const list: Verb = {
   name: "list",
@@ -16,14 +16,14 @@ const list: Verb = {
     reads(args, [], this.usage, "name the story or capability instead: storytree contract list <story|capability>");
     const named = args.words[0];
     const library = await context.library();
-    const plan = await library.projectTree();
+    const plan = await contractHealth(library).projectTree();
     const matches = (part: { id: string; title: string }): boolean => named === undefined || part.id === named || part.title.toLowerCase() === named.toLowerCase();
     const capabilities = plan.stories.flatMap((story) => (matches(story) ? story.capabilities : story.capabilities.filter(matches)));
     if (named !== undefined && capabilities.length === 0) {
       throw new Refusal(`no story or capability "${named}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "every story and capability" }] });
     }
     const edges = await Promise.all(
-      plan.stories.filter(matches).flatMap((story) => (story.edges ?? []).map(async (edge) => ({ head: storyEdgeLabel(story, edge), contracts: await edgeContracts(library, edge) }))),
+      plan.stories.filter(matches).flatMap((story) => (story.edges ?? []).map(async (edge) => ({ head: storyEdgeLabel(story, edge), contracts: await edgeContracts(contractHealth(library), edge) }))),
     );
     const line = (contract: { title: string; id: string; health: NodeHealth }): string => `  - ${contract.title}  [${contract.id}]  ${healthOf(contract.health, plan.unverified === true)}`;
     const lines = [
@@ -47,7 +47,7 @@ const show: Verb = {
     if (contract?.type !== "contract") throw new Refusal(`no contract "${id}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "see every contract's id" }] });
     const fields = contract.fields as { title: string; capability?: string; edge?: string; description?: string };
     const titleOf = async (part: string): Promise<string | undefined> => ((await library.get(part))?.fields as { title?: string } | undefined)?.title;
-    const [owner, health] = await Promise.all([fields.capability === undefined ? edgeOf(fields.edge!) : capabilityOf(fields.capability), library.health(id)]);
+    const [owner, health] = await Promise.all([fields.capability === undefined ? edgeOf(fields.edge!) : capabilityOf(fields.capability), contractHealth(library).health(id)]);
     return {
       text: [
         `${fields.title}  [${id}]`,
@@ -82,7 +82,7 @@ const report: Verb = {
     const result = args.need("result", this.usage);
     if (result !== "red" && result !== "green") throw new Refusal(`--result is red or green, not "${result}"\nusage: storytree ${this.usage}`, { code: 2 });
     const note = args.text("note");
-    const [{ reportContract }, library] = await Promise.all([import("@storytree/library"), writtenFor(args, context, this.usage)]);
+    const [{ reportContract }, library] = await Promise.all([import("@storytree/contract-health/reports"), writtenFor(args, context, this.usage)]);
     const caller = commandSession() ?? { session: person(), harness: "person" };
     const answer = await reportContract(library, { contract, result, ...(note === undefined ? {} : { note }) }, { writer: context.writer(), ...caller });
     return { text: answer.text };
@@ -95,7 +95,7 @@ function reads(args: Args, taken: readonly string[], usage: string, instead?: st
   throw new Refusal([`--${stray} is not a flag storytree ${usage.split(" ").slice(0, 2).join(" ")} reads`, ...(instead === undefined ? [] : [instead]), `usage: storytree ${usage}`].join("\n"), { code: 2 });
 }
 
-function said(column: HealthColumn): string {
+function said(column: NodeHealth["reported"]): string {
   const state = column.state === "not-checked" ? "not checked" : column.state;
   const by = [state, ...(column.by === undefined ? [] : [`by ${column.by}`]), ...(column.at === undefined ? [] : [column.at])].join(", ");
   return column.note === undefined ? by : `${by}: ${column.note}`;

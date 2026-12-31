@@ -1,4 +1,5 @@
 import type { Library, Storytree } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
 import { inProject } from "@storytree/library/verbs";
 import { placeFiles } from "@storytree/map/code-survey";
 import { z } from "zod";
@@ -88,7 +89,7 @@ async function queueIncrement({ arc, title, objective, body, capabilities, none_
   const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
   if ("refused" in named) return named.refused;
   if (outcome === undefined) {
-    const owned = await refuseOwnedFiles(library.name, { title, objective, body, capabilities }, async (paths) => placeFiles(folder, paths, await library.projectTree()), () => library.projectTree());
+    const owned = await refuseOwnedFiles(library.name, { title, objective, body, capabilities }, async (paths) => placeFiles(folder, paths, await contractHealth(library).projectTree()), () => library.projectTree());
     if (owned !== undefined) return { text: owned, refused: true };
   }
   const before = (await workRecords(library).arcView(arc))?.state;

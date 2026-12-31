@@ -8,7 +8,8 @@ import { agentOf, harnessOfClient, SESSION_ENV, lineOf, requestOf, seenCaller, t
 import { findProject, idleAfterMs, importsOf, machineOf, readPartsOff, readStandIns, route, storytreeHome, type ImportedFolder, type LocateOptions, type Route } from "@storytree/project-and-caller";
 import { mount, offSaid, recordKinds, standIn, switchedOff } from "@storytree/plugin-loader";
 import { pluginFolder, unnamedPlugins } from "@storytree/plugin-loader/factory";
-import { heldBack, type Agent, type HealthWorkItem, type Library, type Storytree, type WriteOptions } from "@storytree/library";
+import { heldBack } from "@storytree/contract-health/reports";
+import type { Agent, Library, Storytree, WriteOptions } from "@storytree/library";
 import { VerbRefusal, WHERE_INPUTS, whereOf, writtenLibrary, type Consumer, type Verb as LibraryVerb } from "@storytree/library/verbs";
 import { NOTE_TOOLS } from "@storytree/library/commands";
 import { asReader } from "@storytree/library/reads";
@@ -152,7 +153,7 @@ export interface ToolHost {
   readonly protection?: ProtectionReader;
   readonly pipelineJobs: readonly PipelineJob[];
   readonly imports: (storytree: Storytree, project: string) => Promise<readonly ImportedFolder[]>;
-  readonly heldBack: (items: readonly HealthWorkItem[]) => string | undefined;
+  readonly heldBack: typeof heldBack;
   readonly factory?: (plugin: string) => string | undefined;
 }
 

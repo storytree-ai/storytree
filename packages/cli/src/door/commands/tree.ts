@@ -1,8 +1,11 @@
-import type { EdgeNode, NodeHealth } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
+import type { EdgeNode, Library } from "@storytree/library";
 import { inProject } from "@storytree/library/verbs";
 
 import { Refusal } from "../answer.js";
 import type { Family, Verb } from "../door.js";
+
+export type NodeHealth = Awaited<ReturnType<ReturnType<typeof contractHealth<Library>>["projectTree"]>>["stories"][number]["health"];
 
 export function healthOf(health: NodeHealth, unverified: boolean): string {
   const words = (state: string): string => state.replace("-", " ");
@@ -46,14 +49,14 @@ const view: Verb = {
   async act(args, context) {
     const named = args.words[0];
     const library = await context.library();
-    const plan = await library.projectTree();
+    const plan = await contractHealth(library).projectTree();
     const stories = named === undefined ? plan.stories : plan.stories.filter((story) => story.id === named || story.title.toLowerCase() === named.toLowerCase());
     if (named !== undefined && stories.length === 0) {
       throw new Refusal(`no story "${named}"${inProject(library.name)}`, { next: [{ command: "storytree tree", why: "every story" }] });
     }
     if (stories.length === 0) return { text: "No stories yet.", next: [{ command: "storytree library new story --title <title>", why: "add one" }] };
     const claims = await context.claims();
-    const { NOT_VERIFIED, wordAndWhy } = await import("@storytree/library");
+    const { NOT_VERIFIED, wordAndWhy } = await import("@storytree/contract-health/reports");
     const lines: string[] = [];
     const unverified = plan.unverified === true;
     for (const story of stories) {
@@ -67,7 +70,7 @@ const view: Verb = {
       });
       for (const edge of story.edges ?? []) {
         lines.push(`  ${storyEdgeLabel(story, edge)}`);
-        for (const contract of await edgeContracts(library, edge)) lines.push(`      - ${contract.title}  [${contract.id}]  ${healthOf(contract.health, unverified)}`);
+        for (const contract of await edgeContracts(contractHealth(library), edge)) lines.push(`      - ${contract.title}  [${contract.id}]  ${healthOf(contract.health, unverified)}`);
       }
     }
     return { text: lines.join("\n") };

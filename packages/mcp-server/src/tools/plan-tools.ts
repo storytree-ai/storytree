@@ -1,5 +1,7 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, STORE_LINK_DIRECTIONS, type AnnotatedTree, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
+import { ANCHOR_ID, anchorGaps, CONTRACT_DEFINITION, CONTRACT_PROOFS, CONTRACT_PLACEMENT, LONG_CONTRACT_TITLE as LONG_CONTRACT, STORE_LINK_DIRECTIONS, type StoreLink, type Library, type SurveyedPart } from "@storytree/library";
 import { z } from "zod";
+
+import { contractHealth } from "@storytree/contract-health";
 
 import { bareSaid, libraryNamed } from "@storytree/library/commands";
 import { inProject, VerbRefusal } from "@storytree/library/verbs";
@@ -12,7 +14,7 @@ import { readClaims } from "@storytree/session-management";
 import { workRecords } from "@storytree/work-records";
 import { editPlanRecord, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, listedNotice, refuseHeldPlanWrite, renumberedSaid, waitingRecord } from "@storytree/work-records/commands";
 import type { Answer, Call, Define, ToolHost } from "./server.js";
-import { anchorLine, DAY, planAnswer, type Proof } from "./plan-view.js";
+import { anchorLine, DAY, planAnswer, type AnnotatedTree, type Proof } from "./plan-view.js";
 import { quoted } from "./text.js";
 import { incrementFields, overtakesGiven, overtakesInput } from "./work-tools.js";
 
@@ -54,6 +56,7 @@ const provedBy = z
   .optional()
   .describe("The existing tests that prove it when they carry no contract number, as an imported repository's own: each a pytest node id (tests/test_api.py::TestAuth::test_login; a file or a class names every test it holds) or another runner's test or suite title");
 
+type PlanTree = Awaited<ReturnType<Library["projectTree"]>>;
 type StoredProof = NonNullable<Parameters<Library["addContract"]>[0]["proof"]>;
 
 const proof = z
@@ -189,7 +192,7 @@ function planContractTool(define: Define): void {
         await workRecords(call.library).editIncrement(increment, (stored) => ({ links: [...new Set([...(stored.links ?? []), contract])] }), call.writer);
         return ` It joins ${increment}'s links, so selecting that increment's arc rings its gate.`;
       };
-      const tree = await call.library.projectTree();
+      const tree = await contractHealth(call.library).projectTree();
       if (edge !== undefined) {
         const claims = await claimsOf(call);
         const waiting = await waitingRecord(call.library, claims, call.caller.session, edge);
@@ -243,7 +246,7 @@ function planEdgeTool(define: Define): void {
     async ({ from, to, description: about }, call) => {
       const { library, writer } = call;
       const tree = await library.projectTree();
-      const linkIn = (read: AnnotatedTree) => read.stories.flatMap((story) => story.edges ?? []).find((edge) => edge.from === from && edge.to === to);
+      const linkIn = (read: PlanTree) => read.stories.flatMap((story) => story.edges ?? []).find((edge) => edge.from === from && edge.to === to);
       const pendingOf = heldIncrement(await claimsOf(call), call.caller.session);
       const live = linkIn(tree);
       const there = live ?? linkIn(await library.projectTree({ pendingOf }));
@@ -500,7 +503,7 @@ async function editPlan(target: string, changes: Changes, call: Call, live = fal
 }
 
 async function levelsBehind({ library, folder }: Call, parent: string, pendingOf: string | undefined): Promise<string[]> {
-  const tree = await library.projectTree({ pendingOf });
+  const tree = await contractHealth(library).projectTree({ pendingOf });
   const holding = tree.stories.filter(({ capabilities }) => capabilities.some(({ id }) => id === parent));
   const survey = await codeSurveyReader({ checkout: "current" }).read(folder, { ...tree, stories: holding });
   const folders = (parts: readonly SurveyedPart[]): string[] => parts.flatMap((part) => [part.folder, ...folders(part.parts)]);
@@ -508,7 +511,7 @@ async function levelsBehind({ library, folder }: Call, parent: string, pendingOf
 }
 
 async function movedNumber(id: string, capability: string, call: Call, waits: Readonly<Record<string, unknown>> | undefined): Promise<{ title: string; tested: string[] }> {
-  const tree = await call.library.projectTree();
+  const tree = await contractHealth(call.library).projectTree();
   const titleOf = (want: string) => tree.stories.flatMap((story) => story.capabilities).find((one) => one.id === want)?.title;
   const own = (((await call.library.get(id))?.fields ?? waits) as { title?: string } | undefined)?.title ?? "";
   const from = /^(\d+\.\d+)(?![\d.])/.exec(own)?.[1];
@@ -524,7 +527,7 @@ interface DrawnStory {
 
 async function drawnBy({ library, folder, storytree, project }: Call, id: string | undefined): Promise<DrawnStory | undefined> {
   if (id === undefined) return undefined;
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   const story = tree.stories.find((one) => one.id === id);
   if (story?.mapped === undefined) return undefined;
   const imports = await importsOf(storytree, project, machineOf(storytreeHome()).id);
@@ -545,7 +548,7 @@ function claimsOf({ log, library, quietMs }: Call): ReturnType<typeof readClaims
   return readClaims(log, library.name, { quietMs });
 }
 
-function kindOf(tree: AnnotatedTree, id: string): keyof typeof EDITABLE | undefined {
+function kindOf(tree: PlanTree, id: string): keyof typeof EDITABLE | undefined {
   if (tree.arcs.some((arc) => arc.id === id)) return "arc";
   for (const story of tree.stories) {
     if (story.id === id) return "story";
@@ -581,11 +584,11 @@ function optional<T extends Record<string, unknown>>(fields: T): { [K in keyof T
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
 }
 
-function capabilityTitle(tree: AnnotatedTree, id: string): string | undefined {
+function capabilityTitle(tree: PlanTree, id: string): string | undefined {
   return tree.stories.flatMap((story) => story.capabilities).find((capability) => capability.id === id)?.title;
 }
 
-function placedSaid(tree: AnnotatedTree, id: string, number: string): string {
+function placedSaid(tree: PlanTree, id: string, number: string): string {
   const proves = (still: string): string => ` A test titled "${number} · …", or named in proved_by, ${still}proves it there under \`storytree health local\`.`;
   for (const story of tree.stories) {
     const capability = story.capabilities.find((node) => node.contracts.some((contract) => contract.id === id));
@@ -601,7 +604,7 @@ function placedSaid(tree: AnnotatedTree, id: string, number: string): string {
   return "";
 }
 
-function partOf(tree: AnnotatedTree, id: string): { kind: "capability" | "contract" | "edge"; title: string } | undefined {
+function partOf(tree: PlanTree, id: string): { kind: "capability" | "contract" | "edge"; title: string } | undefined {
   for (const capability of tree.stories.flatMap((story) => story.capabilities)) {
     if (capability.id === id) return { kind: "capability", title: capability.title };
     const contract = capability.contracts.find((node) => node.id === id);
@@ -621,6 +624,6 @@ export async function untestedOf(capability: string, { folder, library, storytre
   return { titles: untestedContracts(tree, capability, numbers), seen, ...(unreadable === undefined ? {} : { unreadable: { languages: unreadable, reads: SURVEYED_LANGUAGES } }) };
 }
 
-async function testedNumbers({ folder }: Call, capability: string, tree: Awaited<ReturnType<Library["projectTree"]>>): Promise<string[]> {
+async function testedNumbers({ folder }: Call, capability: string, tree: AnnotatedTree): Promise<string[]> {
   return testedNumbersIn(folder, tree, capability);
 }

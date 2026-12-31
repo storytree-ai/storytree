@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { Line } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
 import { placeFiles } from "@storytree/map/code-survey";
 import type { NoteRead, NoteToolContext } from "@storytree/library/commands";
 import { currentBranch, presentersOf, readClaims } from "@storytree/session-management";
@@ -76,7 +77,7 @@ export function mountTools(define: Define, verbs: readonly Verb<VerbInputs, Tool
           ...(home === undefined ? {} : { home }),
           ...(composed === undefined ? {} : { hostVerbs: async () => composed }),
           claims: () => readClaims(log, library.name, { quietMs: call.quietMs }),
-          placeFiles: async (paths) => placeFiles(folder, paths, await library.projectTree()),
+          placeFiles: async (paths) => placeFiles(folder, paths, await contractHealth(library).projectTree()),
           notesRead: () => notesRead(call),
           recordReads: (reads) => recordReads(call, reads),
           presenterOf: async (question) => (await presentersOf(log, project, [question])).get(question.id),

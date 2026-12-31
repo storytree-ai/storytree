@@ -168,4 +168,6 @@ own so the kit's other captures do not reach the app's Postgres), never with a b
 process group on a scratch `STORYTREE_HOME` (or the `home` you pass), and however the drive ends, by
 returning, throwing, passing `timeoutMs` (rejected naming the limit) or the app exiting first (rejected at
 that exit, naming its exit code or signal), it ends that group and stops the Postgres on the home's `pgdata`,
-so nothing outlives the drive.
+so nothing outlives the drive. An app closes its page before its process exits, so a drive that throws is given up to
+3 s for the app to exit by itself before it is stopped: if it does, the drive is rejected naming the exit code or
+signal, with the drive's own error as its `cause`; if the app stays up, the drive's own error rejects unchanged.

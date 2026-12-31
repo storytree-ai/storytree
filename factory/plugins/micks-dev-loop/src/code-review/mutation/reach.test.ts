@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import "../testing/no-host-factory.js";
 
 import { mutationReport, mutationText, readReach, runTests, type TestRun } from "../index.js";
-import { adding, write, browserTest, BROWSER_TEST, PACKAGE, INFRA, FACTORY } from "./testing/mutation-fixtures.js";
+import { adding, write, browserTest, BROWSER_TEST, PACKAGE, INFRA, FACTORY, SPAWNED, REPORTED } from "./testing/mutation-fixtures.js";
 
 test("20.2 · each break runs against the tests that reach its file: an untested branch survives, ranked by the files depending on it, a file no test reaches survives untried, and a file whose tests fail unbroken is not run", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-mutate-"));
@@ -237,21 +237,6 @@ test("20.2 · a break in a file one sibling test imports without noticing it run
   }
 });
 
-const SPAWNED: Record<string, string> = {
-  "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module" }),
-  "packages/tool/survey-coverage.json": JSON.stringify({ "src/size.mjs": { 3: 1 }, "src/both.mjs": { 3: 1, 4: 2 } }),
-  "packages/tool/src/size.mjs": "const size = (n) => (n > 10 ? \"big\" : \"small\");\nprocess.stdout.write(size(Number(process.argv[2])));\n",
-  "packages/tool/src/size.test.mjs": [
-    "import assert from \"node:assert/strict\";",
-    "import { execFileSync } from \"node:child_process\";",
-    "import path from \"node:path\";",
-    "import { test } from \"node:test\";",
-    "const size = (n) => execFileSync(process.execPath, [path.join(import.meta.dirname, \"size.mjs\"), String(n)], { encoding: \"utf8\" });",
-    "test(\"3.1 · sizes\", () => { assert.equal(size(11), \"big\"); assert.equal(size(5), \"small\"); });",
-  ].join("\n") + "\n",
-  "packages/tool/src/other.test.mjs": "import { test } from \"node:test\";\ntest(\"4.1 · other\", () => {});\n",
-};
-
 test("20.2 · a break in code a test runs only in a child process, which the package's coverage map credits to the test's capability, runs against that test and is caught, not reached by no test", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-spawned-"));
   try {
@@ -269,30 +254,6 @@ test("20.2 · a break in code a test runs only in a child process, which the pac
     await removeTemp(dir);
   }
 });
-
-const REPORTED: Record<string, string> = {
-  "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module", exports: { "./reporter": "./src/reporter.mjs" } }),
-  "packages/tool/src/reporter.mjs": [
-    "export default async function* passes(source) {",
-    "  let passed = 0;",
-    "  for await (const event of source) if (event.type === \"test:pass\") passed += 1;",
-    "  yield passed === 1 ? \"one\" : \"other\";",
-    "}",
-  ].join("\n") + "\n",
-  "packages/tool/src/fixture/one.mjs": "import { test } from \"node:test\";\ntest(\"one\", () => {});\n",
-  "packages/tool/src/reporter.test.mjs": [
-    "import assert from \"node:assert/strict\";",
-    "import { execFileSync } from \"node:child_process\";",
-    "import path from \"node:path\";",
-    "import { test } from \"node:test\";",
-    "const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;",
-    "test(\"reports\", () => {",
-    "  const out = execFileSync(process.execPath, [\"--test\", \"--test-reporter=@t/tool/reporter\", \"--test-reporter-destination=stdout\", \"src/fixture/one.mjs\"],",
-    "    { cwd: path.join(import.meta.dirname, \"..\"), env, encoding: \"utf8\" });",
-    "  assert.equal(out, \"one\");",
-    "});",
-  ].join("\n") + "\n",
-};
 
 test("20.2 · a break in a node:test reporter a test runs only as its `node --test` child's --test-reporter, named by its package's name, runs against that test and is caught, not reached by no test", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-reported-"));
@@ -631,6 +592,34 @@ test("20.77 · the mutation report does not choose a *.browser.test.ts file down
     assert.ok(ran.includes(node), ran.join(", "));
     assert.ok(report.planted > 0);
     assert.deepEqual({ caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { caught: report.planted, survivors: [], notRun: [] });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.77 · a *.browser.test.ts file that a package's coverage map credits to a file is not one of the tests chosen for it: beside a node test it is left out, and a break only it is credited with is not run, saying so", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-browser-credited-"));
+  try {
+    const only = "packages/tool/src/only.mjs";
+    const browser = "packages/tool/src/shown.browser.test.ts";
+    const files = {
+      "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module" }),
+      "packages/tool/survey-coverage.json": JSON.stringify({ "src/only.mjs": { 3: 1 }, "src/both.mjs": { 3: 2, 4: 1 } }),
+      [only]: "export const only = (n) => n > 10;\n",
+      "packages/tool/src/both.mjs": "export const both = (n) => n > 10;\n",
+      [browser]: "import { test } from \"@playwright/test\";\ntest(\"3.1 · shows\", () => {});\n",
+      "packages/tool/src/other.test.mjs": "import { test } from \"node:test\";\ntest(\"4.1 · other\", () => {});\n",
+    };
+    write(dir, files);
+    const reach = readReach(dir, ["packages/tool"]);
+    assert.deepEqual(reach.tests("packages/tool/src/both.mjs"), ["packages/tool/src/other.test.mjs"]);
+    assert.deepEqual(reach.tests(only), []);
+    assert.deepEqual(reach.browser?.(only), [browser]);
+    const report = await mutationReport(dir, adding({ [only]: files[only]! }));
+    assert.ok(report.ran);
+    assert.deepEqual(report.survivors, []);
+    assert.deepEqual(report.notRun.map(({ file }) => file), [only]);
+    assert.match(report.notRun[0]!.why, /only a browser test reaches the file/i);
   } finally {
     await removeTemp(dir);
   }

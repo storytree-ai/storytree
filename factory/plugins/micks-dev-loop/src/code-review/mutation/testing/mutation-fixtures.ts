@@ -29,6 +29,45 @@ export function write(dir: string, files: Record<string, string>): void {
   }
 }
 
+export const SPAWNED: Record<string, string> = {
+  "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module" }),
+  "packages/tool/survey-coverage.json": JSON.stringify({ "src/size.mjs": { 3: 1 }, "src/both.mjs": { 3: 1, 4: 2 } }),
+  "packages/tool/src/size.mjs": "const size = (n) => (n > 10 ? \"big\" : \"small\");\nprocess.stdout.write(size(Number(process.argv[2])));\n",
+  "packages/tool/src/size.test.mjs": [
+    "import assert from \"node:assert/strict\";",
+    "import { execFileSync } from \"node:child_process\";",
+    "import path from \"node:path\";",
+    "import { test } from \"node:test\";",
+    "const size = (n) => execFileSync(process.execPath, [path.join(import.meta.dirname, \"size.mjs\"), String(n)], { encoding: \"utf8\" });",
+    "test(\"3.1 · sizes\", () => { assert.equal(size(11), \"big\"); assert.equal(size(5), \"small\"); });",
+  ].join("\n") + "\n",
+  "packages/tool/src/other.test.mjs": "import { test } from \"node:test\";\ntest(\"4.1 · other\", () => {});\n",
+};
+
+export const REPORTED: Record<string, string> = {
+  "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module", exports: { "./reporter": "./src/reporter.mjs" } }),
+  "packages/tool/src/reporter.mjs": [
+    "export default async function* passes(source) {",
+    "  let passed = 0;",
+    "  for await (const event of source) if (event.type === \"test:pass\") passed += 1;",
+    "  yield passed === 1 ? \"one\" : \"other\";",
+    "}",
+  ].join("\n") + "\n",
+  "packages/tool/src/fixture/one.mjs": "import { test } from \"node:test\";\ntest(\"one\", () => {});\n",
+  "packages/tool/src/reporter.test.mjs": [
+    "import assert from \"node:assert/strict\";",
+    "import { execFileSync } from \"node:child_process\";",
+    "import path from \"node:path\";",
+    "import { test } from \"node:test\";",
+    "const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;",
+    "test(\"reports\", () => {",
+    "  const out = execFileSync(process.execPath, [\"--test\", \"--test-reporter=@t/tool/reporter\", \"--test-reporter-destination=stdout\", \"src/fixture/one.mjs\"],",
+    "    { cwd: path.join(import.meta.dirname, \"..\"), env, encoding: \"utf8\" });",
+    "  assert.equal(out, \"one\");",
+    "});",
+  ].join("\n") + "\n",
+};
+
 export const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
 
 export const browserTest = (imported: string, call: string, checks: readonly string[], title = "1.1 · shows") => [

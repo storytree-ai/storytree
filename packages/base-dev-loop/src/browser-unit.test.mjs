@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -8,6 +8,7 @@ import { runBrowserUnit } from "./browser-unit.mjs";
 import { parseJunit } from "./junit.mjs";
 import { browserCheckout, junit, table } from "./testing/browser-checkout.mjs";
 import { browserSpec, stubBrowser } from "./testing/browser-stub.mjs";
+import { unitReason } from "./unit-run.mjs";
 
 const A = "packages/web/src/a.browser.test.ts";
 const B = "packages/web/src/b.browser.test.ts";
@@ -313,3 +314,229 @@ test("4.58 · a junit reporter with no destination prints the joined report on s
   }
 });
 
+
+const alone = (output) => output.split("\n").filter((line) => line.startsWith("stub ran ") || line.includes("running each file by itself"));
+const EACH = "test harness: several browser test files ran together and one did not load: running each file by itself";
+
+test("4.57 · an error after tests have run, as a worker's teardown throwing is, fails the run and is not taken for a file that did not load, so no file is run by itself; neither is one of a run whose name pattern matches no test", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { teardown: "the worker's server did not stop" }]),
+    [B]: browserSpec([{ title: "1.2 · passes", result: "pass" }]),
+  });
+
+  const run = at.run(["--full"]);
+  assert.equal(run.status, 1, run.output);
+  assert.deepEqual(table(run.output), ["FAIL browser-tests"], run.output);
+  assert.deepEqual(alone(run.output), [`stub ran ${A} ${B}`], run.output);
+  assert.deepEqual(at.kept(), [{ file: A, name: "1.1 · passes", suites: [], status: "passed" }, { file: B, name: "1.2 · passes", suites: [], status: "passed" }], run.output);
+
+  at.newCommit();
+  const none = at.run([A, B, "--test-name-pattern=^no such title$"]);
+  assert.deepEqual(alone(none.output), [`stub ran ${A} ${B}`], none.output);
+});
+
+test("4.57 · a unit held back while others run, as with --jobs above 1, prints with its own output that of each file run by itself, saying once that it runs them so, and each failing file keeps its own trace", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · fails", result: "fail" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [C]: browserSpec([{ title: "1.3 · passes", result: "pass" }]),
+    [PLAIN]: nodeTests("2.1 · node passes"),
+  });
+  const each = [`stub ran ${A} ${B} ${C}`, EACH, `stub ran ${A}`, `stub ran ${B}`, `stub ran ${C}`];
+
+  const held = at.run(["--full", "--jobs=2"]);
+  assert.equal(held.status, 1, held.output);
+  const [, block = ""] = held.output.split("\n=== browser-tests ===\n");
+  assert.deepEqual(alone(block.split("\n=== ")[0]), each, held.output);
+  assert.deepEqual(alone(held.output), each, held.output);
+  assert.equal(globSync(".pgtest/browser-tests/*/trace.zip", { cwd: at.root }).length, 3, held.output);
+
+  at.newCommit();
+  const inTurn = at.run(["--full", "--jobs=1"]);
+  assert.deepEqual(alone(inTurn.output), each, inTurn.output);
+});
+
+test("4.57 · once the run is stopped no further file is started, the results so far are kept, and the combined run's evidence stays beside the files' own", async (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [C]: browserSpec([{ title: "1.3 · passes", result: "pass" }]),
+  });
+  const directory = path.join(at.dir, "evidence");
+
+  const run = await runBrowserUnit(
+    { root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser: stubBrowser, junit: true, evidence: { directory, unit: "browser-tests" }, unitLimitMs: 60_000, hold: true },
+    { stopped: () => at.starts().length >= 2 },
+  );
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A, B, C], [A]], run.output);
+  assert.equal(run.timedOut, false, run.output);
+  assert.equal(run.code, 1, run.output);
+  assert.deepEqual(run.tests.map(({ file, name }) => ({ file, name })), [{ file: A, name: "1.1 · passes" }], run.output);
+  assert.deepEqual(readdirSync(directory).map((folder) => JSON.parse(readFileSync(path.join(directory, folder, "result.json"), "utf8")).code).sort(), [0, 1], run.output);
+});
+
+test("4.57 · a file run by itself is killed at what is left of the unit's deadline, and the joined run counts as timed out, names each test still running by its describe block, and keeps every file's skips and the whole time", async (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.2 · is skipped", result: "skip" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [C]: browserSpec([
+      { title: "1.3 · saves", suites: ["first"], result: "open" },
+      { title: "1.3 · saves", suites: ["second"], result: "pass" },
+      { title: "1.4 · never ends", suites: ["second"], result: "hang" },
+    ]),
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const browser = (options) => {
+    if (options.files.length === 1 && options.files[0] === B) t.mock.timers.tick(62_000);
+    return stubBrowser(options);
+  };
+
+  const before = performance.now();
+  const run = await runBrowserUnit({ root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser, unitLimitMs: 70_000, hold: true });
+  const real = performance.now() - before;
+  assert.ok(real < 40_000, `the last file had 8 s of the deadline left and ran ${real} ms: ${run.output}`);
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A, B, C], [A], [B], [C]], run.output);
+  assert.equal(run.timedOut, true, run.output);
+  assert.equal(run.code, 1, run.output);
+  assert.deepEqual(run.running.map(({ file, name }) => `${path.relative(at.root, file).replaceAll("\\", "/")} › ${name}`), [`${C} › first › 1.3 · saves`, `${C} › second › 1.4 · never ends`], run.output);
+  assert.equal(run.skipped, 1, run.output);
+  assert.deepEqual(run.skippedTests.map(({ test: name }) => name), ["1.2 · is skipped"], run.output);
+  assert.ok(run.ms >= 62_000, `${run.ms} ms`);
+});
+
+test("4.57 · a run of one file that does not load starts no second time, and neither does a run of several whose deadline has passed by the time it ends", async (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ broken: "a throws as it loads", at: "self" }]),
+    [B]: browserSpec([{ hangAtExit: true }]),
+  });
+
+  const single = at.run([A]);
+  assert.equal(single.status, 1, single.output);
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A]], single.output);
+
+  const late = await runBrowserUnit({ root: at.root, files: [A, B], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser: stubBrowser, args: ["--test-reporter=junit"], unitLimitMs: 8_000, hold: true });
+  assert.equal(late.timedOut, true, late.output);
+  assert.deepEqual(at.starts().map(({ files }) => files).slice(1), [[A, B]], late.output);
+  assert.deepEqual(alone(late.output), [`stub ran ${A} ${B}`], late.output);
+  assert.match(unitReason(late, at.root), /no test had started or all had ended/);
+});
+
+test("4.56 · a browser test declared to fail is kept as passed when it fails and as failed when it passes", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · fails as declared", result: "fails-as-declared" }, { title: "1.2 · passes though declared to fail", result: "passes-though-declared" }]),
+  });
+
+  const run = at.run(["--full"]);
+  assert.equal(run.status, 1, run.output);
+  assert.deepEqual(at.kept(), [
+    { file: A, name: "1.1 · fails as declared", suites: [], status: "passed" },
+    { file: A, name: "1.2 · passes though declared to fail", suites: [], status: "failed" },
+  ], run.output);
+  assert.deepEqual(at.reds(), [{ file: A, test: "1.2 · passes though declared to fail" }], run.output);
+});
+
+test("4.56 · --set-limit for a package with no tests at all is refused saying so, and not as one whose tests are browser tests", (t) => {
+  const at = browserCheckout(t, { ...passing("pages", 1), "packages/empty/src/index.ts": "" });
+
+  const refused = at.run(["--set-limit=empty=30", "--reason=slow"]);
+  assert.equal(refused.status, 1, refused.output);
+  assert.match(refused.output, /empty has no tests, so no deadline/);
+});
+
+const locked = { skip: (process.platform === "win32" && "platform:win32: a folder's mode does not stop its removal") || (process.getuid?.() === 0 && "host:root: a folder's mode does not stop root") };
+
+test("4.56 · a browser output folder that cannot be removed after a passing run is said, and does not fail the run", locked, (t) => {
+  const at = browserCheckout(t, { [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { locked: true }]) });
+  const folders = () => globSync(".pgtest/browser-tests/*", { cwd: at.root });
+
+  try {
+    const run = at.run([A]);
+    assert.equal(run.status, 0, run.output);
+    assert.equal(folders().length, 1, run.output);
+    assert.match(run.output, /could not remove .*browser-tests/);
+  } finally {
+    for (const folder of folders()) chmodSync(path.join(at.root, folder), 0o700);
+  }
+});
+
+test("4.58 · a junit report asked for among other reporters is written where it was asked, in folders not yet there or on stderr, the others' left as named, and holds the other files' results when the browser runner writes none", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "3.1 · passes", result: "pass" }]),
+    [B]: browserSpec([{ title: "3.2 · passes", result: "pass" }, { crash: true }]),
+    [PLAIN]: nodeTests("2.1 · node passes"),
+  });
+  const temp = path.join(at.dir, "temp");
+  mkdirSync(temp);
+  const env = { TMPDIR: temp, TMP: temp, TEMP: temp };
+
+  const both = at.run([PLAIN, A, "--test-reporter=spec", "--test-reporter-destination=spec.txt", "--test-reporter=junit", "--test-reporter-destination=out/deep/report.xml"], { env });
+  assert.equal(both.status, 0, both.output);
+  assert.match(readFileSync(path.join(at.root, "spec.txt"), "utf8"), /2\.1 · node passes/);
+  assert.deepEqual(junit(at.root, path.join(at.root, "out/deep/report.xml")).rows.map(({ name }) => name), ["3.1 · passes", "2.1 · node passes"], both.output);
+  const told = both.output.split("\n").filter((line) => line.includes("does not apply"));
+  assert.equal(told.length, 1, both.output);
+  assert.match(told[0], /--test-reporter=spec does not apply/);
+  assert.doesNotMatch(told[0], /junit|destination/);
+  assert.deepEqual(readdirSync(temp).filter((name) => name.startsWith("storytree-junit-")), [], both.output);
+
+  const crashed = at.run([PLAIN, B, "--test-reporter=junit", "--test-reporter-destination=crashed.xml"]);
+  assert.equal(crashed.status, 1, crashed.output);
+  assert.deepEqual(junit(at.root, path.join(at.root, "crashed.xml")).rows.map(({ name }) => name), ["2.1 · node passes"], crashed.output);
+
+  const onError = at.run([A, "--test-reporter=junit", "--test-reporter-destination=stderr"]);
+  assert.equal(onError.status, 0, onError.output);
+  assert.doesNotMatch(onError.stdout, /<testsuites/);
+  assert.match(onError.output, /<testsuites[\s\S]*3\.1 · passes/);
+
+  const plain = at.run([A]);
+  assert.doesNotMatch(plain.output, /does not apply/);
+
+  const whole = at.run(["--only=web", "--test-reporter=junit", "--test-reporter-destination=unit.xml"]);
+  assert.match(whole.output, /browser-tests: node --test's --test-reporter=junit does not apply/);
+});
+
+test("4.58 · a junit report asked for of named browser files where result evidence is kept holds their results, and so does the evidence", (t) => {
+  const at = browserCheckout(t, { [A]: browserSpec([{ title: "3.1 · passes", result: "pass" }]) });
+  const report = path.join(at.dir, "report.xml");
+
+  const run = at.run([A, "--test-reporter=junit", `--test-reporter-destination=${report}`], { env: CI });
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(junit(at.root, report).rows.map(({ file, name, status }) => ({ file, name, status })), [{ file: A, name: "3.1 · passes", status: "passed" }], run.output);
+  assert.deepEqual(evidence(at.root).map(({ results }) => results), [[{ file: A, name: "3.1 · passes", suites: [], status: "passed" }]], run.output);
+});
+
+test("4.58 · a browser file named twice, once by its absolute path, is run once, a named glob takes none from node_modules, and given no browser runner such a file runs as any test file", (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "3.1 · passes", result: "pass" }]),
+    "packages/web/node_modules/dep/src/x.browser.test.ts": browserSpec([{ title: "9.1 · a dependency's", result: "pass" }]),
+  });
+
+  const run = at.run([A, path.join(at.root, A), "packages/web/**/*.browser.test.ts"]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A]], run.output);
+
+  at.newCommit();
+  const without = at.run([A, "--test-concurrency=1"], { browser: false });
+  assert.equal(without.status, 0, without.output);
+  assert.equal(at.starts().length, 1, without.output);
+  assert.deepEqual(at.kept().map(({ name }) => name), ["9.9 · run under node"], without.output);
+  assert.doesNotMatch(without.output, /browser tests/);
+});
+
+const signals = { skip: process.platform === "win32" && "platform:win32: a child cannot be sent SIGINT on Windows" };
+
+test("4.57 · an interrupted pnpm test starts no further browser file, neither one by one nor after the named node files", signals, (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · interrupts", result: "interrupt" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [PLAIN]: 'import { execFileSync } from "node:child_process";\nimport { test } from "node:test";\ntest("2.1 · interrupts", async () => { process.kill(Number(execFileSync("ps", ["-o", "ppid=", "-p", String(process.ppid)])), "SIGINT"); await new Promise((done) => setTimeout(done, 30_000)); });\n',
+  });
+
+  const named = at.run([PLAIN, A]);
+  assert.equal(named.status, 130, named.output);
+  assert.deepEqual(at.starts(), [], named.output);
+
+  const oneByOne = at.run([A, B]);
+  assert.equal(oneByOne.status, 130, oneByOne.output);
+  assert.deepEqual(at.starts().map(({ files }) => files), [[A, B], [A]], oneByOne.output);
+});

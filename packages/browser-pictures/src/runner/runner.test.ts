@@ -282,6 +282,7 @@ test("saved", ran("saved"));
 test("5.2 it is saved", ran("5.2 it is saved"));
 test("saved twice", ran("saved twice"));
 test("pings @home", ran("pings @home"));
+test(" padded ", ran("padded"));
 describe("grouped", () => { test("saved", ran("grouped > saved")); test("kept", ran("grouped > kept")); });
 describe("outer", () => { describe("inner", () => { test("deep", ran("outer > inner > deep")); }); });`;
 
@@ -356,4 +357,34 @@ test("5.6 · a title pattern written /source/flags picks as the expression it sp
     [["x/saved/"], []],
     [["/saved/ twice"], []],
   ]);
+});
+
+test("5.6 · a title written with spaces around it is picked by a pattern anchored to the words between them, as node picks it", async () => {
+  await picksAsNode([[["^padded$"], ["padded"]]]);
+});
+
+const shut = { skip: (process.platform === "win32" && "platform:win32: a folder's mode does not stop its reading") || (process.getuid?.() === 0 && "host:root: a folder's mode does not stop root") };
+
+test("5.5 · an empty list of title patterns runs every test of the files given, and of no other file whose path only begins with one of theirs", async () => {
+  const root = fixture("runner-unfiltered-");
+  const log = path.join(root, "ran.log");
+  const source = (title: string) => testSource(`import { appendFileSync } from "node:fs";\ntest(${JSON.stringify(title)}, () => appendFileSync(process.env.RAN_LOG, ${JSON.stringify(`${title}\n`)}));`);
+  write(root, "src/page.browser.test.ts", source("listed"));
+  write(root, "src/page.browser.test.tsx", source("a longer name's"));
+  const run = await runnerCommand({ root, files: ["src/page.browser.test.ts"], output: path.join(root, "output"), titles: [] }, { RAN_LOG: log });
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(lines(log), ["listed"], run.output);
+});
+
+test("5.5 · the command's search of the root goes into no git-ignored folder", shut, async () => {
+  const run = onePageRun("runner-ignored-", `test("runs", () => {});`);
+  write(run.root, ".gitignore", "kept-out/\n");
+  write(run.root, "kept-out/file.txt", "");
+  chmodSync(path.join(run.root, "kept-out"), 0o000);
+  try {
+    const ran = await runnerCommand(run);
+    assert.equal(ran.status, 0, ran.output);
+  } finally {
+    chmodSync(path.join(run.root, "kept-out"), 0o755);
+  }
 });

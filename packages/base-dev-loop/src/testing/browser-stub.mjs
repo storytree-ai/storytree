@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -26,16 +26,17 @@ function suite(type, title, parent, location) {
 
 function testCase(parent, file, at, entry, timeout) {
   const skipped = entry.result === "skip";
-  const node = { type: "test", id: `${file}-${at}`, title: entry.title, parent, location: { file, line: at + 1, column: 1 }, annotations: skipped ? [{ type: "skip" }] : [], tags: [], expectedStatus: skipped ? "skipped" : "passed", timeout, retries: 0, repeatEachIndex: 0, results: [] };
+  const declared = entry.result === "fails-as-declared" || entry.result === "passes-though-declared";
+  const node = { type: "test", id: `${file}-${at}`, title: entry.title, parent, location: { file, line: at + 1, column: 1 }, annotations: skipped ? [{ type: "skip" }] : [], tags: [], expectedStatus: skipped ? "skipped" : declared ? "failed" : "passed", timeout, retries: 0, repeatEachIndex: 0, results: [] };
   node.titlePath = () => [...parent.titlePath(), entry.title];
-  node.outcome = () => (skipped ? "skipped" : node.results.at(-1)?.status === "passed" ? "expected" : "unexpected");
+  node.outcome = () => (skipped ? "skipped" : node.results.at(-1)?.status === node.expectedStatus ? "expected" : "unexpected");
   node.ok = () => node.outcome() !== "unexpected";
   parent.tests.push(node);
   return node;
 }
 
 function resultOf(entry, timeout) {
-  const status = { pass: "passed", fail: "failed", skip: "skipped", timeout: "timedOut", hang: "skipped" }[entry.result];
+  const status = { pass: "passed", fail: "failed", skip: "skipped", timeout: "timedOut", hang: "skipped", open: "skipped", interrupt: "skipped", "fails-as-declared": "failed", "passes-though-declared": "passed" }[entry.result];
   const message = entry.result === "fail" ? `${entry.title} went wrong` : entry.result === "timeout" ? `Test timeout of ${timeout}ms exceeded.` : undefined;
   const error = message === undefined ? undefined : { message, stack: `Error: ${message}` };
   return { retry: 0, workerIndex: 0, parallelIndex: 0, startTime: new Date(), duration: entry.result === "timeout" ? timeout : (entry.ms ?? 5), status, error, errors: error ? [error] : [], annotations: [], attachments: [], stdout: [], stderr: [], steps: [] };
@@ -44,11 +45,27 @@ function resultOf(entry, timeout) {
 const testcase = (name, file, inside) => `<testcase name="${escaped(name)}" file="${escaped(file)}">${inside}</testcase>`;
 const failure = (message) => `<failure type="testCodeFailure" message="${escaped(message)}">${escaped(message)}</failure>`;
 
+function plannedTests({ specs, project, root, titles, timeout }) {
+  const planned = [];
+  for (const { file, spec } of specs) {
+    const inFile = suite("file", posix(path.relative(root, file)), project, { file, line: 0, column: 0 });
+    spec.forEach((entry, at) => {
+      if (entry.title === undefined) return;
+      if (titles.length > 0 && !titles.some((pattern) => new RegExp(pattern).test(entry.title))) return;
+      let parent = inFile;
+      for (const title of entry.suites ?? []) parent = parent.suites.find((child) => child.title === title) ?? suite("describe", title, parent, { file, line: 1, column: 1 });
+      planned.push({ entry, file, test: testCase(parent, file, at, entry, timeout) });
+    });
+  }
+  return planned;
+}
+
 async function run() {
   const options = JSON.parse(process.env.STUB_BROWSER_RUN);
   const root = process.cwd();
   const files = options.files.map((file) => path.resolve(root, file));
   const titles = options.titles ?? [];
+  process.stdout.write(`stub ran ${files.map((file) => posix(path.relative(root, file))).sort().join(" ")}\n`);
   appendFileSync(process.env.STUB_BROWSER_LOG, `${JSON.stringify({ files: files.map((file) => posix(path.relative(root, file))).sort(), titles, timeoutMs: options.timeoutMs })}\n`);
   if (options.output) {
     mkdirSync(path.resolve(root, options.output), { recursive: true });
@@ -68,6 +85,7 @@ async function run() {
   const specs = files.map((file) => ({ file, spec: JSON.parse(/^export const spec = (.*);$/m.exec(readFileSync(file, "utf8"))[1]) }));
   const broken = specs.flatMap(({ file, spec }) => spec.filter((entry) => entry.broken !== undefined).map((entry) => ({ file, ...entry })));
   const rows = [];
+  const also = specs.flatMap(({ spec }) => spec.filter((entry) => entry.title === undefined && entry.broken === undefined));
   let failed = broken.length > 0;
   if (broken.length > 0) {
     await tell("onBegin", config, top);
@@ -78,31 +96,33 @@ async function run() {
       rows.push(testcase(named ?? "a browser test file that did not load", named ?? root, failure(message)));
     }
   } else {
-    const planned = [];
-    for (const { file, spec } of specs) {
-      const inFile = suite("file", posix(path.relative(root, file)), project, { file, line: 0, column: 0 });
-      spec.forEach((entry, at) => {
-        if (titles.length > 0 && !titles.some((pattern) => new RegExp(pattern).test(entry.title))) return;
-        let parent = inFile;
-        for (const title of entry.suites ?? []) parent = parent.suites.find((child) => child.title === title) ?? suite("describe", title, parent, { file, line: 1, column: 1 });
-        planned.push({ entry, file, test: testCase(parent, file, at, entry, options.timeoutMs) });
-      });
-    }
+    const planned = plannedTests({ specs, project, root, titles, timeout: options.timeoutMs });
     await tell("onBegin", config, top);
     for (const { entry, file, test } of planned) {
       const result = resultOf(entry, options.timeoutMs);
       test.results.push(result);
       await tell("onTestBegin", test, result);
-      if (entry.result === "hang") {
+      if (entry.wait !== undefined) await new Promise((done) => setTimeout(done, entry.wait));
+      if (entry.result === "open") continue;
+      if (entry.result === "interrupt") process.kill(process.ppid, "SIGINT");
+      if (entry.result === "hang" || entry.result === "interrupt") {
         setInterval(() => {}, 1_000);
         await new Promise(() => {});
       }
       await tell("onTestEnd", test, result);
-      if (result.error) failed = true;
-      const inside = entry.result === "skip" ? '<skipped message=""/>' : result.error ? failure(result.error.message) : "";
+      const unexpected = test.outcome() === "unexpected";
+      if (unexpected) failed = true;
+      const inside = entry.result === "skip" ? '<skipped message=""/>' : unexpected ? failure(result.error?.message ?? result.status) : "";
       rows.push((entry.suites ?? []).reduceRight((within, name) => `<testsuite name="${escaped(name)}">${within}</testsuite>`, testcase(entry.title, file, inside)));
     }
   }
+  for (const { teardown } of also.filter((entry) => entry.teardown !== undefined && rows.length > 0)) {
+    await tell("onError", { message: `Error: ${teardown}`, stack: `Error: ${teardown}` });
+    rows.push(testcase("an error outside any test", root, failure(teardown)));
+    failed = true;
+  }
+  if (also.some((entry) => entry.crash)) process.exit(1);
+  if (options.output && also.some((entry) => entry.locked)) chmodSync(path.resolve(root, options.output), 0o500);
   if (options.results) {
     const results = path.resolve(root, options.results);
     mkdirSync(path.dirname(results), { recursive: true });
@@ -110,6 +130,10 @@ async function run() {
   }
   await tell("onEnd", { status: failed ? "failed" : "passed", startTime: new Date(), duration: 1 });
   await tell("onExit");
+  if (also.some((entry) => entry.hangAtExit)) {
+    setInterval(() => {}, 1_000);
+    await new Promise(() => {});
+  }
   process.exitCode = failed ? 1 : 0;
 }
 

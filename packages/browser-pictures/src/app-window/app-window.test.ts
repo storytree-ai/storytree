@@ -222,3 +222,24 @@ test("7.2 · a virtual display that cannot start fails naming it, the app never 
   }
   assert.equal(existsSync(record), false, "a virtual display was started where a display is named, or on another system");
 });
+
+test("7.2 · a virtual display that ends before it names its number fails saying how it ended and what it wrote, a number it names in pieces is read whole, and the call returns only once the display has ended", linux, async t => {
+  const electron = await standInElectron(t);
+  const { experimentalAppWindow } = await import("./index.js");
+  const folder = mkdtempSync(path.join(tmpdir(), "app-window-pieces-"));
+  t.after(() => removeTemp(folder));
+  const record = path.join(folder, "ended.log");
+  const stand = path.join(folder, "Xvfb");
+  environment(t, { DISPLAY: undefined, PATH: folder });
+  const opened = opensWith(electron);
+  const open = () => experimentalAppWindow({ executablePath: "electron", env: {} }, async () => {});
+
+  writeFileSync(stand, `#!/bin/sh\necho "no screens" >&2\nexit 3\n`);
+  chmodSync(stand, 0o755);
+  await assert.rejects(open(), /Xvfb could not start: it ended with 3: no screens/);
+
+  writeFileSync(stand, `#!/bin/sh\ntrap '/bin/sleep 0.5; echo ended > "${record}"; exit 0' TERM\nprintf 1 >&3\n/bin/sleep 0.3\nprintf '23\\n' >&3\nwhile :; do /bin/sleep 0.05; done\n`);
+  await open();
+  assert.equal(opened().DISPLAY, ":123");
+  assert.equal(readFileSync(record, "utf8"), "ended\n");
+});

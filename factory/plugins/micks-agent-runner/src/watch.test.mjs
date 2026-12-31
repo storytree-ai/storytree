@@ -3,7 +3,7 @@ import { execFile, spawn as spawnChild } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, posix } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -15,7 +15,7 @@ import { appHome } from "./fixtures/github-app.mjs";
 import { NO_ROOM, NO_ROOM_TEXT, ROOMY, TWO_ROOM, TWO_ROOM_TEXT } from "./fixtures/readings.mjs";
 import { GH_WRAPPER } from "./github-app.mjs";
 import { countEngines } from "./queue.mjs";
-import { LOCAL_RUNNER, MICKS_CONFIG, poolConfig, RUNNER } from "./pool-config.mjs";
+import { FACTORY, LOCAL_RUNNER, MICKS_CONFIG, poolConfig, RUNNER } from "./pool-config.mjs";
 import { adoptRequests, asRun, ensureWatcher, flipDraft, forget, hand, handedOff, handOver, handThroughLibrary, HOME, homeOf, isFixSession, lookOnGitHub, main, ownerOf, onMain, failedOnQueue, projectOf, queueOutcome, queueRemovals, readFailures, readPull, reachOf, recordVerdict, remoteCommand, RESTART, boxDefaults, jobFields, readScan, scanSetup, watchOnce } from "./watch.mjs";
 import * as watching from "./watch.mjs";
 
@@ -638,6 +638,7 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
   const home = await mkdtemp(join(tmpdir(), "lane-watch-home-"));
   t.after(() => removeTemp(home));
   const repo = join(home, "code", "storytree03");
+  const codeRepo = join(repo, "factory");
   await mkdir(join(home, ".storytree"), { recursive: true });
   await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03" }));
   const git = (...args) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -649,61 +650,73 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
   };
   await mkdir(repo, { recursive: true });
   await git("init", "-q");
-  await commit(`${RUNNER}/watch.mjs`, "watcher v1");
+  await commit(`factory/${RUNNER}/watch.mjs`, "watcher v1");
   await commit("packages/dev-loop/src/test-runner.mjs", "tests v1");
   const merges = [() => commit("packages/dev-loop/src/test-runner.mjs", "tests v2"),
-    () => commit(`${RUNNER}/watch.mjs`, "watcher v2")];
+    () => commit(`factory/${RUNNER}/watch.mjs`, "watcher v2")];
   looks = 0;
   b.looks[41] = { state: "pending", head: "h1" };
   const { codeVersion: _, ...unpinned } = watching;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(merges.length, "it restarts once its own code changes"); await merges.shift()(); } }), RESTART);
   assert.equal(looks, 2, "the test runner changed: it looked again; then its own code changed: it restarted");
 
-  await commit(`${RUNNER}/node-watch.mjs`, "node look v1");
-  const nodeMerges = [() => commit(`${RUNNER}/node-watch.mjs`, "node look v2")];
+  await commit("packages/claude-code-mod/src/index.mjs", "mod v1"), await commit("packages/library/src/index.ts", "library v1");
+  const packageMerges = [() => commit("packages/library/src/index.ts", "library v2"), () => commit("packages/claude-code-mod/src/index.mjs", "mod v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
+    sleep: async () => { assert.ok(packageMerges.length, "it restarts once a package it loads at start changes"); await packageMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 2, "the library changed: it looked again; then a package it loads at start changed: it restarted");
+
+  await commit(`factory/${RUNNER}/node-watch.mjs`, "node look v1");
+  const nodeMerges = [() => commit(`factory/${RUNNER}/node-watch.mjs`, "node look v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(nodeMerges.length, "it restarts once its node look changes"); await nodeMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its node look changed: it restarted");
 
-  await commit(`${RUNNER}/security-brief.mjs`, "security brief v1");
-  const briefMerges = [() => commit(`${RUNNER}/security-brief.mjs`, "security brief v2")];
+  await commit(`factory/${RUNNER}/security-brief.mjs`, "security brief v1");
+  const briefMerges = [() => commit(`factory/${RUNNER}/security-brief.mjs`, "security brief v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(briefMerges.length, "it restarts once its security brief changes"); await briefMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its security brief changed: it restarted");
 
-  await commit(`${RUNNER}/merge-queue.mjs`, "merge queue v1");
-  const queueMerges = [() => commit(`${RUNNER}/merge-queue.mjs`, "merge queue v2")];
+  await commit(`factory/${RUNNER}/merge-queue.mjs`, "merge queue v1");
+  const queueMerges = [() => commit(`factory/${RUNNER}/merge-queue.mjs`, "merge queue v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(queueMerges.length, "it restarts once its merge-queue steps change"); await queueMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its merge-queue steps changed: it restarted");
 
-  await commit(`${RUNNER}/flake-retry.mjs`, "flake retry v1");
-  const retryMerges = [() => commit(`${RUNNER}/flake-retry.mjs`, "flake retry v2")];
+  await commit(`factory/${RUNNER}/flake-retry.mjs`, "flake retry v1");
+  const retryMerges = [() => commit(`factory/${RUNNER}/flake-retry.mjs`, "flake retry v2")];
   looks = 0;
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(retryMerges.length, "it restarts once its flake retry changes"); await retryMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its flake retry changed: it restarted");
 
   looks = 0;
   const configured = [() => writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03", watcher: { fixesPerRed: 3 } }))];
-  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo,
     sleep: async () => { assert.ok(configured.length, "it restarts once its configuration changes"); await configured.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its configuration changed: it restarted");
 });
 
-test("4.10 · every module watch.mjs imports, directly or through another, is named in WATCH_CODE", async () => {
+test("4.10 · every module watch.mjs imports, directly or through another, its own or one another workspace package loads as it starts, is named in WATCH_CODE", async () => {
   const src = dirname(fileURLToPath(import.meta.url));
-  const reached = new Set(["watch.mjs"]);
-  for (const name of reached) {
-    const text = await readFile(join(src, name), "utf8");
-    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(posix.join(posix.dirname(name), path));
+  const reached = new Set([join(src, "watch.mjs")]);
+  for (const file of reached) {
+    const text = await readFile(file, "utf8");
+    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(join(dirname(file), path));
+    for (const [, name] of text.matchAll(/^(?:(?:import|export)\b(?!\s+type\b)[^"';]*?\bfrom\s*|import\s+)["']([^."'][^"']*)["']/gm)) {
+      const at = import.meta.resolve(name);
+      if (at.startsWith("file:") && !at.includes("/node_modules/")) reached.add(fileURLToPath(at));
+    }
   }
-  assert.ok(reached.has("queue.mjs") && reached.has("command.mjs"), `the walk followed watch.mjs's imports and theirs: ${[...reached]}`);
-  const unlisted = [...reached].filter((name) => !watching.WATCH_CODE.includes(`${RUNNER}/${name}`)).sort();
+  const paths = [...reached].map((file) => relative(FACTORY, file).replaceAll("\\", "/"));
+  assert.ok([`${RUNNER}/queue.mjs`, `${RUNNER}/command.mjs`, "../packages/claude-code-mod/src/index.mjs", "../packages/file-replacement/src/rename-into-place.ts", "../packages/base-dev-loop/src/import-graph.mjs"].every((path) => paths.includes(path)), `the walk followed watch.mjs's imports and theirs: ${paths}`);
+  const unlisted = paths.filter((path) => !watching.WATCH_CODE.includes(path)).sort();
   assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });
 

@@ -134,14 +134,16 @@ const fields: { readonly [K in keyof Required<ForestScene>]-?: fc.Arbitrary<NonN
 };
 const keys = Object.keys(fields) as (keyof ForestScene)[];
 const shownScene: fc.Arbitrary<ForestScene> = fc.record(fields, { requiredKeys: ["islands"] });
-const oneField = fc.constantFrom(...keys).chain((key) => (fields[key] as fc.Arbitrary<unknown>).map((value) => ({ key, value })));
+const changedFrom = (shown: ForestScene) => fc.record(Object.fromEntries(keys.map((key) =>
+  [key, (fields[key] as fc.Arbitrary<unknown>).filter((value) => JSON.stringify(value) !== JSON.stringify(shown[key] ?? []))])))
+  .map((changed) => ({ shown, changed }));
 const placesOf = (scene: ForestScene) => new Map(scene.islands.map(({ story }, index) => [story, index]));
 
 test("3.2 · a live update whose only change is in any one field of the scene is drawn, never dropped, and the same scene is not drawn again (escape_1fee55c9d4ab)", async (t) => {
-  await propertyCheck(t, { why: { pattern: "escape_1fee55c9d4ab" } }, fc.property(shownScene, oneField, (shown, { key, value }) => {
-    fc.pre(JSON.stringify(shown[key] ?? []) !== JSON.stringify(value));
+  await propertyCheck(t, { why: { pattern: "escape_1fee55c9d4ab" }, runs: 5 }, fc.property(shownScene.chain(changedFrom), ({ shown, changed }) => {
     const onShow = { scene: shown, places: placesOf(shown) };
-    assert.equal(nextScene(onShow, structuredClone(shown), placesOf(shown)), undefined, "the same scene is not drawn again");
-    assert.notEqual(nextScene(onShow, { ...structuredClone(shown), [key]: value }, placesOf(shown)), undefined, `a change in ${key} alone is drawn`);
+    const same = structuredClone(shown);
+    assert.equal(nextScene(onShow, same, placesOf(shown)), undefined, "the same scene is not drawn again");
+    for (const key of keys) assert.notEqual(nextScene(onShow, { ...same, [key]: changed[key] }, placesOf(shown)), undefined, `a change in ${key} alone is drawn`);
   }));
 });

@@ -6,7 +6,7 @@ import { ANCHOR_ID, CONTRACT_DEFINITION, LONG_CONTRACT_TITLE, type KnowledgeKind
 import { PR_CUTOVER_ID } from "../../map/index.js";
 import { editPlanRecord, FYI_FAMILY, heldIncrement, heldPending, heldSaid, holdNewPlan, holdPlanChange, isPlanRecordType, liveSaid, overtakenSaid, PLAN_TYPES, refuseHeldPlanWrite, renumberedSaid, waitingRecord, type NewRecord, type PlanEdit } from "../../work/index.js";
 import { fieldValue, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "../../verbs/verb.js";
-import { changes, count, decisionNamed, find } from "./data/commands.js";
+import { changes, contractsListed, contractsNumbered, count, decisionNamed, find } from "./data/commands.js";
 import { MEDIA_FAMILY } from "./media.js";
 import { decisionLinks, idsNamedBy, linkedFromLines, linkingLines, newestEntryLine, wholeRecord, withDependsOn, type Stored } from "./record-said.js";
 export { wholeRecord } from "./record-said.js";
@@ -227,7 +227,7 @@ const moveToEdges = verb({
 
 const read = verb({
   baseSet: "process_04f988e3237f · Preparing the owner's open questions",
-  command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number> [<id>…] [--linked] [--bare] [--field <name> [--out <file>]] [--project <project>]" },
+  command: { family: "library", name: "read", summary: "records, whole, in one start (--linked adds the records their id lists name); or one record's field exactly as stored; --project reads its factory's library or a project it builds", usage: "library read <id|decision number|contract number> [<id>…] [--linked] [--bare] [--field <name> [--out <file>]] [--project <project>]" },
   tool: NOT_A_TOOL,
   inputs: {
     ids: { kind: "text", word: 0, many: true, optional: true, describe: "the records' ids" },
@@ -242,7 +242,19 @@ const read = verb({
     if (out !== undefined && field === undefined) throw new VerbRefusal("--out writes one field; give --field <name> with it", { misuse: true });
     const library = await libraryNamed(context.library, project);
     const where = inProject(library.name);
-    const ids = [...new Set(await Promise.all(given.map(async (id) => (await decisionNamed(library, id)) ?? id)))];
+    const words = await Promise.all([...new Set(given)].map(async (word) => {
+      const decision = await decisionNamed(library, word);
+      const numbered = decision === undefined ? await contractsNumbered(library, word) : [];
+      return { word, id: decision ?? numbered[0]?.id ?? word, numbered };
+    }));
+    const heading = library === context.library ? [] : [`project ${library.name}:`];
+    const several = words.filter((one) => one.numbered.length > 1);
+    if (several.length > 0) {
+      const text = [...heading, ...(await Promise.all(several.map((one) => contractsListed(library, one.word, one.numbered))))].join("\n\n");
+      if (field !== undefined) throw new VerbRefusal(text);
+      return { text, next: [{ command: `library read <id>${library === context.library ? "" : " --project <project>"}`, why: "read one whole" }] };
+    }
+    const ids = [...new Set(words.map((one) => one.id))];
     const records = await Promise.all(ids.map((id) => library.get(id)));
     const missing = ids.filter((_, index) => records[index] === null);
     if (missing.length > 0) throw new VerbRefusal(missing.map((id) => `no record "${id}"${where}`).join("\n"));
@@ -267,7 +279,7 @@ const read = verb({
     const newest = await Promise.all(named.map((record) => newestEntryLine(library, record.id)));
     const shown = [...named.map((record, index) => [wholeRecord(record), ...(overtaken?.get(record.id) ?? []).map(overtakenSaid), ...parts[index]!, ...newest[index]!].join("\n")), ...linked.filter((record): record is Stored => record !== null).map(wholeRecord)];
     const note = gone.length > 0 ? [`Linked but not${where}: ${gone.join(", ")}`] : [];
-    return { text: [...(library === context.library ? [] : [`project ${library.name}:`]), ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
+    return { text: [...heading, ...shown, ...note].join("\n\n"), opened: [...named.map((record) => record.id), ...linkedIds.filter((_, index) => linked[index] !== null)] };
   },
 });
 

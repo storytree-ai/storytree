@@ -60,6 +60,57 @@ test("3.33 · under systemd on Linux the service starts its process in a scope o
   assert.deepEqual(outsideHost(node, { env: { INVOCATION_ID: "abc" }, platform: "win32" }), node);
 });
 
+const FAKE_SYSTEMD_RUN = `#!/bin/sh
+printf '%s\\n' "$@" >> "$(dirname "$0")/asked"
+shift 4
+exec "$@"
+`;
+
+const REPORTING_UNIT = `
+import { writeFileSync } from "node:fs";
+writeFileSync(process.argv[3] + "/saw", JSON.stringify({ unit: process.env.INVOCATION_ID ?? null }));
+setInterval(() => {}, 1000);
+`;
+
+test("3.33 · the service starts its process in a scope of its own when the environment it was given, or its own where it was given none, says it runs under systemd, and directly when the given one does not, though its own does", { skip: process.platform !== "linux" && "platform:linux: only Linux starts a scope, and the stand-in systemd-run is a shell script" }, async (t) => {
+  const { PATH, INVOCATION_ID } = process.env;
+  const node = process.execPath;
+  const own = (unit) => { if (unit === undefined) delete process.env.INVOCATION_ID; else process.env.INVOCATION_ID = unit; };
+  t.after(() => { process.execPath = node; process.env.PATH = PATH; own(INVOCATION_ID); });
+
+  async function started(ownUnit, given) {
+    const dir = await folder(t);
+    await writeFile(join(dir, "systemd-run"), FAKE_SYSTEMD_RUN, { mode: 0o755 });
+    const script = join(dir, "watch.mjs");
+    await writeFile(script, REPORTING_UNIT);
+    process.env.PATH = [dir, PATH].join(delimiter);
+    process.execPath = join(dir, "node");
+    own(ownUnit);
+    const stopping = new AbortController();
+    const service = poolService("watcher", { lanesDir: dir, checkout: dir, command: [node, [script, "run", dir]], pollMs: 60_000, ...(given && { env: { ...process.env, INVOCATION_ID: given.unit } }) });
+    const running = service.start({ stopping: stopping.signal, log: () => {} });
+    try {
+      const saw = await waitUntil(() => readFile(join(dir, "saw"), "utf8").catch(() => ""), 10_000, "the started command");
+      const asked = await readFile(join(dir, "asked"), "utf8").catch(() => "");
+      return { asked: asked.split("\n").filter(Boolean).map((arg) => arg.replaceAll(dir, "<dir>")), saw: JSON.parse(saw).unit };
+    } finally {
+      stopping.abort();
+      await running;
+    }
+  }
+
+  const scoped = ["--user", "--scope", "--quiet", "--collect", node, "<dir>/watch.mjs", "run", "<dir>"];
+  assert.deepEqual({
+    givenUnderSystemd: await started(undefined, { unit: "given" }),
+    givenOutside: await started("own", { unit: undefined }),
+    givenNone: await started("own", undefined),
+  }, {
+    givenUnderSystemd: { asked: scoped, saw: "given" },
+    givenOutside: { asked: [], saw: null },
+    givenNone: { asked: scoped, saw: "own" },
+  });
+});
+
 const FAKE_DISPATCHER = `
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -111,7 +162,7 @@ test("3.33 · stopping the dispatcher's service ends the dispatcher and leaves i
   await writeFile(script, FAKE_DISPATCHER);
   const stopping = new AbortController();
   const lines = [];
-  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 50 });
+  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 50, env: { ...process.env, INVOCATION_ID: undefined } });
   const running = service.start({ stopping: stopping.signal, log: (line) => lines.push(line) });
   const lane = Number(await waitUntil(async () => (await readFile(join(lanesDir, "lane.pid"), "utf8").catch(() => "")), 10_000, "the fake lane's pid"));
   const dispatcherPid = Number(await readFile(join(lanesDir, "pool.pid"), "utf8"));
@@ -138,7 +189,7 @@ appendFileSync(status, "2026-11-03T00:02:00Z dispatcher started\\n" + (runs >= 2
 `);
   const stopping = new AbortController();
   const lines = [];
-  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 20 });
+  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 20, env: { ...process.env, INVOCATION_ID: undefined } });
   const running = service.start({ stopping: stopping.signal, log: (line) => lines.push(line) });
   await waitUntil(() => lines.some((line) => line.startsWith("the dispatcher is left stopped")), 10_000, "the dispatcher held on its exit 75");
   stopping.abort();
@@ -174,7 +225,7 @@ appendFileSync(process.argv[3] + "/pool.status", "2026-11-03T00:09:00Z dispatche
   const stopping = new AbortController();
   t.after(() => stopping.abort());
   const lines = [];
-  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 20 });
+  const service = poolService("dispatcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "pool", lanesDir]], pollMs: 20, env: { ...process.env, INVOCATION_ID: undefined } });
   const running = service.start({ stopping: stopping.signal, log: (line) => lines.push(line) });
   await waitUntil(() => lines.some((line) => /left stopped: pool-stop is there/.test(line)), 10_000, "the dispatcher held for pool-stop");
   await appendFile(status, [
@@ -207,7 +258,7 @@ test("3.33 · stopping the watcher's service ends the watcher and its look loop,
   const script = join(lanesDir, "watch.mjs");
   await writeFile(script, FAKE_WATCHER);
   const stopping = new AbortController();
-  const service = poolService("watcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "run", lanesDir]], pollMs: 50 });
+  const service = poolService("watcher", { lanesDir, checkout: lanesDir, command: [process.execPath, [script, "run", lanesDir]], pollMs: 50, env: { ...process.env, INVOCATION_ID: undefined } });
   const running = service.start({ stopping: stopping.signal, log: () => {} });
   const pids = JSON.parse(await waitUntil(async () => (await readFile(join(lanesDir, "pids"), "utf8").catch(() => "")), 10_000, "the fake watcher's pids"));
   const left = new Set(Object.values(pids));

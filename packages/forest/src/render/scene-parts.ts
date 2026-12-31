@@ -1,5 +1,6 @@
-import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { StorySurvey, SurveyedPart } from "@storytree/library";
+
+import type { CapabilityWord } from "./scene.js";
 
 export type PartShare = { readonly capability: string; readonly title: string; readonly lines: number; readonly status?: CapabilityWord; readonly parked?: true; readonly description?: string };
 

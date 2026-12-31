@@ -6,6 +6,7 @@ import { forestDrawn, forestScene, MAPPED_ISLAND_CAP, MIN_ISLAND_AREA, storyNode
 import type { AnnotatedTree, Change } from "@storytree/library";
 import { globeFraming, globeHover, isGlobeDrag, markerSpot, markersApart, pickGlobe, pickIsland } from "./planet-navigation.js";
 import { sheetLayout, sheetMarkers } from "./sheet-navigation.js";
+import { drawnScene } from "./drawn-scene.js";
 import { bindPointer, type PointerEnv } from "./sheet-pointer.js";
 import { sheetPoint } from "@storytree/forest-world/planet";
 import { lightTerritories, MAPPED_FILL, PARKED_FILL, territoryLand, WORD_FILL } from "./territory-land.js";
@@ -423,7 +424,7 @@ test("3.39 an imported story is one brown island, whole: no territories, file ci
   ] };
   const files = (lines: number) => [{ path: "packages/cart/src/a.ts", lines: lines / 2 }, { path: "packages/cart/src/b.ts", lines: lines / 2 }];
   const survey = (lines: number) => ({ cart: { files: files(lines), imports: [], mapped: { folder: "/code/shop" } }, shop: { files: [{ path: "src/browse.ts", lines: 400, capability: "cap" }], imports: [] } });
-  const scene = (lines?: number, read: AnnotatedTree = tree) => forestScene(read, [], workStates([]), lines === undefined ? {} : survey(lines));
+  const scene = (lines?: number, read: AnnotatedTree = tree) => drawnScene(forestScene(read, [], workStates([]), lines === undefined ? {} : survey(lines)));
   const cart = scene(2_000).islands[0]!;
   assert.deepEqual(cart.land, { territories: [{ mapped: true, lines: 2_000 }], files: [] }, "one mapped territory, and no file circles");
   assert.equal(cart.area, 3_000, "a small imported island's land follows its lines as a built island's does: 1.5 ground units² a line");
@@ -461,7 +462,7 @@ test("3.50 an imported island draws each explored capability as a territory of i
   const tree: AnnotatedTree = { arcs: [], stories: [{ id: "app", title: "app", health, mapped: { from: "/code/app", package: ".", folders: ["."] },
     capabilities: [explored("stats", "1 · Stats page", "healthy", ["app/stats", "lib/stats.ts"]), explored("cart", "2 · Cart", "unhealthy", ["app/cart"]), explored("help", "3 · Help", "untested", ["app/help"]), explored("empty", "4 · Not found yet", "proposed", ["app/gone"]), { ...explored("later", "5 · Later", "proposed", ["app/later"]), parkedOn: [{ arc: "arc-1", title: "Later" }] }] }] };
   const files = [{ path: "app/stats/page.tsx", lines: 300, capability: "stats" }, { path: "lib/stats.ts", lines: 100, capability: "stats" }, { path: "app/cart/page.tsx", lines: 200, capability: "cart" }, { path: "app/help/page.tsx", lines: 100, capability: "help" }, { path: "app/later/page.tsx", lines: 100, capability: "later" }, { path: "app/home.tsx", lines: 1_200 }];
-  const island = forestScene(tree, [], workStates([]), { app: { files, imports: [], mapped: { folder: "/code/app" } } }).islands[0]!;
+  const island = drawnScene(forestScene(tree, [], workStates([]), { app: { files, imports: [], mapped: { folder: "/code/app" } } })).islands[0]!;
   assert.deepEqual(island.land, { territories: [
     { capability: "stats", title: "1 · Stats page", description: "1 · Stats page, explored", status: "healthy", mapped: true, lines: 400 },
     { capability: "cart", title: "2 · Cart", description: "2 · Cart, explored", status: "unhealthy", mapped: true, lines: 200 },

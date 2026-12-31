@@ -29,7 +29,7 @@ const answerVerb = verb({
 });
 const standingVerb = verb({
   consumers: ["agent"],
-  command: { family: "quality", name: "standing", summary: "the findings that still stand on an increment's change, in every slice, each with its slice and the agent that answers it, or that it is ready for the gate" },
+  command: { family: "quality", name: "standing", summary: "the findings that still stand on an increment's change, in every slice, each with its slice and the agent that answers it, and each code or test slice with no review of the current change, or that it is ready for the gate" },
   tool: servedAs("quality_standing"),
   inputs: {
     increment: { kind: "text", word: 0, describe: "the increment whose change is reviewed" },
@@ -38,8 +38,9 @@ const standingVerb = verb({
   },
   async act({ increment, drill, checkout }, context: QualityVerbContext) {
     const { drillChange, openReviews, standingOf, standingText } = await import("../index.js");
-    const { standing, unmet, failed, inconclusive, onMain, unverified } = await standingOf(await openReviews(server(context)), context.library, drill ? drillChange(increment, checkout === undefined ? undefined : resolve(context.folder, checkout)) : increment);
-    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified) };
+    const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
+    const { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } = await standingOf(await openReviews(server(context)), context.library, drill ? drillChange(increment, checkout === undefined ? undefined : resolve(context.folder, checkout)) : increment, { folder: context.folder, factory });
+    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified, unreviewed) };
   },
 });
 

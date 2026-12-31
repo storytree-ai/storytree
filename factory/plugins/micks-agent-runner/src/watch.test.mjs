@@ -334,6 +334,136 @@ test("4.69 · an owner verdict from an ordinary fix session on a red pull reques
   assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
 });
 
+const reading = (change) => readPull(pull(change), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+const askedOwner = async (t, { cap } = {}) => {
+  const b = await box(t);
+  b.enqueued = [];
+  b.options.enqueue = async (id, head) => { b.enqueued.push([id, head]); };
+  if (cap) b.options.cap = cap;
+  await handOff(b);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "owner", summary: "it needs a paid runner", question: "question_abc" });
+  b.calls.length = 0;
+  return b;
+};
+const endedOnTheQuestion = async (b) => {
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 waits on the owner's answer to question_abc"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 waits on the owner's answer to question_abc; released by the watcher"],
+  ], "its event wait is cleared naming the question and its claims let go: no owner wait, and not back on its arc");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []], "no further session, and nothing put into the merge queue");
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+};
+const draft = () => reading({ head: "h2", checks: [passed], draft: true });
+
+test("16.16 · an owner verdict ends the hand-off at the next look after its session ends, and not before, while the pull request is a draft reading pending", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = draft();
+  assert.deepEqual(b.looks[41], { state: "pending", head: "h2" });
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [], "a session still running is left to end first");
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a pending pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict ends the hand-off while the pull request reads green outside the merge queue, and does not enqueue it", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [passed] });
+  assert.deepEqual(b.looks[41], { state: "pending", head: "h1", stranded: "PR_41" });
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a green pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict ends the hand-off of a pull request the merge queue removed, and does not put it back", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [{ ...passed, completedAt: minutes(-60) }], removed: [{ createdAt: minutes(-20), reason: "failed_checks" }] });
+  assert.deepEqual([b.looks[41].state, b.looks[41].requeue], ["red", "PR_41"]);
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · an owner verdict on a hand-off held past three days ends it on the question, not back on its arc", async (t) => {
+  const b = await askedOwner(t);
+  b.tick(3 * 86_400_000 + 60_000);
+  b.looks[41] = draft();
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a pending pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict from the session that reaches the session cap ends the hand-off on the question, with no owner wait", async (t) => {
+  const b = await askedOwner(t, { cap: 1 });
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · an owner verdict ends a hand-off that conflicts with main with its sessions spent on the question, not back on its arc", async (t) => {
+  const b = await askedOwner(t, { cap: 1 });
+  b.looks[41] = conflictOn("h1");
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · a pull request that merged after an owner verdict still closes its increment as landed", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ state: "MERGED" });
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 merged"],
+    ["arc", "increment", "close", "increment_one", "--disposition", "landed", "--pr", "41"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 merged; released by the watcher", "--merged"],
+  ]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · a pull request whose head is not on its repository keeps its own handling despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [passed], cross: true, from: "mallory/storytree" });
+  assert.equal(b.looks[41].state, "foreign");
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", `PR #41's head is not on ${HOME}`],
+    ["workspace", "let-go", "41", "--reason", `PR #41's head is not on ${HOME}; released by the watcher`],
+  ], "cleared and let go for the head, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · a pull request whose increment closed withdrawn is held off the merge queue despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  const withheld = [];
+  b.options.disposition = async () => "withdrawn";
+  b.options.withhold = async (pr, repo) => { withheld.push([pr, repo]); };
+  b.looks[41] = draft();
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(withheld, [[41, HOME]], "held and dequeued");
+  assert.deepEqual(b.calls, [["workspace", "let-go", "41", "--reason", "PR #41 is not watched: increment_one closed withdrawn; released by the watcher"]], "let go for the withdrawal, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · the watcher's log names the pull request an owner verdict ends and the question it waits on, saying a green one is green and a draft pending", async (t) => {
+  for (const [look, state] of [[draft(), "pending"], [reading({ checks: [passed] }), "green"]]) {
+    const b = await askedOwner(t);
+    b.looks[41] = look;
+    b.live.clear();
+    await watchOnce(b.options);
+    assert.match(b.lines.join("\n"), new RegExp(`PR #41\\b.*\\b${state}\\b.*question_abc`), `${state}: said in the log`);
+  }
+});
+
 test("4.12 · a pull request that conflicts with main past the fix limit gets one more fix session, and no owner wait", async (t) => {
   const b = await box(t);
   await handOff(b);

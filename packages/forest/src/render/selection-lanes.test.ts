@@ -6,8 +6,8 @@ import type { ForestScene, Island } from '../index.js';
 import { forestScene, selectionLanes } from '../index.js';
 
 const island = (story: string, capabilities: string[]): Island => ({
-  story, title: story, x: 0, z: 0, key: story,
-  trees: capabilities.map(capability => ({ capability, form: 'green', contracts: 0, x: 0, z: 0, scale: 1, turn: 0 })),
+  story, title: story, place: { row: 0, slot: 0, slots: 1 }, capabilities: capabilities.length, key: story,
+  trees: capabilities.map(capability => ({ capability, form: 'green', contracts: 0 })),
 });
 const scene: ForestScene = {
   islands: [island('a', ['a1', 'a2']), island('b', ['b1']), island('c', ['c1'])],

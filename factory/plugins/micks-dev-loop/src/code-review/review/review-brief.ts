@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 
 import type { Library, PendingChange } from "@storytree/library";
 
@@ -13,10 +14,10 @@ import { ORDINARY, UNREACHABLE } from "./review-reach.js";
 import { evidenceLinks, unkeptRuns } from "./review-evidence.js";
 import { diffCrossesNoCapability, touchedCapabilities, touchedContracts } from "./review-touched.js";
 import { diffFiles, diffPackages, handedHit, LIBRARY_PACKAGE, OUT_OF_KIND_CHECK, outsideCheckouts, PLAN_PACKAGE, READING_PACKAGE, rulesCheck, slicer } from "./review-returns.js";
-import { planChanges } from "./review-git.js";
+import { carriedStore, checkoutOf, planChanges } from "./review-git.js";
 import { briefText } from "./review-text.js";
 import { keptWords, wordDrives, wordLines, wordsLive } from "./review-words.js";
-import type { Base, Brief, BriefGuardrail, PlanEntry, PluginReader, TakenRow, WorktreeChange, Writer } from "./review-types.js";
+import type { Base, Brief, BriefGuardrail, PlanEntry, PluginReader, ReadCheckout, TakenRow, WorktreeChange, Writer } from "./review-types.js";
 
 export type Pool = Awaited<ReturnType<typeof ledgerDatabase>>;
 
@@ -49,10 +50,47 @@ export async function issueBrief(source: BriefSource, library: Library, change: 
   const bound = await boundOf(source, library, state);
   const listing = await listContracts(source, library, state, bound);
   const asked = await readAsked(library, state, listing);
-  const digest = nothingNew(state, bound, listing, asked);
+  const checkouts = await readCheckouts(state);
+  const digest = await nothingNew(source.pool, state, bound, listing, asked, checkouts);
   const rest = await listRest(library, state, bound, listing);
   const since = await readSince(source.pool, state, bound, listing, rest);
-  return assemble(source.pool, library, state, bound, listing, rest, since, asked, digest);
+  return assemble(source.pool, library, state, bound, listing, rest, since, asked, digest, checkouts);
+}
+
+export async function sliceDigests(): Promise<(diff: string) => { code: string; test: string }> {
+  const code = await slicer("code");
+  const test = await slicer("test");
+  const unmoved = (diff: string) => diff
+    .split(/^(?=diff --git )/m)
+    .map((file) => file.replace(/^Binary files /m.test(file) ? /^similarity index .*$/m : /^(?:similarity index|index) .*$/gm, "").replace(/^@@ .*$/gm, "@@"))
+    .join("");
+  const digest = (diff: string) => (diff === "" ? "" : createHash("sha256").update(unmoved(diff)).digest("hex"));
+  return (diff) => ({ code: digest(code(diff)), test: digest(test(diff)) });
+}
+
+export function realCheckout(folder: string): string {
+  const top = checkoutOf(folder);
+  try {
+    return realpathSync.native(top);
+  } catch {
+    return top;
+  }
+}
+
+async function readCheckouts({ change, read, factory, halves }: Change): Promise<ReadCheckout[]> {
+  if (typeof read === "string" || read.root === undefined) return [];
+  const digests = await sliceDigests();
+  const reads = [
+    { folder: read.root, diff: read.diff, own: true as const },
+    ...(factory?.brief?.diff === undefined ? [] : [{ folder: factory.brief.folder!, diff: factory.brief.diff }]),
+    ...halves.filter(({ folder }) => folder !== ""),
+  ].map((checkout) => ({ ...checkout, folder: realCheckout(checkout.folder) }));
+  return reads
+    .filter(({ folder }, at) => reads.findIndex((other) => other.folder === folder) === at)
+    .map((checkout) => {
+      const carried = carriedStore(checkout.folder, incrementOf(change));
+      return { folder: checkout.folder, ...("own" in checkout ? { own: checkout.own } : {}), ...(carried === undefined ? {} : { carried }), ...digests(checkout.diff) };
+    });
 }
 
 async function readChange(library: Library, change: string, read: string | WorktreeChange, given: Base | undefined, plugins: PluginReader | undefined, also: readonly WorktreeChange[], writers: readonly Writer[], checkout: string | undefined) {
@@ -207,13 +245,14 @@ async function readAsked(library: Library, { slice, diff, factory, halves, pendi
   return { empty, whole, touched, answer };
 }
 
-function nothingNew({ change, diff, slice, factory, halves, pendingChanges, records }: Change, { rows, standing, unmet, unverified, failed }: Bound, { cut, ownFactory, ownHalves, contracts, words }: Listing, { answer }: Asked): string | undefined {
+async function nothingNew(pool: Pool, { change, diff, slice, factory, halves, pendingChanges, records, project }: Change, { rows, standing, unmet, unverified, failed }: Bound, { cut, ownFactory, ownHalves, contracts, words }: Listing, { answer }: Asked, checkouts: readonly ReadCheckout[]): Promise<string | undefined> {
   const ids = [...contracts, ...words].map(({ id }) => id).sort();
   const digest = slice === undefined ? undefined : createHash("sha256").update(JSON.stringify(isDrill(change)
     ? [diff, factory?.diff ?? "", halves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids, answer?.toSorted()]
     : [cut(diff), ownFactory?.diff ?? "", ownHalves.map((half) => half.diff), slice === "code" ? [pendingChanges, records] : [], ids, answer?.toSorted()])).digest("hex");
   const latest = rows.at(-1);
   if (digest !== undefined && latest?.digest === digest && standing.length + unmet.length + failed.length + unverified.length === 0) {
+    if (checkouts.length > 0) await pool.query("UPDATE quality_briefs SET brief = jsonb_set(jsonb_set(brief, '{checkouts}', $4::jsonb), '{confirmed}', to_jsonb(now())) WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(checkouts)]);
     throw new Error(`The ${slice} slice of ${unsliced(change)} has nothing new to review: its change is as review ${latest.iteration}, the last taken, read it, and no finding stands in it.`);
   }
   return digest;
@@ -265,7 +304,7 @@ async function killedReds(pool: Pool, project: string, change: string): Promise<
   return killed;
 }
 
-async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, halves, records, readings }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified, passed }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, { empty, whole, touched, answer }: Asked, digest: string | undefined): Promise<Brief> {
+async function assemble(pool: Pool, library: Library, { project, change, increment, read, diff, slice, base, rules, fields, packages, factory, halves, records, readings }: Change, { all, branchAll, apart, rounds, reset, grant, earlier, unverified, passed }: Bound, { cut, listed, contracts, ownFactory, ownHalves, guardrails, crossesNoCapability }: Listing, { handed, retired, plan }: Rest, { mark, later, newer, since, reds, properties }: Since, { empty, whole, touched, answer }: Asked, digest: string | undefined, checkouts: readonly ReadCheckout[]): Promise<Brief> {
   const coded = slice !== "test";
   const files = [...new Set(whole.flatMap(diffFiles))].sort();
   const { addedByPlan } = fields as { addedByPlan?: string[] };
@@ -306,16 +345,16 @@ async function assemble(pool: Pool, library: Library, { project, change, increme
   if (slice === "test") reported.set(brief, { ...brief, diff: later?.diff ?? diff, ...(factory === undefined ? {} : { factory: factory.brief }), ...(halves.length === 0 ? {} : { also: halves }) });
   const unkept = slice === "code" ? unkeptRuns(brief, typeof read === "string" ? undefined : read.root) : [];
   const issued = unkept.length === 0 ? brief : { ...brief, unkept };
-  await saveBrief(pool, issued, digest);
+  await saveBrief(pool, issued, digest, checkouts);
   return issued;
 }
 
-export async function saveBrief(pool: Pool, brief: Brief, digest?: string): Promise<void> {
+export async function saveBrief(pool: Pool, brief: Brief, digest?: string, checkouts: readonly ReadCheckout[] = []): Promise<void> {
   await inTransaction(pool, async (client) => {
     await client.query(
       `INSERT INTO quality_briefs (project, change, iteration, brief, drill, slice, size, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (project, change, iteration) DO UPDATE SET brief = EXCLUDED.brief, at = now(), size = EXCLUDED.size, digest = EXCLUDED.digest`,
-      [brief.project, brief.change, brief.iteration, JSON.stringify(brief), isDrill(brief.change), brief.slice ?? "whole", briefText(brief).length, digest ?? null],
+      [brief.project, brief.change, brief.iteration, JSON.stringify(checkouts.length === 0 ? brief : { ...brief, checkouts }), isDrill(brief.change), brief.slice ?? "whole", briefText(brief).length, digest ?? null],
     );
     await fileApart(client, brief.project, brief.change, brief.apart ?? []);
   });

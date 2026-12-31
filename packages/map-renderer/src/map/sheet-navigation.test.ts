@@ -8,6 +8,7 @@ import { applySheetEye, plateTransform, SHEET_FOV, SHEET_RADIUS, SHEET_TILT, she
 import { createGlobeGuide, type GlobePose } from "./globe-guide.js";
 import { focusRotation, markersApart, markerSpot } from "./planet-navigation.js";
 import { compassNorth, headingHome, libraryTilt, opensBare, seesUnderside, sheetCentre, sheetDrag, sheetHome, sheetKey, sheetKeyPan, sheetLayout, sheetMarkers, sheetOpening, sheetPan, sheetSpin, sheetPanUnder, sheetSpinTilt, sheetTilted, sheetTiltBy, sheetTwist, sheetUnder, SHEET_OPENING_TILT, TILT_STEP, withDocks } from "./sheet-navigation.js";
+import { drawnScene } from "./drawn-scene.js";
 import { sheetPoint } from "@storytree/forest-world/planet";
 import { STORY_PLATE_WIDTH } from "./nameplates.js";
 import * as navigation from "./sheet-navigation.js";
@@ -447,8 +448,8 @@ test("3.76 under every island whose docks are known each capability's knowledge 
   const { islandTerritories } = await import("@storytree/forest/territories");
   const capabilities = ["a1", "a2", "a3", "a4", "a5"];
   const land = { territories: capabilities.map((capability, i) => ({ capability, lines: 100 * (i + 1) })), files: [] };
-  const island = { story: "a", title: "a", x: 0, z: 0, key: "a", land, trees: capabilities.map((capability, i) => ({ capability, form: "green" as const, status: "healthy" as const, contracts: 1, x: i, z: 0, scale: 1, turn: 0 })) };
-  const coast = islandCoast(island), links = [{ from: "z1", to: "a1" }, { from: "a2", to: "a1" }, { from: "a3", to: "a2" }];
+  const island = { story: "a", title: "a", place: { row: 0, slot: 0, slots: 1 }, capabilities: capabilities.length, key: "a", land, trees: capabilities.map((capability) => ({ capability, form: "green" as const, status: "healthy" as const, contracts: 1 })) };
+  const coast = islandCoast(drawnScene({ islands: [island] }).islands[0]!), links = [{ from: "z1", to: "a1" }, { from: "a2", to: "a1" }, { from: "a3", to: "a2" }];
   const docks = [{ local: coast[0]![0]!, links: ["z1->a1"] }];
   const scene = { islands: [island], links }, places = new Map([["a", 0]]);
   const middleOf = (map: ReturnType<typeof islandTerritories>, capability: string) => {
@@ -497,7 +498,7 @@ test("3.109 each shared store its capabilities link is placed beside the islands
   const box = (store: (typeof layout.stores)[number]) => ({ west: store.at.x - store.width / 2, east: store.at.x + store.width / 2, south: store.at.y - store.depth / 2, north: store.at.y + store.depth / 2 });
   for (const store of layout.stores) {
     const { west, east, south, north } = box(store);
-    for (const island of scene.islands) {
+    for (const island of drawnScene(scene).islands) {
       const middle = layout.under.shelfAt(island.story)!;
       const dx = Math.max(west - middle.x, 0, middle.x - east), dy = Math.max(south - middle.y, 0, middle.y - north);
       assert.ok(Math.hypot(dx, dy) > islandCoastReach(island), `${store.address} lies on ${island.story}'s land`);

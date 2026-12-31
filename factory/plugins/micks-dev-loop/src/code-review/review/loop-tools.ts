@@ -19,13 +19,14 @@ export function loopTools(define: DefineTool): void {
     const leaks = answer === "fixed" ? await restartOnLeaks(library, ledger, [hit]) : [];
     return { text: [`Answered hit ${hit}: ${answer}.`, ...leaks].join("\n"), data: { hit, answer } };
   }, AGENT_WRITES);
-  define("quality_standing", "The findings that still stand on an increment's change, in every slice it is reviewed in, each with its slice and the agent that answers it, or that it is ready for the gate.", z.object({
+  define("quality_standing", "The findings that still stand on an increment's change, in every slice it is reviewed in, each with its slice and the agent that answers it, and each code or test slice with no review of the current change, or that it is ready for the gate.", z.object({
     increment: z.string().min(1).describe("The increment whose change is reviewed"),
     drill: z.boolean().optional().describe("The findings standing on the increment's red-team drill instead of its own change"),
     worktree: z.string().optional().describe("With drill, the scratch worktree whose drill's findings stand"),
-  }), async ({ increment, drill, worktree }, { library, storytree }) => {
-    const { standing, unmet, failed, inconclusive, onMain, unverified } = await standingOf(await openReviews(storytree), library, drill === true ? drillChange(increment, worktree) : increment);
-    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified), data: { standing, unmet, failed, inconclusive, onMain, unverified } };
+  }), async ({ increment, drill, worktree }, { library, storytree, folder }) => {
+    const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
+    const { standing, unmet, failed, inconclusive, onMain, unverified, unreviewed } = await standingOf(await openReviews(storytree), library, drill === true ? drillChange(increment, worktree) : increment, { folder: folder ?? process.cwd(), factory });
+    return { text: standingText(standing, unmet, failed, inconclusive, onMain, unverified, unreviewed), data: { standing, unmet, failed, inconclusive, onMain, unverified, ...(unreviewed.length === 0 ? {} : { unreviewed }) } };
   }, AGENT);
   define("quality_grant", "Record the owner's settled answer granting a capped change one more review: the next brief runs once past the review bound, naming the grant (contract 17.13).", z.object({
     increment: z.string().min(1).describe("The increment whose change is capped"),

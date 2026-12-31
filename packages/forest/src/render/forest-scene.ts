@@ -1,22 +1,20 @@
-import { PLACE_WIDTH, type CapabilityWord, type ForestScene as WorldScene, type Island, type PlacedTree, type Plumbing, type PlumbingKind, type TreeForm } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, Change, StorySurvey } from "@storytree/library";
 import { linkedStores } from "@storytree/map/stores";
 
-import { grove, type PartStates } from "../capability-tree/capability-tree.js";
-import { islandArea, mappedArea, MIN_ISLAND_AREA, unsurveyedArea } from "../planet-places/island-growth.js";
+import { grove, type PartStates, type TreeForm } from "../capability-tree/capability-tree.js";
+import { rowOf } from "../planet-places/planet-places.js";
 import { storyNodes } from "../story-nodes/story-nodes.js";
 import type { ForestPin } from "./page.js";
 import { sceneParts, type SceneParts } from "./scene-parts.js";
+import type { CapabilityWord, ForestScene as IslandScene, Island, PlacedTree, Plumbing, PlumbingKind } from "./scene.js";
 import { insideOf, plannedTops, rolledWord, topParts, type TopPart } from "./top-parts.js";
 
-export { PLACE_WIDTH };
 export type { Island, PlacedTree };
 
 export type SceneEdge = { readonly from: string; readonly to: string; readonly contracts: readonly string[] };
 export type SceneContracts = { readonly capability: string; readonly contracts: readonly string[] };
-export type ForestScene = WorldScene & { readonly edges?: readonly SceneEdge[]; readonly contracts?: readonly SceneContracts[]; readonly parts?: readonly SceneParts[]; readonly pins?: readonly ForestPin[] };
+export type ForestScene = IslandScene & { readonly edges?: readonly SceneEdge[]; readonly contracts?: readonly SceneContracts[]; readonly parts?: readonly SceneParts[]; readonly pins?: readonly ForestPin[] };
 
-const FLAT_SPREAD = Math.sqrt(MIN_ISLAND_AREA / 318);
 export interface ForestDrawn {
   surface: "forest";
   stories: string[];
@@ -28,11 +26,13 @@ export interface ForestDrawn {
 export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, "type" | "action" | "recordId">[], states: PartStates, survey: Readonly<Record<string, StorySurvey>> = {}, pins: readonly ForestPin[] = []): ForestScene {
   const nodes = new Map(storyNodes(tree, history, survey).map((node) => [node.id, node]));
   const tops = new Map(tree.stories.flatMap((story) => [[story.id, (story.mapped === undefined ? plannedTops : topParts)(story.id, story.capabilities, survey[story.id])] as const]));
+  const places = new Map([...nodes.values()].map(({ id, place }) => [id, rowOf(place)]));
+  const widths = new Map<number, number>();
+  for (const { row } of places.values()) widths.set(row, (widths.get(row) ?? 0) + 1);
   const islands = tree.stories.map((story): Island => {
-    const node = nodes.get(story.id);
     const trees = grove(story, states);
-    const x = (node?.at.x ?? 0) * PLACE_WIDTH * FLAT_SPREAD;
-    const z = (node?.at.y ?? 0) * PLACE_WIDTH * FLAT_SPREAD;
+    const { row, slot } = places.get(story.id)!;
+    const slots = widths.get(row)!;
     const contractsOf = new Map(story.capabilities.map(({ id, contracts }) => [id, contracts.length]));
     const placed = trees.map(({ capability, form, status }): PlacedTree => ({
       capability,
@@ -41,9 +41,12 @@ export function forestScene(tree: AnnotatedTree, history: readonly Pick<Change, 
       contracts: capability === undefined ? 0 : (contractsOf.get(capability) ?? 0),
     }));
     const land = story.mapped === undefined ? landOf(story.capabilities, survey[story.id], tops.get(story.id) ?? []) : mappedLand(story.capabilities, survey[story.id], tops.get(story.id) ?? []);
-    const area = story.mapped !== undefined ? mappedArea(land!.territories.reduce((sum, { lines }) => sum + lines, 0)) : land === undefined || land.files.length === 0 ? unsurveyedArea(story.capabilities.length) : islandArea(land.files.reduce((sum, { lines }) => sum + lines, 0));
-    const key = JSON.stringify([story.title, x, z, placed.map(({ capability, form, status, contracts }) => [capability, form, status, contracts]), land?.territories, area]);
-    return { story: story.id, title: story.title, x, z, trees: placed, ...(land === undefined ? {} : { land }), area, key };
+    const files = survey[story.id]?.files ?? [];
+    const lines = files.length === 0 ? undefined : files.reduce((sum, file) => sum + file.lines, 0);
+    const capabilities = story.capabilities.length;
+    const imported = story.mapped !== undefined;
+    const key = JSON.stringify([story.title, slot - (slots - 1) / 2, row, placed.map(({ capability, form, status, contracts }) => [capability, form, status, contracts]), land?.territories, capabilities, imported, lines]);
+    return { story: story.id, title: story.title, place: { row, slot, slots }, ...(lines === undefined ? {} : { lines }), capabilities, ...(imported ? { imported } : {}), trees: placed, ...(land === undefined ? {} : { land }), key };
   });
   const plumbing = plumbingCalls(tree, survey);
   const topOf = new Map([...tops.values()].flat().flatMap((top) => insideOf(top).map((member) => [member, top.id] as const)));

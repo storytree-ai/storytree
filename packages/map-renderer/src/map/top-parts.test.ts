@@ -5,6 +5,7 @@ import { workStates } from "@storytree/arc-surface";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { AnnotatedTree, StorySurvey } from "@storytree/library";
 import { forestScene } from "@storytree/forest";
+import { drawnScene } from "./drawn-scene.js";
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, status: CapabilityWord, covers: string[], more: { dependsOn?: string[]; parkedOn?: { arc: string; title: string }[] } = {}) =>
@@ -34,7 +35,7 @@ test("3.50 · an imported island's capabilities sharing a top folder are drawn a
     { capability: "main", title: "src/main.ts", status: "untested", mapped: true, lines: 40 },
     { mapped: true, lines: 500 },
   ], "two top parts where their first capability stood, red because one inside is, grey because both inside are parked; the lone capability keeps its own territory; one brown rest");
-  assert.equal(scene.islands[0]!.area, forestScene({ ...tree, stories: [{ ...tree.stories[0]!, capabilities: tree.stories[0]!.capabilities.map(({ covers: _covers, ...capability }) => capability) }, tree.stories[1]!] }, [], workStates([]), survey).islands[0]!.area, "grouping moves no land");
+  assert.equal(drawnScene(scene).islands[0]!.area, drawnScene(forestScene({ ...tree, stories: [{ ...tree.stories[0]!, capabilities: tree.stories[0]!.capabilities.map(({ covers: _covers, ...capability }) => capability) }, tree.stories[1]!] }, [], workStates([]), survey)).islands[0]!.area, "grouping moves no land");
 
   const flat = forestScene({ ...tree, stories: [{ ...tree.stories[0]!, capabilities: tree.stories[0]!.capabilities.filter(({ id }) => id !== "form" && id !== "cache") }] }, [], workStates([]), survey);
   assert.deepEqual(flat.islands[0]!.land!.territories.map(({ capability }) => capability), ["button", "store", "main", undefined], "a capability alone in its top folder is drawn as itself: a flat island is unchanged");

@@ -5,6 +5,7 @@ import { Window } from "happy-dom";
 import { drawingOf, drillDown, forestScene, type ForestReadingOptions, type ForestScene } from "@storytree/forest";
 import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, Change, StorySurvey } from "@storytree/library";
 
+import { drawnScene } from "../map/drawn-scene.js";
 import { storyPanel } from "../story-panel/panel-state.js";
 import { openProjectMap, type ForestGlobe } from "./project-map.js";
 
@@ -76,7 +77,7 @@ function setup(options: { tree?: AnnotatedTree; drawing?: ReturnType<typeof read
 const readShape = (drawing: ReturnType<typeof drawingOf>) => ({ survey: drawing.survey, created: drawing.created.map((recordId) => ({ type: "story" as const, action: "created" as const, recordId })), states: { part: (id: string) => drawing.parts[id] ?? "planned" as const } });
 
 const shop = planOf(story("story_a", [capability("cap_a1"), capability("cap_a2", { dependsOn: ["cap_a1"] })]), story("story_b", [capability("cap_b1")]));
-const shape = (scene: ForestScene) => scene.islands.map((island) => [island.story, island.area, Math.sign(island.x)]);
+const shape = (scene: ForestScene) => drawnScene(scene).islands.map((island) => [island.story, island.area, Math.sign(island.x)]);
 const survey: Record<string, StorySurvey> = { story_a: { files: [{ path: "src/a.ts", lines: 120, capability: "cap_a1" }], imports: [] } };
 
 test("14.2 · a project's map draws the kept tree at once with the drawing kept beside it: the scene is the kept tree drawn with the kept created order, parts and survey, and its story nodes' places", () => {

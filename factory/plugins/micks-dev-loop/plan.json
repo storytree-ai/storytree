@@ -1927,7 +1927,7 @@
         },
         {
           "title": "15.91 · A plan's brief is refused, naming each fault, when the section \"## His words to drive\" of the increment's body holds a line with no quoted words, a line with no place, or text that is neither a line nor a place",
-          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. The section is a list: each top bullet quotes the owner's words and says what they say should be true, and each indented bullet under it is one place it applies (a screen, level or state). It is refused before the build so that no line is dropped in silence. An increment with no such section is briefed as before.",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. The section is a list: each top bullet quotes the owner's words and says what they say should be true, and each indented bullet under it is one place it applies (a screen, level or state, or an answer read aloud). It is refused before the build so that no line is dropped in silence. An increment with no such section is briefed as before.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can brief plans with well and badly formed sections and read which are refused and the message."
@@ -1959,7 +1959,7 @@
         },
         {
           "title": "15.95 · From the trial's last day the lines of the owner's words are drives no longer: no plan or code brief reads the section, and one a review already listed no longer stands, waits for an answer or is briefed to a drive agent, while what was recorded stays",
-          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D4. The day is a constant in the code, 2027-01-11 in Sydney, until the hearing drive (increment_40219d1fcd7c) moves it to a week after both seeing and hearing can be checked (D3).",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D4. The day is a constant in the code, 2027-01-08 in Sydney: a week after 2027-01-01, when both seeing and hearing could be checked (D3; increment_40219d1fcd7c).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can set the clock either side of the day and read the briefs, the standing drives and the stored reading."
@@ -1995,6 +1995,46 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
+          }
+        },
+        {
+          "title": "15.100 · `quality hear <increment> --ask @file` starts the voice door of the named factory folder, on the branch's storytree, against a copy of the box's library databases and the door's own database taken as it starts, asks it the file's steps in order and saves each answer whole to its own file in the increment's pictures folder, printing each file's name and never the text",
+          "description": "ADR-1651 (storytree increment_40219d1fcd7c, arc_3e5087314609), a one-week trial. A step is one of the door's tools with its arguments, or a storytree command run on the copy, which is how a drive brings the backlog to a state (a planted duplicate, a thing marked heard). All steps go to the one started door, writes on, so what he has already heard is left out as it is for him. An answer the door gives as an error is saved and named as one. The factory folder is `--factory`, else the box's configured one.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start a stand-in door over a small Postgres 16 cluster, ask steps of both kinds and read the saved answers and the printed lines."
+          }
+        },
+        {
+          "title": "15.101 · A `quality hear` run changes nothing in the databases it copies and its door can reach neither them nor any network, and no copy is left on disk or in memory when it ends, fails or is killed",
+          "description": "ADR-1651 (storytree increment_40219d1fcd7c, arc_3e5087314609), a one-week trial. The copy lives in memory inside a sandbox (bubblewrap) with no network and a read-only view of the disk, so it ends with the run however the run ends. ADR-1651 D6.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can compare the source before and after, have the stand-in door try the source's socket and the network, kill a run part way and look for what is left."
+          }
+        },
+        {
+          "title": "15.102 · `quality hear` refuses, starting nothing, a step file that is not a list of steps, naming each step at fault, a factory folder with no voice door, and a computer without bubblewrap or Postgres 16's tools, naming what is missing",
+          "description": "ADR-1651 (storytree increment_40219d1fcd7c, arc_3e5087314609), a one-week trial. Hearing runs on the Mint box alone, where the libraries are.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give bad step files, a folder with no door and an empty tool path, and read each refusal."
+          }
+        },
+        {
+          "title": "15.103 · An answer on a line of the owner's words may give the text it heard as its evidence, `heard`, naming the saved files, in place of a picture; one naming a file that is missing or empty, and one on any other drive, is refused, recording nothing, and what is taken is stored, printed and judged against the bound as heard text",
+          "description": "ADR-1651 (storytree increment_40219d1fcd7c, arc_3e5087314609), a one-week trial. `pictures` stays required for every other drive (15.29). A failure whose evidence is heard text is the change's own, never read as another change's for its lack of pictures.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take answers with heard files, none, a missing one and one on a guardrail, and read what is stored, printed and standing."
+          }
+        },
+        {
+          "title": "15.104 · When a review lists a line of the owner's words, the drives brief says how a place he hears is driven: the `quality hear` command to run, with the change's own factory folder when it has one, that the saved text is judged against his words there, and that the text stays on the box",
+          "description": "ADR-1651 (storytree increment_40219d1fcd7c, arc_3e5087314609), a one-week trial. The brief names the factory worktree the review read, so a change to the voice door is heard as changed. A change with no factory half is heard through the box's configured door.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the drives brief of a change with a factory half and of one without."
           }
         }
       ]

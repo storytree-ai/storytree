@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { restartLimit } from "@storytree/app/updates/restart-limit";
 import { connect, type Storytree } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
+import { removeTemp } from "@storytree/test-waits";
 
 import { appLog } from "./app-log.js";
 import { askToReportErrors, mainErrorRecords, reportBox } from "./main-error-records.js";
@@ -310,7 +311,7 @@ test("9.8 · on a table the earlier release made, window errors are rows too, an
 
 test("9.5 · when the library cannot take a window error, app.log keeps it, says the library missed it, and nothing more is thrown or rejected", async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), "page-error-records-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTemp(dir));
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => unhandled.push(reason);
   process.on("unhandledRejection", onUnhandled);

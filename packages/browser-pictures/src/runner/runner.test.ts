@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, scaled } from "@storytree/test-waits";
 
 import { browserTests } from "./index.js";
 import { parseXml, testcases } from "../testing/junit-read.js";
@@ -273,4 +274,77 @@ test("5.6 · a title pattern that matches no test passes with nothing run and no
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(run.ran, []);
   assert.deepEqual(testcases(parseXml(readFileSync(run.results, "utf8"))), []);
+});
+
+const TITLES = `
+const ran = name => () => appendFileSync(process.env.RAN_LOG, name + "\\n");
+test("saved", ran("saved"));
+test("5.2 it is saved", ran("5.2 it is saved"));
+test("saved twice", ran("saved twice"));
+test("pings @home", ran("pings @home"));
+describe("grouped", () => { test("saved", ran("grouped > saved")); test("kept", ran("grouped > kept")); });
+describe("outer", () => { describe("inner", () => { test("deep", ran("outer > inner > deep")); }); });`;
+
+const sameTitles = once(async () => {
+  const root = fixture("runner-exact-");
+  write(root, "src/words.browser.test.ts", testSource(`import { appendFileSync } from "node:fs";\nconst describe = (name, body) => test.describe(name, body);${TITLES}`));
+  write(root, "words.test.mjs", `import { appendFileSync } from "node:fs";\nimport { describe, test } from "node:test";${TITLES}\n`);
+  let count = 0;
+  const node = (patterns: string[]) => {
+    const log = path.join(root, `node-${count += 1}.log`);
+    const env: NodeJS.ProcessEnv = { ...process.env, RAN_LOG: log };
+    delete env.NODE_TEST_CONTEXT;
+    const run = spawnSync(process.execPath, ["--test", ...patterns.map(pattern => `--test-name-pattern=${pattern}`), "words.test.mjs"], { cwd: root, env, encoding: "utf8", timeout: scaled(60_000) });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    return lines(log);
+  };
+  const runner = async (titles: string[]) => {
+    const log = path.join(root, `runner-${count += 1}.log`);
+    const results = path.join(root, `results-${count}.xml`);
+    const run = await runnerCommand({ root, files: ["src/words.browser.test.ts"], output: path.join(root, "output"), results, titles }, { RAN_LOG: log });
+    assert.equal(run.status, 0, run.output);
+    return { ran: lines(log), output: run.output, results: () => testcases(parseXml(readFileSync(results, "utf8"))) };
+  };
+  return { node, runner };
+});
+
+async function picksAsNode(cases: [string[], string[]][]): Promise<void> {
+  const { node, runner } = await sameTitles();
+  for (const [patterns, picked] of cases) {
+    const said = patterns.join(" and ");
+    assert.deepEqual(node(patterns), picked, `what node picks with ${said}`);
+    const { ran, output } = await runner(patterns);
+    assert.deepEqual(ran, picked, `${said}:\n${output}`);
+  }
+}
+
+test("5.6 · a title pattern anchored to a title picks each test whose own title it is, in a suite or out, never one that only ends with those words after a space, and reports no other", async () => {
+  await picksAsNode([
+    [["^saved$"], ["grouped > saved", "saved"]],
+    [["^saved"], ["grouped > saved", "saved", "saved twice"]],
+    [["^ saved"], []],
+    [["^pings @home$"], ["pings @home"]],
+  ]);
+  const { runner } = await sameTitles();
+  const { results, output } = await runner(["^saved$"]);
+  assert.deepEqual(results().map(({ name, suites, status }) => [...suites, name, status].join(" > ")).sort(), ["grouped > saved > passed", "saved > passed"], output);
+});
+
+test("5.6 · a title pattern picks by a test's full name with its suites, and by a suite's own or full name every test in it, but not by the tail of a full name", async () => {
+  await picksAsNode([
+    [["^grouped saved$"], ["grouped > saved"]],
+    [["^grouped$"], ["grouped > kept", "grouped > saved"]],
+    [["^inner$"], ["outer > inner > deep"]],
+    [["^outer inner$"], ["outer > inner > deep"]],
+    [["^outer inner deep$"], ["outer > inner > deep"]],
+    [["^inner deep$"], []],
+    [["^inner$", "^saved twice$"], ["outer > inner > deep", "saved twice"]],
+  ]);
+});
+
+test("5.6 · a title pattern never picks a test by its file's path", async () => {
+  await picksAsNode([
+    [["words\\.browser"], []],
+    [["^src"], []],
+  ]);
 });

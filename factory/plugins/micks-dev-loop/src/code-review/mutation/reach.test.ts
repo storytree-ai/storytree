@@ -618,3 +618,30 @@ test("20.77 · the mutation report does not judge a node test file some of whose
     await removeTemp(dir);
   }
 });
+
+test("20.77 · the mutation report does not choose a *.browser.test.ts file downstream for running a command the changed file declares: the node test running it is the one chosen and catches the break, and no browser test runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-browser-command-"));
+  try {
+    const file = "packages/library/src/verbs.mjs";
+    const node = "packages/cli/src/command.test.mjs";
+    const files = {
+      "packages/library/package.json": JSON.stringify({ name: "@t/library", type: "module" }),
+      [file]: "export const greet = { command: { family: \"adr\", name: \"greet\" }, act: (n) => n > 10 };\n",
+      "packages/library/src/verbs.test.mjs": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { greet } from \"./verbs.mjs\";\ntest(\"answers\", () => { assert.equal(typeof greet.act(1), \"boolean\"); });\n",
+      "packages/cli/package.json": JSON.stringify({ name: "@t/cli", type: "module", dependencies: { "@t/library": "workspace:*" } }),
+      [node]: "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { greet } from \"../../library/src/verbs.mjs\";\nconst argv = [\"adr\", \"greet\"];\ntest(\"runs the command\", () => { assert.equal(argv.length, 2); assert.equal(greet.act(20), true); });\n",
+      "packages/cli/src/command.browser.test.ts": "import { expect, test } from \"@playwright/test\";\nconst argv = [\"adr\", \"greet\"];\ntest(\"1.1 · runs the command\", () => { expect(argv.length).toBe(2); });\n",
+    };
+    write(dir, files);
+    assert.deepEqual(readReach(dir, ["packages/library", "packages/cli"]).downstream(file), [node]);
+    const ran: string[] = [];
+    const report = await mutationReport(dir, adding({ [file]: files[file]! }), [], { run: (root, tests, ...rest) => { ran.push(...tests); return runTests(root, tests, ...rest); } });
+    assert.ok(report.ran);
+    assert.deepEqual(ran.filter((one) => BROWSER_TEST.test(one)), []);
+    assert.ok(ran.includes(node), ran.join(", "));
+    assert.ok(report.planted > 0);
+    assert.deepEqual({ caught: report.caught, survivors: report.survivors, notRun: report.notRun }, { caught: report.planted, survivors: [], notRun: [] });
+  } finally {
+    await removeTemp(dir);
+  }
+});

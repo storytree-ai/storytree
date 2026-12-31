@@ -348,3 +348,12 @@ test("5.6 · a title pattern never picks a test by its file's path", async () =>
     [["^src"], []],
   ]);
 });
+
+test("5.6 · a title pattern written /source/flags picks as the expression it spells, with its flags, and one with text before the first slash or after the flags is taken as written", async () => {
+  await picksAsNode([
+    [["/^SAVED$/i"], ["grouped > saved", "saved"]],
+    [["/^saved twice$/"], ["saved twice"]],
+    [["x/saved/"], []],
+    [["/saved/ twice"], []],
+  ]);
+});

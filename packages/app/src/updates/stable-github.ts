@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/map-renderer/actions";
-import type { HealthRun, Library } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
+import type { Library } from "@storytree/library";
 import { frictionRecords } from "@storytree/friction";
 import { workRecords } from "@storytree/work-records";
 import { STABLE_BRANCH } from "./release-channel.js";
@@ -12,6 +13,8 @@ import {
 } from "./stable-pin.js";
 
 const REPOSITORY = "storytree-ai/storytree";
+type Health = ReturnType<typeof contractHealth<Library>>;
+type HealthRun = Awaited<ReturnType<Health["healthRuns"]>>[number];
 export type GithubRequest = (endpoint: string, method?: string, body?: unknown) => Promise<unknown>;
 
 function github(cwd: string): GithubRequest {
@@ -214,7 +217,7 @@ export function sameAppCode(git: Git): (commit: string, later: string) => Promis
   };
 }
 
-export async function findStableCandidate(options: { library: Pick<Library, "list" | "prCutover" | "healthHistory" | "healthRuns">; cwd: string }): Promise<StableCandidate> {
+export async function findStableCandidate(options: { library: Pick<Library, "list" | "prCutover"> & Pick<Health, "healthHistory" | "healthRuns">; cwd: string }): Promise<StableCandidate> {
   const api = github(options.cwd);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: options.cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 16 * 1024 * 1024 }).trim();
   const commits = new Map<string, Promise<string>>();
@@ -265,9 +268,10 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
     },
     async lag() {
       const contracts = [...new Set(CATALOGUE.map(action => action.owner.contract))];
+      const health = contractHealth(options.library);
       const [histories, runs] = await Promise.all([
-        Promise.all(contracts.map(async contract => [contract, await options.library.healthHistory(contract)] as const)),
-        options.library.healthRuns(contracts),
+        Promise.all(contracts.map(async contract => [contract, await health.healthHistory(contract)] as const)),
+        health.healthRuns(contracts),
       ]);
       return { contracts, verdicts: lagReadings(contracts, new Map(histories), runs) };
     },

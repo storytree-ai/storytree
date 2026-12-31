@@ -5,6 +5,7 @@ import { machineNames } from "@storytree/session-management/machines";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
 import type { ChangesFilter, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
 import { pinRecords } from "@storytree/map/pins";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const POOL_ENDED = /Cannot use a pool after calling end on the pool/;
@@ -12,6 +13,8 @@ const POOL_ENDED = /Cannot use a pool after calling end on the pool/;
 import type { PageReadsBridge } from "./bridge.js";
 
 type Door = ReturnType<typeof workRecords<Library>>;
+type Health = ReturnType<typeof contractHealth<Library>>;
+export type AnnotatedTree = Awaited<ReturnType<Health["projectTree"]>>;
 export type ArcView = Awaited<ReturnType<Door["arcViews"]>>[number];
 export type BoardArcView = Awaited<ReturnType<Door["boardArcs"]>>[number];
 export type DayWindow = Parameters<Door["closedArcs"]>[0];
@@ -111,7 +114,7 @@ function activityLogOf(r: Reading): Promise<ActivityLog> {
 
 function libraryReads(r: Reading): Pick<PageReads, "projectTree" | "changesSince" | "inherited" | "frontCovers" | "relatedNotes" | "standingDelegations" | "arcViews" | "boardArcs" | "closedArcs" | "holds" | "prCutover" | "pins" | "projectLineage"> {
   return {
-    projectTree: (name) => read(r, name, (library) => library.projectTree()),
+    projectTree: (name) => read(r, name, (library) => contractHealth(library).projectTree()),
     changesSince: (name, cursor, filter) => read(r, name, (library) => library.changesSince(cursor as number, (filter ?? {}) as ChangesFilter)),
     inherited: (name) => read(r, name, (library) => library.inherited()),
     frontCovers: (name, nodeId) => read(r, name, (library) => library.frontCovers(nodeId as string)),

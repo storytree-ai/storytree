@@ -1,4 +1,5 @@
-import type { AnnotatedTree, Library, Storytree } from "@storytree/library";
+import type { PageReadsBridge } from "@storytree/app/surfaces";
+import type { Library, Storytree } from "@storytree/library";
 import { isUnreachable, LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
 import { mount, offSaid, type Composition } from "@storytree/plugin-loader/switch";
 
@@ -76,10 +77,10 @@ export interface PageFrame {
   readonly appVersion: string;
   library(): {
     projectFolder(project: unknown): Promise<string | undefined>;
-    projectTree(project: unknown): Promise<AnnotatedTree>;
+    projectTree(project: unknown): ReturnType<PageReadsBridge["projectTree"]>;
     projectImports(project: unknown): Promise<{ folder: string; repository?: string }[]>;
   };
-  treeRead(project: unknown): AnnotatedTree | undefined;
+  treeRead(project: unknown): Awaited<ReturnType<PageReadsBridge["projectTree"]>> | undefined;
   readonly surveyWorker: string;
   readonly declaredSurfaces: readonly DeclaredSurface[];
   server(): { listProjects: Storytree["listProjects"]; openProject(name: string, options?: { create?: boolean }): Promise<Pick<Library, "createStoryRecord" | "attachMedia" | "retire">>; ownDatabase: Storytree["ownDatabase"] } | undefined;

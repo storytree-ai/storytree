@@ -1,4 +1,6 @@
-import type { AnnotatedTree } from "@storytree/library";
+import type { Library } from "@storytree/library";
+
+type PlanTree = Awaited<ReturnType<Library["projectTree"]>>;
 
 export interface LoadingWindow {
   webContents: { isLoading(): boolean; executeJavaScript(code: string): Promise<unknown> };
@@ -64,7 +66,7 @@ export async function pageState(window: LoadingWindow): Promise<string> {
   }
 }
 
-export function drewText(tree: AnnotatedTree, drew: string | undefined): string {
+export function drewText(tree: PlanTree, drew: string | undefined): string {
   const { surface } = JSON.parse(drew ?? "{}") as { surface?: string };
   const capabilities = tree.stories.reduce((sum, story) => sum + story.capabilities.length, 0);
   return `the ${surface ?? "surface"} drew ${tree.stories.map((story) => `story "${story.title}"`).join(", ")} and all ${capabilities} capabilities`;

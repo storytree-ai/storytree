@@ -1,4 +1,6 @@
-import type { AnnotatedTree } from "@storytree/library";
+import type { Library } from "@storytree/library";
+
+type PlanTree = Awaited<ReturnType<Library["projectTree"]>>;
 
 export interface Drawn {
   surface: string;
@@ -6,7 +8,7 @@ export interface Drawn {
   capabilities: string[];
 }
 
-export function smokeProblems(state: string, tree: AnnotatedTree | undefined, drew: string | undefined): string[] {
+export function smokeProblems(state: string, tree: PlanTree | undefined, drew: string | undefined): string[] {
   if (state !== "ready") return [`the page did not show a project (its state is "${state}")`];
   if (tree === undefined) return ["no project was opened"];
   if (tree.stories.length === 0) return ["the project has no stories to draw"];

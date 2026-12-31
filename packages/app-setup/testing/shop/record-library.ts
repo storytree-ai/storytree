@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { openActivityLog } from "@storytree/session-management";
 import { openNamedProject } from "@storytree/project-and-caller";
 import { connect } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
 
 const { values } = parseArgs({ options: { port: { type: "string" }, library: { type: "string" }, out: { type: "string" }, project: { type: "string", default: "shop" } } });
 if (!values.port === !values.library || !values.out) throw new Error("Give one of --port <tunnelled port> or --library <postgres url>, and --out <file>.");
@@ -12,7 +13,7 @@ try {
   const library = await openNamedProject(server, project);
   const activity = await openActivityLog(server);
   try {
-    const [tree, history, log, arcs, holds] = await Promise.all([library.projectTree(), library.changesSince(0), activity.since(project, 0), library.arcViews(), library.holds()]);
+    const [tree, history, log, arcs, holds] = await Promise.all([contractHealth(library).projectTree(), library.changesSince(0), activity.since(project, 0), library.arcViews(), library.holds()]);
     writeFileSync(values.out, JSON.stringify({ project, capturedAt: new Date().toISOString(), tree, changes: history.changes, lines: log.lines, arcs, holds }, null, 1));
     const kinds: Record<string, number> = {};
     for (const change of history.changes) kinds[change.type] = (kinds[change.type] ?? 0) + 1;

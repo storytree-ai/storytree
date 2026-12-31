@@ -1,3 +1,4 @@
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 export async function libraryAnswers({ storytree, project, other, openActivityLog }) {
@@ -15,7 +16,7 @@ export async function libraryAnswers({ storytree, project, other, openActivityLo
         return selection();
       },
       listProjects: async () => names,
-      projectTree: (name) => library(name).projectTree(),
+      projectTree: (name) => contractHealth(library(name)).projectTree(),
       changesSince: (name, cursor) => library(name).changesSince(cursor),
       linesSince: (name, cursor) => log.since(libraries.has(name) ? name : project, cursor),
       frontCovers: (name, id) => library(name).frontCovers(id),

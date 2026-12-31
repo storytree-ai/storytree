@@ -1,4 +1,4 @@
-import type { AnnotatedTree } from "@storytree/library";
+type AnnotatedTree = Parameters<typeof import("@storytree/map/code-survey").capabilitiesOfFiles>[2];
 
 export const declaredCapabilities = async (checkout: string, files: readonly string[], tree: AnnotatedTree, readText: (file: string) => string, readBase?: (file: string) => string | undefined): Promise<ReadonlyMap<string, string | readonly string[]>> => {
   const { capabilitiesOfFiles, isCapabilityJson } = await import("@storytree/map/code-survey");

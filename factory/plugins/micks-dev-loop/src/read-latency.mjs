@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describeSize, seedLagProject, seedSize } from "./lag-seed.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const root = checkoutOf();
@@ -15,7 +16,7 @@ const { default: pg } = await reach(root, "pg");
 
 const READS = {
   listProjects: ({ storytree }) => storytree.listProjects(),
-  projectTree: ({ library }) => library.projectTree(),
+  projectTree: ({ library }) => contractHealth(library).projectTree(),
   changesSince: ({ library }) => library.changesSince(0),
   linesSince: ({ log }, project) => log.since(project, 0),
   arcViews: ({ library }) => workRecords(library).arcViews(),

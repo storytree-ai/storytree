@@ -1,4 +1,4 @@
-import type { AnnotatedTree, SharedStore } from "@storytree/library";
+import type { SharedStore } from "@storytree/library";
 
 import { followProjects, type ProjectSelection } from "../projects/follow.js";
 import { surfaceOn, surfaceSetting, type SurfacesResult } from "../surfaces/bridge.js";
@@ -11,6 +11,7 @@ import { storyPanel, type StoryPanelView } from "@storytree/map-renderer/story-p
 
 type PageReading = NonNullable<ForestReadingOptions["reading"]>;
 type News = Parameters<ForestReadingOptions["onTree"]>[1];
+type AnnotatedTree = Parameters<ProjectMap["takeTree"]>[1];
 type Survey = Parameters<ProjectMap["takeTree"]>[3];
 type Held = ReturnType<PageReading["held"]>;
 type Changes = Held["changes"];

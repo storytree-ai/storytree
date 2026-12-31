@@ -1,12 +1,13 @@
 import { hostname, uptime } from "node:os";
 
-import type { Pool, PoolClient } from "pg";
+import type { ClientBase, Pool, PoolClient } from "pg";
 import { z } from "zod";
 
 import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewLine, type Storytree } from "@storytree/library";
 import { leasesPool } from "@storytree/leases";
 import { readExperiment } from "@storytree/project-and-caller";
 
+import { ENDING_KINDS_SQL } from "../fold/readings.js";
 import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, selectLines, SESSION_COUNT, withCommand, type LineFilter } from "./bounded.js";
 import { EVENT_WINDOW, insertMany } from "./append-many.js";
 import { pruneHistory, type Pruned } from "./prune.js";
@@ -25,6 +26,7 @@ export interface LogQuery {
 export interface LogReads {
   read(query: LogQuery): Promise<Line[]>;
   readSessions(query: LogQuery): Promise<string[]>;
+  claimIndexServes(): Promise<boolean>;
 }
 
 export interface ActivityLog {
@@ -134,6 +136,16 @@ export function thisRestart(): Restart | undefined {
   return machine === undefined ? undefined : { machine, at: new Date(Date.now() - uptime() * 1000) };
 }
 
+export const CLAIMED_ID_SQL = "coalesce(detail->>'increment', detail->>'capability')";
+export const CLAIM_LINES_SQL = `kind IN ('claimed', ${ENDING_KINDS_SQL})`;
+export const CLAIM_INDEX = "activity_claim_on_idx";
+
+const INDEX_SERVES_SQL = `
+SELECT EXISTS (SELECT 1 FROM pg_index WHERE indrelid = 'activity'::regclass AND indexrelid = to_regclass('${CLAIM_INDEX}') AND indisvalid)
+  AND NOT (row_security_active('activity') AND EXISTS (
+    SELECT 1 FROM pg_policy WHERE polrelid = 'activity'::regclass AND pg_get_expr(polqual, polrelid) <> 'true'
+      AND EXISTS (SELECT 1 FROM unnest(polroles) r WHERE r = 0 OR pg_has_role(r, 'USAGE')))) AS serves`;
+
 const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS activity (
     seq     bigserial PRIMARY KEY,
@@ -155,6 +167,7 @@ const SCHEMA: readonly string[] = [
   `ALTER TABLE activity ADD COLUMN IF NOT EXISTS event_via text`,
   `CREATE INDEX IF NOT EXISTS activity_project_event_idx ON activity (project, event) WHERE event IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS activity_started_call_idx ON activity (project, session, (detail->>'call')) WHERE kind = 'command-started'`,
+  `CREATE INDEX IF NOT EXISTS ${CLAIM_INDEX} ON activity (project, (${CLAIMED_ID_SQL}), seq) WHERE ${CLAIM_LINES_SQL}`,
   ...TRANSCRIPT_SCHEMA,
   ...BEATS_SCHEMA,
   ...LANE_MESSAGES_SCHEMA,
@@ -228,6 +241,7 @@ class PgActivityLog implements ActivityLog {
   readonly #stamp: Stamp;
   #closing: Promise<void> | undefined;
   #leases: Promise<Pool> | undefined;
+  readonly #answers: Answers = {};
 
   readonly #server: Storytree;
   readonly #owner: Storytree | undefined;
@@ -280,7 +294,7 @@ class PgActivityLog implements ActivityLog {
 
   reading(project: string): LogReads {
     assertProject(project);
-    return readsOn(this.#pool, project);
+    return readsOn(this.#pool, project, this.#answers);
   }
 
   async cursor(project: string): Promise<number> {
@@ -346,7 +360,7 @@ class PgActivityLog implements ActivityLog {
     return this.#write(project, (client) =>
       work({
         lines: (filter) => readLines(client, project, Array.isArray(filter) ? { kinds: filter as readonly LineKind[] } : (filter as LineFilter)),
-        ...readsOn(client, project),
+        ...readsOn(client, project, this.#answers),
         lastSeen: (sessions) => lastSeenIn(client, project, sessions),
         beats: (sessions) => beatsOf(client, project, sessions),
         now: async () => (await client.query<{ now: Date }>("SELECT now() AS now")).rows[0]!.now,
@@ -359,7 +373,7 @@ class PgActivityLog implements ActivityLog {
     assertProject(project);
     if (Number.isNaN(Date.parse(before))) throw new RangeError(`a prune's cutoff must be an ISO 8601 time, not ${JSON.stringify(before)}`);
     return this.#alone(async (client) => {
-      return pruneHistory(client, project, before, apply, [...new Set(await keep(readsOn(client, project)))]);
+      return pruneHistory(client, project, before, apply, [...new Set(await keep(readsOn(client, project, this.#answers)))]);
     });
   }
 
@@ -419,10 +433,15 @@ class PgActivityLog implements ActivityLog {
   }
 }
 
-type Queryable = Pool | PoolClient;
+type Queryable = Pool | ClientBase;
 
-function readsOn(on: Queryable, project: string): LogReads {
+interface Answers {
+  claimIndexServes?: boolean;
+}
+
+export function readsOn(on: Queryable, project: string, answers: Answers = {}): LogReads {
   return {
+    claimIndexServes: async () => (answers.claimIndexServes ??= (await on.query<{ serves: boolean }>(INDEX_SERVES_SQL)).rows[0]?.serves === true),
     read: async ({ text, values }) => (await on.query<ActivityRow>(text, [project, ...values])).rows.map(lineOf),
     readSessions: async ({ text, values }) => (await on.query<{ session: string }>(text, [project, ...values])).rows.map((row) => row.session),
   };

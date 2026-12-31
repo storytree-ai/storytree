@@ -33,7 +33,7 @@ export async function chainOn(log: Pick<LockedLog, "lines">, capability: string)
   return chainFrom(await log.lines({ kinds: ["claimed"], where: { capability } }));
 }
 
-type Appender = Pick<LockedLog, "append" | "read" | "readSessions" | "lines">;
+type Appender = Pick<LockedLog, "append" | "read" | "readSessions" | "claimIndexServes" | "lines">;
 
 type Standing = ReturnType<typeof standingFrom>;
 

@@ -52,10 +52,10 @@ export function browserCheckout(t, files) {
     home,
     log,
     newCommit: () => git("commit", "-q", "--allow-empty", "-m", "again"),
-    run(argv, { browser = true, env = {} } = {}) {
+    run(argv, { browser = true, env = {}, deadlineOnHang } = {}) {
       const own = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused", STUB_BROWSER_LOG: log };
       for (const name of UNSET) delete own[name];
-      const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); const { stubBrowser } = await import(${JSON.stringify(stub)}); testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)}${browser ? ", browser: stubBrowser" : ""} });`;
+      const entry = `const { testCommand } = await import(${JSON.stringify(harness)}); const { passDeadlineOnHang, stubBrowser } = await import(${JSON.stringify(stub)}); ${deadlineOnHang === undefined ? "" : `passDeadlineOnHang(${deadlineOnHang}, ${JSON.stringify(log)}); `}testCommand({ argv: ${JSON.stringify(argv)}, root: ${JSON.stringify(root)}${browser ? ", browser: stubBrowser" : ""} });`;
       const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", entry], { cwd: repoRoot, env: { ...own, ...env }, encoding: "utf8", timeout: 120_000 });
       return { status: result.status, stdout: result.stdout, output: `${result.stdout}${result.stderr}` };
     },

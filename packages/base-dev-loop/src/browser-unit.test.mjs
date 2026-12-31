@@ -132,7 +132,7 @@ test("4.56 · a browser unit killed at its deadline names the browser test still
   });
 
   at.run(["--set-limit=browser-tests=10", "--reason=a hang"]);
-  const run = at.run(["--full"]);
+  const run = at.run(["--full"], { deadlineOnHang: 10_000 });
   assert.equal(run.status, 1, run.output);
   assert.match(run.output, /^ {2}FAIL +browser-tests — timed out after [\d.]+ s \(limit 10 s, set: a hang\), killed; still running: packages\/web\/src\/a\.browser\.test\.ts › 1\.2 · never ends$/m);
 });
@@ -375,22 +375,7 @@ test("4.57 · once the run is stopped no further file is started, the results so
   assert.deepEqual(readdirSync(directory).map((folder) => JSON.parse(readFileSync(path.join(directory, folder, "result.json"), "utf8")).code).sort(), [0, 1], run.output);
 });
 
-test("4.57 · a file run by itself is given what is left of the unit's deadline and killed when it passes, and the joined run counts as timed out, names each test still running by its describe block, and keeps every file's skips and the whole time", async (t) => {
-  const at = browserCheckout(t, {
-    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.2 · is skipped", result: "skip" }]),
-    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
-    [C]: browserSpec([
-      { title: "1.3 · saves", suites: ["first"], result: "open" },
-      { title: "1.3 · saves", suites: ["second"], result: "pass" },
-      { title: "1.4 · never ends", suites: ["second"], result: "hang" },
-    ]),
-  });
-  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
-  const browser = (options) => {
-    if (options.files.length === 1 && options.files[0] === B) t.mock.timers.tick(62_000);
-    return stubBrowser(options);
-  };
-
+function deadlinesPassedWhenTheStubHangs(t) {
   const real = globalThis.setTimeout;
   const deadlines = [];
   let pass;
@@ -409,6 +394,26 @@ test("4.57 · a file run by itself is given what is left of the unit's deadline 
       pass();
     });
   };
+  return { deadlines, onSpawn };
+}
+
+test("4.57 · a file run by itself is given what is left of the unit's deadline and killed when it passes, and the joined run counts as timed out, names each test still running by its describe block, and keeps every file's skips and the whole time", async (t) => {
+  const at = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.2 · is skipped", result: "skip" }]),
+    [B]: browserSpec([{ broken: "b throws as it loads", at: "self" }]),
+    [C]: browserSpec([
+      { title: "1.3 · saves", suites: ["first"], result: "open" },
+      { title: "1.3 · saves", suites: ["second"], result: "pass" },
+      { title: "1.4 · never ends", suites: ["second"], result: "hang" },
+    ]),
+  });
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+  const browser = (options) => {
+    if (options.files.length === 1 && options.files[0] === B) t.mock.timers.tick(62_000);
+    return stubBrowser(options);
+  };
+
+  const { deadlines, onSpawn } = deadlinesPassedWhenTheStubHangs(t);
 
   const run = await runBrowserUnit({ root: at.root, files: [A, B, C], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser, unitLimitMs: 70_000, hold: true, onSpawn });
   assert.deepEqual(deadlines, [70_000, 70_000, 70_000, 8_000], run.output);
@@ -431,7 +436,9 @@ test("4.57 · a run of one file that does not load starts no second time, and ne
   assert.equal(single.status, 1, single.output);
   assert.deepEqual(at.starts().map(({ files }) => files), [[A]], single.output);
 
-  const late = await runBrowserUnit({ root: at.root, files: [A, B], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser: stubBrowser, args: ["--test-reporter=junit"], unitLimitMs: 8_000, hold: true });
+  const { deadlines, onSpawn } = deadlinesPassedWhenTheStubHangs(t);
+  const late = await runBrowserUnit({ root: at.root, files: [A, B], env: { ...process.env, STUB_BROWSER_LOG: at.log }, browser: stubBrowser, args: ["--test-reporter=junit"], unitLimitMs: 8_000, hold: true, onSpawn });
+  assert.deepEqual(deadlines, [8_000], late.output);
   assert.equal(late.timedOut, true, late.output);
   assert.deepEqual(at.starts().map(({ files }) => files).slice(1), [[A, B]], late.output);
   assert.deepEqual(alone(late.output), [`stub ran ${A} ${B}`], late.output);

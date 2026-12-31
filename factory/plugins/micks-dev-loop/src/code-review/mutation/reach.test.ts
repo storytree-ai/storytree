@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import "../testing/no-host-factory.js";
 
 import { mutationReport, mutationText, readReach, runTests, type TestRun } from "../index.js";
-import { adding, write, browserTest, BROWSER_TEST, PACKAGE, INFRA, FACTORY, SPAWNED, REPORTED } from "./testing/mutation-fixtures.js";
+import { adding, write, browserTest, BROWSER_TEST, PACKAGE, INFRA, FACTORY, SPAWNED, REPORTED, BROWSER_NEIGHBOURS } from "./testing/mutation-fixtures.js";
 
 test("20.2 · each break runs against the tests that reach its file: an untested branch survives, ranked by the files depending on it, a file no test reaches survives untried, and a file whose tests fail unbroken is not run", async () => {
   const dir = mkdtempSync(join(tmpdir(), "qa-mutate-"));
@@ -420,6 +420,17 @@ test("20.21 · the tests a file no test imports is measured against are only the
     const reach = readReach(dir, ["plugins/near", "plugins/far"]);
     assert.deepEqual(reach.tests("plugins/near/src/cli.mjs"), []);
     assert.deepEqual(reach.candidates!("plugins/near/src/cli.mjs"), ["plugins/near/src/cli.test.mjs"]);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.77 · a *.browser.test.ts file that starts a process is not one of the tests a file no test imports is measured against, and a node test beside it starting one is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-browser-neighbours-"));
+  try {
+    write(dir, BROWSER_NEIGHBOURS);
+    const reach = readReach(dir, ["packages/tool"]);
+    assert.deepEqual(reach.candidates!("packages/tool/src/cli.mjs"), ["packages/tool/src/cli.test.mjs"]);
   } finally {
     await removeTemp(dir);
   }

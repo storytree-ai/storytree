@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -10,6 +10,29 @@ export function stubBrowser(options) {
 
 export function browserSpec(spec) {
   return `import { test } from "node:test";\ntest("9.9 · run under node", () => {});\nexport const spec = ${JSON.stringify(spec)};\n`;
+}
+
+const hungMarker = (log) => `${log}.hung`;
+
+export function passDeadlineOnHang(deadlineMs, log) {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, ms, ...rest) => {
+    if (ms !== deadlineMs) return real(callback, ms, ...rest);
+    const watcher = watch(path.dirname(log), () => {
+      if (!existsSync(hungMarker(log))) return;
+      watcher.close();
+      callback();
+    });
+    watcher.unref();
+    return real(() => {}, 0);
+  };
+}
+
+async function hang() {
+  writeFileSync(hungMarker(process.env.STUB_BROWSER_LOG), "");
+  process.stdout.write("stub hangs\n");
+  setInterval(() => {}, 1_000);
+  await new Promise(() => {});
 }
 
 const posix = (file) => file.split(path.sep).join("/");
@@ -104,11 +127,7 @@ async function run() {
       await tell("onTestBegin", test, result);
       if (entry.result === "open") continue;
       if (entry.result === "interrupt") process.kill(process.ppid, "SIGINT");
-      if (entry.result === "hang" || entry.result === "interrupt") {
-        process.stdout.write("stub hangs\n");
-        setInterval(() => {}, 1_000);
-        await new Promise(() => {});
-      }
+      if (entry.result === "hang" || entry.result === "interrupt") await hang();
       await tell("onTestEnd", test, result);
       const unexpected = test.outcome() === "unexpected";
       if (unexpected) failed = true;
@@ -130,10 +149,7 @@ async function run() {
   }
   await tell("onEnd", { status: failed ? "failed" : "passed", startTime: new Date(), duration: 1 });
   await tell("onExit");
-  if (also.some((entry) => entry.hangAtExit)) {
-    setInterval(() => {}, 1_000);
-    await new Promise(() => {});
-  }
+  if (also.some((entry) => entry.hangAtExit)) await hang();
   process.exitCode = failed ? 1 : 0;
 }
 

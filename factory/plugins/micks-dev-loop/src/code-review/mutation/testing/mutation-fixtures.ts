@@ -29,6 +29,15 @@ export function write(dir: string, files: Record<string, string>): void {
   }
 }
 
+const spawning = (from: string) => `import { execFileSync } from "node:child_process";\nimport { test } from "${from}";\ntest("3.1 · runs", () => { execFileSync(process.execPath, ["--version"]); });\n`;
+
+export const BROWSER_NEIGHBOURS: Record<string, string> = {
+  "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module" }),
+  "packages/tool/src/cli.mjs": "export const cli = (n) => n > 10;\n",
+  "packages/tool/src/shown.browser.test.ts": spawning("@playwright/test"),
+  "packages/tool/src/cli.test.mjs": spawning("node:test"),
+};
+
 export const SPAWNED: Record<string, string> = {
   "packages/tool/package.json": JSON.stringify({ name: "@t/tool", type: "module" }),
   "packages/tool/survey-coverage.json": JSON.stringify({ "src/size.mjs": { 3: 1 }, "src/both.mjs": { 3: 1, 4: 2 } }),

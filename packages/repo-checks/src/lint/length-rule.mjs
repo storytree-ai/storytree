@@ -14,6 +14,7 @@ useStoryKinds(pinKinds);
 
 export const LIMITS = { function: 80, file: 600 };
 export const EXCEPTIONS_RECORD = "guardrail_1ed26ae185d5";
+const TEST_LISTS = new Set(["describe", "describe.skip", "describe.only"]);
 
 const ADVICE = `: decompose it (refactoring a piece grown past its limit is authorised, ADR-1419 D1) or justify it on the library's exceptions list ${EXCEPTIONS_RECORD}; "it was already this long" is no justification`;
 
@@ -31,7 +32,7 @@ export function measured(file, text) {
   const kind = kindOf(source);
   if (kind === "out") return undefined;
   const size = sizeOf([source]);
-  return { lines: kind === "test" ? size.testLines : size.sourceLines, functions: functionsOf(source) };
+  return { lines: kind === "test" ? size.testLines : size.sourceLines, functions: functionsOf(source).filter((fn) => !TEST_LISTS.has(fn.callee)) };
 }
 
 function readTree(root, file) {

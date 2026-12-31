@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { removeTemp } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
 
@@ -313,17 +314,17 @@ test("7.1 checking a story runs its own package's tests and records each contrac
 
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, ...quiet }), true);
     assert.deepEqual(ran, [], "a story with no package runs no tests");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.1")), []);
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.1")), []);
 
     mkdirSync(path.join(root, "packages/cli/src"), { recursive: true });
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: async () => ({ code: 1, results: undefined }), ...quiet }), false);
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.1")), [], "a run with no report records nothing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.1")), [], "a run with no report records nothing");
 
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, ...quiet }), true);
     assert.deepEqual(ran, ["packages/cli/src/**/*.test.ts", "packages/cli/src/**/*.test.mjs"]);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing");
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.3")), [], "a contract with no test is left not checked");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.state, "passing");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "failing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.3")), [], "a contract with no test is left not checked");
   });
 });
 
@@ -337,10 +338,10 @@ test("7.1, 7.2 · storytree's own check of a story records a contract not checke
   await withLibrary(async (lib) => {
     const story = await kettle(lib);
     const { contractIds } = contractsOf(story);
-    await lib.recordVerified(contractIds.get("1.1"), "passing");
+    await contractHealth(lib).recordVerified(contractIds.get("1.1"), "passing");
     const run = async () => ({ code: 1, results: [{ name, suites: [], file, status: "failed", message: "test failed", exitCode: 1 }] });
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
-    const { state, was } = (await lib.health(contractIds.get("1.1"))).verified;
+    const { state, was } = (await contractHealth(lib).health(contractIds.get("1.1"))).verified;
     const fyis = (await workRecords(lib).unplacedFyis()).map(({ fields }) => fields.title);
     assert.deepEqual({ state, was: was?.state, fyis }, { state: "not-checked", was: "passing", fyis: [] });
   });
@@ -372,16 +373,16 @@ test("7.4 before its tests run, own health marks pending each contract a numbere
     const planned = await kettle(lib);
     await lib.setProposed(planned.capabilities[0].id, false);
     const { contractIds } = contractsOf(planned);
-    await lib.recordVerified(contractIds.get("1.1"), "passing");
-    await lib.recordVerified(contractIds.get("1.2"), "failing");
-    await lib.recordVerified(contractIds.get("1.3"), "not-checked", { skip: "owner" });
+    await contractHealth(lib).recordVerified(contractIds.get("1.1"), "passing");
+    await contractHealth(lib).recordVerified(contractIds.get("1.2"), "failing");
+    await contractHealth(lib).recordVerified(contractIds.get("1.3"), "not-checked", { skip: "owner" });
     const writer = { by: "storytree test run on CI", commit: "abc123" };
 
-    const marked = await markPending(lib, (await lib.projectTree()).stories[0], writer, { root });
+    const marked = await markPending(lib, (await contractHealth(lib).projectTree()).stories[0], writer, { root });
     const inTreeOrder = planned.capabilities[0].contracts.map(({ title }) => title.split(" ")[0]);
     assert.deepEqual(marked, inTreeOrder.filter((number) => ["1.2", "1.4"].includes(number)), "a passing or skipped contract is left as it is");
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing", "a pending mark is no verdict");
-    const [held] = await lib.healthWorklist();
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "failing", "a pending mark is no verdict");
+    const [held] = await contractHealth(lib).healthWorklist();
     assert.deepEqual(held.why.contracts, [contractIds.get("1.2")]);
     assert.equal(held.waits?.by, writer.by);
     assert.match(held.waits?.note ?? "", /abc123/);
@@ -389,7 +390,7 @@ test("7.4 before its tests run, own health marks pending each contract a numbere
     const result = (name, file, status) => ({ name, suites: [], file: path.join(root, file), status });
     const run = async () => ({ code: 1, results: [result("1.1 it does a", "packages/cli/src/kettle.test.mjs", "passed"), result("1.2 it does b", "packages/cli/src/kettle.test.mjs", "failed"), result("cli 1.4 it does d through the app", "packages/app/src/door.test.mjs", "passed")] });
     await checkStory(lib, (await lib.projectTree()).stories[0], writer, { root, runTests: run, log: () => {}, error: () => {} });
-    const [offered] = await lib.healthWorklist();
+    const [offered] = await contractHealth(lib).healthWorklist();
     assert.equal(offered.waits, undefined, "recorded, it is offered by what the run found");
     assert.equal(offered.why.reason, "failing");
   });
@@ -424,8 +425,8 @@ test("7.1 checking a story also runs a dependant's test titled with the story's 
     };
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
     assert.deepEqual(ran, ["packages/cli/src/**/*.test.ts", "packages/cli/src/**/*.test.mjs", "packages/session-management/src/tools/door.test.ts"]);
-    assert.equal((await lib.health(contractIds.get("1.3"))).verified.state, "passing", "the dependant's prefixed title proves 1.3");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.4")), [], "a dependant's own unprefixed 1.4 is not the story's");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.3"))).verified.state, "passing", "the dependant's prefixed title proves 1.3");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.4")), [], "a dependant's own unprefixed 1.4 is not the story's");
   });
 });
 
@@ -456,7 +457,7 @@ test("7.5 a dependant's test titled with the story's package and a number the st
     assert.ok(output.includes("The cli"), "the story it points at is named");
     assert.ok(output.includes("packages/app-setup/src/setup.test.ts"), "its file is named");
     assert.ok(!output.includes(proving), "a title the story has is not named");
-    assert.equal((await lib.health(contractIds.get("1.3"))).verified.state, "passing");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.3"))).verified.state, "passing");
   });
 });
 
@@ -476,7 +477,7 @@ test("7.28 · own health runs, marks pending and records a factory plugin story'
   await withLibrary(async (lib) => {
     const cli = await kettle(lib);
     await lib.importPluginPlan("whistle", { story: { title: "Hear the kettle whistle" }, capabilities: [{ title: "1 · Blowing", contracts: [{ title: "1.1 · It blows" }, { title: "1.2 · It trills" }, { title: "1.3 · It stops" }] }] });
-    const planned = async () => (await lib.projectTree()).stories.find(({ plugin }) => plugin === "whistle");
+    const planned = async () => (await contractHealth(lib).projectTree()).stories.find(({ plugin }) => plugin === "whistle");
     const { contractIds } = contractsOf(await planned());
     const writer = { by: "storytree test run" };
     const quiet = { log: () => {}, error: () => {} };
@@ -494,15 +495,15 @@ test("7.28 · own health runs, marks pending and records a factory plugin story'
     ];
     assert.equal(await checkStory(lib, await planned(), writer, { root, runTests: running(blown), ...quiet }), true);
     assert.deepEqual(ran, ["factory/plugins/whistle/src/**/*.test.ts", "factory/plugins/whistle/src/**/*.test.mjs", "packages/cli/src/blows.test.mjs"]);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing");
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.3")), []);
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.state, "passing");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "failing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.3")), []);
 
     const opened = [{ name: prefixed("cli", "1.3 the whistle opens the door"), suites: [], file: door, status: "passed" }];
     mkdirSync(path.join(root, "packages/cli/src"), { recursive: true });
     assert.equal(await checkStory(lib, cli, writer, { root, runTests: running(opened), ...quiet }), true);
     assert.deepEqual(ran, ["packages/cli/src/**/*.test.ts", "packages/cli/src/**/*.test.mjs", "factory/plugins/whistle/src/door.test.ts"]);
-    assert.equal((await lib.health(contractsOf(cli).contractIds.get("1.3"))).verified.state, "passing");
+    assert.equal((await contractHealth(lib).health(contractsOf(cli).contractIds.get("1.3"))).verified.state, "passing");
   });
 });
 
@@ -552,7 +553,7 @@ test("7.7 a contract retired between a run's checkout and its record is skipped 
     };
     const lines = [];
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: (line) => lines.push(line), error: (line) => lines.push(line) }), true);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing", "the rest of the run is recorded");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.state, "passing", "the rest of the run is recorded");
     const output = lines.join("\n");
     assert.ok(output.includes(`1.2 (${contractIds.get("1.2")})`), "the retired passing contract is named in the log");
     assert.ok(output.includes(`1.3 (${contractIds.get("1.3")})`), "so is the retired skipped one");
@@ -595,7 +596,7 @@ test("7.14 a connection lost at a story's record, dropped, timed out or ended as
     const pauses = [];
     const pause = async (ms) => void pauses.push(ms);
     assert.equal(await checkStory(flaky, story, { by: "storytree test run" }, { root, runTests: run, pause, log: (line) => lines.push(line), error: (line) => lines.push(line) }), true);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.state, "passing", "the story's health is recorded once the library answers again");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.state, "passing", "the story's health is recorded once the library answers again");
     assert.equal(tries.count, 4, "each lost connection is tried again");
     assert.equal(pauses.length, 3, "with a pause before each retry");
     assert.ok(pauses.every((ms) => ms > 0));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { storytree } from "./testing.mjs";
 import { acceptRun } from "./record-acceptance.mjs";
 import { mintAcceptance, readObservations, recordAcceptance, reportedStates, wentRedThenGreen } from "./acceptance-health.mjs";
@@ -100,14 +101,14 @@ test("5.5, 12.11 recordAcceptance writes each passing or failing verdict to the 
     const written = await recordAcceptance(lib, contractIds, verdicts, { commit: "9f3734a", evidence: "packages/app-setup/evidence/run", note: "visited the locally built site" });
     assert.deepEqual(written, { passing: 1, failing: 1, notChecked: 1, marked: 0 });
 
-    const passing = await lib.health(contractIds.get("1.1"));
+    const passing = await contractHealth(lib).health(contractIds.get("1.1"));
     assert.equal(passing.verified.state, "passing");
     assert.equal(passing.verified.by, "acceptance run");
     assert.equal(passing.verified.source, "local", "verified locally");
     assert.equal(passing.verified.note, "1/1 checks passed, visited the locally built site, evidence packages/app-setup/evidence/run, at commit 9f3734a");
     assert.deepEqual(passing.reported, { state: "not-checked" }, "the reported column is left alone");
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "failing");
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.3")), [], "nothing is written for a contract not checked");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "failing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.3")), [], "nothing is written for a contract not checked");
   });
 });
 
@@ -123,11 +124,11 @@ test("5.5 a run's verdicts are written to its story's contracts; --dry-run only 
 
     assert.equal(await acceptRun(lib, { ...run, story: "No such story" }, { dryRun: false, ...io }), 1);
     assert.equal(await acceptRun(lib, run, { dryRun: true, ...io }), 0);
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.1")), [], "a dry run writes nothing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.1")), [], "a dry run writes nothing");
     assert.match(said.join("\n"), /count for none: 9\.9[\s\S]*1\.1 +passing/);
 
     assert.equal(await acceptRun(lib, run, { dryRun: false, ...io }), 0);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.by, "acceptance run");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.by, "acceptance run");
   });
 });
 
@@ -143,10 +144,10 @@ test("5.5 a run naming its story by id is recorded after the story is renamed; o
 
     assert.equal(await acceptRun(lib, { ...run, story: "The app setup" }, { dryRun: false, ...io }), 1);
     assert.match(said.join("\n"), new RegExp(`no story "The app setup"[\\s\\S]*${story.id}  Setup`));
-    assert.deepEqual(await lib.healthHistory(contractIds.get("1.1")), [], "a title a rename retired writes nothing");
+    assert.deepEqual(await contractHealth(lib).healthHistory(contractIds.get("1.1")), [], "a title a rename retired writes nothing");
 
     assert.equal(await acceptRun(lib, run, { dryRun: false, ...io }), 0);
-    assert.equal((await lib.health(contractIds.get("1.1"))).verified.by, "acceptance run");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.1"))).verified.by, "acceptance run");
     assert.match(said.join("\n"), /acceptance of "Setup"/, "the run is reported under the story's title");
   });
 });

@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "./plan-health.js";
 
 import { capabilitiesOfFiles, codeSurveyReader, placeFiles, testedNumbers } from "./read-survey.js";
 

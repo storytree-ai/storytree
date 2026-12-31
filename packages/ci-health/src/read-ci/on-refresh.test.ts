@@ -7,6 +7,7 @@ import path from "node:path";
 import { setImmediate as tick } from "node:timers/promises";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect, type Library, type Storytree } from "@storytree/library";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
@@ -34,7 +35,7 @@ async function shopLibrary(t: { after(fn: () => Promise<void>): void }): Promise
   const contracts = [];
   for (const title of ["1.1 · Your information page shows the form", "1.2 · Missing details show the error"]) {
     const contract = await library.addContract({ title, capability: capability.id });
-    await library.reportHealth(contract.id, "passing", { by: "an agent" });
+    await contractHealth(library).reportHealth(contract.id, "passing", { by: "an agent" });
     contracts.push(contract.id);
   }
   return { storytree, project, library, contracts };
@@ -104,7 +105,7 @@ test("3.27 · Looking at a project's CI reads the newest finished push run of it
   const opened: string[] = [];
   let now = NOW;
   const look = readCiOnRefresh({ open: async (name) => { opened.push(name); return library; }, github, now: () => now });
-  const verified = async () => Promise.all(contracts.map(async (id) => (await library.health(id)).verified));
+  const verified = async () => Promise.all(contracts.map(async (id) => (await contractHealth(library).health(id)).verified));
 
   await look(project, folder);
   assert.deepEqual(opened, [project], "a new run opens the project's library");
@@ -134,7 +135,7 @@ test("3.27 · Looking at a project's CI reads the newest finished push run of it
   const inside = github.asked.length;
   await look(project, folder);
   assert.deepEqual(github.asked.slice(inside), [], "a look less than five minutes after the last asks GitHub nothing");
-  assert.equal((await library.health(contracts[1]!)).verified.state, "passing", "so the newer run is not read yet");
+  assert.equal((await contractHealth(library).health(contracts[1]!)).verified.state, "passing", "so the newer run is not read yet");
 
   now = new Date(NOW.getTime() + 3 * LOOK_EVERY_MS);
   await look(project, folder);
@@ -157,7 +158,7 @@ test("3.27 · A project whose repository has no storytree.yml workflow (GitHub a
   assert.deepEqual(opened, [], "the library is not opened");
   assert.deepEqual(routes(github.asked), ["repos/acme/shop", "repos/acme/shop/actions/workflows/storytree.yml/runs"], "no run, job or log is asked for");
   for (const id of contracts) {
-    const { verified, reported } = await library.health(id);
+    const { verified, reported } = await contractHealth(library).health(id);
     assert.equal(verified.state, "not-checked", "nothing is written");
     assert.equal(reported.by, "an agent");
   }
@@ -228,7 +229,7 @@ test("3.27 · The app's own CI look opens a project's library once per server, h
   const errors = logged(t);
   const frame = { server: () => server, library: () => ({ projectFolder: async () => folder }) };
   const answerer = () => ciTimesAnswers(frame, { record: async () => {}, github });
-  const verified = (contract: string) => async () => (await library.health(contract)).verified.state;
+  const verified = (contract: string) => async () => (await contractHealth(library).health(contract)).verified.state;
 
   await answerer().ciTimes(project);
   assert.deepEqual(await errors.said(1), [`The CI of ${project} could not be read: the library refused the connection`]);
@@ -259,7 +260,7 @@ test("3.27 · The app's own CI look says a GitHub failure other than a missing w
   const route = github.asked.find((one) => one.startsWith("repos/acme/shop/actions/workflows/"))!;
   assert.deepEqual(lines, [`The CI of ${project} could not be read: ${failure(route).message}`]);
   assert.equal(server.opens.length, 0, "the library is not opened");
-  for (const id of contracts) assert.equal((await library.health(id)).verified.state, "not-checked");
+  for (const id of contracts) assert.equal((await contractHealth(library).health(id)).verified.state, "not-checked");
 });
 
 test("3.27 · A CI look under way when the library closes says no error", async (t) => {

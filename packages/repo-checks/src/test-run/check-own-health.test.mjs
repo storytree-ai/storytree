@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { start as startPostgres } from "@storytree/local-postgres";
 import { removeTemp } from "@storytree/test-waits";
@@ -227,7 +228,7 @@ test("7.29 · `pnpm check:own-health --factory <folder>` leaves out a plugin thi
   assert.equal(run.status, 0, said);
   await inLibrary(async (library) => {
     const { stories } = await library.projectTree();
-    assert.deepEqual(await library.healthHistory(contractsOf(stories[0]).contractIds.get("1.1")), []);
+    assert.deepEqual(await contractHealth(library).healthHistory(contractsOf(stories[0]).contractIds.get("1.1")), []);
   });
 });
 

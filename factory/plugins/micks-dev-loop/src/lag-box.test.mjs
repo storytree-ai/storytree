@@ -11,6 +11,7 @@ import { heavyLockOf, reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import * as lagBox from "./lag-box.mjs";
 import { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText } from "./lag-box.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
@@ -248,7 +249,7 @@ test("8.48, 8.49 one lag window measures the newest main, gives its slower verdi
     assert.equal(readFileSync(owner, "utf8"), "the owner's pause\n", "the owner's stands");
     const ran = (await history.read()).filter((row) => row.seq > seed).map((row) => row.seq);
     assert.equal(ran.length, 5);
-    const verified = (await lib.health(contract.id)).verified;
+    const verified = (await contractHealth(lib).health(contract.id)).verified;
     assert.equal(verified.state, "failing");
     assert.match(verified.note, new RegExp(`^${NAMES[0]} slower since ${commits[6].slice(0, 8)} against its baseline ${commits[1].slice(0, 8)}, pull request #4, evidence pnpm lag:box, run ${ran.join(", ")}, at commit `), "the window's every run is the verdict's evidence");
     assert.equal(said.filter((line) => line.startsWith("lag:box: recorded as a lag run")).length, 1, "minted once, after the window");
@@ -1003,19 +1004,19 @@ test("8.19 a lag-box tick that cannot measure, six days after the last measuring
       const marked = () => said.filter((line) => line.includes("marked not re-run"));
 
       await failingAt(5 * 86_400_000);
-      assert.equal((await lib.health(contract.id)).verified.state, "passing", "a tick that fails five days after the last measuring run leaves its verdict standing");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "passing", "a tick that fails five days after the last measuring run leaves its verdict standing");
       await failingAt(6 * 86_400_000 - 60_000);
-      assert.equal((await lib.health(contract.id)).verified.state, "passing", "and one a minute short of six days");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "passing", "and one a minute short of six days");
 
       await failingAt(6 * 86_400_000);
-      const stale = (await lib.health(contract.id)).verified;
+      const stale = (await contractHealth(lib).health(contract.id)).verified;
       assert.deepEqual({ state: stale.state, by: stale.by, was: stale.was?.state }, { state: "not-checked", by: "lag run", was: "passing" });
       assert.match(stale.note, /not re-run at commit m8: NOT RUN: not measured since .* \(6 days\): no measuring checkout at /);
-      assert.equal((await lib.projectTree()).stories[0].capabilities[0].why?.reason, "not re-run", "the capability reaches the health worklist as not re-run");
+      assert.equal((await contractHealth(lib).projectTree()).stories[0].capabilities[0].why?.reason, "not re-run", "the capability reaches the health worklist as not re-run");
       assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for six days, marked not re-run"], "tick.log says what it marked");
 
       await failingAt(7 * 86_400_000);
-      assert.equal((await lib.health(contract.id)).verified.at, stale.at, "a later failing tick does not write it again");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.at, stale.at, "a later failing tick does not write it again");
       assert.equal(marked().length, 1, "nor says it again");
     } finally {
       await lib.close();
@@ -1057,17 +1058,17 @@ async function staleByWindows(t, { window: blocked, reason, opening = [] }) {
 
       for (const ms of [5 * day, ...opening]) {
         await windowAt(ms);
-        assert.equal((await lib.health(contract.id)).verified.state, "passing", `a window that records its reason ${ms / day} days after the last measuring run opens leaves its verdict standing`);
+        assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "passing", `a window that records its reason ${ms / day} days after the last measuring run opens leaves its verdict standing`);
       }
 
       await windowAt(6 * day);
-      const stale = (await lib.health(contract.id)).verified;
+      const stale = (await contractHealth(lib).health(contract.id)).verified;
       assert.deepEqual({ state: stale.state, by: stale.by, was: stale.was?.state }, { state: "not-checked", by: "lag run", was: "passing" });
       assert.match(stale.note, new RegExp(`not re-run at commit ${m1}: NOT RUN: not measured since .* \\(6 days\\): ${reason}`));
       assert.deepEqual(marked(), ["lag:box: 1 lag verdict(s) not renewed for six days, marked not re-run"], "tick.log says what it marked");
 
       await windowAt(7 * day);
-      assert.equal((await lib.health(contract.id)).verified.at, stale.at, "a later such window does not write it again");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.at, stale.at, "a later such window does not write it again");
       assert.equal(marked().length, 1, "nor says it again");
       assert.equal(started, 0, "no window started a comparison");
     } finally {
@@ -1148,7 +1149,7 @@ test("8.31 a lag-box tick whose bisect names the pull request behind a slowdown 
 
       await tickNow();
       assert.deepEqual(asked.map(({ purpose, head }) => [purpose, head]), [["bisect", m2]], "the tick runs m2's second bisect step");
-      const verified = (await lib.health(contract.id)).verified;
+      const verified = (await contractHealth(lib).health(contract.id)).verified;
       assert.equal(verified.state, "failing");
       assert.match(verified.note, new RegExp(`^close-panel slower since ${m3.slice(0, 8)} against its baseline ${m1.slice(0, 8)}, pull request #2,`));
       const named = (await history.read()).at(-1).seq;
@@ -1162,7 +1163,7 @@ test("8.31 a lag-box tick whose bisect names the pull request behind a slowdown 
       merge(4);
       await tickNow();
       assert.deepEqual(asked.at(-1).purpose, "measure", "main moved: the next tick measures it");
-      assert.equal((await lib.health(contract.id)).verified.state, "failing", "the slowdown still stands");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "failing", "the slowdown still stands");
       assert.equal(await body(parked), `Parked from the lag run's failing note.\n\n${line}`, "a later measure does not repeat the line");
       assert.equal(told().length, 1, "nor tick.log a second time");
     } finally {
@@ -1302,20 +1303,20 @@ test("8.16, 12.11 pnpm lag:box writes each verdict to its contract's verified co
       const capability = await lib.addCapability({ story: story.id, title: "4 · Drill-down" });
       await lib.setProposed(capability.id, false);
       const contract = await lib.addContract({ capability: capability.id, title: "4.16 · Opening an island answers within 100 ms" });
-      const why = async () => (await lib.projectTree()).stories[0].capabilities[0].why?.reason;
+      const why = async () => (await contractHealth(lib).projectTree()).stories[0].capabilities[0].why?.reason;
 
       await recordLagVerdicts(lib, new Map([[contract.id, { state: "passing", note: "open-largest-island within the margin of its baseline m1" }]]), { commit: "m4", evidence: "pnpm lag:box, run 2" });
-      const passing = (await lib.health(contract.id)).verified;
+      const passing = (await contractHealth(lib).health(contract.id)).verified;
       assert.deepEqual({ state: passing.state, by: passing.by, source: passing.source, note: passing.note }, { state: "passing", by: "lag run", source: "local", note: "open-largest-island within the margin of its baseline m1, evidence pnpm lag:box, run 2, at commit m4" });
       assert.equal(await why(), undefined, "healthy");
 
       await recordLagVerdicts(lib, new Map([[contract.id, { state: "failing", note: "open-largest-island slower since m6 against its baseline m4" }]]), { commit: "m6", evidence: "pnpm lag:box, run 4" });
-      assert.equal((await lib.health(contract.id)).verified.state, "failing");
+      assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "failing");
       assert.equal(await why(), "failing", "the capability reads unhealthy, failing, so the health worklist offers it");
-      assert.deepEqual((await lib.healthWorklist()).map((item) => item.capability), [capability.id]);
+      assert.deepEqual((await contractHealth(lib).healthWorklist()).map((item) => item.capability), [capability.id]);
 
       await recordLagVerdicts(lib, new Map([[contract.id, { state: "not-checked", skip: "other", reason: "NOT RUN: passed its limit of 30 min" }]]), { commit: "m8", evidence: "pnpm lag:box, run 5" });
-      const notRun = (await lib.health(contract.id)).verified;
+      const notRun = (await contractHealth(lib).health(contract.id)).verified;
       assert.deepEqual({ state: notRun.state, by: notRun.by, was: notRun.was?.state }, { state: "not-checked", by: "lag run", was: "failing" });
       assert.equal(await why(), "not re-run");
     } finally {
@@ -1450,7 +1451,7 @@ test("8.45 a lag-box tick whose measure readings cannot be written says why in t
   await runTick([], { box, home: box, open: (use) => use(history, storytree), log: (line) => said.push(line), project: name, owners: { [A]: contract.id }, ...quietBox(box), run: async () => ({ state: "done", rows, judged }) });
 
   assert.match(said.find((line) => line.includes("measure readings")) ?? "", /^lag:box: measure readings not written: .*packages\/lag-bad/, "tick.log says the readings were not written, and why");
-  assert.equal((await lib.health(contract.id)).verified.state, "passing", "the tick still mints the action's verdict");
+  assert.equal((await contractHealth(lib).health(contract.id)).verified.state, "passing", "the tick still mints the action's verdict");
   await history.forget();
 });
 

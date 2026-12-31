@@ -441,7 +441,7 @@ interface Answers {
 
 export function readsOn(on: Queryable, project: string, answers: Answers = {}): LogReads {
   return {
-    claimIndexServes: async () => (answers.claimIndexServes ??= (await on.query<{ serves: boolean }>(INDEX_SERVES_SQL)).rows[0]!.serves),
+    claimIndexServes: async () => (answers.claimIndexServes ??= (await on.query<{ serves: boolean }>(INDEX_SERVES_SQL)).rows[0]?.serves === true),
     read: async ({ text, values }) => (await on.query<ActivityRow>(text, [project, ...values])).rows.map(lineOf),
     readSessions: async ({ text, values }) => (await on.query<{ session: string }>(text, [project, ...values])).rows.map((row) => row.session),
   };

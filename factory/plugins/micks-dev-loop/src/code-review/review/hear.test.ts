@@ -401,16 +401,42 @@ test("15.102 · `quality hear` saves the whole answer a door sends as an event s
   assert.equal(names.length, 3);
 });
 
-async function failedRun(factory: string, path?: string): Promise<string> {
+test("15.102 · `quality hear` saves a storytree step that exits non-zero and marks it alone as an error, going on to the next step, and saves a part of an answer that is not text as its JSON, in its place", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  const steps = [{ storytree: ["hear-no-such-command"] }, { tool: "pictured" }];
+
+  const output = await withEnv(env, () => hear({ increment, ask: JSON.stringify(steps) }, ROOT));
+
+  const names = readdirSync(pictures);
+  const saved = (ending: string) => {
+    const name = names.find((one) => one.endsWith(ending));
+    assert.ok(name, `a file ending ${ending} is saved; the folder holds ${names.join(", ")}\n${output}`);
+    const line = output.split("\n").find((one) => one.includes(name));
+    assert.ok(line, `${name} is named:\n${output}`);
+    return { text: readFileSync(join(pictures, name), "utf8"), line };
+  };
+  assert.match(saved("-1-storytree.txt").text, /hear-no-such-command/);
+  assert.match(saved("-1-storytree.txt").line, /\(error\)/);
+  assert.equal(saved("-2-pictured.txt").text, `PICTURED-before\n{"type":"image","data":"aGVhcg==","mimeType":"image/png"}\nPICTURED-after`);
+  assert.doesNotMatch(saved("-2-pictured.txt").line, /\(error\)/);
+});
+
+async function refusedRun(factory: string, steps: readonly object[], path?: string): Promise<{ said: string; saved: string[] }> {
   const { env, mark, temp } = await hearing(factory);
   const { increment, pictures } = newIncrement();
   const PATH = path === undefined ? process.env["PATH"] : `${path}${delimiter}${process.env["PATH"]}`;
 
-  const said = await refusal({ ...env, PATH }, { increment, ask: JSON.stringify([{ tool: "who" }]) });
+  const said = await refusal({ ...env, PATH }, { increment, ask: JSON.stringify(steps) });
 
-  assert.deepEqual(filesUnder(pictures), [], `nothing is saved: ${said}`);
   await waitUntil(() => ofRun(mark, factory).length === 0, 20_000, "every process of the failed run to end");
   assert.deepEqual(filesUnder(temp), []);
+  return { said, saved: filesUnder(pictures).map((name) => readFileSync(join(pictures, name), "utf8")) };
+}
+
+async function failedRun(factory: string, path?: string): Promise<string> {
+  const { said, saved } = await refusedRun(factory, [{ tool: "who" }], path);
+  assert.deepEqual(saved, [], `nothing is saved: ${said}`);
   return said;
 }
 
@@ -641,4 +667,62 @@ test("15.103 · a `quality hear` run in which the dump of one database fails aft
   const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), shim);
 
   assert.match(said, /storytree-voice[^\n]*HEAR-DUMP-BROKE part way/);
+});
+
+function shims(scripts: Readonly<Record<string, string>>): string {
+  const folder = scratch("hear-shim-");
+  for (const [name, script] of Object.entries(scripts)) {
+    writeFileSync(join(folder, name), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(folder, name), 0o755);
+  }
+  return folder;
+}
+
+const answersVersion = (name: string) => `case "$1" in --version) exec ${PG}/${name} --version;; esac`;
+
+async function endedAtStepTwo(tool: string): Promise<{ factory: string; said: string; saved: string[] }> {
+  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
+  return { factory, ...await refusedRun(factory, [{ tool: "who" }, { tool }]) };
+}
+
+test("15.103 · a `quality hear` run whose door drops the connection and stays alive fails, saying the door gave no answer to that step, with the step before saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
+  const { factory, said, saved } = await endedAtStepTwo("dropped");
+
+  assert.match(said, /voice door gave no answer to step 2\b/);
+  assert.deepEqual(saved.map((text) => (JSON.parse(text) as { factory: string }).factory), [factory]);
+});
+
+test("15.103 · a `quality hear` run whose door replies with neither a result nor an error fails, naming the step and the HTTP status, with the step before saved, and leaves no process and no temp file", ON_THE_BOX, async () => {
+  const { factory, said, saved } = await endedAtStepTwo("garbled");
+
+  assert.match(said, /step 2 with HTTP 502\b/);
+  assert.deepEqual(saved.map((text) => (JSON.parse(text) as { factory: string }).factory), [factory]);
+});
+
+test("15.103 · a `quality hear` run in which restoring the roles reports an error other than a role that already exists fails, saying restoring the roles failed with that error alone, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
+  const path = shims({ pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@" || exit\necho 'create role hear_twice;'\necho 'create role hear_twice;'\necho 'grant hear_no_such_role to hear_twice;'` });
+
+  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), path);
+
+  assert.match(said, /restoring the roles into the copy it reads failed: [^\n]*ERROR:[^\n]*hear_no_such_role/);
+  assert.doesNotMatch(said, /already exists/);
+});
+
+test("15.103 · a `quality hear` run whose sandbox ends non-zero without an answer fails, saying how it ended and the line bwrap printed, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
+  const path = shims({ bwrap: "echo 'bwrap: HEAR-no-new-namespace: Operation not permitted' >&2\nexit 1" });
+
+  const said = await failedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), path);
+
+  assert.match(said, /sandbox ended \(1\): bwrap: HEAR-no-new-namespace: Operation not permitted/);
+});
+
+test("15.103 · a `quality hear` run in which the dump of the roles and of one database each write everything and then exit 1 saying nothing fails, naming the roles and that database and no other, and leaves no process and no temp file", ON_THE_BOX, async () => {
+  const path = shims({
+    pg_dumpall: `${answersVersion("pg_dumpall")}\n${PG}/pg_dumpall "$@"\nexit 1`,
+    pg_dump: `${answersVersion("pg_dump")}\ncase " $* " in *" -d storytree-voice "*) ${PG}/pg_dump "$@"; exit 1;; esac\nexec ${PG}/pg_dump "$@"`,
+  });
+
+  const { said } = await refusedRun(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)), [{ tool: "who" }], path);
+
+  assert.equal(said, "the voice door run failed: copying: the roles: ended 1\ncopying: storytree-voice: ended 1");
 });

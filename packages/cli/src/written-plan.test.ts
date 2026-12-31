@@ -4,6 +4,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName, type Ran, type World } from "./testing/cli.js";
 
@@ -32,8 +33,8 @@ async function inFactory(body: (world: World, built: Library) => Promise<void>):
 }
 
 async function arcAndIncrement(library: Library) {
-  const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Cart lines", objective: "Grow the cart", body: "Red then green" });
+  const arc = await workRecords(library).createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Cart lines", objective: "Grow the cart", body: "Red then green" });
   return { arc, increment };
 }
 

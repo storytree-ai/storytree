@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { ToolExtension } from "./index.js";
 import { CARD_WORD_BUDGET, cardWords } from "../instructions/habits.js";
 import { claim, readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { FOUNDED, planned, TOOLS, withProject } from "../testing/tool-world.js";
 
@@ -118,7 +119,7 @@ test("10.2 it sets a wait with a reason, and a claim on the waiting increment is
       assert.match(loop.text, /loop/);
 
       assert.equal((await agent.call("clear_wait", { waiter: confirm, on: form, reason: "the form landed" })).isError, false);
-      assert.deepEqual(await library.waitHolds(confirm), []);
+      assert.deepEqual(await workRecords(library).waitHolds(confirm), []);
       assert.equal((await agent.call("claim", { increment: confirm, reason: "driving it" })).isError, false);
     });
   });
@@ -173,7 +174,7 @@ test("10.6 it sets a wait for the owner, with its why and any rank, or an outsid
       const ranked = await agent.call("set_wait", { waiter: install, for: "owner", rank: 2 });
       assert.equal(ranked.isError, false, ranked.text);
       assert.match(ranked.text, /waits for the owner: run the NSIS install on the old laptop\./, "re-ranked, it keeps its note");
-      assert.deepEqual((await library.waitsFor(install)).map(({ why, rank }) => ({ why, rank })), [{ why: "it unblocks the work", rank: 2 }]);
+      assert.deepEqual((await workRecords(library).waitsFor(install)).map(({ why, rank }) => ({ why, rank })), [{ why: "it unblocks the work", rank: 2 }]);
       assert.equal((await agent.call("set_wait", { waiter: install, for: "event", note: "the next release build", check_back: tomorrow })).isError, false);
       const refused = await agent.call("claim", { increment: install, reason: "driving it" });
       assert.equal(refused.isError, true);
@@ -181,14 +182,14 @@ test("10.6 it sets a wait for the owner, with its why and any rank, or an outsid
 
       assert.equal((await agent.call("clear_wait", { waiter: install, for: "owner", reason: "he ran the install" })).isError, false);
       assert.equal((await agent.call("clear_wait", { waiter: install, for: "event", reason: "the release build is out" })).isError, false);
-      assert.deepEqual(await library.waitsFor(install), []);
+      assert.deepEqual(await workRecords(library).waitsFor(install), []);
       assert.equal((await agent.call("claim", { increment: install, reason: "driving it" })).isError, false);
 
       const signIn = idOf(await agent.call("park_increment", { arc, title: "Sign in", objective: "Sign in to the store", body: "Once the owner has an account" }));
       assert.equal((await agent.call("set_wait", { waiter: signIn, for: "owner", note: "make the store account", why: "it unblocks the work" })).isError, false);
       const finishing = await agent.call("clear_wait", { waiter: signIn, for: "owner", claim: "finishing the sign-in" });
       assert.equal(finishing.isError, false, finishing.text);
-      assert.deepEqual(await library.waitsFor(signIn), []);
+      assert.deepEqual(await workRecords(library).waitsFor(signIn), []);
       assert.equal((await readClaims(log, project)).find((one) => one.increment === signIn)?.reason, "finishing the sign-in", "held from the clear on");
     });
   });
@@ -237,7 +238,7 @@ test("9.2 it retires a contract and then a capability with a reason, and each is
 
       const wrong = await agent.call("retire_from_plan", { id: arc, reason: "not a capability" });
       assert.equal(wrong.isError, true);
-      assert.equal((await library.arcView(arc))?.arc.id, arc, "the arc is not retired");
+      assert.equal((await workRecords(library).arcView(arc))?.arc.id, arc, "the arc is not retired");
 
       const link = idOf(await agent.call("plan_capability", { story: (await library.projectTree()).stories[0]!.id, title: "Confirmation link", ...FOUNDED }));
       const edge = idOf(await agent.call("plan_edge", { from: link, to: capability }));
@@ -267,7 +268,7 @@ test("10.3 it raises a question on an arc and holds an increment on it, which a 
       const welcome = await park("Welcome email");
       const asked = { arc, title: "Which mailer?", stakes: "Cost and deliverability", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" };
       const question = idOf(await agent.call("raise_question", { ...asked, holds: [welcome] }));
-      assert.deepEqual(await library.heldOnQuestion(welcome), [question]);
+      assert.deepEqual(await workRecords(library).heldOnQuestion(welcome), [question]);
 
       const refused = await agent.call("claim", { increment: welcome, reason: "driving it" });
       assert.equal(refused.isError, true);
@@ -277,19 +278,19 @@ test("10.3 it raises a question on an arc and holds an increment on it, which a 
       assert.equal(settled.isError, false, settled.text);
       assert.match(settled.text, new RegExp(`Released "Welcome email" \\(${welcome}\\)`));
       assert.deepEqual(settled.data.released, [{ id: welcome, title: "Welcome email" }]);
-      assert.equal((await library.arcView(arc))?.questions.find((one) => one.id === question)?.fields.answer, "Mailgun: its API is the simplest");
-      assert.deepEqual(await library.heldOnQuestion(welcome), [], "his answer released it");
+      assert.equal((await workRecords(library).arcView(arc))?.questions.find((one) => one.id === question)?.fields.answer, "Mailgun: its API is the simplest");
+      assert.deepEqual(await workRecords(library).heldOnQuestion(welcome), [], "his answer released it");
       assert.equal((await agent.call("claim", { increment: welcome, reason: "driving it" })).isError, false);
 
       const receipt = await park("Receipt email");
       const wrong = idOf(await agent.call("raise_question", { ...asked, title: "Asked in error", holds: [receipt] }));
-      assert.deepEqual(await library.heldOnQuestion(receipt), [wrong]);
+      assert.deepEqual(await workRecords(library).heldOnQuestion(receipt), [wrong]);
       const retired = await agent.call("retire_question", { question: wrong, reason: "asked in error" });
       assert.equal(retired.isError, false, retired.text);
       assert.match(retired.text, new RegExp(`Released ${receipt}`));
       assert.deepEqual(retired.data.released, [receipt]);
-      assert.equal((await library.arcView(arc))?.questions.some((one) => one.id === wrong), false, "retired");
-      assert.deepEqual(await library.heldOnQuestion(receipt), [], "no longer held");
+      assert.equal((await workRecords(library).arcView(arc))?.questions.some((one) => one.id === wrong), false, "retired");
+      assert.deepEqual(await workRecords(library).heldOnQuestion(receipt), [], "no longer held");
       assert.equal((await agent.call("claim", { increment: receipt, reason: "driving it" })).isError, false);
 
       const notAQuestion = await agent.call("retire_question", { question: welcome, reason: "asked in error" });
@@ -307,9 +308,9 @@ test("11.8 · present_question refuses an open question never prepped, or reword
       const raise = async () => idOf(await agent.call("raise_question", { arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" }));
       const unprepared = await raise();
       const reworded = await raise();
-      await library.predictQuestion(reworded, { pick: 1, confidence: "high", why: "Simplest" });
-      await library.prepQuestion(reworded, { stance: "agrees" });
-      await library.editQuestion(reworded, { context: "Both work here, and SES is already set up" });
+      await workRecords(library).predictQuestion(reworded, { pick: 1, confidence: "high", why: "Simplest" });
+      await workRecords(library).prepQuestion(reworded, { stance: "agrees" });
+      await workRecords(library).editQuestion(reworded, { context: "Both work here, and SES is already set up" });
 
       for (const question of [unprepared, reworded]) {
         const refused = await agent.call("present_question", { question });
@@ -331,8 +332,8 @@ test("11.8 present_question marks a question as being put to the owner by the ca
       await withAgent(folder, claudeCode("claude-b"), async (b) => {
         const { arc } = await planned(a);
         const question = idOf(await a.call("raise_question", { arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" }));
-        await library.predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
-        await library.prepQuestion(question, { stance: "agrees" });
+        await workRecords(library).predictQuestion(question, { pick: 1, confidence: "high", why: "Simplest" });
+        await workRecords(library).prepQuestion(question, { stance: "agrees" });
 
         const presented = await a.call("present_question", { question });
         assert.equal(presented.isError, false, presented.text);
@@ -362,7 +363,7 @@ test("10.11 park_increment parks an increment born held on a question raised fir
       const { arc } = await planned(agent);
       const question = idOf(await agent.call("raise_question", { arc, title: "Which mailer?", stakes: "Cost", statement: "Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" }));
       const welcome = idOf(await agent.call("park_increment", { arc, title: "Welcome email", objective: "Send it", body: "Red then green", held_on: [question] }));
-      assert.deepEqual(await library.heldOnQuestion(welcome), [question]);
+      assert.deepEqual(await workRecords(library).heldOnQuestion(welcome), [question]);
       const refused = await agent.call("claim", { increment: welcome, reason: "driving it" });
       assert.equal(refused.isError, true);
       assert.match(refused.text, /waiting on the owner/);
@@ -376,15 +377,15 @@ test("10.12 park_increment parks an increment born waiting on another increment,
       const { arc } = await planned(agent);
       const mailer = idOf(await agent.call("park_increment", { arc, title: "Mailer", objective: "Send mail", body: "Red then green" }));
       const welcome = idOf(await agent.call("park_increment", { arc, title: "Welcome email", objective: "Send it", body: "Red then green", waits_on: [{ increment: mailer, reason: "sends through it" }] }));
-      assert.deepEqual(await library.waitHolds(welcome), [{ on: mailer, reason: "sends through it", forGood: false }]);
+      assert.deepEqual(await workRecords(library).waitHolds(welcome), [{ on: mailer, reason: "sends through it", forGood: false }]);
       const refused = await agent.call("claim", { increment: welcome, reason: "driving it" });
       assert.equal(refused.isError, true);
       assert.match(refused.text, new RegExp(`waits on ${mailer} \\(sends through it\\)`));
 
-      const before = (await library.arcView(arc))?.increments.length;
+      const before = (await workRecords(library).arcView(arc))?.increments.length;
       const broken = await agent.call("park_increment", { arc, title: "Bounces", objective: "Handle them", body: "Red then green", waits_on: [{ increment: arc, reason: "?" }] });
       assert.equal(broken.isError, true);
-      assert.equal((await library.arcView(arc))?.increments.length, before, "nothing parked");
+      assert.equal((await workRecords(library).arcView(arc))?.increments.length, before, "nothing parked");
     });
   });
 });
@@ -398,7 +399,7 @@ test("10.83 · queue_increment with waits_on naming a capability queues an incre
         assert.equal(held.isError, false, held.text);
 
         const welcome = idOf(await agent.call("queue_increment", { arc, title: "Welcome email", objective: "Send it", body: "Red then green", waits_on: [{ increment: capability, reason: "changes the same form" }] }));
-        assert.deepEqual((await library.waitHolds(welcome)).map(({ on, reason, forGood, claim }) => ({ on, reason, forGood, claim })), [{ on: capability, reason: "changes the same form", forGood: false, claim: true }]);
+        assert.deepEqual((await workRecords(library).waitHolds(welcome)).map(({ on, reason, forGood, claim }) => ({ on, reason, forGood, claim })), [{ on: capability, reason: "changes the same form", forGood: false, claim: true }]);
         const refused = await agent.call("claim", { increment: welcome, reason: "driving it" });
         assert.equal(refused.isError, true, refused.text);
         assert.match(refused.text, new RegExp(`waits on ${capability} \\(changes the same form\\)`));
@@ -424,10 +425,10 @@ test("10.17 park_increment parks an increment born waiting for the owner with it
       const { arc } = await planned(agent);
       const parking = new Date().toISOString();
       const install = idOf(await agent.call("park_increment", { arc, title: "Real install", objective: "Install it", body: "Run it on the old laptop", wait_for_owner: "power on the old laptop", wait_for_owner_why: "it unblocks the work", wait_for_owner_rank: 3 }));
-      const stamp = String((await library.waitsFor(install))[0]?.reviewed);
+      const stamp = String((await workRecords(library).waitsFor(install))[0]?.reviewed);
       assert.match(stamp, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, `stamped with the instant of the write, not only its day: ${stamp}`);
       assert.ok(stamp >= parking && stamp <= new Date().toISOString(), `${stamp} is the instant of the write, at or after ${parking}`);
-      assert.deepEqual(await library.waitsFor(install), [{ releaser: "owner", note: "power on the old laptop", why: "it unblocks the work", rank: 3, reviewed: stamp, holds: true }]);
+      assert.deepEqual(await workRecords(library).waitsFor(install), [{ releaser: "owner", note: "power on the old laptop", why: "it unblocks the work", rank: 3, reviewed: stamp, holds: true }]);
       const unjustified = await agent.call("park_increment", { arc, title: "Sign in", objective: "Sign in", body: "Sign in", wait_for_owner: "sign in" });
       assert.equal(unjustified.isError, true, "an owner action is parked with its why");
       assert.match(unjustified.text, /needs a why/);

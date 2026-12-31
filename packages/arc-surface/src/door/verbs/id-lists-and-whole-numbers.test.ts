@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbFamilies, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -47,9 +48,9 @@ async function refusalOf(run: Promise<unknown>): Promise<VerbRefusal | string> {
 
 test("3.59 · question new --links and --replaces refuse an id holding whitespace as arc new --stories does, with nothing raised", async (t) => {
   const { library, context, arc, question } = await opened(t);
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const earlier = await library.raiseQuestion({ arc: plan.id, ...ASK });
-  const count = (await library.list("question")).length;
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const earlier = await workRecords(library).raiseQuestion({ arc: plan.id, ...ASK });
+  const count = (await workRecords(library).listQuestions()).length;
 
   const reference = await refusalOf(verbOf(arc, "new").act({ title: "Next", intent: "More", "end-state": "Done", stories: "story_x,a b" }, context, WORDS));
   assert.ok(reference instanceof VerbRefusal && reference.misuse && /whitespace inside an id/.test(reference.message), `arc new --stories: ${String(reference)}`);
@@ -60,20 +61,20 @@ test("3.59 · question new --links and --replaces refuse an id holding whitespac
     outcomes[flag] = outcome instanceof VerbRefusal ? `${outcome.misuse ? "misuse" : "refused"}: ${/whitespace inside an id/.test(outcome.message) ? "whitespace" : outcome.message}` : outcome;
   }
   assert.deepEqual(outcomes, { links: "misuse: whitespace", replaces: "misuse: whitespace" });
-  assert.equal((await library.list("question")).length, count, "nothing was raised");
+  assert.equal((await workRecords(library).listQuestions()).length, count, "nothing was raised");
 });
 
 test("3.60 · --merged, --pr, --pick and --days refuse 99999999999999999999 as a number too large to hold exactly, before any library write or gh call", async (t) => {
   const { library, context, increment, question } = await opened(t);
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const waiting = await library.addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body: "…" });
-  await library.addWaitFor(waiting.id, { releaser: "event", note: "DNS propagates", checkBack: "2099-01-01" });
-  const asked = await library.raiseQuestion({ arc: plan.id, ...ASK });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const waiting = await workRecords(library).addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body: "…" });
+  await workRecords(library).addWaitFor(waiting.id, { releaser: "event", note: "DNS propagates", checkBack: "2099-01-01" });
+  const asked = await workRecords(library).raiseQuestion({ arc: plan.id, ...ASK });
   const story = await library.addStory({ title: "Visitor can sign up" });
   const form = await library.addCapability({ title: "Email form", story: story.id });
-  const pending = await library.addIncrement({ arc: plan.id, title: "Rename", objective: "Rename it", body: "…" });
-  await library.advanceIncrement(pending.id, "active");
-  await library.pendChange(pending.id, { record: form.id, fields: { title: "Sign-up form" } });
+  const pending = await workRecords(library).addIncrement({ arc: plan.id, title: "Rename", objective: "Rename it", body: "…" });
+  await workRecords(library).advanceIncrement(pending.id, "active");
+  await workRecords(library).pendChange(pending.id, { record: form.id, fields: { title: "Sign-up form" } });
   const held = JSON.stringify((await library.get(pending.id))?.fields);
   const before = JSON.stringify((await library.get(waiting.id))?.fields);
 
@@ -91,5 +92,5 @@ test("3.60 · --merged, --pr, --pick and --days refuse 99999999999999999999 as a
   assert.equal(JSON.stringify((await library.get(waiting.id))?.fields), before, "the wait stands");
   assert.equal(JSON.stringify((await library.get(pending.id))?.fields), held, "its pending change was not applied");
   assert.equal(((await library.get(form.id))?.fields as { title?: string }).title, (form.fields as { title?: string }).title);
-  assert.equal(await library.questionPrediction(asked.id), null, "no would-be answer was recorded");
+  assert.equal(await workRecords(library).questionPrediction(asked.id), null, "no would-be answer was recorded");
 });

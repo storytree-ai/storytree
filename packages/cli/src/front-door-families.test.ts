@@ -33,6 +33,7 @@ import { CODE_MEASURES_FAMILIES } from "@storytree/code-measures/verbs";
 import { LEASES_FAMILIES } from "@storytree/leases/verbs";
 import { POOL_FAMILIES } from "@storytree/agent-pool/verbs";
 import { USAGE_FAMILIES } from "@storytree/plan-usage/usage";
+import { workRecords } from "@storytree/work-records";
 import type { Reading } from "./usage/reading.js";
 
 import type { Family } from "./door/door.js";
@@ -158,10 +159,10 @@ test("1.52 · the command line's #parts/storyKinds is its composing module, give
   t.after(useStoryKinds(storyKinds.parts));
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
     const remedy = await library.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
-    const fix = await library.addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
-    await library.closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
+    const fix = await workRecords(library).addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
+    await workRecords(library).closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
     const fields = (await library.get(remedy.id))?.fields as { state?: unknown; dischargedBy?: unknown };
     assert.deepEqual([fields.state, fields.dischargedBy], ["resolved", "#1"], "the composed closing step was handed before the project opened");
   });

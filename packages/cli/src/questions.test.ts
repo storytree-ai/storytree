@@ -6,6 +6,7 @@ import { claim, openActivityLog, readClaims } from "@storytree/session-managemen
 import { parseArgs } from "./door/args.js";
 import type { Context } from "./door/door.js";
 import { ARC_FAMILIES } from "@storytree/arc-surface/verbs";
+import { workRecords } from "@storytree/work-records";
 import { family } from "./door/mount.js";
 import { BuiltCommand, inWorld, testServerUrl, type World } from "./testing/cli.js";
 
@@ -21,11 +22,11 @@ test("arc-surface 3.105 `question list` lists open questions across arcs, or on 
     const first = await arcWithWork(world);
     const second = await arcWithWork(world);
     const fields = { title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES" };
-    const a = await library.raiseQuestion({ ...fields, arc: first.arc });
-    const b = await library.raiseQuestion({ ...fields, arc: second.arc });
-    const settled = await library.raiseQuestion({ ...fields, arc: first.arc });
-    await library.settleQuestion(settled.id, { answer: "Mailgun" });
-    const retired = await library.raiseQuestion({ ...fields, arc: second.arc });
+    const a = await workRecords(library).raiseQuestion({ ...fields, arc: first.arc });
+    const b = await workRecords(library).raiseQuestion({ ...fields, arc: second.arc });
+    const settled = await workRecords(library).raiseQuestion({ ...fields, arc: first.arc });
+    await workRecords(library).settleQuestion(settled.id, { answer: "Mailgun" });
+    const retired = await workRecords(library).raiseQuestion({ ...fields, arc: second.arc });
     await library.retire(retired.id, "Duplicate");
     const all = await world.run(["question", "list"]);
     assert.equal(all.code, 0, all.stderr);
@@ -44,9 +45,9 @@ test("arc-surface 3.107 `question list` leaves out a parked arc's open questions
     const active = await arcWithWork(world);
     const parked = await arcWithWork(world);
     const fields = { title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES" };
-    const shown = await library.raiseQuestion({ ...fields, arc: active.arc });
-    const hidden = await library.raiseQuestion({ ...fields, arc: parked.arc });
-    await library.parkArc(parked.arc);
+    const shown = await workRecords(library).raiseQuestion({ ...fields, arc: active.arc });
+    const hidden = await workRecords(library).raiseQuestion({ ...fields, arc: parked.arc });
+    await workRecords(library).parkArc(parked.arc);
     const all = await world.run(["question", "list"]);
     assert.equal(all.code, 0, all.stderr);
     assert.ok(all.stdout.includes(shown.id), all.stdout);
@@ -58,7 +59,7 @@ test("arc-surface 3.107 `question list` leaves out a parked arc's open questions
     assert.ok(one.stdout.includes(hidden.id), "the parked arc's own listing names its question");
     assert.match(one.stdout, /parked with the arc/, one.stdout);
     assert.doesNotMatch(one.stdout, /^1 open/m, "it is not listed as waiting on the owner");
-    await library.unparkArc(parked.arc);
+    await workRecords(library).unparkArc(parked.arc);
     const back = await world.run(["question", "list"]);
     assert.ok(back.stdout.includes(hidden.id), "unparked, its question is back on the list");
   });
@@ -68,14 +69,14 @@ test("arc-surface 3.108 `arc show` on a parked arc lists its open questions as p
   await inWorld(command, async (world) => {
     const library = await world.library();
     const { arc } = await arcWithWork(world);
-    const question = await library.raiseQuestion({ title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES", arc });
-    await library.parkArc(arc);
+    const question = await workRecords(library).raiseQuestion({ title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES", arc });
+    await workRecords(library).parkArc(arc);
     const parked = await world.run(["arc", "show", arc]);
     assert.equal(parked.code, 0, parked.stderr);
     assert.ok(parked.stdout.includes(question.id), parked.stdout);
     assert.doesNotMatch(parked.stdout, /waiting on you/i);
     assert.match(parked.stdout, /parked with the arc/i);
-    await library.unparkArc(arc);
+    await workRecords(library).unparkArc(arc);
     const back = await world.run(["arc", "show", arc]);
     assert.match(back.stdout, /waiting on you \(1\)/i, "unparked, its question waits on you again");
   });
@@ -86,8 +87,8 @@ test("arc-surface 3.107 `question list` across arcs reads every arc in one ask t
     const library = await world.library();
     const fields = { title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES" };
     const arcs = [await arcWithWork(world), await arcWithWork(world), await arcWithWork(world)];
-    for (const { arc } of arcs) await library.raiseQuestion({ ...fields, arc });
-    await library.parkArc(arcs[2]!.arc);
+    for (const { arc } of arcs) await workRecords(library).raiseQuestion({ ...fields, arc });
+    await workRecords(library).parkArc(arcs[2]!.arc);
     const asked = { arcView: 0, arcViews: 0 };
     const counted = new Proxy(library, {
       get(target, key) {
@@ -122,8 +123,8 @@ function questionFlags(leaving: readonly string[] = []): string[] {
 
 async function arcWithWork(world: World): Promise<{ arc: string; increment: string }> {
   const library = await world.library();
-  const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+  const arc = await workRecords(library).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
   return { arc: arc.id, increment: increment.id };
 }
 
@@ -145,16 +146,16 @@ test("arc-surface 3.102 settling needs an answer", async () => {
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
 
     const bare = await world.run(["question", "settle", question.id, "--project", world.project]);
     assert.notEqual(bare.code, 0);
     assert.match(bare.stderr, /\banswer\b/);
-    assert.deepEqual((await library.questions(arc)).map((one) => one.fields.lifecycle), ["open"]);
+    assert.deepEqual((await workRecords(library).questions(arc)).map((one) => one.fields.lifecycle), ["open"]);
 
     const answered = await world.run(["question", "settle", question.id, "--answer", "Mailgun, it is simplest", "--project", world.project]);
     assert.equal(answered.code, 0, answered.stderr);
-    assert.deepEqual((await library.questions(arc)).map((one) => one.fields.answer), ["Mailgun, it is simplest"]);
+    assert.deepEqual((await workRecords(library).questions(arc)).map((one) => one.fields.answer), ["Mailgun, it is simplest"]);
   });
 });
 
@@ -184,7 +185,7 @@ test("arc-surface 3.111 `question new --hold` releases the asking session's clai
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
-    const other = await library.addIncrement({ arc, title: "Pricing page", objective: "Build it", body: "…" });
+    const other = await workRecords(library).addIncrement({ arc, title: "Pricing page", objective: "Build it", body: "…" });
     const story = await library.addStory({ title: "Sign-up" });
     const capability = await library.addCapability({ story: story.id, title: "Email form" });
     const log = await openActivityLog(testServerUrl());
@@ -208,9 +209,9 @@ test("arc-surface 3.112 `question present` marks a question as being put to the 
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES", arc });
-    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Mailgun is the simplest" });
-    await library.prepQuestion(question.id, { stance: "agrees" });
+    const question = await workRecords(library).raiseQuestion({ title: "Mailer?", stakes: "Reach readers", statement: "Which?", context: "Email", options: "Mailgun or SES", arc });
+    await workRecords(library).predictQuestion(question.id, { pick: 1, confidence: "high", why: "Mailgun is the simplest" });
+    await workRecords(library).prepQuestion(question.id, { stance: "agrees" });
     const log = await openActivityLog(testServerUrl());
     try {
       for (const session of ["claude-a", "claude-b"]) await log.append(world.project, { session, harness: "claude-code", source: "hook", kind: "session-started" });
@@ -260,8 +261,8 @@ test("arc-surface 3.104 question retire only retires questions, releasing every 
     };
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-    await library.editIncrement(increment, { heldOn: [question.id] });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    await workRecords(library).editIncrement(increment, { heldOn: [question.id] });
 
     const { cursor } = await library.changesSince(0);
     const refused = await run(["library", "retire", question.id, "--reason", "asked wrongly", "--project", world.project]);
@@ -288,8 +289,8 @@ test("arc-surface 3.110 `question show` reads one question whole: what it asks, 
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "Sign-up waits", statement: "Which one?", context: "Two in reach", options: "Mailgun or SES", analogy: "Like a post office" });
-    await library.editIncrement(increment, { heldOn: [question.id] });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "Sign-up waits", statement: "Which one?", context: "Two in reach", options: "Mailgun or SES", analogy: "Like a post office" });
+    await workRecords(library).editIncrement(increment, { heldOn: [question.id] });
 
     const open = await world.run(["question", "show", question.id]);
     assert.equal(open.code, 0, open.stderr);
@@ -297,7 +298,7 @@ test("arc-surface 3.110 `question show` reads one question whole: what it asks, 
       assert.ok(open.stdout.includes(text), `${text}: ${open.stdout}`);
     }
 
-    await library.settleQuestion(question.id, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
     const settled = await world.run(["question", "show", question.id]);
     assert.equal(settled.code, 0, settled.stderr);
     assert.match(settled.stdout, /settled/);
@@ -317,7 +318,7 @@ test("arc-surface 3.106 `question check` says whether a question's review is fre
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
 
     const checked = await world.run(["question", "check", question.id]);
     assert.equal(checked.code, 0, checked.stderr);
@@ -328,7 +329,7 @@ test("arc-surface 3.106 `question check` says whether a question's review is fre
     assert.equal(renewed.code, 0, renewed.stderr);
     assert.match(renewed.stdout, new RegExp(`Renewed ${question.id}`));
 
-    await library.settleQuestion(question.id, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
     const before = (await library.changesSince(0)).cursor;
     const refused = await world.run(["question", "renew", question.id, "--project", world.project]);
     assert.equal(refused.code, 1);
@@ -346,13 +347,13 @@ test("library 17.77 `library edit <question>` corrects an open question's wordin
   await inWorld(command, async (world) => {
     const { arc } = await arcWithWork(world);
     const library = await world.library();
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
 
     const edited = await world.run(["library", "edit", question.id, "--options", "Mailgun, SES or Postmark", "--project", world.project]);
     assert.equal(edited.code, 0, edited.stderr);
     assert.deepEqual((await library.get(question.id))?.fields, { ...question.fields, options: "Mailgun, SES or Postmark" });
 
-    await library.settleQuestion(question.id, { answer: "Mailgun" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
     const before = (await library.changesSince(0)).cursor;
     const refused = await world.run(["library", "edit", question.id, "--options", "Too late", "--project", world.project]);
     assert.equal(refused.code, 1);
@@ -370,15 +371,15 @@ test("arc-surface 3.113 `question move` re-homes an open question on another arc
   await inWorld(command, async (world) => {
     const { arc, increment } = await arcWithWork(world);
     const library = await world.library();
-    const to = await library.createArc({ title: "Mailer", intent: "Pick a mailer", endState: "Mail goes out" });
-    await library.parkArc(to.id);
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-    await library.editIncrement(increment, { heldOn: [question.id] });
+    const to = await workRecords(library).createArc({ title: "Mailer", intent: "Pick a mailer", endState: "Mail goes out" });
+    await workRecords(library).parkArc(to.id);
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    await workRecords(library).editIncrement(increment, { heldOn: [question.id] });
 
     const moved = await world.run(["question", "move", question.id, "--to", to.id, "--reason", "asked under the mailer arc", "--project", world.project]);
     assert.equal(moved.code, 0, moved.stderr);
     assert.deepEqual((await library.get(question.id))?.fields, { ...question.fields, arc: to.id }, "the same question, on the parked arc");
-    assert.deepEqual(await library.heldOnQuestion(increment), [question.id], "its holders still wait on it");
+    assert.deepEqual(await workRecords(library).heldOnQuestion(increment), [question.id], "its holders still wait on it");
     const last = (await library.history({ id: question.id })).at(-1);
     assert.equal(last?.reason, "asked under the mailer arc");
     assert.match(last?.actor ?? "", /^person:/, "the move carries its writer");

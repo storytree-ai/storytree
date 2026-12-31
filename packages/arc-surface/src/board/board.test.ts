@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ArcView, FieldsOf, NoteWait } from "@storytree/library";
+import type { FieldsOf } from "@storytree/library";
+import type { ArcView, NoteWait } from "../work-states/work-reads.js";
 import { boardLog } from "../testing/board-log.js";
 import { record } from "../testing/records.js";
 import { boardView, type BoardSnapshot } from "./board.js";

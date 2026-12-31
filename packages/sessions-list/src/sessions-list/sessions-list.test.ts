@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
+import type { AnnotatedTree, Line, NewLine } from "@storytree/library";
 import { heldReading } from "@storytree/forest/page-reading";
 import { clickedSelection, listedRows, sessionRoster, sessionRows as rowsOf } from "./sessions-list.js";
 import { sessionColour } from "@storytree/session-management/readings";
@@ -20,7 +20,7 @@ const off = { session: "off", harness: "codex", source: "hook" } as const;
 const claimed = (capability: string, reason: string): NewLine => ({ ...parent, kind: "claimed", capability, reason });
 const arc = { arc: { id: "arc", fields: { title: "Build" } }, state: "active",
   increments: [{ id: "inc", fields: { title: "Finish signup", status: "active", capabilities: ["cap-two"] } }],
-  questions: [{ id: "q", fields: { title: "Choose wording", lifecycle: "open" } }] } as ArcView;
+  questions: [{ id: "q", fields: { title: "Choose wording", lifecycle: "open" } }] };
 
 test("one row per non-ended claiming session, plain idle, reason and held islands follow standing claims", () => {
   const lines = log(claimed("cap-one", "Build signup"), claimed("cap-two", "Build signup"),

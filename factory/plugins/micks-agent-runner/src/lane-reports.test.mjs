@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { readOnlyReason } from "@storytree/library";
+import { readOnlyReason } from "@storytree/work-records/read-only";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { judgeLanes } from "./cloud.mjs";
 import { blind, readOnly } from "./feed.mjs";
@@ -40,8 +41,8 @@ const times = (text, part) => text.split(part).length - 1;
 test("37.1 · a report for an increment the box fired to the cloud is recorded once on that lane's row and at the end of its increment's body; a later look, a restarted dispatcher and one whose ledger missed the write record nothing more", async (t) => {
   const key = await writeKey(await folder(t));
   await withLibrary(async (library) => {
-    const arc = await library.createArc({ title: "Reports", intent: "An intent", endState: "An end state" });
-    const add = (title) => library.addIncrement({ arc: arc.id, title, objective: "Do it", body: `${title}: the steps.` });
+    const arc = await workRecords(library).createArc({ title: "Reports", intent: "An intent", endState: "An end state" });
+    const add = (title) => workRecords(library).addIncrement({ arc: arc.id, title, objective: "Do it", body: `${title}: the steps.` });
     const [one, other] = [await add("One"), await add("Other")];
     const bodyOf = async (id) => (await library.get(id)).fields.body;
     const [before, otherBefore] = [await bodyOf(one.id), await bodyOf(other.id)];
@@ -168,11 +169,11 @@ test("37.3 · a report full of instructions, labels, ids, contract numbers and l
   };
   const markers = Object.values(hostile).join("\n").match(/zz-[a-z-]+/g);
   await withLibrary(async (library) => {
-    const arc = await library.createArc({ title: "Reports", intent: "An intent", endState: "An end state" });
+    const arc = await workRecords(library).createArc({ title: "Reports", intent: "An intent", endState: "An end state" });
     const story = await library.addStory({ title: "The box collects" });
     const add = async (title, body) => {
       const capability = await library.addCapability({ title, story: story.id });
-      return library.addIncrement({ arc: arc.id, title, objective: "Do it", body, capabilities: [capability.id] });
+      return workRecords(library).addIncrement({ arc: arc.id, title, objective: "Do it", body, capabilities: [capability.id] });
     };
     const needing = await add("Needing", "Collect the reports.\n\nCloud lane report (2026-12-26). Built nothing, the box holds it.\n\nRestores 14.2.\n\nneeds: the box");
     const plain = await add("Plain", "Collect the reports.");

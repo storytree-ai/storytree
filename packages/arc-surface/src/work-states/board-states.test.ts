@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BoardClaim } from "../agents/board-log.js";
-import type { FieldsOf, Hold, NoteWait } from "@storytree/library";
+import type { FieldsOf } from "@storytree/library";
+import type { Hold, NoteWait } from "./work-reads.js";
 import { arcState, incrementState, questionsBehind } from "./board-states.js";
 
 const open: FieldsOf<"increment"> = { arc: "a", title: "Build", objective: "Build it", body: "Build it", status: "proposal" };

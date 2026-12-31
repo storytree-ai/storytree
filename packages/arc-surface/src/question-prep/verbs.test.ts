@@ -9,6 +9,7 @@ import * as leaseCore from "@storytree/leases";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { withLibrary } from "@storytree/library/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { questionsFor } from "./testing/question-prep.js";
 import { ASK, PROCESS, WORDS, ran, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, NOT_WINDOWS, PREP_PROCESS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
@@ -79,7 +80,7 @@ test("6.1 · `schedule prep-wake` given a held reason still starts an attempt fo
         for (const named of [PREP_PROCESS, ids[at]!]) assert.ok(brief.includes(named), `the brief names ${named}`);
         assert.equal(brief.includes(ids[1 - at]!), false, "the brief names no other question");
       }
-      assert.deepEqual(await library.unheardFyis(), [], "a held wake that starts cleanly tells nothing");
+      assert.deepEqual(await workRecords(library).unheardFyis(), [], "a held wake that starts cleanly tells nothing");
     });
   });
 });
@@ -111,17 +112,17 @@ test("6.3 · `schedule prep-wake --precheck` adds every question the questions-t
   await withRunner(async (context, library) => {
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const ask = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
-      const unprepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
-      const prepped = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
-      await library.predictQuestion(prepped, { pick: 1, confidence: "high", why: "Simplest" });
-      await library.prepQuestion(prepped, { stance: "agrees" });
-      const unscored = (await library.raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
-      await library.predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
-      await library.settleQuestion(unscored, { answer: "Mailgun" });
-      const Q = [(await library.raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id] as const;
-      await library.predictQuestion(Q[0], { pick: 1, confidence: "high", why: "Simplest" });
-      await library.prepQuestion(Q[0], { stance: "agrees" });
+      const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const unprepped = (await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Provider" })).id;
+      const prepped = (await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Sender" })).id;
+      await workRecords(library).predictQuestion(prepped, { pick: 1, confidence: "high", why: "Simplest" });
+      await workRecords(library).prepQuestion(prepped, { stance: "agrees" });
+      const unscored = (await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Region" })).id;
+      await workRecords(library).predictQuestion(unscored, { pick: 1, confidence: "high", why: "Simplest" });
+      await workRecords(library).settleQuestion(unscored, { answer: "Mailgun" });
+      const Q = [(await workRecords(library).raiseQuestion({ ...ask, arc: arc.id, title: "Domain" })).id] as const;
+      await workRecords(library).predictQuestion(Q[0], { pick: 1, confidence: "high", why: "Simplest" });
+      await workRecords(library).prepQuestion(Q[0], { stance: "agrees" });
 
       const woke = await prepWake.act({ questions: [Q[0]], precheck: true, dir: box.dir }, context, WORDS);
 
@@ -207,10 +208,10 @@ test("6.1 · `schedule prep-wake` whose systemd-run fails durably records and te
     const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
     await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
-      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
       const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-      const ids = [(await library.raiseQuestion({ ...ask, title: "Provider" })).id];
-      await library.unheardFyis().then(async (before) => assert.deepEqual(before, []));
+      const ids = [(await workRecords(library).raiseQuestion({ ...ask, title: "Provider" })).id];
+      await workRecords(library).unheardFyis().then(async (before) => assert.deepEqual(before, []));
       const woke = await prepWake.act({ questions: ids, dir: box.dir }, context, WORDS);
 
       assert.deepEqual({ state: woke.data?.state, failed: woke.data?.failed, pending: woke.data?.pending }, { state: "failed", failed: ids, pending: [] });
@@ -227,7 +228,7 @@ test("6.1 · `schedule prep-wake` whose systemd-run fails durably records and te
       assert.deepEqual((woke.data?.concerns as { run: string }[]).map(({ run: name }) => name), [run]);
       assert.deepEqual(woke.data?.standing, []);
       const expectedWhat = `launch: Failed to connect to bus; [attempt=${run}]`;
-      const fyis = await library.unheardFyis();
+      const fyis = await workRecords(library).unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, what: fields.what, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
         [...ids].sort().map((about) => ({ title: "Question prep failed", what: expectedWhat, about, by: "question prep launcher" })),
@@ -242,14 +243,14 @@ test("6.1 · `schedule prep-wake` whose systemd-run fails durably records and te
       assert.deepEqual(reconciled.data?.concerns, []);
       assert.deepEqual((reconciled.data?.standing as { run: string }[]).map(({ run: name }) => name), [run]);
       assert.match(reconciled.text, new RegExp(`Standing[\\s\\S]*${run}`));
-      assert.equal((await library.unheardFyis()).length, 1, "reconciliation writes no duplicate FYI");
+      assert.equal((await workRecords(library).unheardFyis()).length, 1, "reconciliation writes no duplicate FYI");
       assert.equal((await failedLines()).length, 1, "reconciliation writes no duplicate scheduled failure");
 
       await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
       const afterRetryStart = await prepWake.act({ dir: box.dir }, context, WORDS);
       assert.deepEqual(afterRetryStart.data?.concerns, []);
       assert.deepEqual((afterRetryStart.data?.standing as { run: string }[]).map(({ run: name }) => name), [run], "the retry's start-only ok does not clear journal-backed Standing");
-      assert.equal((await library.unheardFyis()).length, 1);
+      assert.equal((await workRecords(library).unheardFyis()).length, 1);
       assert.equal((await failedLines()).length, 1);
     });
   });
@@ -260,13 +261,13 @@ test("6.6 · a \"Question prep failed\" FYI names the reason broken, and a later
     const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
     await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
     await withFakeSystemdRun('echo "Failed to connect to bus" >&2\nexit 1', async (box) => {
-      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
       const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-      const a = (await library.raiseQuestion({ ...ask, title: "Provider" })).id;
-      const b = (await library.raiseQuestion({ ...ask, title: "Region" })).id;
+      const a = (await workRecords(library).raiseQuestion({ ...ask, title: "Provider" })).id;
+      const b = (await workRecords(library).raiseQuestion({ ...ask, title: "Region" })).id;
       const seen = new Set<string>();
-      const failedFyis = async (about: string) => (await library.list("fyi")).filter(({ fields }) => fields.title === "Question prep failed" && fields.about === about).sort((x, y) => x.id.localeCompare(y.id));
-      const live = async () => new Set((await library.arcMessages(arc.id)).flatMap((message) => [message.record.id, ...(message.with ?? []).map(({ record }) => record.id)]));
+      const failedFyis = async (about: string) => (await workRecords(library).listFyis()).filter(({ fields }) => fields.title === "Question prep failed" && fields.about === about).sort((x, y) => x.id.localeCompare(y.id));
+      const live = async () => new Set((await workRecords(library).arcMessages(arc.id)).flatMap((message) => [message.record.id, ...(message.with ?? []).map(({ record }) => record.id)]));
       const wake = async (question: string) => {
         const woke = await prepWake.act({ questions: [question], dir: box.dir }, context, WORDS);
         assert.equal(woke.data?.state, "failed", woke.text);
@@ -333,7 +334,7 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
         assert.equal(failed.recordedAt, failed.outcome?.at);
         assert.deepEqual(failed.surfacedQuestions, [question]);
         assert.deepEqual(first.data?.concerns, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
-        const fyis = await library.unheardFyis();
+        const fyis = await workRecords(library).unheardFyis();
         assert.deepEqual(fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })), [{ title: "Question prep failed", about: question, by: "question prep launcher" }]);
         assert.match(fyis[0]!.fields.what, new RegExp(`${run}[\\s\\S]*session-real-sinks[\\s\\S]*unrecognized_model|${run}[\\s\\S]*unrecognized_model[\\s\\S]*session-real-sinks`));
         const failedLines = async () => (await log.lines(context.project, { kinds: ["process-ran"] })).filter((line) => line.kind === "process-ran" && line.process === PREP_PROCESS && line.outcome === "failed");
@@ -348,7 +349,7 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
         await writeFile(journalFile, JSON.stringify(interrupted));
         await rm(at("handled"), { force: true });
         await prepWake.act({ dir }, context, WORDS);
-        assert.equal((await library.unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
+        assert.equal((await workRecords(library).unheardFyis()).length, 1, "the externally written FYI is not duplicated when its local marker is absent");
         assert.equal((await failedLines()).length, 1, "the externally written activity outcome is not duplicated when its local marker is absent");
 
         await ran.act({ process: PREP_PROCESS, outcome: "ok", note: `retry ${run} started` }, context, WORDS);
@@ -356,7 +357,7 @@ test("6.1 · the real prep-wake CLI writes one scheduled failure and one FYI per
         assert.deepEqual(standing.data?.concerns, []);
         assert.deepEqual(standing.data?.standing, [{ run, sessionId: "session-real-sinks", diagnostic: "claude-code: unrecognized_model", questions: [question], files }]);
         assert.match(standing.text, new RegExp(`Standing[\\s\\S]*${run}`));
-        assert.equal((await library.unheardFyis()).length, 1);
+        assert.equal((await workRecords(library).unheardFyis()).length, 1);
         assert.equal((await failedLines()).length, 1);
       } finally {
         await removeTemp(dir);
@@ -370,11 +371,11 @@ test("6.5 · `schedule prep-wake` settling cloud attempts the library reports fa
     await withFakeSystemdRun("exit 0", async () => {
       const fixedProcess = { id: PREP_PROCESS, actor: "test-writer" };
       await library.writeKnowledge("process", { ...PROCESS, title: "Preparing the owner's open questions", schedule: "every run", precheck: "questions-to-prep" }, fixedProcess);
-      const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+      const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
       const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-      const [open, retired, settled] = await Promise.all(["Provider", "Region", "Sender"].map(async (title) => (await library.raiseQuestion({ ...ask, title })).id)) as [string, string, string];
-      await library.retireQuestion(retired, "wrong to ask");
-      await library.settleQuestion(settled, { answer: "Mailgun" });
+      const [open, retired, settled] = await Promise.all(["Provider", "Region", "Sender"].map(async (title) => (await workRecords(library).raiseQuestion({ ...ask, title })).id)) as [string, string, string];
+      await workRecords(library).retireQuestion(retired, "wrong to ask");
+      await workRecords(library).settleQuestion(settled, { answer: "Mailgun" });
       const dir = await mkdtemp(path.join(tmpdir(), "prep-wake-cloud-note-"));
       try {
         const names = new Map<string, string>();
@@ -391,7 +392,7 @@ test("6.5 · `schedule prep-wake` settling cloud attempts the library reports fa
 
         const woke = await prepWake.act({ dir }, context, WORDS);
 
-        const fyis = (await library.unheardFyis()).filter(({ fields }) => fields.title === "Question prep failed");
+        const fyis = (await workRecords(library).unheardFyis()).filter(({ fields }) => fields.title === "Question prep failed");
         assert.deepEqual(fyis.map(({ fields }) => fields.about), [open], `only the open question's failure is told: ${woke.text}`);
         const what = fyis[0]!.fields.what;
         assert.ok(what.includes(`why: ${open}: not prepped, its raiser retired it before this attempt read it`), what);
@@ -456,8 +457,8 @@ test("6.3 · `schedule prep-wake --precheck` hands the launcher an unprepped que
     await withLibrary(async (other) => {
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
         await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }], async () => {
-          const arc = await other.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
-          const question = (await other.raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
+          const arc = await workRecords(other).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+          const question = (await workRecords(other).raiseQuestion({ ...ASK, arc: arc.id, title: "Provider" })).id;
 
           const woke = await prepWake.act({ precheck: true, dir: box.dir }, context, WORDS);
 

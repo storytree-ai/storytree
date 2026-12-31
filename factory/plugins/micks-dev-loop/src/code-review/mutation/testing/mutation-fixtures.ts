@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import type { Library } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { briefWithReport, MUTATION_SURVIVOR, openLedger, openReviews, qualityTools, recordSurvivors, worktreeChange, type HitRow, type ReviewReturn, type TestRun } from "../../index.js";
 import * as codeReview from "../../index.js";
@@ -102,8 +103,8 @@ export function checkout(): string {
 export async function plan(library: Library): Promise<string> {
   const story = await library.addStory({ title: "Grades" });
   const capability = await library.addCapability({ title: "1 · Grading", story: story.id });
-  const arc = await library.createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
-  return (await library.addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
+  const arc = await workRecords(library).createArc({ title: "Grade", intent: "Grade numbers", endState: "Numbers graded", stories: [story.id] });
+  return (await workRecords(library).addIncrement({ arc: arc.id, title: "Grade", objective: "Grade numbers", body: "Grade numbers.", capabilities: [capability.id] })).id;
 }
 
 export type Act = (args: Record<string, unknown>, call: Record<string, unknown>) => Promise<{ text: string; data: Record<string, unknown> }>;

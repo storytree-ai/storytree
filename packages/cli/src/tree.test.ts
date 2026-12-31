@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { connect } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName } from "./testing/cli.js";
 
@@ -237,7 +238,7 @@ test("10.9 `storytree plan` prints what the show_plan tool answers: each story, 
     const form = await library.addCapability({ title: "Email form", story: story.id });
     const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.reportHealth(check.id, "passing", { by: "agent" });
-    const arc = await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const ran = await world.run(["plan"]);
 
@@ -262,7 +263,7 @@ test("10.9 `storytree plan` prints what the show_plan tool answers: each story, 
 test("10.10 `storytree show`, the word agents reach for by the show_plan tool, prints the plan as `storytree plan` does; given a record's id it names `storytree library read <id>` and `storytree arc show <arc>`", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const shown = await world.run(["show"]);
     const planned = await world.run(["plan"]);
@@ -448,7 +449,7 @@ test("10.16 `storytree plan --id <story|capability|arc>` prints that part of the
     const form = await library.addCapability({ title: "Email form", story: story.id });
     await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.addStory({ title: "Visitor can log in" });
-    const arc = await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const one = await world.run(["plan", "--id", story.id]);
     assert.equal(one.code, 0, one.stderr);

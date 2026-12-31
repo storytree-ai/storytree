@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 import { claim, openActivityLog, readSessions } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, inWorld, testServerUrl } from "./testing/cli.js";
 
@@ -20,8 +21,8 @@ test("session-management 4.65 session close-out records its yes or no and why, l
       const library = await world.library();
       const story = await library.addStory({ title: "Sign-up" });
       const capability = await library.addCapability({ story: story.id, title: "Email form" });
-      const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+      const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
       const caller = { log, library, project: world.project, session: "claude-9", harness: "claude-code" };
       for (const id of [capability.id, increment.id]) assert.equal((await claim(caller, id, "building the form")).ok, true);
 

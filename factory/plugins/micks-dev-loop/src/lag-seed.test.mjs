@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { reach } from "./reach.mjs";
 import { storytree as checkout } from "./testing.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const { chooseIsland, NAMED_STORY } = await reach(checkout, "@storytree/map-renderer/actions");
 const { connect } = await reach(checkout, "@storytree/library");
@@ -16,7 +17,7 @@ import { ALL_READS, measureReads } from "./read-latency.mjs";
 async function contents(storytree, url, project) {
   const library = await storytree.openProject(project);
   const tree = await library.projectTree();
-  const arcs = await library.arcViews();
+  const arcs = await workRecords(library).arcViews();
   const log = await openActivityLog(url);
   try {
     const { lines } = await log.since(project, 0);
@@ -59,7 +60,7 @@ test("8.5 two seedings of the standard size hold the same library and its reads 
     const scene = forestScene(tree, [], { part: () => "planned" });
     assert.deepEqual(scene.islands[0].land?.territories.map((territory) => territory.capability), tree.stories[0].capabilities.map((capability) => capability.id));
     const named = tree.stories[0].capabilities.slice(0, 2).map((capability) => capability.id);
-    const increments = (await (await storytree.openProject(projects[0])).arcViews()).flatMap((arc) => arc.increments);
+    const increments = (await workRecords((await storytree.openProject(projects[0]))).arcViews()).flatMap((arc) => arc.increments);
     assert.ok(increments.every((increment) => JSON.stringify(increment.fields.capabilities) === JSON.stringify(named)), "each increment names the named story's first two parts");
   } finally {
     for (const project of projects) await storytree.dropProject(project).catch(() => {});

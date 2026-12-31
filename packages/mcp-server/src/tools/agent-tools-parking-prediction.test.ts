@@ -8,6 +8,7 @@ import { forgetTrunk } from "@storytree/project-and-caller";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, projectDatabase, testServerDataDir, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { planned, withProject } from "../testing/tool-world.js";
 
 test("10.74 · park_increment through storytree's own isolated project refuses omitted and empty open predictions with a message naming capabilities, none_needed and --none-needed, while a listed prediction, explicit none and born-closed recording are accepted", async (t) => {
@@ -23,7 +24,7 @@ test("10.74 · park_increment through storytree's own isolated project refuses o
     const founding = await connect({ url: testServerUrl() });
     try {
       const library = await founding.openProject("storytree");
-      arc = (await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" })).id;
+      arc = (await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" })).id;
       const story = await library.addStory({ title: "Sign up" });
       capability = (await library.addCapability({ story: story.id, title: "Email form" })).id;
     } finally {
@@ -67,7 +68,7 @@ test("10.75 · edit_plan with none_needed \"none\" clears an increment's existin
   await withProject(async ({ folder, project, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc } = await planned(agent);
-      const work = await library.addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
+      const work = await workRecords(library).addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
       const url = new URL(testServerUrl());
       url.pathname = `/${projectDatabase(project)}`;
       const client = new pg.Client({ connectionString: url.href });

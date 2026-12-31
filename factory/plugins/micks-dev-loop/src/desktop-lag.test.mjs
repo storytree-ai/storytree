@@ -10,6 +10,7 @@ import { WAIT_LIMIT_MS } from "./heavy-lock.mjs";
 import { reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import { refuseStaleFactory } from "./verbs.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const FORCE_EXIT_AFTER_MS = 5000;
 process.env.CAPTURE_CHANNEL ??= "chrome";
@@ -935,7 +936,7 @@ test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each ch
     const oldLibrary = await import(pathToFileURL(path.join(comparedCheckout, "packages", "library", "src", "index.ts")).href);
     const oldSessions = await import(pathToFileURL(path.join(comparedCheckout, "packages", "session-management", "src", "index.ts")).href);
     const content = async (library, activityLog, url, project) => {
-      const [tree, arcs] = await Promise.all([library.projectTree(), library.arcViews()]);
+      const [tree, arcs] = await Promise.all([library.projectTree(), workRecords(library).arcViews()]);
       const log = await activityLog(url);
       let lines;
       try {
@@ -1405,8 +1406,8 @@ test("8.55 pnpm lag:desktop's seeded library seeds a second, small project lag-o
       projects: (await context.storytree.listProjects()).filter((name) => name.startsWith("lag-")).sort(),
       otherStories: (await other.projectTree()).stories.length,
       standardStories: (await standard.projectTree()).stories.length,
-      otherArcs: (await other.arcViews()).length,
-      standardArcs: (await standard.arcViews()).length,
+      otherArcs: (await workRecords(other).arcViews()).length,
+      standardArcs: (await workRecords(standard).arcViews()).length,
     };
   }, { temp });
   assert.equal(seen.name, "lag-other");

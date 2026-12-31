@@ -274,9 +274,37 @@ process.stdout.write(${JSON.stringify(JSON.stringify(merged))}, () => process.ex
 
 function fakeGh(folder: string, name: string, answers: Record<string, unknown>): string {
   const gh = path.join(folder, `${name}.mjs`);
-  writeFileSync(gh, `const answers = ${JSON.stringify(answers)};
-const after = process.argv.find((arg) => arg.startsWith("after="))?.slice(6) ?? "";
-process.stdout.write(JSON.stringify(answers[after]));
+  writeFileSync(gh, String.raw`const answers = ${JSON.stringify(answers)};
+const arg = (name) => process.argv.find((one) => one.startsWith(name))?.slice(name.length);
+function selections(tokens) {
+  const fields = [];
+  for (let token = tokens.shift(); token !== undefined && token !== "}"; token = tokens.shift()) {
+    if (token === "{") fields.at(-1).sub = selections(tokens);
+    else if (token !== "...") fields.push({ name: token });
+    else {
+      const [, type] = tokens.splice(0, 3);
+      fields.push({ type, sub: selections(tokens) });
+    }
+  }
+  return fields;
+}
+function asked(value, fields) {
+  if (Array.isArray(value)) return value.map((one) => asked(one, fields));
+  if (value === null || typeof value !== "object") return value;
+  const given = {};
+  for (const { name, type, sub } of fields) {
+    if (type !== undefined) Object.assign(given, value.__typename === type ? asked(value, sub) : {});
+    else if (Object.hasOwn(value, name)) given[name] = sub === undefined ? value[name] : asked(value[name], sub);
+  }
+  return given;
+}
+const answer = answers[arg("after=") ?? ""];
+let query = arg("query=");
+if (query !== undefined) {
+  while (query !== (query = query.replace(/\([^()]*\)/g, "")));
+  answer.data = asked(answer.data, selections(query.match(/\.\.\.|[{}]|\w+/g))[0].sub);
+}
+process.stdout.write(JSON.stringify(answer));
 `);
   return gh;
 }
@@ -315,6 +343,121 @@ test("5.10 a fork's merged pull request from a claim's branch ends nothing: merg
     assert.deepEqual(await mergedPullsThrough(process.execPath, [fakeGh(folder, "one-unsaid", { "": [ours, unsaid] })])(folder, "feature/signup"), []);
     assert.deepEqual([...await allMergedPullsThrough(process.execPath, [fakeGh(folder, "all", { "": [fork, ours] })])(folder)], [["feature/signup", [{ number: 10, mergedAt }]]]);
     assert.deepEqual([...await allMergedPullsThrough(process.execPath, [fakeGh(folder, "all-unsaid", { "": [ours, unsaid] })])(folder)], []);
+  });
+});
+
+type Suite = { id: string; conclusion: string | null };
+
+const cancelledCi: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqLVQ", conclusion: "CANCELLED" };
+const cancelledCodeql: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqMpg", conclusion: "CANCELLED" };
+const failedRun: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqN9w", conclusion: "FAILURE" };
+const newerRun: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqPSA", conclusion: null };
+
+const clock = (time: string) => `2026-12-31T${time}Z`;
+
+const checkRun = (name: string, checkSuite: Suite, conclusion: string | null, started: string, completed: string | null) =>
+  ({ __typename: "CheckRun", name, checkSuite, conclusion, startedAt: clock(started), completedAt: completed === null ? null : clock(completed) });
+
+const commitStatus = (state: string) => ({ __typename: "StatusContext", context: "deploy/preview", state });
+
+const cutOff = (suite: Suite = cancelledCi) => checkRun("test (linux)", suite, "CANCELLED", "14:36:02", "14:39:25");
+
+const follower = (suite: Suite = cancelledCi, conclusion = "FAILURE") => checkRun("verify", suite, conclusion, "14:39:47", "14:39:52");
+
+interface Head { readonly state: string; readonly checks: readonly unknown[] | null; readonly more?: boolean }
+
+async function openPulls(folder: string, heads: Record<string, Head>) {
+  const nodes = Object.entries(heads).map(([headRefName, { state, checks, more = false }], at) => ({
+    number: at + 1, headRefName, isDraft: false, isInMergeQueue: false, isCrossRepository: false, headRepository: { nameWithOwner: "acme/app" }, mergeQueueEntry: null,
+    commits: { nodes: [{ commit: { statusCheckRollup: { state, ...(checks === null ? {} : { contexts: { pageInfo: { hasNextPage: more }, nodes: checks } }) } } }] },
+  }));
+  const answer = { data: { repository: { nameWithOwner: "acme/app", pullRequests: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } };
+  const pulls = await allOpenPullsThrough(process.execPath, [fakeGh(folder, "open", { "": answer })])(folder);
+  assert.ok(pulls !== undefined, "the look read GitHub's answer");
+  return pulls;
+}
+
+const checksOf = async (folder: string, heads: Record<string, Head>) =>
+  Object.fromEntries([...await openPulls(folder, heads)].map(([branch, pull]) => [branch, pull.checks]));
+
+test("5.142 · a run cancelled for a newer one, whose verify and CodeQL verdict jobs then failed, reads pending, not failing (PR 2377)", async () => {
+  await withTempDir(async (folder) => {
+    const pulls = await openPulls(folder, {
+      "claude/superseded": { state: "FAILURE", checks: [
+        checkRun("verify", cancelledCi, "FAILURE", "14:39:47", "14:39:55"),
+        checkRun("CodeQL verdict", cancelledCodeql, "FAILURE", "14:39:49", "14:39:53"),
+        checkRun("test (linux)", cancelledCi, "CANCELLED", "14:36:02", "14:39:25"),
+        checkRun("test (windows)", cancelledCi, "CANCELLED", "14:36:04", "14:39:41"),
+        checkRun("analyze (javascript)", cancelledCodeql, "CANCELLED", "14:36:10", "14:39:31"),
+        checkRun("test (linux)", newerRun, null, "14:40:05", null),
+      ] },
+    });
+    assert.deepEqual(Object.fromEntries(pulls), { "claude/superseded": { number: 1, draft: false, checks: "pending", queued: false, checksSince: clock("14:36:02") } });
+  });
+});
+
+test("5.142 · a failing rollup reads pending when a check run was cancelled or stale and no job or status failed, and when a failed job of a cancelled run started after any one of that run's cancelled jobs had completed", async () => {
+  await withTempDir(async (folder) => {
+    const passed = [checkRun("lint", failedRun, "SUCCESS", "14:36:00", "14:37:00"), checkRun("docs", failedRun, "SKIPPED", "14:36:00", "14:36:00"), checkRun("size", failedRun, "NEUTRAL", "14:36:00", "14:36:30"), commitStatus("SUCCESS")];
+    assert.deepEqual(await checksOf(folder, {
+      "claude/cancelled-only": { state: "FAILURE", checks: [...passed, cutOff()] },
+      "claude/stale-only": { state: "FAILURE", checks: [...passed, checkRun("test (linux)", newerRun, "STALE", "14:36:02", "14:39:25")] },
+      "claude/between-cancellations": { state: "FAILURE", checks: [
+        checkRun("test (linux)", cancelledCi, "CANCELLED", "14:36:02", "14:39:25"),
+        checkRun("verify", cancelledCi, "FAILURE", "14:39:30", "14:39:35"),
+        checkRun("test (windows)", cancelledCi, "CANCELLED", "14:36:04", "14:39:41"),
+      ] },
+    }), { "claude/cancelled-only": "pending", "claude/stale-only": "pending", "claude/between-cancellations": "pending" });
+  });
+});
+
+test("5.142 · it still reads failing beside a cancelled run when a job failed before the cancellation, a job of an uncancelled run failed, a job timed out or could not run, a commit status failed, or GitHub lists more checks than it gave", async () => {
+  await withTempDir(async (folder) => {
+    const beside = (...failed: unknown[]): Head => ({ state: "FAILURE", checks: [follower(), cutOff(), ...failed] });
+    const read = await checksOf(folder, {
+      "failed-before-the-cancellation": beside(checkRun("test (mac)", cancelledCi, "FAILURE", "14:36:02", "14:38:10")),
+      "failed-before-its-own-run-was-cancelled": beside(
+        checkRun("analyze (javascript)", cancelledCodeql, "FAILURE", "14:39:47", "14:39:58"),
+        checkRun("analyze (python)", cancelledCodeql, "CANCELLED", "14:39:40", "14:40:10"),
+      ),
+      "failed-in-an-uncancelled-run": beside(checkRun("list", failedRun, "FAILURE", "14:39:47", "14:39:58")),
+      "failed-run-with-a-cancelled-job": beside(cutOff(failedRun), checkRun("list", failedRun, "FAILURE", "14:39:47", "14:39:58")),
+      "failed-in-a-run-still-going": beside(checkRun("list", newerRun, "FAILURE", "14:40:05", "14:40:20")),
+      "timed-out": beside(follower(cancelledCi, "TIMED_OUT")),
+      "action-required": beside(follower(cancelledCi, "ACTION_REQUIRED")),
+      "startup-failure": beside(follower(cancelledCi, "STARTUP_FAILURE")),
+      "status-failure": beside(commitStatus("FAILURE")),
+      "status-error": beside(commitStatus("ERROR")),
+      "more-checks-than-listed": { ...beside(), more: true },
+    });
+    assert.deepEqual(read, Object.fromEntries(Object.keys(read).map((branch) => [branch, "failing"])));
+    assert.equal(Object.keys(read).length, 11);
+  });
+});
+
+test("5.142 · with nothing cancelled or stale, or no checks listed, the rollup reads as GitHub's summary says, and a passing or pending one stays so beside a cancelled job", async () => {
+  await withTempDir(async (folder) => {
+    assert.deepEqual(await checksOf(folder, {
+      "nothing-cancelled-a-job-failed": { state: "FAILURE", checks: [checkRun("verify", failedRun, "FAILURE", "14:39:47", "14:39:52")] },
+      "nothing-cancelled-none-seen-failed": { state: "FAILURE", checks: [checkRun("lint", failedRun, "SUCCESS", "14:36:00", "14:37:00")] },
+      "empty-failure": { state: "FAILURE", checks: [] },
+      "unlisted-failure": { state: "FAILURE", checks: null },
+      "empty-error": { state: "ERROR", checks: [] },
+      "empty-pending": { state: "PENDING", checks: [] },
+      "empty-success": { state: "SUCCESS", checks: [] },
+      "passing-with-a-cancelled-job": { state: "SUCCESS", checks: [cutOff()] },
+      "pending-with-a-cancelled-job": { state: "PENDING", checks: [cutOff()] },
+    }), {
+      "nothing-cancelled-a-job-failed": "failing",
+      "nothing-cancelled-none-seen-failed": "failing",
+      "empty-failure": "failing",
+      "unlisted-failure": "failing",
+      "empty-error": "failing",
+      "empty-pending": "pending",
+      "empty-success": "passing",
+      "passing-with-a-cancelled-job": "passing",
+      "pending-with-a-cancelled-job": "pending",
+    });
   });
 });
 

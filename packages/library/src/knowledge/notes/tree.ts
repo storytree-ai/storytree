@@ -1,4 +1,4 @@
-import type { RecordType, SchemaRecord } from "../../records/index.js";
+import { couldBeId, inProject, type RecordType, type SchemaRecord } from "../../records/index.js";
 import { VerbRefusal } from "../../verbs/verb.js";
 import { RANK_LIMIT, type Findable, type Knowledge, type NarrowingDecision } from "./knowledge.js";
 import { rankedSearch } from "./ranked.js";
@@ -10,6 +10,8 @@ const UNPLACED = "";
 const STORY_ITSELF = "";
 
 export interface TreeLibrary extends Pick<Knowledge, "rankAll"> {
+  readonly name: string;
+  get(id: string): Promise<SchemaRecord | null>;
   list<K extends RecordType>(kind: K): Promise<SchemaRecord<K>[]>;
 }
 
@@ -96,7 +98,8 @@ export async function treeSearch(library: TreeLibrary, query: string, options: T
   const capabilities = new Map(capabilityList.map((capability) => [capability.id, capability]));
   const { under } = options;
   if (under !== undefined && !stories.has(under) && !capabilities.has(under)) {
-    throw new VerbRefusal(`under takes a story or capability id; ${under} is neither`, { misuse: true });
+    const live = couldBeId(under) ? await library.get(under) : null;
+    throw new VerbRefusal(`under takes a story or capability id; ${under} is neither${live === null ? inProject(library.name) : ""}`, { misuse: true });
   }
   const ranked = await rankedSearch(library, query, { limit: EVERY_RANKED, ...(options.history === undefined ? {} : { history: options.history }), ...(options.kinds === undefined ? {} : { kinds: options.kinds }) });
 

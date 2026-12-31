@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 
 import { pickFields, writtenBy, type HistoryEntry, type HistoryFilter, type ListEntries, type ListFilter, type OutsideRead, type RecordEnvelope, type RevertedWrite, type Transactions } from "../store/index.js";
+import { inProject } from "./in-project.js";
 import { MissingUpgradeError, NewerSchemaError, SchemaError, UnknownTypeError, type FieldProblem } from "./errors.js";
 import type { FieldsOf, LibrarySchema, RecordType } from "./schema.js";
 import { isPluginKind } from "./plugin-kinds.js";
@@ -139,6 +140,7 @@ export class SchemaRecords {
       id,
       to,
       read,
+      searched: inProject(this.project),
       upgrade: this.current,
       validate: this.#check,
       ...(options.reason === undefined ? {} : { reason: options.reason }),

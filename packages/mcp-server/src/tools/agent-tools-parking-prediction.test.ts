@@ -90,6 +90,62 @@ test("10.75 · edit_plan with none_needed \"none\" clears an increment's existin
   });
 });
 
+test("10.87 · queue_increment and park_increment refuse open work in storytree's own project with no capabilities, none_needed given or not, when the title, objective or body names an owned file or an unresolved plugin file, naming the file and the capability ids, with nothing queued; work naming no such file, listing a capability or born closed still queues", async (t) => {
+  await clearStorytreeFixture();
+  t.after(clearStorytreeFixture);
+  await withTempDir(async (dir) => {
+    const folder = path.join(dir, "site");
+    const source = path.join(folder, "packages", "sign-up", "src");
+    mkdirSync(source, { recursive: true });
+    writeFileSync(path.join(source, "capability.json"), JSON.stringify({ capability: "1 · Email form" }));
+    writeFileSync(path.join(source, "form.ts"), "export const form = true;\n");
+    writeMarker(folder, `${JSON.stringify({ project: "storytree" })}\n`);
+    await approveCheckout(folder, "storytree");
+    const founding = await connect({ url: testServerUrl() });
+    try {
+      const library = await founding.openProject("storytree");
+      const arc = (await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" })).id;
+      const story = await library.addStory({ title: "Sign up" });
+      const form = (await library.addCapability({ story: story.id, title: "1 · Email form" })).id;
+      const later = (await library.addCapability({ story: story.id, title: "2 · Welcome mail" })).id;
+      const voice = await library.importPluginPlan("voice", { story: { title: "Voice" }, capabilities: [{ title: "1 · The address", contracts: [] }, { title: "2 · Speech", contracts: [] }] });
+      const spoken = (await library.projectTree()).stories.find(({ id }) => id === voice.story)!.capabilities.map(({ id }) => id);
+      assert.equal(spoken.length, 2);
+      const owned = "packages/sign-up/src/form.ts";
+      const unresolved = "plugins/voice/src/listen.ts";
+      await withAgent(folder, claudeCode("owned-file-caller"), async (agent) => {
+        const base = { arc, title: "Study", objective: "Study", body: "Read the records" };
+        const before = await library.history();
+        const cases: [string, Record<string, unknown>, string[]][] = [
+          ["queue_increment", { body: `Change ${owned}:1`, none_needed: "Library research only" }, [owned, form]],
+          ["park_increment", { objective: `Fix \`${owned}\``, capabilities: [], none_needed: "Library research only" }, [owned, form]],
+          ["queue_increment", { title: `Fix ${owned}` }, [owned, form]],
+          ["queue_increment", { body: `Change ${unresolved}`, none_needed: "Voice only" }, [unresolved, ...spoken]],
+        ];
+        for (const [tool, given, named] of cases) {
+          const refused = await agent.call(tool, { ...base, ...given });
+          assert.equal(refused.isError, true, refused.text);
+          for (const one of named) assert.ok(refused.text.includes(one), `names ${one}: ${refused.text}`);
+        }
+        assert.deepEqual(await library.history(), before, "nothing was queued");
+
+        const kept = async (answer: Parameters<typeof idOf>[0]) => {
+          const fields = (await library.get(idOf(answer)))?.fields as { arc?: string; title?: string; status?: string; capabilities?: string[] } | undefined;
+          return [fields?.arc, fields?.title, fields?.status, fields?.capabilities ?? []];
+        };
+        const unnamed = await agent.call("queue_increment", { ...base, none_needed: "Library research only" });
+        assert.deepEqual(await kept(unnamed), [arc, "Study", "proposal", []], unnamed.text);
+        const listed = await agent.call("queue_increment", { ...base, title: "Listed", body: `Change ${owned}`, capabilities: [later] });
+        assert.deepEqual(await kept(listed), [arc, "Listed", "proposal", [later]], listed.text);
+        const bornClosed = await agent.call("queue_increment", { ...base, title: "Born closed", body: `Changed ${owned}`, outcome: { note: "Recorded after the fact", disposition: "landed" } });
+        assert.deepEqual(await kept(bornClosed), [arc, "Born closed", "closed", []], bornClosed.text);
+      });
+    } finally {
+      await founding.close();
+    }
+  });
+});
+
 async function clearStorytreeFixture(): Promise<void> {
   const storytree = await connect({ url: testServerUrl() });
   try {

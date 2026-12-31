@@ -340,7 +340,7 @@ for (const backend of BACKENDS) describe(backend.label, () => {
     assert.deepEqual(added?.fields, { ...FULL.decision, links: ["story-1", "story-2"] }, "an entry of the right shape is written");
   }));
 
-  test("robustness a NUL character or a lone UTF-16 surrogate in any field is refused and named, so both backends agree", () => withLibrary(backend, async ({ records, transactions }) => {
+  test("3.29 a NUL character or a lone UTF-16 surrogate in any field is refused and named, so both backends agree", () => withLibrary(backend, async ({ records, transactions }) => {
     const unstorable: [text: string, what: RegExp][] = [
       ["Visitor\u0000can sign up", /NUL/],
       ["Visitor can sign up \uD83C", /surrogate/],

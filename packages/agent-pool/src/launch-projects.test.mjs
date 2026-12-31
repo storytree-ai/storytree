@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -30,8 +30,7 @@ test("3.26 · on Windows the checkout lock is a lock file: a second holder waits
 
 test("3.26 · the lock file's own liveness check: a live holder, or one it may not signal, is waited on; a gone one's file is taken over", async (t) => {
   const path = join(await folder(t), "night-checkout.lock");
-  const gone = spawn(process.execPath, ["-e", ""]);
-  await new Promise((done) => gone.once("exit", done));
+  const gone = 2 ** 31 - 1;
   for (const holder of [process.pid, process.platform === "win32" ? 4 : 1]) {
     await writeFile(path, `${holder}\n`);
     let waited = 0;
@@ -39,7 +38,7 @@ test("3.26 · the lock file's own liveness check: a live holder, or one it may n
     assert.equal(await holding, "ran");
     assert.equal(waited, 1, `holder ${holder} is waited on`);
   }
-  await writeFile(path, `${gone.pid}\n`);
+  await writeFile(path, `${gone}\n`);
   assert.equal(await withLockFile(path, async () => "ran", { pid: 3, sleep: async () => assert.fail("a gone holder's lock blocked") }), "ran");
 });
 

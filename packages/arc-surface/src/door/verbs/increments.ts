@@ -1,7 +1,7 @@
 import { inProject, verb, VerbRefusal } from "@storytree/library/verbs";
 import { MissingReferenceError, SchemaError } from "@storytree/library";
 import { workRecords } from "@storytree/work-records";
-import { listedNotice, mergedOvertakes, refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseSharedCapability } from "@storytree/work-records/commands";
+import { listedNotice, mergedOvertakes, refuseHeldIncrementEdit, refuseHeldUnstart, refuseNoneNeededOverwrite, refuseOwnedFiles, refuseSharedCapability } from "@storytree/work-records/commands";
 
 import { listOf, type ArcVerbContext } from "./context.js";
 import { CLOSE_INPUTS, INCREMENT_USAGE, OVERTAKE_INPUTS, PLAN_INPUTS, closeOf, incrementOf, machineGiven, overtakesOf, poolOnlyOnNew, type Overtake } from "./increment-plan.js";
@@ -38,7 +38,11 @@ export const incrementNew = verb({
     if (waitNote === undefined && (waitWhy !== undefined || waitRank !== undefined)) throw new VerbRefusal("--wait-why and --wait-rank go with --wait-for owner --wait-note", { misuse: true });
     const owner = { releaser: "owner" as const, note: waitNote!, ...fieldsOf({ why: waitWhy }), ...actionRankOf("wait-rank", waitRank) };
     const waitsFor = waitNote === undefined ? {} : { waitsFor: [owner] };
-    const increment = await workRecords(context.library).addIncrement({ ...incrementOf(given), ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch(refusing);
+    const planned = incrementOf(given);
+    const { library, placeFiles } = context;
+    const owned = placeFiles === undefined ? undefined : await refuseOwnedFiles(library.name, planned, placeFiles, () => library.projectTree());
+    if (owned !== undefined) throw new VerbRefusal(owned);
+    const increment = await workRecords(library).addIncrement({ ...planned, ...waits, ...waitsFor, ...(await machineGiven(given.machine, context)) } as never, context.writer).catch(refusing);
     return { text: `Queued increment ${increment.id} on ${increment.fields.arc}.`, next: [{ command: `arc show ${increment.fields.arc}`, why: "see the arc whole" }] };
   },
 });

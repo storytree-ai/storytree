@@ -148,7 +148,7 @@ export function revertedRecord(
   current: RecordEnvelope | undefined,
   at: string,
 ): RecordEnvelope {
-  if (target === undefined) throw new RangeError(`${input.id} has no history entry ${input.to}`);
+  if (target === undefined) throw new RangeError(`${input.id} has no history entry ${input.to}${newest === undefined ? input.searched ?? "" : ""}`);
   if (target.action === "retired") throw new RangeError(`entry ${input.to} is ${input.id}'s retirement, not a state to revert to; pick an entry before it`);
   if (newest !== input.read) throw new StaleRevertError(input.id, input.read, newest ?? 0);
   return restoredRecord(input.id, target.record, current, at, input.upgrade);

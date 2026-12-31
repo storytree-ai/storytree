@@ -17,6 +17,8 @@ interface StandIn {
   readonly hooks: { launching(options: { env?: Record<string, string> }): Promise<void>; closing(): Promise<void> };
 }
 
+const NAMED = { DISPLAY: ":4242" };
+
 async function standInElectron(t: TestContext, firstWindow = "return window;"): Promise<StandIn> {
   const folder = mkdtempSync(path.join(tmpdir(), "app-window-"));
   t.after(() => removeTemp(folder));
@@ -49,7 +51,7 @@ test("7.1 · an app's window is opened from the executable, arguments and enviro
   const executablePath = path.join(tmpdir(), "my app", "electron");
   const args = ["main file.js", "--profile=two words"];
   let handed: { app: unknown; window: unknown } | undefined;
-  const result = await experimentalAppWindow({ executablePath, args, env: { APP_DATA: "/the caller's data" } }, async opened => {
+  const result = await experimentalAppWindow({ executablePath, args, env: { ...NAMED, APP_DATA: "/the caller's data" } }, async opened => {
     handed = opened;
     electron.events.push("work started");
     await new Promise(setImmediate);
@@ -70,7 +72,7 @@ test("7.1 · when the caller's work fails, the app is closed and the work's own 
   const electron = await standInElectron(t);
   const { experimentalAppWindow } = await import("./index.js");
   const failure = new Error("the button never appeared");
-  await assert.rejects(experimentalAppWindow({ executablePath: "electron" }, async () => {
+  await assert.rejects(experimentalAppWindow({ executablePath: "electron", env: NAMED }, async () => {
     await new Promise(setImmediate);
     throw failure;
   }), error => error === failure);
@@ -81,7 +83,7 @@ test("7.1 · an app that shows no window is closed and that failure comes back, 
   const electron = await standInElectron(t, `throw new Error("no window appeared");`);
   const { experimentalAppWindow } = await import("./index.js");
   let started = false;
-  await assert.rejects(experimentalAppWindow({ executablePath: "electron" }, async () => { started = true; }), /no window appeared/);
+  await assert.rejects(experimentalAppWindow({ executablePath: "electron", env: NAMED }, async () => { started = true; }), /no window appeared/);
   assert.equal(started, false);
   assert.deepEqual(electron.events, ["launched", "window", "closed"]);
 });
@@ -89,8 +91,8 @@ test("7.1 · an app that shows no window is closed and that failure comes back, 
 test("7.1 · a time limit the caller names bounds both the app's launch and the wait for its first window, and neither is given one when the caller names none", async t => {
   const electron = await standInElectron(t);
   const { experimentalAppWindow } = await import("./index.js");
-  await experimentalAppWindow({ executablePath: "electron", timeoutMs: 4321 }, async () => {});
-  await experimentalAppWindow({ executablePath: "electron" }, async () => {});
+  await experimentalAppWindow({ executablePath: "electron", env: NAMED, timeoutMs: 4321 }, async () => {});
+  await experimentalAppWindow({ executablePath: "electron", env: NAMED }, async () => {});
   assert.deepEqual(electron.launches.map(launched => [launched.timeout, "timeout" in launched]), [[4321, true], [undefined, false]]);
   assert.deepEqual(electron.waits, [{ timeout: 4321 }, {}]);
 });

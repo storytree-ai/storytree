@@ -165,7 +165,7 @@ const OPEN_PAGES = 10;
 export const ghAllOpenPulls: AllOpenPulls = (folder) => allOpenPullsThrough("gh")(folder);
 
 export const allOpenPullsThrough = (command: string, prefix: readonly string[] = []): AllOpenPulls => async (folder) => {
-  const query = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number headRefName isDraft isInMergeQueue isCrossRepository headRepository{nameWithOwner} mergeQueueEntry{enqueuedAt state} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{... on CheckRun{conclusion startedAt completedAt checkSuite{databaseId conclusion}} ... on StatusContext{state}}}}}}}}}}}";
+  const query = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number headRefName isDraft isInMergeQueue isCrossRepository headRepository{nameWithOwner} mergeQueueEntry{enqueuedAt state} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{... on CheckRun{conclusion startedAt completedAt checkSuite{id conclusion}} ... on StatusContext{state}}}}}}}}}}}";
   const byBranch = new Map<string, OpenPull>();
   let after: string | undefined;
   for (let page = 0; page < OPEN_PAGES; page++) {
@@ -195,7 +195,7 @@ export const allOpenPullsThrough = (command: string, prefix: readonly string[] =
   return undefined;
 };
 
-type Check = { conclusion?: unknown; state?: unknown; startedAt?: unknown; completedAt?: unknown; checkSuite?: { databaseId?: unknown; conclusion?: unknown } | null };
+type Check = { conclusion?: unknown; state?: unknown; startedAt?: unknown; completedAt?: unknown; checkSuite?: { id?: unknown; conclusion?: unknown } | null };
 
 const BROKEN: ReadonlySet<unknown> = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 
@@ -203,7 +203,7 @@ function onlyCutOff(contexts: { pageInfo?: { hasNextPage?: unknown }; nodes?: un
   if (contexts?.pageInfo?.hasNextPage !== false || !Array.isArray(contexts.nodes)) return false;
   const checks = contexts.nodes.filter((check): check is Check => typeof check === "object" && check !== null);
   const followsCutOff = (check: Check) => check.checkSuite?.conclusion === "CANCELLED" && checks.some((other) =>
-    other.conclusion === "CANCELLED" && other.checkSuite?.databaseId === check.checkSuite?.databaseId && Date.parse(String(check.startedAt)) > Date.parse(String(other.completedAt)));
+    other.conclusion === "CANCELLED" && other.checkSuite?.id === check.checkSuite?.id && Date.parse(String(check.startedAt)) > Date.parse(String(other.completedAt)));
   const broke = (check: Check) => check.state === "FAILURE" || check.state === "ERROR"
     || (BROKEN.has(check.conclusion) && !(check.conclusion === "FAILURE" && followsCutOff(check)));
   return checks.some((check) => check.conclusion === "CANCELLED" || check.conclusion === "STALE") && !checks.some(broke);

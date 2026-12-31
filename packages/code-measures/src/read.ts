@@ -61,7 +61,7 @@ function daysOf(since: string | undefined): number {
   return days;
 }
 
-function blobs(folder: string, oids: readonly string[]): Promise<Map<string, string>> {
+export function blobs(folder: string, oids: readonly string[]): Promise<Map<string, string>> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["cat-file", "--batch"], { cwd: folder, stdio: ["pipe", "pipe", "pipe"] });
     const chunks: Buffer[] = [];

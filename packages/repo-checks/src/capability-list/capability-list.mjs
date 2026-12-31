@@ -244,7 +244,7 @@ const COMMAND = "node --import tsx packages/repo-checks/src/door/capability-list
 
 const DEADLINE_MS = 60_000;
 
-const STALLED = Symbol("stalled");
+export const STALLED = Symbol("stalled");
 
 async function beforeDeadline(ms, work) {
   let timer;
@@ -256,7 +256,7 @@ async function beforeDeadline(ms, work) {
   }
 }
 
-async function reachTwice(ms, read) {
+export async function reachTwice(ms, read) {
   const first = await beforeDeadline(ms, read);
   if (first !== STALLED) return { answer: first };
   return { answer: await beforeDeadline(ms, read), stalled: true };
@@ -267,11 +267,11 @@ export async function endStalled(code, { stop, exit }) {
   exit(code);
 }
 
-function stalledAnswer(out) {
+export function stalledAnswer(out) {
   return { code: 1, stalled: true, out, err: ["The library stopped answering and could not be reached, so this branch was not judged."] };
 }
 
-const deadlineOf = (env) => Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS;
+export const deadlineOf = (env) => Number(env.STORYTREE_CAPABILITY_LIST_DEADLINE_MS) || DEADLINE_MS;
 
 export async function branchDecision({ root, env, reach }) {
   const decision = capabilityListFor(root, env);

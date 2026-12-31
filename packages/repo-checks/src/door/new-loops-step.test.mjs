@@ -111,7 +111,12 @@ test("13.15 · CI's required \"capability list\" job runs the same door program 
   assert.doesNotMatch(condition, /github\.event/);
   assert.doesNotMatch(job, /continue-on-error/);
   assert.match(step, /PGPASSWORD: \$\{\{ secrets\.PLAN_PG_PASSWORD \}\}/);
-  assert.ok(step.includes("STORYTREE_HOME") || /STORYTREE_HOME=.*GITHUB_ENV/.test(job), "the step is given the home whose library is the Mint box");
+  const home = step.includes("export STORYTREE_HOME=") ? step : steps.slice(0, at).find((each) => each.split("\n").some((line) => line.includes("STORYTREE_HOME=") && line.includes("GITHUB_ENV")));
+  assert.ok(home, "the step, or an earlier one through GITHUB_ENV, gives the program its STORYTREE_HOME");
+  const settings = home.split("\n").find((line) => line.includes('> "$STORYTREE_HOME/settings.json"')) ?? "";
+  assert.ok(settings.includes("postgres://ci_plan_read@$BOX:5432/"), `the home's settings.json names the box and ci_plan_read:\n${home}`);
+  assert.equal(fieldOf(home, "BOX"), "${{ steps.box.outputs.host }}");
+  if (home === step) assert.ok(step.indexOf(settings) < step.indexOf(RUN_PROGRAM), "the settings are written before the program runs");
 });
 
 test("13.16 · a pull request from a fork, given no plan-read credentials, is told that neither its capability list nor its new loops were checked, and no check runs there", () => {

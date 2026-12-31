@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { connect } from "@storytree/library";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
-import { runNode } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
 import pg from "pg";
 
 import { withLibrary } from "../capability-list/library-reach.mjs";
 import { checkout, cloudBranch, eventFile, personEvent } from "../capability-list/testing/fixtures.mjs";
 import { plannedLibrary } from "../capability-list/testing/planned-library.mjs";
+import { stallingLibrary } from "../capability-list/testing/stalling-library.mjs";
 import { checkNewLoops } from "./new-loops.mjs";
 
 const REPO = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -211,20 +213,28 @@ test("16.4 · a check run that cannot find the merge base exits 1 saying the bra
   assert.match(unchecked.out.join("\n"), /not checked.*names no increment/i);
 });
 
-test("16.4 · the door program prints a stalled check's lines and exits 1 by itself, though the stalled read is still open", async () => {
-  const stand = `export const checkNewLoops = async () => { setInterval(() => {}, 1_000); return { code: 1, stalled: true, out: ["stand-in: read nothing"], err: ["stand-in: not judged"] }; };`;
-  const hooks = `import { registerHooks } from "node:module";
-registerHooks({ load: (url, context, nextLoad) => url.endsWith("/packages/repo-checks/src/new-loops/new-loops.mjs") ? { format: "module", source: ${JSON.stringify(stand)}, shortCircuit: true } : nextLoad(url, context) });`;
+test("16.4 · the door program, run against a library that accepts each connection and then stops answering, exits 1 by itself once both reads pass the deadline, saying the branch was not judged", async (t) => {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const library = await stallingLibrary(t, url);
+  const home = mkdtempSync(path.join(tmpdir(), "new-loops-home-"));
+  t.after(() => removeTemp(home));
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: library.address } }));
+  const env = { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: NAMED, STORYTREE_HOME: home, PGPASSWORD: library.password, STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "5000" };
 
-  const ran = await runNode(["--import", "tsx", "--import", `data:text/javascript,${encodeURIComponent(hooks)}`, "packages/repo-checks/src/door/new-loops.mjs"], { cwd: REPO, timeout: 30_000 });
+  const ran = await runNode(["--import", "tsx", "packages/repo-checks/src/door/new-loops.mjs"], { cwd: REPO, env, timeout: 30_000 });
 
-  assert.deepEqual(ran, { status: 1, signal: null, stdout: "stand-in: read nothing\n", stderr: "stand-in: not judged\n" });
+  assert.deepEqual({ status: ran.status, signal: ran.signal, stdout: ran.stdout }, { status: 1, signal: null, stdout: "" }, ran.stderr);
+  assert.match(ran.stderr, /stopped answering/i);
+  assert.match(ran.stderr, NOT_JUDGED);
+  assert.equal(library.connections(), 2, "the library is reached twice, no more");
 });
 
 async function query(url, sql, database) {
   const address = new URL(url);
   if (database !== undefined) address.pathname = `/${database}`;
   const client = new pg.Client({ connectionString: address.href });
+  client.on("error", () => {});
   await client.connect();
   try {
     return await client.query(sql);

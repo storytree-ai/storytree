@@ -181,3 +181,73 @@ test("5.24 · a checkout's new loops are read against a base commit, committed, 
     assert.deepEqual(members.map((member) => titles[member]).sort(), members.map((member) => own.find((one) => one.id === member)!.title).sort(), story.title);
   }
 });
+
+test("5.24 · the app story's code under apps/desktop is read on both sides, so a loop added there is new and one already there is not", async (t) => {
+  const { root, git, write } = repository(t);
+  const desktop = packageFiles("desktop", { window: ["menu"], menu: [], dock: ["tray"], tray: ["dock"] }, [["window"], ["menu"], ["dock"], ["tray"]]);
+  write(Object.fromEntries(Object.entries(desktop).map(([file, text]) => [file.replace("packages/", "apps/"), text])));
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  write({ "apps/desktop/src/menu.ts": 'import "./window.js";\nexport const menu = 1;\n' });
+  const plan = { arcs: [], stories: [storyOf("app", "App", ["Window", "Menu", "Dock", "Tray"])] } as unknown as Plan;
+
+  const reading = await newLoopsAt({ folder: root, base: git("rev-parse", "HEAD"), before: plan, after: plan });
+
+  assert.deepEqual(reading.read, [{ id: "story_app", title: "App" }]);
+  assert.deepEqual(ordered(reading.loops), [{ members: [id("app", 1), id("app", 2)], parent: null, cut: [{ from: id("app", 2), to: id("app", 1), planned: false, imports: [{ from: "apps/desktop/src/menu.ts", to: "apps/desktop/src/window.ts" }] }] }]);
+});
+
+test("5.24 · an imported story is left out of the reading, though its capability tree differs between the two plans", async (t) => {
+  const { root, git, write } = repository(t);
+  write(packageFiles("till", { drawer: ["receipt"], receipt: [] }, [["drawer"], ["receipt"]]));
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  write({ "packages/till/src/receipt.ts": 'import "./drawer.js";\nexport const receipt = 1;\n' });
+  const till = storyOf("till", "Till", ["Drawer", "Receipts"]);
+  const imported = { ...storyOf("vendor", "Vendor", ["Stock"]), mapped: { from: root, package: ".", folders: ["."] } };
+
+  const reading = await newLoopsAt({ folder: root, base: git("rev-parse", "HEAD"), before: { arcs: [], stories: [till] } as unknown as Plan, after: { arcs: [], stories: [till, imported] } as unknown as Plan });
+
+  assert.deepEqual(reading.read, [{ id: "story_till", title: "Till" }]);
+  assert.deepEqual(reading.loops.map(({ story }) => story.id), ["story_till"]);
+});
+
+test("5.24 · with GIT_DIR and GIT_INDEX_FILE set, as a git hook in a linked worktree has them, the reading is the same and the checkout's repository is left as it was", async (t) => {
+  const { root, git, write } = repository(t);
+  write(packageFiles("till", { drawer: ["receipt"], receipt: [] }, [["drawer"], ["receipt"]]));
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  const holding = mkdtempSync(path.join(tmpdir(), "new-loops-worktree-"));
+  t.after(() => removeTemp(holding));
+  const work = path.join(holding, "work");
+  git("worktree", "add", "-q", "-b", "work", work);
+  writeFileSync(path.join(work, "packages/till/src/receipt.ts"), 'import "./drawer.js";\nexport const receipt = 1;\n');
+  const gitDir = git("-C", work, "rev-parse", "--absolute-git-dir");
+  const plan = { arcs: [], stories: [storyOf("till", "Till", ["Drawer", "Receipts"])] } as unknown as Plan;
+  const base = git("rev-parse", "HEAD");
+  const state = () => ({
+    config: readFileSync(path.join(root, ".git", "config"), "utf8"),
+    refs: git("for-each-ref"),
+    head: git("-C", work, "rev-parse", "HEAD"),
+    staged: git("-C", work, "ls-files", "--stage"),
+    status: git("-C", work, "status", "--porcelain", "--untracked-files=all"),
+    main: git("status", "--porcelain", "--untracked-files=all"),
+  });
+  const was = state();
+  const before = ["GIT_DIR", "GIT_INDEX_FILE"].map((name) => [name, process.env[name]] as const);
+  const restore = () => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  t.after(restore);
+
+  process.env.GIT_DIR = gitDir;
+  process.env.GIT_INDEX_FILE = path.join(gitDir, "index");
+  const reading = await newLoopsAt({ folder: work, base, before: plan, after: plan }).finally(restore);
+
+  assert.deepEqual(state(), was, "the checkout's repository is left as it was");
+  assert.deepEqual(reading.read, [{ id: "story_till", title: "Till" }]);
+  assert.deepEqual(ordered(reading.loops), [{ members: [id("till", 1), id("till", 2)], parent: null, cut: [{ from: id("till", 2), to: id("till", 1), planned: false, imports: [{ from: "packages/till/src/receipt.ts", to: "packages/till/src/drawer.ts" }] }] }]);
+});

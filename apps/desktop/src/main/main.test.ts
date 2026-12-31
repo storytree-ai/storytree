@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
+import { connect } from "@storytree/library";
 import { findBinaries, pgCtl } from "@storytree/local-postgres";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
@@ -82,7 +83,7 @@ const powerMonitor = standIn(new EventEmitter());
 const BrowserWindow = function () {
   let destroyed = false;
   const window = Object.assign(new EventEmitter(), {
-    webContents: standIn({ executeJavaScript: async () => "" }),
+    webContents: standIn(Object.assign(new EventEmitter(), { executeJavaScript: async () => "" })),
     loadURL: async (url) => { process.send({ loaded: url }); if (startCheck) window.emit("unresponsive"); },
     isDestroyed: () => destroyed,
     destroy: () => { destroyed = true; },
@@ -166,6 +167,12 @@ process.on("message", ([say, ms]) => {
     powerMonitor.emit("resume");
   }
   if (say === "delay") meet(ms);
+  if (say === "the page fails, then the main process") {
+    const page = windows[0].webContents;
+    page.emit("console-message", { level: "error", message: "Uncaught ReferenceError: globe is not defined", sourceId: "file:///app/renderer.js", lineNumber: 812 });
+    page.emit("render-process-gone", {}, { reason: "oom", exitCode: 9 });
+    process.emit("uncaughtException", new Error("the main process's own error"));
+  }
   if (say === "quit, ending the pending waits at once") quitAndEndTheHeldWaits();
   if (say === "quit") app.emit("before-quit", { preventDefault() {} });
   if (say === "delay, then quit") {
@@ -241,9 +248,11 @@ async function libraryThatRefusesThePassword(t: TestContext) {
   return `postgres://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none`;
 }
 
-async function running(t: TestContext, args: string[] = [], set: Record<string, string> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
-  const { dist, runner, home, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
-  mkdirSync(home);
+async function running(t: TestContext, args: string[] = [], set: Record<string, string | undefined> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
+  const { dist, runner, home: named, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
+  const unnamed = "STORYTREE_HOME" in set && set.STORYTREE_HOME === undefined;
+  const home = unnamed ? path.join(dist, ".storytree", "0.3") : named;
+  mkdirSync(home, { recursive: true });
   const library = address === "local" ? { location: "local" } : { location: "postgres", address };
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library }));
   const inherited = Object.fromEntries(["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"].flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
@@ -398,4 +407,52 @@ test("4.13 · 4.24 · 1.12 · once the library has failed for good and the windo
   assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: false, on: false });
   const updates = await app.ask("storytree:check-for-updates", "status") as { phase: string };
   assert.equal(updates.phase, "unavailable");
+});
+
+async function errorRowsUpToTheMainProcess(home: string) {
+  const { user, password, port } = JSON.parse(readFileSync(path.join(home, "pgdata.auth", "connection.json"), "utf8")) as { user: string; password: string; port: number };
+  const library = await connect({ url: `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres` });
+  try {
+    const probe = await library.ownDatabase("main-test-probe");
+    await waitUntil(async () => (await probe.query("SELECT 1 FROM pg_database WHERE datname = 'storytree-app-errors'")).rows.length > 0, 30_000, "the app to make its error database");
+    const errors = await library.ownDatabase("storytree-app-errors");
+    return await waitUntil(async () => {
+      const made = await errors.query("SELECT to_regclass('main_errors') IS NOT NULL AS made");
+      if (!(made.rows[0] as { made: boolean }).made) return undefined;
+      const { rows } = await errors.query<{ kind: string; stack: string; source?: string | null; count: number }>('SELECT * FROM main_errors ORDER BY kind COLLATE "C"');
+      return rows.some((row) => row.kind === "uncaught-exception") ? rows : undefined;
+    }, 30_000, "the main process's error to be a row");
+  } finally {
+    await library.close();
+  }
+}
+
+test("9.8 · 9.9 · on an ordinary start the window's console error and its renderer going away are rows in the library of the user's own home; on a home named by STORYTREE_HOME app.log has both and only the main process's error is a row", { timeout: 240_000 }, async (t) => {
+  const message = "Uncaught ReferenceError: globe is not defined";
+  for (const { start, set, window } of [
+    { start: "ordinary", set: { STORYTREE_HOME: undefined }, window: [
+      { kind: "page-error", source: "file:///app/renderer.js:812", count: 1 },
+      { kind: "renderer-gone", source: null, count: 1 },
+    ] },
+    { start: "on a named home", set: {}, window: [] },
+  ]) {
+    const app = await running(t, [], { ...set, STAND_IN_APP_PATH: desktop }, "local");
+    await app.until(() => app.loaded.length > 0 && /^library: postgres:/m.test(app.said()), "the app to open its window and its library", 60_000);
+    app.say("the page fails, then the main process");
+    const rows = await errorRowsUpToTheMainProcess(app.home);
+    assert.deepEqual(
+      rows.map(({ kind, source, count }) => ({ kind, source: source ?? null, count })),
+      [...window, { kind: "uncaught-exception", source: null, count: 1 }],
+      `${start}: ${app.said()}`,
+    );
+    if (window.length > 0) {
+      assert.equal(rows[0]!.stack, message, app.said());
+      assert.match(rows[1]!.stack, /\boom\b.*\b9\b/, app.said());
+    }
+    const logged = readFileSync(path.join(app.home, "app.log"), "utf8");
+    assert.ok(logged.includes(`page error (file:///app/renderer.js:812): ${message}`), `${start}: ${logged}`);
+    assert.ok(logged.includes("page's renderer gone: oom (exit code 9)"), `${start}: ${logged}`);
+    app.say("quit");
+    assert.equal(await app.exited, 0, app.said());
+  }
 });

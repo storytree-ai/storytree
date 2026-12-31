@@ -51,6 +51,46 @@ test("1.46 at startup an unreachable library is tried again, with growing waits,
   assert.deepEqual(refused.waits, []);
 });
 
+async function lineWhileWaiting(failure: Error): Promise<string | undefined> {
+  const shown: LibraryQuery[] = [];
+  let tries = 0;
+  await openAtStartup({
+    open: async () => { tries += 1; if (tries < 2) throw failure; return "library"; },
+    show: (query) => { shown.push(query); },
+    log: () => {},
+    stopped: () => false,
+    ...clock(),
+  });
+  return shown[0]?.waiting;
+}
+
+test("1.46 · the waiting line adds no second full stop after a message that ends in one", async () => {
+  const failure = new ConnectionError("unreachable", "Storytree could not reach db.example.com:5432. Check that the server is running and this network can reach it, then try again.");
+
+  assert.equal(
+    await lineWhileWaiting(failure),
+    "The library cannot be reached yet: Storytree could not reach db.example.com:5432. Check that the server is running and this network can reach it, then try again. The app tries again until it answers.",
+  );
+});
+
+test("1.46 · the waiting line adds no full stop after a message whose last sentence ends inside brackets, in \".)\"", async () => {
+  const failure = new Error(
+    "The library is set to the Postgres at postgres://box/storytree, and it could not be reached: the box did not answer (To use this computer's own library instead, run `storytree settings set library local` and open the app again.)",
+    { cause: new ConnectionError("unreachable", "the box did not answer") },
+  );
+
+  assert.equal(
+    await lineWhileWaiting(failure),
+    "The library cannot be reached yet: The library is set to the Postgres at postgres://box/storytree, and it could not be reached: the box did not answer (To use this computer's own library instead, run `storytree settings set library local` and open the app again.) The app tries again until it answers.",
+  );
+});
+
+test("1.46 · the waiting line adds a full stop after a message that ends without one", async () => {
+  const failure = new ConnectionError("unreachable", "the box did not answer");
+
+  assert.equal(await lineWhileWaiting(failure), "The library cannot be reached yet: the box did not answer. The app tries again until it answers.");
+});
+
 test("1.47 after the startup wait the app keeps trying an unreachable library and hands it on once it answers; a failure that will not fix itself ends the trying and is said", async () => {
   const time = clock();
   let tries = 0;

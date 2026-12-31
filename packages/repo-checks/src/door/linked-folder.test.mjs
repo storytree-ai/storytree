@@ -169,6 +169,16 @@ export const tellHatches = async ({ hatches }) => { console.log("stand-in: tellH
     stderr: /^check:mounted-parts: stand-in: a part no longer mounts\n$/,
   },
   {
+    door: "new-loops.mjs",
+    does: "prints its check's verdict and exits with its code",
+    options: {
+      imports: [TSX, standingIn({ "new-loops/new-loops.mjs": `export const checkNewLoops = async () => ({ code: 7, out: ["stand-in: checkNewLoops was called"], err: ["stand-in: and refused"] });` })],
+    },
+    status: 7,
+    stdout: /^stand-in: checkNewLoops was called\n$/,
+    stderr: /^stand-in: and refused\n$/,
+  },
+  {
     door: "seed-records.mjs",
     does: "refuses a seed that holds what the sanitisers drop",
     options: {
@@ -245,7 +255,7 @@ describe("a door program started through a linked folder", { concurrency: 3 }, (
   test("13.12 · every file in src/door/ is a program started through a linked folder here or a module with none", () => {
     const files = readdirSync(path.join(ROOT, DOOR)).filter((name) => /\.(mjs|ts)$/.test(name) && !/\.test\.(mjs|ts)$/.test(name));
     const started = new Set(CASES.map(({ door }) => door));
-    assert.equal(started.size, 15);
+    assert.equal(started.size, 16);
     assert.deepEqual(files.filter((name) => !started.has(name) && !MODULES_WITH_NO_PROGRAM.includes(name)), [], "each of these is started through a linked folder by no test here");
   });
 });

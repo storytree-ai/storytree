@@ -29,16 +29,12 @@ test("1.8/2.8/3.6 the one PowerShell runner starts Windows PowerShell by its ful
   assert.equal(Buffer.from(calls[0]!.args[3]!, "base64").toString("utf16le"), `${LOAD_UTILITY}\n${script}`);
 });
 
-test("1.8/3.6 on Windows, a script given to the PowerShell runner can call ConvertFrom-Json when no module folder can be searched, because Microsoft.PowerShell.Utility is already loaded", {
+test("1.8/3.6 on Windows, a script given to the PowerShell runner finds Microsoft.PowerShell.Utility already loaded when its first statement runs", {
   skip: process.platform !== "win32" && "platform:win32: Windows PowerShell and its module search are Windows' own",
   timeout: 240_000,
 }, () => {
-  const script = [
-    "$ErrorActionPreference='Stop'",
-    "$env:PSModulePath = $env:SystemRoot + '\\storytree-holds-no-module'",
-    `[Console]::Out.Write((ConvertFrom-Json '{"name":"parsed"}').name)`,
-  ].join("\n");
-  assert.equal(runPowerShell(script, { timeoutMs: 180_000 }), "parsed");
+  const script = "[Console]::Out.Write(@(Get-Module -Name Microsoft.PowerShell.Utility)[0].Name)";
+  assert.equal(runPowerShell(script, { timeoutMs: 180_000 }), "Microsoft.PowerShell.Utility");
 });
 
 test("1.8/2.8/3.6 the PowerShell runner removes PSModulePath from the environment it hands PowerShell, whatever its case, keeps every other variable, and leaves the caller's environment as it was", () => {

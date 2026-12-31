@@ -172,6 +172,12 @@ const server = http.createServer((request, response) => {
       const { id, method, params } = JSON.parse(text) as { id?: number | string; method: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } };
       if (id === undefined) return reply(202);
       const answer = (result: unknown) => reply(200, { jsonrpc: "2.0", id, result });
+      if (params?.name === "locked") return reply(200, { jsonrpc: "2.0", id, error: { code: -32603, message: "LOCKED-the-drafts-would-not-open" } });
+      if (params?.name === "streamed") {
+        const events = [{ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "STREAMED-NOTICE" } }, { jsonrpc: "2.0", id, result: said(`STREAMED-START\n${"s".repeat(512 * 1024)}`, "STREAMED-END") }];
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        return response.end(events.map((event) => `event: message\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+      }
       if (method === "initialize") return answer({ protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "stand-in-voice", version: "0" } });
       if (method !== "tools/call") return answer({});
       try {

@@ -5,7 +5,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync,
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -378,6 +378,52 @@ test("15.102 · `quality hear` refuses when the databases it would copy cannot b
   assert.deepEqual(filesUnder(pictures), []);
 });
 
+test("15.102 · `quality hear` saves the whole answer a door sends as an event stream, past a notice sent ahead of it, and saves a JSON-RPC error reply's message as an error, going on to the next step", ON_THE_BOX, async () => {
+  const { env } = await hearing(standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX)));
+  const { increment, pictures } = newIncrement();
+  const steps = [{ tool: "streamed" }, { tool: "locked" }, { tool: "who" }];
+
+  const output = await withEnv(env, () => hear({ increment, ask: JSON.stringify(steps) }, ROOT));
+
+  const names = readdirSync(pictures);
+  const saved = (tool: string) => {
+    const name = names.find((one) => one.endsWith(`-${tool}.txt`));
+    assert.ok(name, `the answer of ${tool} is saved; the folder holds ${names.join(", ")}\n${output}`);
+    const line = output.split("\n").find((one) => one.includes(name));
+    assert.ok(line, `the file of ${tool} is named:\n${output}`);
+    return { text: readFileSync(join(pictures, name), "utf8"), line };
+  };
+  assert.equal(saved("streamed").text, `STREAMED-START\n${"s".repeat(512 * 1024)}\nSTREAMED-END`);
+  assert.doesNotMatch(saved("streamed").line, /\(error\)/);
+  assert.equal(saved("locked").text, "LOCKED-the-drafts-would-not-open");
+  assert.match(saved("locked").line, /\(error\)/);
+  assert.doesNotMatch(saved("who").line, /\(error\)/);
+  assert.equal(names.length, 3);
+});
+
+async function failedRun(factory: string, path?: string): Promise<string> {
+  const { env, mark, temp } = await hearing(factory);
+  const { increment, pictures } = newIncrement();
+  const PATH = path === undefined ? process.env["PATH"] : `${path}${delimiter}${process.env["PATH"]}`;
+
+  const said = await refusal({ ...env, PATH }, { increment, ask: JSON.stringify([{ tool: "who" }]) });
+
+  assert.deepEqual(filesUnder(pictures), [], `nothing is saved: ${said}`);
+  await waitUntil(() => ofRun(mark, factory).length === 0, 20_000, "every process of the failed run to end");
+  assert.deepEqual(filesUnder(temp), []);
+  return said;
+}
+
+test("15.103 · a `quality hear` run whose door exits before it listens fails, saying the voice door did not start with what it printed, with nothing saved and no process or temp file left", ON_THE_BOX, async () => {
+  const factory = standInFactory(scratch("hear-base-", BESIDE_THE_SANDBOX));
+  writeFileSync(join(factory, "plugins", "voice", "src", "bins", "voice.ts"), `process.stdout.write("HEAR-DOOR-PRINTED\\n");\nprocess.stderr.write("HEAR-DOOR-COMPLAINED\\n");\nprocess.exit(1);\n`);
+
+  const said = await failedRun(factory);
+
+  assert.match(said, /voice door did not start/);
+  assert.ok(said.includes("HEAR-DOOR-PRINTED") && said.includes("HEAR-DOOR-COMPLAINED"), `what it printed is said: ${said}`);
+});
+
 function checkoutWithDoor(): string {
   const checkout = scratch("hear-checkout-", BESIDE_THE_SANDBOX);
   voiceDoorIn(join(checkout, "factory"));
@@ -494,7 +540,7 @@ async function refusal(env: Record<string, string | undefined>, input: { increme
   return message;
 }
 
-test("15.104 · `quality hear` refuses a step file that is not JSON or not a list, and one with faulty steps naming each of them and no sound one, starting nothing", async () => {
+test("15.104 · `quality hear` refuses a step file that is not JSON, not a list or an empty list, and one with faulty steps naming each of them and no sound one, starting nothing", async () => {
   const tools = fakeTools(["bwrap", ...POSTGRES_TOOLS]);
   const factory = doorFactory();
   const { increment, pictures } = newIncrement();
@@ -502,6 +548,7 @@ test("15.104 · `quality hear` refuses a step file that is not JSON or not a lis
 
   assert.match(await ask("catch_up, then the FYIs"), /JSON/i);
   assert.match(await ask(JSON.stringify({ tool: "catch_up" })), /list of steps/i);
+  assert.match(await ask("[]"), /list of steps/i);
   const said = await ask(JSON.stringify([
     { tool: "catch_up", arguments: { open: true } },
     {},
@@ -518,6 +565,21 @@ test("15.104 · `quality hear` refuses a step file that is not JSON or not a lis
   for (const step of [1, 6, 10]) assert.doesNotMatch(said, new RegExp(`step ${step}\\b`, "i"), `step ${step} is sound:\n${said}`);
   assert.deepEqual(tools.used(), []);
   assert.ok(!existsSync(pictures));
+});
+
+test("15.104 · `quality hear` refuses an increment id that is not an increment's, one going on into a path and one ending in an increment's id alike, naming it, starting nothing and writing nothing where it points", async () => {
+  const tools = fakeTools(["bwrap", ...POSTGRES_TOOLS]);
+  const factory = doorFactory();
+  const escaped = `qa-hear-escaped-${randomBytes(6).toString("hex")}`;
+
+  for (const increment of [`increment_0123456789ab/../${escaped}`, `../${escaped}/increment_0123456789ab`]) {
+    const pointed = resolve("/tmp", `qa-${increment}-pictures`);
+    cleanups.push(() => removeTemp(pointed));
+    const said = await refusal(nowhere(tools.path), { increment, ask: JSON.stringify([{ tool: "catch_up" }]), factory });
+    assert.ok(said.includes(`${increment} is no increment's id`), said);
+    assert.ok(!existsSync(pointed), pointed);
+  }
+  assert.deepEqual(tools.used(), []);
 });
 
 test("15.104 · `quality hear` refuses a factory folder with no voice door, naming it, whether given as `--factory` or the box's configured one, starting nothing", async () => {

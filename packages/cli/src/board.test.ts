@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 import { ACTIVITY_DATABASE, claim, openActivityLog, type ActivityLog } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 import pg from "pg";
 
 import { BuiltCommand, inWorld, testServerUrl, type World } from "./testing/cli.js";
@@ -13,8 +14,8 @@ after(() => command.remove());
 
 async function withClaimable(world: World, body: (increment: string, log: ActivityLog) => Promise<void>): Promise<void> {
   const library = await world.library();
-  const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+  const arc = await workRecords(library).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
   const log = await openActivityLog(testServerUrl());
   try {
     await body(increment.id, log);
@@ -134,7 +135,7 @@ test("session-management 5.119 `noticeboard <id>` names the holder, or \"nobody\
   await inWorld(command, async (world) => {
     await withClaimable(world, async (increment, log) => {
       const library = await world.library();
-      const other = await library.addIncrement({ arc: (await library.projectTree()).arcs[0]!.id, title: "Welcome email", objective: "Send it", body: "…" });
+      const other = await workRecords(library).addIncrement({ arc: (await library.projectTree()).arcs[0]!.id, title: "Welcome email", objective: "Send it", body: "…" });
       await claim({ log, library, project: world.project, session: "claude-1", harness: "claude-code" }, increment, "building the email form");
 
       const held = await world.run(["noticeboard", increment]);

@@ -7,6 +7,7 @@ import pg from "pg";
 import { connect, type ConnectOptions, type Library, type Storytree } from "@storytree/library";
 import { openActivityLog } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import * as door from "./door/door.js";
 import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
@@ -397,7 +398,7 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
       const product = await server.openProject(productName);
       await product.recordFactory(world.project);
       await server.openProject(outsideName);
-      const theirArc = (await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
+      const theirArc = (await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
       // eslint-disable-next-line storytree/write-names-place -- deliberately placeless: the test sees the write refused
       const arc = ["arc", "new", "--title", "Launch", "--intent", "Ship the site", "--end-state", "It is live"];
 
@@ -408,7 +409,7 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
         assert.match(refused.stderr, new RegExp(`names where it goes.*this folder's is "${world.project}"`));
         assert.match(refused.stderr, /usage: storytree .*--project <project>/);
       }
-      assert.deepEqual((await library.list("arc")).length, 0, "a refused write wrote nothing");
+      assert.deepEqual((await workRecords(library).listArcs()).length, 0, "a refused write wrote nothing");
 
       for (const [verb, usage] of [
         ["refile", "library refile <id> <kind> --<field> <value|@file> …"],
@@ -422,18 +423,18 @@ test("1.49 a command that writes a library takes --project, --arc or --increment
 
       const own = await world.run([...arc, "--project", world.project]);
       assert.equal(own.code, 0, own.stderr);
-      assert.equal((await library.list("arc")).length, 1, "naming the folder's own project writes there");
+      assert.equal((await workRecords(library).listArcs()).length, 1, "naming the folder's own project writes there");
       const theirs = await world.run([...arc, "--title", "Their launch", "--project", productName]);
       assert.equal(theirs.code, 0, theirs.stderr);
-      assert.deepEqual((await product.list("arc")).map((one) => one.fields.title).sort(), ["Ricky's site goes live", "Their launch"], "naming a project its factory builds writes in its library");
+      assert.deepEqual((await workRecords(product).listArcs()).map((one) => one.fields.title).sort(), ["Ricky's site goes live", "Their launch"], "naming a project its factory builds writes in its library");
       const onTheirs = await world.run(["arc", "increment", "new", "--arc", theirArc, "--title", "Home page", "--objective", "Build it", "--body", "Red then green"]);
       assert.equal(onTheirs.code, 0, onTheirs.stderr);
-      assert.equal((await product.list("increment")).length, 1, "the command's own --arc names the place");
+      assert.equal((await workRecords(product).listIncrements()).length, 1, "the command's own --arc names the place");
 
       const outside = await world.run([...arc, "--project", outsideName]);
       assert.notEqual(outside.code, 0);
       assert.match(outside.stderr, new RegExp(outsideName));
-      assert.equal((await library.list("arc")).length, 1);
+      assert.equal((await workRecords(library).listArcs()).length, 1);
     } finally {
       await server.close();
       await dropTestProjects([productName, outsideName]);
@@ -450,8 +451,8 @@ async function inBuiltProject(work: (built: { world: World; own: Library; produc
       await own.markFactory();
       const product = await server.openProject(productName);
       await product.recordFactory(world.project);
-      const arc = (await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
-      const increment = (await product.addIncrement({ arc, title: "Home page", objective: "Build it", body: "Red then green" })).id;
+      const arc = (await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
+      const increment = (await workRecords(product).addIncrement({ arc, title: "Home page", objective: "Build it", body: "Red then green" })).id;
       await work({ world, own, product, productName, arc, increment });
     } finally {
       await server.close();

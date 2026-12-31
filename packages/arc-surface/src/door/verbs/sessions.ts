@@ -1,7 +1,7 @@
-import type { SchemaRecord } from "@storytree/library";
 import type { VerbContext } from "@storytree/library/verbs";
 
 import type { BoardClaim, BoardLog } from "../../agents/board-log.js";
+import type { Question } from "../../work-states/work-reads.js";
 
 export type PresentAnswer =
   | { ok: true; since: string }
@@ -20,6 +20,6 @@ export interface ArcSessions {
   releaseAsked(context: SessionsContext, increment: string): Promise<readonly string[]>;
   present(context: SessionsContext, question: string): Promise<PresentAnswer>;
   stopPresenting(context: SessionsContext, question: string): Promise<boolean>;
-  presenters(context: SessionsContext, questions: readonly SchemaRecord<"question">[]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>>;
+  presenters(context: SessionsContext, questions: readonly Question[]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>>;
   reading(context: SessionsContext, now: number): Promise<BoardLog>;
 }

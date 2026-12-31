@@ -88,8 +88,9 @@ function reportParagraph(name, report) {
 }
 
 export async function recordReport(library, increment, text) {
+  const { workRecords } = await import("@storytree/work-records");
   const [head] = text.split("\n");
-  return await library.editIncrement(increment, ({ body }) => (body.split("\n").includes(head) ? {} : { body: `${body}\n\n${text}` })) !== null;
+  return await workRecords(library).editIncrement(increment, ({ body }) => (body.split("\n").includes(head) ? {} : { body: `${body}\n\n${text}` })) !== null;
 }
 
 const reasonOf = (error) => String(error.message).split("\n")[0].slice(0, 200);

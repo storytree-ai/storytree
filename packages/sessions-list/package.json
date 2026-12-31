@@ -28,6 +28,7 @@
     "@storytree/forest": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/session-management": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

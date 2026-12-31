@@ -1,12 +1,12 @@
-import type { FieldsOf, NoteWait } from "@storytree/library";
 import { beforeCutover, pullSaid, type PrCutover } from "@storytree/library/pr-cutover";
 import type { BoardAgent } from "../agents/agents.js";
 import type { Bar, Lane } from "../board/board.js";
 import type { NamedWait, WorkName } from "../waits/waits.js";
+import type { NoteWait, Question as StoredQuestion } from "../work-states/work-reads.js";
 
 export interface Question {
   id: string;
-  fields: FieldsOf<"question">;
+  fields: StoredQuestion["fields"];
 }
 export interface Option {
   summary: string;

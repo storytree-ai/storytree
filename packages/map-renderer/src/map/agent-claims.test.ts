@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
+import type { AnnotatedStory, AnnotatedTree, Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { logReading } from "@storytree/session-management/readings";
 
@@ -30,7 +30,7 @@ const at = (minutes: number) => new Date(START + minutes * MINUTE);
 const claim = (capability: string): NewLine => ({ kind: "claimed", ...a, source: "tool", capability, reason: "building sign-up" });
 const storyOf = new Map(tree.stories.flatMap(story => story.capabilities.map(capability => [capability.id, story.id] as const)));
 const arcs = [{ arc: { id: "arc", fields: { title: "Billing" } }, state: "active", questions: [],
-  increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }] as unknown as ArcView[];
+  increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }];
 const rowsAt = (log: Log, minutes: number): ClaimRow[] => {
   const { fold } = logReading(log.lines);
   const claims = fold.claims({ now: at(minutes) });

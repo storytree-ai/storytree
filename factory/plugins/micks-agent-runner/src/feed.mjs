@@ -189,7 +189,8 @@ const iso = (at) => {
 };
 
 export async function readSurvey({ library, claims, refusals = async () => [], failures = async () => [], here = async () => undefined, also = [], closedTitles = false }) {
-  const [work, held, name] = await Promise.all([library.workSurvey(new Date(), { also, closedTitles }), claims(), here()]);
+  const { workRecords } = await import("@storytree/work-records");
+  const [work, held, name] = await Promise.all([workRecords(library).workSurvey(new Date(), { also, closedTitles }), claims(), here()]);
   const arcOf = new Map(work.arcs.map((arc) => [arc.id, arc]));
   const byArc = Map.groupBy(work.increments, (record) => record.fields.arc);
   const increments = work.arcs.flatMap((arc) => byArc.get(arc.id) ?? []).map((record) => ({
@@ -243,7 +244,8 @@ function messageWords({ type, fields }) {
 const MESSAGES_SHOWN = 10;
 
 async function readArcMessages(library, arcId) {
-  const live = (await library.arcMessages(arcId)).map(({ record }) => record)
+  const { workRecords } = await import("@storytree/work-records");
+  const live = (await workRecords(library).arcMessages(arcId)).map(({ record }) => record)
     .filter((record) => !(record.type === "question" && record.fields.lifecycle === "retired"))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   const capped = (record) => record.type === "fyi" || record.type === "question";

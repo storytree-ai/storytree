@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { connect } from "@storytree/library";
 import type { DoorWords, Verb, VerbInputs } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -44,14 +45,14 @@ test("3.114 · apply-pending that leaves a stale change names `storytree library
   const increments = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const applyPending = increments.verbs.find((one) => "name" in one.command && one.command.name === "apply-pending") as Verb<VerbInputs, ArcVerbContext>;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder, writer: { actor: "person:test" } };
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const story = await library.addStory({ title: "Visitor can sign up" });
 
   for (const words of DOORS) {
     const form = await library.addCapability({ title: `Form for the ${words.door} door`, story: story.id });
-    const pending = await library.addIncrement({ arc: arc.id, title: `Describe it, ${words.door}`, objective: "Describe it", body: "Red then green" });
-    await library.advanceIncrement(pending.id, "active");
-    await library.pendChange(pending.id, { record: form.id, fields: { description: "Where they type it" } });
+    const pending = await workRecords(library).addIncrement({ arc: arc.id, title: `Describe it, ${words.door}`, objective: "Describe it", body: "Red then green" });
+    await workRecords(library).advanceIncrement(pending.id, "active");
+    await workRecords(library).pendChange(pending.id, { record: form.id, fields: { description: "Where they type it" } });
     await library.editCapability(form.id, { description: "Where they sign up" });
 
     const answer = await applyPending.act({ increment: pending.id, pr: "#151" }, context, words);

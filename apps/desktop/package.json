@@ -54,7 +54,8 @@
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",
-    "@storytree/ci-health": "workspace:*"
+    "@storytree/ci-health": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "optionalDependencies": {
     "@embedded-postgres/darwin-arm64": "17.10.0-beta.17",

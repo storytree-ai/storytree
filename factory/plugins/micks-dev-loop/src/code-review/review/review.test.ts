@@ -12,6 +12,7 @@ import type { Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
@@ -65,9 +66,9 @@ test("15.1 · the branch's diff is read against the default branch origin names,
 test("15.4 · a contract the increment rewords pending its merge is briefed once, in its pending text, and one it retires pending its merge is listed once, as retired and not answered", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, capability, contracts, checks } = await plan(library);
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why", description: null } });
-    await library.pendChange(increment, { record: contracts[1]!, retire: "overtaken by 1.1" });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why", description: null } });
+    await workRecords(library).pendChange(increment, { record: contracts[1]!, retire: "overtaken by 1.1" });
     const reviews = await openReviews(storytree);
     const brief = await reviews.brief(library, increment, DIFF);
 
@@ -94,8 +95,8 @@ test("15.28 · a contract a split increment it is linked with now names in its l
     await reviews.take(library.name, increment, { ...clean(checks, [contracts[0]!]), contracts: [{ contract: contracts[0]!, met: true, touched: false }, { contract: contracts[1]!, met: false, why: "a good email is lost" }] });
     assert.deepEqual(await reviews.unmet(library, increment), [{ contract: contracts[1], why: "a good email is lost" }]);
 
-    const split = await library.addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
-    await library.addIncrement({ arc, title: "Unrelated", objective: "Something else", body: "Cites 1.1.", capabilities: [], links: [contracts[0]!] });
+    const split = await workRecords(library).addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
+    await workRecords(library).addIncrement({ arc, title: "Unrelated", objective: "Something else", body: "Cites 1.1.", capabilities: [], links: [contracts[0]!] });
     assert.deepEqual(await reviews.unmet(library, increment), []);
     const brief = await reviews.brief(library, increment, DIFF);
     assert.deepEqual(brief.contracts.map(({ id }) => id), [contracts[0]], "a contract an unrelated increment cites is still judged here");
@@ -104,11 +105,11 @@ test("15.28 · a contract a split increment it is linked with now names in its l
     await assert.rejects(reviews.take(library.name, increment, clean(checks, contracts, {}, 2)), new RegExp(`contract ${contracts[1]} is not in the brief`));
     await reviews.take(library.name, increment, clean(checks, [contracts[0]!], {}, 2));
 
-    await library.closeIncrement(split.id, { disposition: "withdrawn", note: "folded back" });
+    await workRecords(library).closeIncrement(split.id, { disposition: "withdrawn", note: "folded back" });
     assert.deepEqual((await reviews.brief(library, increment, DIFF)).contracts.map(({ id }) => id), contracts);
 
-    const named = await library.addIncrement({ arc, title: "Both emails", objective: "Keep both", body: "Split from the email form.", capabilities: [capability], links: [contracts[0]!, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
-    await library.editIncrement(increment, { links: [named.id, contracts[0]!] });
+    const named = await workRecords(library).addIncrement({ arc, title: "Both emails", objective: "Keep both", body: "Split from the email form.", capabilities: [capability], links: [contracts[0]!, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
+    await workRecords(library).editIncrement(increment, { links: [named.id, contracts[0]!] });
     const again = await reviews.brief(library, increment, DIFF);
     assert.deepEqual(again.contracts.map(({ id }) => id), [contracts[0]]);
     assert.deepEqual(again.handed, [{ id: contracts[1], title: "1.2 · A good email is kept", to: named.id }]);
@@ -123,7 +124,7 @@ test("15.28 · a covering-test hit on a contract a linked split increment now na
     const taken = await reviews.take(library.name, increment, { ...clean(checks, [contracts[0]!]), contracts: [{ contract: contracts[0]!, met: true, touched: true, test: `${COVERING} › 1.1 · a bad email is refused` }, { contract: contracts[1]!, met: true, touched: true, at: { file: "packages/library/src/a.ts", line: 1 } }] });
     assert.deepEqual(taken.standing.map(({ check, found }) => ({ check, found })), [{ check: COVERING_TEST, found: `contract ${contracts[1]} (1.2 · A good email is kept): the change touches it and no test covers the changed behaviour; add one` }]);
 
-    await library.addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
+    await workRecords(library).addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
     assert.deepEqual((await standingOf(reviews, library, increment)).standing, []);
     for (let iteration = 2; iteration <= REVIEW_LIMIT; iteration += 1) {
       assert.equal((await reviews.brief(library, increment, DIFF)).iteration, iteration);
@@ -139,10 +140,10 @@ test("15.10 · a plan-only change, whose diff touches no file, gets a brief list
     const reviews = await openReviews(storytree);
     await assert.rejects(reviews.brief(library, increment, ""), /The diff touches no file/);
 
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: capability, fields: { description: "Refuses a bad email, saying why." } });
-    await library.pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why" } });
-    await library.pendChange(increment, { record: contracts[1]!, retire: "overtaken by 1.1" });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: capability, fields: { description: "Refuses a bad email, saying why." } });
+    await workRecords(library).pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why" } });
+    await workRecords(library).pendChange(increment, { record: contracts[1]!, retire: "overtaken by 1.1" });
     const brief = await reviews.brief(library, increment, "");
 
     assert.deepEqual(brief.packages, ["plan"]);
@@ -174,7 +175,7 @@ test("15.22 · a change whose substance is a library record its sessions wrote s
     const process = await library.writeKnowledge("process", { title: "Manager: sweep stale claims", description: "The two-hourly sweep.", ...steps }, { actor: "session:S" });
     await library.editNote(earlier.id, { statement: "Tidy the notes, then link them." }, { actor: "session:S" });
     await library.writeKnowledge("process", { title: "Someone else's", description: "Another writer's.", ...steps }, { actor: "session:T" });
-    await library.advanceIncrement(increment, "active", { actor: "session:S" });
+    await workRecords(library).advanceIncrement(increment, "active", { actor: "session:S" });
     const brief = await reviews.brief(library, increment, "", undefined, undefined, [], [{ actor: "session:S", from }]);
 
     assert.deepEqual(brief.packages, ["library"]);
@@ -198,11 +199,11 @@ test("15.32 · an increment whose links name a contract marked for agentic user 
     const { increment, capability, contracts, checks } = await plan(library);
     const reviews = await openReviews(storytree);
     await library.editContract(contracts[1]!, { proof: { by: "test-criterion", reason: "a value" } });
-    await library.editIncrement(increment, { links: [contracts[1]!] });
+    await workRecords(library).editIncrement(increment, { links: [contracts[1]!] });
     await assert.rejects(reviews.brief(library, increment, ""), /The diff touches no file/, "a linked contract no agent drives is no reading");
 
     await library.editContract(contracts[0]!, { proof: { by: "agentic-user-acceptance-testing", reason: "a user reads it on screen" } });
-    await library.editIncrement(increment, { links: [contracts[0]!] });
+    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] });
     const brief = await reviews.brief(library, increment, "");
 
     assert.deepEqual(brief.packages, ["reading"]);
@@ -248,8 +249,8 @@ test("15.5 · the brief lists each contract under its story and capability, so t
     const empty = await library.addCapability({ title: "4 · Search", story: website.id });
     const tree = await library.addContract({ capability: drawing.id, title: "3.4 · A tree is drawn" });
     const page = await library.addContract({ capability: pages.id, title: "3.4 · A page is served" });
-    const arc = await library.createArc({ title: "Both", intent: "Both", endState: "Both", stories: [forest.id, website.id] });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Both", objective: "Both", body: "Both", capabilities: [pages.id, drawing.id, empty.id] });
+    const arc = await workRecords(library).createArc({ title: "Both", intent: "Both", endState: "Both", stories: [forest.id, website.id] });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Both", objective: "Both", body: "Both", capabilities: [pages.id, drawing.id, empty.id] });
     const brief = await (await openReviews(storytree)).brief(library, increment.id, DIFF);
 
     assert.deepEqual(brief.contracts.map(({ id, capability }) => ({ id, capability })), [
@@ -670,8 +671,8 @@ test("15.12 · the brief lists each change-triggered guardrail of the capabiliti
     const screen = await library.addCapability({ title: "1 · Story panel", story: story.id, guardrails: [{ check: "Open the panel on a seeded story", trigger: "change" }] });
     const menu = await library.addCapability({ title: "2 · Menu", story: story.id });
     const other = await library.addStory({ title: "Website", guardrails: [{ check: "Drive the built website", trigger: "change" }] });
-    const arc = await library.createArc({ title: "Panel", intent: "Show the panel", endState: "It shows", stories: [story.id, other.id] });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Panel", objective: "Build it", body: "Build it", capabilities: [screen.id, menu.id] });
+    const arc = await workRecords(library).createArc({ title: "Panel", intent: "Show the panel", endState: "It shows", stories: [story.id, other.id] });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Panel", objective: "Build it", body: "Build it", capabilities: [screen.id, menu.id] });
 
     const brief = await (await openReviews(storytree)).brief(library, increment.id, DIFF);
 
@@ -686,8 +687,8 @@ test("15.12 · the brief lists each change-triggered guardrail of the capabiliti
 test("15.12 · a change-triggered guardrail that only the increment's pending plan changes give a capability it names is briefed as a drive", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, capability } = await plan(library);
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: capability, fields: { guardrails: [{ check: "Open the form on a seeded visitor", trigger: "change" }] } });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: capability, fields: { guardrails: [{ check: "Open the form on a seeded visitor", trigger: "change" }] } });
 
     const brief = await (await openReviews(storytree)).brief(library, increment, DIFF);
 
@@ -713,8 +714,8 @@ async function driveStory(library: Library) {
   const menu = await library.addCapability({ title: "2 · Menu", story: story.id });
   const marked = await library.addContract({ capability: menu.id, title: "2.1 · The menu lists each action" });
   await library.editContract(marked.id, { proof: { by: "agentic-user-acceptance-testing", reason: "a user reads it on screen" } });
-  const arc = await library.createArc({ title: "Reviewing", intent: "Show it", endState: "It shows", stories: [story.id] });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Panel and menu", objective: "Build both", body: "Build both", capabilities: [panel.id, menu.id] });
+  const arc = await workRecords(library).createArc({ title: "Reviewing", intent: "Show it", endState: "It shows", stories: [story.id] });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Panel and menu", objective: "Build both", body: "Build both", capabilities: [panel.id, menu.id] });
   return { story, panel, menu, marked, increment: increment.id };
 }
 
@@ -1184,7 +1185,7 @@ const OTHER_LINKS = [
 async function linkEvidence(library: Library, increment: string): Promise<void> {
   const [panel, menu, drawer, rail, clip] = EVIDENCE_LINKS;
   const [pull, report, site] = OTHER_LINKS;
-  await library.editIncrement(increment, { body: [
+  await workRecords(library).editIncrement(increment, { body: [
     "SECRET BODY: build the panel before the menu.",
     "",
     `Looked at [SECRET PANEL LABEL](${panel}) and [SECRET MENU LABEL](${menu}) beside [SECRET PULL LABEL](${pull}).`,
@@ -1193,7 +1194,7 @@ async function linkEvidence(library: Library, increment: string): Promise<void> 
     `The lane's report is at ${report} and the site's picture at ${site}.`,
     `The panel once more: ${panel}`,
   ].join("\n") });
-  await library.closeIncrement(increment, { disposition: "landed", pr: "#412", note: `SECRET OUTCOME: landed after a second look at [${panel}](${panel}) and [SECRET CLIP LABEL](${clip}), from ${pull}.` });
+  await workRecords(library).closeIncrement(increment, { disposition: "landed", pr: "#412", note: `SECRET OUTCOME: landed after a second look at [${panel}](${panel}) and [SECRET CLIP LABEL](${clip}), from ${pull}.` });
 }
 
 test("15.99 · a code slice's and a whole change's brief name each evidence bucket link the increment's body and its outcome's note hold, once each, whole and in the order they stand, and carry none of the other text or other links of either", async () => {
@@ -1216,7 +1217,7 @@ test("15.99 · a code slice's and a whole change's brief name each evidence buck
 test("15.99 · a code slice's and a whole change's brief text lists each evidence link once under Evidence links, as evidence a check may rest on, with the gcloud command that opens its gs:// form; a test slice's brief names none, and one whose increment holds no evidence link has no such field or part", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
-    await library.editIncrement(increment, { body: `No picture was uploaded: see ${OTHER_LINKS.join(" and ")}.` });
+    await workRecords(library).editIncrement(increment, { body: `No picture was uploaded: see ${OTHER_LINKS.join(" and ")}.` });
     const reviews = await openReviews(storytree);
     const namesNone = async (change: string) => {
       const brief = await reviews.brief(library, change, DIFF);
@@ -1636,8 +1637,8 @@ test("15.31 · the on-main tool records the answer, and the standing and take to
 test("15.13 · a return says of each contract whether the change touches it; a touched one answered met names its covering test, or is taken as a hit at the changed line asking for one, and one the change rewords cannot be answered untouched", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts, checks } = await plan(library);
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why" } });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: contracts[0]!, fields: { title: "1.1 · A bad email is refused, saying why" } });
     const reviews = await openReviews(storytree);
     const ledger = await openLedger(storytree);
     await reviews.brief(library, increment, DIFF);
@@ -3098,8 +3099,8 @@ test("15.18 · a change to a factory plugin's story is briefed with the factory 
       const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!;
       const [kept, dropped] = (await library.list("contract")).filter(({ fields }) => fields.capability === capability.id).sort((a, b) => a.fields.title.localeCompare(b.fields.title)).map(({ id }) => id);
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
       const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
       await library.writeKnowledge("check", { title: "Silent skip", description: "Tests that skip without saying so.", question: "Does any test skip silently?", enforces: [principle.id] });
       const reviews = await openReviews(storytree);
@@ -3168,8 +3169,8 @@ test("15.18 · a library contract of the plugin's capability that another branch
       const imported = await library.importPluginPlan("voice", otherBranchPlan);
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!;
       const [kept, dropped, foreign] = (await library.list("contract")).filter(({ fields }) => fields.capability === capability.id).sort((a, b) => a.fields.title.localeCompare(b.fields.title)).map(({ id }) => id);
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
       const branch = `claude/increment-${increment.id.slice("increment_".length)}-a1b2c3`;
       git(factory, "branch", branch, "main");
       git(factory, "worktree", "add", "-q", worktree, branch);
@@ -3601,7 +3602,7 @@ test("15.22 · a drill's brief lists the library records the increment's session
     const steps = { statement: "Tidy the notes.", trigger: "A note is written.", steps: "Merge duplicates.", surfaces: "The library.", failureModes: "A note lost." };
     const from = new Date().toISOString();
     const process = await library.writeKnowledge("process", { title: "Manager: sweep stale claims", description: "The two-hourly sweep.", ...steps }, { actor: "session:S" });
-    await library.advanceIncrement(increment, "active", { actor: "session:S" });
+    await workRecords(library).advanceIncrement(increment, "active", { actor: "session:S" });
     const brief = await reviews.brief(library, drillChange(increment), "", undefined, undefined, [], [{ actor: "session:S", from }]);
     assert.deepEqual(brief.records?.map(({ record }) => record), [process.id]);
   });
@@ -3611,7 +3612,7 @@ test("15.28 · a drill's brief leaves out a contract a split increment linked wi
   await withLibrary(async (library, storytree) => {
     const { arc, increment, capability, contracts } = await plan(library);
     const reviews = await openReviews(storytree);
-    const split = await library.addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
+    const split = await workRecords(library).addIncrement({ arc, title: "Good email kept", objective: "Keep a good email", body: "Split from the email form.", capabilities: [capability], links: [increment, contracts[1]!], waits: [{ on: increment, reason: "split from it" }] });
     const brief = await reviews.brief(library, drillChange(increment), DIFF);
     assert.deepEqual(brief.contracts.map(({ id }) => id), [contracts[0]]);
     assert.deepEqual(brief.handed, [{ id: contracts[1], title: "1.2 · A good email is kept", to: split.id }]);
@@ -3624,7 +3625,7 @@ test("17.10 · a drill's drive judged failed on pictures naming the increment it
     const reviews = await openReviews(storytree);
     const drill = drillChange(increment);
     await library.editContract(contracts[0]!, { proof: { by: "agentic-user-acceptance-testing", reason: "a user reads it on screen" } });
-    await library.editIncrement(increment, { links: [contracts[0]!] });
+    await workRecords(library).editIncrement(increment, { links: [contracts[0]!] });
     await reviews.brief(library, drill, "");
     const picture = `shots/${increment}/form.png`;
     await reviews.take(library.name, drill, clean(checks, contracts));
@@ -3742,8 +3743,8 @@ test("15.1 · the code and the test slice's briefs of an increment whose arc set
 
     const arcRule = "Cold rebuild: read nothing of 0.2's code.";
     const incrementRule = "Mail goes through the outbox only.";
-    await library.editArc(arc, { rules: arcRule } as never);
-    await library.editIncrement(increment, { rules: incrementRule } as never);
+    await workRecords(library).editArc(arc, { rules: arcRule } as never);
+    await workRecords(library).editIncrement(increment, { rules: incrementRule } as never);
     const block = [
       "Full review: read the lines around a hunk in the files the diff touches wherever the hunk alone is not enough.",
       "",
@@ -3789,7 +3790,7 @@ test("15.43 · the review brief of an increment leaving default rules out lists,
     await agent("builder", [ref, deps]);
     const testReviewer = await agent("test-reviewer", [plain, red]);
     const incrementRule = "Mail goes through the outbox only.";
-    await library.editIncrement(increment, { rules: incrementRule } as never);
+    await workRecords(library).editIncrement(increment, { rules: incrementRule } as never);
     const heading = "Rules (ADR-1414 D1): what this change's arc and increment set for every agent on its work, which bind your review as the checks do:";
     const leftOutHeading = "  Left out by this increment (ADR-1414 D2, D3), binding no agent on its work, so raise no hit for not keeping them:";
     const roleLine = (agentTitle: string, said: string) => `  Your role's rules on this work (${agentTitle}), in place of your role file's list: ${said}`;
@@ -3800,7 +3801,7 @@ test("15.43 · the review brief of an increment leaving default rules out lists,
       assert.doesNotMatch(await textOf(slice), /Your role's rules|Left out by this increment/);
     }
 
-    await library.editIncrement(increment, { leavesOut: [deps, ref] } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [deps, ref] } as never);
     const leftOut = [{ id: deps, title: "No new dependencies", from: ["builder"] }, { id: ref, title: "Reference, don't restate", from: ["builder", "code-reviewer"] }];
     const roles = {
       code: { agent: "code-reviewer", rules: [{ id: slow, title: "Slow growth" }, { id: red, title: "Minimum test to red" }] },
@@ -3815,11 +3816,11 @@ test("15.43 · the review brief of an increment leaving default rules out lists,
     }
     assert.deepEqual(await rulesOf(), { increment: incrementRule, leftOut }, "a brief of no slice has no role's rules");
 
-    await library.editIncrement(increment, { leavesOut: [red, plain] } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [red, plain] } as never);
     assert.deepEqual(((await rulesOf("test")) as { role?: unknown }).role, { agent: "test-reviewer", rules: [] });
     assert.ok((await textOf("test")).includes([roleLine("test-reviewer", "none"), leftOutHeading].join("\n")));
 
-    await library.editIncrement(increment, { leavesOut: [ref], rules: undefined } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [ref], rules: undefined } as never);
     await library.retire(testReviewer.id, "no test reviewer in this project");
     assert.deepEqual(await rulesOf("test"), { leftOut: [leftOut[1]] }, "with no test-reviewer role the test slice has no role's rules");
     const roleless = await textOf("test");
@@ -3847,17 +3848,17 @@ test("15.80 · a brief of each slice, and of none, asks one rules check when its
 
     const rule = (await library.writeKnowledge("principle", { title: "Slow growth", description: "Build the least.", statement: "S.", why: "W.", howToApply: "H." })).id;
     await library.writeKnowledge("agent", { title: "code-reviewer", description: "The code-reviewer.", oneLine: "The code-reviewer.", role: "R.", outcome: "O.", context: [rule], tools: "T.", workflow: "W.", rules: [rule] });
-    await library.editIncrement(increment, { leavesOut: [rule] } as never);
+    await workRecords(library).editIncrement(increment, { leavesOut: [rule] } as never);
     assert.deepEqual((await reviews.brief(library, qa.sliceChange(increment, "code"), DIFF)).rules?.leftOut?.map(({ id }) => id), [rule]);
     assert.deepEqual(await asked(), none, "the increment only leaves a default rule out");
 
-    await library.editIncrement(increment, { rules: "Mail goes through the outbox only." } as never);
+    await workRecords(library).editIncrement(increment, { rules: "Mail goes through the outbox only." } as never);
     assert.deepEqual(await asked(), one, "the increment's rules alone");
 
-    await library.editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
+    await workRecords(library).editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
     assert.deepEqual(await asked(), one, "the arc's rules and the increment's");
 
-    await library.editIncrement(increment, { rules: undefined, leavesOut: [] } as never);
+    await workRecords(library).editIncrement(increment, { rules: undefined, leavesOut: [] } as never);
     assert.deepEqual((await reviews.brief(library, increment, DIFF)).rules, { arc: "Cold rebuild: read nothing of 0.2's code." });
     assert.deepEqual(await asked(), one, "the arc's rules alone");
 
@@ -3875,8 +3876,8 @@ test("15.80 · a return of each slice, or of none, leaving the rules check unans
     const { arc, increment, contracts } = await plan(library);
     const reviews = await openReviews(storytree);
     const ledger = await openLedger(storytree);
-    await library.editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
-    await library.editIncrement(increment, { rules: "Mail goes through the outbox only." } as never);
+    await workRecords(library).editArc(arc, { rules: "Cold rebuild: read nothing of 0.2's code." } as never);
+    await workRecords(library).editIncrement(increment, { rules: "Mail goes through the outbox only." } as never);
 
     const found = "breaks \"Mail goes through the outbox only.\": it sends the mail directly";
     const source = { file: "packages/library/src/a.ts", line: 1 };
@@ -4060,8 +4061,8 @@ async function withVoiceChange(storytreeContract: boolean, run: (given: { librar
         capabilities.push(named.id);
         stories.push(story.id);
       }
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities });
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities });
       const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
       await library.writeKnowledge("check", { title: "Silent skip", description: "Tests that skip without saying so.", question: "Does any test skip silently?", enforces: [principle.id] });
       if (!crossed) {
@@ -4620,8 +4621,8 @@ async function numberedStories(library: Library, planned: Record<string, string[
     stories.push(story.id);
     capabilities.push(capability.id);
   }
-  const arc = await library.createArc({ title: "Numbers", intent: "Count them", endState: "Counted", stories });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Numbers", objective: "Count them", body: "Red then green", capabilities });
+  const arc = await workRecords(library).createArc({ title: "Numbers", intent: "Count them", endState: "Counted", stories });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Numbers", objective: "Count them", body: "Red then green", capabilities });
   const idOf = (name: string) => [...names].find(([, each]) => each === name)![0];
   const required = (brief: Brief) => (brief.answer ?? []).map((id) => names.get(id)!).sort();
   return { increment: increment.id, idOf, required };
@@ -4788,8 +4789,8 @@ test("15.54 · a contract with no number is required when the change rewords it,
       Library: ["Records survive a restart", "Writes are serialised", "A search answers within a second", "Retired records stay out of lists", "A read is repeatable", "A backup restores whole"],
       Reviewing: ["The panel keeps its place"],
     });
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: idOf("Library A search answers within a second"), fields: { title: "A search answers within two seconds" } });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: idOf("Library A search answers within a second"), fields: { title: "A search answers within two seconds" } });
     const reviews = await openReviews(storytree);
     const brief = await reviews.brief(library, qa.sliceChange(increment, "test"), [
       fileDiff("packages/library/src/a.test.ts",
@@ -4808,7 +4809,7 @@ test("15.54 · 15.56 · a plugin contract whose description alone the factory's 
   const flood = (description: string): VoiceCapability => ({ title: "1 · Connector", proposed: false, contracts: [{ title: "1.1 · A wrong secret is answered 404" }, { title: "1.2 · A flood is cut off", description }, { title: "1.3 · A slow caller is timed out" }] });
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
       const half = given.onBranch(increment.id, {
         "plugins/voice/plan.json": JSON.stringify(voicePlan(flood("The eleventh call in a second is refused.")), null, 2),
         "plugins/voice/src/door/door.test.ts": 'test("the door opens", () => {});\n',
@@ -4829,7 +4830,7 @@ test("15.54 · a plugin contract whose description alone is reworded in a factor
   const flood = (description: string): VoiceCapability => ({ title: "1 · Connector", proposed: false, contracts: [{ title: "1.1 · A wrong secret is answered 404" }, { title: "1.2 · A flood is cut off", description }] });
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
       const half = given.onBranch(increment.id, {
         "plugins/voice/plan.json": JSON.stringify(voicePlan(flood("The eleventh call in a second is refused.")), null, 2),
         "plugins/voice/src/door/door.test.ts": 'test("the door opens", () => {});\n',
@@ -4905,8 +4906,8 @@ test("15.70 · a slice's brief requiring only some contracts ends each required 
     const marked = (text: string) => text.split("\n").filter((line) => line.endsWith(MARK)).length;
     const some = (text: string) => text.split("\n").find((line) => line.includes("other contracts need no answer"))!;
 
-    await library.advanceIncrement(increment, "active");
-    await library.pendChange(increment, { record: write, fields: { title: "3.3 · A write keeps its history, dated" } });
+    await workRecords(library).advanceIncrement(increment, "active");
+    await workRecords(library).pendChange(increment, { record: write, fields: { title: "3.3 · A write keeps its history, dated" } });
     for (const [change, required] of [[testChange, [read, write]], [codeChange, [read, search, write]]] as const) {
       const brief = await reviews.brief(library, change, diff);
       const text = briefText(brief);
@@ -5169,7 +5170,7 @@ test("15.72 · quality_take takes a code return on a diff given by hand with no 
     assert.deepEqual((await takenRecords(storytree, library.name, qa.sliceChange(increment, "code")))[0]?.taken?.evidence, []);
 
     const { arc } = (await library.get(increment))!.fields as { arc: string };
-    const beside = (await library.addIncrement({ arc, title: "Menu in two halves", objective: "Build the other half", body: "b", capabilities: [] })).id;
+    const beside = (await workRecords(library).addIncrement({ arc, title: "Menu in two halves", objective: "Build the other half", body: "b", capabilities: [] })).id;
     const codeChange = qa.sliceChange(beside, "code");
     const half = driveCheckout({ "packages/reviewing/src/menu/list.ts": "export const list = 2;\n" }, KEPT_TESTS);
     try {
@@ -5456,7 +5457,7 @@ const contractsSection = (text: string): string => {
 test("15.39 · a brief of an increment whose capabilities list is empty says, under its contracts, that the list is empty and it holds no contract to answer, naming `storytree arc increment edit <increment> --capabilities`; the take of its return says it answered no contract and names the same command", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, checks } = await plan(library);
-    const empty = (await library.addIncrement({ arc, title: "Unplaced", objective: "Do something", body: "Names no capability.", capabilities: [] })).id;
+    const empty = (await workRecords(library).addIncrement({ arc, title: "Unplaced", objective: "Do something", body: "Names no capability.", capabilities: [] })).id;
     const reviews = await openReviews(storytree);
     const brief = await reviews.brief(library, empty, DIFF);
     const command = `storytree arc increment edit ${empty} --capabilities`;
@@ -5495,7 +5496,7 @@ function placementCheckout(file: string, contents: string): string {
 test("15.39 · a no-hit return on a worktree diff placed wholly in no capability is clean and says its diff crosses no capability, as its brief says under its contracts, expecting the empty list; neither names the capabilities edit command", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, checks } = await plan(library);
-    const empty = (await library.addIncrement({ arc, title: "Reviewer guidance", objective: "Review the guidance", body: "Changes no capability.", capabilities: [] })).id;
+    const empty = (await workRecords(library).addIncrement({ arc, title: "Reviewer guidance", objective: "Review the guidance", body: "Changes no capability.", capabilities: [] })).id;
     const dir = placementCheckout(".claude/agents/code-reviewer.md", "# Code reviewer\n\nReview the change.\n");
     try {
       const reviews = await openReviews(storytree);
@@ -5523,7 +5524,7 @@ test("15.39 · a no-hit return on a worktree diff placed wholly in no capability
 test("15.39 · a no-hit return on a worktree diff into a declared capability keeps the empty-capabilities warning and its edit command, which its brief names too, not calling the empty list expected", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, checks } = await plan(library);
-    const empty = (await library.addIncrement({ arc, title: "Email form", objective: "Change the form", body: "Names no capability.", capabilities: [] })).id;
+    const empty = (await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Change the form", body: "Names no capability.", capabilities: [] })).id;
     const dir = placementCheckout("packages/visitor-can-sign-up/src/form.ts", "export const form = 2;\n");
     try {
       const reviews = await openReviews(storytree);
@@ -5546,7 +5547,7 @@ test("15.39 · a no-hit return on a worktree diff into a declared capability kee
 test("15.39 · a no-hit return on a none-needed increment's worktree diff into a declared capability is clean, and its brief says under its contracts that there is none to answer, expected for the increment's none-needed reason; neither names the empty-capabilities warning or the capabilities edit command", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, checks } = await plan(library);
-    const none = (await library.addIncrement({ arc, title: "Email form", objective: "Change the form", body: "Needs no capability.", capabilities: [], noneNeeded: "prose only, no capability is touched" })).id;
+    const none = (await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Change the form", body: "Needs no capability.", capabilities: [], noneNeeded: "prose only, no capability is touched" })).id;
     const dir = placementCheckout("packages/visitor-can-sign-up/src/form.ts", "export const form = 2;\n");
     try {
       const reviews = await openReviews(storytree);
@@ -5573,9 +5574,9 @@ test("15.39 · a no-hit return on a none-needed increment's worktree diff into a
 test("15.39 · a no-hit return on a rooted but empty worktree diff keeps the empty-capabilities warning and its edit command", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, capability, checks } = await plan(library);
-    const empty = (await library.addIncrement({ arc, title: "Plan only", objective: "Change the plan", body: "Names no capability.", capabilities: [] })).id;
-    await library.advanceIncrement(empty, "active");
-    await library.pendChange(empty, { record: capability, fields: { description: "Refuses a bad email, saying why." } });
+    const empty = (await workRecords(library).addIncrement({ arc, title: "Plan only", objective: "Change the plan", body: "Names no capability.", capabilities: [] })).id;
+    await workRecords(library).advanceIncrement(empty, "active");
+    await workRecords(library).pendChange(empty, { record: capability, fields: { description: "Refuses a bad email, saying why." } });
     const dir = placementCheckout(".claude/agents/code-reviewer.md", "# Code reviewer\n\nReview the change.\n");
     try {
       execFileSync("git", ["reset", "--hard", "origin/main"], { cwd: dir });
@@ -5620,7 +5621,7 @@ test("15.41 · a brief of an increment naming no capability whose links name cap
     const { arc, checks } = await plan(library);
     const linked = (await library.list("capability")).find(({ fields }) => (fields as { title?: string }).title === "2 · Password reset")!.id;
     const reset = (await library.list("contract")).find(({ fields }) => (fields as { title?: string }).title === "2.1 · A reset link expires")!.id;
-    const increment = (await library.addIncrement({ arc, title: "Rebuild the reset", objective: "Rebuild the password reset", body: "Links the capability it rebuilds.", capabilities: [], links: [linked] })).id;
+    const increment = (await workRecords(library).addIncrement({ arc, title: "Rebuild the reset", objective: "Rebuild the password reset", body: "Links the capability it rebuilds.", capabilities: [], links: [linked] })).id;
     const tools: Record<string, (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
     qualityTools().registerTools!((name, _description, _input, act) => { tools[name] = act as never; });
     const log = await openActivityLog(testServerUrl());
@@ -5687,12 +5688,12 @@ test("15.59 · the plan brief is built from the increment's record: its title, o
     const number = ((await library.get(cited.id))!.fields as { number: number }).number;
     const rule = await library.writeKnowledge("principle", { title: "Slow growth: the minimum to green", description: "Build the least.", statement: "Build the least.", why: "Less to review.", howToApply: "Cut what no test needs." });
     await library.writeKnowledge("agent", { title: "builder", description: "The builder.", oneLine: "The builder.", role: "R.", outcome: "O.", context: [rule.id], tools: "T.", workflow: "W.", rules: [rule.id] });
-    const reset = await library.addIncrement({ arc, title: "Password reset", objective: "Reset a password", body: "Send a reset link.", capabilities: [] });
+    const reset = await workRecords(library).addIncrement({ arc, title: "Password reset", objective: "Reset a password", body: "Send a reset link.", capabilities: [] });
     const arcRule = "Cold rebuild: read nothing of 0.2's code.";
     const incrementRule = "Mail goes through the outbox only.";
-    await library.editArc(arc, { rules: arcRule } as never);
-    const { id: increment } = await library.addIncrement({ arc, title: "Account kept", objective: "Keep an account", body: "x", capabilities: [extra.id], links: [capability, linkedDecision.id], waits: [{ on: reset.id, reason: "needs the reset mail first" }] });
-    await library.editIncrement(increment, { body: `SECRET BREAKDOWN of how to build it, per ADR-${number} D1`, rules: incrementRule, leavesOut: [rule.id] } as never);
+    await workRecords(library).editArc(arc, { rules: arcRule } as never);
+    const { id: increment } = await workRecords(library).addIncrement({ arc, title: "Account kept", objective: "Keep an account", body: "x", capabilities: [extra.id], links: [capability, linkedDecision.id], waits: [{ on: reset.id, reason: "needs the reset mail first" }] });
+    await workRecords(library).editIncrement(increment, { body: `SECRET BREAKDOWN of how to build it, per ADR-${number} D1`, rules: incrementRule, leavesOut: [rule.id] } as never);
 
     const brief = await (await openReviews(storytree)).brief(library, qa.sliceChange(increment, "plan"), "");
     const text = briefText(brief);
@@ -5715,7 +5716,7 @@ test("15.59 · the plan brief is built from the increment's record: its title, o
 test("15.59 · the plan brief of an increment naming no capability says why, with its none-needed reason, and holds no contract to answer", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc } = await plan(library);
-    const research = await library.addIncrement({ arc, title: "Study sign-up drop-off", objective: "Measure where visitors leave", body: "Read the funnel logs.", noneNeeded: "research only, no code is written" });
+    const research = await workRecords(library).addIncrement({ arc, title: "Study sign-up drop-off", objective: "Measure where visitors leave", body: "Read the funnel logs.", noneNeeded: "research only, no code is written" });
 
     const brief = await (await openReviews(storytree)).brief(library, qa.sliceChange(research.id, "plan"), "");
 
@@ -5730,8 +5731,8 @@ test("15.59 · the plan brief reads no checkout and no diff, is given before any
     const { arc, increment } = await plan(library);
     const reviews = await openReviews(storytree);
     const ledger = await openLedger(storytree);
-    const done = await library.addIncrement({ arc, title: "Shipped", objective: "Ship it", body: "Shipped already.", noneNeeded: "nothing left to change" });
-    await library.closeIncrement(done.id, { disposition: "landed", pr: "#9" });
+    const done = await workRecords(library).addIncrement({ arc, title: "Shipped", objective: "Ship it", body: "Shipped already.", noneNeeded: "nothing left to change" });
+    await workRecords(library).closeIncrement(done.id, { disposition: "landed", pr: "#9" });
     const before = await ledger.rows(library.name);
 
     await assert.rejects(reviews.brief(library, qa.sliceChange(done.id, "plan"), ""), /closed/);
@@ -5748,8 +5749,8 @@ test("15.68 · the plan brief lists, beside the wait the increment holds, each i
   await withLibrary(async (library, storytree) => {
     const { arc, increment } = await plan(library);
     const waitedOn = async (title: string) => {
-      const { id } = await library.addIncrement({ arc, title, objective: title, body: "A step before the form." });
-      await library.addWait(increment, id, `needs ${title} first`);
+      const { id } = await workRecords(library).addIncrement({ arc, title, objective: title, body: "A step before the form." });
+      await workRecords(library).addWait(increment, id, `needs ${title} first`);
       return { id, title };
     };
     const first = await waitedOn("Password reset");
@@ -5757,14 +5758,14 @@ test("15.68 · the plan brief lists, beside the wait the increment holds, each i
     const held = await waitedOn("Session cookie");
     const dropped = await waitedOn("Audit trail");
     const withdrawn = await waitedOn("Magic links");
-    await library.closeIncrement(first.id, { disposition: "landed", pr: "#11" });
-    await library.closeIncrement(second.id, { disposition: "landed", pr: "#12" });
-    await library.removeWait(increment, dropped.id);
-    await library.closeIncrement(withdrawn.id, { disposition: "withdrawn", note: "Not wanted." });
-    await library.removeWait(increment, withdrawn.id);
-    const late = await library.addIncrement({ arc, title: "Rate limit", objective: "Rate limit", body: "A step before the form." });
-    await library.closeIncrement(late.id, { disposition: "landed", pr: "#13" });
-    await library.addWait(increment, late.id, "needs Rate limit first");
+    await workRecords(library).closeIncrement(first.id, { disposition: "landed", pr: "#11" });
+    await workRecords(library).closeIncrement(second.id, { disposition: "landed", pr: "#12" });
+    await workRecords(library).removeWait(increment, dropped.id);
+    await workRecords(library).closeIncrement(withdrawn.id, { disposition: "withdrawn", note: "Not wanted." });
+    await workRecords(library).removeWait(increment, withdrawn.id);
+    const late = await workRecords(library).addIncrement({ arc, title: "Rate limit", objective: "Rate limit", body: "A step before the form." });
+    await workRecords(library).closeIncrement(late.id, { disposition: "landed", pr: "#13" });
+    await workRecords(library).addWait(increment, late.id, "needs Rate limit first");
 
     const brief = await (await openReviews(storytree)).brief(library, qa.sliceChange(increment, "plan"), "");
     const text = briefText(brief);
@@ -5864,7 +5865,7 @@ test("15.62 · the plan brief lists the twin pairs of each node the plan touches
       untouched: { story: "story_111111111111", files: TWIN_SOURCES("twinE", "twinF") },
     });
     try {
-      await library.editIncrement(increment, { body: "Reuse what packages/alley/src/c.ts already does." } as never);
+      await workRecords(library).editIncrement(increment, { body: "Reuse what packages/alley/src/c.ts already does." } as never);
       const brief = await (await openReviews(storytree)).brief(library, qa.sliceChange(increment, "plan"), folder);
 
       const twins = twinsOf(brief);
@@ -6042,7 +6043,7 @@ test("15.61 · from the second plan review on, the brief holds the plan as it no
     const [fixed, rejected] = [hits.find(({ check }) => check === "plan-done")!, hits.find(({ check }) => check === "plan-contracts")!];
     await ledger.answer(library.name, fixed.id, { answer: "fixed" });
     await ledger.answer(library.name, rejected.id, { answer: "rejected", reason: "the contracts are named in the links" });
-    await library.editIncrement(increment, { body: "REWRITTEN BREAKDOWN naming 1.1 and 1.2, Done: the 1.1 test passes" } as never);
+    await workRecords(library).editIncrement(increment, { body: "REWRITTEN BREAKDOWN naming 1.1 and 1.2, Done: the 1.1 test passes" } as never);
 
     const second = await reviews.brief(library, change, "");
 
@@ -6146,7 +6147,7 @@ async function voiceFactory(library: Library, run: (given: VoiceFactory) => Prom
     const imported = await library.importPluginPlan("voice", plan);
     const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story && fields.title === capabilities[0]!.title)!;
     const contracts = (await library.list("contract")).filter(({ fields }) => fields.capability === capability.id).sort((a, b) => a.fields.title.localeCompare(b.fields.title)).map(({ id }) => id);
-    const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+    const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
     await run({
       factory, story: imported.story, capability: capability.id, contracts, arc: arc.id,
       onBranch: (increment, files = {}) => {
@@ -6178,7 +6179,7 @@ async function noneNeededBrief(library: Library, reviews: Awaited<ReturnType<typ
 test("15.63 · a none-needed increment whose factory worktree edits a file of a plugin story's capability is briefed with that capability listed, its contracts, and the factory worktree read", async () => {
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
       assert.deepEqual((increment.fields as { capabilities?: string[] }).capabilities ?? [], []);
       const { brief } = await noneNeededBrief(library, await openReviews(storytree), given, increment.id);
 
@@ -6198,7 +6199,7 @@ test("15.63 · a none-needed increment whose factory worktree edits a file of a 
 test("15.63 · a none-needed increment whose change is read from the factory worktree itself, with no other half, is briefed with the plugin capability it crosses and its contracts", async () => {
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
       const half = given.onBranch(increment.id);
       const brief = await (await openReviews(storytree)).brief(library, increment.id, worktreeChange(half), undefined, factoryPlugins(given.factory, increment.id, [half]));
 
@@ -6216,8 +6217,8 @@ test("15.63 · a none-needed increment whose change crosses only a capability of
   await withLibrary(async (library, storytree) => {
     const { story, panel } = await driveStory(library);
     await library.addContract({ capability: panel.id, title: "1.1 · The panel opens on a story" });
-    const plain = await library.createArc({ title: "Reviewing grows", intent: "Show more", endState: "It shows more", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: plain.id, title: "Panel", objective: "Build the panel", body: "Build it", noneNeeded: "prose only" })).id;
+    const plain = await workRecords(library).createArc({ title: "Reviewing grows", intent: "Show more", endState: "It shows more", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: plain.id, title: "Panel", objective: "Build the panel", body: "Build it", noneNeeded: "prose only" })).id;
     const dir = driveCheckout({ "packages/reviewing/src/panel/open.ts": "export const open = 2;\n" });
     try {
       const brief = await (await openReviews(storytree)).brief(library, increment, worktreeChange(dir));
@@ -6236,7 +6237,7 @@ test("15.63 · an increment that names a capability is briefed from it alone: th
       const reviewing = await library.addStory({ title: "Reviewing" });
       const panel = await library.addCapability({ title: "1 · Panel", story: reviewing.id });
       const opens = await library.addContract({ capability: panel.id, title: "1.1 · The panel opens on a story" });
-      const named = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel.id] });
+      const named = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel.id] });
       const { brief } = await noneNeededBrief(library, await openReviews(storytree), given, named.id);
 
       assert.deepEqual(brief.capabilities?.map(({ id }) => id), [panel.id]);
@@ -6252,7 +6253,7 @@ test("15.63 · a none-needed increment whose change crosses a plugin capability 
     await voiceFactory(library, async (given) => {
       const { panel } = await driveStory(library);
       await library.addContract({ capability: panel.id, title: "1.1 · The panel opens on a story" });
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
       const dir = driveCheckout({ "packages/reviewing/src/panel/open.ts": "export const open = 2;\n" });
       try {
         const { brief } = await noneNeededBrief(library, await openReviews(storytree), given, increment.id, worktreeChange(dir));
@@ -6269,7 +6270,7 @@ test("15.63 · a none-needed increment whose change crosses a plugin capability 
 test("15.63 · a not-met answer on a crossed plugin contract of a none-needed increment is recorded and still stands in unmet after the review that found it", async () => {
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only prose change" });
       const reviews = await openReviews(storytree);
       const { brief } = await noneNeededBrief(library, reviews, given, increment.id);
       const answered = clean(brief.checks.map(({ id }) => id), given.contracts, {}, brief.iteration);
@@ -6303,7 +6304,7 @@ test("15.66 · an increment naming a storytree capability, whose factory worktre
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const branch = voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] });
       const half = given.onBranch(increment.id, branchFiles(branch, ADDED));
       await library.importPluginPlan("voice", branch);
@@ -6334,7 +6335,7 @@ test("15.3 · the brief's tool reads the factory as the command line does: for a
       const reviewing = await library.addStory({ title: "Reviewing" });
       const panel = await library.addCapability({ title: "7 · Panel", story: reviewing.id });
       const opens = await library.addContract({ capability: panel.id, title: "7.1 · The panel opens on a story" });
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel.id] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel.id] });
       const branch = voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] });
       const half = given.onBranch(increment.id, branchFiles(branch, ADDED));
       await library.importPluginPlan("voice", branch);
@@ -6363,7 +6364,7 @@ test("15.3 · the brief's tool, given only the change's worktree, reads the fact
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const branch = voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] });
       const half = given.onBranch(increment.id, branchFiles(branch, ADDED));
       await library.importPluginPlan("voice", branch);
@@ -6397,7 +6398,7 @@ test("15.3 · the take tool, given only the change's worktree, runs the graduate
     await voiceFactory(library, async (given) => {
       const { checks } = await plan(library);
       const { panel } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const half = given.onBranch(increment.id, { "plugins/voice/src/door/door.test.ts": "import assert from \"node:assert/strict\";\nassert.equal(door(1), door(1));\n" });
       const own = branchCheckout();
       try {
@@ -6426,7 +6427,7 @@ test("15.73 · a drill's brief through quality_brief reads no factory worktree o
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel, given.capability] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel, given.capability] });
       const half = given.onBranch(increment.id);
       const own = branchCheckout();
       const named = branchCheckout();
@@ -6479,7 +6480,7 @@ test("15.73 · a drill's quality_take through the tools runs no graduated check 
     await voiceFactory(library, async (given) => {
       const { checks } = await plan(library);
       const { panel } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const half = given.onBranch(increment.id, { "plugins/voice/src/door/door.test.ts": "import assert from \"node:assert/strict\";\nassert.equal(door(1), door(1));\n" });
       const changed = { "packages/library/src/a.ts": "export const a = 2;\n", "plugins/voice/src/plant.ts": "export const planted = 1;\n" };
       const own = driveCheckout(changed);
@@ -6512,7 +6513,7 @@ test("15.73 · a drill's quality_take through the tools runs no graduated check 
 test("15.78 · a drill's return answering touched a contract of a plugin crossed only is refused, offering to answer it untouched or to name the drill's own checkout and review again, and advising no factory worktree on a branch carrying the increment's id", async () => {
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability] });
       const reviews = await openReviews(storytree);
       const change = drillChange(increment.id);
       const brief = await reviews.brief(library, change, DIFF, undefined, factoryPlugins(given.factory, increment.id, [], true));
@@ -6534,7 +6535,7 @@ test("15.66 · a plan that only rewords a contract's description, in the factory
     const flood = (description: string): VoiceCapability => ({ ...CONNECTOR, contracts: [CONNECTOR.contracts[0]!, { title: "1.2 · A flood is cut off", description }] });
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const half = given.onBranch(increment.id, branchFiles(voicePlan(flood("The eleventh call in a second is refused.")), "1.2 · A flood is cut off"));
       const reviews = await openReviews(storytree);
 
@@ -6553,7 +6554,7 @@ test("15.66 · a plan that only drops a contract brings its plugin capability in
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only change", links: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "factory-only change", links: [panel] });
       const branch = voicePlan({ ...CONNECTOR, contracts: [CONNECTOR.contracts[0]!] });
       const half = given.onBranch(increment.id, branchFiles(branch, "1.1 · A wrong secret is answered 404"));
       const reviews = await openReviews(storytree);
@@ -6573,7 +6574,7 @@ test("15.66 · a not-met answer from the code slice on a contract the plan added
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const branch = voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] });
       const half = given.onBranch(increment.id, branchFiles(branch, ADDED));
       await library.importPluginPlan("voice", branch);
@@ -6598,7 +6599,7 @@ test("15.66 · of two plugin capabilities, the one whose contracts the plan leav
     const cut = "2.2 · A long reply is cut short";
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const branch = voicePlan({ ...CONNECTOR, description: "The door a call comes in by." }, { ...speaker, contracts: [...speaker.contracts, { title: cut }] });
       const half = given.onBranch(increment.id, branchFiles(branch, cut));
       await library.importPluginPlan("voice", branch);
@@ -6621,7 +6622,7 @@ test("15.66 · a plugin whose plan file is new on the branch has each of its cap
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const ear = { story: { title: "Talk by ear" }, capabilities: [
         { title: "1 · Microphone", proposed: false, contracts: [{ title: "1.1 · A whisper is heard" }] },
         { title: "2 · Filter", proposed: false, contracts: [{ title: "2.1 · A hum is cut out" }] },
@@ -6653,7 +6654,7 @@ test("15.66 · a plugin plan that cannot be read, in the checkout or where the b
     await withLibrary(async (library, storytree) => {
       await voiceFactory(library, async (given) => {
         const { panel, opens } = await reviewingPanel(library);
-        const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+        const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
         if (unreadable === "where the branch parted") given.moveMain({ "plugins/voice/plan.json": "{" });
         const files = branchFiles(branch, ADDED);
         if (unreadable === "in the checkout") files["plugins/voice/plan.json"] = JSON.stringify(branch).slice(0, -1);
@@ -6891,8 +6892,8 @@ test("15.79 · a contract the increment links, named by no diff, is listed and r
   await withLibrary(async (library, storytree) => {
     const { arc, increment, contracts } = await plan(library);
     const [unlinked, linked] = contracts as [string, string];
-    await library.editIncrement(increment, { links: [linked] });
-    await library.addIncrement({ arc, title: "Also cites it", objective: "Something else", body: "Cites it.", capabilities: [], links: [linked] });
+    await workRecords(library).editIncrement(increment, { links: [linked] });
+    await workRecords(library).addIncrement({ arc, title: "Also cites it", objective: "Something else", body: "Cites it.", capabilities: [], links: [linked] });
     const reviews = await openReviews(storytree);
     const ledger = await openLedger(storytree);
 
@@ -6919,9 +6920,9 @@ test("15.79 · a contract a claiming session created since its claim, and edited
     const { arc, increment, capability, contracts } = await plan(library);
     const add = async (title: string, actor: string) => (await library.addContract({ capability, title }, { actor })).id;
     const edit = (id: string) => library.editContract(id, { description: "Reworded while building." }, { actor: "session:S" });
-    const linking = async (id: string) => (await library.addIncrement({ arc, title: `Links ${id}`, objective: "Something else", body: "Another lane's.", capabilities: [], links: [id] })).id;
+    const linking = async (id: string) => (await workRecords(library).addIncrement({ arc, title: `Links ${id}`, objective: "Something else", body: "Another lane's.", capabilities: [], links: [id] })).id;
     await add("1.3 · A name is trimmed", "session:S");
-    await library.addIncrement({ arc, title: "Unrelated", objective: "Something else", body: "Another lane's.", capabilities: [] });
+    await workRecords(library).addIncrement({ arc, title: "Unrelated", objective: "Something else", body: "Another lane's.", capabilities: [] });
     const from = new Date().toISOString();
     const byNumber = await add("1.4 · An empty form is refused", "session:S");
     await edit(byNumber);
@@ -6934,8 +6935,8 @@ test("15.79 · a contract a claiming session created since its claim, and edited
     const finished = await add("1.9 · A landed lane's promise", "session:S");
     await add("1.11 · A stranger's promise", "session:U");
     await linking(elsewhere);
-    await library.closeIncrement(await linking(finished), { disposition: "withdrawn", note: "Not wanted." });
-    await library.editIncrement(increment, { body: `Keeps 1.2 and 1.3, adds ${byId}, 1.6, 1.8, 1.9 and 1.11, follows step 11.7 of release 1.70, and adds 1.4.` });
+    await workRecords(library).closeIncrement(await linking(finished), { disposition: "withdrawn", note: "Not wanted." });
+    await workRecords(library).editIncrement(increment, { body: `Keeps 1.2 and 1.3, adds ${byId}, 1.6, 1.8, 1.9 and 1.11, follows step 11.7 of release 1.70, and adds 1.4.` });
     const writers = [{ actor: "session:S", from }, { actor: "session:T", from }];
     const reviews = await openReviews(storytree);
 
@@ -6959,7 +6960,7 @@ test("15.79 · a planned contract on a capability the increment does not name, l
     await library.addContract({ capability: signOut, title: "4.1 · Signing out ends the session" });
     const from = new Date().toISOString();
     const renamed = (await library.addContract({ capability: profile, title: "3.2 · A new name is saved" }, { actor: "session:S" })).id;
-    const increment = (await library.addIncrement({ arc, title: "Reset and rename", objective: "Reset and rename", body: "Adds 3.2.", capabilities: [], links: [capability, reset] })).id;
+    const increment = (await workRecords(library).addIncrement({ arc, title: "Reset and rename", objective: "Reset and rename", body: "Adds 3.2.", capabilities: [], links: [capability, reset] })).id;
     const reviews = await openReviews(storytree);
 
     for (const slice of BOTH_SLICES) {
@@ -6983,7 +6984,7 @@ test("15.79 · an increment that names and links no capability has none added fo
     const { reset, resets } = await resetContract(library);
     const from = new Date().toISOString();
     await library.addContract({ capability: resets, title: "2.2 · A used reset link is refused" }, { actor: "session:S" });
-    const increment = (await library.addIncrement({ arc, title: "Reset notes", objective: "Note the reset", body: "Adds 2.2.", capabilities: [], links: [reset] })).id;
+    const increment = (await workRecords(library).addIncrement({ arc, title: "Reset notes", objective: "Note the reset", body: "Adds 2.2.", capabilities: [], links: [reset] })).id;
     const reviews = await openReviews(storytree);
 
     for (const slice of BOTH_SLICES) {
@@ -7001,7 +7002,7 @@ test("15.81 · the plan brief lists the twin pairs of a plugin of the checkout, 
     const story = ((await library.get(capability))!.fields as { story: string }).story;
     const shop = await library.importPluginPlan("shop", { story: { title: "Shop floor" }, capabilities: [{ title: "1 · Till", proposed: false, contracts: [{ title: "1.1 · A sale is rung" }] }] });
     const till = (await library.list("capability")).find(({ fields }) => fields.story === shop.story)!.id;
-    await library.editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never);
+    await workRecords(library).editIncrement(increment, { body: "Reuse what factory/plugins/alley/src/c.ts does, not factory/plugins/ghost/src/c.ts.", capabilities: [capability, till] } as never);
     const folder = twinCheckout({
       yard: { story, files: TWIN_SOURCES("twinY", "twinZ") },
       shop: { story: shop.story, under: "factory/plugins", files: TWIN_SOURCES("twinA", "twinB") },
@@ -7066,7 +7067,7 @@ for (const clone of [false, true]) {
     await withLibrary(async (library, storytree) => {
       await voiceFactory(library, async (given) => {
         const { panel, opens } = await reviewingPanel(library);
-        const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
+        const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
         const own = grownCheckout(IN_CHECKOUT_NUMBERED_EDIT, "1.1 · A wrong secret is answered 404", ADDED);
         const empty = mkdtempSync(join(tmpdir(), "qa-no-clone-"));
         const call = { library, storytree, project: library.name };
@@ -7120,7 +7121,7 @@ async function byDiffOfGrownCheckout(run: (given: ByDiff) => Promise<void>): Pro
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
       const own = grownCheckout(IN_CHECKOUT_NUMBERED_EDIT, "1.1 · A wrong secret is answered 404", ADDED);
       const elsewhere = localCheckout("main", true);
       const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
@@ -7194,7 +7195,7 @@ test("15.82 · an increment naming only a storytree capability, whose change add
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [panel] });
       const own = driveCheckout({
         [`${IN_CHECKOUT}/src/refusal.ts`]: `export const refusal = "1.1 · A wrong secret is answered 404";\n`,
         [`${IN_CHECKOUT}/plan.json`]: JSON.stringify(voicePlan({ ...CONNECTOR, contracts: ["1.1 · A wrong secret is answered 404", "1.2 · A flood is cut off", ADDED].map((title) => ({ title })) }), null, 2),
@@ -7218,7 +7219,7 @@ test("15.82 · a none-needed increment whose change edits a file of a capability
   pinFactory(t);
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "a plugin-only change" });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", noneNeeded: "a plugin-only change" });
       const own = driveCheckout(IN_CHECKOUT_EDIT, IN_CHECKOUT_BASE);
       try {
         const brief = await briefedByTool({ library, storytree, project: library.name }, { increment: increment.id, worktree: own, slice: "code" });
@@ -7241,7 +7242,7 @@ test("15.83 · quality take records the test evidence of a plugin standing in th
   await withLibrary(async (library, storytree) => {
     await voiceFactory(library, async (given) => {
       const { panel, opens } = await reviewingPanel(library);
-      const increment = await library.addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
+      const increment = await workRecords(library).addIncrement({ arc: given.arc, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [given.capability, panel] });
       const own = driveCheckout({
         ...IN_CHECKOUT_EDIT,
         [IN_CHECKOUT_TEST]: `import { test } from "node:test";\ntest("1.1 · A wrong secret is answered 404", () => {});\ntest("1.2 · A flood is cut off", () => {});\n`,

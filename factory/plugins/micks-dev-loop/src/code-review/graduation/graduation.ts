@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { checks, onTrial, type Check, type Graduated } from "../checks/checks.js";
 import { GRADUATED_CHECKS, graduatedChecks } from "../graduated/graduated.js";
@@ -288,13 +289,13 @@ const triageBody = (trial: Trial, place: string) => [
 
 async function openTriages(library: Library, trial: Trial) {
   const line = partOnTrial(trial);
-  return (await library.list("increment")).filter(({ fields }) => fields.status !== "closed" && fields.body.split(/\r?\n/).includes(line));
+  return (await workRecords(library).listIncrements()).filter(({ fields }) => fields.status !== "closed" && fields.body.split(/\r?\n/).includes(line));
 }
 
 async function putOnTriage(library: Library, trial: Trial, place: string): Promise<string> {
   const [open] = await openTriages(library, trial);
   if (open !== undefined) {
-    await library.editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${place}` }));
+    await workRecords(library).editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${place}` }));
     return `the place joins ${open.id}, its open triage`;
   }
   const arc = (await graduatedOf(library, trial.check)).find(({ part }) => part === trial.part)?.arc;
@@ -304,11 +305,11 @@ async function putOnTriage(library: Library, trial: Trial, place: string): Promi
     ? { capabilities: [], noneNeeded: `The plan has no capability titled "${GRADUATED_CHECKS_CAPABILITY}", the graduated checks' own, for this triage to name.` }
     : {
       capabilities: [capability.id],
-      waits: (await library.list("increment"))
+      waits: (await workRecords(library).listIncrements())
         .filter(({ fields }) => fields.status !== "closed" && ((fields as { capabilities?: string[] }).capabilities ?? []).includes(capability.id))
         .map(({ id }) => ({ on: id, reason: `${GRADUATED_CHECKS_CAPABILITY} is one increment's at a time: this one touches the same checks.` })),
     };
-  const increment = await library.addIncrement({
+  const increment = await workRecords(library).addIncrement({
     arc, title: `The check ${trial.enforcedBy} on trial missed a place: what is the root cause, and is the check worth keeping?`,
     objective: `Find the root cause of what Architecture checks' ${trial.enforcedBy} missed, and whether the check is worth keeping (ADR-1677 D1).`,
     body: triageBody(trial, place),
@@ -363,11 +364,11 @@ export async function undoLeaks(library: Library, ledger: Pick<Ledger, "rows">, 
       const open = (await openTriages(library, trial)).find(({ fields }) => fields.body.split("\n").some((line) => line.startsWith(prefix)));
       let left = "";
       if (open !== undefined) {
-        const edited = await library.editIncrement(open.id, (stored) => ({ body: stored.body.split("\n").filter((line) => !line.startsWith(prefix)).join("\n") }));
+        const edited = await workRecords(library).editIncrement(open.id, (stored) => ({ body: stored.body.split("\n").filter((line) => !line.startsWith(prefix)).join("\n") }));
         if (listedPlaces(edited!.fields.body).length > 0) {
           left = ` and its place leaves ${open.id}, which stays open with the places left`;
         } else {
-          await library.closeIncrement(open.id, { disposition: "withdrawn", note: `The rejection of hit ${hit.id} was accepted, so ${where} did not leak past "${trial.part}" (ADR-1281 D4).` });
+          await workRecords(library).closeIncrement(open.id, { disposition: "withdrawn", note: `The rejection of hit ${hit.id} was accepted, so ${where} did not leak past "${trial.part}" (ADR-1281 D4).` });
           left = ` and ${open.id} is withdrawn`;
         }
       }

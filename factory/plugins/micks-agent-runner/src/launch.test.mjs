@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import * as launch from "./launch.mjs";
 import { LIVE_CONFIG, laneOnce, main, NOT_STARTED, planRules, poolRules, prepareCheckout, PUSH_URL, runPool, startHold } from "./launch.mjs";
@@ -2459,8 +2460,8 @@ test("37.1 · `pool` writes a fired increment's report from the bucket into that
   try {
     const library = await storytree.openProject("storytree");
     try {
-      const arc = await library.createArc({ title: "Cut-off lanes", intent: "An intent", endState: "An end state" });
-      const fired = await library.addIncrement({ arc: arc.id, title: "Fired to the cloud", objective: "Do it", body: "The steps.", noneNeeded: "a stand-in increment of this test" });
+      const arc = await workRecords(library).createArc({ title: "Cut-off lanes", intent: "An intent", endState: "An end state" });
+      const fired = await workRecords(library).addIncrement({ arc: arc.id, title: "Fired to the cloud", objective: "Do it", body: "The steps.", noneNeeded: "a stand-in increment of this test" });
       await writeFile(join(b.lanesDir, "pool-cloud.json"), ledgerOf([fired.id]).text);
       const name = objectName(fired.id);
       t.mock.method(globalThis, "fetch", google({ [name]: uploaded(fired.id, { doing: "zz-left-in-the-bucket" }) }).fetch);

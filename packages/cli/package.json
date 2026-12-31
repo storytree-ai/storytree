@@ -43,7 +43,8 @@
     "@storytree/plan-usage": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",
-    "@storytree/agent-pool": "workspace:*"
+    "@storytree/agent-pool": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "devDependencies": {
     "@storytree/local-postgres": "workspace:*",

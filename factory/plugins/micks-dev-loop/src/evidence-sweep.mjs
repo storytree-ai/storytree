@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { applyBucketSweep, bucketSweepPlan, evidenceBucket, UPLOADER_KEY } from "./evidence-bucket.mjs";
 import { checkoutOf, reach } from "./reach.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const { incrementOfBranch } = await reach(checkoutOf(), "@storytree/repo-checks/capability-list");
 
@@ -209,7 +210,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
   const apply = process.argv.includes("--apply");
   const { withLibrary } = await reach(checkoutOf(), "@storytree/repo-checks/library-reach");
-  const arcs = await withLibrary((library) => library.arcViews(), "pnpm evidence:sweep");
+  const arcs = await withLibrary((library) => workRecords(library).arcViews(), "pnpm evidence:sweep");
   if (arcs === undefined) process.exit(1);
   const plan = sweepPlan(root, arcs);
   for (const { file, why } of plan.keep) console.log(`keep  ${file}  (${why})`);

@@ -141,6 +141,9 @@ importers:
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../../packages/test-waits
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../../packages/work-records
       '@types/node':
         specifier: ^24.13.6
         version: 24.13.6
@@ -191,6 +194,9 @@ importers:
       '@storytree/local-postgres':
         specifier: workspace:*
         version: link:../../../packages/local-postgres
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../../../packages/work-records
       '@types/node':
         specifier: ^24.13.6
         version: 24.13.6
@@ -236,6 +242,9 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../../../packages/session-management
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../../../packages/work-records
       session-manager:
         specifier: workspace:*
         version: link:../session-manager
@@ -291,6 +300,9 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../../../packages/session-management
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../../../packages/work-records
       micks-agent-runner:
         specifier: workspace:*
         version: link:../micks-agent-runner
@@ -420,6 +432,9 @@ importers:
       '@storytree/shown-words':
         specifier: workspace:*
         version: link:../shown-words
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
       electron-updater:
         specifier: 6.8.9
         version: 6.8.9
@@ -536,6 +551,9 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../session-management
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
     devDependencies:
       '@storytree/project-and-caller':
         specifier: workspace:*
@@ -766,6 +784,9 @@ importers:
       '@storytree/surface-feedback':
         specifier: workspace:*
         version: link:../surface-feedback
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
     devDependencies:
       '@storytree/local-postgres':
         specifier: workspace:*
@@ -1356,6 +1377,9 @@ importers:
       '@storytree/surface-feedback':
         specifier: workspace:*
         version: link:../surface-feedback
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
       zod:
         specifier: ^4.6.5
         version: 4.6.5
@@ -1415,6 +1439,9 @@ importers:
       '@storytree/project-and-caller':
         specifier: workspace:*
         version: link:../project-and-caller
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
     devDependencies:
       '@storytree/test-waits':
         specifier: workspace:*
@@ -1660,6 +1687,9 @@ importers:
       '@storytree/session-management':
         specifier: workspace:*
         version: link:../session-management
+      '@storytree/work-records':
+        specifier: workspace:*
+        version: link:../work-records
       react:
         specifier: ^19.1.1
         version: 19.3.0

@@ -15,8 +15,9 @@ import { arcSmokeProblems, boardView, watchBoard, type BoardState } from "@story
 import { arcSurfaces } from "@storytree/arc-surface/surfaces";
 import { forestSurfaces } from "@storytree/map-renderer/surfaces";
 import { sessionsSurfaces } from "@storytree/sessions-list/surfaces";
-import { connect, type DayWindow } from "@storytree/library";
+import { connect } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import unbundled from "./parts/surfaces.js";
 import { partsFromList } from "./parts-list.js";
@@ -54,8 +55,8 @@ test("arc-surface 9.1, 8.2–8.3, 9.3 · the open overlay reads the app's databa
   let stop = () => {};
   try {
     const library = await store.openProject(project);
-    const arc = await library.createArc({ title: "Ship the board", intent: "See the work", endState: "Board shipped" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Draw lanes", objective: "Draw", body: "Draw" });
+    const arc = await workRecords(library).createArc({ title: "Ship the board", intent: "See the work", endState: "Board shipped" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Draw lanes", objective: "Draw", body: "Draw" });
     let now = Date.now();
     let state: BoardState | undefined;
     let failedFirstRead = false;
@@ -63,7 +64,7 @@ test("arc-surface 9.1, 8.2–8.3, 9.3 · the open overlay reads the app's databa
     const ticks = new Map<number, () => void>();
     const timers = { now: () => now, every: (ms: number, tick: () => void) => { ticks.set(ms, tick); return () => { ticks.delete(ms); }; } };
     const reading = pageReading({ project, reads, timers });
-    const watcher = watchBoard({ project, reads: { ...reads, idleAfterMs: async () => 30 * 60_000, boardArcs: async (p: string, closed: DayWindow) => { if (!failedFirstRead) { failedFirstRead = true; throw new Error("read unavailable"); } return reads.boardArcs(p, closed); } },
+    const watcher = watchBoard({ project, reads: { ...reads, idleAfterMs: async () => 30 * 60_000, boardArcs: async (p: string, closed: Parameters<typeof reads.boardArcs>[1]) => { if (!failedFirstRead) { failedFirstRead = true; throw new Error("read unavailable"); } return reads.boardArcs(p, closed); } },
       reading, timers, onState: (next) => { state = next; seen.push(next); } });
     stop = () => { watcher.stop(); reading.stop(); };
     assert.equal(state?.status, "loading");

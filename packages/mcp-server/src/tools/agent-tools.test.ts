@@ -13,6 +13,7 @@ import { sessionsFrom } from "@storytree/session-management/readings";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { git } from "@storytree/project-and-caller/testing/folders";
 import { projectDatabase, testServerDataDir, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { createAgentTools, type ToolExtension } from "../index.js";
 import { FOUNDED, planned, TOOLS, withProject } from "../testing/tool-world.js";
 
@@ -263,8 +264,8 @@ for (const scenario of [
   test(`6.21 cancelling ${scenario.tool} at ${scenario.boundary} ${scenario.boundary === "admitted" ? "completes the admitted claim" : "leaves no claim, activation or workspace change"}`, async () => {
     await withProject(async ({ folder, project, library, log }) => {
       const { tool, boundary } = scenario;
-      const arc = await library.createArc({ title: "Cancellation", intent: "Claim only wanted work", endState: "No abandoned claim" });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Queued work", objective: "Build", body: "Red then green" });
+      const arc = await workRecords(library).createArc({ title: "Cancellation", intent: "Claim only wanted work", endState: "No abandoned claim" });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Queued work", objective: "Build", body: "Red then green" });
       const id = increment.id;
       const before = await library.get(id);
       const history = await library.history({ id });

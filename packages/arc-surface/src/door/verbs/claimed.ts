@@ -1,4 +1,4 @@
-import type { Holds } from "@storytree/library";
+import type { Holds } from "../../work-states/work-reads.js";
 import { agentsOnBoard, type ArcWork } from "../../agents/agents.js";
 import { claimedNow, claimWaitsNow } from "../../board/board.js";
 import type { ArcVerbContext } from "./context.js";

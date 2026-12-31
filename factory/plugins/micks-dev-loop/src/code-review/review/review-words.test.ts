@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 
 import type { Library, Storytree } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import { removeTemp } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
-import { drivenStory, plan, planReturn, sliceReturn } from "../testing/review-fixtures.js";
+import { branchCheckout, drivenStory, plan, planReturn, sliceReturn } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
-import { briefText, drillChange, drivesPrompt, drivesText, LEDGER_DATABASE, openReviews, qualityTools, sliceChange, standingOf, type Brief, type BriefGuardrail, type Reviews } from "../index.js";
+import { briefText, drillChange, drivesPrompt, drivesText, LEDGER_DATABASE, openReviews, qualityTools, sliceChange, standingOf, worktreeChange, type Brief, type BriefGuardrail, type Reviews } from "../index.js";
 
 const LIVE = new Date("2027-01-04T09:00:00+11:00");
-const ENDS = new Date("2027-01-11T00:00:00+11:00");
+const ENDS = new Date("2027-01-08T00:00:00+11:00");
 const JUST_BEFORE = new Date(ENDS.getTime() - 1);
 
 const LINE = '"show me which box each session is on" Every row names its box.';
@@ -335,7 +340,7 @@ test("15.94 · the quality_take tool records the minutes its drives give on a ve
   });
 });
 
-test("15.95 · from 11 January 2027 in Sydney no plan or code brief reads the section of his words, and one millisecond before it both do", async () => {
+test("15.95 · from 8 January 2027 in Sydney no plan or code brief reads the section of his words, and one millisecond before it both do", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment } = await plan(library);
     let now = JUST_BEFORE;
@@ -448,5 +453,175 @@ test("15.97 · `quality false-alarm <increment> <drive> --reason` keeps the reas
 
     assert.deepEqual(await marks(), { [panel]: ["failed", undefined], [list]: ["failed", "the box was named under the fold"], [tip]: ["passed", undefined] });
     assert.deepEqual(await failedOn(library, reviews, increment), standing, "the mark clears nothing");
+  });
+});
+
+const HEARD_TEXT = "HEARD-TEXT: you have 172 FYIs, the first says the merge queue is on";
+
+function heardFiles(t: TestContext): { first: string; second: string; empty: string; missing: string } {
+  const root = mkdtempSync(join(tmpdir(), "qa-words-heard-"));
+  t.after(() => removeTemp(root));
+  const folder = join(root, "qa-increment_0123456789ab-pictures");
+  mkdirSync(folder);
+  const [first, second, empty] = ["1-catch_up.txt", "2-catch_up.txt", "3-catch_up.txt"].map((name) => join(folder, name)) as [string, string, string];
+  writeFileSync(first, HEARD_TEXT);
+  writeFileSync(second, `${HEARD_TEXT}, page two`);
+  writeFileSync(empty, "");
+  return { first, second, empty, missing: join(folder, "4-catch_up.txt") };
+}
+
+function heard(guardrail: string, verdict: "passed" | "failed", files: readonly string[]) {
+  return { guardrail, verdict, ...(verdict === "failed" ? { why: `${guardrail} is told twice` } : {}), heard: files, trace: "ran quality hear and read the saved text", minutes: 3 };
+}
+
+async function storedVerdict(library: Library, storytree: Storytree, increment: string, guardrail: string) {
+  const [reading] = await storedReadings(library, storytree, increment);
+  const verdict = reading?.verdicts.find((one) => one["guardrail"] === guardrail);
+  assert.ok(verdict, `${guardrail} is stored: ${JSON.stringify(reading)}`);
+  return verdict["evidence"] as { heard?: string[]; pictures?: string[] };
+}
+
+function naming(text: string, id: string): string {
+  const line = text.split("\n").find((one) => one.includes(id));
+  assert.ok(line, `a line names ${id}:\n${text}`);
+  return line;
+}
+
+test("15.105 · `quality take --drives` takes a line of his words answered with the files it heard and no picture, stores their paths and not their text, prints them as heard, and a later brief lists the passed one by the file it heard", async (t) => {
+  atTheClock(t, LIVE);
+  const files = heardFiles(t);
+  const checkout = branchCheckout();
+  t.after(() => removeTemp(checkout));
+  await withLibrary(async (library, storytree) => {
+    const { increment, panel, reviews } = await world(library, storytree, [{ line: LINE, places: [LIST, TIP] }]);
+    const coded = sliceChange(increment, "code");
+    await reviewPlan(library, reviews, increment);
+    const brief = await reviews.brief(library, coded, worktreeChange(checkout));
+    await reviews.take(library.name, coded, sliceReturn(brief));
+    const [list, tip] = [driveAt(brief, LIST), driveAt(brief, TIP)];
+
+    const { text } = await command(library, storytree)("take")({ increment, drives: JSON.stringify({ review: 1, drives: [judged(panel, "passed"), heard(list, "failed", [files.first, files.second]), heard(tip, "passed", [files.second])] }) }) as { text: string };
+
+    for (const [id, listed] of [[list, [files.first, files.second]], [tip, [files.second]]] as const) {
+      const line = naming(text, id);
+      assert.ok(/heard/i.test(line) && listed.every((file) => line.includes(file)), `the take prints what ${id} heard: ${line}`);
+      const evidence = await storedVerdict(library, storytree, increment, id);
+      assert.deepEqual(evidence.heard, listed);
+      assert.deepEqual(evidence.pictures ?? [], []);
+    }
+    assert.ok(!text.includes("HEARD-TEXT") && !JSON.stringify(await storedReadings(library, storytree, increment)).includes("HEARD-TEXT"), "the text stays in its files");
+
+    const later = await reviews.brief(library, coded, worktreeChange(checkout));
+    const passed = briefText(later).split("\n").find((one) => one.includes(tip) && one.includes("passed at review 1"));
+    assert.ok(passed !== undefined && passed.includes(files.second) && /heard/i.test(passed) && !/pictures:/.test(passed), `the passed drive is listed by what it heard: ${passed ?? briefText(later)}`);
+  });
+});
+
+test("15.105 · the quality_take tool records the heard files a drive of his words gives in place of a picture", async (t) => {
+  atTheClock(t, LIVE);
+  const files = heardFiles(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment, panel, reviews } = await world(library, storytree, [{ line: LINE, places: [LIST] }]);
+    await reviewPlan(library, reviews, increment);
+    const list = driveAt(await reviewCode(library, reviews, increment), LIST);
+
+    await registered()("quality_take")({ increment, drives: { review: 1, drives: [judged(panel, "passed"), heard(list, "passed", [files.first])] } }, library, storytree);
+
+    assert.deepEqual((await storedVerdict(library, storytree, increment, list)).heard, [files.first]);
+  });
+});
+
+test("15.105 · a failure whose evidence is heard text is the change's own and counts at the bound, though its file sits in another increment's pictures folder", async (t) => {
+  const files = heardFiles(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment, panel, reviews } = await world(library, storytree, [{ line: LINE, places: [LIST] }]);
+    const coded = sliceChange(increment, "code");
+    await reviewPlan(library, reviews, increment);
+    let list = "";
+    for (const [review, more] of [[1, "a"], [2, "b"], [3, "c"]] as const) {
+      list = driveAt(await reviewCode(library, reviews, increment, change(more)), LIST);
+      await drove(library, reviews, increment, review, [judged(panel, "passed"), heard(list, "failed", [files.first])]);
+    }
+
+    assert.deepEqual(await reviews.failed(library.name, coded), [{ guardrail: list, why: `${list} is told twice` }]);
+    await assert.rejects(reviews.brief(library, coded, change("d")), /no further review runs/);
+  });
+});
+
+test("15.105 · `quality take --drives` refuses, recording nothing, heard files that are missing or empty or none, and heard files on a drive that is not a line of his words", async (t) => {
+  atTheClock(t, LIVE);
+  const files = heardFiles(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment, panel, reviews } = await world(library, storytree, [{ line: LINE, places: [LIST] }]);
+    await reviewPlan(library, reviews, increment);
+    const list = driveAt(await reviewCode(library, reviews, increment), LIST);
+    const take = command(library, storytree)("take");
+    const given = (guardrail: object, line: object) => take({ increment, drives: JSON.stringify({ review: 1, drives: [guardrail, line] }) });
+    const sound = heard(list, "passed", [files.first]);
+
+    for (const bad of [files.missing, files.empty]) {
+      await assert.rejects(given(judged(panel, "passed"), heard(list, "passed", [files.first, bad])), (error: Error) => {
+        assert.ok(error.message.includes(list) && error.message.includes(bad), `the drive and the file at fault are named: ${error.message}`);
+        return true;
+      });
+    }
+    await assert.rejects(given(judged(panel, "passed"), heard(list, "passed", [])), new RegExp(escaped(list)));
+    for (const onGuardrail of [{ ...judged(panel, "passed"), heard: [files.first] }, { ...heard(panel, "passed", [files.first]), minutes: undefined }]) {
+      await assert.rejects(given(onGuardrail, sound), new RegExp(`${escaped(panel)}[^\\n]*heard`, "i"));
+    }
+    assert.deepEqual(await storedReadings(library, storytree, increment), [null], "nothing is recorded");
+  });
+});
+
+function factoryCheckout(): string {
+  const dir = branchCheckout();
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+  mkdirSync(join(dir, "plugins/voice/src/bins"), { recursive: true });
+  writeFileSync(join(dir, "plugins/voice/src/bins/voice.ts"), "export const door = 1;\n");
+  git("add", ".");
+  git("commit", "-qm", "the voice door");
+  return dir;
+}
+
+test("15.106 · the drives brief of a line of his words gives the `quality hear` command, with `--factory` naming the factory worktree the review read and only then, and says the saved text is judged against his words and stays on the box", async (t) => {
+  const factory = factoryCheckout();
+  const other = branchCheckout();
+  t.after(() => removeTemp(factory));
+  t.after(() => removeTemp(other));
+  await withLibrary(async (library, storytree) => {
+    const { increment, reviews } = await world(library, storytree, []);
+    const coded = sliceChange(increment, "code");
+    const read = async () => drivesText(await drivesPrompt(library, await reviews.drives(library.name, increment)));
+    const briefedOn = async (diff: Parameters<Reviews["brief"]>[2], halves: readonly string[] = []) => {
+      const brief = await reviews.brief(library, coded, diff, undefined, undefined, halves.map((half) => worktreeChange(half)));
+      await reviews.take(library.name, coded, sliceReturn(brief));
+      return read();
+    };
+    const commandIn = (text: string) => {
+      const line = text.split("\n").find((one) => one.includes("quality hear"));
+      assert.ok(line, `the drives brief gives the quality hear command:\n${text}`);
+      assert.ok(line.includes(`quality hear ${increment} --ask @`), `for this increment, with its step file: ${line}`);
+      return line;
+    };
+    const factoryIn = (text: string) => {
+      const named = /--factory\s+["']?([^\s"'`]+)/.exec(commandIn(text))?.[1];
+      return named === undefined ? undefined : realpathSync(named);
+    };
+    assert.doesNotMatch(await briefedOn(change("none")), /quality hear/, "with no line of his there is nothing to hear");
+
+    await workRecords(library).editIncrement(increment, { body: body({ line: LINE, places: [LIST] }) });
+    await reviewPlan(library, reviews, increment);
+
+    const alone = await briefedOn(change("a"));
+    assert.equal(factoryIn(alone), undefined);
+    assert.doesNotMatch(alone, /--factory/);
+    const lines = alone.split("\n");
+    assert.ok(lines.some((one) => /saved/i.test(one) && /judg/i.test(one) && /his words/i.test(one)), `the saved text is judged against his words:\n${alone}`);
+    assert.match(alone, /stays on (the|this) (Mint )?box/i);
+    assert.match(alone, /"heard"/, "and how its answer gives the files");
+
+    assert.equal(factoryIn(await briefedOn(change("b"), [other])), undefined, "another half with no voice door is no factory");
+    assert.equal(factoryIn(await briefedOn(change("c"), [other, factory])), realpathSync(factory), "the factory half");
+    assert.equal(factoryIn(await briefedOn(worktreeChange(factory))), realpathSync(factory), "the factory worktree read as the change itself");
   });
 });

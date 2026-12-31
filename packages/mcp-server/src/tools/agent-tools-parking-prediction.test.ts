@@ -129,12 +129,16 @@ test("10.87 · queue_increment and park_increment refuse open work in storytree'
         }
         assert.deepEqual(await library.history(), before, "nothing was queued");
 
+        const kept = async (answer: Parameters<typeof idOf>[0]) => {
+          const fields = (await library.get(idOf(answer)))?.fields as { arc?: string; title?: string; status?: string; capabilities?: string[] } | undefined;
+          return [fields?.arc, fields?.title, fields?.status, fields?.capabilities ?? []];
+        };
         const unnamed = await agent.call("queue_increment", { ...base, none_needed: "Library research only" });
-        assert.equal(unnamed.isError, false, unnamed.text);
+        assert.deepEqual(await kept(unnamed), [arc, "Study", "proposal", []], unnamed.text);
         const listed = await agent.call("queue_increment", { ...base, title: "Listed", body: `Change ${owned}`, capabilities: [later] });
-        assert.equal(listed.isError, false, listed.text);
+        assert.deepEqual(await kept(listed), [arc, "Listed", "proposal", [later]], listed.text);
         const bornClosed = await agent.call("queue_increment", { ...base, title: "Born closed", body: `Changed ${owned}`, outcome: { note: "Recorded after the fact", disposition: "landed" } });
-        assert.equal(bornClosed.isError, false, bornClosed.text);
+        assert.deepEqual(await kept(bornClosed), [arc, "Born closed", "closed", []], bornClosed.text);
       });
     } finally {
       await founding.close();

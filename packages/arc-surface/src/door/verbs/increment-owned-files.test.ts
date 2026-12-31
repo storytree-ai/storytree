@@ -76,8 +76,12 @@ test("3.118 · arc increment new in storytree's own project with no capabilities
   }
   assert.deepEqual(await library.history(), before, "nothing was written");
 
-  const unnamed = await queue({ "none-needed": "Only a decision record changes" });
-  assert.match(unnamed.text, /^Queued increment increment_[0-9a-f]+ on arc_/);
-  const listed = await queue({ title: "Total", body: `Change ${owned}`, capabilities: till.id });
-  assert.match(listed.text, /^Queued increment increment_[0-9a-f]+ on arc_/);
+  const kept = async ({ text }: { text: string }) => {
+    const id = /^Queued increment (increment_[0-9a-f]+) on arc_/.exec(text)?.[1];
+    assert.ok(id !== undefined, text);
+    const fields = (await library.get(id))?.fields as { arc?: string; title?: string; status?: string; capabilities?: string[] } | undefined;
+    return [fields?.arc, fields?.title, fields?.status, fields?.capabilities ?? []];
+  };
+  assert.deepEqual(await kept(await queue({ "none-needed": "Only a decision record changes" })), [arc.id, "Round prices", "proposal", []]);
+  assert.deepEqual(await kept(await queue({ title: "Total", body: `Change ${owned}`, capabilities: till.id })), [arc.id, "Total", "proposal", [till.id]]);
 });

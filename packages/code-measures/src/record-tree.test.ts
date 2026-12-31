@@ -342,3 +342,76 @@ test("3.8 · recordMeasures takes a story's last sibling-loop reading at the mea
   assert.ok(none !== undefined, `the answer says whether an increment was parked: ${first}`);
   assert.doesNotMatch(none, /increment_[0-9a-f]{12}/, `and names none: ${first}`);
 });
+
+function takeAlphaSourceOut(repo: ReturnType<typeof repository>, when: string): string {
+  repo.git("rm", "-q", "--", ...["a", "x", "y", "p", "q"].map((name) => `packages/alpha-tools/src/${name}.ts`));
+  repo.git("clean", "-q", "-f", "-X", "--", "packages/alpha-tools/src");
+  return repo.commitAsOrigin(when);
+}
+
+const putAlphaSourceBack = (repo: ReturnType<typeof repository>) => repo.git("checkout", "-q", "HEAD~1", "--", "packages/alpha-tools/src");
+
+const storedNoLoops = (project: string, story: string, commit: string): Parameters<typeof codeMeasures.writeReadings>[1][number] => ({
+  project, story, measure: SIBLING_LOOPS, version: 1, value: 0, unit: "loops",
+  commit, committed: "2026-11-09T12:00:00.000Z", machine: "mint", runs: 1, spread: null, readAt: "2026-11-09T12:30:00.000Z",
+});
+
+test("3.7 · recordMeasures records no tree reading for a planned story with no source file in the checkout, its package absent or holding only a test file, while a story whose files are all placed and one whose files are all unplaced each get one", async (t) => {
+  const { library, alpha, beta, repo, db, record } = await loopFixture(t, false);
+  const absent = await library.addStory({ title: "Delta dock" });
+  const testsOnly = await library.addStory({ title: "Gamma gear" });
+  await library.addCapability({ story: absent.id, title: "1 · Dock" });
+  await library.addCapability({ story: testsOnly.id, title: "1 · Gear" });
+  repo.write("packages/gamma-gear/package.json", '{ "name": "@ws/gamma-gear" }\n');
+  repo.write("packages/gamma-gear/src/gear.test.ts", 'import { test } from "node:test";\ntest("1.1 · gear", () => void 0);\n');
+  repo.git("clean", "-q", "-f", "-X", "--", "packages/alpha-tools/src");
+  repo.commitAsOrigin("2026-11-10T13:00:00Z");
+
+  const answer = await record();
+
+  const readingsOf = async (story: string) => (await seam.measureSeries(db, { project: library.name, story, measure: SIBLING_LOOPS, version: 1 })).map(({ value }) => value);
+  assert.deepEqual(
+    { placed: await readingsOf(alpha.id), unplaced: await readingsOf(beta.id), absent: await readingsOf(absent.id), testsOnly: await readingsOf(testsOnly.id) },
+    { placed: [0], unplaced: [0], absent: [], testsOnly: [] },
+    answer,
+  );
+});
+
+test("3.8 · recordMeasures queues nothing for code that arrives with a standing loop when the story's last sibling-loop reading is a 0 stored at a commit where its package held no source file", async (t) => {
+  const { library, alpha, repo, db, record, loops, parked } = await loopFixture(t, true);
+  const without = takeAlphaSourceOut(repo, "2026-11-10T13:00:00Z");
+  await codeMeasures.writeReadings(db, [storedNoLoops(library.name, alpha.id, without)]);
+  putAlphaSourceBack(repo);
+  repo.commitAsOrigin("2026-11-10T14:00:00Z");
+
+  const arrived = await record();
+
+  assert.deepEqual(await parked(alpha.id), [], `the loop came in with the code, so nothing is parked: ${arrived}`);
+  assert.ok(parkLine(arrived)?.startsWith("Queued no increment:"), `and the answer says none was queued: ${arrived}`);
+  assert.deepEqual(await loops(), [0, 1], `the reading over the code is still recorded: ${arrived}`);
+});
+
+test("3.8 · recordMeasures queues nothing for code that arrives with a standing loop after a run that found no source file for the story, as no reading stands before it", async (t) => {
+  const { alpha, repo, record, nextDay, loops, parked } = await loopFixture(t, false);
+  takeAlphaSourceOut(repo, "2026-11-10T13:00:00Z");
+  await record();
+  putAlphaSourceBack(repo);
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+
+  const arrived = await record();
+
+  assert.deepEqual(await parked(alpha.id), [], `the story's first reading over code has none before it, so nothing is parked: ${arrived}`);
+  assert.deepEqual(await loops(), [1], `and it is the only reading of the story: ${arrived}`);
+});
+
+test("3.8 · recordMeasures still queues a rise from a 0 stored at a commit git cannot read", async (t) => {
+  const { library, alpha, db, record, loops, parked } = await loopFixture(t, true);
+  await codeMeasures.writeReadings(db, [storedNoLoops(library.name, alpha.id, "0123456789abcdef0123456789abcdef01234567")]);
+
+  const rose = await record();
+
+  assert.deepEqual(await loops(), [0, 1], `the reading is recorded: ${rose}`);
+  const [one, ...more] = await parked(alpha.id);
+  assert.ok(one !== undefined && more.length === 0, `one increment is parked, the commit unread keeping the comparison: ${rose}`);
+  assert.match(one.fields.body, /\b0\b[^\n]*\b1\b/, `from 0 to 1: ${one.fields.body}`);
+});

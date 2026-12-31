@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { LifecycleError, listedNotice, RetireRefusedError, WaitLoopError, type SchemaRecord } from "@storytree/library";
 import * as libraryCommands from "@storytree/library/commands";
 import { fyiLine } from "@storytree/library/fyi";
+import { refuseOwnedFiles } from "@storytree/library/owned-files";
 import { withLibrary } from "@storytree/library/testing/pg";
 
 type Rules = typeof import("./commands.js");
@@ -26,6 +27,7 @@ const LIBRARY: Rules = {
   overtakenSaid: libraryCommands.overtakenSaid,
   mergedOvertakes: libraryCommands.mergedOvertakes,
   fyiLine,
+  refuseOwnedFiles,
   listedNotice,
   LifecycleError,
   RetireRefusedError,

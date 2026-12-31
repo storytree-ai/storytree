@@ -4,17 +4,14 @@ import path from "node:path";
 import { test } from "node:test";
 import pg from "pg";
 import { connect } from "@storytree/library";
-import { forgetTrunk } from "@storytree/project-and-caller";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
-import { approveCheckout, projectDatabase, testServerDataDir, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { approveCheckout, projectDatabase, testServerUrl, withStorytreeProject } from "@storytree/project-and-caller/testing/pg";
 import { workRecords } from "@storytree/work-records";
 import { planned, withProject } from "../testing/tool-world.js";
 
-test("10.74 · park_increment through storytree's own isolated project refuses omitted and empty open predictions with a message naming capabilities, none_needed and --none-needed, while a listed prediction, explicit none and born-closed recording are accepted", async (t) => {
-  await clearStorytreeFixture();
-  t.after(clearStorytreeFixture);
-  await withTempDir(async (dir) => {
+test("10.74 · park_increment through storytree's own isolated project refuses omitted and empty open predictions with a message naming capabilities, none_needed and --none-needed, while a listed prediction, explicit none and born-closed recording are accepted", async () => {
+  await withStorytreeProject(() => withTempDir(async (dir) => {
     const folder = path.join(dir, "site");
     mkdirSync(folder);
     writeMarker(folder, `${JSON.stringify({ project: "storytree" })}\n`);
@@ -44,7 +41,7 @@ test("10.74 · park_increment through storytree's own isolated project refuses o
       const bornClosed = await agent.call("park_increment", { ...base, title: "Born closed", outcome: { note: "Recorded after the fact", disposition: "landed" } });
       assert.equal(bornClosed.isError, false, bornClosed.text);
     });
-  });
+  }));
 });
 
 test("10.75 · park_increment accepts none_needed and edit_plan accepts the same field, storing and replacing the increment's camel-case noneNeeded reason through the MCP front doors", async () => {
@@ -90,10 +87,8 @@ test("10.75 · edit_plan with none_needed \"none\" clears an increment's existin
   });
 });
 
-test("10.87 · queue_increment and park_increment refuse open work in storytree's own project with no capabilities, none_needed given or not, when the title, objective or body names an owned file or an unresolved plugin file, naming the file and the capability ids, with nothing queued; work naming no such file, listing a capability or born closed still queues", async (t) => {
-  await clearStorytreeFixture();
-  t.after(clearStorytreeFixture);
-  await withTempDir(async (dir) => {
+test("10.87 · queue_increment and park_increment refuse open work in storytree's own project with no capabilities, none_needed given or not, when the title, objective or body names an owned file or an unresolved plugin file, naming the file and the capability ids, with nothing queued; work naming no such file, listing a capability or born closed still queues", async () => {
+  await withStorytreeProject(() => withTempDir(async (dir) => {
     const folder = path.join(dir, "site");
     const source = path.join(folder, "packages", "sign-up", "src");
     mkdirSync(source, { recursive: true });
@@ -143,15 +138,5 @@ test("10.87 · queue_increment and park_increment refuse open work in storytree'
     } finally {
       await founding.close();
     }
-  });
+  }));
 });
-
-async function clearStorytreeFixture(): Promise<void> {
-  const storytree = await connect({ url: testServerUrl() });
-  try {
-    await forgetTrunk(storytree, { project: "storytree" }, path.dirname(path.resolve(testServerDataDir())));
-    if ((await storytree.listProjects()).includes("storytree")) await storytree.dropProject("storytree");
-  } finally {
-    await storytree.close();
-  }
-}

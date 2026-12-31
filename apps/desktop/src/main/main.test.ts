@@ -92,8 +92,27 @@ const BrowserWindow = function () {
   return standIn(window);
 };
 BrowserWindow.getAllWindows = () => windows.map(standIn);
+const installed = process.env.STAND_IN_INSTALLED !== undefined;
+if (installed) {
+  const bundle = path.join(dir, "storytree.app");
+  process.resourcesPath = path.join(bundle, "Contents", "Resources");
+  fs.mkdirSync(process.resourcesPath, { recursive: true });
+  fs.writeFileSync(path.join(process.resourcesPath, "storytree-installed"), "");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ storytree: { macSigning: "developer-id" } }));
+  fs.writeFileSync(path.join(process.env.STORYTREE_HOME, "delivery.json"), JSON.stringify({ schema: 1, installDir: process.platform === "darwin" ? bundle : dir }));
+  process.env.APPIMAGE = path.join(dir, "storytree-0.3");
+  globalThis.fetch = async () => { throw new Error("a test reaches no network"); };
+}
+const handlers = new Map();
+const ipcMain = standIn({ handle: (channel, listener) => handlers.set(channel, listener) });
+const answer = async ({ id, channel, args }) => {
+  try {
+    if (!handlers.has(channel)) throw new Error("No handler registered for '" + channel + "'");
+    process.send({ id, answer: await handlers.get(channel)({}, ...args) });
+  } catch (error) { process.send({ id, refused: error.message }); }
+};
 const app = standIn(Object.assign(new EventEmitter(), {
-  isPackaged: false,
+  isPackaged: installed,
   getVersion: () => "0.0.0",
   getAppPath: () => {
     if (process.env.STAND_IN_QUITS_AS_BUILD_IS_READ && libraryFailed && waitsAtQuit === undefined) quitAndEndTheHeldWaits();
@@ -110,7 +129,7 @@ const app = standIn(Object.assign(new EventEmitter(), {
   },
 }));
 const Tray = function () { trays += 1; return anything; };
-const electron = standIn({ app, BrowserWindow, powerMonitor, Tray });
+const electron = standIn({ app, BrowserWindow, powerMonitor, Tray, ipcMain });
 process.on("exit", () => {
   const write = (file, value) => fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
   write("destroyed.json", windows.map((window) => window.isDestroyed()));
@@ -136,6 +155,7 @@ perf.monitorEventLoopDelay = (options) => {
 };
 const meet = (ms) => delays.forEach((delay) => delay.meet(ms));
 process.on("message", ([say, ms]) => {
+  if (say === "ask") void answer(ms);
   if (say === "stop responding") windows[0].emit("unresponsive");
   if (say === "sleep through a delay") {
     powerMonitor.emit("suspend");
@@ -238,7 +258,9 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   });
   const loaded: string[] = [];
   let stallRead = false;
-  child.on("message", (heard: { loaded?: string; stallRead?: boolean }) => {
+  const answers = new Map<number, { answer?: unknown; refused?: string }>();
+  child.on("message", (heard: { loaded?: string; stallRead?: boolean; id?: number; answer?: unknown; refused?: string }) => {
+    if (heard.id !== undefined) answers.set(heard.id, heard);
     if (heard.loaded !== undefined) loaded.push(heard.loaded);
     if (heard.stallRead) stallRead = true;
   });
@@ -257,7 +279,17 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   }, budgetMs, what);
   const destroyed = () => JSON.parse(readFileSync(path.join(dist, "destroyed.json"), "utf8")) as boolean[];
   const atExit = () => JSON.parse(readFileSync(path.join(dist, "quit.json"), "utf8")) as { waitsAtQuit?: number; triesAfterQuit: number; trays: number };
-  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
+  let asked = 0;
+  const ask = async (channel: string, ...args: unknown[]) => {
+    const id = ++asked;
+    child.send(["ask", { id, channel, args }]);
+    await until(() => answers.has(id), `an answer on ${channel}`);
+    const { answer, refused } = answers.get(id)!;
+    assert.equal(refused, undefined, `${channel} was refused: ${refused}\n${said}`);
+    return answer;
+  };
+  const waitingForTheLibrary = () => until(() => loaded.some((url) => new URL(url).searchParams.has("waiting")), "the page to show the wait for the library", 30_000);
+  return { say: (what: string, ms = 0) => child.send([what, ms]), ask, waitingForTheLibrary, until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -327,4 +359,29 @@ test("5.13 · a start check's page is told to mount no lag recorder, and its win
   assert.equal(await app.exited, 0, app.said());
   assert.deepEqual(app.loaded, ["storytree-app://page/index.html?lag-recorder=off"]);
   assert.deepEqual(app.freezes(), [], app.said());
+});
+
+test("4.13 · 4.24 · 1.12 · while the app still waits for a library it cannot reach, the gear's install choice, update channel, sign-in and update status all answer, in a development copy saying none of the three can be set and it installs no releases", { timeout: 120_000 }, async (t) => {
+  const app = await running(t);
+  await app.waitingForTheLibrary();
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: false, choice: { mode: "quiet" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: false, channel: "stable" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: false, on: false });
+  const updates = await app.ask("storytree:check-for-updates", "status") as { phase: string };
+  assert.equal(updates.phase, "unavailable");
+});
+
+test("4.13 · 4.24 · 1.12 · in an installed copy that follows releases, while the app still waits for its library, the update status is not unavailable, and a changed install choice, update channel and opening at sign-in are each kept and read back", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, [], { STAND_IN_INSTALLED: "yes" });
+  await app.waitingForTheLibrary();
+  assert.deepEqual(await app.ask("storytree:check-for-updates", "status"), { phase: "idle", runningBuild: "0.0.0" }, app.said());
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: true, choice: { mode: "quiet" } });
+  await app.ask("storytree:set-install-choice", { mode: "manual" });
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: true, choice: { mode: "manual" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: true, channel: "stable" });
+  await app.ask("storytree:set-release-channel", "alpha");
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: true, channel: "alpha" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: true });
+  await app.ask("storytree:set-sign-in", false);
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: false });
 });

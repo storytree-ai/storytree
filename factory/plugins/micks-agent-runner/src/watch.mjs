@@ -15,7 +15,7 @@ import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspot
 import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
 import { ownerVerdictEnds } from "./owner-verdict.mjs";
-import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap, RUNNER } from "./pool-config.mjs";
+import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
@@ -24,12 +24,11 @@ import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDUL
 import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
+import { WATCH_CODE } from "./watch-code.mjs";
 
 export { workflowCount };
-export { blockedBy, boxRoom, wakeManager };
+export { blockedBy, boxRoom, wakeManager, WATCH_CODE };
 export { reachOf, readFailures, FOLLOWERS, scanSetup };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "code-scan.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "owner-verdict.mjs", "manager-wake.mjs", "read-failures.mjs", "merge-queue.mjs", "flake-retry.mjs", "claim-chains.mjs", "github-app.mjs", "app-token.mjs", "feed.mjs", "lane-session.mjs", "command.mjs", "recovery.mjs", "rate-limit.mjs"]
-  .map((name) => `${RUNNER}/${name}`);
 
 const run = promisify(execFile);
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);

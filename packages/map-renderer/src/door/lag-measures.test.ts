@@ -21,17 +21,17 @@ const MEDIANS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 
 const byMeasure = (a: LagReader, b: LagReader) => a.measure.localeCompare(b.measure);
 
-test("1.1 · the renderer's manifest exports ./lag-measures and names LAG_MEASURE_READERS under storytree.measures, which holds exactly the eight kept median lag readers and the one actionless stutter reader, each at version 1 recorded by the lag box, every action named a catalogue action", async () => {
+test("1.1 · the renderer's manifest exports ./lag-measures and names LAG_MEASURE_READERS under storytree.measures, which holds exactly the eight kept median lag readers and the one actionless stutter reader, each at version 2 recorded by the lag box, every action named a catalogue action", async () => {
   const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { exports: Record<string, string>; storytree?: { measures?: unknown } };
   assert.equal(manifest.exports["./lag-measures"], "./src/door/lag-measures.ts");
   assert.deepEqual(manifest.storytree?.measures, [{ from: "./lag-measures", export: "LAG_MEASURE_READERS" }]);
 
   const { LAG_MEASURE_READERS } = (await import("./lag-measures.js")) as { LAG_MEASURE_READERS: readonly LagReader[] };
   const expected: LagReader[] = [
-    ...Object.entries(MEDIANS).flatMap(([action, quantities]) => Object.entries(quantities).map(([quantity, measure]) => ({ measure, version: 1, recordedBy: "lag box", action, quantity }))),
-    { measure: "measure_cdaf8fa436e3", version: 1, recordedBy: "lag box", quantity: "stutter" },
+    ...Object.entries(MEDIANS).flatMap(([action, quantities]) => Object.entries(quantities).map(([quantity, measure]) => ({ measure, version: 2, recordedBy: "lag box", action, quantity }))),
+    { measure: "measure_cdaf8fa436e3", version: 2, recordedBy: "lag box", quantity: "stutter" },
   ];
-  assert.deepEqual([...LAG_MEASURE_READERS].sort(byMeasure), expected.sort(byMeasure), "exactly these nine readers: each names its record's id, version 1, the lag box, and its action and quantity (the stutter reader has no action), and no longest-frame, worst or other-action reader remains");
+  assert.deepEqual([...LAG_MEASURE_READERS].sort(byMeasure), expected.sort(byMeasure), "exactly these nine readers: each names its record's id, version 2, the lag box, and its action and quantity (the stutter reader has no action), and no longest-frame, worst or other-action reader remains");
 
   const catalogue = new Set(CATALOGUE.map(({ name }) => name));
   for (const { action } of LAG_MEASURE_READERS) {

@@ -8,7 +8,7 @@ const MEDIANS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 
 export const LAG_MEASURE_READERS = [
   ...Object.entries(MEDIANS).flatMap(([action, quantities]) =>
-    Object.entries(quantities).map(([quantity, measure]) => ({ measure, version: 1, recordedBy: "lag box", action, quantity })),
+    Object.entries(quantities).map(([quantity, measure]) => ({ measure, version: 2, recordedBy: "lag box", action, quantity })),
   ),
-  { measure: "measure_cdaf8fa436e3", version: 1, recordedBy: "lag box", quantity: "stutter" },
+  { measure: "measure_cdaf8fa436e3", version: 2, recordedBy: "lag box", quantity: "stutter" },
 ];

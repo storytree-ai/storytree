@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ChildProcess } from "node:child_process";
@@ -183,4 +183,33 @@ test("14.33 · a drive whose app is ended by a signal before the drive ends is r
   const message = await rejectionWhenTheAppEndsItself(t, `process.kill(process.pid, "SIGUSR2"); setInterval(() => {}, 1000);`);
   assert.match(message, /exited before the drive ended/);
   assert.match(message, /\bSIGUSR2\b/);
+});
+
+test("14.33 · a drive that fails with its own error just before its app exits by itself is rejected naming the exit code, the drive's own error as its cause", { timeout: 180_000 }, async t => {
+  const { driveApp } = await import("./drive.js");
+  const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
+  let app: ChildProcess | undefined;
+  t.after(() => { if (app !== undefined && app.exitCode === null && app.signalCode === null) app.kill("SIGKILL"); });
+  t.after(() => removeTemp(home));
+  const own = new Error("Target page, context or browser has been closed");
+  const script = `
+    const fs = require("node:fs");
+    fs.writeFileSync(process.env.STORYTREE_HOME + "/ready", "1");
+    const poll = setInterval(() => {
+      if (!fs.existsSync(process.env.STORYTREE_HOME + "/page-closed")) return;
+      clearInterval(poll);
+      setTimeout(() => process.exit(73), 900);
+    }, 10);`;
+  const driven = driveApp({ timeoutMs: 60_000, home, command: process.execPath, args: ["-e", script] }, async handle => {
+    app = handle.process;
+    await waitUntil(() => existsSync(path.join(home, "ready")), 30_000, "the stand-in app to be ready");
+    writeFileSync(path.join(home, "page-closed"), "1");
+    throw own;
+  });
+  await assert.rejects(driven, (error: Error) => {
+    assert.match(error.message, /exited before the drive ended/);
+    assert.match(error.message, /\b73\b/);
+    assert.equal(error.cause, own);
+    return true;
+  });
 });

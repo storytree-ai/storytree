@@ -305,6 +305,38 @@ test("13.27 · storytree coverage survey leaves the map of a package with a test
   }, said);
 });
 
+test("13.29 · storytree coverage survey hands its test files urls naming a 30-second connect_timeout for the Postgres it started in the checkout, and hands on a given server's url as it is", (t) => {
+  const { root } = checkout(t, {
+    "packages/keys/src/handed.test.mjs": `import { writeFileSync } from "node:fs";
+import { test } from "node:test";
+test("3.1 reads what it was handed", () => writeFileSync(new URL("../../../handed.json", import.meta.url), JSON.stringify({
+  url: process.env.STORYTREE_TEST_PG_URL ?? null,
+  admin: process.env.STORYTREE_TEST_PG_ADMIN_URL ?? null,
+  data: process.env.STORYTREE_TEST_PG_DATA ?? null,
+})));
+`,
+  });
+  const script = fileURLToPath(new URL("survey-coverage.mjs", import.meta.url));
+  const tsx = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("STORYTREE_TEST_PG_")));
+  const lease = leaseHome(t);
+  const handed = (server) => {
+    const run = spawnSync(process.execPath, ["--import", tsx, script, "--", "keys"], { cwd: root, env: { ...clean, ...lease, STORYTREE_CHECKOUT: storytree, ...server }, encoding: "utf8" });
+    const said = `status=${run.status} signal=${run.signal} error=${run.error}\n${run.stdout}${run.stderr}`;
+    assert.equal(run.status, 0, said);
+    return { ...JSON.parse(readFileSync(path.join(root, "handed.json"), "utf8")), said };
+  };
+
+  const given = "postgres://client@127.0.0.1:1/postgres";
+  const { said: saidGiven, ...passed } = handed({ STORYTREE_TEST_PG_URL: given });
+  assert.deepEqual(passed, { url: given, admin: given, data: null }, saidGiven);
+
+  const started = handed({});
+  assert.equal(realpathSync(started.data), realpathSync(path.join(root, ".pgtest", "data")), started.said);
+  const timeout = (url) => new URL(url).searchParams.get("connect_timeout");
+  assert.deepEqual({ url: timeout(started.url), admin: timeout(started.admin) }, { url: "30", admin: "30" }, started.said);
+});
+
 test("13.28 · the coverage survey runs a numbered *.browser.test.ts file on Browser pictures' runner, credits the files it executes as it credits a node test's, and names one that does not pass without crediting it", async () => {
   const work = realpathSync(mkdtempSync(path.join(tmpdir(), "survey-runner-")));
   const pkg = path.join(work, "keys");

@@ -518,10 +518,10 @@ test("20.2 · a break runs against every test of its own package that reaches it
 
 const BROWSER_TEST = /\.browser\.(?:mutation-old\.)?test\.ts$/;
 
-const browserTest = (imported: string, call: string, checks: readonly string[]) => [
+const browserTest = (imported: string, call: string, checks: readonly string[], title = "1.1 · shows") => [
   "import { expect, test } from \"@playwright/test\";",
   `import { ${call} } from ${JSON.stringify(imported)};`,
-  "test(\"1.1 · shows\", () => {",
+  `test(${JSON.stringify(title)}, () => {`,
   ...checks.map((check) => `  expect(${check}).toBe(true);`),
   "});",
 ].join("\n") + "\n";
@@ -572,6 +572,41 @@ test("20.77 · the mutation report does not judge an edited *.browser.test.ts fi
     const from = git("rev-parse", "HEAD").trim();
     write(dir, { [file]: browserTest("./grade.mjs", "big", ["big(11)"]) });
     git("commit", "-qam", "drop a check");
+    const ran: string[] = [];
+    const report = await mutationReport(dir, git("diff", from, "HEAD"), [], { from, run: (root, tests, ...rest) => { ran.push(...tests); return runTests(root, tests, ...rest); } });
+    assert.ok(report.ran);
+    assert.deepEqual(ran.filter((one) => BROWSER_TEST.test(one)), []);
+    assert.deepEqual(report.edited?.map(({ test, caught, weakened }) => ({ test, caught, weakened: weakened.length })), [{ test: file, caught: 0, weakened: 0 }]);
+    assert.match(report.edited![0]!.why!, /browser test/i);
+    assert.ok(mutationText(report).includes(`edited test  ${file}: not judged: `), mutationText(report));
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.77 · the mutation report does not judge a node test file some of whose tests moved into an added *.browser.test.ts file: nothing in it is weakened, saying so, and no browser test runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qa-browser-moved-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
+    const file = "packages/demo/src/grade.test.mjs";
+    const moved = "1.2 · small is not big";
+    const head = ["import assert from \"node:assert/strict\";", "import { test } from \"node:test\";", "import { big } from \"./grade.mjs\";"];
+    const stays = "test(\"1.1 · big is big\", () => { assert.equal(big(11), true); });";
+    git("init", "-q");
+    write(dir, {
+      "packages/demo/package.json": JSON.stringify({ name: "@t/demo", type: "module" }),
+      "packages/demo/src/grade.mjs": "export const big = (n) => n > 10;\n",
+      [file]: [...head, stays, `test(${JSON.stringify(moved)}, () => { assert.equal(big(5), false); });`].join("\n") + "\n",
+    });
+    git("add", ".");
+    git("commit", "-qm", "base");
+    const from = git("rev-parse", "HEAD").trim();
+    write(dir, {
+      [file]: [...head, stays].join("\n") + "\n",
+      "packages/demo/src/grade-small.browser.test.ts": browserTest("./grade.mjs", "big", ["!big(5)"], moved),
+    });
+    git("add", ".");
+    git("commit", "-qm", "move the small test onto the browser runner");
     const ran: string[] = [];
     const report = await mutationReport(dir, git("diff", from, "HEAD"), [], { from, run: (root, tests, ...rest) => { ran.push(...tests); return runTests(root, tests, ...rest); } });
     assert.ok(report.ran);

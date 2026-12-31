@@ -19,7 +19,7 @@ test("13.2 storytree's pnpm test runs its browser proofs alone", (t) => {
   assert.equal(run.status, 0, run.stderr);
   const proof = "packages/map-renderer/src/map/desktop-renderer-smoke.test.ts";
   assert.ok(ALONE.includes(proof), ALONE.join(", "));
-  assert.ok(run.stdout.split("\n").includes(`units: packages/map-renderer, ${proof}`), run.stdout);
+  assert.ok(run.stdout.split("\n").includes(`units: packages/map-renderer, ${proof}, browser-tests`), run.stdout);
 });
 
 test("13.2 · packages/session-management/src/hooks/hooks-recording.test.ts is an ALONE unit", () => {

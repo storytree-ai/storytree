@@ -198,6 +198,17 @@ function onePageRun(prefix: string, body: string): { root: string; files: string
   return { root, files: ["src/page.browser.test.ts"], output: path.join(root, "output") };
 }
 
+test("5.5 · a relative output folder and results file are taken against the root the command is given", async () => {
+  const run = onePageRun("runner-relative-", `
+import { writeFileSync } from "node:fs";
+test("says where", () => writeFileSync("output.log", test.info().project.outputDir));`);
+  const ran = await runnerCommand({ ...run, output: "kept/traces", results: "run.xml" });
+  assert.equal(ran.status, 0, ran.output);
+  assert.equal(readFileSync(path.join(run.root, "output.log"), "utf8"), path.join(run.root, "kept", "traces"));
+  assert.ok(filesUnder(run.root).includes("run.xml"), `${filesUnder(run.root).join(", ")}\n${ran.output}`);
+  assert.deepEqual(testcases(parseXml(readFileSync(path.join(run.root, "run.xml"), "utf8"))).map(({ name, status }) => [name, status]), [["says where", "passed"]]);
+});
+
 test("5.5 · the command runs installed Chrome when the environment names no browser", async () => {
   const brands = "brands.log";
   const run = onePageRun("runner-chrome-", `

@@ -2,8 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import type { Writable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { VerbRefusal } from "@storytree/library/verbs";
@@ -38,7 +37,6 @@ export type Answered = { readonly at: number; readonly name: string; readonly er
 
 type Stream = Copied & { readonly tool: string; readonly args: readonly string[] };
 
-const LIMIT_MS = 15 * 60_000;
 const QUERY_MS = 60_000;
 const MEMORY_BYTES = 6 * 2 ** 30;
 const ACTIVITY_DATABASE = "storytree-activity";
@@ -211,21 +209,30 @@ function running(child: ChildProcess): boolean {
   return child.exitCode === null && child.signalCode === null;
 }
 
+async function* linesOf(output: Readable): AsyncGenerator<string> {
+  let held: string[] = [];
+  for await (const chunk of output.setEncoding("utf8")) {
+    const [first, ...rest] = (chunk as string).split("\n");
+    held.push(first!);
+    for (const next of rest) {
+      yield held.join("");
+      held = [next];
+    }
+  }
+  const last = held.join("");
+  if (last !== "") yield last;
+}
+
 async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], folder: string): Promise<Saved[]> {
   const env = Object.fromEntries(CARRIED.flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]] as const])));
   const sandbox = spawn(tools.bwrap, sandboxArgs(plan), { env, stdio: ["pipe", "pipe", "pipe", ...streams.map(() => "pipe" as const)], windowsHide: true });
   const dumps: ChildProcess[] = [];
   const saved: Saved[] = [];
   let failed: string | undefined;
-  let late = false;
   let said = "";
   const stop = () => {
     for (const child of [sandbox, ...dumps]) if (running(child)) child.kill("SIGKILL");
   };
-  const limit = setTimeout(() => {
-    late = true;
-    stop();
-  }, LIMIT_MS);
   try {
     const ended = new Promise<number | string | null>((done) => {
       sandbox.on("error", (error) => done(error.message));
@@ -250,7 +257,7 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
       return done;
     });
     const run = randomBytes(3).toString("hex");
-    for await (const line of createInterface({ input: sandbox.stdout! })) {
+    for await (const line of linesOf(sandbox.stdout!)) {
       let answer: Answered;
       try {
         answer = JSON.parse(line) as Answered;
@@ -269,7 +276,6 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
     const code = await ended;
     if (code !== 0 || failed !== undefined) stop();
     const complaints = (await Promise.all(copies)).filter((one) => one !== undefined);
-    if (late) throw new VerbRefusal(`the voice door run failed: it passed ${LIMIT_MS / 60_000} minutes and was stopped`);
     if (code !== 0 || failed !== undefined || complaints.length > 0) {
       const reasons = [...(failed === undefined ? [] : [failed]), ...complaints.map((one) => `copying: ${one}`)];
       const why = reasons.length > 0 ? reasons : [`its sandbox ended (${code}): ${errorLines(said) || said.split("\n").filter((line) => line.startsWith("bwrap:")).join("; ")}`];
@@ -277,7 +283,6 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
     }
     return saved;
   } finally {
-    clearTimeout(limit);
     stop();
   }
 }

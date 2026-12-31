@@ -6,11 +6,12 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describeSize, seedLagProject, seedSize, SIZES } from "./lag-seed.mjs";
+import { libraryAnswers, snapshotAnswers } from "./page-answers.mjs";
 import { comeReady, countedReads } from "./page-reads.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
 import { onStop, sweepLeft } from "./stopped-run.mjs";
-import { workRecords } from "@storytree/work-records";
 
+export { libraryAnswers };
 export { comeReady, countedReads, notReadyReasons } from "./page-reads.mjs";
 
 const root = checkoutOf();
@@ -610,21 +611,6 @@ async function openElectron({ appDir, exe, extraArgs, home: reuse, homeFrom, see
   }
 }
 
-function snapshotAnswers(kit, snapshot) {
-  const { seed, survey } = kit.captureSeed(snapshot);
-  let current = seed.projects[0];
-  return {
-    projectSelection: async () => ({ projects: seed.projects, current }),
-    chooseProject: async (name) => ({ projects: seed.projects, current: (current = name) }),
-    listProjects: async () => seed.projects,
-    projectTree: async () => seed.tree,
-    changesSince: async (_, cursor) => (cursor === 0 ? seed.changes : { changes: [], cursor: seed.changes.cursor }),
-    linesSince: async (_, cursor) => (cursor === 0 ? seed.lines : { lines: [], cursor: seed.lines.cursor }),
-    frontCovers: async (_, id) => seed.covers[id] ?? [],
-    ...(survey === undefined ? {} : { codeSurvey: async () => survey }),
-  };
-}
-
 export const NEWS_EVERY_MS = 2000;
 
 export function newsStream(write, { everyMs = NEWS_EVERY_MS, schedule = setTimeout, cancel = clearTimeout } = {}) {
@@ -680,38 +666,6 @@ export async function seededNews(storytree, project, options) {
 async function pairedSeededNews(seeded, against, options) {
   const [ours, theirs] = await Promise.all([newsSource(seeded.storytree, seeded.project), newsSource(against.storytree, against.project)]);
   return newsStream((n) => Promise.all([reportNews(ours, n), reportNews(theirs, n)]), options);
-}
-
-export async function libraryAnswers({ storytree, project, other, openActivityLog }) {
-  const names = other === undefined ? [project] : [project, other];
-  const libraries = new Map(await Promise.all(names.map(async (name) => [name, await storytree.openProject(name)])));
-  const log = await openActivityLog(storytree);
-  let current = project;
-  const library = (name) => libraries.get(name) ?? libraries.get(project);
-  const selection = async () => ({ projects: names, current });
-  return {
-    answers: {
-      projectSelection: selection,
-      chooseProject: async (name) => {
-        current = name;
-        return selection();
-      },
-      listProjects: async () => names,
-      projectTree: (name) => library(name).projectTree(),
-      changesSince: (name, cursor) => library(name).changesSince(cursor),
-      linesSince: (name, cursor) => log.since(libraries.has(name) ? name : project, cursor),
-      frontCovers: (name, id) => library(name).frontCovers(id),
-      relatedNotes: (name, id) => library(name).relatedNotes(id),
-      inherited: (name) => library(name).inherited(),
-      arcViews: (name) => workRecords(library(name)).arcViews(),
-      boardArcs: (name, closed) => workRecords(library(name)).boardArcs(closed),
-      closedArcs: (name, window) => workRecords(library(name)).closedArcs(window),
-      holds: (name) => workRecords(library(name)).holds(),
-      prCutover: (name) => library(name).prCutover(),
-      feedbackSetup: async () => ({ offered: true, surfaces: [] }),
-    },
-    close: () => log.close(),
-  };
 }
 
 async function libraryOf(from, url, storytree) {

@@ -21,6 +21,7 @@
     "lag-service.mjs": "8 · Lag instruments",
     "library-api-contract.mjs": "7 · The gate",
     "owner-applies.mjs": "7 · The gate",
+    "page-answers.mjs": "8 · Lag instruments",
     "page-reads.mjs": "8 · Lag instruments",
     "plan-edges.mjs": "7 · The gate",
     "read-latency.mjs": "8 · Lag instruments",

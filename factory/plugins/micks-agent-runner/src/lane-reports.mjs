@@ -1,6 +1,5 @@
 import { sign } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { workRecords } from "@storytree/work-records";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/devstorage.read_only";
@@ -89,6 +88,7 @@ function reportParagraph(name, report) {
 }
 
 export async function recordReport(library, increment, text) {
+  const { workRecords } = await import("@storytree/work-records");
   const [head] = text.split("\n");
   return await workRecords(library).editIncrement(increment, ({ body }) => (body.split("\n").includes(head) ? {} : { body: `${body}\n\n${text}` })) !== null;
 }

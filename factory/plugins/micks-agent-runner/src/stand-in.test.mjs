@@ -19,12 +19,12 @@ import { FACTORY } from "./pool-config.mjs";
 const PLUGIN = "micks-agent-runner";
 const own = (file) => fileURLToPath(new URL(file, import.meta.url));
 
-test("23.1 · storytree loads Mick's agent runner in agent-pool's place: the base's two services under their names, and its ./launch and ./runner as the interface's entries (ADR-1216 D4)", (t) => {
+test("23.1 · storytree loads Mick's agent runner in agent-pool's place: the base's two services under their names beside its own project-ci, and its ./launch and ./runner as the interface's entries (ADR-1216 D4)", (t) => {
   const manifest = JSON.parse(readFileSync(own("../package.json"), "utf8")).storytree;
   assert.equal(manifest.for, "agent-pool");
 
   const services = pluginServices(FACTORY, PLUGIN);
-  assert.deepEqual(services.map(({ name, run }) => ({ name, run })), [{ name: "dispatcher", run: "always" }, { name: "watcher", run: "always" }]);
+  assert.deepEqual(services.map(({ name, run }) => ({ name, run })), [{ name: "dispatcher", run: "always" }, { name: "watcher", run: "always" }, { name: "project-ci", run: { every: "5m" } }]);
   assert.ok(services.every((service) => typeof service.start === "function"));
 
   assert.deepEqual(manifest.declares, ["./launch", "./runner"]);

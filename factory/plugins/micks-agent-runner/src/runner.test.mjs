@@ -16,6 +16,7 @@ import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/
 import { markedProject } from "@storytree/project-and-caller/testing/pg";
 import { claim, openActivityLog, readClaims, sessionsFrom } from "@storytree/session-management";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { bothAnswer, checkoutProject, CLAIM_REFUSED, endLane, installWorktree, laneScope, main, openLane, OUT_OF_MEMORY, refusals, runLane, sessionEnvironment, sessionName, SIGNALED, storytreeCommand } from "./runner.mjs";
 import { force } from "./fixtures/force-engine.mjs";
@@ -3219,11 +3220,11 @@ for (const [title, callers] of [
     await dropTestDatabases([`storytree_${project}`]);
   });
   const library = await storytree.openProject(project);
-  const arc = await library.createArc({ title: "Lanes", intent: "An intent", endState: "An end state" });
+  const arc = await workRecords(library).createArc({ title: "Lanes", intent: "An intent", endState: "An end state" });
   const story = await library.addStory({ title: "A lane ends" });
   const mine = await library.addCapability({ title: "The ended lane's part", story: story.id });
   const theirs = await library.addCapability({ title: "Another lane's part", story: story.id });
-  const increment = await library.addIncrement({ arc: arc.id, title: "The lane's work", objective: "Do it", body: "The steps." });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "The lane's work", objective: "Do it", body: "The steps." });
   const ended = "9a1d0000-0000-4000-8000-0000000e4ded", other = "9a1d0000-0000-4000-8000-000000000b0b";
   for (const [session, id] of [[ended, increment.id], [ended, mine.id], [other, theirs.id]]) {
     const answer = await claim({ log, library, project, session, harness: "claude-code" }, id, "building");

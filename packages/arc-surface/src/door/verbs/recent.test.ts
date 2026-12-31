@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -27,8 +28,8 @@ async function aProject(t: TestContext): Promise<{ library: Library; context: Ar
   return { library, context: { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } } };
 }
 
-const anArc = (library: Library, title: string) => library.createArc({ title, intent: `Ship ${title}`, endState: `${title} is live` });
-const work = (library: Library, arc: string, title: string) => library.addIncrement({ arc, title, objective: title, body: "…" });
+const anArc = (library: Library, title: string) => workRecords(library).createArc({ title, intent: `Ship ${title}`, endState: `${title} is live` });
+const work = (library: Library, arc: string, title: string) => workRecords(library).addIncrement({ arc, title, objective: title, body: "…" });
 const today = () => new Date().toISOString().slice(0, 10);
 
 test("3.15 · `arc recent` lists what landed since --since grouped by arc, each landing with its title and its pull request, then the arcs that closed since then; withdrawn, open and older work is left out", async (t) => {
@@ -44,11 +45,11 @@ test("3.15 · `arc recent` lists what landed since --since grouped by arc, each 
   const outline = await work(library, docs.id, "Write the outline");
   const old = await work(library, quiet.id, "Old");
 
-  await library.closeIncrement(old.id, { disposition: "landed", pr: "#1", date: "2020-01-01" });
-  await library.closeIncrement(schema.id, { disposition: "landed", pr: "#12" });
-  await library.closeIncrement(form.id, { disposition: "landed", note: "landed with no pull request" });
-  await library.closeIncrement(dropped.id, { disposition: "withdrawn", note: "overtaken" });
-  await library.closeIncrement(outline.id, { disposition: "landed", pr: "13" });
+  await workRecords(library).closeIncrement(old.id, { disposition: "landed", pr: "#1", date: "2020-01-01" });
+  await workRecords(library).closeIncrement(schema.id, { disposition: "landed", pr: "#12" });
+  await workRecords(library).closeIncrement(form.id, { disposition: "landed", note: "landed with no pull request" });
+  await workRecords(library).closeIncrement(dropped.id, { disposition: "withdrawn", note: "overtaken" });
+  await workRecords(library).closeIncrement(outline.id, { disposition: "landed", pr: "13" });
 
   const answer = await recent.act({ since: "1h" }, context, WORDS);
   const lines = answer.text.split("\n");
@@ -72,7 +73,7 @@ test("3.16 · `arc recent` reads the board's arcs once, counts from the last 24 
   const arc = await anArc(library, "Docs");
   const yesterday = await work(library, arc.id, "Yesterday");
   await work(library, arc.id, "Pages");
-  await library.closeIncrement(yesterday.id, { disposition: "landed", pr: "#9" });
+  await workRecords(library).closeIncrement(yesterday.id, { disposition: "landed", pr: "#9" });
 
   const asked = { arcView: 0, arcViews: 0, boardArcs: 0, closedArcs: 0 };
   const counted = new Proxy(library, {
@@ -100,7 +101,7 @@ test("3.19 · once the project has a repository cut-over, `arc recent` and `arc 
   const arc = await anArc(library, "Docs");
   const outline = await work(library, arc.id, "Write the outline");
   await work(library, arc.id, "Still open");
-  await library.closeIncrement(outline.id, { disposition: "landed", pr: "#12" });
+  await workRecords(library).closeIncrement(outline.id, { disposition: "landed", pr: "#12" });
 
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   await library.setPrCutover({ at: `${tomorrow}T00:00:00.000Z`, repository: "storytree-ai/storytree", before: "storytree-ai/storytree-history" });

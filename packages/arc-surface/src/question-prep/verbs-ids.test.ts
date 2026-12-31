@@ -6,6 +6,7 @@ import { test } from "node:test";
 import * as leaseCore from "@storytree/leases";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { withLibrary } from "@storytree/library/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { ASK, WORDS, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, NOT_WINDOWS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
@@ -93,8 +94,8 @@ test("6.8 · off the box, `schedule prep-wake` given a word that is not a questi
 test("6.9 · `schedule prep-wake` starts nothing for a settled, retired or never-held id, leaves it out of the pending questions and names it, as given and in the order given, in the reply's text and `notOpen`, while the open question given beside them starts", { skip: NOT_WINDOWS }, async () => {
   await withRunner(async (context, library) => {
     const [open, settled, retired] = await raiseOpen(library, "Provider", "Region", "Sender");
-    await library.settleQuestion(settled, { answer: "Mailgun" });
-    await library.retireQuestion(retired, "wrong to ask");
+    await workRecords(library).settleQuestion(settled, { answer: "Mailgun" });
+    await workRecords(library).retireQuestion(retired, "wrong to ask");
     await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
       const none = [settled, NEVER_HELD];
       const nothing = await prepWake.act({ questions: none, dir: box.dir }, context, WORDS);
@@ -126,8 +127,8 @@ test("6.9 · `schedule prep-wake <project>:<id>` starts an id only when that pro
     await withLibrary(async (other) => {
       const [ownOpen] = await raiseOpen(library, "Provider");
       const [open, settled, retired] = await raiseOpen(other, "Provider", "Region", "Sender");
-      await other.settleQuestion(settled, { answer: "Mailgun" });
-      await other.retireQuestion(retired, "wrong to ask");
+      await workRecords(other).settleQuestion(settled, { answer: "Mailgun" });
+      await workRecords(other).retireQuestion(retired, "wrong to ask");
       const unheld = `unheld-1${"a".repeat(32)}`;
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
         await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }, { name: unheld, checkout: "~/code/unheld" }], async () => {
@@ -157,9 +158,9 @@ test("6.9 · `schedule prep-wake` given again an id left in pending.json that ha
     await withLibrary(async (other) => {
       const [settled, retired] = await raiseOpen(library, "Provider", "Region");
       const [theirs] = await raiseOpen(other, "Sender");
-      await library.settleQuestion(settled, { answer: "Mailgun" });
-      await library.retireQuestion(retired, "wrong to ask");
-      await other.settleQuestion(theirs, { answer: "Mailgun" });
+      await workRecords(library).settleQuestion(settled, { answer: "Mailgun" });
+      await workRecords(library).retireQuestion(retired, "wrong to ask");
+      await workRecords(other).settleQuestion(theirs, { answer: "Mailgun" });
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {
         await withPoolRecord([{ name: context.project }, { name: other.name, checkout: "~/code/other" }], async () => {
           await leftPending(box.dir, [settled, retired, `${other.name}:${theirs}`]);
@@ -183,8 +184,8 @@ test("6.9 · `schedule prep-wake` given again settled and retired ids left in pe
     await withLibrary(async (other) => {
       const [settled, free, held] = await raiseOpen(library, "Provider", "Region", "Sender");
       const [theirs] = await raiseOpen(other, "Domain");
-      await library.settleQuestion(settled, { answer: "Mailgun" });
-      await other.retireQuestion(theirs, "wrong to ask");
+      await workRecords(library).settleQuestion(settled, { answer: "Mailgun" });
+      await workRecords(other).retireQuestion(theirs, "wrong to ask");
       const db = await leaseCore.leasesPool(context.server);
       const elsewhere = await leaseCore.takeLease({ db, key: `question-prep:${held}`, capacity: 1, policy: "refuse", reap: false, holder: { reason: "held elsewhere", machine: "laptop", pid: process.pid, session: "laptop" } });
       assert.ok(elsewhere, "the other machine holds the lease");

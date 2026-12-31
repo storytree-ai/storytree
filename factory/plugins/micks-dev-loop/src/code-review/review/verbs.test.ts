@@ -13,6 +13,7 @@ import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
 
 import { claim, forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
@@ -45,9 +46,9 @@ test("15.8 · `quality brief` runs in a worktree whose generic claimed branch wa
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
-      const other = await library.addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const other = await workRecords(library).addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
       const id = increment.id.replace(/^increment_/, "");
       git(dir, "worktree", "add", "-q", "-b", "work", worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe renamed branch's change\n");
@@ -91,8 +92,8 @@ test("15.8 · `quality brief` run from the main checkout with the increment's cl
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
       const id = increment.id.replace(/^increment_/, "");
       git(dir, "worktree", "add", "-q", "-b", `claude/increment-${id}-x`, worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe worktree's change\n");
@@ -133,9 +134,9 @@ test("15.8 · `quality brief` run from the main checkout reads the worktree on t
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
-      const other = await library.addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const other = await workRecords(library).addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
       git(dir, "worktree", "add", "-q", "-b", "work-the-door-claimed", worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe door's claimed branch's change\n");
       git(worktree, "commit", "-qam", "the change");
@@ -178,8 +179,8 @@ test("15.22 · `quality brief` lists beside the diff the library record the incr
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Manager", intent: "Sweep", endState: "Swept", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Sweep", objective: "Sweep", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Manager", intent: "Sweep", endState: "Swept", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Sweep", objective: "Sweep", body: "b", capabilities: [] });
       const steps = { trigger: "Every two hours.", steps: "Release quiet claims.", surfaces: "The sessions list.", failureModes: "A live claim released." };
       await library.writeKnowledge("process", { title: "An older process", description: "Written before the claim.", statement: "Older.", ...steps }, { actor: "session:S" });
       const log = await openActivityLog(testServerUrl());
@@ -228,8 +229,8 @@ test("15.38 · `quality brief` saves its brief and names its return at paths in 
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
       const log = await openActivityLog(testServerUrl());
       try {
         const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
@@ -335,8 +336,8 @@ async function claimedWorktreeWorld(body: (world: {
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
       const branch = `claude/increment-${increment.replace(/^increment_/, "")}-take`;
       git(main, "worktree", "add", "-q", "-b", branch, worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe claimed worktree's change\n");
@@ -719,8 +720,8 @@ async function graduatedWorld(body: (world: { increment: string; check: string; 
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Talk by voice" });
     const capability = await library.addCapability({ title: "1 · Connector", story: story.id });
-    const arc = await library.createArc({ title: "Voice moves out", intent: "Voice is a plugin", endState: "Voice runs from the factory", stories: [story.id] });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Move voice", objective: "Voice in the factory", body: "Red then green", capabilities: [capability.id] });
+    const arc = await workRecords(library).createArc({ title: "Voice moves out", intent: "Voice is a plugin", endState: "Voice runs from the factory", stories: [story.id] });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Move voice", objective: "Voice in the factory", body: "Red then green", capabilities: [capability.id] });
     const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
     const check = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
     const log = await openActivityLog(testServerUrl());
@@ -792,8 +793,8 @@ test("15.29 · `quality drives` prints the drive agent's brief and `quality take
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Desktop app", guardrails: [{ check: "Drive the real app", trigger: "change" }] });
     const capability = await library.addCapability({ title: "1 · Panel", story: story.id });
-    const arc = await library.createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
+    const arc = await workRecords(library).createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
     const { openReviews } = await import("../index.js");
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, "diff --git a/packages/app/src/a.ts b/packages/app/src/a.ts\n+x\n");
@@ -820,8 +821,8 @@ test("15.67 · `quality drives` offers `quality take --drives` while a drive is 
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Desktop app", guardrails: [{ check: "Drive the real app", trigger: "change" }] });
     const capability = await library.addCapability({ title: "1 · Panel", story: story.id });
-    const arc = await library.createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
+    const arc = await workRecords(library).createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, "diff --git a/packages/app/src/a.ts b/packages/app/src/a.ts\n+x\n");
     await reviews.take(library.name, increment, { review: 1, checks: [], contracts: [] });
@@ -964,14 +965,14 @@ async function listedByEachStep(library: Library, increment: string, named: stri
   }
   assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith(`qa-${increment}-`)), [], "no brief is saved");
 
-  await library.editIncrement(increment, { capabilities: [named, crossed] });
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
   for (const [shape, slice] of SHAPES) {
     const refusal = await refusalOf(() => briefOf(slice));
     namesUnlisted(refusal, increment, [three]);
     assert.ok(!refusal.includes("2 · Password reset") && !refusal.includes(RESET) && !refusal.includes(`${SIGN_UP}/token.ts`), `the refusal of ${shape} no longer names the listed capability 2:\n${refusal}`);
   }
 
-  await library.editIncrement(increment, { capabilities: [named, crossed, third] });
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed, third] });
   for (const [shape, slice] of SHAPES) {
     await briefOf(slice);
     assert.notEqual(await reviews.awaiting(library.name, changeOf(slice)), undefined, `the brief of ${shape} is issued`);
@@ -996,7 +997,7 @@ test("15.98 · `quality brief` with no --checkout, run in the checkout whose cha
     const brief = () => act("brief", { increment, slice: "code" }, checkout);
     namesUnlisted(await refusalOf(brief), increment, [two]);
 
-    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
     const printed = /^Brief saved to (\S+)\nReturn to (\S+)$/m.exec(await brief());
     assert.ok(printed !== null, "the listed brief names its saved and return paths");
     const [, saved, back] = printed as unknown as [string, string, string];
@@ -1005,7 +1006,7 @@ test("15.98 · `quality brief` with no --checkout, run in the checkout whose cha
       const held = readFileSync(saved, "utf8");
       const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
 
-      await library.editIncrement(increment, { capabilities: [named] });
+      await workRecords(library).editIncrement(increment, { capabilities: [named] });
       namesUnlisted(await refusalOf(brief), increment, [two]);
       assert.equal(readFileSync(saved, "utf8"), held);
       assert.equal(readFileSync(back, "utf8"), "a reviewer's return not yet taken");
@@ -1024,7 +1025,7 @@ test("15.98 · a change refused when read from a checkout is still briefed, on b
     assert.match(savedBrief(await act("brief", { increment, diff, slice: "code" })), /\+export const ttl = 1;/);
     for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
 
-    await library.editIncrement(increment, { capabilities: [] });
+    await workRecords(library).editIncrement(increment, { capabilities: [] });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /\+export const ttl = 1;/);
   });
@@ -1035,7 +1036,7 @@ test("15.98 · in a checkout with no origin/main, whose change is read against t
     execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: checkout });
     for (const brief of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
 
-    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
     assert.deepEqual((await tool(false)).base, { ref: "main", local: true });
     assert.match(await door(false), /\+export const ttl = 1;/);
   });
@@ -1052,7 +1053,7 @@ test("15.98 · a file whose only change follows a renamed package's import is no
       assert.ok(!refusal.includes(crossed) && !refusal.includes(RESET), `the refusal names neither capability 2 nor the file that only follows the rename:\n${refusal}`);
     }
 
-    await library.editIncrement(increment, { capabilities: [named, third] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /\+export const session = 1;/);
   }, {
@@ -1067,7 +1068,7 @@ test("15.98 · a change whose only edit is deleting a test file of capability 2,
     const briefs = [() => call("quality_brief", { increment, worktree: checkout }), async () => savedBrief(await act("brief", { increment, checkout }))];
     for (const brief of briefs) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [expiry] }]);
 
-    await library.editIncrement(increment, { capabilities: [named, crossed] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
     for (const brief of briefs) await brief();
   }, {
     base: { [expiry]: "import { test } from \"node:test\";\ntest(\"2.1 · A reset link expires\", () => {});\n" },
@@ -1086,7 +1087,7 @@ test("15.98 · a change that adds an entry naming capability 3 to an existing ca
       assert.ok(!refusal.includes(crossed) && !refusal.includes("2 · Password reset"), `the refusal does not name capability 2:\n${refusal}`);
     }
 
-    await library.editIncrement(increment, { capabilities: [named, third] });
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
     assert.equal((await tool(false)).slice, "code");
     assert.match(await door(false), /3 · Session/);
   }, {
@@ -1125,7 +1126,7 @@ test("15.59 · `quality brief --slice plan` and the quality_brief tool's slice p
   try {
     await withLibrary(async (library, storytree) => {
       const { arc, increment } = await plan(library);
-      const second = (await library.addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
+      const second = (await workRecords(library).addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
       const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
       const context = { folder, library, project: library.name, session: "person:plan", server: storytree, claims: async () => [] } as unknown as SessionVerbContext;
       const inputs: Record<string, { parse(args: object): object }> = {};
@@ -1192,7 +1193,7 @@ async function planDoorsWorld(body: (world: PlanDoors) => Promise<void>): Promis
           folder,
           checkout,
           planned: increment,
-          another: async () => (await library.addIncrement({ arc, title: "Another", objective: "Do another thing", body: "b", noneNeeded: "nothing to build" })).id,
+          another: async () => (await workRecords(library).addIncrement({ arc, title: "Another", objective: "Do another thing", body: "b", noneNeeded: "nothing to build" })).id,
           command: async (verb, given) => {
             const { text } = await verbs.get(verb)!.act(given as never, context, WORDS);
             if (verb === "brief") savedBrief(text);
@@ -1369,8 +1370,8 @@ async function drillWorld(body: (world: { increment: string; factory: string; ha
     await withLibrary(async (library, storytree) => {
       const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!.id;
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability] })).id;
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability] })).id;
       gitAs(factory, "worktree", "add", "-q", "-b", `claude/increment-${increment.replace(/^increment_/, "")}-voice`, half, "main");
       commitVoice(half, [HELD, INCREMENTS_OWN], { "plugins/voice/src/door/door.ts": "export const timeout = 30;\n", "plugins/voice/src/door/door.test.ts": DOOR_TEST });
       const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
@@ -1597,7 +1598,7 @@ test("15.77 · a plan slice's brief longer than one read says its length, saved 
   await longBriefWorld(async ({ library, arc, written, brief, tool }) => {
     const over = longLine(53_565, "b");
     const body = [over, ...Array.from({ length: 1_500 }, (_, i) => `Step ${i} of the build plan, as the planner wrote it.`)].join("\n");
-    const add = async (title: string) => (await library.addIncrement({ arc, title, objective: "Plan at length", body, noneNeeded: "nothing to build" })).id;
+    const add = async (title: string) => (await workRecords(library).addIncrement({ arc, title, objective: "Plan at length", body, noneNeeded: "nothing to build" })).id;
     const command = await add("By command");
     const served = await add("By tool");
 

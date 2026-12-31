@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { FieldsOf } from "@storytree/library";
+import type { Increment, Question } from "../work-states/work-reads.js";
 import { boardView } from "../board/board.js";
 import type { BoardClaim, BoardSession } from "../agents/board-log.js";
 import { boardLog } from "../testing/board-log.js";
@@ -12,7 +12,7 @@ const renderBoard = (board: Parameters<typeof drawBoard>[0], ...rest: Drawn): st
 import { record } from "../testing/records.js";
 import { briefing, incrementRows, questionReading } from "./briefing.js";
 
-const fields: FieldsOf<"question"> = {
+const fields: Question["fields"] = {
   arc: "a", title: "Choose the view", lifecycle: "open", statement: "Choose a view", stakes: "Readers need clarity",
   context: "Full detail stays here", analogy: "Like a map", diagram: "A → B",
   options: "A. Compact FOR: quick scan AGAINST: less detail\n\nB. Whole FOR: full detail AGAINST: more reading\n\nKeep this older option intact.",
@@ -68,7 +68,7 @@ test("5.2 a question is read statement first with trade-offs, a non-binding reco
 });
 
 test("5.3 a settled question published with only its title and answer opens on those two, with no empty headings", () => {
-  const kept = record("kept", "question", { arc: "a", title: "Which way?", lifecycle: "settled", answer: "The short way" } as FieldsOf<"question">);
+  const kept = record("kept", "question", { arc: "a", title: "Which way?", lifecycle: "settled", answer: "The short way" } as Question["fields"]);
   const arc = { arc: record("a", "arc", { title: "Arc a", intent: "a", endState: "Done" }), state: "active" as const, increments: [], questions: [kept] };
   const under = renderBoard(boardView({ arcs: [arc], waits: {}, heldOn: {} }, boardLog(), new Date()), undefined, new Set(["a"]));
   const reading = under.match(/<details class="arc-question-row" data-rail-question="kept"[^]*?<\/article><\/details>/)![0];
@@ -76,7 +76,7 @@ test("5.3 a settled question published with only its title and answer opens on t
   assert.doesNotMatch(reading, /<h4>|diagram stored|arc-fold|(?<!\d)\d+ words|undefined/i);
 });
 
-const work = (id: string, extra: Partial<FieldsOf<"increment">> = {}) => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: `Objective of ${id}`, body: "planning body", status: "proposal", parked: "2026-09-27T00:00:00Z", ...extra });
+const work = (id: string, extra: Partial<Increment["fields"]> = {}) => record(id, "increment", { arc: "a", title: `Build ${id}`, objective: `Objective of ${id}`, body: "planning body", status: "proposal", parked: "2026-09-27T00:00:00Z", ...extra });
 const closed = (id: string, disposition: "landed" | "failed", pr?: string) => work(id, { status: "closed", outcome: { date: "2026-09-20", disposition, ...(pr ? { pr } : {}), note: `Closed ${id}` } });
 
 test("5.5 the increments table gives each increment one short cell of chips, open work first (waiting, in progress, to take), then not completed, then landed; a holder reads active now, or idle for its minutes", () => {

@@ -1,4 +1,5 @@
 import { verb, VerbRefusal } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { boardView, type Bar, type Lane } from "../../board/board.js";
 import { recentWindow } from "../../board/closed-range.js";
@@ -103,9 +104,9 @@ export const status = verb({
     const { library, sessions } = context;
     const now = Date.now();
     const since = sinceOf(given, now);
-    const [arcs, { fold, lines }] = await Promise.all([library.boardArcs(recentWindow(now)), sessions.reading(context, now)]);
+    const [arcs, { fold, lines }] = await Promise.all([workRecords(library).boardArcs(recentWindow(now)), sessions.reading(context, now)]);
     const machines = new Map(fold.sessions({ now: new Date(now) }).flatMap(({ session, machine }): [string, string][] => (machine === undefined ? [] : [[session, machine]])));
-    const { waits, heldOn, waitsFor } = await library.holds(new Date(now));
+    const { waits, heldOn, waitsFor } = await workRecords(library).holds(new Date(now));
     const board = boardView({ arcs: [...arcs], waits: { ...waits }, heldOn: { ...heldOn }, waitsFor: { ...waitsFor } }, { fold, lines }, new Date(now), "active");
     const questionTitles = new Map(arcs.flatMap(({ questions }) => questions.map((question): [string, string] => [question.id, question.fields.title])));
     const said = board.lanes.map((lane) => ({ lane, ...statusOf(lane, since, { machines, questionTitles, heldOn }) }));

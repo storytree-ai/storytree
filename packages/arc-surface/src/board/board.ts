@@ -1,10 +1,11 @@
-import type { BoardArcView, Hold, NoteWait, PrCutover } from "@storytree/library";
+import type { PrCutover } from "@storytree/library";
 import { inCi, pullOf, type BoardLog } from "../agents/board-log.js";
 import type { ClosedRange } from "./closed-range.js";
 import { ciEstimate, ciLegs, type CiBar, type CiExpected } from "./ci-bars.js";
 import { agentsOnBoard, type ArcWork, type BoardAgent } from "../agents/agents.js";
 import { arcQueues, waitsOnBoard, type ArcQueue, type NamedWait, type WorkName } from "../waits/waits.js";
 import { arcState, incrementState, questionsBehind, type ArcState, type IncrementReading } from "../work-states/board-states.js";
+import type { BoardArcView, Hold, NoteWait } from "../work-states/work-reads.js";
 
 export type BoardScope = "active" | "parked" | "closed";
 export interface BoardSnapshot {

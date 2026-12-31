@@ -8,6 +8,7 @@ import { frictionParts } from "@storytree/friction/closing";
 import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { openActivityLog, type ActivityLog } from "@storytree/session-management";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { learnInDrain, type LearnerWorld } from "./learner.js";
 import type { Surfaces } from "./learn.js";
@@ -27,8 +28,8 @@ async function inProject(words: readonly string[], body: (world: LearnerWorld, l
   try {
     const library = await storytree.openProject(project);
     try {
-      const wants = await library.createArc({ title: "Doors", intent: "Measure the doors", endState: "Measured" });
-      const cuts = await library.createArc({ title: "Prune the front doors", intent: "Prune", endState: "Pruned" });
+      const wants = await workRecords(library).createArc({ title: "Doors", intent: "Measure the doors", endState: "Measured" });
+      const cuts = await workRecords(library).createArc({ title: "Prune the front doors", intent: "Prune", endState: "Pruned" });
       const now = new Date("2026-11-20T00:00:00.000Z");
       const day = (offset: number) => new Date(now.getTime() - offset * 24 * 60 * 60 * 1000).toISOString();
       const common = { harness: "claude-code", source: "tool", machine: "box" } as const;
@@ -58,7 +59,7 @@ const reviewTitle = (group: string) => `Review the unused verbs in ${group}`;
 const CUT_TITLES = [reviewTitle("storytree quality"), reviewTitle("the tools with no command")];
 
 async function queuedOn(world: LearnerWorld, library: Library) {
-  return (await library.list("increment")).filter((increment) => increment.fields.arc === world.arcs.cuts);
+  return (await workRecords(library).listIncrements()).filter((increment) => increment.fields.arc === world.arcs.cuts);
 }
 
 const titlesOf = (increments: readonly { readonly fields: { readonly title: string } }[]) => increments.map((increment) => increment.fields.title).sort();
@@ -75,7 +76,7 @@ async function inUse(world: LearnerWorld, from: string, to: string, sessions: nu
 }
 
 async function askedEarlier(world: LearnerWorld, library: Library, group: string, verbs: string) {
-  return library.raiseQuestion({
+  return workRecords(library).raiseQuestion({
     arc: world.arcs.cuts,
     title: `Cut, keep or merge the unused verbs in ${group}?`,
     stakes: "Each one kept is another name every agent reads.",
@@ -104,7 +105,7 @@ test("14.12 · the drain files a want as friction and queues each cut group as o
     const drain = { ...world, surfaces: paired };
     assert.deepEqual(await learnInDrain({ ...drain, arcs: { wants: "arc_000000000000", cuts: world.arcs.cuts } }), [], "a project without the arcs learns nothing");
     assert.equal((await library.list("friction")).length, 0);
-    assert.deepEqual(await library.list("increment"), []);
+    assert.deepEqual(await workRecords(library).listIncrements(), []);
 
     const first = await learnInDrain(drain);
     const filed = (await library.list("friction")).filter((friction) => friction.fields.title === 'Agents type "storytree plan", which no command answers');
@@ -112,7 +113,7 @@ test("14.12 · the drain files a want as friction and queues each cut group as o
     assert.match(filed[0]?.fields.statement ?? "", new RegExp(world.arcs.wants), "it names the arc that measures the doors");
     const queued = await queuedOn(world, library);
     assert.deepEqual(titlesOf(queued), [reviewTitle("storytree adr"), ...CUT_TITLES], first.join("\n"));
-    assert.deepEqual(await library.questions(world.arcs.cuts), [], "no question is raised");
+    assert.deepEqual(await workRecords(library).questions(world.arcs.cuts), [], "no question is raised");
     for (const { fields } of queued) {
       assert.equal(fields.status, "proposal", fields.title);
       assert.deepEqual(fields.heldOn ?? [], [], fields.title);
@@ -126,7 +127,7 @@ test("14.12 · the drain files a want as friction and queues each cut group as o
 
     await learnInDrain(drain);
     assert.equal((await library.list("friction")).length, 1, "a second drain files no second want");
-    assert.deepEqual(await library.questions(world.arcs.cuts), [], "a second drain raises no question either");
+    assert.deepEqual(await workRecords(library).questions(world.arcs.cuts), [], "a second drain raises no question either");
     assert.deepEqual((await queuedOn(world, library)).map(({ id }) => id).sort(), queued.map(({ id }) => id).sort(), "a second drain queues no second review");
   });
 });
@@ -140,7 +141,7 @@ test("14.12 · a verb whose review closed is queued again only once its own rang
     await mountedLongAgo(world, "storytree adr list", "storytree feedback show");
     await inUse(world, "2026-11-13T00:00:00.000Z", "2026-11-19T00:00:00.000Z", 100);
     const asked = await askedEarlier(world, library, "storytree feedback", "storytree feedback show");
-    await library.settleQuestion(asked.id, { answer: "Keep it." });
+    await workRecords(library).settleQuestion(asked.id, { answer: "Keep it." });
     const drainAt = async (at: string) => {
       const said = await learnInDrain({ ...world, surfaces: ranged, now: new Date(at) });
       return { queued: titlesOf(await queuedOn(world, library)), said: said.join("\n") };
@@ -149,7 +150,7 @@ test("14.12 · a verb whose review closed is queued again only once its own rang
 
     const first = await drainAt(world.now.toISOString());
     assert.deepEqual(first.queued, all, first.said);
-    for (const review of await queuedOn(world, library)) await library.closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
+    for (const review of await queuedOn(world, library)) await workRecords(library).closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
     await inUse(world, "2026-11-21T00:00:00.000Z", "2026-11-28T00:00:00.000Z", 150);
 
     const sixDays = await drainAt("2026-11-27T12:00:00.000Z");
@@ -316,7 +317,7 @@ test("14.16 · the weekly check files no unused-verbs item for a verb handed to 
     const queued = await queuedOn(world, library);
     assert.deepEqual(titlesOf(queued), CUT_TITLES, said.join("\n"));
 
-    for (const review of queued) await library.closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
+    for (const review of queued) await workRecords(library).closeIncrement(review.id, { disposition: "landed", date: "2026-11-20", note: "Reviewed: each verb is kept." });
     const week = await learnInDrain({ ...world, now: new Date("2026-11-27T00:00:00.000Z") });
     assert.equal(await checks(), 2, week.join("\n"));
     assert.deepEqual(await unused(), [], week.join("\n"));

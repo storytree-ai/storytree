@@ -3,12 +3,19 @@ import path from "node:path";
 import { lookAsApp, projectFolder, openActivityLog, pruneTranscripts, readingLines, sessionLines, start, storedContextReading, storedSessionWindow, TranscriptCache, type ActivityLog } from "@storytree/session-management";
 import { machineNames } from "@storytree/session-management/machines";
 import { idleAfterMs, importsOf, leaveAfterMs, machineOf, storytreeHome, standingDelegations, trunkedProjects } from "@storytree/project-and-caller";
-import type { ChangesFilter, DayWindow, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
+import type { ChangesFilter, FactoryLink, Library, LineKind, PluginRecordKind, SchemaRecord, Storytree } from "@storytree/library";
 import { pinRecords } from "@storytree/map/pins";
+import { workRecords } from "@storytree/work-records";
 
 const POOL_ENDED = /Cannot use a pool after calling end on the pool/;
 
 import type { PageReadsBridge } from "./bridge.js";
+
+type Door = ReturnType<typeof workRecords<Library>>;
+export type ArcView = Awaited<ReturnType<Door["arcViews"]>>[number];
+export type BoardArcView = Awaited<ReturnType<Door["boardArcs"]>>[number];
+export type DayWindow = Parameters<Door["closedArcs"]>[0];
+export type Holds = Awaited<ReturnType<Door["holds"]>>;
 
 type Answers<Bridge> = { [Method in keyof Bridge]-?: NonNullable<Bridge[Method]> extends (...args: infer Args) => infer Answer ? (...args: { [At in keyof Args]: unknown }) => Answer : never };
 
@@ -110,10 +117,10 @@ function libraryReads(r: Reading): Pick<PageReads, "projectTree" | "changesSince
     frontCovers: (name, nodeId) => read(r, name, (library) => library.frontCovers(nodeId as string)),
     relatedNotes: (name, noteId) => read(r, name, (library) => library.relatedNotes(noteId as string)),
     standingDelegations: (name) => read(r, name, standingDelegations),
-    arcViews: (name) => read(r, name, (library) => library.arcViews()),
-    boardArcs: (name, closed) => read(r, name, (library) => library.boardArcs(dayWindow(closed))),
-    closedArcs: (name, window) => read(r, name, (library) => library.closedArcs(dayWindow(window))),
-    holds: (name) => read(r, name, (library) => library.holds()),
+    arcViews: (name) => read(r, name, (library) => workRecords(library).arcViews()),
+    boardArcs: (name, closed) => read(r, name, (library) => workRecords(library).boardArcs(dayWindow(closed))),
+    closedArcs: (name, window) => read(r, name, (library) => workRecords(library).closedArcs(dayWindow(window))),
+    holds: (name) => read(r, name, (library) => workRecords(library).holds()),
     prCutover: (name) => read(r, name, (library) => library.prCutover()),
     pins: (name) => read(r, name, (library) => pinRecords(library)),
     projectLineage: (name) => read(r, name, (library) => library.factory()),

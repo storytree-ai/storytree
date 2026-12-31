@@ -10,6 +10,7 @@ import { nameThisMachine } from "@storytree/session-management/machines";
 import { recordFriction } from "@storytree/friction";
 import { claim, openActivityLog, release } from "@storytree/session-management";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
@@ -39,7 +40,7 @@ test("arc-surface 3.51 · `arc increment edit --none-needed none` clears an incr
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const work = await library.addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
+    const work = await workRecords(library).addIncrement({ arc, title: "Library study", objective: "Study", body: "Read the records" });
     const url = new URL(testServerUrl());
     url.pathname = `/storytree_${world.project}`;
     const client = new pg.Client({ connectionString: url.href });
@@ -115,7 +116,7 @@ test("arc-surface 3.81 `arc increment edit --remedies` adds live friction to an 
     const friction = (title: string) => recordFriction(library, { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
     const first = await friction("Slow mail");
     const later = await friction("Slow mail again");
-    const fix = await library.addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
+    const fix = await workRecords(library).addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
 
     const history = await library.history({ id: fix.id });
     const refused = await world.run(["arc", "increment", "edit", fix.id, "--remedies", "friction_000000000000"]);
@@ -161,9 +162,9 @@ test("arc-surface 3.89 `arc increment edit --held-on \"\"` clears a hold put on 
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const held = await library.addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-    await library.editIncrement(held.id, { heldOn: [question.id] });
+    const held = await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    await workRecords(library).editIncrement(held.id, { heldOn: [question.id] });
 
     const cleared = await world.run(["arc", "increment", "edit", held.id, "--held-on", ""]);
 
@@ -176,9 +177,9 @@ test("arc-surface 3.89 `arc increment edit --held-on none` clears a hold, for a 
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const held = await library.addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-    await library.editIncrement(held.id, { heldOn: [question.id] });
+    const held = await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    await workRecords(library).editIncrement(held.id, { heldOn: [question.id] });
 
     const cleared = await world.run(["arc", "increment", "edit", held.id, "--held-on", "none"]);
 
@@ -192,7 +193,7 @@ test("arc-surface 3.89 `arc increment edit --capabilities \"\"`, or `--capabilit
     const library = await world.library();
     const arc = await anArc(world);
     for (const empty of ["", "none"]) {
-      const work = await library.addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
+      const work = await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
 
       const emptied = await world.run(["arc", "increment", "edit", work.id, "--capabilities", empty]);
 
@@ -206,7 +207,7 @@ test("arc-surface 3.90 `arc increment edit --machine <name>` names the one machi
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const work = await library.addIncrement({ arc, title: "Installer", objective: "Install", body: "…" });
+    const work = await workRecords(library).addIncrement({ arc, title: "Installer", objective: "Install", body: "…" });
     const mint = `m-${randomBytes(4).toString("hex")}`;
     const storytree = await connect({ url: testServerUrl() });
     try {
@@ -278,17 +279,17 @@ test("arc-surface 3.88 `arc increment new --waits-on --wait-reason` parks an inc
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const [mailer, domain] = await Promise.all(["Mailer", "Domain"].map((title) => library.addIncrement({ arc, title, objective: "Mail", body: "…" })));
+    const [mailer, domain] = await Promise.all(["Mailer", "Domain"].map((title) => workRecords(library).addIncrement({ arc, title, objective: "Mail", body: "…" })));
     const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Welcome", "--objective", "Greet", "--body", "Build it", "--waits-on", `${mailer!.id},${domain!.id}`, "--wait-reason", "sends through them"]);
     assert.equal(parked.code, 0, parked.stderr);
     const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
-    assert.deepEqual(await library.waitHolds(id), [
+    assert.deepEqual(await workRecords(library).waitHolds(id), [
       { on: mailer!.id, reason: "sends through them", forGood: false },
       { on: domain!.id, reason: "sends through them", forGood: false },
     ]);
     const story = await library.addStory({ title: "Mail" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
-    await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
+    await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
     const split = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Form checks", "--objective", "Check", "--body", "Build it", "--capabilities", form.id, "--waits-on", form.id, "--wait-reason", "its claim is held"]);
     assert.equal(split.code, 0, split.stderr);
     const splitId = /increment_[0-9a-f]+/.exec(split.stdout)![0];
@@ -313,10 +314,10 @@ test("arc-surface 3.92 `arc increment new --wait-for owner --wait-note <text|@fi
     const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Real install", "--objective", "Install", "--body", "Run it", "--wait-for", "owner", "--wait-note", "power on the old laptop", "--wait-why", "it unblocks the work"]);
     assert.equal(parked.code, 0, parked.stderr);
     const id = /increment_[0-9a-f]+/.exec(parked.stdout)![0];
-    assert.deepEqual(await library.waitsFor(id), [{ releaser: "owner", note: "power on the old laptop", why: "it unblocks the work", reviewed: readAt((await library.waitsFor(id))[0]?.reviewed, parking), holds: true }]);
+    assert.deepEqual(await workRecords(library).waitsFor(id), [{ releaser: "owner", note: "power on the old laptop", why: "it unblocks the work", reviewed: readAt((await workRecords(library).waitsFor(id))[0]?.reviewed, parking), holds: true }]);
     const plain = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "Docs", "--objective", "Write", "--body", "Write them"]);
     assert.equal(plain.code, 0, plain.stderr);
-    assert.deepEqual(await library.waitsFor(/increment_[0-9a-f]+/.exec(plain.stdout)![0]), [], "without the flags it waits for nothing");
+    assert.deepEqual(await workRecords(library).waitsFor(/increment_[0-9a-f]+/.exec(plain.stdout)![0]), [], "without the flags it waits for nothing");
 
     const before = (await library.changesSince(0)).cursor;
     for (const flags of [["--wait-for", "owner"], ["--wait-note", "why"], ["--wait-for", "event", "--wait-note", "the release"], ["--wait-why", "it unblocks the work"], ["--wait-for", "owner", "--wait-note", "sign in", "--wait-why", "it unblocks", "--wait-rank", "first"]]) {
@@ -338,11 +339,11 @@ test("arc-surface 3.84 `arc increment edit --capabilities` refuses a capability 
       const holder = { log, library, project: world.project, session: "holder", harness: "claude-code" } as const;
       const caller = { log, library, project: world.project, session: "caller", harness: "claude-code" } as const;
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };
-      const theirs = await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
+      const theirs = await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
       assert.equal((await claim(holder, theirs.id, "driving the email form")).ok, true);
-      const mine = await library.addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
-      const own = await library.addIncrement({ arc, title: "Form polish", objective: "Polish it", body: "…" });
-      await library.editIncrement(own.id, { capabilities: [form.id] });
+      const mine = await workRecords(library).addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
+      const own = await workRecords(library).addIncrement({ arc, title: "Form polish", objective: "Polish it", body: "…" });
+      await workRecords(library).editIncrement(own.id, { capabilities: [form.id] });
       for (const id of [mine.id, own.id]) assert.equal((await claim(caller, id, "rewording the form")).ok, true);
 
       const history = await library.history({ id: mine.id });
@@ -364,14 +365,14 @@ test("arc-surface 3.84 `arc increment edit --capabilities` refuses a capability 
 test("arc-surface 3.84 `arc increment edit --capabilities --project <another>` refuses a capability already on the list of an increment another live session holds in that project's library, naming it and its holder, with nothing written, run from a folder whose project is not that one", async () => {
   await inWorld(command, async (world) => {
     await withABuiltProject(world, async (built) => {
-      const arc = (await built.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
+      const arc = (await workRecords(built).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
       const story = await built.addStory({ title: "Sign up" });
       const form = await built.addCapability({ story: story.id, title: "Form" });
       const log = await openActivityLog(testServerUrl());
       try {
-        const theirs = await built.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
+        const theirs = await workRecords(built).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
         assert.equal((await claim({ log, library: built, project: built.name, session: "holder", harness: "claude-code" }, theirs.id, "driving the email form")).ok, true);
-        const mine = await built.addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
+        const mine = await workRecords(built).addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
         const history = await built.history({ id: mine.id });
 
         const refused = await world.run(["arc", "increment", "edit", mine.id, "--capabilities", form.id, "--project", built.name], { CLAUDE_CODE_SESSION_ID: "caller" });
@@ -396,10 +397,10 @@ test("arc-surface 3.98 `arc increment edit --capabilities` takes a capability of
     const log = await openActivityLog(testServerUrl());
     try {
       const holder = { log, library, project: world.project, session: "holder", harness: "claude-code" } as const;
-      const theirs = await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
+      const theirs = await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…", capabilities: [form.id] } as never);
       assert.equal((await claim(holder, theirs.id, "driving the email form")).ok, true);
-      const mine = await library.addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
-      await library.editIncrement(mine.id, { capabilities: [form.id, copy.id] });
+      const mine = await workRecords(library).addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
+      await workRecords(library).editIncrement(mine.id, { capabilities: [form.id, copy.id] });
 
       const edited = await world.run(["arc", "increment", "edit", mine.id, "--capabilities", form.id], { CLAUDE_CODE_SESSION_ID: "caller" });
       assert.equal(edited.code, 0, `${edited.stdout}${edited.stderr}: dropping a capability adds none to check`);
@@ -420,10 +421,10 @@ test("arc-surface 3.91 `arc increment edit --capabilities` lets the session hold
     try {
       const lane = { log, library, project: world.project, session: "lane", harness: "codex" } as const;
       const caller = { log, library, project: world.project, session: "caller", harness: "claude-code" } as const;
-      const mine = await library.addIncrement({ arc, title: "Short phone claims step", objective: "Fit it", body: "…" });
+      const mine = await workRecords(library).addIncrement({ arc, title: "Short phone claims step", objective: "Fit it", body: "…" });
       assert.equal((await claim(caller, mine.id, "fitting the claims step")).ok, true);
       assert.equal((await claim(caller, site.id, "editing the pages")).ok, true);
-      const theirs = await library.addIncrement({ arc, title: "Checkout copy", objective: "Reword it", body: "…", capabilities: [site.id] } as never);
+      const theirs = await workRecords(library).addIncrement({ arc, title: "Checkout copy", objective: "Reword it", body: "…", capabilities: [site.id] } as never);
       assert.equal((await claim(lane, theirs.id, "rewording checkout")).ok, true);
       assert.equal((await claim(lane, site.id, "rewording checkout")).ok, false, "the lane backs off, its list left as it was");
 
@@ -441,7 +442,7 @@ test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take -
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const [stream, land, rain] = await Promise.all(["Stream", "Land", "Rain"].map((title) => library.addIncrement({ arc, title, objective: "Grow", body: "…" })));
+    const [stream, land, rain] = await Promise.all(["Stream", "Land", "Rain"].map((title) => workRecords(library).addIncrement({ arc, title, objective: "Grow", body: "…" })));
     const sorted = (list: readonly { increment: string }[]) => [...list].sort((a, b) => a.increment.localeCompare(b.increment));
     const overtakesOf = async (id: string) => sorted(((await library.get(id))?.fields as { overtakes?: { increment: string }[] }).overtakes ?? []);
     const flags = (increment: string, extent: string, line: string) => ["--overtakes", increment, "--extent", extent, "--no-longer-holds", line];
@@ -492,7 +493,7 @@ test("arc-surface 3.115 · `arc increment new`, `add`, `edit` and `close` take -
 
 
 async function anArc(world: World): Promise<string> {
-  const arc = await (await world.library()).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const arc = await workRecords((await world.library())).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
   return arc.id;
 }
 

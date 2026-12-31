@@ -8,6 +8,7 @@ import { claudeCode, withAgent } from "../testing/agent.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { protectionThrough, storytreeRef } from "@storytree/app-setup/pipeline";
+import { workRecords } from "@storytree/work-records";
 import { registerPlanTools } from "./plan-tools.js";
 import type { Call, Define } from "./server.js";
 import { withProject } from "../testing/tool-world.js";
@@ -469,7 +470,7 @@ test("9.43 show_plan with project gives the plan of the factory's library or of 
       await library.markFactory();
       const product = await storytree.openProject(productName);
       await product.recordFactory(project);
-      await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
+      await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
       await storytree.openProject(outsideName);
       const acts = new Map<string, (args: never, call: Call) => Promise<{ text: string; refused?: boolean }>>();
       registerPlanTools(((name, _description, _input, act) => acts.set(name, act as never)) as Define);
@@ -492,8 +493,8 @@ test("9.43 show_plan with project gives the plan of the factory's library or of 
 test("11.1 show_plan reads every live arc's increments in one ask of the board's arcs, however many arcs the project has (ADR-0836 D3)", async () => {
   await withProject(async ({ folder, project, library, log }) => {
     for (const title of ["Launch", "Relaunch", "Sunset"]) {
-      const arc = await library.createArc({ title, intent: "Ship signup", endState: "Visitors join" });
-      await library.addIncrement({ arc: arc.id, title: `${title} release`, objective: "Ship the form", body: "Red then green" });
+      const arc = await workRecords(library).createArc({ title, intent: "Ship signup", endState: "Visitors join" });
+      await workRecords(library).addIncrement({ arc: arc.id, title: `${title} release`, objective: "Ship the form", body: "Red then green" });
     }
     const acts = new Map<string, (args: never, call: Call) => Promise<{ text: string }>>();
     registerPlanTools(((name, _description, _input, act) => acts.set(name, act as never)) as Define);

@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 
 import { connect, CONTRACT_DEFINITION } from "@storytree/library";
 import { claim, openActivityLog } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, dropTestProjects, inWorld, storytree, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
@@ -121,13 +122,13 @@ test("library 17.65 `new contract` with a title past 300 characters is written, 
 test("library 17.63 `library edit` and `retire`, run by a session holding an increment, hold a change to a story, capability, contract or link planned before it as a pending change on the increment, the live record left alone; `library read` of the increment, which the edit's next step names, lists each under its pending field as before and after, or its retirement (ADR-0966)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
     const link = await library.addCapability({ story: story.id, title: "Link" });
     const edge = await library.addEdge({ from: link.id, to: form.id });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
     const log = await openActivityLog(testServerUrl());
     try {
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };
@@ -167,10 +168,10 @@ test("library 17.63 `library edit --project <another>`, run by a session holding
       await (await world.library()).markFactory();
       const built = await server.openProject(name);
       await built.recordFactory(world.project);
-      const arc = await built.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+      const arc = await workRecords(built).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
       const story = await built.addStory({ title: "Sign up" });
       const form = await built.addCapability({ story: story.id, title: "Form" });
-      const increment = await built.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+      const increment = await workRecords(built).addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
       assert.equal((await claim({ log, library: built, project: built.name, session: "caller", harness: "claude-code", branch: "claude/address-form" }, increment.id, "driving the address form")).ok, true);
       const live = await built.get(form.id);
 
@@ -195,12 +196,12 @@ test("library 17.63 `library edit --project <another>`, run by a session holding
 test("library 17.63 `library edit … --increment <increment>`, run by a session holding that increment on a branch, takes the increment as where the write goes, not as a record field, and holds a change to a contract planned before it as a pending change on that increment, the live contract left alone (ADR-0966, ADR-1348 D3)", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const other = await library.addCapability({ story: story.id, title: "Checks" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Move it", body: "Red then green" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Address form", objective: "Move it", body: "Red then green" });
     const log = await openActivityLog(testServerUrl());
     try {
       assert.equal((await claim({ log, library, project: world.project, session: "caller", harness: "claude-code", branch: "claude/address-form" }, increment.id, "driving the address form")).ok, true);
@@ -260,8 +261,8 @@ test("library 17.71 · `library edit <capability> --parent <id>` and `--parent n
   await inWorld(command, async (world) => {
     const { library, story, claims, pricing, receipts, parentOf } = await shopWithCart(world);
     const labels = await library.addCapability({ story: story.id, title: "Labels" });
-    const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Cart lines", objective: "Nest receipts", body: "Red then green" });
+    const arc = await workRecords(library).createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Cart lines", objective: "Nest receipts", body: "Red then green" });
     const log = await openActivityLog(testServerUrl());
     try {
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };
@@ -338,8 +339,8 @@ async function reCutShop(world: World) {
   const { library, claims } = shop;
   writeFileSync(path.join(world.folder, "packages/shop/src/claims.test.ts"), 'import { add } from "./cart/index.js";\ntest("5.1 a claim holds", () => add());\n');
   const promise = await library.addContract({ capability: claims.id, title: "A claim holds" });
-  const arc = await library.createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Re-cut claims", objective: "Renumber claims and nest receipts", body: "Red then green" });
+  const arc = await workRecords(library).createArc({ title: "Launch the shop", intent: "Sell", endState: "Shoppers buy" });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Re-cut claims", objective: "Renumber claims and nest receipts", body: "Red then green" });
   const pendingOn = async (id: string) => (((await library.get(id))?.fields as { pending?: { record: string; after?: Record<string, unknown> }[] }).pending ?? []).map(({ record, after }) => [record, after]);
   return { ...shop, promise, arc, increment, pendingOn };
 }
@@ -421,7 +422,7 @@ test("library 17.76 · library edit <capability> --parent <id>, under a claimed 
 test("library 17.76 · library edit <capability> --parent <id> --increment <increment>, from a session holding two increments, reads the parent's code levels with the named increment's pending changes laid over and waits on it, though the same edit naming none is refused", async () => {
   await inWorld(command, async (world) => {
     const { library, claims, receipts, arc, increment, pendingOn } = await reCutShop(world);
-    const other = await library.addIncrement({ arc: arc.id, title: "Price list", objective: "Price the shop", body: "Red then green" });
+    const other = await workRecords(library).addIncrement({ arc: arc.id, title: "Price list", objective: "Price the shop", body: "Red then green" });
     const log = await openActivityLog(testServerUrl());
     try {
       const as = { CLAUDE_CODE_SESSION_ID: "caller" };

@@ -6,6 +6,7 @@ import { registerPlanTools } from "./plan-tools.js";
 import { registerWorkTools } from "./work-tools.js";
 import type { Answer, Call, Define } from "./server.js";
 import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { withProject, type World } from "../testing/tool-world.js";
 
 async function withBuiltProject(body: (world: World & { other: string; built: Library }) => Promise<void>): Promise<void> {
@@ -73,8 +74,8 @@ function handled({ folder, project, library, log }: World): Ask {
 test("10.86 · A work tool given an arc, increment or question id its library does not hold is refused naming the project searched", async () => {
   await withBuiltProject(async (world) => {
     const { folder, project, library, other } = world;
-    const arc = (await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" })).id;
-    const open = (await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "Steps." })).id;
+    const arc = (await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" })).id;
+    const open = (await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "Steps." })).id;
     const [noArc, noIncrement, noQuestion] = ["arc_000000000000", "increment_000000000000", "question_000000000000"];
     const increment = `There is no increment ${noIncrement} in project "${project}".`;
     const waiter = `There is no increment or arc ${noIncrement} in project "${project}".`;
@@ -104,18 +105,18 @@ test("10.86 · A work tool given an arc, increment or question id its library do
         ]],
       ]);
     });
-    assert.deepEqual(await library.list("question"), [], "no question was raised");
+    assert.deepEqual(await workRecords(library).listQuestions(), [], "no question was raised");
   });
 });
 
 test("9.65 · A plan tool given an id its library does not hold is refused naming the project searched", async () => {
   await withBuiltProject(async (world) => {
     const { folder, project, library, other } = world;
-    const arc = (await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" })).id;
+    const arc = (await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" })).id;
     const story = await library.addStory({ title: "Sign up" });
     const capability = (await library.addCapability({ story: story.id, title: "Email form" })).id;
-    const closed = (await library.addIncrement({ arc, title: "Sign-up page", objective: "Build it", body: "Steps." })).id;
-    await library.closeIncrement(closed, { pr: "#1", disposition: "landed" });
+    const closed = (await workRecords(library).addIncrement({ arc, title: "Sign-up page", objective: "Build it", body: "Steps." })).id;
+    await workRecords(library).closeIncrement(closed, { pr: "#1", disposition: "landed" });
     const password = (await library.addCapability({ story: story.id, title: "Password" })).id;
     const edge = (await library.addEdge({ from: password, to: capability })).id;
     const [noCapability, noIncrement] = ["capability_000000000000", "increment_000000000000"];

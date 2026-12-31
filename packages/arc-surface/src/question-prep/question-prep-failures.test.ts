@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { withLibrary } from "@storytree/library/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptJournal } from "./testing/question-prep.js";
 
@@ -61,9 +62,9 @@ test("6.1 · a run's nonzero exit, or an end mark with no exit, tells an FYI for
 
 test("6.1 · a launch that throws tells \"Question prep failed\" with the launch error for its question, reports them failed, and leaves no prep mark or prediction; the failed run blocks no later start of another question", async () => {
   await withLibrary(async (library) => {
-    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+    const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
     const ask = { arc: arc.id, stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
-    const raised = await Promise.all(["Provider", "Region"].map(async (title) => (await library.raiseQuestion({ ...ask, title })).id));
+    const raised = await Promise.all(["Provider", "Region"].map(async (title) => (await workRecords(library).raiseQuestion({ ...ask, title })).id));
     const [first, third] = raised as [string, string];
 
     await withBox(async (box) => {
@@ -76,7 +77,7 @@ test("6.1 · a launch that throws tells \"Question prep failed\" with the launch
         },
         tell: async (fyi) => {
           box.told.push(fyi);
-          await library.recordFyi({ title: fyi.title, what: fyi.what, about: fyi.about, by: fyi.by });
+          await workRecords(library).recordFyi({ title: fyi.title, what: fyi.what, about: fyi.about, by: fyi.by });
         },
       });
       assert.ok(woke.run);
@@ -102,14 +103,14 @@ test("6.1 · a launch that throws tells \"Question prep failed\" with the launch
       assert.deepEqual(woke.concerns?.map(({ run, questions }) => ({ run, questions })), [{ run: launchName, questions: [first] }]);
       assert.deepEqual(woke.standing, []);
       assert.match(woke.said, new RegExp(`Concerns:[\\s\\S]*${launchName}[\\s\\S]*session session-launch-failure[\\s\\S]*diagnostic launch diagnostic`));
-      const fyis = await library.unheardFyis();
+      const fyis = await workRecords(library).unheardFyis();
       assert.deepEqual(
         fyis.map(({ fields }) => ({ title: fields.title, about: fields.about, by: fields.by })).sort((a, b) => a.about.localeCompare(b.about)),
         [first].sort().map((about) => ({ title: "Question prep failed", about, by: "question prep launcher" })),
       );
       for (const { fields } of fyis) assert.match(fields.what, new RegExp(`^launch: .*systemd-run: unit question-prep already exists; session session-launch-failure; diagnostic launch diagnostic; \\[attempt=${launchName}\\]$`));
       for (const id of [first]) {
-        assert.equal(await library.questionPrediction(id), null, "no sealed prediction");
+        assert.equal(await workRecords(library).questionPrediction(id), null, "no sealed prediction");
         assert.equal(((await library.get(id))?.fields as { prep?: unknown } | undefined)?.prep, undefined, "no prep mark");
       }
       assert.deepEqual(await box.pending(), [], "a failed start is not kept to be told again");

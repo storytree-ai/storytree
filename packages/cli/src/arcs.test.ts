@@ -6,6 +6,7 @@ import { claim, openActivityLog, readClaims, release } from "@storytree/session-
 import { parseArgs } from "./door/args.js";
 import type { Context } from "./door/door.js";
 import { ARC_FAMILIES } from "@storytree/arc-surface/verbs";
+import { workRecords } from "@storytree/work-records";
 import { family } from "./door/mount.js";
 import { BuiltCommand, inWorld, testServerUrl, type World } from "./testing/cli.js";
 
@@ -21,8 +22,8 @@ test("arc-surface 3.52 · `arc show` labels listed capabilities as the queue-tim
     const arc = await anArc(world);
     const story = await library.addStory({ title: "Sign up" });
     const capability = await library.addCapability({ story: story.id, title: "Form" });
-    const listed = await library.addIncrement({ arc, title: "Listed", objective: "Build", body: "…", capabilities: [capability.id] });
-    const unchecked = await library.addIncrement({ arc, title: "Unchecked", objective: "Build", body: "…" });
+    const listed = await workRecords(library).addIncrement({ arc, title: "Listed", objective: "Build", body: "…", capabilities: [capability.id] });
+    const unchecked = await workRecords(library).addIncrement({ arc, title: "Unchecked", objective: "Build", body: "…" });
     const initial = await world.run(["arc", "show", arc]);
     assert.equal(initial.code, 0, initial.stderr);
     const section = (text: string, id: string): string => {
@@ -37,7 +38,7 @@ test("arc-surface 3.52 · `arc show` labels listed capabilities as the queue-tim
     assert.match(section(initial.stdout, unchecked.id), /Queue-time capability prediction:\s*not checked/i);
     assert.ok(initial.stdout.includes(taking), initial.stdout);
 
-    const explicit = await library.addIncrement({ arc, title: "Explicit none", objective: "Study", body: "…", noneNeeded: "Library research only" });
+    const explicit = await workRecords(library).addIncrement({ arc, title: "Explicit none", objective: "Study", body: "…", noneNeeded: "Library research only" });
     const shown = await world.run(["arc", "show", arc]);
     assert.equal(shown.code, 0, shown.stderr);
     const none = section(shown.stdout, explicit.id);
@@ -53,9 +54,9 @@ test("arc-surface 3.73 `arc list` names each live arc with the library's state, 
     const library = await world.library();
     const first = await anArc(world);
     const parked = await anArc(world);
-    await library.parkArc(parked);
+    await workRecords(library).parkArc(parked);
     const dated = await anArc(world);
-    await library.parkArc(dated, { until: "2099-01-01" });
+    await workRecords(library).parkArc(dated, { until: "2099-01-01" });
     const retired = await anArc(world);
     await library.retire(retired, "Duplicate plan");
     const today = await aClosedArc(world, localToday());
@@ -63,7 +64,7 @@ test("arc-surface 3.73 `arc list` names each live arc with the library's state, 
     const ran = await world.run(["arc", "list"]);
     assert.equal(ran.code, 0, ran.stderr);
     for (const id of [first, parked, today]) {
-      const view = await library.arcView(id);
+      const view = await workRecords(library).arcView(id);
       const line = ran.stdout.split("\n").find((line) => line.includes(id));
       assert.ok(line?.includes(view!.arc.fields.title) && line.includes(view!.state), ran.stdout);
     }
@@ -111,10 +112,10 @@ test("arc-surface 3.76 `arc show` reads the arc's view once and every hold in on
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const first = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const first = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
     for (const title of ["Form", "Email", "Thanks page"]) {
-      const next = await library.addIncrement({ arc, title, objective: title, body: "…" });
-      await library.addWait(next.id, first.id, "needs the tables");
+      const next = await workRecords(library).addIncrement({ arc, title, objective: title, body: "…" });
+      await workRecords(library).addWait(next.id, first.id, "needs the tables");
     }
     const asked = { arcView: 0, holds: 0, waitHolds: 0, heldOnQuestion: 0 };
     const counted = new Proxy(library, {
@@ -136,14 +137,14 @@ test("arc-surface 3.116 · `arc show` says under each increment which landed inc
     const library = await world.library();
     const [arc, other] = [await anArc(world), await anArc(world)];
     const work = { objective: "Grow", body: "…" };
-    const landed = (title: string) => library.addIncrement({ arc, title, ...work, outcome: { disposition: "landed", pr: "#1", date: "2026-11-01" } });
+    const landed = (title: string) => workRecords(library).addIncrement({ arc, title, ...work, outcome: { disposition: "landed", pr: "#1", date: "2026-11-01" } });
     const [stream, desert] = [await landed("Stream"), await landed("Desert")];
-    const [land, rain] = [await library.addIncrement({ arc, title: "Land", ...work }), await library.addIncrement({ arc, title: "Rain", ...work })];
-    const strip = await library.addIncrement({ arc: other, title: "Strip the stream", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "The stream no longer floods" }, { increment: land.id, extent: "whole", noLongerHolds: "Land is not shaped" }] });
-    const dry = await library.addIncrement({ arc: other, title: "Dry bed", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "No bed either" }] });
-    await library.addIncrement({ arc: other, title: "Still open", ...work, overtakes: [{ increment: rain.id, extent: "whole", noLongerHolds: "Not yet" }] });
-    await library.closeIncrement(strip.id, { disposition: "landed", pr: "#2", date: "2026-11-07" });
-    await library.closeIncrement(dry.id, { disposition: "landed", pr: "#3", date: "2026-11-05" });
+    const [land, rain] = [await workRecords(library).addIncrement({ arc, title: "Land", ...work }), await workRecords(library).addIncrement({ arc, title: "Rain", ...work })];
+    const strip = await workRecords(library).addIncrement({ arc: other, title: "Strip the stream", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "The stream no longer floods" }, { increment: land.id, extent: "whole", noLongerHolds: "Land is not shaped" }] });
+    const dry = await workRecords(library).addIncrement({ arc: other, title: "Dry bed", ...work, overtakes: [{ increment: stream.id, extent: "part", noLongerHolds: "No bed either" }] });
+    await workRecords(library).addIncrement({ arc: other, title: "Still open", ...work, overtakes: [{ increment: rain.id, extent: "whole", noLongerHolds: "Not yet" }] });
+    await workRecords(library).closeIncrement(strip.id, { disposition: "landed", pr: "#2", date: "2026-11-07" });
+    await workRecords(library).closeIncrement(dry.id, { disposition: "landed", pr: "#3", date: "2026-11-05" });
 
     const asked = { arcView: 0, overtakenBy: 0 };
     const counted = new Proxy(library, {
@@ -176,20 +177,20 @@ test("arc-surface 3.116 · `arc show` says under each increment which landed inc
 test("arc-surface 3.77 `arc increment wait --for` makes an increment wait for you, or for an outside event until a check-back day, with a note, and `unwait --for` clears it; a wrong wait is refused readably, with nothing written", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const increment = (await library.addIncrement({ arc: await anArc(world), title: "Ship to TestFlight", objective: "A build testers install", body: "…" })).id;
+    const increment = (await workRecords(library).addIncrement({ arc: await anArc(world), title: "Ship to TestFlight", objective: "A build testers install", body: "…" })).id;
 
     const writing = new Date().toISOString();
     const owner = await world.run(["arc", "increment", "wait", increment, "--for", "owner", "--note", "Sign the Apple developer agreement", "--why", "it unblocks the work"]);
     assert.equal(owner.code, 0, owner.stderr);
     const event = await world.run(["arc", "increment", "wait", increment, "--for", "event", "--note", "Apple reviews build 12", "--check-back", "2099-01-01"]);
     assert.equal(event.code, 0, event.stderr);
-    const signed = { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work", reviewed: readAt((await library.waitsFor(increment))[0]?.reviewed, writing), holds: true };
-    assert.deepEqual(await library.waitsFor(increment), [signed, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01", holds: true }]);
+    const signed = { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work", reviewed: readAt((await workRecords(library).waitsFor(increment))[0]?.reviewed, writing), holds: true };
+    assert.deepEqual(await workRecords(library).waitsFor(increment), [signed, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01", holds: true }]);
     const reranking = new Date().toISOString();
     const ranked = await world.run(["arc", "increment", "wait", increment, "--for", "owner", "--rank", "2"]);
     assert.equal(ranked.code, 0, ranked.stderr);
     assert.match(ranked.stdout, /waits for the owner: Sign the Apple developer agreement\./, "re-ranked, it keeps its note");
-    assert.deepEqual((await library.waitsFor(increment))[0], { ...signed, rank: 2, reviewed: readAt((await library.waitsFor(increment))[0]?.reviewed, reranking) });
+    assert.deepEqual((await workRecords(library).waitsFor(increment))[0], { ...signed, rank: 2, reviewed: readAt((await workRecords(library).waitsFor(increment))[0]?.reviewed, reranking) });
 
     const before = (await library.changesSince(0)).cursor;
     for (const [words, code, said] of [
@@ -207,7 +208,7 @@ test("arc-surface 3.77 `arc increment wait --for` makes an increment wait for yo
 
     const cleared = await world.run(["arc", "increment", "unwait", increment, "--for", "owner", "--reason", "he signed it"]);
     assert.equal(cleared.code, 0, cleared.stderr);
-    assert.deepEqual((await library.waitsFor(increment)).map(({ releaser }) => releaser), ["event"]);
+    assert.deepEqual((await workRecords(library).waitsFor(increment)).map(({ releaser }) => releaser), ["event"]);
   });
 });
 
@@ -215,13 +216,13 @@ test("arc-surface 3.97 `arc increment unwait` and `arc unwait` record the clear'
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const blocker = (await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" })).id;
-    const increment = (await library.addIncrement({ arc, title: "Re-register the dispatcher", objective: "The laptop takes lanes", body: "…" })).id;
+    const blocker = (await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" })).id;
+    const increment = (await workRecords(library).addIncrement({ arc, title: "Re-register the dispatcher", objective: "The laptop takes lanes", body: "…" })).id;
     const other = await anArc(world);
-    await library.addWaitFor(increment, { releaser: "owner", note: "Re-register the laptop's dispatcher", why: "the laptop takes no lanes until he does" });
-    await library.addWait(increment, blocker, "needs the tables");
-    await library.addWait(other, arc, "after the first arc");
-    await library.addWaitFor(increment, { releaser: "event", note: "PR #9 lands", checkBack: "2099-01-01" });
+    await workRecords(library).addWaitFor(increment, { releaser: "owner", note: "Re-register the laptop's dispatcher", why: "the laptop takes no lanes until he does" });
+    await workRecords(library).addWait(increment, blocker, "needs the tables");
+    await workRecords(library).addWait(other, arc, "after the first arc");
+    await workRecords(library).addWaitFor(increment, { releaser: "event", note: "PR #9 lands", checkBack: "2099-01-01" });
     const reasonOf = async (id: string) => (await library.history({ id })).at(-1)?.reason;
 
     const before = (await library.changesSince(0)).cursor;
@@ -242,12 +243,12 @@ test("arc-surface 3.97 `arc increment unwait` and `arc unwait` record the clear'
       assert.equal(ran.code, 0, ran.stderr);
       assert.equal(await reasonOf(id), reason);
     }
-    assert.deepEqual(await library.waitsFor(increment), []);
+    assert.deepEqual(await workRecords(library).waitsFor(increment), []);
     const history = await world.run(["library", "history", increment]);
     assert.match(history.stdout, /he re-registered it on 2026-11-05/, "library history shows why the state changed");
 
-    const claimed = (await library.addIncrement({ arc, title: "Upload", objective: "Ship", body: "…" })).id;
-    await library.addWaitFor(claimed, { releaser: "owner", note: "Sign in", why: "it unblocks the upload" });
+    const claimed = (await workRecords(library).addIncrement({ arc, title: "Upload", objective: "Ship", body: "…" })).id;
+    await workRecords(library).addWaitFor(claimed, { releaser: "owner", note: "Sign in", why: "it unblocks the upload" });
     const finishing = await world.run(["arc", "increment", "unwait", claimed, "--for", "owner", "--claim", "finishing the upload"], { CODEX_THREAD_ID: "codex-reason" });
     assert.equal(finishing.code, 0, finishing.stderr);
     assert.match((await reasonOf(claimed)) ?? "", /finishing the upload/);
@@ -258,8 +259,8 @@ test("arc-surface 3.82 `arc increment wait --for owner` releases the waiting ses
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const increment = (await library.addIncrement({ arc, title: "Ship to TestFlight", objective: "A build testers install", body: "…" })).id;
-    const other = (await library.addIncrement({ arc, title: "Store listing", objective: "Write it", body: "…" })).id;
+    const increment = (await workRecords(library).addIncrement({ arc, title: "Ship to TestFlight", objective: "A build testers install", body: "…" })).id;
+    const other = (await workRecords(library).addIncrement({ arc, title: "Store listing", objective: "Write it", body: "…" })).id;
     const story = await library.addStory({ title: "Release" });
     const capability = (await library.addCapability({ story: story.id, title: "TestFlight upload" })).id;
     const log = await openActivityLog(testServerUrl());
@@ -282,7 +283,7 @@ test("arc-surface 3.82 `arc increment wait --for owner` releases the waiting ses
       assert.equal(unevent.code, 0, unevent.stderr);
       const finishing = await world.run(["arc", "increment", "unwait", increment, "--for", "owner", "--claim", "finishing the upload"], { CODEX_THREAD_ID: "codex-wait" });
       assert.equal(finishing.code, 0, finishing.stderr);
-      assert.deepEqual(await library.waitsFor(increment), []);
+      assert.deepEqual(await workRecords(library).waitsFor(increment), []);
       assert.deepEqual((await held()).sort(), [other, increment].sort(), "it holds the increment from the clear on");
     } finally {
       await log.close();
@@ -294,10 +295,10 @@ test("arc-surface 3.72 `arc show` names each wait for you or an outside event un
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const [sign, review, dns] = await Promise.all(["Ship to TestFlight", "Release", "Point the domain"].map((title) => library.addIncrement({ arc, title, objective: title, body: "…" })));
-    await library.addWaitFor(sign!.id, { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work" });
-    await library.addWaitFor(review!.id, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
-    await library.addWaitFor(dns!.id, { releaser: "event", note: "DNS has propagated", checkBack: today() });
+    const [sign, review, dns] = await Promise.all(["Ship to TestFlight", "Release", "Point the domain"].map((title) => workRecords(library).addIncrement({ arc, title, objective: title, body: "…" })));
+    await workRecords(library).addWaitFor(sign!.id, { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work" });
+    await workRecords(library).addWaitFor(review!.id, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
+    await workRecords(library).addWaitFor(dns!.id, { releaser: "event", note: "DNS has propagated", checkBack: today() });
 
     const ran = await world.run(["arc", "show", arc]);
 
@@ -318,28 +319,28 @@ test("arc-surface 3.78 `arc waits` lists every open increment's waits for you or
     assert.equal(none.text, "No waits for you or an outside event.");
 
     const launch = await anArc(world);
-    const docs = (await library.createArc({ title: "Docs site", intent: "Explain it", endState: "Readers find answers" })).id;
-    const release = await library.addIncrement({ arc: launch, title: "Release", objective: "On the store", body: "…" });
-    const dns = await library.addIncrement({ arc: docs, title: "Point the domain", objective: "docs.example", body: "…" });
-    const sign = await library.addIncrement({ arc: docs, title: "Ship to TestFlight", objective: "A build", body: "…" });
-    const gone = await library.addIncrement({ arc: launch, title: "Old plan", objective: "Dropped", body: "…" });
-    await library.addWaitFor(release.id, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
-    await library.addWaitFor(dns.id, { releaser: "event", note: "DNS has propagated", checkBack: today() });
-    await library.addWaitFor(sign.id, { releaser: "owner", note: "Sign the Apple developer agreement", why: "testers get builds", rank: 1 });
-    const rotate = await library.addIncrement({ arc: launch, title: "Rotate the key", objective: "A fresh key", body: "…" });
-    await library.addWaitFor(rotate.id, { releaser: "owner", note: "Rotate the deploy key", why: "a leaked key can deploy", rank: 2 });
-    await library.addWaitFor(gone.id, { releaser: "owner", note: "Never listed: its increment is closed", why: "it unblocks the work" });
-    const build = await library.addIncrement({ arc: docs, title: "Build the pages", objective: "Pages", body: "…" });
-    const behind = await library.addIncrement({ arc: docs, title: "Approve the launch", objective: "Go", body: "…" });
-    await library.addWait(behind.id, build.id, "needs the pages");
-    await library.addWaitFor(behind.id, { releaser: "owner", note: "Approve the launch once the pages are built", why: "it unblocks the work" });
-    await library.closeIncrement(gone.id, { disposition: "withdrawn", note: "Folded in" });
-    const shelved = (await library.createArc({ title: "Shelved", intent: "Later", endState: "Someday" })).id;
-    const later = await library.addIncrement({ arc: shelved, title: "Tidy the org", objective: "Tidy", body: "…" });
-    const handed = await library.addIncrement({ arc: shelved, title: "Handed over", objective: "Merge", body: "…" });
-    await library.addWaitFor(later.id, { releaser: "owner", note: "Tidy the GitHub organisation", why: "it unblocks the work" });
-    await library.addWaitFor(handed.id, { releaser: "event", note: "PR #9 merges", checkBack: "2099-01-02" });
-    await library.parkArc(shelved);
+    const docs = (await workRecords(library).createArc({ title: "Docs site", intent: "Explain it", endState: "Readers find answers" })).id;
+    const release = await workRecords(library).addIncrement({ arc: launch, title: "Release", objective: "On the store", body: "…" });
+    const dns = await workRecords(library).addIncrement({ arc: docs, title: "Point the domain", objective: "docs.example", body: "…" });
+    const sign = await workRecords(library).addIncrement({ arc: docs, title: "Ship to TestFlight", objective: "A build", body: "…" });
+    const gone = await workRecords(library).addIncrement({ arc: launch, title: "Old plan", objective: "Dropped", body: "…" });
+    await workRecords(library).addWaitFor(release.id, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
+    await workRecords(library).addWaitFor(dns.id, { releaser: "event", note: "DNS has propagated", checkBack: today() });
+    await workRecords(library).addWaitFor(sign.id, { releaser: "owner", note: "Sign the Apple developer agreement", why: "testers get builds", rank: 1 });
+    const rotate = await workRecords(library).addIncrement({ arc: launch, title: "Rotate the key", objective: "A fresh key", body: "…" });
+    await workRecords(library).addWaitFor(rotate.id, { releaser: "owner", note: "Rotate the deploy key", why: "a leaked key can deploy", rank: 2 });
+    await workRecords(library).addWaitFor(gone.id, { releaser: "owner", note: "Never listed: its increment is closed", why: "it unblocks the work" });
+    const build = await workRecords(library).addIncrement({ arc: docs, title: "Build the pages", objective: "Pages", body: "…" });
+    const behind = await workRecords(library).addIncrement({ arc: docs, title: "Approve the launch", objective: "Go", body: "…" });
+    await workRecords(library).addWait(behind.id, build.id, "needs the pages");
+    await workRecords(library).addWaitFor(behind.id, { releaser: "owner", note: "Approve the launch once the pages are built", why: "it unblocks the work" });
+    await workRecords(library).closeIncrement(gone.id, { disposition: "withdrawn", note: "Folded in" });
+    const shelved = (await workRecords(library).createArc({ title: "Shelved", intent: "Later", endState: "Someday" })).id;
+    const later = await workRecords(library).addIncrement({ arc: shelved, title: "Tidy the org", objective: "Tidy", body: "…" });
+    const handed = await workRecords(library).addIncrement({ arc: shelved, title: "Handed over", objective: "Merge", body: "…" });
+    await workRecords(library).addWaitFor(later.id, { releaser: "owner", note: "Tidy the GitHub organisation", why: "it unblocks the work" });
+    await workRecords(library).addWaitFor(handed.id, { releaser: "event", note: "PR #9 merges", checkBack: "2099-01-02" });
+    await workRecords(library).parkArc(shelved);
     const asked = { arcView: 0, arcViews: 0, holds: 0, waitsFor: 0 };
     const counted = new Proxy(library, {
       get(target, key) {
@@ -364,7 +365,7 @@ test("arc-surface 3.78 `arc waits` lists every open increment's waits for you or
     assert.ok(answer.next?.some((step) => step.command.startsWith("storytree arc show")), JSON.stringify(answer.next));
     assert.ok(!(answer.next ?? []).some((step) => step.command.startsWith("storytree arc waits --audit")), JSON.stringify(answer.next));
 
-    await library.closeIncrement(build.id, { disposition: "landed", note: "Built" });
+    await workRecords(library).closeIncrement(build.id, { disposition: "landed", note: "Built" });
     const landed = await verb.act(parseArgs([], [], world.folder), { cwd: world.folder, activityContext: async () => ({ library }) } as unknown as Context);
     const approve = `  - you    Approve the launch once the pages are built (why: it unblocks the work) — ${behind.id}  Approve the launch, on ${docs}  Docs site`;
     assert.equal(landed.text.split("\n")[3], approve, `once the work it waits on lands, it is listed, unranked after the ranked:\n${landed.text}`);
@@ -458,7 +459,7 @@ test("arc-surface 3.99 `arc waits --audit` lists an owner wait whose note names,
 test("arc-surface 3.96 `arc increment unwait --for event --merged <pr>` clears the event wait and marks the owner wait with that merged pull request, which `arc waits --audit` then lists as merged since it was last read, until the owner wait is written again", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const increment = (await library.addIncrement({ arc: await anArc(world), title: "Ship in two pull requests", objective: "Both halves land", body: "…" })).id;
+    const increment = (await workRecords(library).addIncrement({ arc: await anArc(world), title: "Ship in two pull requests", objective: "Both halves land", body: "…" })).id;
     for (const words of [
       ["--for", "owner", "--note", "Turn the setting on", "--why", "the second pull request needs it", "--rank", "1"],
       ["--for", "event", "--note", "PR #173 lands", "--check-back", "2099-01-01"],
@@ -472,10 +473,10 @@ test("arc-surface 3.96 `arc increment unwait --for event --merged <pr>` clears t
     const unpaired = await world.run(["arc", "increment", "unwait", increment, "--for", "owner", "--merged", "173"]);
     assert.equal(unpaired.code, 2, unpaired.stdout);
     assert.match(unpaired.stderr, /--merged goes with --for event/);
-    assert.equal((await library.waitsFor(increment)).length, 2, "a refused unwait clears nothing");
+    assert.equal((await workRecords(library).waitsFor(increment)).length, 2, "a refused unwait clears nothing");
     const cleared = await world.run(["arc", "increment", "unwait", increment, "--for", "event", "--merged", "173"]);
     assert.equal(cleared.code, 0, cleared.stderr);
-    assert.deepEqual((await library.waitsFor(increment)).map(({ releaser, merged }) => ({ releaser, merged })), [{ releaser: "owner", merged: 173 }]);
+    assert.deepEqual((await workRecords(library).waitsFor(increment)).map(({ releaser, merged }) => ({ releaser, merged })), [{ releaser: "owner", merged: 173 }]);
     assert.equal((await library.history({ id: increment })).at(-1)?.reason, "pull request #173 merged", "the merged pull request is the clear's reason");
 
     const audit = await world.run(["arc", "waits", "--audit"]);
@@ -507,13 +508,13 @@ function localToday(): string {
 async function aClosedArc(world: World, date: string): Promise<string> {
   const library = await world.library();
   const arc = await anArc(world);
-  const increment = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
-  await library.closeIncrement(increment.id, { pr: "#1", disposition: "landed", date });
+  const increment = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+  await workRecords(library).closeIncrement(increment.id, { pr: "#1", disposition: "landed", date });
   return arc;
 }
 
 async function anArc(world: World): Promise<string> {
-  const arc = await (await world.library()).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const arc = await workRecords((await world.library())).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
   return arc.id;
 }
 

@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { mounted, type DoorWords, type VerbContext } from "@storytree/library/verbs";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
 
 import { withLibrary } from "./testing/pg.js";
 import { EXPERIMENT_FAMILIES } from "./record/verbs.js";
@@ -27,9 +28,9 @@ test("9.2 · Experiments declares `experiment bench sweep`, a dry run unless giv
   const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   await withTempDir(async (home) => {
     await withLibrary(async (library) => {
-      const arc = await library.createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
+      const arc = await workRecords(library).createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
       const study = (title: string, date: string) =>
-        library.addIncrement({ arc: arc.id, title, objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date } });
+        workRecords(library).addIncrement({ arc: arc.id, title, objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date } });
       const due = await study("Due study", daysAgo(31));
       const fresh = await study("Fresh study", daysAgo(5));
       const lanes = path.join(home, "storytree-lanes");
@@ -73,9 +74,9 @@ test("9.2 · `experiment bench sweep --apply` deletes what is due and its answer
   const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   await withTempDir(async (home) => {
     await withLibrary(async (library) => {
-      const arc = await library.createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
-      const due = await library.addIncrement({ arc: arc.id, title: "Due study", objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date: daysAgo(31) } });
-      const open = await library.addIncrement({ arc: arc.id, title: "Open study", objective: "Run it", body: "Run it." });
+      const arc = await workRecords(library).createArc({ title: "Study", intent: "Run a study", endState: "It closed" });
+      const due = await workRecords(library).addIncrement({ arc: arc.id, title: "Due study", objective: "Run it", body: "Run it.", outcome: { disposition: "landed", pr: "#1", date: daysAgo(31) } });
+      const open = await workRecords(library).addIncrement({ arc: arc.id, title: "Open study", objective: "Run it", body: "Run it." });
       const dueFolder = path.join(home, "storytree-lanes", "due-bench");
       const openFolder = path.join(home, "storytree-experiments", "open-bench");
       for (const [folder, study, name, bytes] of [[dueFolder, due.id, "clone.bin", 4], [openFolder, open.id, "kept.bin", 3]] as const) {

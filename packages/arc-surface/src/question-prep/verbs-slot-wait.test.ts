@@ -7,6 +7,7 @@ import { test } from "node:test";
 import * as leaseCore from "@storytree/leases";
 import type { Library } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import type pg from "pg";
 
 import { ENGINE_SLOTS, NOT_WINDOWS, PREP_PROCESS, PROCESS, RECORD_ARGV, WORDS, cuttingOffOnce, journalsOf, prepWake, queueForSlot, raiseOpen, withCloudPrep, withFakeSystemctl, withFakeSystemdRun, withPoolRecord, withRunner, type DoorJournal } from "./testing/wake-door.js";
@@ -70,7 +71,7 @@ test("6.11, 6.2 · `schedule prep-wake` counts as waiting only an attempt with a
 
         assert.equal(fired.length, 1);
         assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
-        assert.deepEqual(await library.list("fyi"), []);
+        assert.deepEqual(await workRecords(library).listFyis(), []);
       });
     });
   });
@@ -144,7 +145,7 @@ for (const { then, change, left } of [
           assert.deepEqual(await prepTickets(db, second), [slipping.leaseTicket]);
           assert.deepEqual(await slotTickets(db), left === 1 ? [slot] : []);
           assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
-          assert.deepEqual(await library.list("fyi"), []);
+          assert.deepEqual(await workRecords(library).listFyis(), []);
         }, async () => {
           await db.query(change, [slot]);
         });
@@ -184,7 +185,7 @@ test("6.11, 6.2 · `schedule prep-wake` that stops a waiting unit and then canno
 
         assert.deepEqual({ concerns: later.data?.concerns, standing: later.data?.standing, fired: fired.length }, { concerns: [], standing: [], fired: 1 }, later.text);
         assert.deepEqual(await log.lines(context.project, { kinds: ["process-ran"] }), []);
-        assert.deepEqual(await library.list("fyi"), []);
+        assert.deepEqual(await workRecords(library).listFyis(), []);
       });
     });
   });
@@ -212,19 +213,19 @@ test("6.12 · `schedule prep-wake` with no cloud drops a waiting attempt whose q
             attempts.set(id, await attemptFor(box.dir, id));
             slots.set(id, await queueForSlot(db, attempts.get(id)!.name));
           }
-          const predict = (of: Library, id: string) => of.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
+          const predict = (of: Library, id: string) => workRecords(of).predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
           const settle = async (of: Library, id: string) => {
             await predict(of, id);
-            await of.settleQuestion(id, { answer: "Mailgun" });
+            await workRecords(of).settleQuestion(id, { answer: "Mailgun" });
           };
-          const score = (of: Library, id: string) => of.scoreQuestion(id, { prediction: "match", recommendation: "match", by: "lane" });
+          const score = (of: Library, id: string) => workRecords(of).scoreQuestion(id, { prediction: "match", recommendation: "match", by: "lane" });
           await predict(library, prepped);
-          await library.prepQuestion(prepped, { stance: "agrees" });
+          await workRecords(library).prepQuestion(prepped, { stance: "agrees" });
           await predict(library, retired);
-          await library.retireQuestion(retired, "wrong to ask");
+          await workRecords(library).retireQuestion(retired, "wrong to ask");
           await settle(library, scored);
           await score(library, scored);
-          await library.settleQuestion(unpredicted, { answer: "Mailgun" });
+          await workRecords(library).settleQuestion(unpredicted, { answer: "Mailgun" });
           await settle(library, unscored);
           await settle(other, theirScored);
           await score(other, theirScored);

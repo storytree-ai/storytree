@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { claim, openActivityLog, readClaims, type ActivityLog } from "@storytree/session-management";
 import type { Line } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, inWorld, storytree, testServerUrl, type World } from "./testing/cli.js";
 
@@ -46,8 +47,8 @@ async function withRepository(world: World): Promise<string> {
   git(world.folder, "remote", "add", "origin", origin);
   git(world.folder, "push", "origin", "main");
   const library = await world.library();
-  const arc = await library.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
-  return (await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" })).id;
+  const arc = await workRecords(library).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  return (await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" })).id;
 }
 
 test("session-management 5.121 from an agent's shell, `workspace <increment> --reason` makes a worktree on a fresh branch from origin's main and claims the increment for that session on that branch, naming the folder to work in", async () => {
@@ -200,8 +201,8 @@ test("session-management 5.124 Codex prepares app creation then attaches its ret
 test("session-management 5.125 `workspace release` ends the calling session's increment or capability claim without closing or landing the work", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
     const story = await library.addStory({ title: "Sign-up" });
     const capability = await library.addCapability({ story: story.id, title: "Email form" });
     const log = await openActivityLog(testServerUrl());
@@ -221,7 +222,7 @@ test("session-management 5.125 `workspace release` ends the calling session's in
         assert.equal(line?.kind, "released");
         if (line?.kind === "released") assert.deepEqual([line.increment ?? line.capability, line.session], [id, session]);
       }
-      assert.equal((await library.arcView(arc.id))?.increments[0]?.fields.status, "proposal", "released, not closed (5.130)");
+      assert.equal((await workRecords(library).arcView(arc.id))?.increments[0]?.fields.status, "proposal", "released, not closed (5.130)");
     } finally {
       await log.close();
     }
@@ -231,8 +232,8 @@ test("session-management 5.125 `workspace release` ends the calling session's in
 test("session-management 5.130 `workspace release` of an increment's last claim returns the unclosed increment to proposal, keeping its parked date", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
     const log = await openActivityLog(testServerUrl());
     try {
       assert.equal((await claim({ log, library, project: world.project, session: "claude-release", harness: "claude-code" }, increment.id, "building the form")).ok, true);
@@ -277,8 +278,8 @@ test("session-management 5.126 `workspace release` refuses another session's cla
 test("session-management 5.131 `workspace release --holder <session> --reason` is the session manager's release of a quiet session's claim; a live holder's claim is refused", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
     const log = await openActivityLog(testServerUrl());
     try {
       assert.equal((await world.run(["settings", "set", "idle-after", "10m"])).code, 0);
@@ -306,8 +307,8 @@ test("session-management 5.131 `workspace release --holder <session> --reason` i
 test("session-management 5.133 `workspace stale` lists each claimed increment whose holder is quiet, with its holder, last seen and route, and says when none is stale", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "…" });
     const log = await openActivityLog(testServerUrl());
     try {
       assert.equal((await world.run(["settings", "set", "idle-after", "1s"])).code, 0);
@@ -354,10 +355,10 @@ test("session-management 5.124 a Claude Code session attaches the linked worktre
 test("session-management 5.129 work that waits for the owner or an outside event is refused naming what it waits for, its note and its check-back day", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Ship to TestFlight", objective: "A build", body: "…" })).id;
-    await library.addWaitFor(increment, { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work" });
-    await library.addWaitFor(increment, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Ship to TestFlight", objective: "A build", body: "…" })).id;
+    await workRecords(library).addWaitFor(increment, { releaser: "owner", note: "Sign the Apple developer agreement", why: "it unblocks the work" });
+    await workRecords(library).addWaitFor(increment, { releaser: "event", note: "Apple reviews build 12", checkBack: "2099-01-01" });
 
     const ran = await world.run(["workspace", "claim", increment, "--reason", "shipping it"], { CLAUDE_CODE_SESSION_ID: "claude-9" });
 

@@ -12,6 +12,7 @@ import { openActivityLog, type ActivityLog } from "@storytree/session-management
 import type { SessionVerbContext } from "@storytree/session-management/activity/verbs";
 import { SCHEDULE_VERBS } from "@storytree/session-management/schedules/verbs";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 import type pg from "pg";
 
 import type { PrepLeaseGuard } from "./question-prep.js";
@@ -85,9 +86,9 @@ export async function withPoolRecord(projects: readonly { name: string; checkout
 export const ASK = { stakes: "Cost", statement: "Which provider?", context: "We send mail", options: "1. Mailgun 2. SES", recommendation: "Mailgun" };
 
 export async function raiseOpen<const T extends readonly string[]>(library: Library, ...titles: T): Promise<{ -readonly [K in keyof T]: string }> {
-  const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
+  const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent" });
   const ids: string[] = [];
-  for (const title of titles) ids.push((await library.raiseQuestion({ ...ASK, arc: arc.id, title })).id);
+  for (const title of titles) ids.push((await workRecords(library).raiseQuestion({ ...ASK, arc: arc.id, title })).id);
   return ids as { -readonly [K in keyof T]: string };
 }
 

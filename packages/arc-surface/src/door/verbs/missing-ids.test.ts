@@ -6,9 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { connect, type Library } from "@storytree/library";
+import { connect } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbFamilies, type VerbInputs } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -85,8 +86,8 @@ test("3.117 · An arc, increment or question command given an id its library doe
       await storytree.close();
     }
   });
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const open = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const open = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
   const context: ArcVerbContext = { library, sessions: stubSessions({ present: async (_context, asked) => ({ ok: false, refused: "unknown-question", question: asked }) }), project, session: "person:test", folder, writer: { actor: "person:test" } };
 
   const answerTo = (names: readonly string[], name: string, input: Record<string, unknown>, there: ArcVerbContext = context) =>
@@ -111,8 +112,8 @@ test("3.117 · An arc, increment or question command given an id its library doe
     expected[`question ${name}`] = `no question "${question}" in project "${project}"`;
   }
 
-  const other = await library.createArc({ title: "Relaunch", intent: "Ship it again", endState: "It is back" });
-  const elsewhere = await library.addIncrement({ arc: other.id, title: "Sign-up page", objective: "Build it", body: "Steps." });
+  const other = await workRecords(library).createArc({ title: "Relaunch", intent: "Ship it again", endState: "It is back" });
+  const elsewhere = await workRecords(library).addIncrement({ arc: other.id, title: "Sign-up page", objective: "Build it", body: "Steps." });
   const holds: [string, string[], string][] = [
     ["a missing increment", [increment], `no increment "${increment}" in project "${project}"`],
     ["a real increment and then a missing one", [open.id, increment], `no increment "${increment}" in project "${project}"`],
@@ -130,12 +131,12 @@ test("3.117 · An arc, increment or question command given an id its library doe
   process.env.PATH = [folder, PATH ?? ""].join(path.delimiter);
   const story = await library.addStory({ title: "Visitor can sign up" });
   const form = await library.addCapability({ title: "Form", story: story.id });
-  await library.advanceIncrement(open.id, "active");
-  await library.pendChange(open.id, { record: form.id, fields: { description: "Where they type it" } });
-  const goneAsItApplied: Library = { ...library, applyPending: async () => null };
+  await workRecords(library).advanceIncrement(open.id, "active");
+  await workRecords(library).pendChange(open.id, { record: form.id, fields: { description: "Where they type it" } });
+  const goneAsItApplied = { ...library, applyPending: async () => null };
   said["arc increment apply-pending of one gone as it applied"] = await answerTo(["arc", "increment"], "apply-pending", { increment: open.id, pr: "#151" }, { ...context, library: goneAsItApplied });
   expected["arc increment apply-pending of one gone as it applied"] = `no increment "${open.id}" in project "${project}"`;
 
   assert.deepEqual(said, expected);
-  assert.deepEqual(await library.list("question"), [], "no question was raised");
+  assert.deepEqual(await workRecords(library).listQuestions(), [], "no question was raised");
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 import { BuiltCommand, inWorld } from "./testing/cli.js";
+import { workRecords } from "@storytree/work-records";
 
 const command = new BuiltCommand();
 before(() => command.build());
@@ -14,7 +15,7 @@ for (const flag of ["links", "front-cover-of", "capabilities", "stories"] as con
       const stories = await Promise.all(["Sign up", "Sign in"].map((title) => library.addStory({ title })));
       const capabilities = await Promise.all(stories.map((story) => library.addCapability({ story: story.id, title: "Form" })));
       const decisions = await Promise.all(["Mailer", "Hosting"].map((title) => library.recordDecision({ title, text: "Use the service", status: "proposed" })));
-      const arc = await library.createArc({ title: "Launch", intent: "Ship the site", endState: "The site is live" });
+      const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship the site", endState: "The site is live" });
       const ids = (flag === "links" ? decisions : flag === "stories" ? stories : capabilities).map(({ id }) => id);
       const decision = ["adr", "new", "--title", "Launch choices", "--text", "Use these services", "--status", "accepted", "--project", world.project];
       const args = flag === "links"
@@ -37,7 +38,8 @@ for (const flag of ["links", "front-cover-of", "capabilities", "stories"] as con
       const accepted = await world.run([...args, `--${flag}`, ` ${ids.join(", ")} `, ...why]);
       assert.equal(accepted.code, 0, accepted.stderr);
       const kind = flag === "links" || flag === "front-cover-of" ? "decision" : flag === "capabilities" ? "increment" : "arc";
-      const created = (await library.list(kind)).find(({ id }) => accepted.stdout.includes(id));
+      const listed = kind === "decision" ? await library.list(kind) : kind === "increment" ? await workRecords(library).listIncrements() : await workRecords(library).listArcs();
+      const created = listed.find(({ id }) => accepted.stdout.includes(id));
       assert.ok(created, accepted.stdout);
       assert.deepEqual((created.fields as Record<string, unknown>)[flag === "front-cover-of" ? "frontCoverOf" : flag], ids);
     });

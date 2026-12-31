@@ -3,7 +3,8 @@ import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
-import type { DayWindow, Line } from "@storytree/library";
+import type { Line } from "@storytree/library";
+import type { DayWindow } from "../work-states/work-reads.js";
 import { readBoard } from "./reads.js";
 import { watchBoard } from "./live-board.js";
 import type { BoardSnapshot } from "./board.js";

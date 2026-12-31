@@ -1,5 +1,6 @@
 import type { Library, Line, NewLine, WriteOptions } from "@storytree/library";
 import { CaptureError, frictionRecords, recordFriction, reinforceFriction } from "@storytree/friction";
+import { workRecords } from "@storytree/work-records";
 
 import { checkDoors } from "./doors-check.js";
 import { handedOver, namesOf, reviewTitle } from "./handed-over.js";
@@ -162,7 +163,7 @@ async function queueReviews(world: LearnerWorld, cuts: readonly CutGroup[], sess
   for (const { group, verbs } of cuts) {
     const fresh = notHandedOver(group, verbs);
     if (fresh.length === 0) continue;
-    const increment = await world.library.addIncrement({
+    const increment = await workRecords(world.library).addIncrement({
       arc: world.arcs.cuts,
       ...reviewText(world, group, fresh, sessions),
       noneNeeded: "The review decides which of these verbs are cut, kept or merged, so no capability can be predicted before it has.",

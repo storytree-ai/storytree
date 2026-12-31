@@ -276,6 +276,9 @@ importers:
       '@storytree/ci-health':
         specifier: workspace:*
         version: link:../../../packages/ci-health
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../../../packages/contract-health
       '@storytree/leases':
         specifier: workspace:*
         version: link:../../../packages/leases
@@ -666,6 +669,9 @@ importers:
       '@storytree/base-dev-loop':
         specifier: workspace:*
         version: link:../base-dev-loop
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/friction':
         specifier: workspace:*
         version: link:../friction
@@ -843,6 +849,28 @@ importers:
       '@storytree/ci-harvest':
         specifier: workspace:*
         version: link:../ci-harvest
+      '@storytree/test-waits':
+        specifier: workspace:*
+        version: link:../test-waits
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.13.6
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  packages/contract-health:
+    dependencies:
+      '@storytree/library':
+        specifier: workspace:*
+        version: link:../library
+    devDependencies:
+      '@storytree/local-postgres':
+        specifier: workspace:*
+        version: link:../local-postgres
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../test-waits
@@ -1198,6 +1226,9 @@ importers:
       '@babel/parser':
         specifier: ^7.29.9
         version: 7.29.9
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/file-replacement':
         specifier: workspace:*
         version: link:../file-replacement
@@ -1531,6 +1562,9 @@ importers:
       '@storytree/code-measures':
         specifier: workspace:*
         version: link:../code-measures
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/evidence-seed':
         specifier: workspace:*
         version: link:../evidence-seed
@@ -1614,6 +1648,9 @@ importers:
 
   packages/session-management:
     dependencies:
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../contract-health
       '@storytree/file-replacement':
         specifier: workspace:*
         version: link:../file-replacement

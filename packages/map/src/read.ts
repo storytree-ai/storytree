@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { affectedProject, changedOnMain, movedInFactory, namedOnMain, type AffectedOptions, type FactoryOf } from "./affected.js";
-import type { AnnotatedTree, HealthWorkItem, Library } from "@storytree/library";
+import type { Library } from "@storytree/library";
 import { readFile } from "node:fs/promises";
 import { codeSurveyReader, surveyCodeName, type ImportedFolder } from "./code-survey/read-survey.js";
 import { pinWorldOf, type PinWorld } from "./pins/pins.js";
@@ -11,6 +11,8 @@ import { focus, formatFocus, type FocusAnswer, type FocusOptions } from "./focus
 import { crossingsOf, formatCrossing, type CrossingAnswer, type CrossingOptions } from "./code-survey/crossings.js";
 import { formatLinks, linksOf, type LinksAnswer } from "./code-survey/links.js";
 import { capabilityTreeOf, formatCapabilityTree, type CapabilityTree } from "./capability-tree.js";
+import { planWithHealth, worklistWithHealth } from "./code-survey/plan-health.js";
+import type { AnnotatedTree, HealthWorkItem } from "./code-survey/plan-health.js";
 
 type PlanReader = Pick<Library, "projectTree">;
 
@@ -34,7 +36,7 @@ function topOf(folder: string): Promise<string> {
 }
 
 export async function branchPlan(library: PlanReader, folder: string): Promise<AnnotatedTree> {
-  return library.projectTree({ pendingOf: incrementOfBranch(await branchAt(folder)) });
+  return planWithHealth(library, { pendingOf: incrementOfBranch(await branchAt(folder)) });
 }
 
 function onBranch(library: PlanReader, folder: string): PlanReader {
@@ -121,12 +123,12 @@ export type { CrossingAnswer, CrossingOptions, ImportedFolder, LinksAnswer };
 
 const MAIN_READ_BACK = 24 * 60 * 60 * 1000;
 
-export async function healthWorklistAt(library: Pick<Library, "projectTree" | "healthWorklist">, folder: string, factoryOf?: FactoryOf): Promise<HealthWorkItem[]> {
-  const tree = await library.projectTree();
+export async function healthWorklistAt(library: Pick<Library, "projectTree"> & Parameters<typeof worklistWithHealth>[0], folder: string, factoryOf?: FactoryOf): Promise<HealthWorkItem[]> {
+  const tree = await planWithHealth(library);
   const [changed, plugins] = await Promise.all([changedOnMain(tree.stories, folder, { within: MAIN_READ_BACK }), movedInFactory(tree.stories, factoryOf)]);
-  const offered = await library.healthWorklist({ changed, plugins });
+  const offered = await worklistWithHealth(library, { changed, plugins });
   const unnamed = new Set(offered.flatMap(({ why, waits }) => (waits === undefined && why.reason === "no test names it" ? why.contracts : [])));
   if (unnamed.size === 0) return offered;
   const named = await namedOnMain(tree, folder, unnamed);
-  return named === undefined || named.contracts.length === 0 ? offered : library.healthWorklist({ changed, plugins, named });
+  return named === undefined || named.contracts.length === 0 ? offered : worklistWithHealth(library, { changed, plugins, named });
 }

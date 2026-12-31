@@ -1,10 +1,11 @@
 import path from "node:path";
 
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 
 import { readersReady, type SourceFile } from "./code-survey.js";
 import { CEILING, CROSSING_NOTE } from "./crossings.js";
 import { importedLinks, manifestsOf } from "./drawing.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 type Named = { readonly id: string; readonly title: string };
 

@@ -1,4 +1,5 @@
 import { checkoutOf, reach } from "./reach.mjs";
+import { contractHealth } from "@storytree/contract-health";
 import { workRecords } from "@storytree/work-records";
 
 const { openActivityLog } = await reach(checkoutOf(), "@storytree/session-management");
@@ -29,7 +30,7 @@ export async function seedLagProject(storytree, url, project, size = "standard",
       await library.recordDecision({ status: "accepted", title: `Founding ${s + 1}.${c + 1}`, text: "Why it is shaped so", frontCoverOf: capability.id });
       for (let k = 0; k < seed.contractsPerCapability; k++) {
         const contract = await library.addContract({ title: `Promise ${s + 1}.${c + 1}.${k + 1}`, capability: capability.id });
-        await library.recordVerified(contract.id, "passing", { by: "lag seed" });
+        await contractHealth(library).recordVerified(contract.id, "passing", { by: "lag seed" });
       }
     }
   }
@@ -57,4 +58,17 @@ export function describeSize(size = "standard") {
   const seed = seedSize(size);
   const capabilities = Array.from({ length: seed.stories }, (_, s) => capabilitiesOf(seed, s)).reduce((sum, n) => sum + n, 0);
   return `${seed.arcs} arcs x ${seed.incrementsPerArc} increments, a question each; ${seed.stories} stories, ${capabilities} capabilities x ${seed.contractsPerCapability} contracts; ${seed.sessions} sessions, ${seed.logLines} log lines`;
+}
+
+export async function newsSource(storytree, project) {
+  const library = await storytree.openProject(project);
+  const contracts = (await library.list("contract"))
+    .map(({ id, fields }) => ({ id, title: fields?.title ?? id }))
+    .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+  if (contracts.length === 0) throw new Error(`the seeded project ${project} holds no contract to report on`);
+  return { library, contracts };
+}
+
+export function reportNews({ library, contracts }, n) {
+  return contractHealth(library).reportHealth(contracts[n % contracts.length].id, n % 2 === 0 ? "failing" : "passing");
 }

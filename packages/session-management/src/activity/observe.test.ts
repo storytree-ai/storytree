@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect, type Line } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
@@ -86,7 +87,7 @@ test("2.5 · `activity observe --record` records its reading as the contract's l
       await assert.rejects(observe.act({ record: contract.id, freshness: "2d" }, context, WORDS), VerbRefusal, "the freshness is the contract's own");
       const recorded = await observe.act({ record: contract.id }, context, WORDS);
       assert.match(recorded.text, /in the last 1 day.*\. Recorded as contract_[0-9a-f]+'s live reading\.$/);
-      const verified = (await library.health(contract.id)).verified;
+      const verified = (await contractHealth(library).health(contract.id)).verified;
       assert.equal(verified.state, "passing");
       assert.equal(verified.by, "the activity watcher");
       assert.match(verified.note ?? "", /^2 machines wrote .*laptop 1 line .*mint 1 line .*, taken on /);
@@ -115,7 +116,7 @@ test("2.27 · a live reading recorded on an id the library does not hold, never 
         assert.equal(await refused(id), `${id} is no contract in project "${library.name}": give the id of a contract proved by observability as proof.`);
       }
       assert.equal(await refused(story.id), `${story.id} is no contract: give the id of a contract proved by observability as proof.`);
-      for (const id of ["contract_000000000000", retired.id, story.id]) assert.deepEqual(await library.healthHistory(id), [], id);
+      for (const id of ["contract_000000000000", retired.id, story.id]) assert.deepEqual(await contractHealth(library).healthHistory(id), [], id);
     });
   });
 });

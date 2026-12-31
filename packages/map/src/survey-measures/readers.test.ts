@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "../code-survey/plan-health.js";
 
 import type { SurveyBenchmark } from "./benchmark.js";
 import { SURVEY_MEASURE_READERS, surveyMeasureReaders } from "./readers.js";

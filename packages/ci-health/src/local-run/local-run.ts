@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { AnnotatedTree, Library } from "@storytree/library";
+import { contractHealth } from "@storytree/contract-health";
+import type { Library } from "@storytree/library";
 import { commandAt, commandWords } from "@storytree/session-management/leading-words";
 
 import { commitOf, filesIn, runTests, type RunTests } from "../plugin-run/plugin-run.js";
@@ -19,6 +20,8 @@ export interface RedCapability {
   id: string;
   title: string;
 }
+
+type AnnotatedTree = Awaited<ReturnType<ReturnType<typeof contractHealth<Library>>["projectTree"]>>;
 
 function readByCi(tree: AnnotatedTree): boolean {
   return tree.stories.some(({ capabilities, edges }) =>
@@ -62,7 +65,7 @@ export async function recordLocalTests({ library, folder, run = runTests }: { li
   const tests = testCommandOf(folder);
   if ("why" in tests) return { written: false, why: tests.why };
   const { command, reads } = tests;
-  const tree = await library.projectTree();
+  const tree = await contractHealth(library).projectTree();
   if (readByCi(tree)) return { written: false, why: "This project's tests run in its CI, and storytree holds CI's reading of them, so its verified health is read from there: run storytree health ci. A local run writes nothing over it." };
 
   const files = filesIn(folder);
@@ -77,7 +80,7 @@ export async function recordLocalTests({ library, folder, run = runTests }: { li
   const written = await recordHealth(library, new Map([...tested.keys()].map((id) => [id, id])), tested, writer);
   await recordUnclaimed(library, tree, await unclaimedVerdicts(tree, files, unmatched), writer);
   const notChecked = [...tested.values()].filter(({ state }) => state === "not-checked").length;
-  const red = (await library.projectTree()).stories
+  const red = (await contractHealth(library).projectTree()).stories
     .filter(({ mapped }) => mapped !== undefined)
     .flatMap(({ capabilities }) => capabilities.filter(({ health }) => health.verified.state === "failing").map(({ id, title }) => ({ id, title })));
   return { written: true, command, ...(commit === undefined ? {} : { commit }), tests: results.length, unmatched: unmatched.length, passing: written.passing, failing: written.failing, notChecked, red };

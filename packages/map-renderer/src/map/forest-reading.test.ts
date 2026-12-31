@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { type News, type Timers } from "@storytree/forest/page-reading";
-import type { AnnotatedTree } from "@storytree/library";
 
 import { forestReading } from "@storytree/forest";
+
+type AnnotatedTree = Parameters<Parameters<typeof forestReading>[0]["onTree"]>[0];
 
 const tree: AnnotatedTree = { arcs: [], stories: [] } as unknown as AnnotatedTree;
 

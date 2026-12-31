@@ -3,9 +3,11 @@ import { test } from "node:test";
 
 import { workStates } from "@storytree/arc-surface";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 import { forestScene } from "@storytree/forest";
 import { drawnScene } from "./drawn-scene.js";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, status: CapabilityWord, covers: string[], more: { dependsOn?: string[]; parkedOn?: { arc: string; title: string }[] } = {}) =>

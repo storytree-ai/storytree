@@ -6,10 +6,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { AnnotatedTree, SchemaRecord } from "@storytree/library";
+import type { SchemaRecord } from "@storytree/library";
 import { removeTemp } from "@storytree/test-waits";
 
 import { forestPageAnswers } from "@storytree/forest/code-survey";
+
+type AnnotatedTree = NonNullable<ReturnType<Parameters<(typeof forestPageAnswers)[0]>[0]["treeRead"]>>;
 
 const tree = { arcs: [], stories: [] } as unknown as AnnotatedTree;
 

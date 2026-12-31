@@ -3,13 +3,15 @@ import { test } from "node:test";
 import { Quaternion, Vector3, type Mesh } from "three";
 
 import { workStates } from "@storytree/arc-surface";
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 import { claimTints, forestScene, topCapability } from "@storytree/forest";
 import { nestedLayout, regionOf, territories, territoryAt } from "@storytree/forest/territories";
 import { ClaimMarks } from "./claim-flag.js";
 import { capabilityPlates } from "./nameplates.js";
 import { openWorkMarks, ringedCapabilities } from "./open-work.js";
 import { besideOpen, memberTops, OpenedTopMarks, pickedCapability, pickedOnTops, pickResolved, rolledToTops } from "./top-marks.js";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const explored = (id: string, covers: string) => ({ id, title: covers, dependsOn: [], proposed: false, status: "healthy" as const, contracts: [], health, covers: [covers] });

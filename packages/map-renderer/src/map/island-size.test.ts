@@ -10,7 +10,11 @@ import { SHEET_RADIUS } from "@storytree/forest-world/planet";
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import { drawnScene } from "./drawn-scene.js";
 import { sheetLayout } from "./sheet-navigation.js";
-import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
+type AnnotatedStory = AnnotatedTree["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const capability = (id: string) => ({ id, title: id, dependsOn: [], proposed: true, status: "proposed" as const, contracts: [], health });

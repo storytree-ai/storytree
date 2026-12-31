@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Color, DoubleSide, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Quaternion, Raycaster, SphereGeometry, SRGBColorSpace, Vector2, Vector3 } from "three";
 import { workStates } from "@storytree/arc-surface";
 import { forestDrawn, forestScene, MAPPED_ISLAND_CAP, MIN_ISLAND_AREA, storyNodes } from "@storytree/forest";
-import type { AnnotatedTree, Change } from "@storytree/library";
+import type { Change } from "@storytree/library";
 import { globeFraming, globeHover, isGlobeDrag, markerSpot, markersApart, pickGlobe, pickIsland } from "./planet-navigation.js";
 import { sheetLayout, sheetMarkers } from "./sheet-navigation.js";
 import { drawnScene } from "./drawn-scene.js";
@@ -13,6 +13,8 @@ import { lightTerritories, MAPPED_FILL, PARKED_FILL, territoryLand, WORD_FILL } 
 import type { CapabilityWord } from "@storytree/forest-world/scene";
 import { ClaimMarks } from "./claim-flag.js";
 import { territories } from "@storytree/forest/territories";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
 
 test("3.12 hovering an eligible artifact shows its title and pointer in either mode; empty space clears both", () => {
   const world = new Group();

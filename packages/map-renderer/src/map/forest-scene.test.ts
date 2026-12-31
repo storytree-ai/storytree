@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedCapability, AnnotatedStory, AnnotatedTree, Change, Line, NewLine } from "@storytree/library";
+import type { Change, Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 
 import { changedIslands, forestDrawn, forestScene } from "@storytree/forest";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
+type AnnotatedStory = AnnotatedTree["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
 
 const NO_HEALTH = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 

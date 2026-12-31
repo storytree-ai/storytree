@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, Change, HealthState } from "@storytree/library";
+import type { Change } from "@storytree/library";
 
 import { storyNodes, type StoryNode } from "@storytree/forest";
+
+type AnnotatedStory = Parameters<typeof storyNodes>[0]["stories"][number];
+type HealthState = AnnotatedStory["health"]["reported"]["state"];
 
 class Project {
   readonly #stories: AnnotatedStory[] = [];

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { workStates } from "@storytree/arc-surface";
-import type { AnnotatedCapability, AnnotatedStory, Change, NewLine } from "@storytree/library";
+import type { Change, NewLine } from "@storytree/library";
 import { forestDescriptors, GROUND_PER_PLACE, GROUND_PER_WORLD_UNIT, islandReach, statusOf, type Descriptor3D, type InstanceDescriptor } from "@storytree/forest-world";
 
 import { parcelCellsFrom } from "@storytree/forest-world/geometry";
@@ -10,6 +10,9 @@ import { PLACE_WIDTH } from "@storytree/forest-world/scene";
 
 import { forestScene } from "@storytree/forest";
 import { drawnScene } from "./drawn-scene.js";
+
+type AnnotatedStory = Parameters<typeof forestScene>[0]["stories"][number];
+type AnnotatedCapability = AnnotatedStory["capabilities"][number];
 
 const NO_HEALTH = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 

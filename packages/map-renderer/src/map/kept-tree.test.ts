@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AnnotatedTree } from "@storytree/library";
 import type { StorySurvey } from "@storytree/library";
 import { drawingOf, keptDrawing, keptTree } from "@storytree/forest";
+
+type AnnotatedTree = Parameters<typeof drawingOf>[0];
 
 const tree: AnnotatedTree = { arcs: [{ id: "arc_1" }] as AnnotatedTree["arcs"], stories: [{
   id: "story_1", title: "The library", health: { reported: { state: "not-checked" }, verified: { state: "passing" } },

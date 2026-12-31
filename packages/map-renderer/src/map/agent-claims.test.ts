@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedStory, AnnotatedTree, Line, NewLine } from "@storytree/library";
+import type { Line, NewLine } from "@storytree/library";
 import { workStates } from "@storytree/arc-surface";
 import { logReading } from "@storytree/session-management/readings";
 
 import { type ClaimRow, grove, sessionWisps } from "@storytree/forest";
 
+type AnnotatedStory = Parameters<typeof grove>[0];
+
 const START = Date.UTC(2026, 8, 27, 12);
 const MINUTE = 60_000;
 const health = { reported: { state: "not-checked" }, verified: { state: "not-checked" } } as const;
-const tree: AnnotatedTree = { arcs: [], stories: [
+const tree: { arcs: []; stories: AnnotatedStory[] } = { arcs: [], stories: [
   { id: "signup", title: "Sign-up", health, capabilities: ["email_form", "password"].map(id => ({ id, title: id, dependsOn: [], proposed: true, status: "proposed" as const, contracts: [], health })) },
   { id: "billing", title: "Billing", health, capabilities: [{ id: "invoice", title: "invoice", dependsOn: [], proposed: true, status: "proposed" as const, contracts: [], health }] },
 ] };

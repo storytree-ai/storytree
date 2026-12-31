@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Group, Mesh, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
 import { workStates } from "@storytree/arc-surface";
 import { forestScene, storyNodes } from "@storytree/forest";
-import type { AnnotatedTree, Change } from "@storytree/library";
+import type { Change } from "@storytree/library";
 import { applySheetEye, plateTransform, SHEET_FOV, SHEET_RADIUS, SHEET_TILT, sheetEyeZoom, sheetSpot, SHIPPED_ELEVATION_DEG, type SheetPoint } from "@storytree/forest-world/planet";
 import { createGlobeGuide, type GlobePose } from "./globe-guide.js";
 import { focusRotation, markersApart, markerSpot } from "./planet-navigation.js";
@@ -13,6 +13,8 @@ import { sheetPoint } from "@storytree/forest-world/planet";
 import { STORY_PLATE_WIDTH } from "./nameplates.js";
 import * as navigation from "./sheet-navigation.js";
 import { islandCoastReach } from "@storytree/forest-world/geometry";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const size = { width: 1440, height: 960 };

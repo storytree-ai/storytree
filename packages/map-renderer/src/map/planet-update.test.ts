@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { workStates } from "@storytree/arc-surface";
 import { forestScene, type ForestScene, type Island, type SessionWisp } from "@storytree/forest";
-import type { AnnotatedTree } from "@storytree/library";
 import type { PinReading } from "@storytree/map/pins";
 import { fc, propertyCheck } from "@storytree/property-checks";
 import { claimsInside, claimsOn, nextScene, sameWisps } from "./planet-update.js";
 import { oncePerFrame } from "./planet-navigation.js";
+
+type AnnotatedTree = Parameters<typeof forestScene>[0];
 
 const health = { reported: { state: "not-checked" as const }, verified: { state: "not-checked" as const } };
 const tree = (title: string): AnnotatedTree => ({ arcs: [], stories: [

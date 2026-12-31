@@ -51,6 +51,88 @@ test("1.1 openProject creates the project's database and its tables, and gives a
   });
 });
 
+interface PlanNode {
+  readonly "Node Type": string;
+  readonly "Relation Name"?: string;
+  readonly "Index Name"?: string;
+  readonly "Actual Loops": number;
+  readonly "Actual Rows": number;
+  readonly "Rows Removed by Filter"?: number;
+  readonly Plans?: readonly PlanNode[];
+}
+
+function nodesOf(node: PlanNode): PlanNode[] {
+  return [node, ...(node.Plans ?? []).flatMap(nodesOf)];
+}
+
+test("1.1 · a project set up before retired history entries were indexed reads its retired questions, oldest first, after its next open by a plan that neither scans record_event sequentially nor goes through a quarter of it", async () => {
+  const name = uniqueProjectName();
+  const entries = 40_000;
+  const every = 500;
+  await withOwnedStorytree(name, async (storytree, ownerUrl) => {
+    const project = await storytree.openProject(name);
+    await withTestClient((client) => client.query(`
+      DO $$
+      DECLARE added record;
+      BEGIN
+        FOR added IN SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'record_event' AND indexname NOT IN ('record_event_pkey', 'record_event_record_id_idx') LOOP
+          EXECUTE format('DROP INDEX public.%I', added.indexname);
+        END LOOP;
+      END $$;
+      DELETE FROM library_meta WHERE key = 'schema'`), databaseOf(name));
+    await project.pool.query(
+      `INSERT INTO record_event (record_id, type, action, record)
+       SELECT id, type, action, jsonb_build_object('id', id, 'type', type, 'version', 1, 'fields', jsonb_build_object('title', repeat('x', 400)), 'createdAt', '2026-01-01T00:00:00.000Z', 'updatedAt', '2026-01-01T00:00:00.000Z')
+         FROM (
+           SELECT n, type, action, type || '_' || lpad(n::text, 12, '0') AS id
+             FROM (
+               SELECT n,
+                      CASE WHEN n % $2 = 0 THEN 'question' WHEN n % $2 = $2 / 2 THEN 'note' WHEN n % 2 = 0 THEN 'question' ELSE 'increment' END AS type,
+                      CASE WHEN n % $2 = 0 OR n % $2 = $2 / 2 THEN 'retired' ELSE 'updated' END AS action
+                 FROM generate_series(1, $1::int) AS n
+             ) AS planned
+         ) AS seeded
+        ORDER BY n`,
+      [entries, every],
+    );
+
+    const later = await connect({ url: ownerUrl });
+    try {
+      const reopened = await later.openProject(name);
+      await reopened.pool.query("ANALYZE record_event");
+      const query = reopened.pool.query.bind(reopened.pool) as (...asked: unknown[]) => Promise<unknown>;
+      const sent: unknown[][] = [];
+      reopened.pool.query = ((...asked: unknown[]) => {
+        sent.push(asked);
+        return query(...asked);
+      }) as typeof reopened.pool.query;
+      const retired = await reopened.records.history({ types: ["question"], actions: ["retired"] });
+      reopened.pool.query = query as typeof reopened.pool.query;
+
+      assert.deepEqual(
+        retired.map((entry) => entry.recordId),
+        Array.from({ length: entries / every }, (_, i) => `question_${String((i + 1) * every).padStart(12, "0")}`),
+        "the retired questions, oldest first",
+      );
+      const reads = sent.filter(([text]) => typeof text === "string" && /FROM record_event/.test(text));
+      assert.equal(reads.length, 1, "one statement reads the history");
+      const [text, values] = reads[0] as [string, unknown[]];
+      const { rows } = await reopened.pool.query<{ "QUERY PLAN": { Plan: PlanNode }[] }>(`EXPLAIN (ANALYZE, FORMAT JSON) ${text}`, values);
+      const plan = nodesOf(rows[0]!["QUERY PLAN"][0]!.Plan);
+      const shown = plan.map((node) => `${node["Node Type"]} ${node["Index Name"] ?? node["Relation Name"] ?? ""} rows=${node["Actual Rows"]} removed=${node["Rows Removed by Filter"] ?? 0}`).join("; ");
+      const scans = plan.filter((node) => node["Relation Name"] === "record_event");
+      assert.ok(scans.length > 0, `the plan reads record_event: ${shown}`);
+      for (const node of scans) {
+        assert.notEqual(node["Node Type"], "Seq Scan", `record_event is not scanned sequentially: ${shown}`);
+        const touched = (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) * node["Actual Loops"];
+        assert.ok(touched < entries / 4, `the read went through ${touched} of the ${entries} history entries: ${shown}`);
+      }
+    } finally {
+      await later.close();
+    }
+  });
+});
+
 test("1.1 · a project made under its own owner role and left behind on schema is not changed by another account's open, which is refused for want of rights, and only its owner's open upgrades it", async () => {
   const name = uniqueProjectName();
   await withOwnedStorytree(name, async (storytree, ownerUrl) => {

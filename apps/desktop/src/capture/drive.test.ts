@@ -131,3 +131,31 @@ test("14.24 · an app still tidying up when its graceMs runs out is ended before
   assert.equal(alive(pid), false, "the app is gone");
   assert.equal(existsSync(path.join(home, "tidied")), false, "the app was ended before it finished tidying");
 });
+
+const LONG_LIMIT_MS = 60_000;
+
+async function rejectionWhenTheAppEndsItself(t: TestContext, script: string): Promise<{ message: string; tookMs: number }> {
+  const { driveApp } = await import("./drive.js");
+  const home = mkdtempSync(path.join(tmpdir(), "drive-app-"));
+  t.after(() => removeTemp(home));
+  const started = performance.now();
+  const driven = driveApp({ timeoutMs: LONG_LIMIT_MS, home, command: process.execPath, args: ["-e", script] }, () => new Promise<never>(() => {}));
+  const message = await driven.then(() => assert.fail("the drive was not rejected"), (error: Error) => error.message);
+  return { message, tookMs: performance.now() - started };
+}
+
+for (const code of [73, 0]) {
+  test(`14.33 · a drive whose app exits with code ${code} before the drive ends is rejected well before its limit, naming that code`, { timeout: 120_000 }, async t => {
+    const { message, tookMs } = await rejectionWhenTheAppEndsItself(t, `process.exit(${code})`);
+    assert.match(message, /exited before the drive ended/);
+    assert.match(message, new RegExp(`\\b${code}\\b`));
+    assert.ok(tookMs < LONG_LIMIT_MS / 2, `rejected after ${tookMs} ms of a ${LONG_LIMIT_MS} ms limit`);
+  });
+}
+
+test("14.33 · a drive whose app is ended by a signal before the drive ends is rejected well before its limit, naming the signal", { timeout: 120_000, skip: process.platform === "win32" && "platform:posix: Windows reports an exit code, never a signal, for an app that ends itself" }, async t => {
+  const { message, tookMs } = await rejectionWhenTheAppEndsItself(t, `process.kill(process.pid, "SIGUSR2"); setInterval(() => {}, 1000);`);
+  assert.match(message, /exited before the drive ended/);
+  assert.match(message, /\bSIGUSR2\b/);
+  assert.ok(tookMs < LONG_LIMIT_MS / 2, `rejected after ${tookMs} ms of a ${LONG_LIMIT_MS} ms limit`);
+});

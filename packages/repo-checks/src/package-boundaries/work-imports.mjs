@@ -9,7 +9,6 @@ const GROUPS = ["packages", "apps", "factory/plugins"];
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const TAKES_LIBRARY = /^@storytree\/library(?:\/|$)/;
 const NOT_SOURCE = /^(?:node_modules|dist|\..*)$/;
-const RE_EXPORTS_ALL = /export\s*\*/;
 const FUNCTION = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 const OPENS_SCOPE = /^(?:Program|BlockStatement|StaticBlock|TSModuleBlock|SwitchStatement|ForStatement|ForInStatement|ForOfStatement|CatchClause|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
 const WRAPPER = /^(?:ParenthesizedExpression|TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|TSTypeAssertion)$/;
@@ -17,12 +16,11 @@ const WRAPPER = /^(?:ParenthesizedExpression|TSAsExpression|TSSatisfiesExpressio
 export function workImportProblems(root) {
   const handed = workNames(root);
   const work = new Set([...handed.values()].flat());
-  if (work.size === 0) return [];
   const problems = new Set();
   for (const file of GROUPS.flatMap((group) => sourceFiles(root, group))) {
     if (OWNERS.some((owner) => file.startsWith(`${owner}/`))) continue;
     const text = readFileSync(path.join(root, file), "utf8");
-    if (!text.includes("@storytree/library") || (!RE_EXPORTS_ALL.test(text) && ![...work].some((name) => text.includes(name)))) continue;
+    if (!text.includes("@storytree/library")) continue;
     for (const name of namesTaken(file, text, handed)) {
       if (work.has(name)) problems.add(`${file} takes ${name} from The library's work records: take it through Work records (@storytree/work-records) instead`);
     }
@@ -45,7 +43,7 @@ function sourceFiles(root, folder) {
   });
 }
 
-const literal = (node) => (node?.type === "Literal" && typeof node.value === "string" ? node.value : undefined);
+const literal = (node) => (node?.type === "Literal" ? node.value : undefined);
 const nameOf = (node) => node?.name ?? literal(node);
 const fromLibrary = (node) => TAKES_LIBRARY.test(literal(node) ?? "");
 
@@ -72,7 +70,7 @@ function thenOf(node) {
 
 function keysTaken(pattern) {
   if (pattern?.type !== "ObjectPattern") return [];
-  return pattern.properties.filter((property) => property.type === "Property").map((property) => nameOf(property.key));
+  return pattern.properties.map((property) => nameOf(property.key));
 }
 
 function namesTaken(file, text, handed) {
@@ -85,7 +83,7 @@ function namesTaken(file, text, handed) {
   const taken = (node, scope) => {
     switch (node.type) {
       case "ImportDeclaration":
-        return fromLibrary(node.source) ? node.specifiers.filter((one) => one.type === "ImportSpecifier").map((one) => nameOf(one.imported)) : [];
+        return fromLibrary(node.source) ? node.specifiers.map((one) => nameOf(one.imported)) : [];
       case "ExportNamedDeclaration":
         return fromLibrary(node.source) ? node.specifiers.map((one) => nameOf(one.local)) : [];
       case "ExportAllDeclaration":
@@ -117,15 +115,13 @@ function namesTaken(file, text, handed) {
     }
     if (node === null || typeof node !== "object") return;
     let inner = scope;
-    if (typeof node.type === "string") {
-      const then = thenOf(node);
-      if (then !== undefined) {
-        thenned.set(then.callback, then.source);
-        names.push(...keysTaken(then.callback.params[0]));
-      }
-      if (OPENS_SCOPE.test(node.type)) inner = scopeWithin(scope, bindings(node, thenned.get(node)));
-      names.push(...taken(node, inner));
+    const then = thenOf(node);
+    if (then !== undefined) {
+      thenned.set(then.callback, then.source);
+      names.push(...keysTaken(then.callback.params[0]));
     }
+    if (OPENS_SCOPE.test(node.type)) inner = scopeWithin(scope, bindings(node, thenned.get(node)));
+    names.push(...taken(node, inner));
     for (const child of Object.values(node)) visit(child, inner);
   };
   visit(parseSync(file, text).program, scopeWithin(undefined, []));
@@ -197,7 +193,10 @@ function workNames(root) {
   }
   const exportsOf = exportReader(path.join(library, "src", "work"));
   const workAt = (target) => [...exportsOf(path.resolve(library, target))].filter(([, isWork]) => isWork).map(([name]) => name);
-  return new Map(Object.entries(exported).flatMap(([subpath, target]) => (typeof target === "string" ? [[path.posix.join("@storytree/library", subpath), workAt(target)]] : [])));
+  return new Map(Object.entries(exported).flatMap(([subpath, target]) => {
+    const file = target?.import ?? target?.default ?? target;
+    return typeof file === "string" ? [[path.posix.join("@storytree/library", subpath), workAt(file)]] : [];
+  }));
 }
 
 function exportReader(workFolder) {
@@ -226,7 +225,9 @@ function exportReader(workFolder) {
       } else if (node.type === "ExportAllDeclaration") {
         const source = literal(node.source);
         const target = source.startsWith(".") ? resolved(file, source) : undefined;
-        if (target !== undefined) for (const [name, isWork] of exportsOf(target)) add(name, isWork);
+        const held = target === undefined ? [] : [...exportsOf(target)];
+        if (node.exported === null) for (const [name, isWork] of held) add(name, isWork);
+        else add(nameOf(node.exported), held.some(([, isWork]) => isWork));
       }
     }
     return names;
@@ -235,7 +236,7 @@ function exportReader(workFolder) {
 }
 
 function declared(declaration) {
-  if (declaration.type === "VariableDeclaration") return declaration.declarations.map((one) => one.id.name);
+  if (declaration.type === "VariableDeclaration") return declaration.declarations.flatMap((one) => patternNames(one.id).map(([name]) => name));
   return [declaration.id.name];
 }
 

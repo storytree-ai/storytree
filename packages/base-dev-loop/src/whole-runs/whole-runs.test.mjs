@@ -8,9 +8,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
-import { runGate } from "./gate.mjs";
+import { runGate } from "../gate.mjs";
 
-const runner = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+const runner = pathToFileURL(fileURLToPath(new URL("../test.mjs", import.meta.url))).href;
 const PASSES = `import { test } from "node:test";\ntest("passes", () => {});\n`;
 const FAILS = `import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("fails", () => assert.equal(1, 2));\n`;
 const HANGS_WHEN_TOLD = `import { writeFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("hangs when told", async () => {\n  if (!process.env.FIXTURE_HANG) return;\n  writeFileSync(process.env.FIXTURE_HANG, "started");\n  await new Promise((resolve) => setTimeout(resolve, 30_000));\n});\n`;

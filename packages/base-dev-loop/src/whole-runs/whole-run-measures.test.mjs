@@ -31,9 +31,9 @@ test("7.3 · wholeRunMeasureReaders gives one reader, of the test kind and full 
   assert.ok(Number.isInteger(version) && version > 0, `version ${version} is a positive whole number`);
   assert.equal(typeof sample, "function");
 
-  const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   assert.deepEqual(manifest.storytree?.measures, [{ from: "./measures", export: "WHOLE_RUN_MEASURE_READERS" }]);
-  assert.equal(manifest.exports["./measures"], "./src/whole-run-measures.mjs");
+  assert.equal(manifest.exports["./measures"], "./src/whole-runs/whole-run-measures.mjs");
   const named = (list) => list.map(({ kind, scope, measure, version }) => `${kind} ${scope} ${measure} ${version}`).sort();
   assert.deepEqual(named(WHOLE_RUN_MEASURE_READERS), named(readers), "the declared one reads the same measure at the same version as wholeRunMeasureReaders makes");
   for (const { sample } of WHOLE_RUN_MEASURE_READERS) assert.equal(typeof sample, "function");

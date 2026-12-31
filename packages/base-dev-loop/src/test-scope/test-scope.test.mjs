@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import * as scope from "./test-scope.mjs";
 import { classify, classifyGraph, planRun, readImportGraph, readWorkspace } from "./test-scope.mjs";
-import { fixture, repoRoot, workspace } from "./testing/test-scope-fixtures.mjs";
+import { fixture, repoRoot, workspace } from "../testing/test-scope-fixtures.mjs";
 
 test("2.1 a change inside a package runs that package and every package that depends on it, and no other", (t) => {
   const ws = readWorkspace(fixture(t));

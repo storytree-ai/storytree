@@ -714,7 +714,7 @@ test("4.10 · every module watch.mjs imports, directly or through another, its o
     }
   }
   const paths = [...reached].map((file) => relative(FACTORY, file).replaceAll("\\", "/"));
-  assert.ok([`${RUNNER}/queue.mjs`, `${RUNNER}/command.mjs`, "../packages/claude-code-mod/src/index.mjs", "../packages/file-replacement/src/rename-into-place.ts", "../packages/base-dev-loop/src/import-graph.mjs"].every((path) => paths.includes(path)), `the walk followed watch.mjs's imports and theirs: ${paths}`);
+  assert.ok([`${RUNNER}/queue.mjs`, `${RUNNER}/command.mjs`, "../packages/claude-code-mod/src/index.mjs", "../packages/file-replacement/src/rename-into-place.ts", "../packages/base-dev-loop/src/test-scope/import-graph.mjs"].every((path) => paths.includes(path)), `the walk followed watch.mjs's imports and theirs: ${paths}`);
   const unlisted = paths.filter((path) => !watching.WATCH_CODE.includes(path)).sort();
   assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });

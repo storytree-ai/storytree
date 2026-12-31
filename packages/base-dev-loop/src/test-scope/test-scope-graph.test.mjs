@@ -11,7 +11,7 @@ import { removeTemp } from "@storytree/test-waits";
 import * as sourceText from "./source-text.mjs";
 import * as graphScope from "./test-scope.mjs";
 import { parseTestArgs, planRun, readWorkspace, scopeFor, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
-import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
+import { fixture, git, repoRoot, workspace, write } from "../testing/test-scope-fixtures.mjs";
 
 const HARNESS = "packages/repo-checks/src/door/test.mjs";
 const UP = "../../" + "../";
@@ -766,7 +766,7 @@ function branchOfTwoTests(t) {
 }
 
 test("2.12 · pnpm test with no scope chosen prints the graph scope line and runs only the files that reach the change; --package or STORYTREE_TEST_SCOPE=package runs the whole affected package; --graph still chooses the graph", (t) => {
-  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const harness = pathToFileURL(fileURLToPath(new URL("../test.mjs", import.meta.url))).href;
   const run = (argv, extraEnv = {}) => {
     const root = branchOfTwoTests(t);
     const home = mkdtempSync(path.join(tmpdir(), "test-graph-run-"));
@@ -816,7 +816,7 @@ test("2.14 · with no change against origin/main, import-graph scope selects no 
 });
 
 test("2.14 · pnpm test in a checkout with no change against origin/main prints a scope line saying nothing runs and units: none, runs no unit, starts no Postgres and exits 0, by default and by package", (t) => {
-  const harness = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const harness = pathToFileURL(fileURLToPath(new URL("../test.mjs", import.meta.url))).href;
   const run = (argv) => {
     const root = branchOfTwoTests(t);
     git(root, "checkout", "-q", "main");

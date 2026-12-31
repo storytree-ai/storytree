@@ -89,7 +89,7 @@ process.exit(process.argv[3] === "test" ? 1 : 0);
   });
 
   test("4.49 · test.mjs started through a linked folder decides the same scope for the same change as by its real path, a change to what the runner imports running everything", async () => {
-    const copied = readdirSync(SRC).filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"));
+    const copied = readdirSync(SRC, { recursive: true }).map((name) => name.replaceAll("\\", "/")).filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"));
     const { root } = repository("runner", {
       ".gitignore": "node_modules\n",
       "package.json": JSON.stringify({ name: "checkout", private: true }),

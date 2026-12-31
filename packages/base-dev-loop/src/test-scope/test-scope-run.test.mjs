@@ -8,11 +8,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
-import { resultsTable as gateTable } from "./gate.mjs";
-import { browserCheckout } from "./testing/browser-checkout.mjs";
-import { browserSpec } from "./testing/browser-stub.mjs";
-import { changedFiles, classify, classifyGraph, namedFolders, parseTestArgs, planRun, readImportGraph, readWorkspace, RERUN_HINT, scopeFor, scopeLine, unitGlobs } from "./test-scope.mjs";
-import { fixture, git, repoRoot, workspace, write } from "./testing/test-scope-fixtures.mjs";
+import { resultsTable as gateTable } from "../gate.mjs";
+import { browserCheckout } from "../testing/browser-checkout.mjs";
+import { browserSpec } from "../testing/browser-stub.mjs";
+import { namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, unitGlobs } from "./index.mjs";
+import { changedFiles, classify, classifyGraph, readImportGraph, scopeFor } from "./test-scope.mjs";
+import { fixture, git, repoRoot, workspace, write } from "../testing/test-scope-fixtures.mjs";
 
 const UP = "../../" + "../";
 
@@ -161,7 +162,7 @@ test("a package whose tests are .test.mjs files is a unit, and its unit runs the
   assert.ok(unitGlobs("packages/loop").includes("packages/loop/src/**/*.test.mjs"));
 });
 
-test("1.3 a file named to run in every scoped run is carried only when the caller names it, and a full run has it in its package already", (t) => {
+test("2.24 · a file named to run in every scoped run is carried only when the caller names it, and a full run has it in its package already", (t) => {
   const root = fixture(t);
   write(root, "packages/dev-loop/package.json", JSON.stringify({ name: "@x/dev-loop" }));
   write(root, "packages/dev-loop/src/package-boundaries.test.mjs", "");
@@ -183,10 +184,10 @@ test("1.3 a file named to run in every scoped run is carried only when the calle
   assert.ok(all.includes("packages/dev-loop") && !all.includes("packages/dev-loop/src/package-boundaries.test.mjs"), "a full run has it in its package already");
 });
 
-test("1.3 the test runner runs in a repository that is not storytree's, at the root and with the lists its caller gives", (t) => {
+test("2.24 · the test runner runs in a repository that is not storytree's, at the root and with the lists its caller gives", (t) => {
   const root = workspace(t, { packages: { "packages/site": { name: "@w/site", files: { "src/site.ts": "", "src/site.test.mjs": "", "src/slow.test.mjs": "" } } } });
   write(root, "checks/layout.test.mjs", "");
-  const runner = pathToFileURL(fileURLToPath(new URL("./test.mjs", import.meta.url))).href;
+  const runner = pathToFileURL(fileURLToPath(new URL("../test.mjs", import.meta.url))).href;
   write(root, "run.mjs", `import { testCommand } from ${JSON.stringify(runner)};
 testCommand({ root: ${JSON.stringify(root)}, alwaysRun: ["checks/layout.test.mjs"], alone: ["packages/site/src/slow.test.mjs"] });
 `);

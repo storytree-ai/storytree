@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
+import { parseJunit } from "./junit.mjs";
 import { browserCheckout, junit, table } from "./testing/browser-checkout.mjs";
 import { browserSpec } from "./testing/browser-stub.mjs";
 
@@ -51,6 +53,57 @@ test("4.56 · pnpm test starts the caller's browser runner once for every chosen
   assert.equal(named.status, 0, named.output);
   assert.deepEqual(at.starts().at(-1).files, [OTHER]);
   assert.deepEqual(at.kept(), [{ file: OTHER, name: "3.1 · passes", suites: [], status: "passed" }], named.output);
+});
+
+const CI = { STORYTREE_TEST_EVIDENCE: ".pgtest/windows-evidence", GITHUB_SERVER_URL: "https://github.com", GITHUB_REPOSITORY: "storytree-ai/storytree", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "2", GITHUB_SHA: "not-the-checkout" };
+
+function evidence(root) {
+  const directory = path.join(root, CI.STORYTREE_TEST_EVIDENCE);
+  const sorted = (rows) => rows.toSorted((a, b) => JSON.stringify([a.file, a.name]).localeCompare(JSON.stringify([b.file, b.name])));
+  const rows = (results, file) => sorted(results.map((result) => ({ file: file(result.file), name: result.name, suites: result.suites, status: result.status })));
+  return readdirSync(directory).map((folder) => {
+    const { results, ...result } = JSON.parse(readFileSync(path.join(directory, folder, "result.json"), "utf8"));
+    const report = parseJunit(readFileSync(path.join(directory, folder, "tests.xml"), "utf8"));
+    return { ...result, results: rows(results, (file) => file), report: rows(report, (file) => path.relative(root, file).replaceAll("\\", "/")) };
+  }).toSorted((a, b) => a.unit.localeCompare(b.unit));
+}
+
+test("4.56 · pnpm test with STORYTREE_TEST_EVIDENCE set writes the browser unit's result.json and report as it writes a node unit's, holding the browser tests' passes, failures and skips", (t) => {
+  const written = (at, unit, code, results) => ({ unit, commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: at.root, encoding: "utf8" }).trim(), platform: process.platform, run: "https://github.com/storytree-ai/storytree/actions/runs/123/attempts/2", code, spared: [], results, report: results });
+  const failing = browserCheckout(t, {
+    [A]: browserSpec([
+      { title: "1.1 · passes", suites: ["page"], result: "pass" },
+      { title: "1.2 · fails", result: "fail" },
+      { title: "1.3 · is skipped", result: "skip" },
+    ]),
+    [OTHER]: browserSpec([{ title: "3.1 · passes", result: "pass" }]),
+    [PLAIN]: nodeTests("2.1 · node passes"),
+  });
+
+  const run = failing.run(["--full"], { env: CI });
+  assert.deepEqual(evidence(failing.root), [
+    written(failing, "browser-tests", 1, [
+      { file: OTHER, name: "3.1 · passes", suites: [], status: "passed" },
+      { file: A, name: "1.1 · passes", suites: ["page"], status: "passed" },
+      { file: A, name: "1.2 · fails", suites: [], status: "failed" },
+      { file: A, name: "1.3 · is skipped", suites: [], status: "skipped" },
+    ]),
+    written(failing, "packages/web", 0, [{ file: PLAIN, name: "2.1 · node passes", suites: [], status: "passed" }]),
+  ], run.output);
+  assert.equal(run.status, 1, run.output);
+
+  const passing = browserCheckout(t, {
+    [A]: browserSpec([{ title: "1.1 · passes", result: "pass" }, { title: "1.3 · is skipped", result: "skip" }]),
+  });
+
+  const green = passing.run(["--full"], { env: CI });
+  assert.equal(green.status, 0, green.output);
+  assert.deepEqual(evidence(passing.root), [
+    written(passing, "browser-tests", 0, [
+      { file: A, name: "1.1 · passes", suites: [], status: "passed" },
+      { file: A, name: "1.3 · is skipped", suites: [], status: "skipped" },
+    ]),
+  ], green.output);
 });
 
 test("4.56 · pnpm test gives a browser test the time limit it gives a node test, learned from its past passes or as --test-timeout gives it, and keeps one that passes it as timed out", (t) => {

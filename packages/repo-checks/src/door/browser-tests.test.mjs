@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -16,20 +16,25 @@ const root = fileURLToPath(new URL("../../../..", import.meta.url));
 const FILE = "packages/map-renderer/src/story-panel/story-panel-fit.browser.test.ts";
 const TITLE = "4.53 every contract row's icons end at one right edge, whether its title fits one line or wraps";
 
-function throughTheDoor(t, program, file, extra = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), "door-browser-"));
-  t.after(() => removeTemp(home));
+function temporary(t, prefix) {
+  const folder = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
+  t.after(() => removeTemp(folder));
+  return folder;
+}
+
+function testRun(t, cwd, program, file) {
+  const home = temporary(t, "door-home-");
   const report = path.join(home, "report.xml");
-  const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused", ...extra };
+  const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_TEST_PG_URL: "postgres://unused" };
   for (const name of ["STORYTREE_HEAVY_LOCK_HOLDER", "STORYTREE_TEST_EVIDENCE", "STORYTREE_GATE_RUN", "NODE_TEST_CONTEXT", "INIT_CWD"]) delete env[name];
-  const run = spawnSync(process.execPath, ["--import", "tsx", program, "--test-reporter=junit", `--test-reporter-destination=${report}`, file],
-    { cwd: root, env, encoding: "utf8", timeout: scaled(180_000) });
+  const run = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), program, "--test-reporter=junit", `--test-reporter-destination=${report}`, file],
+    { cwd, env, encoding: "utf8", timeout: scaled(180_000) });
   const said = `${run.stdout}${run.stderr}${existsSync(report) ? readFileSync(report, "utf8") : "no report was written"}`;
   return { run, report, said };
 }
 
 function assertRunsOnTheRunner(t, program) {
-  const { run, report, said } = throughTheDoor(t, program, FILE);
+  const { run, report, said } = testRun(t, root, program, FILE);
   assert.equal(run.status, 0, said);
   assert.deepEqual(parseJunit(readFileSync(report, "utf8")).map(({ name, file, status }) => ({ name, file: path.resolve(root, file), status })),
     [{ name: TITLE, file: path.join(root, FILE), status: "passed" }], said);
@@ -46,29 +51,28 @@ test("13.13 · own health's run of the tests starts a *.browser.test.ts file on 
   assertRunsOnTheRunner(t, "packages/repo-checks/src/door/held-story-tests.mjs");
 });
 
-test("13.14 · a browser test failing through storytree's own pnpm test leaves a trace.zip where the upload step of CI's workflow looks", (t) => {
+test("13.14 · a browser test failing through the test command on Browser pictures' runner leaves a trace.zip where the upload step of CI's workflow looks", (t) => {
   const workflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   const looked = [...workflow.matchAll(/^[ \t]+path:[ \t]*(\S*trace\.zip)[ \t]*$/gm)].map(([, pattern]) => pattern);
   assert.equal(looked.length, 1, `ci.yml uploads traces from one path: ${looked.join(", ")}`);
 
-  const probe = mkdtempSync(path.join(root, "packages/repo-checks/trace-probe-"));
-  const mark = path.basename(probe).slice("trace-probe-".length);
-  const title = `trace probe ${mark}`;
-  const traces = () => globSync(looked[0], { cwd: root }).filter((file) => path.basename(path.dirname(file)).includes(mark));
-  t.after(() => {
-    for (const trace of traces()) rmSync(path.join(root, path.dirname(trace)), { recursive: true, force: true });
-    return removeTemp(probe);
-  });
-  writeFileSync(path.join(probe, "failing.browser.test.ts"), `import { expect, test } from "@storytree/browser-pictures/runner";
-test(${JSON.stringify(title)}, async ({ page }) => {
+  const checkout = temporary(t, "trace-checkout-");
+  writeFileSync(path.join(checkout, "package.json"), JSON.stringify({ type: "module" }));
+  writeFileSync(path.join(checkout, "command.mjs"), `import { testCommand } from ${JSON.stringify(import.meta.resolve("@storytree/base-dev-loop/test"))};
+import { browserTestCommand } from ${JSON.stringify(import.meta.resolve("@storytree/browser-pictures/runner"))};
+testCommand({ root: ${JSON.stringify(checkout)}, browser: browserTestCommand });
+`);
+  writeFileSync(path.join(checkout, "failing.browser.test.ts"), `import { expect, test } from ${JSON.stringify(import.meta.resolve("@storytree/browser-pictures/runner"))};
+test("fails with a page open", async ({ page }) => {
   await page.setContent("<p>here</p>");
-  expect(process.env.STORYTREE_TRACE_PROBE).toBeUndefined();
+  expect(await page.locator("p").textContent()).toBe("elsewhere");
 });
 `);
 
-  const { run, report, said } = throughTheDoor(t, HARNESS, path.relative(root, path.join(probe, "failing.browser.test.ts")), { STORYTREE_TRACE_PROBE: "fail" });
+  const { run, report, said } = testRun(t, checkout, "command.mjs", "failing.browser.test.ts");
 
   assert.equal(run.status, 1, said);
-  assert.deepEqual(parseJunit(readFileSync(report, "utf8")).map(({ name, status }) => [name, status]), [[title, "failed"]], said);
-  assert.equal(traces().length, 1, `${looked[0]} finds one trace of the failed test, not ${JSON.stringify(traces())}\n${said}`);
+  assert.deepEqual(parseJunit(readFileSync(report, "utf8")).map(({ name, status }) => [name, status]), [["fails with a page open", "failed"]], said);
+  const traces = globSync(looked[0], { cwd: checkout });
+  assert.equal(traces.length, 1, `${looked[0]} finds one trace of the failed test, not ${JSON.stringify(traces)}\n${said}`);
 });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { z } from "zod";
+
 import { NOTE_TOOLS, type NoteToolContext } from "../../door/commands/index.js";
 import { useStoryKinds, type Library, type StoryRecordKind } from "../../index.js";
 import { rankedSearch } from "../../knowledge/notes/ranked.js";
@@ -8,7 +10,7 @@ import { LIBRARY_SCHEMA } from "../../project/index.js";
 import { withLibrary } from "../../testing/pg.js";
 import { binder, blank, bulletin, chit, errand, knock, stub } from "../../testing/reading-kinds.js";
 import { mounted, VerbRefusal, type DoorWords } from "../../verbs/verb.js";
-import { withStoryKinds } from "./story-kinds.js";
+import { withStoryKinds, type StoryClosing } from "./story-kinds.js";
 
 const WORDS: DoorWords = { door: "tool", say: (step) => step.tool ?? `storytree ${step.command}` };
 
@@ -149,6 +151,110 @@ test("3.27 · a handed note kind that declares it closes by its note state is ra
       (await library.findByTitle(["lamp"], { history: true })).map((hit) => [hit.id, hit.mark]),
       [[open.id, `open ${await today(library, open.id)}`], [run.id, "run #4"]],
     );
+  });
+});
+
+test("3.27 · a handed kind closed by its members, declaring a parked flag with no day for it to pass, is listed by title as parked while the flag is set, whatever day a record holds, and as bound only with history once it is unset", async (t) => {
+  const closes = binder.reading!.closes as Extract<StoryClosing, { by: "members" }>;
+  const tray: StoryRecordKind = { ...binder, reading: { ...binder.reading, closes: { ...closes, parked: { flag: "shelved" } } } };
+  t.after(useStoryKinds([chit, knock, tray]));
+  await withLibrary(async (library) => {
+    const bind = (title: string, more: Record<string, unknown> = {}) => file(library, "binder", { title, line: "Papers.", ...more });
+    const filed = (holder: { id: string }) => file(library, "chit", { title: "A page", line: "Filed.", binder: holder.id, stage: "shelved", putAway: { how: "flat", date: "2026-02-03" } });
+    const unparked = await bind("Orchard");
+    await filed(unparked);
+    const parked = await bind("Orchard kept back", { shelved: true });
+    await filed(parked);
+    const dated = await bind("Orchard kept back long ago", { shelved: true, shelvedUntil: "2000-01-01" });
+    await filed(dated);
+    const empty = await bind("Orchard kept back with nothing in it", { shelved: true });
+    const bare = await bind("Orchard with nothing in it");
+
+    const marks = Object.fromEntries((await library.findByTitle(["orchard"], { history: true })).map((hit) => [hit.id, hit.mark]));
+    assert.deepEqual(marks, {
+      [unparked.id]: "bound 2026-02-03",
+      [parked.id]: `parked ${await today(library, parked.id)}`,
+      [dated.id]: `parked ${await today(library, dated.id)}`,
+      [empty.id]: `parked ${await today(library, empty.id)}`,
+      [bare.id]: `active ${await today(library, bare.id)}`,
+    });
+    assert.deepEqual(new Set((await library.findByTitle(["orchard"])).map((hit) => hit.id)), new Set([parked.id, dated.id, empty.id, bare.id]), "only the unparked, closed one is left out");
+  });
+});
+
+const ringed = (kind: string, members: string): StoryRecordKind => ({
+  kind,
+  version: 1,
+  schema: z.object({ title: z.string(), line: z.string(), inside: z.string().optional() }).strict(),
+  reading: {
+    search: { ranked: true, field: "line" },
+    closes: { by: "members", says: "emptied", members: { kind: members, field: "inside" }, open: { kind: "chit", field: "binder", value: "waiting" }, date: "putAway.date" },
+  },
+});
+
+const wound = (library: Library, kind: string, title: string, inside?: string) => file(library, kind, { title, line: "Wound.", ...(inside === undefined ? {} : { inside }) });
+
+const putInside = (library: Library, holder: { id: string }, inside: { id: string }) => library.editStoryRecord(holder.id, { inside: inside.id } as never);
+
+test("3.27 · a handed kind whose closing goes through itself, naming its own kind as members or two kinds naming each other, still answers: records in a ring of members are ranked and listed by title as open", async (t) => {
+  const shapes: { readonly kinds: StoryRecordKind[]; readonly names: string[]; ring(library: Library): Promise<{ id: string }[]> }[] = [
+    {
+      kinds: [ringed("coil", "coil")],
+      names: ["coil"],
+      ring: async (library) => {
+        const first = await wound(library, "coil", "A long wound cable of copper");
+        const second = await wound(library, "coil", "A long wound cable of tin", first.id);
+        await putInside(library, first, second);
+        const itself = await wound(library, "coil", "A long wound cable of lead");
+        await putInside(library, itself, itself);
+        return [first, second, itself];
+      },
+    },
+    {
+      kinds: [ringed("hoop", "band"), ringed("band", "hoop")],
+      names: ["hoop", "band"],
+      ring: async (library) => {
+        const hoop = await wound(library, "hoop", "A long wound cable of iron");
+        const band = await wound(library, "band", "A long wound cable of zinc", hoop.id);
+        await putInside(library, hoop, band);
+        return [hoop, band];
+      },
+    },
+  ];
+  for (const { kinds, names, ring } of shapes) {
+    const undo = useStoryKinds([chit, ...kinds]);
+    t.after(undo);
+    await withLibrary(async (library) => {
+      const rings = (await ring(library)).map(({ id }) => id);
+      const shelved = await file(library, "chit", { title: "Wound cable", line: "Wound.", stage: "shelved", putAway: { how: "flat", date: "2026-02-03" } });
+
+      const ranked = await rankedIds(library, "wound cable", ["chit", ...names]);
+      assert.deepEqual(new Set(ranked.slice(0, rings.length)), new Set(rings), "every ringed record is ranked as open, ahead of the closed one titled as the query");
+      assert.deepEqual(ranked.slice(rings.length), [shelved.id]);
+      const listed = await library.findByTitle(["cable"]);
+      assert.deepEqual(
+        Object.fromEntries(listed.map((hit) => [hit.id, hit.mark])),
+        Object.fromEntries(await Promise.all(rings.map(async (id) => [id, `active ${await today(library, id)}`]))),
+        "the title find lists the ringed records unasked for history, as active, and leaves the closed one out",
+      );
+    });
+    undo();
+  }
+});
+
+test("3.27 · with as many handed kinds as the product ships, the title find still answers, not hangs, when one of them closes through itself", async (t) => {
+  const plain = (kind: string): StoryRecordKind => ({ kind, version: 1, schema: z.object({ title: z.string() }).strict() });
+  t.after(useStoryKinds([chit, ringed("coil", "coil"), ...["washer", "rivet", "bolt", "nut", "cotter", "peg"].map(plain)]));
+  const options = process.env.PGOPTIONS;
+  t.after(() => {
+    if (options === undefined) delete process.env.PGOPTIONS;
+    else process.env.PGOPTIONS = options;
+  });
+  process.env.PGOPTIONS = "-c statement_timeout=10000";
+  await withLibrary(async (library) => {
+    const itself = await wound(library, "coil", "A long wound cable of lead");
+    await putInside(library, itself, itself);
+    assert.deepEqual((await library.findByTitle(["cable"])).map((hit) => [hit.id, hit.mark]), [[itself.id, `active ${await today(library, itself.id)}`]]);
   });
 });
 

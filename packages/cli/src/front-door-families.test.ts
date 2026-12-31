@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { useStoryKinds } from "@storytree/library";
 import { frictionParts } from "@storytree/friction/closing";
@@ -140,6 +141,25 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   });
   assert.equal(import.meta.resolve("#parts/verbs"), new URL("./parts/verbs.ts", import.meta.url).href, "the command line's #parts/verbs is its composing module");
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
+});
+
+test("library 1.64 · each record kind the command line is handed names, as its declaring file, the source file that declares it", async () => {
+  const { default: storyKinds } = await import("#parts/storyKinds");
+  const packages = fileURLToPath(new URL("../../", import.meta.url));
+  const named = (file: string | undefined): string | undefined => (file === undefined ? undefined : path.relative(packages, fileURLToPath(file)).split(path.sep).join("/"));
+  assert.deepEqual(
+    Object.fromEntries(storyKinds.parts.flatMap((part) => ("kind" in part ? [[part.kind, named(part.declaredIn)]] : []))),
+    {
+      "pool-policy": "agent-pool/src/policy.mjs",
+      escape: "ci-harvest/src/kind.ts",
+      drill: "ci-harvest/src/drill.ts",
+      measure: "code-measures/src/kind.ts",
+      friction: "friction/src/kind.ts",
+      resteer: "friction/src/kind.ts",
+      pin: "map/src/pins/kind.ts",
+      feedback: "surface-feedback/src/record/kind.ts",
+    },
+  );
 });
 
 test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape and drill, from CI harvest, measure, from Code measures, friction and resteer, from Friction, pin, from Code map, and feedback, from Surface feedback, and hands Friction's closing step through useStoryKinds", async (t) => {

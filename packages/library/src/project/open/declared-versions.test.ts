@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -93,18 +94,25 @@ test("1.64 · in a build from source a write above a handed kind's published ver
   assert.deepEqual(await published(), { ...SCHEMA_VERSIONS, decision: CODE - 1, lantern: 7 }, "a merged handed kind publishes though the core's files are not merged");
 });
 
-test("1.64 · a bundled build, holding no source files of its own, publishes every handed kind's version beside the core ones and refuses none", async (t) => {
+function bundled(t: TestContext, format: "cjs" | "esm") {
   const folder = mkdtempSync(path.join(tmpdir(), "storytree-bundled-versions-"));
   t.after(() => removeTemp(folder));
   const require = createRequire(import.meta.url);
   const { buildSync } = createRequire(require.resolve("tsx"))("esbuild");
-  const bundle = path.join(folder, "library.cjs");
+  const bundle = path.join(folder, format === "cjs" ? "library.cjs" : "library.mjs");
   buildSync({
-    stdin: { contents: 'export { connect } from "./storytree.js"; export { useStoryKinds } from "../../index.js";', resolveDir: fileURLToPath(new URL(".", import.meta.url)), loader: "ts" },
-    outfile: bundle, bundle: true, platform: "node", format: "cjs", logLevel: "silent",
+    stdin: { contents: 'export { connect } from "./storytree.js"; export { useStoryKinds } from "../../index.js"; export const here = () => import.meta.url;', resolveDir: fileURLToPath(new URL(".", import.meta.url)), loader: "ts" },
+    outfile: bundle, bundle: true, platform: "node", format, logLevel: "silent",
+    ...(format === "esm" ? { banner: { js: 'import { createRequire as __storytreeRequire } from "node:module"; const require = __storytreeRequire(import.meta.url);' } } : {}),
     external: ["pg-native", "pg-cloudflare", "cloudflare:sockets", "@huggingface/transformers", "bufferutil", "utf-8-validate"],
   });
-  const built = require(bundle) as { connect: typeof connect; useStoryKinds: typeof useStoryKinds };
+  return { folder, bundle };
+}
+
+type Bundle = { connect: typeof connect; useStoryKinds: typeof useStoryKinds; here: () => string };
+
+test("1.64 · a bundled build, holding no source files of its own, publishes every handed kind's version beside the core ones and refuses none", async (t) => {
+  const built = createRequire(import.meta.url)(bundled(t, "cjs").bundle) as Bundle;
   t.after(built.useStoryKinds([kindOf("lantern")]));
   const { open, published, publish } = await onSharedLibrary(t);
   await publish({ ...SCHEMA_VERSIONS, decision: CODE - 1, lantern: 4 });
@@ -113,4 +121,24 @@ test("1.64 · a bundled build, holding no source files of its own, publishes eve
   await project.transactions.save(record("core", "decision", CODE));
   await project.transactions.save(record("lantern", "lantern", 7));
   assert.deepEqual(await published(), { ...SCHEMA_VERSIONS, lantern: 7 });
+});
+
+test("1.64 · an ESM bundled build sitting untracked inside a git checkout writes and publishes every kind above the published version: core, handed declaring the bundle or another of its chunks, and handed naming no file", async (t) => {
+  const { folder, bundle } = bundled(t, "esm");
+  const chunk = path.join(folder, "chunk.mjs");
+  writeFileSync(chunk, "export const here = () => import.meta.url;\n");
+  execFileSync("git", ["init", "--quiet", folder]);
+  const built = (await import(pathToFileURL(bundle).href)) as Bundle;
+  const beside = (await import(pathToFileURL(chunk).href)) as Pick<Bundle, "here">;
+  const declaring = (kind: string, here: () => string): StoryRecordKind => ({ ...kindOf(kind), get declaredIn() { return here(); } });
+  t.after(built.useStoryKinds([declaring("lantern", built.here), declaring("kettle", beside.here), kindOf("pebble")]));
+  const { open, published, publish } = await onSharedLibrary(t);
+  await publish({ ...SCHEMA_VERSIONS, decision: CODE - 1, lantern: 4, kettle: 4, pebble: 4 });
+
+  const project = await open({ sharedLibrary: true }, built.connect);
+  await project.transactions.save(record("core", "decision", CODE));
+  await project.transactions.save(record("lantern", "lantern", 7));
+  await project.transactions.save(record("kettle", "kettle", 7));
+  await project.transactions.save(record("pebble", "pebble", 7));
+  assert.deepEqual(await published(), { ...SCHEMA_VERSIONS, lantern: 7, kettle: 7, pebble: 7 });
 });

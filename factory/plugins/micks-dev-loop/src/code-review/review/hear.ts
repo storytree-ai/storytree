@@ -247,7 +247,7 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
           settle(code === 0 || dump.killed ? undefined : `${args.includes("-d") ? args[args.indexOf("-d") + 1] : "the roles"}: ${errorLines(complaint) || `ended ${code ?? signal}`}`);
         });
       });
-      void pipeline(dump.stdout, sandbox.stdio[3 + at] as Writable).catch(() => undefined);
+      void pipeline(dump.stdout, (sandbox.stdio[3 + at] as Writable).on("error", () => undefined)).catch(() => undefined);
       return done;
     });
     const run = randomBytes(3).toString("hex");

@@ -8,6 +8,7 @@ import { claim, readClaims } from "@storytree/session-management";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { git, writeMarker } from "@storytree/project-and-caller/testing/folders";
 import { uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("11.2 it makes a workspace for an increment: a worktree on a fresh branch from origin's main, where Claude Code keeps its own, with the claim held by the calling session and the way into it named; for work another session holds it gets a readable refusal naming the holder", async () => {
@@ -292,7 +293,7 @@ test("10.4 correct_question corrects an open question's wording in place: only t
       const { arc } = await planned(agent);
       const asked = { arc, title: "Which mailer?", stakes: "Cost", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" };
       const question = idOf(await agent.call("raise_question", asked));
-      const wordsOf = async (id: string) => (await library.arcView(arc))?.questions.find((one) => one.id === id)?.fields;
+      const wordsOf = async (id: string) => (await workRecords(library).arcView(arc))?.questions.find((one) => one.id === id)?.fields;
 
       const corrected = await agent.call("correct_question", { question, stakes: "Cost and deliverability", recommendation: "Mailgun" });
       assert.equal(corrected.isError, false, corrected.text);
@@ -322,7 +323,7 @@ test("10.22 correct_question records on a settled question the capabilities the 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc, capability } = await planned(agent);
       const question = idOf(await agent.call("raise_question", { arc, title: "Build the form?", stakes: "Sign-up", statement: "Build it now?", context: "It waits", options: "A. Build it. B. Leave it unbuilt." }));
-      const unbuiltOf = async () => (await library.arcView(arc))?.questions.find((one) => one.id === question)?.fields.unbuilt;
+      const unbuiltOf = async () => (await workRecords(library).arcView(arc))?.questions.find((one) => one.id === question)?.fields.unbuilt;
 
       const open = await agent.call("correct_question", { question, unbuilt: [capability] });
       assert.equal(open.isError, true);
@@ -346,11 +347,11 @@ test("10.20 raise_question links the records it is given as the question's evide
       const question = idOf(await agent.call("raise_question", { ...asked, links: [research.id] }));
       assert.deepEqual(((await library.get(question))?.fields as { links?: string[] } | undefined)?.links, [research.id]);
 
-      const before = (await library.arcView(arc))?.questions.length;
+      const before = (await workRecords(library).arcView(arc))?.questions.length;
       const refused = await agent.call("raise_question", { ...asked, links: [arc] });
       assert.equal(refused.isError, true);
       assert.match(refused.text, /arc/);
-      assert.equal((await library.arcView(arc))?.questions.length, before, "nothing was raised");
+      assert.equal((await workRecords(library).arcView(arc))?.questions.length, before, "nothing was raised");
     });
   });
 });
@@ -362,7 +363,7 @@ test("10.25 · raise_question takes replaces and answers and the raised question
       const asked = { arc, title: "Which mailer?", stakes: "Cost", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES" };
       const earlier = await agent.call("raise_question", asked);
       assert.equal(earlier.isError, false, earlier.text);
-      const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+      const fyi = await workRecords(library).recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
       const note = "voice.note_0123456789ab";
 
       const raised = await agent.call("raise_question", { ...asked, replaces: [idOf(earlier), fyi.id], answers: note });
@@ -378,7 +379,7 @@ test("13.5 open on a contract shows it whole: its title, its description and the
     const story = await library.addStory({ title: "Visitor can sign up" });
     const capability = await library.addCapability({ title: "Postcode form", story: story.id });
     const contract = await library.addContract({ title: "Rejects a postcode with letters only", capability: capability.id, description: "A bad postcode is refused" });
-    const arc = await library.createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
+    const arc = await workRecords(library).createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const opened = await agent.call("open", { id: contract.id });
@@ -388,9 +389,9 @@ test("13.5 open on a contract shows it whole: its title, its description and the
       assert.match(opened.text, new RegExp(`Capability "1 · Postcode form" \\(${capability.id}\\)`));
       assert.deepEqual(opened.data.contract, { id: contract.id, title: "1.1 · Rejects a postcode with letters only", description: "A bad postcode is refused", capability: { id: capability.id, title: "1 · Postcode form" } });
 
-      const held = await library.addIncrement({ arc: arc.id, title: "Signup email", objective: "Send it", body: "Red then green" });
-      const question = await library.raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "Cost and deliverability", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES", recommendation: "Mailgun" });
-      await library.editIncrement(held.id, { heldOn: [question.id] });
+      const held = await workRecords(library).addIncrement({ arc: arc.id, title: "Signup email", objective: "Send it", body: "Red then green" });
+      const question = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which mailer?", stakes: "Cost and deliverability", statement: "Send through Mailgun or SES?", context: "Both work here", options: "Mailgun; SES", recommendation: "Mailgun" });
+      await workRecords(library).editIncrement(held.id, { heldOn: [question.id] });
       const read = await agent.call("open", { id: question.id });
       assert.equal(read.isError, false, read.text);
       assert.match(read.text, new RegExp(`Question "Which mailer\\?" \\(${question.id}\\)`));
@@ -409,7 +410,7 @@ test("10.5 move_increment moves open work with its claim and completed history w
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc } = await planned(agent);
       const target = idOf(await agent.call("plan_arc", { title: "Launch v2", intent: "Ship more", end_state: "More visitors" }));
-      const ids = async (on: string) => (await library.arcView(on))?.increments.map((one) => one.id) ?? [];
+      const ids = async (on: string) => (await workRecords(library).arcView(on))?.increments.map((one) => one.id) ?? [];
       const increment = idOf(await agent.call("park_increment", { arc, title: "Email form", objective: "Build it", body: "Red then green" }));
 
       const moved = await agent.call("move_increment", { increment, to: target, reason: "belongs to v2" });
@@ -425,7 +426,7 @@ test("10.5 move_increment moves open work with its claim and completed history w
       const done = idOf(await agent.call("park_increment", { arc: target, title: "Shipped", objective: "Done", body: "Done", outcome: { disposition: "landed", pr: "#2" } }));
       const historyMove = await agent.call("move_increment", { increment: done, to: closedArc, reason: "separate the completed phase" });
       assert.equal(historyMove.isError, false, historyMove.text);
-      const completed = (await library.arcView(closedArc))?.increments.find(({ id }) => id === done);
+      const completed = (await workRecords(library).arcView(closedArc))?.increments.find(({ id }) => id === done);
       assert.equal(completed?.fields.status, "closed");
       assert.equal(completed?.fields.outcome?.pr, "#2");
       for (const [args, why] of [
@@ -455,7 +456,7 @@ test("10.16 move_question moves an open question to another arc, parked included
       assert.equal(moved.isError, false, moved.text);
       assert.equal(moved.data.id, question, "the same question");
       assert.equal(((await library.get(question))?.fields as { arc?: string }).arc, target, "on the parked arc");
-      assert.deepEqual(await library.heldOnQuestion(welcome), [question], "its holders still wait on it");
+      assert.deepEqual(await workRecords(library).heldOnQuestion(welcome), [question], "its holders still wait on it");
       const last = (await library.history({ id: question })).at(-1);
       assert.equal(last?.actor, "session:claude-1");
       assert.equal(last?.reason, "asked under the mailer arc");
@@ -484,7 +485,7 @@ test("10.8 add_remedies adds live friction to a parked increment's remedies, kee
       const friction = (title: string) => recordFriction(library, { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
       const first = await friction("Slow mail");
       const later = await friction("Slow mail again");
-      const fix = (await library.addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: [first.id] })).id;
+      const fix = (await workRecords(library).addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: [first.id] })).id;
 
       const history = await library.history({ id: fix });
       for (const args of [{ increment: fix, frictions: ["friction_000000000000"] }, { increment: "increment_000000000000", frictions: [later.id] }]) {
@@ -506,7 +507,7 @@ test("10.23 park_increment parks an increment with the live friction it remedies
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc } = await planned(agent);
       const slow = await recordFriction(library, { title: "Slow mail", description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
-      const parkedOn = async () => (await library.arcView(arc))?.increments.length;
+      const parkedOn = async () => (await workRecords(library).arcView(arc))?.increments.length;
 
       const before = await parkedOn();
       const refused = await agent.call("park_increment", { arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: ["friction_000000000000"] });
@@ -556,7 +557,7 @@ test("9.44 edit_plan takes an increment's remedies, replacing those it had, and 
       const friction = (title: string) => recordFriction(library, { title, description: "Delay", statement: "Timeout", evidence: "src/mail.ts: TimeoutError", impact: "Readers wait" });
       const first = await friction("Slow mail");
       const later = await friction("Slow mail again");
-      const fix = (await library.addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: [first.id] })).id;
+      const fix = (await workRecords(library).addIncrement({ arc, title: "Retry mail", objective: "Retry", body: "Red then green", remedies: [first.id] })).id;
       const remedies = async () => ((await library.get(fix))?.fields as { remedies?: string[] } | undefined)?.remedies ?? [];
 
       const replaced = await agent.call("edit_plan", { id: fix, remedies: [later.id] });

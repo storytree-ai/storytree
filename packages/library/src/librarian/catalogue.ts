@@ -1,5 +1,5 @@
 import type { Note } from "../knowledge/index.js";
-import type { WriteOptions } from "../records/index.js";
+import { declaredKind, handedStoryKinds, type RecordType, type SchemaRecord, type WriteOptions } from "../records/index.js";
 
 import { allNotes, LibrarianRefusal, noteOf, referencesOf, typesOf, type Reference, type LibrarianLibrary } from "./notes.js";
 
@@ -59,17 +59,13 @@ export async function markedWrites(library: LibrarianLibrary, cursor: number): P
 }
 
 async function pointersTo(library: LibrarianLibrary): Promise<Reference[]> {
-  const [notes, views] = await Promise.all([allNotes(library), library.arcViews()]);
-  const references = notes.flatMap(referencesOf);
-  for (const view of views) {
-    for (const increment of view.increments) {
-      for (const to of increment.fields.remedies ?? []) references.push({ from: increment.id, field: "remedies", to });
-    }
-    for (const question of view.questions) {
-      if (question.fields.settledBy !== undefined) references.push({ from: question.id, field: "settledBy", to: question.fields.settledBy });
-    }
-  }
-  return references;
+  const handed = handedStoryKinds().filter(({ reading }) => reading?.pointsAt !== undefined);
+  const [notes, views, lists] = await Promise.all([allNotes(library), library.arcViews(), Promise.all(handed.map(({ kind }) => library.list(kind as RecordType)))]);
+  const viewed = views.flatMap((view) => Object.values(view).flatMap((held): SchemaRecord[] => (Array.isArray(held) ? held : [])));
+  const pointed = [...viewed, ...lists.flat()].flatMap((record) =>
+    (declaredKind(record.type)?.reading?.pointsAt ?? []).flatMap((field) =>
+      [(record.fields as Readonly<Record<string, unknown>>)[field]].flat().flatMap((to) => (typeof to === "string" ? [{ from: record.id, field, to }] : []))));
+  return [...notes.flatMap(referencesOf), ...pointed];
 }
 
 function titleWords(note: Note): string[] {

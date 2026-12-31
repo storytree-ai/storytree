@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import type { Library, Storytree } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
@@ -90,7 +91,7 @@ async function failedOn(library: Library, reviews: Reviews, increment: string) {
 
 async function world(library: Library, storytree: Storytree, said: readonly Said[], now: () => Date = () => LIVE) {
   const made = await plan(library);
-  await library.editIncrement(made.increment, { body: body(...said) });
+  await workRecords(library).editIncrement(made.increment, { body: body(...said) });
   const [panel] = await drivenStory(library, made.capability, ["Show the panel"]);
   const reviews = await openReviews(storytree, now);
   return { ...made, panel: panel!, reviews };
@@ -137,7 +138,7 @@ test("15.91 · a plan brief is refused, naming each fault, when the section of h
     const reviews = await openReviews(storytree, () => LIVE);
     const planned = sliceChange(increment, "plan");
 
-    await library.editIncrement(increment, { body: ["## His words to drive", "", "- each row names its box", `  - ${LIST}`, '- "make it blue" The row is blue.', "", "Also the map, probably.", "", "## Done"].join("\n") });
+    await workRecords(library).editIncrement(increment, { body: ["## His words to drive", "", "- each row names its box", `  - ${LIST}`, '- "make it blue" The row is blue.', "", "Also the map, probably.", "", "## Done"].join("\n") });
     await assert.rejects(reviews.brief(library, planned, ""), (error: Error) => {
       assert.match(error.message, /each row names its box/, "names the line with no quoted words");
       assert.match(error.message, /make it blue/, "names the line with no place");
@@ -147,7 +148,7 @@ test("15.91 · a plan brief is refused, naming each fault, when the section of h
     assert.equal(await reviews.awaiting(library.name, planned), undefined, "a refused plan brief records nothing");
 
     for (const heading of ["## Done", "# Done"]) {
-      await library.editIncrement(increment, { body: ["## His words to drive", "", '- "show me which box each session is on" Every row names its box,', "  and keeps naming it.", `  - ${LIST}`, "", heading, "", "Plain text past the section.", "- a bullet with no quoted words"].join("\n") });
+      await workRecords(library).editIncrement(increment, { body: ["## His words to drive", "", '- "show me which box each session is on" Every row names its box,', "  and keeps naming it.", `  - ${LIST}`, "", heading, "", "Plain text past the section.", "- a bullet with no quoted words"].join("\n") });
       assert.equal((await reviews.brief(library, planned, "")).slice, "plan", `the section ends at ${heading}`);
     }
   });
@@ -159,7 +160,7 @@ test("15.92 · a code slice's and a whole change's brief list one drive for each
     const coded = sliceChange(increment, "code");
     assert.deepEqual((await reviews.brief(library, coded, change())).guardrails?.map(({ id }) => id), [panel], "an increment with no lines is briefed as before, with no plan review");
 
-    await library.editIncrement(increment, { body: body({ line: '"show me which box each session is on" Every row names its box,\n  and keeps naming it after a refresh.', places: [LIST, TIP] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: '"show me which box each session is on" Every row names its box,\n  and keeps naming it after a refresh.', places: [LIST, TIP] }) });
     await reviewPlan(library, reviews, increment);
     const brief = await reviews.brief(library, coded, change());
 
@@ -217,12 +218,12 @@ test("15.92 · a code or whole brief is refused, saying to have the plan reviewe
     await reviews.take(library.name, planned, planReturn(issued));
     assert.deepEqual(placesOf(await reviews.brief(library, coded, change())), [LIST]);
 
-    await library.editIncrement(increment, { body: body({ line: '"show me the box" Every row names its box.', places: [LIST] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: '"show me the box" Every row names its box.', places: [LIST] }) });
     await assert.rejects(reviews.brief(library, coded, change()), unread, "a reworded line");
     await assert.rejects(reviews.brief(library, increment, change()), unread, "a reworded line, the whole change");
-    await library.editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
     await assert.rejects(reviews.brief(library, coded, change()), unread, "a place added");
-    await library.editIncrement(increment, { body: body() });
+    await workRecords(library).editIncrement(increment, { body: body() });
     await assert.rejects(reviews.brief(library, coded, change()), unread, "the lines taken out");
   });
 });
@@ -235,7 +236,7 @@ test("15.92 · lines put in the plan after a code review, and read by a plan rev
     await reviewCode(library, reviews, increment);
     await assert.rejects(reviews.brief(library, coded, change()), /nothing new to review/);
 
-    await library.editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
     await reviewPlan(library, reviews, increment);
 
     assert.deepEqual(placesOf(await reviews.brief(library, coded, change())), [TIP, LIST]);
@@ -255,7 +256,7 @@ test("15.92 · a line his later words reworded takes its failure with it: once a
     }
     await assert.rejects(reviews.brief(library, coded, change()), /no further review runs/);
 
-    await library.editIncrement(increment, { body: body({ line: '"name the box by its nickname" Every row gives the nickname.', places: [LIST] }, { line: OTHER_LINE, places: [TIP] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: '"name the box by its nickname" Every row gives the nickname.', places: [LIST] }, { line: OTHER_LINE, places: [TIP] }) });
     await reviewPlan(library, reviews, increment);
     const brief = await reviewCode(library, reviews, increment);
 
@@ -275,7 +276,7 @@ test("15.93 · the drives brief gives each of his lines with its place, says a m
     await reviewCode(library, reviews, increment);
     assert.doesNotMatch(await read(), /minutes|read-only copy|live library|his words/i, "a brief with no lines of his is as before");
 
-    await library.editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: LINE, places: [LIST, TIP] }) });
     await reviewPlan(library, reviews, increment);
     const brief = await reviewCode(library, reviews, increment, change("b"));
     const text = await read();
@@ -342,12 +343,12 @@ test("15.95 · from 11 January 2027 in Sydney no plan or code brief reads the se
     const planned = sliceChange(increment, "plan");
     const coded = sliceChange(increment, "code");
 
-    await library.editIncrement(increment, { body: ["## His words to drive", "", "- each row names its box", `  - ${LIST}`].join("\n") });
+    await workRecords(library).editIncrement(increment, { body: ["## His words to drive", "", "- each row names its box", `  - ${LIST}`].join("\n") });
     await assert.rejects(reviews.brief(library, planned, ""), /each row names its box/);
     now = ENDS;
     assert.equal((await reviews.brief(library, planned, "")).slice, "plan");
 
-    await library.editIncrement(increment, { body: body({ line: LINE, places: [LIST] }) });
+    await workRecords(library).editIncrement(increment, { body: body({ line: LINE, places: [LIST] }) });
     now = JUST_BEFORE;
     await assert.rejects(reviews.brief(library, coded, change()), /plan[^]*review|review[^]*plan/i);
     now = ENDS;

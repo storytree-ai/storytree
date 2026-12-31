@@ -1,7 +1,7 @@
-import { handedNoteKind, inProject, isPluginKind, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
+import { closedIds, declaredKind, handedNoteKind, inProject, isPluginKind, judgedBy, readingKinds, type PhraseRecordKinds, type RecordType, type NewLine, type SchemaRecord, type SchemaRecords, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { artifactName, capturedOf, knowledgeKinds, stateOf, WRITTEN_KINDS, writtenKinds } from "../kinds.js";
-import { KNOWLEDGE_KINDS, noteTypes, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
+import { KNOWLEDGE_KINDS, noteTypes, type Findable, type Knowledge, type Note, type NoteEdit, type PhraseKind } from "./knowledge.js";
 import { heldCapabilities, justificationSaid, supersededLines, type DecisionLibrary } from "../decisions/index.js";
 import { verb, VerbRefusal, type VerbAnswer, type VerbContext, type Verb, type VerbInputs } from "../../verbs/verb.js";
 import { narrowedSaid } from "./ranked.js";
@@ -57,7 +57,6 @@ interface EdgeNode {
 
 export interface NotesTree {
   readonly stories: readonly (ContractNode & { readonly capabilities: readonly CapabilityNode[]; readonly edges?: readonly EdgeNode[] })[];
-  readonly arcs: readonly { readonly id: string }[];
 }
 
 export interface NotesLibrary
@@ -74,11 +73,10 @@ export interface NoteToolContext<L extends NotesLibrary = NotesLibrary, S = unkn
   claims(): Promise<readonly HeldClaim[]>;
   notesRead(): Promise<readonly NoteRead[]>;
   recordReads(reads: readonly NoteRead[]): Promise<void>;
-  presenterOf(question: SchemaRecord<"question">): Promise<Presenter | undefined>;
+  presenterOf(question: SchemaRecord<keyof PhraseRecordKinds & RecordType>): Promise<Presenter | undefined>;
 }
 
-type Findable = Note | SchemaRecord<"story" | "capability" | "contract" | "arc" | "increment">;
-type Linking = Findable | SchemaRecord<"question">;
+type Linking = SchemaRecord<PhraseKind>;
 
 const NO_COMMAND = (instead: string) => ({ absent: `a person does this with \`storytree library ${instead}\`, which records no reads` });
 
@@ -240,14 +238,14 @@ async function openRecord(id: string, context: NoteToolContext, projectFlag = ""
     }
   }
   const record = await library.get(id);
-  if (record?.type === "question") return openQuestion(record as SchemaRecord<"question">, context);
+  const opening = record === null ? undefined : declaredKind(record.type)?.reading?.open;
+  if (record !== null && opening !== undefined && "read" in opening) return opening.read(record, context);
   if (record !== null && (record.dormant === true || isPluginKind(record.type))) return { text: recordLines(record) };
   const notes = await library.search("");
   const note = notes.find((candidate) => candidate.id === id) ?? (record !== null && knowledgeKinds().includes(record.type) ? (record as Note) : undefined);
   if (note === undefined) {
-    if (record?.type === "increment") throw new VerbRefusal(`${id} is an increment: read it with \`storytree library read ${id}${projectFlag}\`.`);
-    const arc = tree.arcs.some((node) => node.id === id);
-    throw new VerbRefusal(arc ? `${id} is an arc: open a story, a capability, a contract, a question or an artifact.` : `Nothing${inProject(library.name)} has the id ${id}.`);
+    if (opening !== undefined && "refused" in opening) throw new VerbRefusal(opening.refused(id, projectFlag));
+    throw new VerbRefusal(`Nothing${inProject(library.name)} has the id ${id}.`);
   }
   const found = await howFound(context, id);
   const linksTo = (note.fields.links ?? []).flatMap((target) => notes.filter((candidate) => candidate.id === target));
@@ -271,30 +269,6 @@ async function openField(id: string, field: string, context: NoteToolContext): P
   if (value === undefined) throw new VerbRefusal(`${id} has no field "${field}"; its fields are ${Object.keys(fields).join(", ")}`);
   if (noteTypes().includes(record.type as never)) await context.recordReads([{ note: id, found: await howFound(context, id), read: "whole" }]);
   return { text: typeof value === "string" ? value : JSON.stringify(value, null, 2) };
-}
-
-const QUESTION_WORDS = ["stakes", "statement", "context", "options", "analogy", "diagram", "recommendation", "answer"] as const;
-
-async function openQuestion(question: SchemaRecord<"question">, { library, presenterOf }: NoteToolContext): Promise<VerbAnswer> {
-  const fields = question.fields as Readonly<Record<string, unknown>>;
-  const presenter = await presenterOf(question);
-  const settled = typeof fields.settledAt === "string" ? `, settled ${fields.settledAt}${typeof fields.settledBy === "string" ? ` by ${fields.settledBy}` : ""}` : "";
-  const holding = Object.entries((await library.holds()).heldOn).flatMap(([increment, on]) => (on.includes(question.id) ? [increment] : []));
-  const out = [`Question ${quoted(String(fields.title))} (${question.id}):`, `On ${String(fields.arc)}, ${String(fields.lifecycle)}${settled}.`];
-  for (const name of QUESTION_WORDS) {
-    if (typeof fields[name] === "string") out.push(`${name[0]?.toUpperCase()}${name.slice(1)}: ${fields[name]}`);
-  }
-  if (holding.length > 0) out.push(`Holding: ${holding.join(", ")}`);
-  const links = question.fields.links ?? [];
-  if (links.length > 0) {
-    const named = await Promise.all(links.map(async (id) => {
-      const fields = (await library.get(id))?.fields as Readonly<Record<string, unknown>> | undefined;
-      return fields === undefined ? `${id} (no longer live)` : `${String(fields.title ?? fields.term)} [${id}]`;
-    }));
-    out.push(`Evidence: ${named.join(", ")}`);
-  }
-  if (presenter !== undefined) out.push(`Being put to the owner by ${presenter.label} session ${presenter.session} since ${presenter.since}: do not ask him again.`);
-  return { text: out.join("\n"), data: { question: { id: question.id, ...fields, holding, ...(presenter === undefined ? {} : { presenter }) } } };
 }
 
 function openContract(contract: ContractNode, capability: CapabilityNode): VerbAnswer {
@@ -335,12 +309,19 @@ export async function attachedTo(library: NotesLibrary, id: string, story: boole
   const capabilities = await Promise.all(parts.map(async (part) => ({ id: part.id, title: String((part.fields as { title?: unknown }).title), shelf: (await library.frontCovers(part.id)).map(spineData) })));
   const named = new Set([id, ...parts.map((part) => part.id)]);
   const { heldOn } = await library.holds();
-  const increments = (await library.list("increment"))
-    .filter((increment) => increment.fields.status !== "closed" && (increment.fields.capabilities ?? []).some((capability) => named.has(capability)))
-    .map((increment) => ({ id: increment.id, title: increment.fields.title, heldOn: heldOn[increment.id] ?? [] }));
+  const namers = readingKinds().flatMap(({ kind, reading }) => (reading?.naming === undefined ? [] : [{ kind, field: reading.naming }]));
+  const read = (await Promise.all(judgedBy(namers.map(({ kind }) => kind)).map((kind) => library.list(kind as RecordType)))).flat();
+  const closed = closedIds(read);
+  const open = namers.map(({ kind, field }) => ({
+    kind,
+    records: read
+      .filter((record) => record.type === kind && !closed.has(record.id) && [(record.fields as Readonly<Record<string, unknown>>)[field]].flat().some((part) => named.has(part as string)))
+      .map((record) => ({ id: record.id, title: String((record.fields as { title?: unknown }).title), heldOn: heldOn[record.id] ?? [] })),
+  }));
+  const increments = open.flatMap(({ records }) => records);
   const listed = new Set([...covers, ...parts, ...increments].map((record) => record.id));
   const namedBy = naming
-    .filter((record) => !listed.has(record.id) && !(record.type === "increment" && (record.fields as { status?: unknown }).status === "closed"))
+    .filter((record) => !listed.has(record.id) && !closed.has(record.id))
     .map((record) => {
       const fields = record.fields as { title?: unknown; term?: unknown };
       return { id: record.id, kind: record.type, label: String(fields.title ?? fields.term ?? record.id) };
@@ -349,7 +330,7 @@ export async function attachedTo(library: NotesLibrary, id: string, story: boole
   const lines = [
     ...covers.map(spineLine),
     ...(capabilities.length === 0 ? [] : ["Its capabilities:", ...capabilities.flatMap((part) => [`- ${quoted(part.title)} (${part.id})`, ...part.shelf.map((cover) => `  - ${quoted(cover.spine)} (${cover.id})`)])]),
-    ...(increments.length === 0 ? [] : ["Open increments naming it:", ...increments.map((increment) => `- ${quoted(increment.title)} (${increment.id})${increment.heldOn.length === 0 ? "" : `, held on ${increment.heldOn.join(", ")}`}`)]),
+    ...open.flatMap(({ kind, records }) => (records.length === 0 ? [] : [`Open ${kind}s naming it:`, ...records.map((record) => `- ${quoted(record.title)} (${record.id})${record.heldOn.length === 0 ? "" : `, held on ${record.heldOn.join(", ")}`}`)])),
     ...(namedBy.length === 0 ? [] : ["Named by:", ...namedBy.map((record) => `- ${record.kind} ${quoted(record.label)} (${record.id})`)]),
   ];
   return { covers, attached, lines };
@@ -511,7 +492,8 @@ function spineOf(note: Linking): string {
 }
 
 function firstLineOf(note: Linking): string {
-  const text = note.type === "decision" ? note.fields.text : note.type === "definition" ? note.fields.meaning : note.type === "arc" ? note.fields.intent : note.type === "increment" ? note.fields.objective : note.type === "question" ? note.fields.statement : note.fields.description ?? "";
+  const field = note.type === "decision" ? "text" : note.type === "definition" ? "meaning" : declaredKind(note.type)?.reading?.search?.field ?? "description";
+  const text = String((note.fields as Readonly<Record<string, unknown>>)[field] ?? "");
   const line = text.split(/\r?\n/, 1)[0] ?? "";
   return line.length > 120 ? `${line.slice(0, 117)}...` : line;
 }

@@ -1,9 +1,9 @@
-import type { NoteWait } from "@storytree/library";
 import type { BoardAgent } from "../agents/agents.js";
 import { briefing, incrementRows, type IncrementRow, type QuestionReading } from "../briefing/briefing.js";
 import { ownerCount, ownerWaits, type Bar, type BoardView, type Lane, type LaneNoteWait } from "../board/board.js";
 import type { CiBar, CiLeg } from "../board/ci-bars.js";
 import { queueRun, type ArcQueue, type NamedWait, type WorkName } from "../waits/waits.js";
+import type { NoteWait } from "../work-states/work-reads.js";
 
 export const escape = (text: string) => text.replace(/[&<>"']/gu, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 const agentText = (agent: BoardAgent) => [`${agent.label} · window opened ${agent.startedAt}`, ...(agent.reason ? [agent.reason] : []), agent.activity].join("\n");

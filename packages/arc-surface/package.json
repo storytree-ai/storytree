@@ -51,7 +51,8 @@
   "dependencies": {
     "@storytree/leases": "workspace:*",
     "@storytree/library": "workspace:*",
-    "@storytree/session-management": "workspace:*"
+    "@storytree/session-management": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "devDependencies": {
     "@storytree/project-and-caller": "workspace:*",

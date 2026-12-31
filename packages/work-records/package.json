@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./read-only": "./src/read-only.ts"
+    "./read-only": "./src/read-only.ts",
+    "./commands": "./src/commands.ts"
   },
   "scripts": {
     "test": "pnpm -w test",

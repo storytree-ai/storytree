@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { lockOn, signalled } from "./worktree-locks.mjs";
+import { lockOn, signalled } from "./live-lock.mjs";
 
 const TOKEN = randomUUID();
 

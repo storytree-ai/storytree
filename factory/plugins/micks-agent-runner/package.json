@@ -33,6 +33,7 @@
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/session-management": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "session-manager": "workspace:*",
     "tsx": "^4.23.15"
   },

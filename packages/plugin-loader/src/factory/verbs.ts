@@ -155,7 +155,7 @@ const importPlan = verb({
   },
   writes: true,
   async act({ plugin, adopt, from }, { library, writer, session, claims }: VerbContext & Partial<Pick<LibraryVerbContext, "claims">>) {
-    const [{ readStandIns }, { pluginFolder, pluginPlan, pluginPlanHeld }, { refuseHeldPlanWrite }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js"), import("@storytree/library/commands")]);
+    const [{ readStandIns }, { pluginFolder, pluginPlan, pluginPlanHeld }, { refuseHeldPlanWrite }] = await Promise.all([import("@storytree/project-and-caller"), import("./factory.js"), import("@storytree/work-records/commands")]);
     try {
       const folder = from === undefined ? pluginFolder(readStandIns(), plugin) : path.resolve(from);
       const plan = pluginPlan(folder, plugin);

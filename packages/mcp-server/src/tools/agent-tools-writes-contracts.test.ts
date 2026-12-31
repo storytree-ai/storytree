@@ -10,6 +10,7 @@ import { claim } from "@storytree/session-management";
 import { claudeCode, idOf, withAgent } from "../testing/agent.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { dropTestProjects, projectDatabase, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("12.1 import_project imports a folder into the project as imported stories, one per package, naming each with the count of capabilities drawn from its code and asking the agent to name and describe them, never to merge, split or redraw them; a folder inside the project gets a readable refusal and nothing is written", async () => {
@@ -182,11 +183,11 @@ test("10.13 park_increment and edit_plan set an increment's machine to a machine
       const installer = idOf(await agent.call("park_increment", { arc, title: "Installer", objective: "Install", body: "Red then green", machine: mint }));
       assert.equal(await machineOf(installer), mint);
 
-      const before = (await library.arcView(arc))?.increments.length;
+      const before = (await workRecords(library).arcView(arc))?.increments.length;
       const refusedPark = await agent.call("park_increment", { arc, title: "Elsewhere", objective: "Install", body: "Red then green", machine: unknown });
       assert.equal(refusedPark.isError, true);
       assert.match(refusedPark.text, new RegExp(`no machine is called "${unknown}"`));
-      assert.equal((await library.arcView(arc))?.increments.length, before, "nothing parked");
+      assert.equal((await workRecords(library).arcView(arc))?.increments.length, before, "nothing parked");
 
       const refusedEdit = await agent.call("edit_plan", { id: installer, machine: unknown });
       assert.equal(refusedEdit.isError, true);
@@ -228,7 +229,7 @@ test("10.76 park_increment's estimate_hours stores estimateHours in the write th
       assert.equal(((await library.get(installer))?.fields as { estimateHours?: number }).estimateHours, 6);
       assert.equal(await heldOf(installer), "6");
 
-      const count = (await library.arcView(arc))?.increments.length;
+      const count = (await workRecords(library).arcView(arc))?.increments.length;
       const history = await library.history({ id: installer });
       for (const bad of [0, -3]) {
         const refusedPark = await agent.call("park_increment", { ...base, title: "Elsewhere", estimate_hours: bad });
@@ -236,7 +237,7 @@ test("10.76 park_increment's estimate_hours stores estimateHours in the write th
         const refusedEdit = await agent.call("edit_plan", { id: installer, estimate_hours: bad });
         assert.equal(refusedEdit.isError, true, `${bad}: ${refusedEdit.text}`);
       }
-      assert.equal((await library.arcView(arc))?.increments.length, count, "nothing parked");
+      assert.equal((await workRecords(library).arcView(arc))?.increments.length, count, "nothing parked");
       assert.deepEqual(await library.history({ id: installer }), history, "nothing written");
 
       assert.equal(idOf(await agent.call("edit_plan", { id: installer, estimate_hours: "none" })), installer);
@@ -316,10 +317,10 @@ test("10.24 · park_increment takes pool \"never\" and stores it in the same wri
       assert.equal(ordinary.isError, false, ordinary.text);
       assert.equal("pool" in (await fieldsOf(idOf(ordinary))), false, "an increment parked without pool carries none");
 
-      const before = (await library.arcView(arc))?.increments.length;
+      const before = (await workRecords(library).arcView(arc))?.increments.length;
       const refused = await agent.call("park_increment", { ...base, title: "Sometimes", pool: "sometimes" });
       assert.equal(refused.isError, true, refused.text);
-      assert.equal((await library.arcView(arc))?.increments.length, before, "nothing parked");
+      assert.equal((await workRecords(library).arcView(arc))?.increments.length, before, "nothing parked");
     });
   });
 });
@@ -376,9 +377,9 @@ test("9.18 apply_pending applies an open increment's pending plan changes under 
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("lane"), async (agent) => {
       const { arc, capability } = await planned(agent);
-      const increment = await library.addIncrement({ arc, title: "Sign-up form", objective: "Describe it", body: "Red then green" });
-      await library.advanceIncrement(increment.id, "active");
-      await library.pendChange(increment.id, { record: capability, fields: { description: "Where they type it" } });
+      const increment = await workRecords(library).addIncrement({ arc, title: "Sign-up form", objective: "Describe it", body: "Red then green" });
+      await workRecords(library).advanceIncrement(increment.id, "active");
+      await workRecords(library).pendChange(increment.id, { record: capability, fields: { description: "Where they type it" } });
       writeFileSync(path.join(folder, "pr"), "const number = Number(process.argv[3]);\nprocess.stdout.write(JSON.stringify({ number, isCrossRepository: false, ...(number === 151 ? { state: 'MERGED', mergedAt: '2026-10-31T12:00:00Z' } : { state: 'OPEN', mergedAt: null }) }));\n");
       await withTempDir(async (ghFolder) => {
         const gh = path.join(ghFolder, process.platform === "win32" ? "gh.exe" : "gh");
@@ -660,7 +661,7 @@ test("6.108 a tool that writes a library takes project, arc or increment, at lea
       const product = await storytree.openProject(productName);
       await product.recordFactory(project);
       await storytree.openProject(outsideName);
-      const theirArc = (await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
+      const theirArc = (await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" })).id;
       await withAgent(folder, claudeCode("writer", { extensions: [librarianTools()] }), async (agent) => {
         const schema = (tool: string) => agent.inputSchema(tool).then((one) => Object.keys((one.properties ?? {}) as object));
         for (const tool of ["plan_arc", "park_increment", "write_note", "raise_question"]) {

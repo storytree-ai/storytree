@@ -29,6 +29,7 @@
     "security-brief.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "services.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "token-helper.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "watch-code.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for"
   }
 }

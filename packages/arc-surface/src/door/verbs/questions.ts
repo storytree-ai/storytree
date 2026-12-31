@@ -1,10 +1,8 @@
-import { leaveReplaced } from "@storytree/library/message-links";
 import { inProject, verb, VerbRefusal } from "@storytree/library/verbs";
-import { fyiLine } from "@storytree/library/fyi";
-import { prepCurrent } from "@storytree/library/prep-mark";
-import type { SchemaRecord } from "@storytree/library";
-import { refuseHoldOffArc } from "@storytree/library/commands";
+import { isQuestion, leaveReplaced, prepCurrent, workRecords } from "@storytree/work-records";
+import { fyiLine, refuseHoldOffArc } from "@storytree/work-records/commands";
 
+import type { Question } from "../../work-states/work-reads.js";
 import { labelOf, listOf, readsAcross, readsElsewhere, releasedAsking, valueOf, WRITE_PROJECT_INPUT, type ArcVerbContext } from "./context.js";
 import { wholeNumberOf } from "./verb-fields.js";
 
@@ -43,17 +41,17 @@ const raise = verb({
     if (replaces !== undefined) fields.replaces = listOf(replaces, "replaces");
     const { library } = context;
     const arc = typeof fields.arc === "string" ? fields.arc : undefined;
-    const increments = holds.length === 0 || arc === undefined ? [] : ((await library.arcView(arc))?.increments ?? []);
+    const increments = holds.length === 0 || arc === undefined ? [] : ((await workRecords(library).arcView(arc))?.increments ?? []);
     for (const id of holds) {
       if (!increments.some((one) => one.id === id) && (await library.get(id))?.type !== "increment") throw new VerbRefusal(`no increment "${id}"${inProject(library.name)}`);
     }
     const off = refuseHoldOffArc(holds, increments.map((one) => one.id), arc);
     if (off !== undefined) throw new VerbRefusal(off);
     const held = holds.map((id) => increments.find((one) => one.id === id)!);
-    const question = await library.raiseQuestion(fields as never, context.writer).catch(refused);
+    const question = await workRecords(library).raiseQuestion(fields as never, context.writer).catch(refused);
     let released = "";
     for (const increment of held) {
-      await library.editIncrement(increment.id, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), context.writer);
+      await workRecords(library).editIncrement(increment.id, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), context.writer);
       released += await releasedAsking(context, increment.id);
     }
     return {
@@ -74,7 +72,7 @@ const settle = verb({
   },
   writes: true,
   async act({ question: id, answer, decision }, context: ArcVerbContext) {
-    const settled = await context.library.settleQuestion(id, { answer: answer as string, ...(decision === undefined ? {} : { decision }) }, context.writer);
+    const settled = await workRecords(context.library).settleQuestion(id, { answer: answer as string, ...(decision === undefined ? {} : { decision }) }, context.writer);
     if (settled === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     const released = settled.released.map(({ id: held, title }) => `${held} (${title})`);
     const said = released.length === 0 ? "" : ` Released ${released.join(", ")}, which no longer ${released.length === 1 ? "waits" : "wait"} on it.`;
@@ -98,7 +96,7 @@ const retire = verb({
     if (record.type !== "question") {
       throw new VerbRefusal(`${id} is a ${record.type}, not a question`, { next: [{ command: `library retire ${id} --reason <why>`, why: "retire another kind of record" }] });
     }
-    const released = (await library.retireQuestion(id, reason, context.writer)) ?? [];
+    const released = (await workRecords(library).retireQuestion(id, reason, context.writer)) ?? [];
     return { text: `Retired ${id}.${releasedSaid(released)}` };
   },
 });
@@ -124,11 +122,11 @@ const retireByRule = verb({
   writes: true,
   async act({ question: id, rule, why }, context: ArcVerbContext) {
     const asked = await context.library.get(id);
-    if (asked?.type === "question") {
-      const by = (await context.sessions.presenters(context, [asked as SchemaRecord<"question">])).get(id);
+    if (isQuestion(asked)) {
+      const by = (await context.sessions.presenters(context, [asked])).get(id);
       if (by !== undefined && by.session !== context.session) throw new VerbRefusal(`${id} is being put to the owner by ${by.label} session ${by.session}: leave it with him.`);
     }
-    const released = await context.library.retireQuestionByRule(id, { rule, why }, context.writer).catch(refused);
+    const released = await workRecords(context.library).retireQuestionByRule(id, { rule, why }, context.writer).catch(refused);
     return { text: `Retired ${id} under ${rule}.${releasedSaid(released)}` };
   },
 });
@@ -138,7 +136,7 @@ const retiredByRule = verb({
   tool: { absent: PREP_COMMAND },
   inputs: {},
   async act(_given, { library }: ArcVerbContext) {
-    const listed = await library.questionsRetiredByRule();
+    const listed = await workRecords(library).questionsRetiredByRule();
     const lines = await Promise.all(
       listed.map(async ({ id, title, arc, at, rule, why }) => {
         const cited = (await library.get(rule))?.fields as { readonly title: string; readonly number?: number } | undefined;
@@ -160,20 +158,20 @@ const show = verb({
   async act({ question: id }, { library }: ArcVerbContext) {
     const record = await library.get(id);
     if (record === null) throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
-    if (record.type !== "question") {
+    if (!isQuestion(record)) {
       throw new VerbRefusal(`${id} is a ${record.type}, not a question`, { next: [{ command: `library read ${id}`, why: "read another kind of record" }] });
     }
     const fields = record.fields as Readonly<Record<string, unknown>>;
     const settled = typeof fields.settledAt === "string" ? `, settled ${fields.settledAt}${typeof fields.settledBy === "string" ? ` by ${fields.settledBy}` : ""}` : "";
-    const held = Object.entries((await library.holds()).heldOn).flatMap(([increment, on]) => (on.includes(id) ? [increment] : []));
+    const held = Object.entries((await workRecords(library).holds()).heldOn).flatMap(([increment, on]) => (on.includes(id) ? [increment] : []));
     const lines = [`${labelOf(fields)}  [${id}]`, `On ${String(fields.arc)}, ${String(fields.lifecycle)}${settled}.`];
     for (const name of SHOWN_FIELDS) {
       if (typeof fields[name] === "string") lines.push("", `${name[0]?.toUpperCase()}${name.slice(1)}:`, fields[name]);
     }
     if (held.length > 0) lines.push("", `Holding: ${held.join(", ")}`);
-    const fyis = await library.fyisWith(id);
+    const fyis = await workRecords(library).fyisWith(id);
     if (fyis.length > 0) lines.push("", `FYIs with it, not yet heard (${fyis.length}):`, ...fyis.map((fyi) => fyiLine(fyi, false)));
-    const evidence = await evidenceLine(library, record as SchemaRecord<"question">);
+    const evidence = await evidenceLine(library, record);
     if (evidence !== undefined) lines.push("", evidence);
     return { text: lines.join("\n"), next: [{ command: `arc show ${String(fields.arc)}`, why: "see its arc" }] };
   },
@@ -213,7 +211,7 @@ const present = verb({
 });
 
 async function prepFailures(library: ArcVerbContext["library"], waiting: ReadonlySet<string>): Promise<string[]> {
-  return (await library.unheardFyis()).filter(({ fields }) => fields.title === PREP_FAILED && waiting.has(fields.about)).map(({ id }) => id);
+  return (await workRecords(library).unheardFyis()).filter(({ fields }) => fields.title === PREP_FAILED && waiting.has(fields.about)).map(({ id }) => id);
 }
 
 const list = verb({
@@ -226,9 +224,9 @@ const list = verb({
   },
   async act({ arc, ready }, context: ArcVerbContext) {
     const { library } = context;
-    const everyOpen = leaveReplaced(await (arc === undefined ? library.list("question") : library.questions(arc))).filter((question) => question.fields.lifecycle === "open");
+    const everyOpen = leaveReplaced(await (arc === undefined ? workRecords(library).listQuestions() : workRecords(library).questions(arc))).filter((question) => question.fields.lifecycle === "open");
     const open = ready ? everyOpen.filter(prepCurrent) : everyOpen;
-    const views = arc === undefined ? await library.arcViews() : [await library.arcView(arc)];
+    const views = arc === undefined ? await workRecords(library).arcViews() : [await workRecords(library).arcView(arc)];
     const parkedArcs = new Set(views.flatMap((view) => (view?.state === "parked" ? [view.arc.id] : [])));
     const waiting = open.filter((question) => !parkedArcs.has(question.fields.arc));
     const parked = open.filter((question) => parkedArcs.has(question.fields.arc));
@@ -268,7 +266,7 @@ const check = verb({
   tool: { absent: NO_TOOL },
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
   async act({ question: id }, { library }: ArcVerbContext) {
-    const lease = await library.checkQuestion(id);
+    const lease = await workRecords(library).checkQuestion(id);
     if (lease === null) throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
     const checked = lease.verifiedAt === undefined ? "never checked" : `last checked ${lease.verifiedAt}`;
     if (lease.state === "settled") return { text: `${id} is settled: its answer stands, and its lease no longer applies.` };
@@ -289,7 +287,7 @@ const renew = verb({
   inputs: { question: { kind: "text", word: 0, describe: "the question's id" } },
   writes: true,
   async act({ question: id }, context: ArcVerbContext) {
-    const renewed = await context.library.renewQuestion(id, context.writer);
+    const renewed = await workRecords(context.library).renewQuestion(id, context.writer);
     if (renewed === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Renewed ${id}: checked ${renewed.fields.verifiedAt ?? "now"}, for ${renewed.fields.leaseDays ?? 7} days.` };
   },
@@ -305,7 +303,7 @@ const move = verb({
   },
   writes: true,
   async act({ question: id, to, reason }, context: ArcVerbContext) {
-    const moved = await context.library.moveQuestion(id, to, reason, context.writer);
+    const moved = await workRecords(context.library).moveQuestion(id, to, reason, context.writer);
     if (moved === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Moved question ${id} to ${to}.`, next: [{ command: `question list --arc ${to}`, why: "see the arc's questions" }] };
   },
@@ -347,7 +345,7 @@ const predict = verb({
     const pick: number | "retire" | "defer" | undefined = wholeNumberOf(word) ?? (word === "retire" ? "retire" : word === "defer" ? "defer" : undefined);
     if (pick === undefined) throw new VerbRefusal(`--pick is an option's number, retire or defer, not "${given}"`);
     const answer = { pick, confidence: oneOf(confidence, CONFIDENCES, "--confidence"), why };
-    const recorded = await context.library.predictQuestion(id, answer, context.writer).catch(refused);
+    const recorded = await workRecords(context.library).predictQuestion(id, answer, context.writer).catch(refused);
     if (recorded === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return {
       text: `Recorded a would-be answer for ${id}: ${pickWords(recorded.fields.pick)}, ${recorded.fields.confidence} confidence, at ${recorded.fields.at}. No read of the question shows it while it is open.`,
@@ -363,7 +361,7 @@ const prediction = verb({
   async act({ question: id }, { library }: ArcVerbContext) {
     const record = await library.get(id);
     if (record?.type !== "question") throw new VerbRefusal(`no question "${id}"${inProject(library.name)}`);
-    const recorded = await library.questionPrediction(id);
+    const recorded = await workRecords(library).questionPrediction(id);
     if (recorded === null) return { text: `${id} has no would-be answer.` };
     const { pick, confidence, why, at } = recorded.fields;
     return { text: `${id}'s would-be answer, recorded ${at}: ${pickWords(pick)}, ${confidence} confidence: ${why}` };
@@ -392,7 +390,7 @@ const score = verb({
       ...(forRecommendation === undefined ? {} : { recommendation: oneOf(forRecommendation, VERDICTS, "--recommendation") }),
       by: by ?? context.writer?.actor ?? context.session,
     };
-    const scored = await context.library.scoreQuestion(id, given, context.writer).catch(refused);
+    const scored = await workRecords(context.library).scoreQuestion(id, given, context.writer).catch(refused);
     if (scored === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     const sides = [
       ...(given.prediction === undefined ? [] : [`would-be answer ${given.prediction}`]),
@@ -420,7 +418,7 @@ const prep = verb({
   async act({ question: id, stance, reason }, context: ArcVerbContext) {
     const mark = { stance: oneOf(stance, STANCES, "--stance"), ...(reason === undefined ? {} : { reason }) };
     if (mark.stance !== "agrees" && reason === undefined) throw new VerbRefusal(`a prep mark that ${mark.stance === "differs" ? "differs" : "proposes retire"} needs --reason`);
-    const prepped = await context.library.prepQuestion(id, mark, context.writer).catch(refused);
+    const prepped = await workRecords(context.library).prepQuestion(id, mark, context.writer).catch(refused);
     if (prepped === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
     return { text: `Prepped ${id}: ${STANCE_WORDS[mark.stance]}${reason === undefined ? "" : `, because ${reason}`}.` };
   },
@@ -444,7 +442,7 @@ const deviation = verb({
     const days = given === undefined ? 14 : wholeNumberOf(given.trim());
     if (days === undefined) throw new VerbRefusal(`--days is a whole number of days, not "${given}"`);
     const window = `the last ${days} day${days === 1 ? "" : "s"}`;
-    const report = await library.questionDeviation(new Date(Date.now() - days * 86_400_000));
+    const report = await workRecords(library).questionDeviation(new Date(Date.now() - days * 86_400_000));
     if (report.bands.length === 0) {
       return { text: `No question settled in ${window} has been scored.${report.settled === 0 ? "" : ` ${report.settled} settled unscored.`}` };
     }
@@ -475,12 +473,12 @@ const linkNamed = verb({
   async act({ questions: given = [], all }, context: ArcVerbContext) {
     const { library } = context;
     if (given.length === 0 && all !== true) throw new VerbRefusal("name the questions to link, or give --all", { misuse: true });
-    const ids = all === true ? (await library.list("question")).map(({ id }) => id) : given;
+    const ids = all === true ? (await workRecords(library).listQuestions()).map(({ id }) => id) : given;
     let added = 0;
     for (const id of ids) {
       const record = await library.get(id);
       const before = record?.type === "question" ? ((record.fields as { links?: readonly string[] }).links?.length ?? 0) : 0;
-      const linked = await library.linkNamedEvidence(id, context.writer);
+      const linked = await workRecords(library).linkNamedEvidence(id, context.writer);
       if (linked === null) throw new VerbRefusal(`no question "${id}"${inProject(context.library.name)}`);
       added += (linked.fields.links?.length ?? 0) - before;
     }
@@ -489,7 +487,7 @@ const linkNamed = verb({
   },
 });
 
-async function evidenceLine(library: ArcVerbContext["library"], question: SchemaRecord<"question">): Promise<string | undefined> {
+async function evidenceLine(library: ArcVerbContext["library"], question: Question): Promise<string | undefined> {
   const links = question.fields.links ?? [];
   if (links.length === 0) return undefined;
   const named = await Promise.all(links.map(async (id) => {

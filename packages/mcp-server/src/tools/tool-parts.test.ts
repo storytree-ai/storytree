@@ -18,6 +18,7 @@ import { sessionToolParts } from "@storytree/session-management/tools";
 import { removeTemp } from "@storytree/test-waits";
 
 import { approveCheckout } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import toolParts from "../parts/tools.js";
 import { withAgent } from "../testing/agent.js";
@@ -50,10 +51,10 @@ test("6.109 · the MCP server's #parts/storyKinds is its composing module, gives
   assert.deepEqual(handed, frictionParts.map(() => "friction"), "every part Friction hands, its two kinds and its closing step, is composed once, as its own");
   t.after(useStoryKinds(storyKinds.parts));
   await withProject(async ({ library }) => {
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
     const remedy = await library.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
-    const fix = await library.addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
-    await library.closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
+    const fix = await workRecords(library).addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
+    await workRecords(library).closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
     const fields = (await library.get(remedy.id))?.fields as { state?: unknown; dischargedBy?: unknown };
     assert.deepEqual([fields.state, fields.dischargedBy], ["resolved", "#1"], "the composed closing step was handed before the project opened");
   });

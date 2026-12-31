@@ -32,6 +32,7 @@
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/repo-checks": "workspace:*",
     "@storytree/session-management": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "micks-agent-runner": "workspace:*",
     "zod": "^4.6.5"
   },

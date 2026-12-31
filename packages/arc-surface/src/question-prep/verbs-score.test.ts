@@ -4,14 +4,15 @@ import path from "node:path";
 import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { PROCESS, PREP_PROCESS, WORDS, prepWake, withRunner, journalsOf, raiseOpen, NOT_WINDOWS, withPoolRecord, withFakeSystemdRun, withFakeSystemctl, RECORD_ARGV } from "./testing/wake-door.js";
 
 const LEAVES_OTHERS = /\b(leave|leaving|never|not)\b[^.]*\bothers?\b|\bothers?\b[^.]*\bown attempts?\b/i;
 
 async function settledToScore(library: Library, id: string): Promise<void> {
-  await library.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
-  await library.settleQuestion(id, { answer: "Mailgun" });
+  await workRecords(library).predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
+  await workRecords(library).settleQuestion(id, { answer: "Mailgun" });
 }
 
 const briefIn = (dir: string, run: string): Promise<string> => readFile(path.join(dir, `${run}.brief.md`), "utf8");

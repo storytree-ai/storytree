@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 
-import type { Library, PendingChange } from "@storytree/library";
+import type { Library } from "@storytree/library";
 
 import { checks as liveChecks } from "../checks/checks.js";
 import { stillAsked } from "../graduation/graduation.js";
 import { incrementOf, inTransaction, isDrill, sliceChange, sliceOf, unsliced, type ledgerDatabase } from "../ledger/ledger.js";
 import { boundRefusal, countedRounds, earlierHits, fileApart, fixWaits, lastTaken, madeApart, mainsOwn, panelState, recordsSince, sinceLast, takenCount, toJudge, unansweredRefusal, unmetIn, unverifiedIn, type Mark, type Outside, type Unmet } from "./loop.js";
-import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords } from "./review-contracts.js";
+import { briefedContract, byTitle, crossedFields, crossedPluginFields, factoryRead, handedContracts, leftOutRules, linkedFields, listCapabilities, namedContracts, picturesFor, pluginCapabilities, plannedContracts, plannedFields, pluginContracts, writtenEntries, writtenRecords, type PendingChange } from "./review-contracts.js";
 import { AGENTIC, driveStates, failedIn, passedIn, unread } from "./review-drives.js";
 import { propertiesOf, redsOf } from "./review-reds.js";
 import { ORDINARY, UNREACHABLE } from "./review-reach.js";

@@ -37,7 +37,8 @@
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/shown-words": "workspace:*",
-    "@storytree/surface-feedback": "workspace:*"
+    "@storytree/surface-feedback": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

@@ -47,7 +47,8 @@
     "@storytree/forest": "workspace:*",
     "@storytree/map-renderer": "workspace:*",
     "@storytree/plugin-loader": "workspace:*",
-    "@storytree/shown-words": "workspace:*"
+    "@storytree/shown-words": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "devDependencies": {
     "@storytree/local-postgres": "workspace:*",

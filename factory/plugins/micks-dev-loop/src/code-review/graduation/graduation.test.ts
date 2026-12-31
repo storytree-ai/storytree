@@ -10,6 +10,7 @@ import { removeTemp } from "@storytree/test-waits";
 import type { Library } from "@storytree/library";
 import type { DoorWords } from "@storytree/library/verbs";
 import { claim, forgetProjectActivity, openActivityLog } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
@@ -66,8 +67,8 @@ async function graduatedPlan(library: Library, at = new Date()) {
   const story = await library.addStory({ title: "Visitor can sign up" });
   const capability = await library.addCapability({ title: "1 · Email form", story: story.id });
   const contract = await library.addContract({ capability: capability.id, title: "1.1 · A bad email is refused" });
-  const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build the email form", body: "The breakdown.", capabilities: [capability.id] });
+  const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build the email form", body: "The breakdown.", capabilities: [capability.id] });
   const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
   const tautology = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
   const skips = await library.writeKnowledge("check", { title: "Silent skip", description: "Tests that skip without saying so.", question: "Does any test skip silently?", enforces: [principle.id] });
@@ -76,11 +77,11 @@ async function graduatedPlan(library: Library, at = new Date()) {
   const another = async (title: string) => {
     const own = await library.addCapability({ title: `${contracts.size + 1} · ${title}`, story: story.id });
     const promise = await library.addContract({ capability: own.id, title: `${contracts.size + 1}.1 · ${title} works` });
-    const id = (await library.addIncrement({ arc: arc.id, title, objective: title, body: "The breakdown.", capabilities: [own.id] })).id;
+    const id = (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: "The breakdown.", capabilities: [own.id] })).id;
     contracts.set(id, promise.id);
     return id;
   };
-  const queued = async () => (await library.list("increment")).filter(({ id }) => !contracts.has(id)).map(({ fields }) => fields.title).sort();
+  const queued = async () => (await workRecords(library).listIncrements()).filter(({ id }) => !contracts.has(id)).map(({ fields }) => fields.title).sort();
   return { arc: arc.id, another, queued, contractOf: (change: string) => contracts.get(change)!, increment: increment.id, contract: contract.id, principle: principle.id, tautology: tautology.id, skips: skips.id };
 }
 
@@ -799,13 +800,13 @@ test("18.3 · a leak past a part that names no arc, once its hit is answered fix
       checks: brief.checks.map(({ id }) => (id === bare.id ? { check: id, tripped: true, hits: [{ file: FILE, line: 12, found: "valid(x) on both sides", part: PART }] } : { check: id, tripped: false })),
       contracts: [{ contract: plan.contract, met: true, touched: false }],
     }, { ran: true, checks: [{ check: bare.id, hits: [] }] });
-    const before = (await library.list("increment")).length;
+    const before = (await workRecords(library).listIncrements()).length;
     const hit = taken.hits.find(({ foundBy, line }) => foundBy === "reviewer" && line === 12)!;
     await ledger.answer(library.name, hit.id, { answer: "fixed" });
 
     const lines = await restartOnLeaks(library, ledger, [hit.id]);
     assert.deepEqual(lines, [`  Leak: ${bare.id}'s part on trial "${PART}" missed ${FILE}:12; its trial restarts, the place is in the check's examples, and no arc is named on the part, so no increment is parked: name one with \`storytree quality graduate --arc\`.`]);
-    assert.equal((await library.list("increment")).length, before);
+    assert.equal((await workRecords(library).listIncrements()).length, before);
     assert.match(((await library.get(bare.id))!.fields as { examples?: string }).examples!, new RegExp(`${plan.increment} ${FILE}:12: valid\\(x\\) on both sides`));
   });
 });
@@ -820,7 +821,7 @@ const partLine = (check: string, part = PART) => `Part on trial: self-equal-asse
 
 const placesOf = (increment: { readonly fields: { readonly body: string } }) => increment.fields.body.split("\n").filter((line) => line.startsWith("- "));
 
-const triagesOf = async (library: Library, line: string) => (await library.list("increment")).filter(({ fields }) => fields.body.split("\n").includes(line));
+const triagesOf = async (library: Library, line: string) => (await workRecords(library).listIncrements()).filter(({ fields }) => fields.body.split("\n").includes(line));
 
 const placeLine = (change: string, line: number, found = "valid(x) on both sides", review = 1) => `- ${change} ${FILE}:${line}, review ${change}#${review}: ${found}`;
 
@@ -883,7 +884,7 @@ test("18.6 · a reviewer's hit that leaks, taken through quality_take, writes no
       assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "a place already in the check's examples is not written or put on a triage again");
       assert.equal(repeat.text, `Answered hit ${again.at(30)}: fixed.`);
 
-      await library.closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
+      await workRecords(library).closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
       const later = await take(change, 3, [3, 30], undefined, { 3: "valid(x) is still on both sides" });
       const afterClose = await tools.quality_answer!({ hit: later.at(30), answer: "fixed" }, call);
       assert.deepEqual(await recorded(), [1, 1, [TRIAGE_TITLE]], "nor on a new one once the triage is closed");
@@ -985,9 +986,9 @@ test("18.11 · with 22 · Graduated checks in the plan, the open triage a settle
     await withCheckout({ [FILE]: LEAKED }, async (checkout, diff) => {
       const { plan, tools, call, take, triages } = await leakRig(library, storytree, checkout, diff);
       const capability = await library.addCapability({ title: GRADUATED_CHECKS, story: (await library.addStory({ title: "Architecture checks" })).id });
-      const naming = async (title: string, on: readonly string[]) => (await library.addIncrement({ arc: plan.arc, title, objective: title, body: "The breakdown.", capabilities: [capability.id], waits: on.map((id) => ({ on: id, reason: "one at a time" })) })).id;
+      const naming = async (title: string, on: readonly string[]) => (await workRecords(library).addIncrement({ arc: plan.arc, title, objective: title, body: "The breakdown.", capabilities: [capability.id], waits: on.map((id) => ({ on: id, reason: "one at a time" })) })).id;
       const closed = await naming("Closed already", []);
-      await library.closeIncrement(closed, { disposition: "withdrawn", note: "closed for the test" });
+      await workRecords(library).closeIncrement(closed, { disposition: "withdrawn", note: "closed for the test" });
       const one = await naming("One open", []);
       const two = await naming("Two open", [one]);
       const settle = async (change: string) => {
@@ -1004,7 +1005,7 @@ test("18.11 · with 22 · Graduated checks in the plan, the open triage a settle
       assert.equal(triage.fields.noneNeeded, undefined, "and no none-needed reason");
       assert.deepEqual(waitsOf(triage), [one, two].sort(), "it waits on each open increment naming the capability");
 
-      await library.closeIncrement(triage.id, { disposition: "withdrawn", note: "closed for the test" });
+      await workRecords(library).closeIncrement(triage.id, { disposition: "withdrawn", note: "closed for the test" });
       const second = await settle(await plan.another("Second"));
       const [next, ...more] = (await triages()).filter(({ id }) => id !== triage.id);
       assert.ok(next !== undefined && more.length === 0, `the closed triage takes no place, so another is queued: ${second.answered}`);
@@ -1035,7 +1036,7 @@ test("18.11 · where queueing the triage is refused, quality_answer fixed does n
       const change = plan.increment;
       const hit = (await take(change, 1, [30])).at(30);
       await library.retire(plan.arc, "withdrawn for the test");
-      const refusal = await library.addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
+      const refusal = await workRecords(library).addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
       assert.match(refusal, /retired/, "the retired arc refuses a new increment");
 
       const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
@@ -1057,7 +1058,7 @@ test("18.11 · restartOnLeaks does not throw where addIncrement refuses: the pla
       const hit = (await take(plan.increment, 1, [30])).at(30);
       await ledger.answer(library.name, hit, { answer: "fixed" });
       await library.retire(plan.arc, "withdrawn for the test");
-      const refusal = await library.addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
+      const refusal = await workRecords(library).addIncrement({ arc: plan.arc, title: "t", objective: "o", body: "b", capabilities: [] } as never).then(() => "not refused", (error: Error) => error.message);
       assert.match(refusal, /retired/, "the retired arc refuses a new increment");
 
       const lines = await restartOnLeaks(library, ledger, [hit]);
@@ -1085,7 +1086,7 @@ test("18.11 · where adding a place to the part's open triage is refused, qualit
       await (await openReviews(storytree)).brief(library, change, diff);
       const taken = await tools.quality_take!({ increment: change, return: answer, worktree: checkout }, call);
       const hit = (taken.data!.taken as { hits: { id: number; foundBy: string }[] }).hits.find(({ foundBy }) => foundBy === "reviewer")!.id;
-      const refusal = await library.editIncrement(triage.id, { appendBody: found }).then(() => "not refused", (error: Error) => error.message);
+      const refusal = await workRecords(library).editIncrement(triage.id, { appendBody: found }).then(() => "not refused", (error: Error) => error.message);
       assert.match(refusal, /read-only work lists no capabilities/, "a triage listing a capability refuses this finding");
 
       const answered = await tools.quality_answer!({ hit, answer: "fixed" }, call);
@@ -1161,9 +1162,9 @@ const HAND_TITLE = "Triage the self-equal check on trial";
 
 async function queueByHand(library: Library, check: string): Promise<{ id: string; arc: string; body: string }> {
   const story = await library.addStory({ title: "Checks are triaged" });
-  const arc = await library.createArc({ title: "Triage the checks", intent: "Triage them", endState: "Each is triaged", stories: [story.id] });
+  const arc = await workRecords(library).createArc({ title: "Triage the checks", intent: "Triage them", endState: "Each is triaged", stories: [story.id] });
   const body = handTriage(check);
-  const { id } = await library.addIncrement({ arc: arc.id, title: HAND_TITLE, objective: "Find the root cause", body });
+  const { id } = await workRecords(library).addIncrement({ arc: arc.id, title: HAND_TITLE, objective: "Find the root cause", body });
   return { id, arc: arc.id, body };
 }
 
@@ -1249,7 +1250,7 @@ test("18.14 · a leak joins an open triage written by hand on another arc, alrea
   await withLibrary(async (library, storytree) => {
     const { plan, settle } = await leakBench(library, storytree);
     const hand = await queueByHand(library, plan.tautology);
-    await library.advanceIncrement(hand.id, "active");
+    await workRecords(library).advanceIncrement(hand.id, "active");
 
     const { lines } = await settle(plan.increment, [{ line: 12, found: "valid(x) on both sides" }]);
 
@@ -1285,7 +1286,7 @@ test("18.14 · a leak of another part of the check, one of another check with th
     await graduate(library, plan.tautology, { part: SECOND, enforcedBy: "self-equal-assertion", arc: plan.arc }, new Date(Date.now() - 20 * DAYS));
     const twin = await library.writeKnowledge("check", { title: "Self-equal assertion", description: "An assertion comparing a value with itself.", question: "Does any assertion compare a value with itself?", enforces: [plan.principle] });
     await graduate(library, twin.id, { part: PART, enforcedBy: "self-equal-assertion", arc: plan.arc }, new Date(Date.now() - 20 * DAYS));
-    const mention = await library.addIncrement({ arc: plan.arc, title: "Mentions the line", objective: "o", body: `The review tool looks for \`${partLine(plan.tautology)}\` in a body.` });
+    const mention = await workRecords(library).addIncrement({ arc: plan.arc, title: "Mentions the line", objective: "o", body: `The review tool looks for \`${partLine(plan.tautology)}\` in a body.` });
     const settled = async (title: string, line: number, cite: Partial<Cite>, check: string, part = PART) => {
       const known = new Set((await triagesOf(library, partLine(check, part))).map(({ id }) => id));
       const change = await plan.another(title);
@@ -1300,7 +1301,7 @@ test("18.14 · a leak of another part of the check, one of another check with th
     const first = await settled("First", 12, {}, plan.tautology);
     await settled("Another part", 20, { part: SECOND }, plan.tautology, SECOND);
     await settled("Another check", 30, { check: twin.id }, twin.id);
-    await library.closeIncrement(first.id, { disposition: "withdrawn", note: "closed for the test" });
+    await workRecords(library).closeIncrement(first.id, { disposition: "withdrawn", note: "closed for the test" });
     await settled("After the close", 40, {}, plan.tautology);
 
     assert.equal(((await library.get(first.id))!.fields as { body: string }).body, first.fields.body, "the closed triage is left as it was");
@@ -1390,7 +1391,7 @@ test("18.7 · a leak whose triage already closed is undone in the check's exampl
       await tools.quality_answer!({ hit, answer: "fixed" }, call);
       const [first] = await triages();
       assert.ok(first !== undefined, "the leak queues a triage");
-      await library.closeIncrement(first.id, { disposition: "landed", pr: "#4127", note: "a shared helper now makes the call once" });
+      await workRecords(library).closeIncrement(first.id, { disposition: "landed", pr: "#4127", note: "a shared helper now makes the call once" });
       const before = await closure(first.id);
       const second = await plan.another("Second");
       const other = (await take(second, 1, [30])).at(30);
@@ -1594,7 +1595,7 @@ test("18.6 · a place already in the check's examples, found again by a later re
     assert.deepEqual(await state(), recorded);
 
     const [triage] = await triagesOf(library, partLine(plan.tautology));
-    await library.closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
+    await workRecords(library).closeIncrement(triage!.id, { disposition: "withdrawn", note: "closed for the test" });
     const closed = await settle(change, [{ line: 3, found: "both sides call valid(x)" }]);
     assert.deepEqual(closed.lines, [], "nothing is said, the triage closed");
     assert.deepEqual(await state(), recorded, "and no new triage is queued");

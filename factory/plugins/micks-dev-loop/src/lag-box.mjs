@@ -11,6 +11,7 @@ import { appOpenOf, lagReadings, longestFramesOf, STUTTER_MS, stutterOf } from "
 import { afterEarlierRuns, benchmarkRunning, BOX, boxBusy, boxPauses, holdBox, quietBy, releaseBox } from "./lag-quiet.mjs";
 import { SERVICE, startWindow, units } from "./lag-service.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
+import { workRecords } from "@storytree/work-records";
 
 export { benchmarkRunning, boxBusy, boxPauses, holdBox, releaseBox };
 export { LAG_DATABASE, lastWindow, openHistory };
@@ -225,12 +226,12 @@ export function culpritLines({ history, actions, log: mainLog, owners, verdicts 
 export async function followCulprits(library, lines) {
   if (lines.size === 0) return 0;
   let told = 0;
-  for (const increment of await library.list("increment")) {
+  for (const increment of await workRecords(library).listIncrements()) {
     if (increment.fields.status === "closed") continue;
     const body = increment.fields.body ?? "";
     const missing = (increment.fields.links ?? []).flatMap((link) => lines.get(link) ?? []).filter((line) => !body.includes(line));
     if (missing.length === 0) continue;
-    await library.editIncrement(increment.id, { body: [body, ...missing].join("\n\n") });
+    await workRecords(library).editIncrement(increment.id, { body: [body, ...missing].join("\n\n") });
     told += 1;
   }
   return told;

@@ -277,6 +277,10 @@ export function repeatTests({ root, tests, times = TIMES, entry, env = process.e
       const files = [...new Set(batch.map(({ file }) => file))];
       const before = reds(root).length;
       const run = spawnSync(process.execPath, [...entry, ...files, `--test-name-pattern=${namePattern(batch)}`], { cwd: root, env, stdio: "inherit", windowsHide: true });
+      if (run.error) {
+        print(`repeat: the repeat could not start: ${run.error.message}`);
+        return 1;
+      }
       if (run.status === 0) continue;
       const seen = reds(root).slice(before);
       const named = batch.filter(({ file, test, pattern }) => seen.some((red) => red.file === file && new RegExp(`(?:^| › )(?:${pattern ?? escaped(test)})$`).test(red.test ?? "")));

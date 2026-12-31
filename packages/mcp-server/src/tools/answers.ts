@@ -2,17 +2,15 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
   ConnectionError,
   DependencyLoopError,
-  LifecycleError,
   MissingReferenceError,
   NewerSchemaError,
   ProjectNameError,
-  RetireRefusedError,
   SchemaError,
   UnknownTypeError,
-  WaitLoopError,
 } from "@storytree/library";
 
 import { ProjectFolderError } from "@storytree/project-and-caller";
+import { LifecycleError, RetireRefusedError, WaitLoopError } from "@storytree/work-records/commands";
 
 export interface Answer {
   readonly text: string;

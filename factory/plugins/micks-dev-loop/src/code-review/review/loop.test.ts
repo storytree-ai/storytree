@@ -12,6 +12,7 @@ import type { Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
@@ -98,7 +99,7 @@ test("17.7 · a contract found not met stops standing, and stops counting toward
 
     const story = (await library.get(capability))!.fields as { story: string };
     const kept = await library.addCapability({ title: "3 · Welcome page", story: story.story });
-    await library.editIncrement(increment, { capabilities: [kept.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [kept.id] });
     assert.deepEqual(await reviews.unmet(library, increment), []);
     assert.match(standingText(await reviews.standing(library.name, increment), await reviews.unmet(library, increment)), /ready for the gate/);
     assert.equal((await reviews.brief(library, increment, DIFF)).iteration, REVIEW_LIMIT + 1);
@@ -111,9 +112,9 @@ test("17.7 · a contract found not met stops standing once the increment retires
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, DIFF);
     await reviews.take(library.name, increment, { ...clean(checks, contracts), contracts: [{ contract: contracts[0]!, met: false, why: "a bad email is kept" }, { contract: contracts[1]!, met: false, why: "a good email is lost" }] });
-    await library.advanceIncrement(increment, "active");
+    await workRecords(library).advanceIncrement(increment, "active");
 
-    await library.pendChange(increment, { record: contracts[0]!, retire: "overtaken by 1.2" });
+    await workRecords(library).pendChange(increment, { record: contracts[0]!, retire: "overtaken by 1.2" });
 
     assert.deepEqual(await reviews.unmet(library, increment), [{ contract: contracts[1], why: "a good email is lost" }]);
   });
@@ -259,7 +260,7 @@ test("17.3 · with a finding standing after the third review a fourth brief is r
     }
     assert.equal(REVIEW_LIMIT, 3);
     await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => error.message.includes(arc) && error.message.includes(`${open}`));
-    assert.equal((await library.questions(arc)).length, 0);
+    assert.equal((await workRecords(library).questions(arc)).length, 0);
 
     await (await openLedger(storytree)).answer(library.name, open!, { answer: "fixed" });
     assert.equal((await reviews.brief(library, increment, DIFF)).iteration, 4);
@@ -396,8 +397,8 @@ test("17.5 · a commit in the factory worktree since the last review is a change
       const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!;
       const contracts = (await library.list("contract")).filter(({ fields }) => fields.capability === capability.id).map(({ id }) => id);
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
       const reviews = await openReviews(storytree);
       git(factory, "worktree", "add", "-q", "-b", `claude/increment-${increment.id.slice("increment_".length)}-a1b2c3`, worktree, "main");
       mkdirSync(join(worktree, "plugins/voice/src"));
@@ -456,10 +457,10 @@ test("17.30 · a later brief names, by id, title and what happened, each library
     await library.editNote(edited, { statement: "Label a cut lane." }, by);
     const quiet = await write("Sweep stale claims");
     const gone = await write("Prune merged branches");
-    await library.advanceIncrement(increment, "active", by);
-    await library.pendChange(increment, { record: kept, fields: { description: "No @, no account, and say why.", title: "1.1 · A bad email is refused" } });
-    await library.pendChange(increment, { record: reworded, fields: { description: "Kept." } });
-    await library.pendChange(increment, { record: withdrawn, fields: { description: "Refused." } });
+    await workRecords(library).advanceIncrement(increment, "active", by);
+    await workRecords(library).pendChange(increment, { record: kept, fields: { description: "No @, no account, and say why.", title: "1.1 · A bad email is refused" } });
+    await workRecords(library).pendChange(increment, { record: reworded, fields: { description: "Kept." } });
+    await workRecords(library).pendChange(increment, { record: withdrawn, fields: { description: "Refused." } });
     const reviews = await openReviews(storytree);
     const dir = branchCheckout();
     try {
@@ -477,10 +478,10 @@ test("17.30 · a later brief names, by id, title and what happened, each library
 
       const made = await write("Close spent worktrees");
       await library.retire(gone, "the watcher prunes them now", by);
-      await library.pendChange(increment, { record: reworded, fields: { description: "Kept, and confirmed." } });
-      await library.pendChange(increment, { record: pended, fields: { description: "Kept whole." } });
-      await library.pendChange(increment, { record: dropped, retire: "overtaken by 1.4" });
-      await library.dropPending(increment, withdrawn, "not wanted");
+      await workRecords(library).pendChange(increment, { record: reworded, fields: { description: "Kept, and confirmed." } });
+      await workRecords(library).pendChange(increment, { record: pended, fields: { description: "Kept whole." } });
+      await workRecords(library).pendChange(increment, { record: dropped, retire: "overtaken by 1.4" });
+      await workRecords(library).dropPending(increment, withdrawn, "not wanted");
       const later = await briefed();
       assert.equal(later.diff, "");
       const expected = byRecord([
@@ -520,7 +521,7 @@ test("17.30 · a code slice's later brief names the record written and the plan 
     await codeCheck(library);
     const by = { actor: "session:S" };
     const writers = [{ actor: "session:S", from: new Date().toISOString() }];
-    await library.advanceIncrement(increment, "active", by);
+    await workRecords(library).advanceIncrement(increment, "active", by);
     const reviews = await openReviews(storytree);
     const dir = branchCheckout();
     try {
@@ -532,7 +533,7 @@ test("17.30 · a code slice's later brief names the record written and the plan 
       for (const change of [codeChange, testChange]) await reviews.take(library.name, change, sliceReturn(await briefed(change)));
 
       const made = (await library.writeKnowledge("process", { title: "Close spent worktrees", description: "A sweep.", statement: "Remove a spent worktree.", trigger: "A lane lands.", steps: "Remove.", surfaces: "Worktrees.", failureModes: "Work lost." }, by)).id;
-      await library.pendChange(increment, { record: contracts[1]!, fields: { description: "Kept, and confirmed." } });
+      await workRecords(library).pendChange(increment, { record: contracts[1]!, fields: { description: "Kept, and confirmed." } });
       writeFileSync(join(dir, "packages/library/src/a.test.ts"), "export const t = 1;\n");
       git("add", ".");
       git("commit", "-qm", "a test answering the review");
@@ -929,8 +930,8 @@ test("17.9 · a finding standing on a line the factory worktree's diff changes i
       const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!;
       const contracts = (await library.list("contract")).filter(({ fields }) => fields.capability === capability.id).map(({ id }) => id);
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability.id] });
       const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
       await library.writeKnowledge("check", { title: "Silent skip", description: "Tests that skip without saying so.", question: "Does any test skip silently?", enforces: [principle.id] });
       const reviews = await openReviews(storytree);
@@ -1154,11 +1155,11 @@ test("17.12 · capped with only a drive answered on main standing, the refusal s
 
     const toFix = (error: Error) => /ADR-1325/.test(error.message) && /park one on the arc that owns the defect/.test(error.message) && !/Raise an open question/.test(error.message);
     await assert.rejects(reviews.brief(library, increment, DIFF), toFix);
-    const fix = await library.addIncrement({ arc, title: "Fix the floating card", objective: "The card sits in its column", body: "Main's own defect" });
-    await library.addWait(increment, fix.id, "Its drive re-runs on top of the fix");
+    const fix = await workRecords(library).addIncrement({ arc, title: "Fix the floating card", objective: "The card sits in its column", body: "Main's own defect" });
+    await workRecords(library).addWait(increment, fix.id, "Its drive re-runs on top of the fix");
     await assert.rejects(reviews.brief(library, increment, DIFF), (error: Error) => toFix(error) && error.message.includes(fix.id));
 
-    await library.closeIncrement(fix.id, { disposition: "landed", pr: "#12" });
+    await workRecords(library).closeIncrement(fix.id, { disposition: "landed", pr: "#12" });
     const redrive = await reviews.brief(library, increment, DIFF);
     assert.deepEqual(redrive.rounds, { counted: [], outside: [] });
     assert.match(briefText(redrive), new RegExp(`bound reset after review ${REVIEW_LIMIT + 1}, once ${fix.id}`));
@@ -1182,12 +1183,12 @@ test("17.13 · an owner's settled answer granting one more review lets the cappe
     const toPanel = (error: Error) => error.message.includes(arc) && error.message.includes(`contract ${contracts[0]} not met`) && error.message.includes(`quality panel ${increment}`) && !/Raise an open question/.test(error.message);
     await assert.rejects(reviews.brief(library, increment, DIFF), toPanel);
 
-    const question = await library.raiseQuestion({ arc, title: "One more review?", stakes: "The form is capped", statement: "Let it run one more review?", context: "The finding came from a stale branch", options: "A. One more review. B. Start over.", links: [increment] });
-    const elsewhere = await library.raiseQuestion({ arc, title: "Another thing?", stakes: "s", statement: "s", context: "c", options: "A. B." });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "One more review?", stakes: "The form is capped", statement: "Let it run one more review?", context: "The finding came from a stale branch", options: "A. One more review. B. Start over.", links: [increment] });
+    const elsewhere = await workRecords(library).raiseQuestion({ arc, title: "Another thing?", stakes: "s", statement: "s", context: "c", options: "A. B." });
     await assert.rejects(reviews.grant(library, increment, question.id), /not settled/);
-    await library.settleQuestion(elsewhere.id, { answer: "Yes" });
+    await workRecords(library).settleQuestion(elsewhere.id, { answer: "Yes" });
     await assert.rejects(reviews.grant(library, increment, elsewhere.id), new RegExp(`does not link ${increment}`));
-    await library.settleQuestion(question.id, { answer: "Yeah, sure: option A" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Yeah, sure: option A" });
     const grant = await reviews.grant(library, increment, question.id);
     assert.deepEqual(grant, { question: question.id, answer: "Yeah, sure: option A", after: REVIEW_LIMIT });
 
@@ -1207,7 +1208,7 @@ test("17.13 · the `quality grant` verb and the quality_grant tool record the ow
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, DIFF);
     await reviews.take(library.name, increment, clean(checks, contracts, { [checks[0]!]: [{ file: "packages/forest-world/src/camera.test.ts", line: 2, found: "a" }] }));
-    const question = await library.raiseQuestion({ arc, title: "One more review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [increment] });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "One more review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [increment] });
 
     const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
     const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -1218,7 +1219,7 @@ test("17.13 · the `quality grant` verb and the quality_grant tool record the ow
 
     await assert.rejects(verbs.get("grant")!.act({ increment, question: question.id } as never, context, words), /not settled/);
     await assert.rejects(tools.quality_grant!({ increment, question: question.id }, call), /not settled/);
-    await library.settleQuestion(question.id, { answer: "Yes" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Yes" });
     const grant = { question: question.id, answer: "Yes", after: 1 };
     const text = `Recorded the owner's grant of one more review of ${increment} after review 1: ${question.id}, answered "Yes". The next brief runs once past the bound (ADR-1327); with a finding standing after it, the brief after is refused again.`;
     assert.deepEqual(await tools.quality_grant!({ increment, question: question.id }, call), { text, data: grant });
@@ -1229,36 +1230,36 @@ test("17.13 · the `quality grant` verb and the quality_grant tool record the ow
 test("17.13 · an owner's settled answer to a question that only held the capped increment when he settled it grants the next review; a hold taken off before he settled, one added after, and a hold on another increment grant nothing", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment, contracts, checks } = await plan(library);
-    const second = (await library.addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
+    const second = (await workRecords(library).addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
     const reviews = await openReviews(storytree);
     const notMet = (iteration: number): ReviewReturn => ({ ...clean(checks, contracts, {}, iteration), contracts: [{ contract: contracts[0]!, met: false, why: "a bad email is kept" }, { contract: contracts[1]!, met: true, touched: false }] });
     for (let iteration = 1; iteration <= REVIEW_LIMIT; iteration += 1) {
       await reviews.brief(library, increment, DIFF);
       await reviews.take(library.name, increment, notMet(iteration));
     }
-    const ask = async (title: string) => (await library.raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B." })).id;
+    const ask = async (title: string) => (await workRecords(library).raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B." })).id;
 
     const takenOff = await ask("A hold taken off?");
-    await library.editIncrement(increment, { heldOn: [takenOff] });
-    await library.editIncrement(increment, { heldOn: undefined });
-    await library.settleQuestion(takenOff, { answer: "Yes" });
+    await workRecords(library).editIncrement(increment, { heldOn: [takenOff] });
+    await workRecords(library).editIncrement(increment, { heldOn: undefined });
+    await workRecords(library).settleQuestion(takenOff, { answer: "Yes" });
     await assert.rejects(reviews.grant(library, increment, takenOff), new RegExp(`does not link ${increment}`));
 
     const addedAfter = await ask("A hold added after?");
-    await library.settleQuestion(addedAfter, { answer: "Yes" });
-    await library.editIncrement(increment, { heldOn: [addedAfter] });
+    await workRecords(library).settleQuestion(addedAfter, { answer: "Yes" });
+    await workRecords(library).editIncrement(increment, { heldOn: [addedAfter] });
     await assert.rejects(reviews.grant(library, increment, addedAfter), new RegExp(`does not link ${increment}`));
-    await library.editIncrement(increment, { heldOn: undefined });
+    await workRecords(library).editIncrement(increment, { heldOn: undefined });
 
     const onSecond = await ask("A hold on another increment?");
-    await library.editIncrement(second, { heldOn: [onSecond] });
-    await library.settleQuestion(onSecond, { answer: "Yes" });
+    await workRecords(library).editIncrement(second, { heldOn: [onSecond] });
+    await workRecords(library).settleQuestion(onSecond, { answer: "Yes" });
     await assert.rejects(reviews.grant(library, increment, onSecond), new RegExp(`does not link ${increment}`));
 
     const holding = await ask("One more review?");
-    await library.editIncrement(increment, { heldOn: [holding] });
-    await library.settleQuestion(holding, { answer: "Yes, one more" });
-    await library.editQuestion(holding, { links: [second] });
+    await workRecords(library).editIncrement(increment, { heldOn: [holding] });
+    await workRecords(library).settleQuestion(holding, { answer: "Yes, one more" });
+    await workRecords(library).editQuestion(holding, { links: [second] });
     const released = await library.get(increment);
     assert.equal((released!.fields as { heldOn?: string[] }).heldOn, undefined);
 
@@ -1272,8 +1273,8 @@ test("17.13 · an owner's settled answer to a question that only held the capped
     const codeChange = qa.sliceChange(increment, "code");
     await reviews.take(library.name, codeChange, sliceReturn(await reviews.brief(library, codeChange, DIFF), {}));
     const holdingSlice = await ask("One more code review?");
-    await library.editIncrement(increment, { heldOn: [holdingSlice] });
-    await library.settleQuestion(holdingSlice, { answer: "Yes, for the code" });
+    await workRecords(library).editIncrement(increment, { heldOn: [holdingSlice] });
+    await workRecords(library).settleQuestion(holdingSlice, { answer: "Yes, for the code" });
     assert.deepEqual(await reviews.grant(library, codeChange, holdingSlice), { question: holdingSlice, answer: "Yes, for the code", after: 1 });
   });
 });
@@ -1285,15 +1286,15 @@ async function refusalOf(asked: Promise<unknown>): Promise<string> {
 test("17.26 · every refusal of an owner's grant names the command that puts it right, and the link it names, keeping the question's links, records the grant when run", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment } = await plan(library);
-    const another = async (title: string) => (await library.addIncrement({ arc, title, objective: "Do another thing", body: "Breakdown.", noneNeeded: "nothing to build" })).id;
+    const another = async (title: string) => (await workRecords(library).addIncrement({ arc, title, objective: "Do another thing", body: "Breakdown.", noneNeeded: "nothing to build" })).id;
     const [second, third] = [await another("Second"), await another("Third")];
     await codeCheck(library);
     const reviews = await openReviews(storytree);
     const codeChange = qa.sliceChange(increment, "code");
-    const ask = async (title: string, links?: string[]) => (await library.raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B.", ...(links === undefined ? {} : { links }) })).id;
+    const ask = async (title: string, links?: string[]) => (await workRecords(library).raiseQuestion({ arc, title, stakes: "s", statement: "s", context: "c", options: "A. B.", ...(links === undefined ? {} : { links }) })).id;
 
     const early = await ask("Asked before any review?", [increment]);
-    await library.settleQuestion(early, { answer: "Yes" });
+    await workRecords(library).settleQuestion(early, { answer: "Yes" });
     const open = await ask("Still open?", [increment]);
 
     const noQuestion = await refusalOf(reviews.grant(library, increment, "question_missing"));
@@ -1305,10 +1306,10 @@ test("17.26 · every refusal of an owner's grant names the command that puts it 
     const tooEarly = await refusalOf(reviews.grant(library, codeChange, early));
 
     const linksOthers = await ask("Links others only?", [second!, third!]);
-    await library.settleQuestion(linksOthers, { answer: "Yes, link it" });
+    await workRecords(library).settleQuestion(linksOthers, { answer: "Yes, link it" });
     const notLinked = await refusalOf(reviews.grant(library, codeChange, linksOthers));
     const linksNone = await ask("Links nothing?");
-    await library.settleQuestion(linksNone, { answer: "Yes" });
+    await workRecords(library).settleQuestion(linksNone, { answer: "Yes" });
     const noLinks = await refusalOf(reviews.grant(library, codeChange, linksNone));
     const newestEntry = async (id: string) => (await library.history({ id })).at(-1)!.seq;
 
@@ -1327,7 +1328,7 @@ test("17.26 · every refusal of an owner's grant names the command that puts it 
     assert.doesNotMatch(tooEarly, new RegExp(`--hold ${increment}#`));
 
     const links = / --links (\S+) --project /.exec(notLinked)![1]!.split(",");
-    await library.editQuestion(linksOthers, { links });
+    await workRecords(library).editQuestion(linksOthers, { links });
     assert.deepEqual(await reviews.grant(library, codeChange, linksOthers), { question: linksOthers, answer: "Yes, link it", after: 1 });
   });
 });
@@ -1892,8 +1893,8 @@ test("17.15 · the review bound counts per slice: a slice's fourth brief is refu
     await review(testChange);
     await assert.rejects(reviews.brief(library, testChange, DIFF), (error: Error) => /\btest slice\b/.test(error.message) && error.message.includes(arc));
 
-    const question = await library.raiseQuestion({ arc, title: "One more code review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [increment] });
-    await library.settleQuestion(question.id, { answer: "Yes, one more for the code" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "One more code review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [increment] });
+    await workRecords(library).settleQuestion(question.id, { answer: "Yes, one more for the code" });
     assert.equal((await reviews.grant(library, codeChange, question.id)).after, REVIEW_LIMIT);
     assert.equal((await reviews.brief(library, codeChange, DIFF)).iteration, REVIEW_LIMIT + 1);
     await assert.rejects(reviews.brief(library, testChange, DIFF), /\btest slice\b/);
@@ -1935,13 +1936,13 @@ test("17.17 · a slice whose diff has not changed since its last review taken bu
     const story = (await library.get(capability))!.fields as { story: string };
     const added = await library.addCapability({ title: "3 · Welcome page", story: story.story });
     const welcome = await library.addContract({ capability: added.id, title: "3.1 · A new visitor is greeted by name" });
-    await library.editIncrement(increment, { capabilities: [capability, added.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [capability, added.id] });
     const second = await reviews.brief(library, codeChange, DIFF);
     assert.equal(second.iteration, 2);
     assert.deepEqual(second.contracts.map(({ id }) => id).sort(), [...contracts, welcome.id].sort());
     await reviews.take(library.name, codeChange, sliceReturn(second));
 
-    await library.editIncrement(increment, { capabilities: [added.id] });
+    await workRecords(library).editIncrement(increment, { capabilities: [added.id] });
     const third = await reviews.brief(library, codeChange, DIFF);
     assert.equal(third.iteration, 3);
     assert.deepEqual(third.contracts.map(({ id }) => id), [welcome.id]);
@@ -1995,7 +1996,7 @@ test("17.17 · a code slice whose diff has not changed since its last review tak
     assert.deepEqual(first.answer, []);
     await reviews.take(library.name, codeChange, sliceReturn(first));
 
-    await library.editIncrement(increment, { links: [kept!] });
+    await workRecords(library).editIncrement(increment, { links: [kept!] });
     const second = await reviews.brief(library, codeChange, CODE_HUNK);
     assert.equal(second.iteration, 2);
     assert.equal(second.diff, first.diff);
@@ -2043,14 +2044,14 @@ test("17.16 · a code slice of a test-only change already reviewed clean, which 
 test("17.17 · a code slice whose diff has not changed since its last review taken but whose increment no longer plans a listed contract, its link to it removed, is briefed no longer requiring it, and once that review is taken is refused as having nothing new to review", async () => {
   await withLibrary(async (library, storytree) => {
     const { increment, contracts: [, kept] } = await libraryPlan(library);
-    await library.editIncrement(increment, { links: [kept!] });
+    await workRecords(library).editIncrement(increment, { links: [kept!] });
     const reviews = await openReviews(storytree);
     const codeChange = qa.sliceChange(increment, "code");
     const first = await reviews.brief(library, codeChange, CODE_HUNK);
     assert.deepEqual(first.answer, [kept]);
     await reviews.take(library.name, codeChange, sliceReturn(first));
 
-    await library.editIncrement(increment, { links: [] });
+    await workRecords(library).editIncrement(increment, { links: [] });
     const second = await reviews.brief(library, codeChange, CODE_HUNK);
     assert.equal(second.iteration, 2);
     assert.equal(second.diff, first.diff);
@@ -2096,7 +2097,7 @@ test("17.17 · a test slice whose diff has not changed since its last review tak
     assert.deepEqual(first.answer, []);
     await reviews.take(library.name, testChange, sliceReturn(first));
 
-    await library.editIncrement(increment, { links: [kept!] });
+    await workRecords(library).editIncrement(increment, { links: [kept!] });
     const second = await reviews.brief(library, testChange, diff);
     assert.equal(second.iteration, 2);
     assert.equal(second.diff, first.diff);
@@ -2104,7 +2105,7 @@ test("17.17 · a test slice whose diff has not changed since its last review tak
     await reviews.take(library.name, testChange, sliceReturn(second));
     await assert.rejects(reviews.brief(library, testChange, diff), refused);
 
-    await library.editIncrement(increment, { links: [] });
+    await workRecords(library).editIncrement(increment, { links: [] });
     const third = await reviews.brief(library, testChange, diff);
     assert.equal(third.iteration, 3);
     assert.equal(third.diff, first.diff);
@@ -2148,7 +2149,7 @@ test("17.3, 17.20 · capped with a hit standing, the refusal sends the session t
       assert.doesNotMatch(error.message, /ADR-1643|origin\/main/);
       return error.message.includes(arc) && error.message.includes(`hit ${open!.id}`) && error.message.includes(`quality panel ${increment}`) && !error.message.includes(`quality panel ${increment} --slice`) && !error.message.includes("Raise an open question");
     });
-    assert.equal((await library.questions(arc)).length, 0);
+    assert.equal((await workRecords(library).questions(arc)).length, 0);
 
     const brief = qa.panelBriefText(await reviews.panelBrief(library, increment));
     assert.ok(brief.includes(`hit ${open!.id}`), brief);
@@ -2234,7 +2235,7 @@ async function another(library: Library, arc: string, capability: string, number
   const own = await library.addCapability({ title: `${number} · Sign-up case ${number}`, story });
   const first = await library.addContract({ capability: own.id, title: `${number}.1 · A bad email is refused in case ${number}` });
   const second = await library.addContract({ capability: own.id, title: `${number}.2 · A good email is kept in case ${number}` });
-  const increment = await library.addIncrement({ arc, title: `Case ${number}`, objective: `Build case ${number}`, body: `Case ${number}`, capabilities: [own.id] });
+  const increment = await workRecords(library).addIncrement({ arc, title: `Case ${number}`, objective: `Build case ${number}`, body: `Case ${number}`, capabilities: [own.id] });
   return { change: increment.id, contracts: [first.id, second.id] };
 }
 
@@ -2698,7 +2699,7 @@ test("17.23 · the plan slice's three are its own: three plan reviews with a pla
 test("17.23 · the review panel and the owner's grant are the plan slice's own, on both front doors: a unanimous panel's grant or a settled answer lets only the plan slice's next brief run once", async () => {
   await withLibrary(async (library, storytree) => {
     const { arc, increment } = await plan(library);
-    const second = (await library.addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
+    const second = (await workRecords(library).addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
     const reviews = await openReviews(storytree);
     const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
     const words: DoorWords = { door: "command", say: (step) => `storytree ${step.command}` };
@@ -2730,8 +2731,8 @@ test("17.23 · the review panel and the owner's grant are the plan slice's own, 
     await reviewOf(library, storytree, secondChange);
     await reviewOf(library, storytree, secondChange);
     await assert.rejects(reviews.brief(library, secondChange, ""), /\bplan slice\b/);
-    const question = await library.raiseQuestion({ arc, title: "One more plan review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [second] });
-    await library.settleQuestion(question.id, { answer: "Yes, one more for the plan" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "One more plan review?", stakes: "s", statement: "s", context: "c", options: "A. B.", links: [second] });
+    await workRecords(library).settleQuestion(question.id, { answer: "Yes, one more for the plan" });
     const grant = await tools.quality_grant!(inputs.quality_grant!.parse({ increment: second, question: question.id, slice: "plan" }), call);
     assert.match(grant.text, /plan slice/);
     assert.equal((await reviews.brief(library, secondChange, "")).iteration, REVIEW_LIMIT + 1);

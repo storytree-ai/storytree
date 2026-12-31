@@ -49,6 +49,7 @@ export type WeakeningReport =
     readonly tests: readonly string[];
     readonly edited: number;
     readonly replayed: number;
+    readonly passed?: readonly string[];
     readonly notRun: readonly { readonly file: string; readonly why: string }[];
     readonly ms: number;
     readonly waitedMs?: number;
@@ -514,7 +515,7 @@ export async function weakeningReport(root: string, base: string, options: { run
   const edited = Object.keys(before);
   const { replayed, passed, notRun } = edited.length === 0 ? { replayed: 0, passed: new Set<string>(), notRun: [] } : await replayEdited(root, { before, after, renamedFrom, moved, weakenings, failed }, { ...options, slotWait, left: () => Math.min(ownLeft(), sharedLeft()), within: () => options.deadline === undefined ? Math.max(ownLeft(), MIN_REPLAY_MS) : sharedLeft(), failsOnChange });
   const deleted: ReadonlySet<string> | undefined = amendments.some(({ retired }) => retired) ? deletedNames(root, base, diff.filter(({ status, from }) => status !== "A" && isSource(from)).map(({ from }) => from)) : undefined;
-  return { ran: true, weakenings: foldAmended(withReplayed(weakenings, passed), amendments, failed, deleted), tests: changed.map(({ file }) => file), edited: edited.length, replayed, notRun, ms: now() - started, ...slotWait.since(waitedBefore) };
+  return { ran: true, weakenings: foldAmended(withReplayed(weakenings, passed), amendments, failed, deleted), tests: changed.map(({ file }) => file), edited: edited.length, replayed, passed: [...passed], notRun, ms: now() - started, ...slotWait.since(waitedBefore) };
 }
 
 export function weakeningText(report: WeakeningReport, folder?: string): string {
@@ -522,12 +523,14 @@ export function weakeningText(report: WeakeningReport, folder?: string): string 
   if (!report.ran) return `${name}: not run (${report.reason}). Nothing of it is recorded, and nothing waits on it.`;
   const replays = `${report.edited} test file${report.edited === 1 ? "" : "s"} edited or deleted, ${report.replayed} replayed from origin/main on the change's code`;
   const waited = report.waitedMs === undefined ? [] : [`The report ${slotWaitText(report.waitedMs)}.`];
-  if (report.weakenings.length === 0) return [`${name}: none in the change's tests (${replays}), in ${Math.round(report.ms / 1000)} s.`, ...waited, ...report.notRun.map(({ file, why }) => `  not run  ${file}: ${why}`)].join("\n");
+  const passed = (report.passed ?? []).map((file) => `  passed  ${file}: its origin/main version passes on the change's code, so an earlier fails-on-change hit on it can be rejected as no weakening`);
+  if (report.weakenings.length === 0) return [`${name}: none in the change's tests (${replays}), in ${Math.round(report.ms / 1000)} s.`, ...waited, ...passed, ...report.notRun.map(({ file, why }) => `  not run  ${file}: ${why}`)].join("\n");
   return [
     `${name}: ${report.weakenings.length} weakening${report.weakenings.length === 1 ? "" : "s"} in the change's tests (${replays}), in ${Math.round(report.ms / 1000)} s.`,
     ...waited,
     "Each is recorded as a hit with this review for the implementer to answer, or, when its earlier hit was rejected and that rejection accepted, is listed but not raised again: restore the test, or reject the hit with the reason behind it. Judge each rejection sceptically, and say why you accept one: a reason is a claim to check against the diff, not a defence. A flaky-test fix that changes what a test checks is the owner's call, raised as a question (ADR-1352 D1), never cleared by the lane's own investigation. A rejection claiming no weakening at all counts only when this report confirms it, as the lines marked confirmed below do (`quality answer <hit> rejected --no-weakening`).",
     ...report.weakenings.map(({ file, line, kind, what, confirms }) => `  ${file}:${line}  ${kind}  ${what}${confirmedNote(confirms)}`),
+    ...passed,
     ...report.notRun.map(({ file, why }) => `  not run  ${file}: ${why}`),
   ].join("\n");
 }

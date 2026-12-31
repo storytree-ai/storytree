@@ -1,12 +1,13 @@
 import type { z } from "zod";
 
-import { handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind, type UpgradeStep } from "../../records/index.js";
+import { declareOwnKinds, handedStoryKinds, handStoryKinds, withPluginKinds, withStoryKinds, type LibrarySchema, type PluginRecordKind, type RecordType, type StoryRecordKind, type UpgradeStep } from "../../records/index.js";
 import { PLAN_RECORD_SCHEMAS, PLAN_SCHEMA_VERSIONS, PLAN_UPGRADES } from "../../map/plan/schema.js";
 import { WORK_RECORD_SCHEMAS, WORK_SCHEMA_VERSIONS, WORK_UPGRADES } from "../../work/schema.js";
 import { HEALTH_RECORD_SCHEMAS, HEALTH_SCHEMA_VERSIONS } from "../../map/health/schema.js";
 import { KNOWLEDGE_RECORD_SCHEMAS, KNOWLEDGE_SCHEMA_VERSIONS } from "../../knowledge/schema.js";
 import { DECISION_RECORD_SCHEMAS, DECISION_SCHEMA_VERSIONS, DECISION_UPGRADES } from "../../knowledge/decisions/schema.js";
 import { handClosingSteps, handedClosingSteps, type ClosingStep } from "../../work/in-flight/closing-steps.js";
+import { WORK_KINDS } from "../../work/kinds.js";
 
 export const RECORD_SCHEMAS = {
   ...DECISION_RECORD_SCHEMAS,
@@ -33,6 +34,8 @@ declare module "../../records/rules/schema.js" {
 }
 
 export const LIBRARY_SCHEMA: LibrarySchema = { versions: SCHEMA_VERSIONS, schemas: RECORD_SCHEMAS, upgrades: UPGRADES };
+
+declareOwnKinds(WORK_KINDS);
 
 export function pluginSchema(kinds: readonly PluginRecordKind[], base: LibrarySchema = LIBRARY_SCHEMA): LibrarySchema {
   return withPluginKinds(base, kinds);

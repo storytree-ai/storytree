@@ -24,7 +24,7 @@ export { watchOnce };
 export { FOLLOWERS } from "./release-watch.mjs";
 
 export const WATCH_CODE = ["watch.mjs", "watch-github.mjs", "watch-handoffs.mjs", "watch-briefs.mjs", "watch-once.mjs", "release-watch.mjs", "exemptions-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "pool-config.mjs", "started-directly.mjs", "pnpm.mjs", "feed.mjs", "recovery.mjs"]
-  .map((name) => `packages/agent-pool/src/${name}`);
+  .map((name) => `packages/agent-pool/src/${name}`).concat("packages/claude-code-mod/src/index.mjs");
 
 export const MARKS = [/watch\.mjs run( |$)/];
 const LOOP_MARKS = [/watch\.mjs watch( |$)/];

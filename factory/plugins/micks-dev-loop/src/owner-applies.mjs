@@ -60,7 +60,8 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
   if (process.argv.includes("--when")) console.log(JSON.stringify(ownerAppliesFor(root, changed)));
   else {
     const { withLibrary } = await reach(root, "@storytree/repo-checks/library-reach");
-    const withWaits = (read) => withLibrary(async (library) => read((await library.holds()).waitsFor), "pnpm gate");
+    const { workRecords } = await import("@storytree/work-records");
+    const withWaits = (read) => withLibrary(async (library) => read((await workRecords(library).holds()).waitsFor), "pnpm gate");
     process.exitCode = await checkOwnerApplies(root, withWaits, { changed });
   }
 }

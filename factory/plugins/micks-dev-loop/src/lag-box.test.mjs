@@ -11,6 +11,7 @@ import { heavyLockOf, reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import * as lagBox from "./lag-box.mjs";
 import { actionStates, decide, lagVerdicts, makeCheckouts, openHistory, recordLagVerdicts, runBounded, runLimitMs, statusText } from "./lag-box.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 const { connect } = await reach(checkout, "@storytree/library");
@@ -1130,10 +1131,10 @@ test("8.31 a lag-box tick whose bisect names the pull request behind a slowdown 
       const capability = await lib.addCapability({ story: story.id, title: "4 · Drill-down" });
       await lib.setProposed(capability.id, false);
       const [contract, other] = [await lib.addContract({ capability: capability.id, title: "4.17 · Closing a panel answers within 100 ms" }), await lib.addContract({ capability: capability.id, title: "4.16 · Opening an island answers within 100 ms" })];
-      const arc = await lib.createArc({ title: "Lag", intent: "Undo slowdowns", endState: "None stands" });
-      const park = (title, links) => lib.addIncrement({ arc: arc.id, title, objective: "Closing a panel is quick again", body: "Parked from the lag run's failing note.", links });
+      const arc = await workRecords(lib).createArc({ title: "Lag", intent: "Undo slowdowns", endState: "None stands" });
+      const park = (title, links) => workRecords(lib).addIncrement({ arc: arc.id, title, objective: "Closing a panel is quick again", body: "Parked from the lag run's failing note.", links });
       const [parked, unlinked, closed] = [await park("Find what slowed close-panel at #3", [contract.id]), await park("Something else", [other.id]), await park("An earlier try", [contract.id])];
-      await lib.closeIncrement(closed.id, { disposition: "withdrawn", note: "replaced" });
+      await workRecords(lib).closeIncrement(closed.id, { disposition: "withdrawn", note: "replaced" });
       const slower = [{ name: "close-panel", size: "standard", verdict: "slower", against: 100, this: 300 }];
       const record = async (purpose, head, against, rows, actions = null) => history.finish(await history.start({ purpose, head, against, actions }), { state: "done", rows });
       await record("measure", m1, m0, verdicts());

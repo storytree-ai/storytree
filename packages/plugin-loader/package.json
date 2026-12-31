@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "@storytree/library": "workspace:*",
-    "@storytree/project-and-caller": "workspace:*"
+    "@storytree/project-and-caller": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   }
 }

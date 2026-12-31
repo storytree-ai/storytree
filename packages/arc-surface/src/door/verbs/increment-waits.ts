@@ -1,4 +1,5 @@
 import { inProject, verb, VerbRefusal } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { releasedAsking, type ArcVerbContext } from "./context.js";
 import { NO_TOOL, actionRankOf, fieldsOf, needed, releasedBy, releaserOf, wholeNumberOf } from "./verb-fields.js";
@@ -27,13 +28,13 @@ export const incrementWait = verb({
     const releaser = releaserOf(on, waitingFor);
     if (releaser !== undefined) {
       if (releaser === "event") needed(note, "note");
-      const done = await context.library.addWaitFor(id, { releaser, ...fieldsOf({ note, why, checkBack }), ...actionRankOf("rank", rank) }, context.writer);
+      const done = await workRecords(context.library).addWaitFor(id, { releaser, ...fieldsOf({ note, why, checkBack }), ...actionRankOf("rank", rank) }, context.writer);
       if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
       const said = done.fields.waitsFor?.find((one) => one.releaser === releaser)?.note ?? note;
       const released = releaser === "owner" ? await releasedAsking(context, id) : "";
       return { text: `${id} now waits for ${releasedBy(releaser)}: ${said}${checkBack === undefined ? "" : ` (check back ${checkBack})`}.${released}` };
     }
-    const done = await context.library.addWait(id, on!, needed(reason, "reason"), context.writer);
+    const done = await workRecords(context.library).addWait(id, on!, needed(reason, "reason"), context.writer);
     if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     return { text: `${id} now waits on ${on}.` };
   },
@@ -72,7 +73,7 @@ export const incrementUnwait = verb({
       return { text: `${id} no longer waits for the owner, and ${context.session} holds it: ${claim}.` };
     }
     if (releaser !== undefined) {
-      const done = await context.library.removeWaitFor(id, releaser, { ...context.writer, reason: reason! }, mergedNumber === undefined ? undefined : { merged: mergedNumber });
+      const done = await workRecords(context.library).removeWaitFor(id, releaser, { ...context.writer, reason: reason! }, mergedNumber === undefined ? undefined : { merged: mergedNumber });
       if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
       const cloudMachine = context.sessions.cloudMachine;
       const cloud = (done.fields as { machine?: string }).machine === cloudMachine;
@@ -81,7 +82,7 @@ export const incrementUnwait = verb({
         : " Nobody holds it, so the pool may start it now: to finish it yourself, clear it with --claim <reason> instead.";
       return { text: `${id} no longer waits for ${releasedBy(releaser)}.${ready}` };
     }
-    const done = await context.library.removeWait(id, on!, { ...context.writer, reason: reason! });
+    const done = await workRecords(context.library).removeWait(id, on!, { ...context.writer, reason: reason! });
     if (done === null) throw new VerbRefusal(`no increment "${id}"${inProject(context.library.name)}`);
     return { text: `${id} no longer waits on ${on}.` };
   },

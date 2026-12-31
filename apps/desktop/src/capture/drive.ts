@@ -23,6 +23,7 @@ export interface DrivenApp {
 
 const DESKTOP = path.resolve(import.meta.dirname, "../..");
 const KILL_WAIT_MS = 30_000;
+const EXIT_WAIT_MS = 3_000;
 
 export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenApp) => Promise<T>): Promise<T> {
   const scratch = options.home === undefined ? mkdtempSync(path.join(tmpdir(), "storytree-drive-")) : undefined;
@@ -32,14 +33,26 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
   const args = options.args ?? [DESKTOP, "--no-sandbox"];
   const child = spawn(command, [...args], { detached: true, windowsHide: true, stdio: "inherit", env: { ...process.env, ...options.env, STORYTREE_HOME: home } });
   let timer: NodeJS.Timeout | undefined;
+  let exitWait: NodeJS.Timeout | undefined;
   try {
+    const exited = new Promise<Error>(resolve => {
+      child.once("exit", (code, signal) => resolve(new Error(`driveApp: the app exited before the drive ended, with ${code === null ? `signal ${signal}` : `exit code ${code}`}`)));
+    });
     const failed = new Promise<never>((_, reject) => {
       child.once("error", reject);
+      void exited.then(reject);
       timer = setTimeout(() => reject(new Error(`driveApp: the drive ran past its limit of ${options.timeoutMs} ms`)), options.timeoutMs);
     });
-    return await Promise.race([drive({ home, pgdata, process: child }), failed]);
+    const driven = (async () => drive({ home, pgdata, process: child }))();
+    const outcome = await Promise.race([driven.then(value => ({ value }), (error: unknown) => ({ error })), failed]);
+    if ("value" in outcome) return outcome.value;
+    const exit = await Promise.race([exited, new Promise<undefined>(resolve => { exitWait = setTimeout(() => resolve(undefined), EXIT_WAIT_MS); })]);
+    if (exit === undefined) throw outcome.error;
+    exit.cause = outcome.error;
+    throw exit;
   } finally {
     clearTimeout(timer);
+    clearTimeout(exitWait);
     await stopApp(child, pgdata, { ...options.graceMs === undefined ? {} : { graceMs: options.graceMs } });
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
+import { withStorytreeProject } from "@storytree/project-and-caller/testing/pg";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
 
@@ -2244,9 +2245,9 @@ test("28.1 · a dispatcher with every slot full starts no cloud lane while the l
   assert.deepEqual(await run(true), [], "with the library unreachable, nothing spills");
 });
 
-test("28.1 · `pool` defaults to the base policy step for this host when the machine file names none, and a real library failure leaves the base outage marker", async (t) => {
+test("28.1 · `pool` defaults to the base policy step for this host when the machine file names none, and a real library failure leaves the base outage marker", (t) => withStorytreeProject(async () => {
   const { connect, useStoryKinds } = await import("@storytree/library");
-  const { testServerUrl, withTestClient } = await import("@storytree/library/testing/pg");
+  const { testServerUrl } = await import("@storytree/library/testing/pg");
   const { setLibrary } = await import("@storytree/project-and-caller");
   const { poolPolicyKinds, seedPolicy } = await import("@storytree/agent-pool/kinds");
   t.after(useStoryKinds(poolPolicyKinds));
@@ -2260,9 +2261,6 @@ test("28.1 · `pool` defaults to the base policy step for this host when the mac
   t.after(() => { if (savedPassword === undefined) delete process.env.PGPASSWORD; else process.env.PGPASSWORD = savedPassword; });
   address.password = "";
   setLibrary(["postgres", address.href], home);
-  const clearLibrary = () => withTestClient((client) => client.query("DROP DATABASE IF EXISTS storytree_storytree WITH (FORCE)"));
-  await clearLibrary();
-  t.after(clearLibrary);
   const machine = hostname();
   const cloud = { enabled: true, cap: 4, trigger: "night" };
   const engines = { codex: { model: "gpt-6-astra" }, switchAt: 95 };
@@ -2294,7 +2292,7 @@ test("28.1 · `pool` defaults to the base policy step for this host when the mac
   assert.equal(await main(["pool"], b), 0, b.lines.join("\n"));
   assert.equal(await readFile(join(b.lanesDir, "pool-library-unreachable"), "utf8"), "Storytree could not reach the library at postgres://storytree@127.0.0.1:1/storytree_storytree. Check the host and port, that the server is running, and that this network can reach it, then try again.\n");
   assert.equal(b.lines.filter((line) => line.includes("pool stopped: the library cannot be reached")).length, 1, b.lines.join("\n"));
-});
+}));
 
 test("14.15 · a lane's context lists the live contracts its increment links, by id and title in link order, leaving out a retired one and a link that is no contract", async () => {
   const records = {
@@ -2463,7 +2461,7 @@ test("3.50 · with no route reader given, the dispatcher reads the tunnel's jour
   assert.deepEqual(await (await silentCloudLane(t)).judged(), ["failed", WENT_SILENT], "all four registered");
 });
 
-test("37.1 · `pool` writes a fired increment's report from the bucket into that increment's body in the storytree project, and notes it recorded", async (t) => {
+test("37.1 · `pool` writes a fired increment's report from the bucket into that increment's body in the storytree project, and notes it recorded", (t) => withStorytreeProject(async () => {
   const { connect } = await import("@storytree/library");
   const { testServerUrl } = await import("@storytree/library/testing/pg");
   const b = await box(t, { count: async () => 0 });
@@ -2488,4 +2486,4 @@ test("37.1 · `pool` writes a fired increment's report from the bucket into that
       assert.equal(ledger.reports.state, "working");
     } finally { await library.close(); }
   } finally { await storytree.close(); }
-});
+}));

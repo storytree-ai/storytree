@@ -346,12 +346,12 @@ test("5.10 a fork's merged pull request from a claim's branch ends nothing: merg
   });
 });
 
-type Suite = { databaseId: number; conclusion: string | null };
+type Suite = { id: string; conclusion: string | null };
 
-const cancelledCi: Suite = { databaseId: 71001, conclusion: "CANCELLED" };
-const cancelledCodeql: Suite = { databaseId: 71002, conclusion: "CANCELLED" };
-const failedRun: Suite = { databaseId: 71003, conclusion: "FAILURE" };
-const newerRun: Suite = { databaseId: 71004, conclusion: null };
+const cancelledCi: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqLVQ", conclusion: "CANCELLED" };
+const cancelledCodeql: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqMpg", conclusion: "CANCELLED" };
+const failedRun: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqN9w", conclusion: "FAILURE" };
+const newerRun: Suite = { id: "CS_kwDOQm7abM8AAAAhTUqPSA", conclusion: null };
 
 const clock = (time: string) => `2026-12-31T${time}Z`;
 

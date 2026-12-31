@@ -840,7 +840,7 @@
       "contracts": [
         {
           "title": "23.1 · storytree loads Mick's agent runner in agent-pool's place: the base's two services under their names, and its ./launch and ./runner as the interface's entries",
-          "description": "With agent-pool switched off and micks-agent-runner named as its stand-in, storytree's plugin loader reads this plugin's manifest: the dispatcher and watcher services under the base's names, and ./launch and ./runner as the declared interface's entries (ADR-1216 D3, D4). Was the base's 3.33 in this plugin's copy.",
+          "description": "With agent-pool switched off and micks-agent-runner named as its stand-in, storytree's plugin loader reads this plugin's manifest: the dispatcher and watcher services under the base's names, and ./launch and ./runner as the declared interface's entries (ADR-1216 D3, D4). Was the base's 3.33 in this plugin's copy. Beside them the manifest declares services of the plugin's own, which the base has not: project-ci (38.1).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can load the plugin as the part's stand-in and check its services and interface entries."

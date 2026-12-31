@@ -77,8 +77,9 @@ setInterval(() => {}, 1000);
 
 test("3.33 · the service starts its process in a scope of its own when the environment it was given, or its own where it was given none, says it runs under systemd, and directly when the given one does not, though its own does", { skip: process.platform !== "linux" && "platform:linux: only Linux starts a scope, and the stand-in systemd-run is a shell script" }, async (t) => {
   const { PATH, INVOCATION_ID } = process.env;
+  const node = process.execPath;
   const own = (unit) => { if (unit === undefined) delete process.env.INVOCATION_ID; else process.env.INVOCATION_ID = unit; };
-  t.after(() => { process.env.PATH = PATH; own(INVOCATION_ID); });
+  t.after(() => { process.execPath = node; process.env.PATH = PATH; own(INVOCATION_ID); });
 
   async function started(ownUnit, given) {
     const dir = await folder(t);
@@ -86,9 +87,10 @@ test("3.33 · the service starts its process in a scope of its own when the envi
     const script = join(dir, "watch.mjs");
     await writeFile(script, REPORTING_UNIT);
     process.env.PATH = [dir, PATH].join(delimiter);
+    process.execPath = join(dir, "node");
     own(ownUnit);
     const stopping = new AbortController();
-    const service = poolService("watcher", { lanesDir: dir, checkout: dir, command: [process.execPath, [script, "run", dir]], pollMs: 60_000, ...(given && { env: { ...process.env, INVOCATION_ID: given.unit } }) });
+    const service = poolService("watcher", { lanesDir: dir, checkout: dir, command: [node, [script, "run", dir]], pollMs: 60_000, ...(given && { env: { ...process.env, INVOCATION_ID: given.unit } }) });
     const running = service.start({ stopping: stopping.signal, log: () => {} });
     try {
       const saw = await waitUntil(() => readFile(join(dir, "saw"), "utf8").catch(() => ""), 10_000, "the started command");
@@ -100,7 +102,7 @@ test("3.33 · the service starts its process in a scope of its own when the envi
     }
   }
 
-  const scoped = ["--user", "--scope", "--quiet", "--collect", process.execPath, "<dir>/watch.mjs", "run", "<dir>"];
+  const scoped = ["--user", "--scope", "--quiet", "--collect", node, "<dir>/watch.mjs", "run", "<dir>"];
   assert.deepEqual({
     givenUnderSystemd: await started(undefined, { unit: "given" }),
     givenOutside: await started("own", { unit: undefined }),

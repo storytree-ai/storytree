@@ -1,12 +1,13 @@
 import type { Library, Storytree } from "@storytree/library";
 import { inProject } from "@storytree/library/verbs";
+import { placeFiles } from "@storytree/map/code-survey";
 import { z } from "zod";
 
 import { closed, currentBranch, increments, readClaims, releaseAsked } from "@storytree/session-management";
 import { CLOUD_MACHINE, incrementMachine, MachineNameError } from "@storytree/session-management/machines";
 import { claimClearingOwnerWait, claimContext as sessionClaimContext, closeRefusalText, refusalText } from "@storytree/session-management/tools";
 import { workRecords } from "@storytree/work-records";
-import { refuseSharedCapability } from "@storytree/work-records/commands";
+import { refuseOwnedFiles, refuseSharedCapability } from "@storytree/work-records/commands";
 import { lineOf, type Answer, type Call, type Define } from "./server.js";
 import { quoted } from "./text.js";
 
@@ -82,10 +83,14 @@ function queueIncrementTools(define: Define): void {
   );
 }
 
-async function queueIncrement({ arc, title, objective, body, capabilities, none_needed, links, remedies, overtakes, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }: QueueIncrementArgs, { library, storytree, writer }: Call, oldName: string): Promise<Answer> {
+async function queueIncrement({ arc, title, objective, body, capabilities, none_needed, links, remedies, overtakes, held_on, waits_on, wait_for_owner, wait_for_owner_why, wait_for_owner_rank, machine, estimate_hours, pool, outcome }: QueueIncrementArgs, { library, storytree, writer, folder }: Call, oldName: string): Promise<Answer> {
   if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
   const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
   if ("refused" in named) return named.refused;
+  if (outcome === undefined) {
+    const owned = await refuseOwnedFiles(library.name, { title, objective, body, capabilities }, async (paths) => placeFiles(folder, paths, await library.projectTree()), () => library.projectTree());
+    if (owned !== undefined) return { text: owned, refused: true };
+  }
   const before = (await workRecords(library).arcView(arc))?.state;
   const increment = await workRecords(library).addIncrement({
     arc,

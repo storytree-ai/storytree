@@ -61,21 +61,21 @@ export function judgeReleases({ release, attempts, main, now, limitMs = RELEASE_
   const retrying = [since[0], head].some((run) => run && run.attempt > 1 && run.status !== "completed");
   if (reruns.length || retrying) return { reruns, alarm: null };
   const named = (run) => ({ id: run.id, url: run.url, job: run.job, ...(run.security?.length ? { security: run.security } : {}) });
+  const raised = (why, run) => ({ reruns, alarm: { why, run: named(run), since: run.created } });
   if (head?.status === "completed" && MAIN_RED.has(head.conclusion)) {
-    return { reruns, alarm: { why: `main's CI is still red on ${head.sha.slice(0, 8)} after its rerun`, run: named(head) } };
+    return raised(`main's CI is still red on ${head.sha.slice(0, 8)} after its rerun`, head);
   }
   if (since.length >= 2 && since.slice(0, 2).every((run) => run.status === "completed" && RED.has(run.conclusion))) {
-    return { reruns, alarm: { why: "the last two release attempts both ended failed or cancelled", run: named(since[0]) } };
+    return raised("the last two release attempts both ended failed or cancelled", since[0]);
   }
   if (since[0] && published(since[0]) && since[0].status === "completed" && RED.has(since[0].conclusion)) {
-    return { reruns, alarm: { why: `${release.tag} published without one platform's new build, and its rerun ended ${since[0].conclusion} too`, run: named(since[0]) } };
+    return raised(`${release.tag} published without one platform's new build, and its rerun ended ${since[0].conclusion} too`, since[0]);
   }
   const released = main.find((run) => run.sha === release.sha)?.created ?? release.at;
   const waiting = main.filter((run) => run.conclusion === "success" && Date.parse(run.created) > Date.parse(released)).at(-1);
   if (waiting && now - Date.parse(waiting.updated) > limitMs) {
     const red = done.find((run) => RED.has(run.conclusion));
-    return { reruns, alarm: { why: `${waiting.sha.slice(0, 8)} has been green on main since ${waiting.updated} and is in no published release`,
-      run: named(red ?? waiting) } };
+    return raised(`${waiting.sha.slice(0, 8)} has been green on main since ${waiting.updated} and is in no published release`, red ?? waiting);
   }
   return { reruns, alarm: null };
 }
@@ -167,10 +167,23 @@ async function rerunAll({ reruns, rerun, storytree, dated }) {
   }
 }
 
-async function stillHeld({ dir, state, alive, waitHolds, questionOpen, raised, dated }) {
+async function awaitsRelease({ dir, state, alarm, mergedAt, now, dated }) {
+  let merged;
+  try { merged = await mergedAt(state.pr); }
+  catch (error) { dated(`asking GitHub whether #${state.pr} merged failed (${firstLine(error)})`); return true; }
+  if (!merged || Date.parse(alarm.since) >= Date.parse(merged) || now() - Date.parse(merged) > RELEASE_LIMIT_MS) return false;
+  if (state.proving === state.pr) return true;
+  dated(`#${state.pr} merged after the alarm's run was created: waiting for a run from after the merge`);
+  state.proving = state.pr;
+  await save(dir, state);
+  return true;
+}
+
+async function stillHeld({ dir, state, alarm, alive, waitHolds, questionOpen, raised, mergedAt, now, dated }) {
   if (state.fixing && await alive(state.fixing.pid)) return true;
   if (state.fixing) { state.fixing = null; await save(dir, state); }
   if (state.pr && existsSync(join(dir, `${state.pr}.json`))) return true;
+  if (state.pr && await awaitsRelease({ dir, state, alarm, mergedAt, now, dated })) return true;
   if (state.pr) { state.pr = null; await save(dir, state); }
   if (state.wait) {
     if (await waitHolds(state.wait)) return true;
@@ -243,7 +256,7 @@ async function launchFix({ dir, state, release, alarm, tail, limit, name, folder
   dated(`${alarm.why}: fix session ${n} of ${limit} started, log ${fix.log}`);
 }
 
-export async function watchReleases({ dir, readReleases, rerun, tail, alive, room, questionOpen, waitHolds, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
+export async function watchReleases({ dir, readReleases, rerun, tail, alive, room, questionOpen, waitHolds, raise, raised = async () => undefined, startFix, startedAs = async () => undefined, mergedAt = async () => undefined, limit, storytree, folders = {}, now = Date.now, say }) {
   const dated = (message) => say(`${isoStamp(now())} releases: ${message}`);
   const { release, reruns, alarm } = await readReleases();
   let state = await load(dir);
@@ -255,7 +268,7 @@ export async function watchReleases({ dir, readReleases, rerun, tail, alive, roo
   await rerunAll({ reruns, rerun, storytree, dated });
   if (!alarm) return;
   state ??= { stop: release.tag, since: release.at, fixes: [], fixing: null, pr: null, wait: null, question: null };
-  if (await stillHeld({ dir, state, alive, waitHolds, questionOpen, raised, dated })) return;
+  if (await stillHeld({ dir, state, alarm, alive, waitHolds, questionOpen, raised, mergedAt, now, dated })) return;
   const name = stopName(state.since);
   const ask = asker({ dir, state, raise, now });
   if (alarm.run.security?.length) {

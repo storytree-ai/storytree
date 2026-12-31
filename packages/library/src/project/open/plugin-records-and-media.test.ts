@@ -161,6 +161,28 @@ test("1.50 · attachMedia keeps a file beside a live record, with its type, size
   });
 });
 
+test("1.67 · attaching media to an id that is no live record, never written or retired, is refused naming the project whose library was searched, keeping nothing", async () => {
+  const name = uniqueProjectName();
+  await withStorytree([name], async (storytree) => {
+    const lib = await storytree.openProject(name);
+    const gone = await lib.defineTerm({ term: "Old look", meaning: "Retired." });
+    await lib.retire(gone.id, "overtaken");
+    const file = { name: "dusk.png", type: "image/png", bytes: Uint8Array.from([0x89, 0x50, 0x4e, 0x47]) };
+
+    const ids = ["glossary_000000000000", gone.id];
+    const refusalOf = (id: string) => lib.attachMedia(id, file).then(
+      ({ outcome }) => outcome,
+      (error: unknown) => String(error),
+    );
+
+    assert.deepEqual(
+      await Promise.all(ids.map(refusalOf)),
+      ids.map((id) => `Error: no live record ${id} in project "${name}": a file is kept only beside a live record`),
+    );
+    assert.deepEqual(await Promise.all(ids.map((id) => lib.media(id))), [[], []], "nothing is kept");
+  });
+});
+
 test("5.37 the library's health worklist holds a plugin's story's capability verified before its plugin's main moved, naming the commit and storytree health plugin <plugin>", async () => {
   const name = uniqueProjectName();
   await withStorytree([name], async (storytree) => {

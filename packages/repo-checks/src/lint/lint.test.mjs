@@ -171,3 +171,30 @@ test("14.12 · pnpm lint --length runs none of lint's rules and exits 0 however 
   assert.ok(!/breaks it|is long|lint: /.test(text), text);
   assert.ok(lines.some((line) => /\b900\b/.test(line) && /\bpast\b/.test(line)), text);
 });
+
+const lengthBlock = (open, count) => [open, ...lengthSteps(count), "});"];
+
+test("14.12 · pnpm lint --length prints no line for a describe(), describe.skip() or describe.only() callback, while it prints each test callback's inside one, and counts the whole file", async (t) => {
+  const file = "packages/x/src/suite.test.mjs";
+  const root = lengthTree(t, {
+    [file]: [
+      "describe(backend.label, () => {",
+      ...lengthBlock('  test("one", () => {', 81),
+      ...lengthBlock('  test.skip("two", () => {', 10),
+      ...lengthBlock('  test.only("three", () => {', 12),
+      "});",
+      ...lengthBlock('describe.skip("skipped", () => {', 90),
+      ...lengthBlock('describe.only("focused", () => {', 91),
+      ...lengthBlock('describe("named", function suite() {', 92),
+      ...lengthConsts(300),
+    ],
+  });
+  const { code, lines } = await lengthRun(root, [file]);
+  assert.equal(code, 0);
+  assert.deepEqual(lines, [
+    `${file}: 678 counted lines against 600, past it`,
+    "  <callback of test> (line 2): 81 lines against 80, past it",
+    "  <callback of skip> (line 83): 10 lines against 80",
+    "  <callback of only> (line 93): 12 lines against 80",
+  ]);
+});

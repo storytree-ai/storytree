@@ -71,7 +71,7 @@ declare module "@storytree/library" {
   }
 }
 
-export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", version: 1, declaredIn: import.meta.url, schema }];
+export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", version: 1, get declaredIn() { return import.meta.url; }, schema }];
 
 export interface FeedbackRoute {
   readonly route: NonNullable<FieldsOf<"feedback">["route"]>;

@@ -1,7 +1,6 @@
-import "../open/record-schemas.js";
-import { readingKinds } from "../../records/index.js";
+import { handedStoryKinds } from "../../records/rules/story-kinds.js";
 import { VerbRefusal, type VerbInputs } from "../../verbs/verb.js";
-import { WORK_PLACE_INPUTS } from "../../work/kinds.js";
+import { WORK_KINDS, WORK_PLACE_INPUTS } from "../../work/kinds.js";
 import { sqlState } from "./connection-error.js";
 
 export interface WhereLibrary<L> {
@@ -28,7 +27,7 @@ interface Place {
   readonly noun: string;
 }
 
-const places = (): Place[] => readingKinds().flatMap(({ kind, reading }) => (reading?.place === undefined ? [] : [{ kind, noun: reading.place.noun }]));
+const places = (): Place[] => [...WORK_KINDS, ...handedStoryKinds()].flatMap(({ kind, reading }) => (reading?.place === undefined ? [] : [{ kind, noun: reading.place.noun }]));
 
 export function whereOf(given: Readonly<Record<string, unknown>>): WhereNamed {
   const named = (value: unknown): string | undefined => typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;

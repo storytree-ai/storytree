@@ -54,7 +54,7 @@ function refuseUnversionedEdit(note: SchemaRecord, change: Readonly<Record<strin
 export const measureKinds: readonly StoryRecordKind[] = [
   {
     kind: "measure",
-    declaredIn: import.meta.url,
+    get declaredIn() { return import.meta.url; },
     version: 1,
     schema,
     note: {

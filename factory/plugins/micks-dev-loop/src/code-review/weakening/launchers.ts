@@ -14,6 +14,6 @@ export function refusingLaunchers(scratch: string, env: NodeJS.ProcessEnv): { fo
   const nowhere = path.join(folder, "no-bus");
   return {
     folder,
-    env: { ...env, [key]: [folder, env[key]].filter((one) => one !== undefined && one !== "").join(path.delimiter), XDG_RUNTIME_DIR: nowhere, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(nowhere, "bus")}` },
+    env: { ...env, [key]: [folder, env[key]].filter((one) => one !== undefined && one !== "").join(path.delimiter), INVOCATION_ID: undefined, XDG_RUNTIME_DIR: nowhere, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(nowhere, "bus")}` },
   };
 }

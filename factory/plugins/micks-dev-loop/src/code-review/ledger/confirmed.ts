@@ -19,8 +19,15 @@ async function confirmedNoWeakening(client: LedgerClient, project: string, id: n
     "SELECT report->'weakenings' AS weakenings FROM quality_mutations WHERE project = $1 AND change = $2 ORDER BY iteration DESC", [project, ownChange(hit.change)],
   );
   const identity = weakeningIdentity(hit.found);
+  const reportsIn = (weakenings: KeptWeakenings | null) => [...(weakenings?.own === undefined ? [] : [weakenings.own]), ...(weakenings?.outside.map(({ report }) => report) ?? [])];
+  if (identity.startsWith(weakeningHead({ kind: "fails-on-change", what: "" }))) {
+    const newest = rows.find(({ weakenings }) => weakenings !== null)?.weakenings ?? null;
+    const passes = reportsIn(newest).flatMap((report) => (report.ran && report.tests.includes(hit.file) ? [report.passed?.includes(hit.file) === true] : []));
+    if (passes.length > 0 && passes.every(Boolean)) return CONFIRMED.replayed;
+    throw new Error(refusal);
+  }
   for (const { weakenings } of rows) {
-    const reports = [...(weakenings?.own === undefined ? [] : [weakenings.own]), ...(weakenings?.outside.map(({ report }) => report) ?? [])];
+    const reports = reportsIn(weakenings);
     const listed = reports.flatMap((report) => (report.ran ? report.weakenings.filter((one) => one.file === hit.file && weakeningHead(one) === identity) : []));
     if (listed.length === 0) continue;
     const confirms = listed.find((one) => one.confirms !== undefined)?.confirms;

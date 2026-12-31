@@ -12,6 +12,7 @@ import { recordReds } from "./red-runs.mjs";
 import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
+import { testServerEnv } from "./test-server-env.mjs";
 import { branchPlan, BROWSER_UNIT, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
@@ -247,18 +248,12 @@ async function runHeavy(units) {
   }
   try {
     if (interrupted) return 130;
-    return await runTests({ ...process.env, STORYTREE_TEST_PG_URL: patient(server.url), STORYTREE_TEST_PG_ADMIN_URL: patient(server.superuserUrl), STORYTREE_TEST_PG_DATA: server.dataDir }, units);
+    return await runTests({ ...process.env, ...testServerEnv(server) }, units);
   } finally {
     phase = "stopping the test Postgres";
     await server.stop();
     server = undefined;
   }
-}
-
-function patient(url) {
-  const named = new URL(url);
-  named.searchParams.set("connect_timeout", "30");
-  return named.href;
 }
 
 async function runTests(env, units) {

@@ -25,6 +25,7 @@
     "./test": "./src/test.mjs",
     "./test-runs": "./src/test-runs.mjs",
     "./test-scope": "./src/test-scope.mjs",
+    "./test-server-env": "./src/test-server-env.mjs",
     "./unit-run": "./src/unit-run.mjs",
     "./worktree-run": "./src/worktree-run.mjs"
   },

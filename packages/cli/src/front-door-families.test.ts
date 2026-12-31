@@ -145,8 +145,7 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
 
 test("library 1.64 · each record kind the command line is handed names, as its declaring file, the source file that declares it", async () => {
   const { default: storyKinds } = await import("#parts/storyKinds");
-  const packages = fileURLToPath(new URL("../../", import.meta.url));
-  const named = (file: string | undefined): string | undefined => (file === undefined ? undefined : path.relative(packages, fileURLToPath(file)).split(path.sep).join("/"));
+  const named = (file: string | undefined): string | undefined => (file === undefined ? undefined : fileURLToPath(file).split(path.sep).join("/").replace(/^.*\/packages\//, ""));
   assert.deepEqual(
     Object.fromEntries(storyKinds.parts.flatMap((part) => ("kind" in part ? [[part.kind, named(part.declaredIn)]] : []))),
     {

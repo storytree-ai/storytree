@@ -225,8 +225,8 @@ test("3.27 · a handed kind whose closing goes through itself, naming its own ki
     const undo = useStoryKinds([chit, ...kinds]);
     t.after(undo);
     await withLibrary(async (library) => {
-      const rings = (await ring(library)).map(({ id }) => id);
       const shelved = await file(library, "chit", { title: "Wound cable", line: "Wound.", stage: "shelved", putAway: { how: "flat", date: "2026-02-03" } });
+      const rings = (await ring(library)).map(({ id }) => id);
 
       const ranked = await rankedIds(library, "wound cable", ["chit", ...names]);
       assert.deepEqual(new Set(ranked.slice(0, rings.length)), new Set(rings), "every ringed record is ranked as open, ahead of the closed one titled as the query");

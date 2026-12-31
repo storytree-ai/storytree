@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startedDirectly } from "./started-directly.mjs";
@@ -222,13 +223,14 @@ function batched(tests) {
   ];
 }
 
-function gitIn(cwd) {
-  return (...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+function gitIn(cwd, env) {
+  return (...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 }
+
+const quiet = (read) => { try { return read(); } catch { return undefined; } };
 
 export function diffTests(root, diff) {
   const git = gitIn(root);
-  const quiet = (read) => { try { return read(); } catch { return undefined; } };
   const tests = newTests(diff, { readFile: (file) => quiet(() => readFileSync(path.join(root, file), "utf8")), readBlob: (blob) => quiet(() => git("cat-file", "blob", blob)) });
   const touched = diff.split("\n").includes(`diff --git a/${MOVED} b/${MOVED}`);
   const listed = (touched && quiet(() => JSON.parse(readFileSync(path.join(root, MOVED), "utf8")))) || [];
@@ -244,13 +246,55 @@ export function changeNewTests(root, base) {
   return changeTests(root, base).kept;
 }
 
-function writeMoved(root, folder) {
+const FIXED = {
+  GIT_AUTHOR_NAME: "storytree", GIT_AUTHOR_EMAIL: "storytree@storytree.invalid", GIT_AUTHOR_DATE: "946684800 +0000",
+  GIT_COMMITTER_NAME: "storytree", GIT_COMMITTER_EMAIL: "storytree@storytree.invalid", GIT_COMMITTER_DATE: "946684800 +0000",
+};
+
+const recordsIn = (list) => quiet(() => JSON.parse(list).filter((entry) => typeof entry === "object")) ?? [];
+
+export function movedBase(root, from) {
+  const top = path.resolve(root, gitIn(root)("rev-parse", "--show-cdup").trim());
+  const git = gitIn(top);
+  const listed = recordsIn(quiet(() => readFileSync(path.join(top, MOVED), "utf8")));
+  if (listed.length === 0) return from;
+  const landed = new Set(recordsIn(quiet(() => git("show", `${from}:${MOVED}`))).map((entry) => JSON.stringify(entry)));
+  const record = listed.find((entry) => !landed.has(JSON.stringify(entry)));
+  if (record === undefined) return from;
+  const { commit, folder, to, tree } = record;
+  if (quiet(() => git("rev-list", "--objects", "--verify-objects", tree)) === undefined) {
+    throw new Error(`${to} was copied from ${folder} at commit ${commit}, and this checkout does not hold those files. Bring them back with: node packages/base-dev-loop/src/repeat-new-tests.mjs --moved-from <a checkout of ${folder} at ${commit}> --to ${to}`);
+  }
+  const scratch = mkdtempSync(path.join(tmpdir(), "moved-base-"));
+  try {
+    const indexed = gitIn(top, { ...process.env, ...FIXED, GIT_INDEX_FILE: path.join(scratch, "index") });
+    indexed("read-tree", from);
+    indexed("rm", "-r", "-q", "-f", "--cached", "--ignore-unmatch", "--", to);
+    indexed("read-tree", `--prefix=${to}/`, tree);
+    return indexed("-c", "i18n.commitEncoding=utf-8", "commit-tree", "--no-gpg-sign", "-p", from, "-m", `${folder} at ${commit}, copied to ${to}`, indexed("write-tree").trim()).trim();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function copyIn(root, source, to) {
+  const git = gitIn(source);
+  const line = (...args) => git(...args).trim();
+  const tree = line("rev-parse", "HEAD:./");
+  const bytes = (cwd, args, input) => execFileSync("git", args, { cwd, input, maxBuffer: 1024 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  bytes(root, ["unpack-objects", "-q"], bytes(source, ["pack-objects", "--stdout", "-q"], git("rev-list", "--objects", tree)));
+  const folder = path.posix.join(path.basename(line("rev-parse", "--show-toplevel")), line("rev-parse", "--show-prefix"), ".");
+  return { commit: line("rev-parse", "HEAD"), folder, to, tree };
+}
+
+function writeMoved(root, folder, to) {
   const git = gitIn(path.resolve(folder));
   const theirs = git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0").filter((file) => TEST_FILE.test(file))
     .flatMap((file) => titlesIn(git("cat-file", "blob", `HEAD:./${file}`)).map(({ body }) => hashOf(body)));
   const { tests } = changeTests(root);
   const held = tests.map(({ body }) => hashOf(body)).filter((hash) => take(theirs, hash));
-  writeFileSync(path.join(root, MOVED), `${JSON.stringify(held, null, 2)}\n`);
+  const copied = to === undefined ? [] : [copyIn(root, path.resolve(folder), to)];
+  writeFileSync(path.join(root, MOVED), `${JSON.stringify([...held, ...copied], null, 2)}\n`);
   console.log(`repeat: listed ${held.length} of ${tests.length} new tests as moved in ${MOVED}`);
 }
 
@@ -301,7 +345,8 @@ if (startedDirectly(import.meta.url)) {
   const args = process.argv.slice(2);
   const root = process.cwd();
   const movedFrom = args.indexOf("--moved-from");
-  if (movedFrom >= 0) writeMoved(root, args[movedFrom + 1]);
+  const movedTo = args.indexOf("--to");
+  if (movedFrom >= 0) writeMoved(root, args[movedFrom + 1], movedTo < 0 ? undefined : path.posix.normalize(args[movedTo + 1].replaceAll("\\", "/")).replace(/\/$/, ""));
   else {
     const times = Number(args.find((arg) => arg.startsWith("--times="))?.slice("--times=".length) ?? TIMES);
     const entry = args.find((arg) => !arg.startsWith("--")) ?? path.relative(root, fileURLToPath(new URL("./test.mjs", import.meta.url)));

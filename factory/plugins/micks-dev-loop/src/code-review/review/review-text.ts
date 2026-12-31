@@ -176,7 +176,7 @@ function recordsPart(brief: Brief, plan: readonly PlanEntry[]): string[] {
     ...((brief.passed ?? []).length === 0 ? [] : [
       "",
       `Passed drives (${brief.passed!.length}): judged passed on the commit now under review, and evidence a check asking whether the app was looked at may rest on.`,
-      ...brief.passed!.map(({ guardrail, review, pictures }) => `  ${guardrail}  passed at review ${review}  pictures: ${pictures.join(", ")}`),
+      ...brief.passed!.map(({ guardrail, review, pictures, heard }) => `  ${guardrail}  passed at review ${review}${pictures.length === 0 ? "" : `  pictures: ${pictures.join(", ")}`}${heard === undefined ? "" : `  heard: ${heard.join(", ")}`}`),
     ]),
     ...(brief.evidence === undefined ? [] : [
       "",
@@ -352,10 +352,19 @@ export function falseAlarmText(guardrail: string): string {
 export function droveText(read: Read, failed: readonly Failed[], inconclusive: readonly Inconclusive[], onMain: readonly OnMain[] = []): string {
   return [
     `Recorded the drive agent's answers on review ${read.review}${read.commit === undefined ? "" : ` at commit ${read.commit.slice(0, 12)}`}:`,
-    ...read.verdicts.map(({ guardrail, verdict, why, evidence, onMain }) => `  drive ${guardrail} ${verdict}${why === undefined ? "" : `: ${why}`}  (evidence ${evidence.pictures.join(", ")}; trace ${evidence.trace})${onMain === undefined ? "" : onMain.accepted ? "; on main too, as main's replay shows" : "; not accepted as on main"}`),
+    ...read.verdicts.map(({ guardrail, verdict, why, evidence, onMain }) => `  drive ${guardrail} ${verdict}${why === undefined ? "" : `: ${why}`}  (${[...(evidence.pictures.length === 0 ? [] : [`evidence ${evidence.pictures.join(", ")}`]), ...(evidence.heard === undefined ? [] : [`heard ${evidence.heard.join(", ")}`])].join("; ")}; trace ${evidence.trace})${onMain === undefined ? "" : onMain.accepted ? "; on main too, as main's replay shows" : "; not accepted as on main"}`),
     ...(read.faults ?? []).map(({ guardrail, fault }) => `  drive ${guardrail} could not run: ${fault}`),
     `${failed.length === 0 ? "No drive stands failed." : `${failed.length} drive${failed.length === 1 ? "" : "s"} judged failed stand${failed.length === 1 ? "s" : ""}: run quality standing for the whole list.`}${inconclusive.length === 0 ? "" : ` ${inconclusive.length} shown inconclusive, not standing.`}${onMain.length === 0 ? "" : ` ${onMain.length} drive${onMain.length === 1 ? "" : "s"} failed on main too, shown, not standing.`}`,
   ].join("\n");
+}
+
+function hearingLines({ change, factory }: DrivesPrompt): string[] {
+  const named = factory === undefined ? "" : ` --factory ${/\s/.test(factory) ? `"${factory}"` : factory}`;
+  return [
+    `A place he hears, something read aloud to him, is driven by hearing it, on the Mint box: quality hear ${unsliced(change)} --ask @<steps file>${named} (the steps file is a JSON list of {"tool":"catch_up","arguments":{…}}, a tool of the voice door, or {"storytree":["…"]}, a command run on the copy to bring the backlog to a state). It asks on a copy of the box's libraries and prints the saved files' names.`,
+    "Read each saved file and judge it against his words at that place: the saved text is what he would hear.",
+    'The saved text stays on the box: never commit it, send it anywhere or print it whole. Answer such a drive with "heard": ["<saved file>"] in place of "pictures".',
+  ];
 }
 
 const speaksOfMotion = ({ check }: { readonly check: string }): boolean => /\b(turn|tilt|zoom)/i.test(check);
@@ -382,6 +391,7 @@ export function drivesText(brief: DrivesPrompt): string {
         "A drive whose id holds #words- is one line of his words at one place: judge it against his words there. A mismatch with his words fails the drive, and taste still fails nothing.",
         "A place that needs real data is driven on a read-only copy (seedHolding in apps/desktop/src/capture/fresh-seed.ts, or liveAnswers in live.ts there, for reading only): you never write to the live library.",
         "Time each such drive from the clock (date +%s before and after) and give its minutes, above zero, one that could not run included.",
+        ...hearingLines(brief),
       ]
       : []),
     ...(drives.length === 0

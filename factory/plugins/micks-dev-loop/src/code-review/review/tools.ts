@@ -37,6 +37,7 @@ const drivesReturn = z.object({
     guardrail: z.string(), verdict: z.enum(["passed", "failed", "inconclusive"]).optional().describe("Passed, failed or inconclusive; absent for a drive that could not run"),
     why: z.string().optional().describe("Why, when failed or inconclusive"),
     pictures: z.array(z.string()).optional().describe("The pictures the verdict was judged from: at least one"),
+    heard: z.array(z.string()).optional().describe("Of a drive of a line of the owner's words judged from what he would hear: the files quality hear saved, in place of pictures"),
     trace: z.string().optional().describe("What the drive agent did, step by step, or the file it is saved in"),
     onMain: z.boolean().optional().describe("Of a drive with a replay on main judged failed: true only when every failure found shows in main's replay too"),
     fault: z.string().optional().describe("For a drive that could not run: why, in place of a verdict"),

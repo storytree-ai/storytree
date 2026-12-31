@@ -110,6 +110,7 @@ export interface PassedDrive {
   readonly guardrail: string;
   readonly review: number;
   readonly pictures: readonly string[];
+  readonly heard?: readonly string[];
 }
 
 export interface BriefGuardrail {
@@ -210,6 +211,7 @@ export interface DrivesBrief {
   readonly review: number;
   readonly commit?: string;
   readonly answered?: true;
+  readonly factory?: string;
   readonly drives: readonly (BriefGuardrail & { readonly main?: Main })[];
 }
 
@@ -227,7 +229,7 @@ export type Verdict = "passed" | "failed" | "inconclusive";
 export interface DrivesReturn {
   readonly review: number;
   readonly drives: readonly (
-    | { readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly pictures: readonly string[]; readonly trace: string; readonly onMain?: boolean; readonly minutes?: number }
+    | { readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly pictures?: readonly string[]; readonly heard?: readonly string[]; readonly trace: string; readonly onMain?: boolean; readonly minutes?: number }
     | { readonly guardrail: string; readonly fault: string; readonly minutes?: number }
   )[];
 }
@@ -236,7 +238,7 @@ export interface Read {
   readonly review: string;
   readonly commit?: string;
   readonly verdicts: readonly {
-    readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly evidence: { readonly pictures: readonly string[]; readonly trace: string };
+    readonly guardrail: string; readonly verdict: Verdict; readonly why?: string; readonly evidence: { readonly pictures: readonly string[]; readonly heard?: readonly string[]; readonly trace: string };
     readonly onMain?: { readonly accepted: boolean; readonly evidence: { readonly pictures: readonly string[]; readonly trace: string } };
     readonly at?: string;
     readonly minutes?: number;

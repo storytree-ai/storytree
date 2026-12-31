@@ -348,10 +348,10 @@ class PgReviews implements Reviews {
           faults.push({ guardrail: answer.guardrail, fault: answer.fault.trim(), ...taking(answer), ...at });
           continue;
         }
-        const { guardrail, verdict, why, pictures, trace, onMain } = answer as Extract<DrivesReturn["drives"][number], { verdict: unknown }>;
+        const { guardrail, verdict, why, pictures = [], heard, trace, onMain } = answer as Extract<DrivesReturn["drives"][number], { verdict: unknown }>;
         const replay = main.get(guardrail);
         verdicts.push({
-          guardrail, verdict, ...(why === undefined || why.trim() === "" ? {} : { why: why.trim() }), evidence: { pictures: [...pictures], trace },
+          guardrail, verdict, ...(why === undefined || why.trim() === "" ? {} : { why: why.trim() }), evidence: { pictures: [...pictures], ...(heard === undefined ? {} : { heard: [...heard] }), trace },
           ...(replay === undefined || verdict !== "failed" || onMain === undefined ? {} : { onMain: { accepted: onMain, evidence: { pictures: [...replay.pictures], trace: replay.trace } } }),
           ...taking(answer),
           ...at,

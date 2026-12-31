@@ -1,3 +1,6 @@
+import { statSync } from "node:fs";
+
+import { holdsVoiceDoor } from "./hear.js";
 import { elsewhere } from "./loop.js";
 import type { DrivesBrief, DrivesReturn, Failed, Inconclusive, Main, OnMain, PassedDrive, TakenRow, Verdict } from "./review-types.js";
 
@@ -12,7 +15,29 @@ export function drivesBrief(rows: readonly TakenRow[]): DrivesBrief {
     const main = mainFor(rows, drive.id);
     return main === undefined ? drive : { ...drive, main };
   });
-  return { project: row.brief.project, change: row.brief.change, review: row.iteration, ...(row.brief.mark === undefined ? {} : { commit: row.brief.mark.head }), ...(open === undefined ? {} : { answered: true as const }), drives };
+  const factory = voiceFactory(row);
+  return { project: row.brief.project, change: row.brief.change, review: row.iteration, ...(row.brief.mark === undefined ? {} : { commit: row.brief.mark.head }), ...(open === undefined ? {} : { answered: true as const }), ...(factory === undefined ? {} : { factory }), drives };
+}
+
+function voiceFactory({ brief }: TakenRow): string | undefined {
+  return [brief.factory?.folder, ...(brief.also ?? []).map(({ folder }) => folder), ...(brief.checkouts ?? []).map(({ folder }) => folder)]
+    .find((folder) => folder !== undefined && folder !== "" && holdsVoiceDoor(folder));
+}
+
+function heardFaults(guardrail: string, heard: unknown): string[] {
+  const files: unknown[] = Array.isArray(heard) ? heard : [];
+  if (files.length === 0) return [`drive ${guardrail} names no heard file: give the files quality hear saved, at least one`];
+  return files.filter((file) => !holdsText(file)).map((file) => `drive ${guardrail} names heard file ${String(file)}, which is missing or empty`);
+}
+
+function holdsText(file: unknown): boolean {
+  if (typeof file !== "string") return false;
+  try {
+    const held = statSync(file);
+    return held.isFile() && held.size > 0;
+  } catch {
+    return false;
+  }
 }
 
 function mainFor(rows: readonly TakenRow[], guardrail: string): Main | undefined {
@@ -47,7 +72,11 @@ export function driveRefusals(brief: DrivesBrief, row: TakenRow, answers: Drives
   }
   for (const answer of given) {
     const { guardrail, minutes } = answer;
-    if (brief.drives.some((drive) => drive.id === guardrail && drive.words !== undefined) && !(typeof minutes === "number" && minutes > 0)) problems.push(`drive ${guardrail} gives no minutes: give the minutes it took, a number above zero`);
+    const words = brief.drives.some((drive) => drive.id === guardrail && drive.words !== undefined);
+    const heard = (answer as { readonly heard?: unknown }).heard;
+    if (heard !== undefined && !words) problems.push(`drive ${guardrail} gives heard text: only a drive of a line of the owner's words is judged from what was heard`);
+    if (heard !== undefined && words) problems.push(...heardFaults(guardrail, heard));
+    if (words && !(typeof minutes === "number" && minutes > 0)) problems.push(`drive ${guardrail} gives no minutes: give the minutes it took, a number above zero`);
     if ("fault" in answer && !("verdict" in answer)) {
       if (typeof answer.fault !== "string" || answer.fault.trim() === "") problems.push(`drive ${guardrail} could not run and the drive agent does not say why`);
       continue;
@@ -56,7 +85,7 @@ export function driveRefusals(brief: DrivesBrief, row: TakenRow, answers: Drives
     const { verdict, why, pictures, trace, onMain } = answer as Extract<DrivesReturn["drives"][number], { verdict: Verdict }>;
     if (!(["passed", "failed", "inconclusive"] as unknown[]).includes(verdict)) problems.push(`drive ${guardrail} is judged ${JSON.stringify(verdict)}: a drive is judged passed, failed or inconclusive`);
     if ((verdict === "failed" || verdict === "inconclusive") && (why ?? "").trim() === "") problems.push(`drive ${guardrail} is judged ${verdict} and the drive agent does not say why`);
-    if (!Array.isArray(pictures) || !pictures.some((picture) => typeof picture === "string" && picture.trim() !== "")) problems.push(`drive ${guardrail} names no picture: save at least one of what you saw`);
+    if (!(words && heard !== undefined) && (!Array.isArray(pictures) || !pictures.some((picture) => typeof picture === "string" && picture.trim() !== ""))) problems.push(`drive ${guardrail} names no picture: save at least one of what you saw`);
     if (typeof trace !== "string" || trace.trim() === "") problems.push(`drive ${guardrail} gives no action trace: give what you did, step by step, or the file it is saved in`);
     if (/check-app-linux/.test(traces.get(guardrail) ?? "") && !/runCapture|withCapture|captureSequence|fakeBridge|liveAnswers|\b(click|hover|press)/i.test(traces.get(guardrail)!)) problems.push(`drive ${guardrail}'s trace only runs check-app-linux, the generic smoke launch, which is never a drive: drive to the state nearest the change and click through it, or answer could not run with the fault`);
     const main = brief.drives.find((drive) => drive.id === guardrail)?.main;
@@ -67,9 +96,9 @@ export function driveRefusals(brief: DrivesBrief, row: TakenRow, answers: Drives
   return problems;
 }
 
-function verdictIn(row: TakenRow, guardrail: string): { verdict: Verdict; why?: string; pictures: readonly string[]; onMain?: { readonly accepted: boolean } } | undefined {
+function verdictIn(row: TakenRow, guardrail: string): { verdict: Verdict; why?: string; pictures: readonly string[]; heard?: readonly string[]; onMain?: { readonly accepted: boolean } } | undefined {
   const read = row.reading?.verdicts.find((one) => one.guardrail === guardrail);
-  if (read !== undefined) return { ...read, pictures: read.evidence.pictures };
+  if (read !== undefined) return { ...read, pictures: read.evidence.pictures, ...(read.evidence.heard === undefined ? {} : { heard: read.evidence.heard }) };
   const answer = (row.taken.guardrails ?? []).find((one) => one.guardrail === guardrail);
   return answer !== undefined && "passed" in answer ? { verdict: answer.passed ? "passed" : "failed", ...(answer.why === undefined ? {} : { why: answer.why }), pictures: answer.pictures } : undefined;
 }
@@ -84,14 +113,14 @@ function faultIn(row: TakenRow, guardrail: string): string | undefined {
 export function failedIn(row: TakenRow): (readonly string[])[] {
   return (row.brief.guardrails ?? []).flatMap(({ id }) => {
     const verdict = verdictIn(row, id);
-    return verdict?.verdict === "failed" ? [verdict.pictures] : [];
+    return verdict?.verdict === "failed" ? [verdict.heard === undefined ? verdict.pictures : []] : [];
   });
 }
 
 export function passedIn(row: TakenRow): PassedDrive[] {
   return (row.brief.guardrails ?? []).flatMap(({ id }) => {
     const verdict = verdictIn(row, id);
-    return verdict?.verdict === "passed" ? [{ guardrail: id, review: row.iteration, pictures: verdict.pictures }] : [];
+    return verdict?.verdict === "passed" ? [{ guardrail: id, review: row.iteration, pictures: verdict.pictures, ...(verdict.heard === undefined ? {} : { heard: verdict.heard }) }] : [];
   });
 }
 
@@ -112,7 +141,7 @@ export function driveStates(rows: readonly TakenRow[], change: string, carry = f
       if (verdict !== undefined && verdict.verdict !== "inconclusive") decided = verdict;
     }
     if (decided?.verdict === "failed" && decided.onMain?.accepted === true) onMain.push({ guardrail, why: decided.why ?? "" });
-    else if (decided?.verdict === "failed") failed.push({ guardrail, why: decided.why ?? "", ...(elsewhere(change, decided.pictures) ? { elsewhere: true as const } : {}) });
+    else if (decided?.verdict === "failed") failed.push({ guardrail, why: decided.why ?? "", ...(decided.heard === undefined && elsewhere(change, decided.pictures) ? { elsewhere: true as const } : {}) });
     else if (fault !== undefined) inconclusive.push({ guardrail, why: fault, fault: true });
     else {
       const verdict = verdictIn(latest!, guardrail);

@@ -7,6 +7,7 @@ import { connect, NEW_LINE, type Line, type LineKind, type LinesSince, type NewL
 import { leasesPool } from "@storytree/leases";
 import { readExperiment } from "@storytree/project-and-caller";
 
+import { ENDING_KINDS_SQL } from "../fold/readings.js";
 import { BRANCH_FACTS, countValues, DOOR_COUNTS, DOOR_STEPS, selectLines, SESSION_COUNT, withCommand, type LineFilter } from "./bounded.js";
 import { EVENT_WINDOW, insertMany } from "./append-many.js";
 import { pruneHistory, type Pruned } from "./prune.js";
@@ -134,6 +135,10 @@ export function thisRestart(): Restart | undefined {
   return machine === undefined ? undefined : { machine, at: new Date(Date.now() - uptime() * 1000) };
 }
 
+export const CLAIMED_ID_SQL = "coalesce(detail->>'increment', detail->>'capability')";
+export const CLAIM_LINES_SQL = `kind IN ('claimed', ${ENDING_KINDS_SQL})`;
+export const CLAIM_INDEX = "activity_claim_on_idx";
+
 const SCHEMA: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS activity (
     seq     bigserial PRIMARY KEY,
@@ -155,6 +160,7 @@ const SCHEMA: readonly string[] = [
   `ALTER TABLE activity ADD COLUMN IF NOT EXISTS event_via text`,
   `CREATE INDEX IF NOT EXISTS activity_project_event_idx ON activity (project, event) WHERE event IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS activity_started_call_idx ON activity (project, session, (detail->>'call')) WHERE kind = 'command-started'`,
+  `CREATE INDEX IF NOT EXISTS ${CLAIM_INDEX} ON activity (project, (${CLAIMED_ID_SQL}), seq) WHERE ${CLAIM_LINES_SQL}`,
   ...TRANSCRIPT_SCHEMA,
   ...BEATS_SCHEMA,
   ...LANE_MESSAGES_SCHEMA,

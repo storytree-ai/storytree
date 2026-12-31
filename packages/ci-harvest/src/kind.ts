@@ -80,6 +80,7 @@ declare module "@storytree/library" {
 export const escapeKinds: readonly StoryRecordKind[] = [
   {
     kind: "escape",
+    get declaredIn() { return import.meta.url; },
     version: 1,
     schema,
     note: { name: "Escape pattern" },

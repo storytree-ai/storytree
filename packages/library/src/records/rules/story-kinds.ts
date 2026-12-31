@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
 import { isPluginKind } from "./plugin-kinds.js";
-import type { SchemaRecord } from "./records.js";
+import type { SchemaRecord, WriteOptions } from "./records.js";
 import type { LibrarySchema } from "./schema.js";
 
 export interface StoryUpgradeStep {
@@ -27,17 +27,79 @@ export interface StoryNoteKind {
 
 export interface StoryNoteKinds {}
 
+export interface RankedRecordKinds {}
+
+export interface PhraseRecordKinds {}
+
+export interface StoryState {
+  readonly field: string;
+  readonly settled: readonly string[];
+  readonly readsAs?: Readonly<Record<string, string>>;
+}
+
+export type StoryClosing =
+  | { readonly by: "settled"; readonly says: string; readonly mark: readonly string[] }
+  | {
+    readonly by: "members";
+    readonly says: string;
+    readonly members: { readonly kind: string; readonly field: string };
+    readonly open: { readonly kind: string; readonly field: string; readonly value: string };
+    readonly date: string;
+    readonly parked?: { readonly flag: string; readonly until?: string };
+  }
+  | { readonly by: "replaced"; readonly says: string; readonly kinds: readonly string[]; readonly field: string };
+
+export interface StoryReading {
+  readonly search?: { readonly ranked: boolean; readonly field: string };
+  readonly state?: StoryState;
+  readonly closes?: StoryClosing;
+  readonly linksTo?: {
+    readonly kinds?: readonly string[];
+    readonly refusal: string;
+    write(library: unknown, id: string, to: string, writer?: WriteOptions): Promise<SchemaRecord | null>;
+  };
+  readonly pointsAt?: readonly string[];
+  readonly curated?: { lapsed(library: unknown, now?: Date): Promise<readonly SchemaRecord[]> };
+  readonly place?: { readonly noun: string };
+  readonly open?:
+    | { read(record: SchemaRecord, context: unknown): Promise<{ readonly text: string; readonly data?: Record<string, unknown> }> }
+    | { refused(id: string, projectFlag: string): string };
+  readonly naming?: string;
+}
+
 export interface StoryRecordKind {
   readonly kind: string;
   readonly version: number;
   readonly schema: z.ZodType;
   readonly upgrades?: readonly StoryUpgradeStep[];
   readonly note?: StoryNoteKind;
+  readonly declaredIn?: string;
+  readonly reading?: StoryReading;
 }
+
+export type ReadingKind = Pick<StoryRecordKind, "kind" | "note" | "reading">;
 
 export type HandedNoteKind = StoryRecordKind & { readonly note: StoryNoteKind };
 
 let handed: readonly StoryRecordKind[] = [];
+
+let own: readonly ReadingKind[] = [];
+
+export function declareOwnKinds(kinds: readonly ReadingKind[]): void {
+  own = kinds;
+}
+
+export function readingKinds(): readonly ReadingKind[] {
+  return [...own, ...handed];
+}
+
+export function declaredKind(kind: string): ReadingKind | undefined {
+  return readingKinds().find((one) => one.kind === kind);
+}
+
+export function stateDeclared(declared: ReadingKind | undefined): StoryState | undefined {
+  return declared?.note?.state ?? declared?.reading?.state;
+}
 
 export function handStoryKinds(kinds: readonly StoryRecordKind[]): void {
   handed = kinds;
@@ -63,6 +125,7 @@ export function withStoryKinds(base: LibrarySchema, kinds: readonly StoryRecordK
     if (Object.hasOwn(base.versions, kind)) throw new Error(`the record kind ${name} is a core kind's name, which a story may not declare`);
     if (isPluginKind(kind)) throw new Error(`the record kind ${name} is named <plugin>.<kind>, a plugin's name, which a story may not declare`);
     if (!Number.isInteger(version) || version < 1) throw new Error(`${name}'s version must be a whole number from 1`);
+    if (declared.note?.state !== undefined && declared.reading?.state !== undefined) throw new Error(`the record kind ${name} declares its state twice, as a note kind and in its reading; declare one`);
     const earlier = taken.get(kind);
     if (earlier !== undefined && !sameDeclaration(earlier, declared)) throw new Error(`the record kind ${name} is already handed with a different declaration`);
     taken.set(kind, earlier ?? declared);

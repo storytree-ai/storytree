@@ -86,6 +86,7 @@ declare module "@storytree/library" {
 export const drillKinds: readonly StoryRecordKind[] = [
   {
     kind: "drill",
+    get declaredIn() { return import.meta.url; },
     version: 1,
     schema,
     note: {

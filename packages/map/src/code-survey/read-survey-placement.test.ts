@@ -363,3 +363,39 @@ test("8.30 a story that owns several packages has each package's files surveyed 
     await removeTemp(folder);
   }
 });
+
+test("8.81 · a type file no capability.json names is placed by the exception naming its module, X.d.mts by X.mjs and X.d.ts by X.js, in any capability.json at or above it; one named itself keeps its own, and one whose module no exception names keeps its folder's capability", async () => {
+  const plan = { arcs: [], stories: [{ id: "story-shop", title: "Shop", capabilities: [{ id: "cap-cart", title: "1 · Cart" }, { id: "cap-refunds", title: "2 · Refunds" }, { id: "cap-tax", title: "3 · Tax" }, { id: "cap-pay", title: "4 · Pay" }] }] } as unknown as AnnotatedTree;
+  const declarations: Record<string, string> = {
+    "packages/shop/src/capability.json": JSON.stringify({ capability: "1 · Cart", exceptions: { "wakes.mjs": "2 · Refunds", "scope.js": "3 · Tax", "own.mjs": "2 · Refunds", "own.d.mts": "3 · Tax", "cli/above.mjs": "2 · Refunds", "cli/near.d.mts": "3 · Tax", "other.js": "2 · Refunds", "plain.mjs": "2 · Refunds", "cli/deep.mjs": "3 · Tax" } }),
+    "packages/shop/src/cli/capability.json": JSON.stringify({ capability: "4 · Pay", exceptions: { "near.mjs": "2 · Refunds", "deep.mjs": "2 · Refunds" } }),
+  };
+  const typeFiles = [
+    "packages/shop/src/wakes.d.mts",
+    "packages/shop/src/scope.d.ts",
+    "packages/shop/src/cli/above.d.mts",
+    "packages/shop/src/cli/deep.d.mts",
+    "packages/shop/src/own.d.mts",
+    "packages/shop/src/cli/near.d.mts",
+    "packages/shop/src/cli/lone.d.mts",
+    "packages/shop/src/cli/wakes.d.mts",
+    "packages/shop/src/other.d.mts",
+    "packages/shop/src/plain.d.ts",
+  ];
+  const owners = await capabilitiesOfFiles("/nowhere", typeFiles, plan, {
+    readText: (file) => declarations[file] ?? (typeFiles.includes(file) ? "export declare const value: number;\n" : undefined),
+    survey: async () => ({}),
+  });
+  assert.deepEqual([...owners], [
+    ["packages/shop/src/wakes.d.mts", { capability: "cap-refunds", inferred: false }],
+    ["packages/shop/src/scope.d.ts", { capability: "cap-tax", inferred: false }],
+    ["packages/shop/src/cli/above.d.mts", { capability: "cap-refunds", inferred: false }],
+    ["packages/shop/src/cli/deep.d.mts", { capability: "cap-refunds", inferred: false }],
+    ["packages/shop/src/own.d.mts", { capability: "cap-tax", inferred: false }],
+    ["packages/shop/src/cli/near.d.mts", { capability: "cap-tax", inferred: false }],
+    ["packages/shop/src/cli/lone.d.mts", { capability: "cap-pay", inferred: false }],
+    ["packages/shop/src/cli/wakes.d.mts", { capability: "cap-pay", inferred: false }],
+    ["packages/shop/src/other.d.mts", { capability: "cap-cart", inferred: false }],
+    ["packages/shop/src/plain.d.ts", { capability: "cap-cart", inferred: false }],
+  ]);
+});

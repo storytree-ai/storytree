@@ -4,6 +4,8 @@ import { test } from "node:test";
 
 import { runPowerShell } from "./powershell.js";
 
+const LOAD_UTILITY = "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')";
+
 interface Call { readonly file: string; readonly args: readonly string[]; readonly options: Record<string, unknown> }
 
 function recording(answer: unknown = "ran") {
@@ -12,7 +14,7 @@ function recording(answer: unknown = "ran") {
   return { calls, exec };
 }
 
-test("1.8/2.8/3.6 the one PowerShell runner starts Windows PowerShell by its full path under SystemRoot, with no profile and no prompt, handing it the script as a UTF-16 little-endian base64 encoded command", (t) => {
+test("1.8/2.8/3.6 the one PowerShell runner starts Windows PowerShell by its full path under SystemRoot, with no profile and no prompt, handing it, as a UTF-16 little-endian base64 encoded command, one line loading Microsoft.PowerShell.Utility by its full path under $PSHOME and then the script unchanged", (t) => {
   const kept = process.env.SystemRoot;
   t.after(() => { if (kept === undefined) delete process.env.SystemRoot; else process.env.SystemRoot = kept; });
   process.env.SystemRoot = "/windows";
@@ -24,7 +26,19 @@ test("1.8/2.8/3.6 the one PowerShell runner starts Windows PowerShell by its ful
   assert.equal(calls[0]!.file, path.join("/windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
   assert.deepEqual(calls[0]!.args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-EncodedCommand"]);
   assert.equal(calls[0]!.args.length, 4);
-  assert.equal(Buffer.from(calls[0]!.args[3]!, "base64").toString("utf16le"), script);
+  assert.equal(Buffer.from(calls[0]!.args[3]!, "base64").toString("utf16le"), `${LOAD_UTILITY}\n${script}`);
+});
+
+test("1.8/3.6 on Windows, a script given to the PowerShell runner can call ConvertFrom-Json when no module folder can be searched, because Microsoft.PowerShell.Utility is already loaded", {
+  skip: process.platform !== "win32" && "platform:win32: Windows PowerShell and its module search are Windows' own",
+  timeout: 240_000,
+}, () => {
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "$env:PSModulePath = $env:SystemRoot + '\\storytree-holds-no-module'",
+    `[Console]::Out.Write((ConvertFrom-Json '{"name":"parsed"}').name)`,
+  ].join("\n");
+  assert.equal(runPowerShell(script, { timeoutMs: 180_000 }), "parsed");
 });
 
 test("1.8/2.8/3.6 the PowerShell runner removes PSModulePath from the environment it hands PowerShell, whatever its case, keeps every other variable, and leaves the caller's environment as it was", () => {

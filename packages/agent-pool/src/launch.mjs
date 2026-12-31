@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -8,9 +9,10 @@ import { promisify } from "node:util";
 
 import { laneSettings } from "./engine.mjs";
 import { blind, incrementBody, pickPlan, pickPool, planState, readOnly, surveyLibrary, surveyProjects, withLibrary } from "./feed.mjs";
-import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, fileStamp, holdRunner, isoStamp, readProcesses, reserveSlot, runningLanes, withLockFile } from "./queue.mjs";
+import { codeVersion, composeBrief, countEngines, localBrief, ENGINE_SLOTS, fileStamp, holdRunner, isEngine, isoStamp, readProcesses, reserveSlot, runningLanes, withLockFile } from "./queue.mjs";
 import { claimHistory, cloudCounts, cloudOverflow, cloudSecrets, readPlugins, routeSince, whyRefused } from "./cloud.mjs";
-import { refusals, runLane as runEngineLane, SIGNALED } from "./runner.mjs";
+import { recordLaneExit, refusals, runLane as runEngineLane, sessionOf, SIGNALED, storytreeIn } from "./runner.mjs";
+import { endLeftLane, endLeftLanes, laneRecord } from "./recovery.mjs";
 import { readBoxPace } from "./pace.mjs";
 import { policyRecord, policyStep, poolPolicyKinds } from "./policy.mjs";
 import { poolConfig, readCap } from "./pool-config.mjs";
@@ -24,6 +26,7 @@ export const LIVE_CONFIG = ["projects", "sessions"];
 export const RESTART = 3;
 export const PUSH_URL = "git@github.com:storytree-ai/storytree.git";
 const stamp = (now) => isoStamp(now());
+export const LEAVE = "SIGUSR2";
 export const NOT_STARTED = "not started";
 export const DISPATCHER = /launch\.mjs pool( |$)/;
 
@@ -87,28 +90,91 @@ export async function withFlock(path, fn) {
   finally { holder.stdin.end(); }
 }
 
-export async function laneOnce({ increment, project, brief, log, err, addDirs, repo, maxLanes, lock, count, slots, prepare, sleep, runLane, recheck, follow, now = Date.now, say }) {
+export async function laneOnce({ increment, project, brief, log, err, addDirs, repo, maxLanes, lock, count, slots, prepare, sleep, runLane, recheck, follow, leaving, track, keeping, now = Date.now, say }) {
   const dated = (message) => say(`${stamp(now)} ${message}`);
   let slot;
   await lock(async () => {
-    slot = await reserveSlot({ dir: slots, max: maxLanes, count, sleep, onWait: (running) => dated(`waiting for a slot (${running} engines running) before ${increment}`) });
+    if (leaving?.aborted) return;
+    try { slot = await reserveSlot({ dir: slots, max: maxLanes, count, sleep: untilLeaving(sleep, leaving), onWait: (running) => dated(`waiting for a slot (${running} engines running) before ${increment}`) }); }
+    catch (error) { if (leaving?.aborted) return; throw error; }
     try { await prepare(); }
     catch (error) { dated(`checkout update failed before ${increment} (${error.message.split("\n")[0]}); the lane runs on the checkout as it is`); }
   });
+  if (!slot) return NOT_STARTED;
   try {
-    const why = recheck && await Promise.resolve().then(recheck).catch((error) => `library unread before its start (${String(error.message).split("\n")[0]})`);
+    const unfit = recheck && await Promise.resolve().then(recheck).catch((error) => `library unread before its start (${String(error.message).split("\n")[0]})`);
+    const why = leaving?.aborted ? "the dispatcher is leaving" : unfit;
     if (why) { dated(`not starting ${increment}: ${why}`); return NOT_STARTED; }
     await writeFile(brief.path, brief.text);
     dated(`start ${increment}`);
+    const record = follow ? keeping?.({ increment, project: project ?? "storytree", cwd: repo, log }) : undefined;
+    const tracked = (facts) => { track?.(facts); record?.keep(facts); };
     let code;
-    try { code = await runLane({ brief: brief.path, log, err, addDirs, cwd: repo, say, onSpawn: slot.release, ...(project ? { project } : {}), ...(follow ? { increment } : {}) }); }
+    try { code = await runLane({ brief: brief.path, log, err, addDirs, cwd: repo, say, onSpawn: slot.release, leaving, track: tracked, ...(project ? { project } : {}), ...(follow ? { increment } : {}) }); }
     catch (error) { dated(`lane runner: ${error.message}; exit 75, which stops the dispatcher`); code = 75; }
     dated(`end ${increment} exit ${code}`);
+    await record?.end(Boolean(leaving?.aborted) && [SIGNALED, 75].includes(code));
     return code;
   } finally { await slot.release(); }
 }
 
 const firstLine = (error) => String(error.message).split("\n")[0];
+
+const untilLeaving = (sleep, leaving) => async (ms) => {
+  await Promise.resolve(sleep(ms, { signal: leaving })).catch(() => {});
+  if (leaving?.aborted) throw new Error("the dispatcher is leaving");
+};
+
+async function unfinished({ running, pids, engineRuns }) {
+  const ids = [];
+  for (const id of running.keys()) if (!await engineRuns(pids.get(id))) ids.push(id);
+  return ids;
+}
+
+async function leaveLanes({ running, pids, engineRuns, changes, sleep, leaveMs, dated }) {
+  const timer = new AbortController();
+  let late = false;
+  const bound = Promise.resolve(sleep(leaveMs, { signal: timer.signal })).catch(() => {}).then(() => { late = true; });
+  for (;;) {
+    const changed = changes();
+    if (late || !(await unfinished({ running, pids, engineRuns })).length) break;
+    await Promise.race([changed, bound]);
+  }
+  timer.abort();
+  if (running.size) dated(`leaving ${[...running.keys()].join(", ")} to the next dispatcher`);
+  return 0;
+}
+
+const abortOf = (signal) => new Promise((go) => { if (signal.aborted) go(); else signal.addEventListener("abort", () => go(), { once: true }); });
+
+async function whileListening(serve) {
+  const own = new AbortController();
+  const leave = () => own.abort();
+  process.on(LEAVE, leave);
+  try { return await serve(own.signal); }
+  finally { process.off(LEAVE, leave); }
+}
+
+function laneKeeper({ lanesDir, mine, dated, ...ending }) {
+  return (facts) => {
+    const name = `${facts.increment}-${randomUUID()}`;
+    const keep = (more) => laneRecord({ lanesDir, name, facts: Object.assign(facts, more), dated });
+    mine.add(name);
+    keep();
+    return { keep, end: async (requeued) => {
+      if (requeued) await endLeftLane({ lanesDir, name, facts, why: "the dispatcher is leaving: requeued", dated, ...ending });
+      else laneRecord({ lanesDir, name, dated });
+      mine.delete(name);
+    } };
+  };
+}
+
+function laneEndings(b, dated) {
+  const mine = new Set();
+  const engineRuns = async (pid) => Boolean(pid) && isEngine(await b.argsOf(pid));
+  const ending = { lanesDir: b.lanesDir, mine, dated, sessionOf, storytreeFor: b.storytreeFor, exited: b.exited };
+  return { engineRuns, keeping: laneKeeper(ending), tidy: () => endLeftLanes({ ...ending, engineRuns }) };
+}
 
 function armChange(pool) {
   pool.change = new Promise((go) => { pool.changed = go; });
@@ -142,14 +208,18 @@ function starter({ pool, launch, now, dated }) {
     if (one.plan) pool.planning = one.id;
     else pool.attempts.set(one.id, { at: now() });
     pool.starting.add(one.id);
+    const track = (facts) => {
+      if ("pid" in facts) pool.pids.set(one.id, facts.pid);
+      if (pool.leaving.aborted) wakePool(pool);
+    };
     pool.running.set(one.id, (async () => {
       try {
-        const code = await launch(one, { engineUp: () => pool.starting.delete(one.id) });
+        const code = await launch(one, { engineUp: () => pool.starting.delete(one.id), track });
         if (code === NOT_STARTED) pool.attempts.delete(one.id);
         if (code === SIGNALED) { pool.attempts.delete(one.id); dated(`stopped by a signal: requeued ${one.id}`); }
         if (code === 75) pool.ending ??= { code: 75, message: `pool stopped: engine failing at once on ${one.id}` };
       } catch (error) { pool.ending ??= { error }; }
-      finally { if (pool.planning === one.id) pool.planning = undefined; pool.starting.delete(one.id); pool.running.delete(one.id); wakePool(pool); }
+      finally { if (pool.planning === one.id) pool.planning = undefined; pool.starting.delete(one.id); pool.running.delete(one.id); pool.pids.delete(one.id); wakePool(pool); }
     })());
   };
 }
@@ -184,7 +254,7 @@ function spiller({ cloud, cloudLive, machineOnly, idleMs, now, survey, lanes, po
 
 async function pauseFor({ pool, sleep, ms }) {
   const look = new AbortController();
-  await Promise.race([pool.change, Promise.resolve(sleep(ms, { signal: look.signal })).catch(() => {})]);
+  await Promise.race([pool.change, pool.left, Promise.resolve(sleep(ms, { signal: look.signal })).catch(() => {})]);
   look.abort();
 }
 
@@ -214,7 +284,8 @@ function idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, po
 
 async function finishPool({ pool, stopFile, dated }) {
   const last = pool.ending ?? { code: 0, message: `stopped by ${stopFile.split(/[\\/]/).pop()}` };
-  await Promise.all(pool.running.values());
+  await Promise.race([Promise.all(pool.running.values()), pool.left]);
+  if (pool.leaving.aborted) return pool.leave();
   if (last.error) throw last.error;
   dated(last.message);
   return last.code;
@@ -222,9 +293,11 @@ async function finishPool({ pool, stopFile, dated }) {
 
 export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes = async () => [], exists = async (path) => existsSync(path),
   plans = { load: async () => new Map(), save: async () => {} }, codeVersion = async () => undefined, refresh = async () => {}, pace = async () => undefined,
-  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud, policy = async () => {} }) {
+  sleep = (ms, options) => wait(ms, undefined, options), intervalMs = 15 * 60_000, idleMs = 2 * 60_000, pollMs = 60_000, now = Date.now, say = console.log, machineOnly = false, cloud, policy = async () => {},
+  leaving = new AbortController().signal, leaveMs = 180_000, engineRuns = async () => false, tidy = async () => {} }) {
   const dated = (message) => say(`${stamp(now)} ${message}`);
-  const pool = { attempts: new Map(), running: new Map(), starting: new Set(), refused: new Map(), planned: await plans.load() };
+  const pool = { attempts: new Map(), running: new Map(), starting: new Set(), refused: new Map(), pids: new Map(), leaving, left: abortOf(leaving), planned: await plans.load() };
+  pool.leave = () => leaveLanes({ running: pool.running, pids: pool.pids, engineRuns, changes: () => pool.change, sleep, leaveMs, dated });
   armChange(pool);
   const { codeChanged, freshen } = await watchCode({ codeVersion, refresh, pool, dated });
   const start = starter({ pool, launch, now, dated });
@@ -235,6 +308,7 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
   const idle = idler({ pool, plans, machineOnly, now, dated, start, pause, freshen, pollMs, idleMs });
   let unreachable = false;
   for (;;) {
+    if (leaving.aborted) return pool.leave();
     if (!pool.ending) await codeChanged();
     if (pool.ending || await exists(stopFile)) return finishPool({ pool, stopFile, dated });
     try { await policy(); unreachable = false; }
@@ -244,6 +318,7 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
       await pause(pollMs);
       continue;
     }
+    await tidy();
     const cap = await maxLanes();
     let free = cap - await count() - pool.starting.size;
     if (free > 0 && await paced()) free = 0;
@@ -258,6 +333,7 @@ export async function runPool({ survey, maxLanes, count, launch, stopFile, lanes
       continue;
     }
     const { picks, skipped } = pickPool(found, { attempts: pool.attempts, running: [...new Set([...pool.running.keys(), ...await lanes().catch(() => []), ...await cloudLive(found)])], max: free, machineOnly });
+    if (leaving.aborted) continue;
     noteRefusals({ pool, dated });
     if (!picks.length) { await idle({ found, free, skipped }); continue; }
     for (const one of picks) start(one);
@@ -338,7 +414,7 @@ function boxDefaults({ home = homedir(), env = process.env } = {}) {
     power: () => readPowerLine(), refusals: (cwd = repo) => refusals({ cwd, env }), kill: (pid) => process.kill(pid),
     lock: checkoutLock(join(lanesDir, "night-checkout.lock")),
     prepare: (checkout = repo, project) => prepareCheckout({ repo: checkout, project }),
-    sleep: (ms, options) => wait(ms, undefined, options), argsOf, runLane: runEngineLane, survey: surveyLibrary, body: (one) => incrementBody(one.id, one.project), now: Date.now,
+    sleep: (ms, options) => wait(ms, undefined, options), argsOf, runLane: runEngineLane, exited: recordLaneExit, storytreeFor: (project, cwd) => storytreeIn({ project, cwd, env }), survey: surveyLibrary, body: (one) => incrementBody(one.id, one.project), now: Date.now,
   };
 }
 
@@ -364,7 +440,7 @@ export async function main(args, box = {}) {
     (b.out ?? console.log)(`${await b.count()} engines running, cap ${await b.maxLanes()}`);
     return 0;
   }
-  if (args[0] === "pool") return pool(b);
+  if (args[0] === "pool") return b.leaving ? pool(b, b.leaving) : whileListening((leaving) => pool(b, leaving));
   if (args[0] === "ready") return ready(b, args[1], { drained: args.includes("--drained") });
   if (args[0] === "probe") return probe(b, args[1] ?? process.cwd());
   if (args[0] === "stop") return stop(b);
@@ -414,7 +490,7 @@ export function planFile(path) {
   };
 }
 
-async function pool(b) {
+async function pool(b, leaving) {
   const L = b.lanesDir;
   const say = b.say ?? ((line) => appendFileSync(join(L, "pool.status"), `${line}\n`));
   const dated = (message) => say(`${stamp(b.now)} ${message}`);
@@ -441,14 +517,16 @@ async function pool(b) {
     return withHandOffs(await surveyProjects(projects.map((one) => one.name), b.survey, { also }), await handedOff(join(L, "watch")));
   };
   const checkoutOf = (name) => { const own = projects.find((one) => one.name === name)?.checkout; return own && mainCheckout(own); };
+  const { engineRuns, keeping, tidy } = laneEndings(b, dated);
   const code = await runPool({
+    leaving, leaveMs: b.leaveMs, engineRuns, tidy,
     survey, maxLanes: b.maxLanes, count: b.count, lanes: b.lanes, machineOnly: b.machineOnly, stopFile: join(L, "pool-stop"),
     cloud, plans: planFile(join(L, "pool-planned.json")), sleep: b.sleep, now: b.now, say,
     policy: b.policy ?? policyStep({ read: async () => { (await import("@storytree/library")).useStoryKinds(poolPolicyKinds); return withLibrary("storytree", (library) => policyRecord(library, b.machine)); }, file: b.configFile, lanesDir: L }),
     pace: async () => (b.machineOnly ? await startHold({ power: b.power, refusals: () => b.refusals() }) : undefined) ?? (b.pace ?? readBoxPace)(),
     codeVersion: b.codeVersion ?? (() => codeVersion({ repo: b.repo, config: b.configFile, live: LIVE_CONFIG })),
     refresh: () => b.lock(b.prepare),
-    launch: async (one, { engineUp }) => {
+    launch: async (one, { engineUp, track }) => {
       const at = fileStamp(b.now());
       const other = one.project && one.project !== "storytree" && projects.find((p) => p.name === one.project);
       let body = "";
@@ -469,7 +547,7 @@ async function pool(b) {
       return laneOnce({
         increment: one.id, project: one.project, addDirs: b.addDirs, repo: checkout ?? b.laneRepo ?? b.repo, maxLanes: b.maxLanes, lock: b.lock, count: b.count, slots: join(L, ENGINE_SLOTS),
         prepare: checkout ? () => b.prepare(checkout, one.project) : () => b.prepare(),
-        sleep: b.sleep, runLane: b.runLane, now: b.now, follow: !one.plan,
+        sleep: b.sleep, runLane: b.runLane, now: b.now, follow: !one.plan, leaving, track, keeping,
         ...(one.plan ? {} : { recheck: async () => whyNotStart(await survey(), one.id) }),
         say: (line) => { if (/^\S+ engine \w+ /.test(line) && !/ exit -?\d+$/.test(line)) engineUp(); say(line); },
         log: join(L, `pool-${one.id}-${at}.log`), err: join(L, `pool-${one.id}-${at}.err`),
@@ -483,6 +561,7 @@ async function pool(b) {
 
 if (startedDirectly(import.meta.url)) {
   main(process.argv.slice(2)).then((code) => {
+    if (process.argv[2] === "pool") process.exit(code);
     process.exitCode = code;
   });
 }

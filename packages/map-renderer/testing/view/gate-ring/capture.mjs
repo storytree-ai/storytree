@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { buildFolder, captureOutput, pageErrors, withCapture } from '@storytree/browser-pictures';
+import { waitUntil } from '@storytree/test-waits';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { DETAIL_ZOOM } from '../../../src/map/zoom-detail.ts';
 
@@ -49,16 +50,18 @@ writeFileSync(path.join(dist, 'index.html'), `<!doctype html>
 <script src="page.js"></script>
 `);
 
-const settle = (page, frames = 12) => page.evaluate(async frames => {
-  const frame = () => { window.__globe?.invalidate(); return new Promise(requestAnimationFrame); };
-  for (let i = 0; i < frames; i++) await frame();
-  if (!document.querySelector('[data-layout="laying-out"]')) return;
-  const begin = performance.now();
-  for (let run = 0; run < frames; run = document.querySelector('[data-layout="settled"]') ? run + 1 : 0) {
-    if (performance.now() - begin > 180_000) throw new Error('the map did not say it had settled within 180 s');
-    await frame();
-  }
-}, frames);
+const settle = async (page, frames = 12) => {
+  const draw = () => page.evaluate(async frames => {
+    let settled = true;
+    for (let i = 0; i < frames; i++) {
+      window.__globe?.invalidate();
+      await new Promise(requestAnimationFrame);
+      settled &&= document.querySelector('[data-layout="settled"]') !== null;
+    }
+    return { settled, layingOut: document.querySelector('[data-layout="laying-out"]') !== null };
+  }, frames);
+  if ((await draw()).layingOut) await waitUntil(async () => (await draw()).settled, 180_000, 'the map to say it had settled');
+};
 
 const capture = views => withCapture({ folder: pictures, dist }, async ({ browser, origin, out }) => {
   writeFileSync(path.join(dist, 'seed.json'), JSON.stringify({ tree: seed.tree, changes: seed.changes.changes, survey }));

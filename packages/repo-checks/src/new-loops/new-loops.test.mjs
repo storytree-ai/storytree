@@ -195,6 +195,29 @@ test("16.4 · a check run that cannot reach the library, or whose library stops 
   assert.match(stalled.err.join("\n"), NOT_JUDGED);
 });
 
+test("16.4 · when the first library read stalls and the second answers, the verdict is the second read's and is marked stalled, whether passed, refused, not reached or not checked", async (t) => {
+  const { root, write } = repository(t, NESTABLE);
+  write(till({ receipt: importing("receipt", "drawer") }));
+  const capabilities = ["1 · The drawer", "2 · Receipts", "3 · The float"].map((title, index) => ({ id: `cap_${index + 1}`, title, dependsOn: [], contracts: [] }));
+  const planning = (...stories) => (read) => read({ name: "storytree", projectTree: async () => ({ arcs: [], stories }) }, {});
+  const named = { GITHUB_HEAD_REF: NAMED };
+  const verdicts = [
+    ["passed", named, planning(), 0],
+    ["refused", named, planning({ id: "story_till", title: "The till", capabilities }), 1],
+    ["not reached", named, async () => undefined, 1],
+    ["not checked", {}, planning(), 0],
+  ];
+  const answered = [];
+  for (const [name, env, second] of verdicts) {
+    let asked = 0;
+    const reach = (read, command) => (++asked === 1 ? new Promise(() => {}) : second(read, command));
+    const { code, stalled, out, err } = await checkNewLoops({ root, env: { ...env, STORYTREE_CAPABILITY_LIST_DEADLINE_MS: "20" }, reach });
+    answered.push({ name, code, stalled, asked, checked: !out.join("\n").startsWith("not checked"), stoppedAnswering: /stopped answering/i.test(err.join("\n")) });
+  }
+
+  assert.deepEqual(answered, verdicts.map(([name, , , code]) => ({ name, code, stalled: true, asked: 2, checked: name !== "not checked", stoppedAnswering: false })));
+});
+
 test("16.4 · a check run that cannot find the merge base exits 1 saying the branch was not judged, and outside CI a branch no increment is known for is not checked, exit 0, saying so", async (t) => {
   const planned = await plannedLibrary(t);
   const increment = await planned.increment("No main");

@@ -2498,6 +2498,22 @@
             "by": "test-criterion",
             "reason": "A test can settle two leaks of one part and read one open triage holding both places, then settle one of another part, and one after the triage closes, and read a new triage for each."
           }
+        },
+        {
+          "title": "18.15 · Taking a review whose return accepts the rejection of a graduated check's hit under a part on trial (one folded into a reviewer's hit, 16.17, among them) puts the hit's place on that part's one open triage, or queues one on the part's arc, as 18.11 predicts it, when none is open: its line says the check complained wrongly there and gives the reason accepted, a triage it queues is titled as a wrong complaint and asks what 18.13 asks, and nothing it writes asks anybody to widen the check; the take says which triage holds the place, or quotes the refusal and says the place is on none, without failing; a place some triage of the part, open or closed, already lists as a wrong complaint is not put on one again; and a wrong complaint restarts no trial and writes nothing in the check's examples (ADR-1677 D1, ADR-1281 D2, D4)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_e36a9987d7be (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can reject a graduated check's hit, take a return accepting the rejection, and read the place and reason on a queued triage, or on the one a miss opened, with the trial's start and the examples unchanged; and take one whose arc refuses the increment, reading the refusal quoted."
+          }
+        },
+        {
+          "title": "18.16 · A wrong complaint 18.15 put on a part's open triage comes off it when the accepted rejection is no longer the hit's last answer, as when the implementer answers the hit fixed or rejects it afresh: the answer takes that place off, keeping every other, withdraws the triage with a note naming the hit only when no place is left on it, and says which it did; a place where another of the check's hits still has its rejection accepted stays, a miss listed at the same place stays, and a triage already closed is left as it is (ADR-1677 D1)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_e36a9987d7be (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put a wrong complaint on a triage as 18.15 does, answer its hit fixed or rejected again, and read the place gone with the triage withdrawn when it was the only place and open when a miss is on it too, and the answer's line saying which; and read nothing changed where another hit there is still accepted or the triage has closed."
+          }
         }
       ]
     },

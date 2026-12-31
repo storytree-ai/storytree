@@ -35,8 +35,10 @@ export async function driveApp<T>(options: DriveAppOptions, drive: (app: DrivenA
   try {
     const failed = new Promise<never>((_, reject) => {
       child.once("error", reject);
+      child.once("exit", (code, signal) => reject(new Error(`driveApp: the app exited before the drive ended, with ${code === null ? `signal ${signal}` : `exit code ${code}`}`)));
       timer = setTimeout(() => reject(new Error(`driveApp: the drive ran past its limit of ${options.timeoutMs} ms`)), options.timeoutMs);
     });
+    failed.catch(() => undefined);
     return await Promise.race([drive({ home, pgdata, process: child }), failed]);
   } finally {
     clearTimeout(timer);

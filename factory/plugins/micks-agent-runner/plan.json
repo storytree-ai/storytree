@@ -518,6 +518,14 @@
             "by": "test-criterion",
             "reason": "A test can hand the watcher the failed jobs and their first failed steps and read whether the red is rerun or stays a security red."
           }
+        },
+        {
+          "title": "16.16 · In the factory's copy of the watcher, an owner verdict from a hand-off's last session ends the hand-off at the next look, whatever the checks read",
+          "description": "The factory's twin of storytree's agent-pool contract 4.69. Inputs: a handed-over pull request whose last fix or review session recorded an owner verdict naming its question, at the next look after that session ends. Outputs: whatever the checks read (red, green, or a draft's pending) and however long it has been open, the watcher starts no further fix or review session on that pull request, never puts it into the merge queue, clears the increment's event wait saying which question it waits on, releases the claims and drops the hand-off. A session still running is left to end first. Errors: a pull request that merged or closed first, one whose head is not on its repository, or one whose increment closed withdrawn keeps its own handling. (increment_540ba3818822)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record an owner verdict, hand the watcher a pull request reading red, green or pending, and read what it clears, releases and starts."
+          }
         }
       ]
     },

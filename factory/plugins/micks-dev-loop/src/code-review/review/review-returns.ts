@@ -72,12 +72,14 @@ export function diffFiles(diff: string): string[] {
 export async function slicer(slice: Slice): Promise<(diff: string) => string> {
   const { isTestCode } = await import("@storytree/session-management");
   return (diff) => {
+    const end = diff.endsWith("\n") ? "\n" : "";
     let kept = slice === "code";
-    return diff.split("\n").filter((line) => {
+    const cut = diff.slice(0, diff.length - end.length).split("\n").filter((line) => {
       const header = /^diff --git a\/\S+ b\/(\S+)$/.exec(line);
       if (header !== null) kept = isTestCode(header[1]!) === (slice === "test");
       return kept;
     }).join("\n");
+    return cut === "" ? "" : cut + end;
   };
 }
 

@@ -34,8 +34,7 @@
     "@storytree/library": "workspace:*",
     "@storytree/arc-surface": "workspace:*",
     "@storytree/session-management": "workspace:*",
-    "@storytree/map": "workspace:*",
-    "@storytree/forest-world": "workspace:*"
+    "@storytree/map": "workspace:*"
   },
   "devDependencies": {
     "@storytree/test-waits": "workspace:*",

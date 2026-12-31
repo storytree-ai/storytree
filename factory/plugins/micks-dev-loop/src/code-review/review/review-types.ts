@@ -36,6 +36,8 @@ export interface Brief {
   readonly factory?: { readonly plugins: readonly string[]; readonly folder?: string; readonly diff?: string; readonly mark?: Mark; readonly unread?: string; readonly crossed?: string };
   readonly also?: readonly { readonly folder: string; readonly diff: string; readonly mark?: Mark }[];
   readonly unkept?: readonly { readonly folder: string; readonly head: string }[];
+  readonly checkouts?: readonly ReadCheckout[];
+  readonly confirmed?: string;
   readonly retired?: readonly { readonly id: string; readonly title: string; readonly reason: string; readonly capability?: string }[];
   readonly handed?: readonly { readonly id: string; readonly title: string; readonly to: string }[];
   readonly plan?: readonly PlanEntry[];
@@ -52,6 +54,19 @@ export interface Brief {
   readonly planned?: PlanRecord;
   readonly earlier: readonly HitRow[];
   readonly judge: readonly number[];
+}
+
+export interface ReadCheckout {
+  readonly folder: string;
+  readonly own?: true;
+  readonly carried?: string;
+  readonly code: string;
+  readonly test: string;
+}
+
+export interface Doors {
+  readonly folder: string;
+  readonly factory: string;
 }
 
 type MergedTwin = Awaited<ReturnType<typeof readNodeTwins>>[number];
@@ -254,6 +269,7 @@ export interface Reviews extends Panels {
   standing(project: string, change: string): Promise<HitRow[]>;
   unmet(library: Library, change: string): Promise<Unmet[]>;
   unverified(project: string, change: string): Promise<Unverified[]>;
+  unreviewed(project: string, change: string, doors: Doors): Promise<("code" | "test")[]>;
   failed(project: string, change: string): Promise<Failed[]>;
   inconclusive(project: string, change: string): Promise<Inconclusive[]>;
   drives(project: string, change: string): Promise<DrivesBrief>;
@@ -268,6 +284,7 @@ export interface Standing {
   readonly standing: HitRow[];
   readonly unmet: Unmet[];
   readonly unverified: Unverified[];
+  readonly unreviewed: ("code" | "test")[];
   readonly failed: Failed[];
   readonly inconclusive: Inconclusive[];
   readonly onMain: OnMain[];

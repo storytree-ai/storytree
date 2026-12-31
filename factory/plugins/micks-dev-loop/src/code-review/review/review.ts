@@ -1,4 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
 import type { Library, Storytree } from "@storytree/library";
 import { isTestCode } from "@storytree/session-management";
 
@@ -8,14 +10,15 @@ import {
   acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, heldWhenSettled, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
   type GraduatedMark, type OwnerGrant, type PanelBrief, type PanelMember, type PanelVerdict, type Unmet, type Unverified,
 } from "./loop.js";
-import { issueBrief, type Pool } from "./review-brief.js";
+import { issueBrief, sliceDigests, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
 import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
 import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
+import { carriedStore, changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
 import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
-import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
+import type { Base, Brief, Doors, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, ReadCheckout, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
 export type { Grant, Mark, Moved, OwnerGrant, PanelBrief, PanelMember, PanelVerdict, Rounds, Unmet } from "./loop.js";
 export { reportedOf } from "./review-brief.js";
@@ -30,9 +33,9 @@ export type {
   DrivesBrief, DrivesPrompt, DrivesReturn, Read, RecordEntry, Reviews, ReviewReturn, Standing, Taken, TestEvidence, Verdict, WorktreeChange, Writer,
 } from "./review-types.js";
 
-export async function standingOf(reviews: Reviews, library: Library, change: string): Promise<Standing> {
+export async function standingOf(reviews: Reviews, library: Library, change: string, doors?: Doors): Promise<Standing> {
   const project = library.name;
-  const all: Standing = { standing: [], unmet: [], unverified: [], failed: [], inconclusive: [], onMain: [] };
+  const all: Standing = { standing: [], unmet: [], unverified: [], unreviewed: [], failed: [], inconclusive: [], onMain: [] };
   const increment = await library.get(incrementOf(change));
   const handed = increment === null || increment.type !== "increment" ? new Map<string, string>() : await handedContracts(library, incrementOf(change), increment.fields);
   for (const one of sliceOf(change) === undefined ? [change, sliceChange(change, "code"), sliceChange(change, "test"), sliceChange(change, "plan")] : [change]) {
@@ -43,6 +46,7 @@ export async function standingOf(reviews: Reviews, library: Library, change: str
     all.inconclusive.push(...await reviews.inconclusive(project, one));
     all.onMain.push(...await reviews.onMain(project, one));
   }
+  if (doors !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, doors));
   return all;
 }
 
@@ -64,6 +68,27 @@ export async function recordDrives(reviews: Reviews, project: string, increment:
 
 export async function openReviews(server: Pick<Storytree, "ownDatabase">, now: () => Date = () => new Date()): Promise<Reviews> {
   return new PgReviews(await ledgerDatabase(server), now);
+}
+
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { folder, factory }: Doors): string[] | undefined {
+  const resumed = () => {
+    const at = changeFolder(folder, undefined, increment);
+    return carriedStore(at, increment) === undefined ? undefined : at;
+  };
+  const held = stored.map((checkout) => (existsSync(checkout.folder) ? checkout.folder : checkout.own ? resumed() : undefined));
+  const kept = held.filter((at) => at !== undefined);
+  const half = factoryHalf(factory, increment, kept);
+  const carried = half === undefined ? undefined : carriedStore(half, increment);
+  const lost = stored.some((checkout, at) => held[at] === undefined && (carried === undefined || checkout.carried !== carried));
+  return lost ? undefined : [...kept, ...(half === undefined ? [] : [half])];
 }
 
 class PgReviews implements Reviews {
@@ -182,6 +207,33 @@ class PgReviews implements Reviews {
     const latest = (await this.#reviewsTaken(project, change)).at(-1);
     const apart = await apartOf(this.#pool, project, change);
     return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief, new Set(passedIn(latest).map(({ guardrail }) => guardrail)));
+  }
+
+  async unreviewed(project: string, change: string, doors: Doors): Promise<("code" | "test")[]> {
+    const whole = await this.#ownReviewsTaken(project, change);
+    const digests = await sliceDigests();
+    const reads = new Map<string, ReturnType<typeof digests>>();
+    const readAt = (folder: string) => {
+      const read = reads.get(folder) ?? digests(worktreeChange(folder).diff);
+      reads.set(folder, read);
+      return read;
+    };
+    const lastRead = ({ brief, taken_at }: TakenRow) => Math.max(taken_at?.getTime() ?? 0, new Date(brief.confirmed ?? 0).getTime());
+    const missing: ("code" | "test")[] = [];
+    for (const slice of ["code", "test"] as const) {
+      const own = await this.#ownReviewsTaken(project, sliceChange(change, slice));
+      const latest = [...whole, ...own].sort((left, right) => lastRead(left) - lastRead(right)).at(-1);
+      if (latest === undefined) {
+        missing.push(slice);
+        continue;
+      }
+      const stored = latest.brief.checkouts;
+      if (stored === undefined) continue;
+      const changed = (all: readonly string[]) => all.filter((digest) => digest !== "").sort();
+      const now = attempt(() => checkoutsNow(stored, change, doors)?.map((folder) => readAt(folder)[slice]));
+      if (now === undefined || !isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
+    }
+    return missing;
   }
 
   async failed(project: string, change: string): Promise<Failed[]> {

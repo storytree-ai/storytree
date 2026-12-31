@@ -333,7 +333,7 @@ export function takenText(taken: Taken): string {
     ...graduatedNotRunLines(taken.graduatedNotRun),
     ...(taken.namesNoCapability === undefined ? [] : [`The review answered no contract: ${taken.namesNoCapability} names no capability, so this is not a clean review. Fill its list with \`${capabilitiesCommand(taken.namesNoCapability)} <capability>,…\`, or link the capabilities it rebuilds without claiming them with \`${linksCommand(taken.namesNoCapability)} <capability>,…\` (which replaces its links), and review again.`]),
     ...(taken.crossesNoCapability === true ? ["The review answered no contract, and its diff crosses no capability: the empty capabilities list is expected."] : []),
-    standingText(taken.standing, taken.unmet, taken.failed, taken.inconclusive, taken.onMain, taken.unverified),
+    standingText(taken.standing, taken.unmet, taken.failed, taken.inconclusive, taken.onMain, taken.unverified, [], slice),
     ...(slice === undefined ? [] : [`That is the ${slice} slice's alone: \`quality standing ${unsliced(change)}\` reads every slice's.`]),
     ...(taken.inconclusive.some(({ why, fault }) => fault === undefined && why === AWAITS)
       ? [`Each drive awaiting its drive agent is driven and judged by one drive agent: start ONE (the \`drive-agent\` subagent) in a fresh context that never saw this review, naming only the increment and the worktree. Its brief is \`pnpm storytree quality drives ${unsliced(change)}\` (the quality_drives tool), and it records its answers with \`pnpm storytree quality take ${unsliced(change)} --drives @<file>\` (quality_take with \`drives\`) (ADR-1431 D1).`]

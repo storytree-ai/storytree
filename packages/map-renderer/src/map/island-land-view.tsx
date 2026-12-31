@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { Group } from "three";
 import type { ClaimTint } from "@storytree/forest";
 import { islandNormal, onIslandSurface, sheetEyeZoom, usePlanetGrowth, type IslandDock } from "@storytree/forest-world/planet";
-import type { Island } from "@storytree/forest";
+import type { Island } from "@storytree/forest-world/scene";
 import { IslandOpenWork, openWorkMarks, sizeOpenWork } from "./open-work.js";
 import { lightTerritories, territoryLand } from "./territory-land.js";
 import { islandRoadMarks, landFill, ringGate, type GatePick } from "./island-roads.js";

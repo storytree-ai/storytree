@@ -266,6 +266,15 @@ export function factoryHalf(factory: string, increment: string, own: readonly st
   return undefined;
 }
 
+export function carriedStore(cwd: string, increment: string): string | undefined {
+  try {
+    const branch = execFileSync("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+    return incrementOfBranch(branch) === increment.replace(/^increment_/, "").toLowerCase() ? commonDir(cwd) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function commonDir(cwd: string): string | undefined {
   try {
     const dir = execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();

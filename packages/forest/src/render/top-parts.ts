@@ -1,5 +1,6 @@
-import type { CapabilityWord } from "@storytree/forest-world/scene";
 import type { StorySurvey } from "@storytree/library";
+
+import type { CapabilityWord } from "./scene.js";
 
 export type Explored = { readonly id: string; readonly title: string; readonly description?: string; readonly status: CapabilityWord; readonly parkedOn?: readonly unknown[]; readonly covers?: readonly string[] };
 

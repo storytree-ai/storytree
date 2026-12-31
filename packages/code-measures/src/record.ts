@@ -13,7 +13,8 @@ import type { MutationPart, Sampled } from "./measures.js";
 import { pairMeasures, pairingText, type MeasureReader, type MeasureRecord } from "./pair.js";
 import { commitOf, readStoryMeasures } from "./read.js";
 import { writeReadings, type MeasureReadingRow, type MeasureReadingsDb } from "./readings.js";
-import { inversionNote, scorecardGroundAt, storyScorecardOf, type Scorecard } from "./scorecard.js";
+import { inversionNote, proposalOf, scorecardGroundAt, storyScorecardOf, type Scorecard } from "./scorecard.js";
+import { kindOf } from "./source.js";
 
 type Stories = Parameters<typeof readStoryMeasures>[0]["stories"];
 
@@ -23,7 +24,7 @@ export const SIBLING_CYCLES = "measure_95b08bc74a9e";
 
 type RecordLibrary = Pick<Library, "projectTree"> & Pick<ReturnType<typeof workRecords<Library>>, "createArc" | "addIncrement" | "editIncrement" | "arcView">;
 
-type Cards = ReadonlyMap<string, { readonly title: string; readonly card: Scorecard }>;
+type Cards = ReadonlyMap<string, { readonly title: string; readonly card: Scorecard; readonly folders: readonly string[] }>;
 
 export interface MachineLoad {
   readonly load: number;
@@ -135,10 +136,11 @@ async function treeRowsOf({ folder, project, machine, tree, readers, library, co
   if (library === undefined) return { rows: [], cards: new Map(), unread: "Tree readings not read: no library was given to read each story's plan tree from." };
   const ground = await scorecardGroundAt({ folder, library });
   const rows: MeasureReadingRow[] = [];
-  const cards = new Map<string, { title: string; card: Scorecard }>();
+  const cards = new Map<string, { title: string; card: Scorecard; folders: string[] }>();
   for (const story of ground.plan.stories) {
     const card = await storyScorecardOf(ground, story);
-    cards.set(story.id, { title: story.title, card });
+    if (card.readings.unplaced.length === 0 && proposalOf(ground, story).nodes.every(({ files }) => !files?.length)) continue;
+    cards.set(story.id, { title: story.title, card, folders: packageFolders(story) });
     for (const { id, fields } of tree) {
       const value = readers.find(({ measure }) => measure === id)!.tree!(card);
       if (typeof value !== "number" || !Number.isFinite(value)) continue;
@@ -163,7 +165,17 @@ function loopReading({ title, card }: { readonly title: string; readonly card: S
   ].join("\n");
 }
 
-async function queueLoopRises({ project, machine, rows, cards, db, library, short }: {
+async function heldNoSource(folder: string, commit: string, folders: readonly string[]): Promise<boolean> {
+  try {
+    const { stdout } = await run("git", ["ls-tree", "-r", "-z", "--full-tree", "--name-only", commit, "--", ...folders], { cwd: folder, maxBuffer: 64 * 1024 * 1024 });
+    return !stdout.split("\0").some((file) => kindOf({ path: file, text: "" }) === "source");
+  } catch {
+    return false;
+  }
+}
+
+async function queueLoopRises({ folder, project, machine, rows, cards, db, library, short }: {
+  readonly folder: string;
   readonly project: string;
   readonly machine: string;
   readonly rows: readonly MeasureReadingRow[];
@@ -177,12 +189,13 @@ async function queueLoopRises({ project, machine, rows, cards, db, library, shor
   const work = workRecords(library);
   const queued: string[] = [];
   for (const { story, value, version } of loops) {
-    const { rows: [last] } = await db.query<{ value: number }>(
-      `SELECT value FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND version = $4 AND machine = $5 ORDER BY read_at DESC LIMIT 1`,
+    const { rows: [last] } = await db.query<{ value: number; commit: string }>(
+      `SELECT value, commit FROM measure_readings WHERE project = $1 AND story = $2 AND measure = $3 AND version = $4 AND machine = $5 ORDER BY read_at DESC LIMIT 1`,
       [project, story, SIBLING_CYCLES, version, machine],
     );
     const found = cards.get(story);
     if (last === undefined || value <= last.value || found === undefined) continue;
+    if (last.value === 0 && await heldNoSource(folder, last.commit, found.folders)) continue;
     const reading = loopReading(found, last.value, value, short);
     const arc = shapeArcOf(story);
     let view = await work.arcView(arc);
@@ -266,7 +279,7 @@ async function recordBase({ folder, project, machine, stories, records, readers,
       });
     }
   }
-  const queued = await queueLoopRises({ project, machine, rows, cards, db, library, short });
+  const queued = await queueLoopRises({ folder, project, machine, rows, cards, db, library, short });
   await writeReadings(db, rows);
   await db.query(
     `INSERT INTO measure_recordings (project, machine, commit, recorded_at) VALUES ($1, $2, $3, now())

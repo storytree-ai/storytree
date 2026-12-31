@@ -7,6 +7,7 @@ import { buildPlanetPathways, plateTransform } from "@storytree/forest-world/geo
 import { applySheetEye, onIslandSurface, SHEET_FOV, SHEET_LAND_LIFT, SHEET_RADIUS, SHIPPED_ELEVATION_DEG } from "@storytree/forest-world/planet";
 import { forestScene, storyNodes } from "@storytree/forest";
 
+import { drawnScene } from "./drawn-scene.js";
 import { focusRotation } from "./planet-navigation.js";
 import { SHEET_OPENING_TILT, sheetLayout, sheetOpening, sheetTilted } from "./sheet-navigation.js";
 import { facing, fadedPlates, southOnPlate, STORY_PLATE_WIDTH, storyPlate, type ShownPlate } from "./nameplates.js";
@@ -37,7 +38,7 @@ function opening(chain: boolean, width = 1440, height = 840): ShownPlate[] {
   const places = new Map(storyNodes(tree, []).map(({ id, place }) => [id, place]));
   const scene = forestScene(tree, [], workStates([]));
   const layout = sheetLayout(scene, places);
-  const plates = buildPlanetPathways(scene, layout.spots, layout.radius).plates;
+  const plates = buildPlanetPathways(drawnScene(scene), layout.spots, layout.radius).plates;
   const pose = sheetOpening(layout.extent, size);
   const camera = new PerspectiveCamera(SHEET_FOV, width / height, 0.1, 1000);
   const elevation = SHIPPED_ELEVATION_DEG * Math.PI / 180;

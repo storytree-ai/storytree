@@ -1346,6 +1346,61 @@ test("4.9 the build writes a role two sessions edited with only this branch's ed
   });
 });
 
+test("4.9 · the build writes a skill's files with only this session's edit when another edited a different field before the branch forked, unlanded, and this session also edited a role that links the skill; the check then passes", async (t) => {
+  const env = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "STORYTREE_SESSION_ID"];
+  const saved = Object.fromEntries(env.map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const name of env) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+  for (const name of env) delete process.env[name];
+  process.env.STORYTREE_SESSION_ID = "me";
+
+  await withLibrary(async (library) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() - 3_600_000 });
+    const skill = await library.writeKnowledge("process", { title: "Question round", description: "d", statement: "s", trigger: "Trigger of the round.", steps: "1. Ask.", surfaces: "u", failureModes: "f", skill: "grill-me" });
+    const role = await storyAuthor(library);
+    await library.editNote(role.id, { context: [...role.fields.context, skill.id] });
+
+    const root = mkdtempSync(path.join(tmpdir(), "guidance-linked-skill-"));
+    t.after(() => removeTemp(root));
+    const git = (date, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+    const base = expectedFiles(await readRoles(library), CLAUDE_MD);
+    t.mock.timers.tick(1_800_000);
+    await library.editNote(skill.id, { trigger: "Trigger of the round, the sibling's." }, { actor: "session:sibling" });
+    t.mock.timers.reset();
+
+    const forked = new Date(Date.now() - 900_000).toISOString();
+    git(forked, "init", "-q", "-b", "main");
+    for (const [file, text] of base) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    git(forked, "add", "-A");
+    git(forked, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
+    git(forked, "update-ref", "refs/remotes/origin/main", "HEAD");
+    git(forked, "switch", "-q", "-c", "branch");
+
+    await library.editNote(skill.id, { steps: "1. Ask, mine." }, { actor: "session:me" });
+    await library.editNote(role.id, { workflow: "Step one. Step two. Step three, mine." }, { actor: "session:me" });
+
+    const said = [];
+    const io = { log: (line) => said.push(line), error: (line) => said.push(line) };
+    const run = async (check) => {
+      const roles = await ownRoles(root, library, await readRoles(library));
+      const expected = expectedFiles(roles, readFileSync(path.join(root, "CLAUDE.md"), "utf8"));
+      return syncGuidance(expected, { root, check, judge: await judgeAgainst(root, library, roles, expected), ...io });
+    };
+    assert.equal(await run(false), 0, said.join("\n"));
+    for (const file of [".claude/skills/grill-me/SKILL.md", ".agents/skills/grill-me/SKILL.md"]) {
+      assert.equal(readFileSync(path.join(root, file), "utf8"), base.get(file).replace("1. Ask.", "1. Ask, mine."), `${file} holds only this session's edit:\n${said.join("\n")}`);
+    }
+    assert.equal(await run(true), 0, `the check passes on the build:\n${said.join("\n")}`);
+  });
+});
+
 async function withLibrary(body) {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");

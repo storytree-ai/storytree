@@ -51,7 +51,7 @@ mkdir -p "$image/resources/agent-tools" "$image/usr/share/icons/hicolor/512x512/
 printf '{"schema":1}' > "$image/resources/agent-tools/payload.json"; printf node > "$image/resources/agent-tools/node"
 printf png > "$image/usr/share/icons/hicolor/512x512/apps/storytree-0.3.png"
 ln -s usr/share/icons/hicolor/512x512/apps/storytree-0.3.png "$image/storytree-0.3.png"
-printf '[Desktop Entry]\nName=storytree-0.3\nExec=AppRun %%U\nIcon=storytree-0.3\nX-AppImage-Version=0.3.123\nMimeType=x-scheme-handler/storytree-auth;\n' > "$image/storytree-0.3.desktop"
+printf '[Desktop Entry]\nName=storytree-0.3\nExec=AppRun %%U\nIcon=storytree-0.3\nX-AppImage-Version=0.3.123\n' > "$image/storytree-0.3.desktop"
 appimage="$root/download/storytree-0.3-0.3.123-linux-x86_64.AppImage"
 mkdir -p "$root/download"
 printf '#!/bin/sh\n[ "$1" = --appimage-extract ] || exit 9\nmkdir -p squashfs-root\ncase "$2" in\n  "resources/agent-tools/*") mkdir -p squashfs-root/resources && cp -R "%s/resources/agent-tools" squashfs-root/resources/ ;;\n  *) mkdir -p "squashfs-root/$(dirname "$2")" && cp -P "%s/$2" "squashfs-root/$2" ;;\nesac\n' "$image" "$image" > "$appimage"
@@ -75,7 +75,6 @@ check "$(st_desktop_entry "$image/storytree-0.3.desktop" /o/storytree-0.3 /i.png
 check "$(ST_SYSTEM=linux; st_opened /o | head -n 1)" "storytree is installed, and its app is open. To open it again, use your app menu, or run: APPIMAGE_EXTRACT_AND_RUN=1 '/o/storytree-0.3'" "and the command it gives to open it again does too"
 unset APPIMAGE_EXTRACT_AND_RUN
 check "$(grep '^Icon=' "$entry")" "Icon=$dir/storytree-0.3.png" "and shows the installed icon"
-check "$(grep -c 'storytree-auth' "$entry")" 1 "and keeps the sign-in scheme"
 check "$(st_appimage_version "$dir/storytree-0.3")" 0.3.123 "the installed version is read from the AppImage itself"
 check "$(printf 'Exec=AppRun\n' > "$root/plain.desktop"; st_desktop_entry "$root/plain.desktop" '/o$d "q"/storytree-0.3' /i.png)" 'Exec="/o\\$d \\"q\\"/storytree-0.3"' "a path with shell characters stays one quoted argument"
 

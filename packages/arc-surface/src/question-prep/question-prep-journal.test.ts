@@ -5,6 +5,7 @@ import { test } from "node:test";
 
 import { withLibrary, withTestClient } from "@storytree/library/testing/pg";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import type { PrepRun } from "./question-prep.js";
 import { PROCESS, Q, SECOND, T0, pidOf, reportOf, sessionOf, unitOf, withBox, type AttemptFiles, type AttemptJournal, type PrepLeaseGuard } from "./testing/question-prep.js";
@@ -17,17 +18,17 @@ test("6.1 · a committed question creation notifies question_raised with its id;
       await client.query("LISTEN question_raised");
       const ask = (arc: string, title: string) => ({ arc, title, stakes: `${title} stakes`, statement: `${title}?`, context: `${title} context`, options: `${title} options` });
 
-      const firstArc = await library.createArc({ title: "First", intent: "Raise one", endState: "Raised" });
-      const first = await library.raiseQuestion(ask(firstArc.id, "First question"));
+      const firstArc = await workRecords(library).createArc({ title: "First", intent: "Raise one", endState: "Raised" });
+      const first = await workRecords(library).raiseQuestion(ask(firstArc.id, "First question"));
       await waitUntil(() => notifications.length === 1, 1_000, "the first committed question notification");
       assert.deepEqual(notifications, [{ channel: "question_raised", payload: first.id }]);
 
-      await library.editQuestion(first.id, { context: "First context, reworded" });
-      const parked = await library.createArc({ title: "Parked", intent: "Wait", endState: "Waited" });
-      await library.parkArc(parked.id);
-      await assert.rejects(library.raiseQuestion(ask(parked.id, "Parked question")), RangeError);
-      const secondArc = await library.createArc({ title: "Second", intent: "Raise another", endState: "Raised" });
-      const second = await library.raiseQuestion(ask(secondArc.id, "Second question"));
+      await workRecords(library).editQuestion(first.id, { context: "First context, reworded" });
+      const parked = await workRecords(library).createArc({ title: "Parked", intent: "Wait", endState: "Waited" });
+      await workRecords(library).parkArc(parked.id);
+      await assert.rejects(workRecords(library).raiseQuestion(ask(parked.id, "Parked question")), RangeError);
+      const secondArc = await workRecords(library).createArc({ title: "Second", intent: "Raise another", endState: "Raised" });
+      const second = await workRecords(library).raiseQuestion(ask(secondArc.id, "Second question"));
       await waitUntil(() => notifications.length === 2, 1_000, "the second committed question notification");
       assert.deepEqual(
         notifications,

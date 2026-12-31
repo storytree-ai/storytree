@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@babel/parser": "^7.29.9",
+    "@storytree/work-records": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@storytree/session-management": "workspace:*",

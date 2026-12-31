@@ -18,7 +18,8 @@ export function libraryUnreachable(error: unknown): boolean {
 }
 
 export function waitingFor(error: unknown): string {
-  return `The library cannot be reached yet: ${error instanceof Error ? error.message : String(error)}. The app tries again until it answers.`;
+  const why = error instanceof Error ? error.message : String(error);
+  return `The library cannot be reached yet: ${why}${/\.\)?$/.test(why) ? "" : "."} The app tries again until it answers.`;
 }
 
 export interface Clock {

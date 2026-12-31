@@ -8,8 +8,6 @@ import { embedTreeSitterWasm } from "@storytree/map/tree-sitter-bundle";
 
 import { partsFromList } from "./parts-list.js";
 
-const stamped = (name: string) => (process.env[name] ? JSON.stringify(process.env[name]) : "undefined");
-
 export function buildCommit(dir: string): string | undefined {
   try {
     return execFileSync("git", ["-C", dir, "rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
@@ -36,7 +34,6 @@ export function mainBuild(dist: string, desktop = path.resolve(import.meta.dirna
     plugins: [partsFromList(), embedTreeSitterWasm()],
     define: {
       ...journeyDefine(),
-      STORYTREE_WORKOS_CLIENT_ID: stamped("STORYTREE_WORKOS_CLIENT_ID"),
       STORYTREE_BUILD_COMMIT: commit === null ? "undefined" : JSON.stringify(commit),
     },
     external: MAIN_EXTERNAL,

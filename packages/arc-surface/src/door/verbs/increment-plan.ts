@@ -1,6 +1,6 @@
-import type { NewIncrement } from "@storytree/library";
 import { VerbRefusal } from "@storytree/library/verbs";
 
+import type { NewIncrement } from "../../work-states/work-reads.js";
 import { listOf, type ArcVerbContext } from "./context.js";
 import { fieldsOf, rulesOf } from "./verb-fields.js";
 

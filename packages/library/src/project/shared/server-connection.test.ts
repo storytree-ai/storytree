@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, connect as openSocket, type AddressInfo, type Socket } from "node:net";
-import { after, before, describe, mock, test } from "node:test";
+import { mock, test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
@@ -13,7 +13,6 @@ import {
   uniqueProjectName,
   withTestClient,
 } from "../../testing/pg.js";
-import { transactionsBehaviourSuite } from "../../records/store/behaviour-suite.js";
 import { PgTransactions } from "../../records/index.js";
 import { ConnectionError, connect, type ConnectionProblem, type Project, type Storytree } from "../index.js";
 
@@ -122,42 +121,6 @@ test("28.15 of the roles a user may take on that may create databases, it borrow
     await dropTestDatabases([`storytree_${run}-one`, `storytree_${run}-two`]);
     await dropTestRoles([user, group, notSettable, throughGroup, direct]);
   }
-});
-
-describe("28.15 capability 2's behaviour suite, unchanged, in projects a user that may not create databases opened by borrowing a role that may", () => {
-  const run = uniqueProjectName();
-  const user = `${run}@storytree.test`;
-  const creator = `${run}-creator`;
-  const made: string[] = [];
-  before(async () => {
-    await createTestRole(user, { createdb: false });
-    await createTestRole(creator, { createdb: true, login: false });
-    await withTestClient((client) => client.query(`GRANT "${creator}" TO "${user}"`));
-  });
-  after(async () => {
-    await dropTestDatabases(made);
-    await dropTestRoles([user, creator]);
-  });
-  transactionsBehaviourSuite("a borrowed creator role", async () => {
-    const name = `${run}-${made.length + 1}`;
-    const database = `storytree_${name}`;
-    made.push(database);
-    const storytree = await connect({ url: testRoleUrl(user) });
-    const dispose = async (): Promise<void> => {
-      try {
-        await storytree.close();
-      } finally {
-        await dropTestDatabases([database]);
-      }
-    };
-    try {
-      const project = await storytree.openProject(name);
-      return { store: new PgTransactions(project.pool), cleanup: dispose };
-    } catch (error) {
-      await dispose();
-      throw error;
-    }
-  });
 });
 
 test("28.9 a stalled local handshake is refused at ten seconds by default, or at the deadline the caller gives, on both admin and project pools, saying the computer may be busy, and the next call recovers", async () => {

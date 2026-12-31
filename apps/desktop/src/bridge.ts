@@ -4,7 +4,7 @@ import { LIFECYCLE_CHANNELS, type LifecycleBridge } from "@storytree/app/lifecyc
 import { PROJECTS_CHANNELS, type ProjectsBridge } from "@storytree/app/projects/bridge";
 import { UPDATES_CHANNELS, type UpdatesBridge } from "@storytree/app/updates/bridge";
 import type { SurfacesBridge } from "@storytree/app";
-import { FEEDBACK_IDENTITY_CHANNELS, SETUP_HELP_CHANNELS, type FeedbackIdentityBridge, type SetupHelpBridge } from "@storytree/app-setup/bridge";
+import { SETUP_HELP_CHANNELS, type SetupHelpBridge } from "@storytree/app-setup/bridge";
 import { JOURNEY_CHANNELS, type JourneyBridge } from "@storytree/app-setup/journey-events/bridge";
 import type { SchemaRecord, StorySurvey } from "@storytree/library";
 import type { CiTimesBridge } from "@storytree/ci-health/bridge";
@@ -35,7 +35,6 @@ export interface StorytreeBridge
 }
 
 export interface BridgeOptions {
-  feedbackIdentity?: boolean;
   standIns?: PageStandIns;
 }
 
@@ -55,13 +54,12 @@ export function createBridge(
 ): StorytreeBridge & SettingsBridge & SurfacesBridge {
   const invoke = (channel: string, ...args: unknown[]) => ipcInvoke(channel, ...args).then(unreachableSaid, (error: unknown) => { throw ownWords(error); });
   return {
-    ...(options.feedbackIdentity === true ? { feedbackIdentity: pageMethods<FeedbackIdentityBridge>(FEEDBACK_IDENTITY_CHANNELS, invoke) } : {}),
     ...pageMethods<JourneyBridge>(JOURNEY_CHANNELS, invoke),
     ...pageMethods<SurfacesBridge>(SURFACES_CHANNELS, invoke),
     ...pageMethods<UpdatesBridge>(UPDATES_CHANNELS, invoke),
     ...pageMethods<LifecycleBridge>(LIFECYCLE_CHANNELS, invoke),
     ...pageMethods<ProjectsBridge>(PROJECTS_CHANNELS, invoke),
-    ...pageMethods<Omit<SetupHelpBridge, "feedbackIdentity">>(SETUP_HELP_CHANNELS, invoke),
+    ...pageMethods<SetupHelpBridge>(SETUP_HELP_CHANNELS, invoke),
     ...pageMethods<PageReadsBridge>(PAGE_READS_CHANNELS, invoke),
     ...(Object.assign({}, ...PAGE_CHANNELS.parts.map((channels) => pageMethods<Record<string, unknown>>(channels, invoke))) as Pick<StorytreeBridge, "recordLag" | "codeSurvey" | "pins" | "feedbackSetup" | "captureForFeedback" | "sendFeedback"> & SettingsBridge),
     ...Object.assign({}, ...(options.standIns?.channels ?? []).map((channels) => pageMethods<Record<string, unknown>>(channels, invoke))),

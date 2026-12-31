@@ -9,6 +9,7 @@ import { connect } from "@storytree/library";
 import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
 import { VerbRefusal } from "@storytree/library/verbs";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { PLUGIN_INTERFACE } from "./factory.js";
 
@@ -322,8 +323,8 @@ test("5.27 · `plugin import-plan` refuses, writing nothing, when any contract i
     await assert.rejects(importAs("lane"), names("form-lane"), "another session's claim on the capability refuses the import");
     assert.deepEqual(await library.projectTree(), before, "nothing was added, edited or retired, on the held capability or on the other");
 
-    const arc = await library.createArc({ title: "Voice", intent: "Talk", endState: "Talks" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Address", objective: "Guard it", body: "Red then green", capabilities: [address!.id] });
+    const arc = await workRecords(library).createArc({ title: "Voice", intent: "Talk", endState: "Talks" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Address", objective: "Guard it", body: "Red then green", capabilities: [address!.id] });
     const listed = await library.projectTree();
     claims = [{ session: "listing-lane", increment: increment.id, since: "2026-12-04T00:00:00.000Z", branch: "claude/address", holder: "live" }];
     await assert.rejects(importAs("lane"), names("listing-lane"), "another session's increment listing the capability refuses the import");

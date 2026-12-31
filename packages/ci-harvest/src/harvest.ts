@@ -1,8 +1,9 @@
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
-import type { FieldsOf, Library, SchemaRecord, WriteOptions } from "@storytree/library";
+import type { Library, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import type { GitHub } from "@storytree/ci-health";
 import { investigateFlakyTest, placeOf } from "@storytree/ci-health/investigate";
+import { workRecords } from "@storytree/work-records";
 
 import { escapesOf } from "./kind.js";
 
@@ -105,6 +106,7 @@ export interface RunFacts {
 }
 
 export interface WatcherReading {
+  readonly FOLLOWERS: ReadonlySet<string>;
   readFailures(runs: readonly { id: number; attempt: number; repo: string; jobs: readonly RunJob[] }[], reach: ReadonlySet<string>): {
     outside: boolean; units: string[]; tests: string[]; where: Record<string, string>;
   };
@@ -134,7 +136,7 @@ export function sortByWorkflow(run: FailedRun): RunSort | undefined {
 export function sortRun(run: FailedRun, facts: RunFacts, watcher: WatcherReading): RunSort {
   const byWorkflow = sortByWorkflow(run);
   if (byWorkflow !== undefined) return byWorkflow;
-  const red = facts.jobs.filter((job) => job.conclusion !== "success" && job.conclusion !== "skipped" && job.conclusion !== null);
+  const red = facts.jobs.filter((job) => !watcher.FOLLOWERS.has(job.name) && job.conclusion !== "success" && job.conclusion !== "skipped" && job.conclusion !== null);
   if (red.length > 0 && red.every((job) => job.conclusion === "timed_out" || job.conclusion === "cancelled")) {
     return { kind: "infra", why: "its red jobs only timed out or were cancelled" };
   }
@@ -188,7 +190,9 @@ export interface HarvestCounts {
   readonly unread: number;
 }
 
-export type HarvestLibrary = Pick<Library, "projectTree" | "investigateFlake" | "writeKnowledge" | "list">;
+type FrontDoor = ReturnType<typeof workRecords<Library>>;
+
+export type HarvestLibrary = Pick<Library, "projectTree" | "writeKnowledge" | "list"> & Pick<FrontDoor, "investigateFlake">;
 
 function capabilityOf(library: Awaited<ReturnType<Library["projectTree"]>>, contract: string | undefined): string | undefined {
   if (contract === undefined) return undefined;
@@ -200,7 +204,7 @@ type Tally = Record<"runs" | "already" | "infra" | "ownHealth" | "noTest" | "wai
 type SortedRun = { run: FailedRun; pr: number | undefined; tests: readonly SortedTest[] };
 type Decided = SortedTest & { readonly why: string };
 type Marks = { id: number; sorted: string }[];
-type Increments = SchemaRecord<"increment">[];
+type Increments = Awaited<ReturnType<FrontDoor["listIncrements"]>>;
 interface Routing {
   library: HarvestLibrary; write: WriteOptions; counts: Tally; recorded: Set<string>; written: SchemaRecord<"escape">[];
   investigations: Set<string>; treeOf: () => Promise<Awaited<ReturnType<Library["projectTree"]>>>; increments: Increments;
@@ -242,7 +246,7 @@ type Flake = { readonly test: string; readonly why: string };
 async function flakyTests(library: HarvestLibrary, increments: Increments, sortedRuns: readonly SortedRun[]): Promise<Map<string, Flake>> {
   const investigating = new Set(increments.filter(({ fields }) => fields.status !== "closed").map(({ fields }) => fields.arc));
   const flaky = new Map<string, Flake>();
-  for (const arc of await library.list("arc")) {
+  for (const arc of await workRecords(library).listArcs()) {
     const test = INVESTIGATION.exec(arc.fields.title)?.[1];
     if (test !== undefined && investigating.has(arc.id)) flaky.set(testKey(test), { test, why: `it is under investigation as a flaky test (${arc.id})` });
   }
@@ -358,7 +362,7 @@ async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], fla
 
 async function writeEscaped({ library, write, counts, recorded, written, increments }: Routing): Promise<void> {
   for (const increment of increments) {
-    const fields = increment.fields as FieldsOf<"increment">;
+    const fields = increment.fields;
     const escape = fields.escape;
     if (fields.status !== "closed" || fields.outcome?.disposition !== "landed") continue;
     if (escape === undefined || escape === "none" || recorded.has(increment.id)) continue;
@@ -393,7 +397,7 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const marks: Marks = [];
 
   const sortedRuns = await sortRuns(runs, done, source, watcher, counts, marks);
-  const increments = await library.list("increment");
+  const increments = await workRecords(library).listIncrements();
   const flaky = await flakyTests(library, increments, sortedRuns);
   const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments };
   await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);

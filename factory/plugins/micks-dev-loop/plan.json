@@ -227,7 +227,7 @@
         },
         {
           "title": "7.25 · pnpm gate typechecks each of the factory's typechecked plugins against the branch's own storytree packages when the branch changes a file under packages/, and fails naming each type error the branch brings that the plugin does not have against the storytree it links; an error it has against both is printed and does not fail, and a branch changing nothing under packages/ leaves the step NOT RUN with the reason.",
-          "description": "check:factory-types (factory-types.mjs, increment_321eb9ec6e9a, escape_fef135ac1987): PR #1577 retired editIncrement's risk input while the factory's review.test.ts 15.11 still passed it, and merged with the factory's main left red, since no gate typechecked the factory against the branch. Each plugin with a tsconfig.json is checked twice with this plugin's TypeScript: as it is, through the factory's storytree link, and with every @storytree export mapped to the branch checkout's files. Plugins without a tsconfig.json (plain .mjs) are not typechecked; their names imported from storytree are checked by 7.26. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "check:factory-types (factory-types.mjs, increment_321eb9ec6e9a, escape_fef135ac1987): PR #1577 retired editIncrement's risk input while the factory's review.test.ts 15.11 still passed it, and merged with the factory's main left red, since no gate typechecked the factory against the branch. Each plugin with a tsconfig.json is checked twice with this plugin's TypeScript: as it is, through the factory's storytree link, and with every @storytree export mapped to the branch checkout's files. Plugins without a tsconfig.json (plain .mjs) are not typechecked; their names imported from storytree are checked by 7.26. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can build a throwaway factory plugin importing a throwaway storytree package's export, and two checkouts of that package that differ in an input, and read the step's exit code and printed errors."
@@ -235,7 +235,7 @@
         },
         {
           "title": "7.26 · check:factory-types also reads every plain .mjs and .js file of each factory plugin, typechecked or not, and fails naming the plugin, file, line and name for each name it imports or re-exports from storytree (by @storytree package or by a relative path through the factory's storytree link) that the branch's file no longer exports but the storytree it links does; a name missing from both is printed and does not fail.",
-          "description": "increment_0520e818b6c1, escape_fef135ac1987, drill_3ae812841f87: a drill renamed @storytree/agent-pool/verbs' poolGuidance while micks-agent-runner's src/policy-verbs.mjs still re-exported it, and 7.25 passed, since that plugin has no tsconfig.json and TypeScript reads the package's policy-verbs.d.mts, which never declared the name. The exports are read from the source files themselves with TypeScript's parser (no type check), following export * and export { } from through relative files and the branch's @storytree exports; a module whose exports cannot all be read (a re-export from outside storytree, an unreadable file) is not judged. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "increment_0520e818b6c1, escape_fef135ac1987, drill_3ae812841f87: a drill renamed @storytree/agent-pool/verbs' poolGuidance while micks-agent-runner's src/policy-verbs.mjs still re-exported it, and 7.25 passed, since that plugin has no tsconfig.json and TypeScript reads the package's policy-verbs.d.mts, which never declared the name. The exports are read from the source files themselves with TypeScript's parser (no type check), following export * and export { } from through relative files and the branch's @storytree exports; a module whose exports cannot all be read (a re-export from outside storytree, an unreadable file) is not judged. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can build a throwaway factory plugin with no tsconfig.json whose .mjs imports a throwaway storytree package's export, two checkouts of that package that differ in the export's name, and read the step's exit code and printed lines."
@@ -251,7 +251,7 @@
         },
         {
           "title": "7.28 · check:factory-types also reads every reach() call with a literal specifier in each factory plugin's sources, resolves the specifier through its hops from the checkout's root package.json by each package's declared dependencies and exports, and fails naming the plugin, file, line, specifier and reason for each the branch's checkout cannot resolve but the storytree it links can; one neither resolves is printed and does not fail.",
-          "description": "escape_0d2a7f536cdc (increment_cf44a133d5a5): PR #1940 moved ./actions from @storytree/forest to @storytree/map-renderer and 87ffb2ae dropped @storytree/forest from repo-checks' dependencies, while the factory's lag-seed.mjs, lag-box.mjs and desktop-lag.mjs still reached the old specifier and hop; the failure showed only when the instrument ran, because no check followed a reach() call. The check resolves each call statically from package.json files, so a stale node_modules cannot hide a dropped dependency. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "escape_0d2a7f536cdc (increment_cf44a133d5a5): PR #1940 moved ./actions from @storytree/forest to @storytree/map-renderer and 87ffb2ae dropped @storytree/forest from repo-checks' dependencies, while the factory's lag-seed.mjs, lag-box.mjs and desktop-lag.mjs still reached the old specifier and hop; the failure showed only when the instrument ran, because no check followed a reach() call. The check resolves each call statically from package.json files, so a stale node_modules cannot hide a dropped dependency. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can reach an export the branch's package dropped and a hop whose package dropped the dependency, each present in the linked storytree, and read the check fail naming plugin, file, line, specifier and reason; one neither checkout resolves is printed and passes."
@@ -267,7 +267,7 @@
         },
         {
           "title": "7.30 · check:factory-tests picks each factory test file whose own source, or a factory source it reaches through relative imports, names a storytree package the branch edits (by an @storytree specifier, a reach() call's literal specifier or hop, or a relative path through the factory's storytree link), and, when the branch edits packages/cli, each test file whose reached sources name storytree's command line; it names why each was picked.",
-          "description": "check:factory-tests (factory-tests.mjs, increment_986639b7b754, question_2bac820ad6d6 option A, voice.note_50f7e198ac3d): storytree changes broke the factory's main twice with no storytree check running its tests (friction_29c3331435d7, PR #1898; friction_6c2114f0aace, PR #1940). The picked files run from a factory worktree of the factory's HEAD whose storytree link is the branch's checkout. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "check:factory-tests (factory-tests.mjs, increment_986639b7b754, question_2bac820ad6d6 option A, voice.note_50f7e198ac3d): storytree changes broke the factory's main twice with no storytree check running its tests (friction_29c3331435d7, PR #1898; friction_6c2114f0aace, PR #1940). The picked files run from a factory worktree of the factory's HEAD whose storytree link is the branch's checkout. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a factory whose test files import an edited package directly, through a relative module, through reach(), through the storytree link and not at all, plus one naming packages/cli/src/bins/storytree.ts, and read the pick holds exactly the reaching ones, the command-line one only when packages/cli changed."
@@ -275,7 +275,7 @@
         },
         {
           "title": "7.31 · check:factory-tests runs the picked factory test files from a factory worktree linked to the branch's checkout and fails naming each test file that went red; it passes when they are green, and leaves no worktree behind.",
-          "description": "check:factory-tests (factory-tests.mjs, increment_986639b7b754, question_2bac820ad6d6 option A, voice.note_50f7e198ac3d): storytree changes broke the factory's main twice with no storytree check running its tests (friction_29c3331435d7, PR #1898; friction_6c2114f0aace, PR #1940). The picked files run from a factory worktree of the factory's HEAD whose storytree link is the branch's checkout. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "check:factory-tests (factory-tests.mjs, increment_986639b7b754, question_2bac820ad6d6 option A, voice.note_50f7e198ac3d): storytree changes broke the factory's main twice with no storytree check running its tests (friction_29c3331435d7, PR #1898; friction_6c2114f0aace, PR #1940). The picked files run from a factory worktree of the factory's HEAD whose storytree link is the branch's checkout. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a factory with one passing and one failing picked test against a checkout, run the check, and read exit 1 naming only the failing file, exit 0 once it passes, and no worktree left in the factory's list."
@@ -291,7 +291,7 @@
         },
         {
           "title": "7.33 · check:factory-types also reads each name a factory plugin's source destructures from a reach() call with a literal specifier (const { a, b: c } = await reach(…)), reads the names the module that specifier resolves to exports, following export *, in the branch's checkout and in the storytree the factory links, and fails naming the plugin, file, line, name and specifier for each name the branch's module no longer exports but the linked one does; a name neither exports is printed and does not fail.",
-          "description": "escape_0d2a7f536cdc (increment_003d59a1d16b): drills drill_c1c1e73e9084 (killTree moved from base-dev-loop's unit-run.mjs to a new process-tree.mjs while heavy-lock.test.mjs destructures it from reach of @storytree/base-dev-loop/unit-run) and drill_e22ed088a3b1 (trackedFiles moved out of repo-checks' leak-scan.mjs while starting-tree.mjs destructures it from reach of @storytree/repo-checks/leak-scan) got past 7.28, which resolves only the specifier and its hops, never the names taken from the reached module. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
+          "description": "escape_0d2a7f536cdc (increment_003d59a1d16b): drills drill_c1c1e73e9084 (killTree moved from base-dev-loop's unit-run.mjs to a new process-tree.mjs while heavy-lock.test.mjs destructures it from reach of @storytree/base-dev-loop/unit-run) and drill_e22ed088a3b1 (trackedFiles moved out of repo-checks' leak-scan.mjs while starting-tree.mjs destructures it from reach of @storytree/repo-checks/leak-scan) got past 7.28, which resolves only the specifier and its hops, never the names taken from the reached module. The factory's plugins here are those of the old factory clone that do not also stand in this checkout's factory/plugins and are not frozen copies (7.39): the pnpm workspace's own typecheck and tests cover the rest.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a plugin source destructuring a name from reach() of a subpath the branch still exports but whose module no longer exports that name, which the linked storytree's does, and read the check fail naming plugin, file, line, name and specifier; one name neither exports is printed and passes, and a name still exported, directly or through export *, passes."
@@ -338,8 +338,8 @@
           }
         },
         {
-          "title": "7.39 · check:factory-types and check:factory-tests read the factory folder this computer's settings name (STORYTREE_FACTORY when set), leaving out each plugin that also stands in the checkout's own factory/plugins, and are NOT RUN with the reason when that folder is absent or holds no other plugin",
-          "description": "Voice alone still lives in the old factory repository; the plugins left there are frozen copies of those in this checkout. (increment_e78d35dcab75)",
+          "title": "7.39 · check:factory-types and check:factory-tests read the factory folder this computer's settings name (STORYTREE_FACTORY when set), leaving out each plugin that also stands in the checkout's own factory/plugins and each frozen copy (its package.json has `frozen`, naming where it lives now), and are NOT RUN with the reason when that folder is absent or holds no other plugin",
+          "description": "Voice alone still lives in the old factory repository; the plugins left there are frozen copies of code in this checkout. A copy whose folder name is not in factory/plugins, as gcp-spend's, now part of session-manager, is known by the `frozen` its package.json names. (increment_e78d35dcab75)",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can plant a checkout and a factory folder that share one plugin and differ by another, and read which plugin's files are checked and picked, then remove the other and read NOT RUN with its reason."
@@ -799,6 +799,22 @@
             "by": "test-criterion",
             "reason": "A test can list a benchmark's processes, or only lanes' engines, as a window opens and read whether a pause was ever written, the NOT RUN reason, and that lanes alone are still waited for."
           }
+        },
+        {
+          "title": "8.60 · The lag window's service pnpm lag:box install writes carries the installing shell's PATH in order, without its node_modules, corepack and Claude session rm-guard folders",
+          "description": "From friction_337c8ed08a08 (2026-12-28): `install --dry-run` from a Claude lane printed a unit whose PATH began with that session's ~/.claude/rm-guard/<hash> folder; the real install was run with that folder taken out of PATH by hand, so the installed unit never held it. In: the PATH of the shell that runs install. Out: the unit's Environment=PATH line, holding every folder of that PATH in its order except those under a node_modules or corepack folder, which belong to whichever worktree ran the install, and those under a .claude/rm-guard folder, which belong to one Claude session; other folders under .claude stay.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the unit's writer a PATH holding such folders among ordinary ones and read the unit's PATH line."
+          }
+        },
+        {
+          "title": "8.61 · pnpm lag:desktop --chromium draws in software even when the environment asks captures for the graphics card",
+          "description": "In: CAPTURE_GRAPHICS=card in the environment of a --chromium run. Out: a browser launched with the software drawing flags. The box's lag times compare only with other software-drawn runs on the box (ADR-0848), so a card there would move the baseline.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the environment's choice and read the launch options the instrument asks for."
+          }
         }
       ]
     },
@@ -1034,7 +1050,7 @@
         },
         {
           "title": "13.17 · On a cloud container the heavy-run lease's machine label is its hostname with that container's own identifier after it, used in the lease key, the holder written on take and the gone-holder drop, so two containers both named vm neither share a queue nor drop or wait behind each other's tickets; on any other machine the label is the hostname, as before",
-          "description": "Protected by plugins/micks-dev-loop/src/heavy-lock.test.mjs. From storytree increment_c85cc95d9d0c (arc_f1bab9b1d466; Mick by voice, 2026-12-11, voice.note_27095ffea45d: \"I don't mind post fixing or prefixing the VM number, or VM label\"). Every Claude Code cloud container is named vm, so a key heavy-runs:<hostname>:<home> put concurrent cloud lanes in one queue, where each dropped the other's ticket as a gone pid or waited behind a pid of the same number. A cloud container is one whose CLAUDE_CODE_REMOTE is true (as the worktree provisioning reads it); its identifier is a random id made once in its storytree home (container-id) and read by every later run there, so it is the same for every run in that container and differs between containers. Elsewhere (the Mint box, the laptop) the label is the hostname and no id file is made, so the box's lanes keep one shared key and their mutual exclusion is unchanged. The cloud role's access to the lease tables is storytree PR #1677's grants (contract Leases 1.16).",
+          "description": "Protected by plugins/micks-dev-loop/src/heavy-lock.test.mjs. From storytree increment_c85cc95d9d0c (arc_f1bab9b1d466; Mick by voice, 2026-12-11, voice.note_27095ffea45d: \"I don't mind post fixing or prefixing the VM number, or VM label\"). Every Claude Code cloud container is named vm, so a key heavy-runs:<hostname>:<home> put concurrent cloud lanes in one queue, where each dropped the other's ticket as a gone pid or waited behind a pid of the same number. A cloud container is one whose CLAUDE_CODE_REMOTE is true (as the worktree provisioning reads it); its identifier is a random id made once in its storytree home (container-id) and read by every later run there, whether or not CLAUDE_CODE_REMOTE reached it (the test runner strips it from its tests, increment_e75de7652de1), so it is the same for every run in that container and differs between containers. Elsewhere (the Mint box, the laptop) the label is the hostname and no id file is made, so the box's lanes keep one shared key and their mutual exclusion is unchanged. The cloud role's access to the lease tables is storytree PR #1677's grants (contract Leases 1.16).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can make two cloud labels for hostname vm in two containers' homes and see them differ, see a run under one take the lease while a run under the other holds it on the same home, and see one container's drop keep the other's ticket; and see a machine that is not a cloud container keep its hostname as label and key, with its gone holder still dropped."
@@ -1103,6 +1119,22 @@
             "by": "test-criterion",
             "reason": "A test can plant a plugin beside a package and read both among the folders surveyed."
           }
+        },
+        {
+          "title": "13.26 · A run started under a whole run that still holds the heavy-run lease on this machine and storytree home starts without opening the shared library and takes nothing; once that whole run has released the lease, or its process has gone, the run takes its own hold as a run started alone does",
+          "description": "Each planted mutation run opened the shared library to learn whether its inherited ticket was still held, about 5 s a time from a cloud container, so tests with a 60 s limit timed out. An inherited ticket this machine's home has no live record of is looked up in the library, as before. (increment_e75de7652de1, friction_c41eb00b9e71)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give a nested run a library opener that refuses its calls, and see it start under a live holder and take its own hold once the holder released or was killed."
+          }
+        },
+        {
+          "title": "13.27 · When any numbered test file of a package does not pass, storytree coverage survey leaves that package's survey-coverage.json as it was, writing none where there was none, names each file that did not pass, still surveys the other packages of the run and writes theirs, and exits non-zero",
+          "description": "A failed file was only logged and left out of the tally, and the map was written without its entries, looking like a valid update: packages/session-management's map lost contract 22's entries when hooks-recording.test.ts did not pass (friction_170f077238d4, increment_c0c6c4a2e0c4). coverageOf still counts nothing for a failed file (13.2); the command refuses the write. Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can survey a throwaway checkout holding a package with a failing numbered test file beside one whose files pass, and read the first's map unchanged, the second's written, the failed file named and the exit code."
+          }
         }
       ]
     },
@@ -1137,7 +1169,7 @@
           }
         },
         {
-          "title": "14.4 · Quality assurance's tools and verbs that write the library (quality_take, quality_on_main, quality_answer, quality_grant and graduate_check, and their `quality` verbs) are declared as writes, so the server takes the project, arc or increment each writes to (ADR-1348 D3); a tool keeps its ledger rows under the library the server hands it, the project the call names, not the folder's",
+          "title": "14.4 · Quality assurance's tools and verbs that write the library (quality_take, quality_on_main, quality_false_alarm, quality_answer, quality_grant and graduate_check, and their `quality` verbs) are declared as writes, so the server takes the project, arc or increment each writes to (ADR-1348 D3); a tool keeps its ledger rows under the library the server hands it, the project the call names, not the folder's",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read which tools and verbs are declared as writes, and find a tool's answer kept under the library it was handed."
@@ -1178,7 +1210,7 @@
       ],
       "contracts": [
         {
-          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it.",
+          "title": "15.1 · The brief for a change's first review holds the branch's diff against the default branch origin names (origin/main when it names none), every contract of the capabilities its increment names, every live check with its question, and the rules the increment's arc and the increment set, each under its own heading (ADR-1414 D1), and nothing else of the increment: its body is not in it, but for the lines of the owner's words 15.92 lists as drives and the evidence links 15.99 names.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the brief's sections: the diff, every contract, every live check, the arc's and increment's rules, and no increment body."
@@ -1415,7 +1447,7 @@
         },
         {
           "title": "15.31 · A drive standing failed may be answered on main with a replay's pictures and trace on origin/main; the next review's drive agent, never the first, is shown the replay beside the drive and says whether its failure shows on main too, and a failure it accepts as on main is shown on the change, never standing",
-          "description": "ADR-1313, read with the drive agent as the judge (ADR-1431). `quality on-main <increment> <drive> --picture … --trace …` (quality_on_main) records the session's replay of a drive standing failed at the same step on origin/main, refused, recording nothing, for a drive that does not stand failed, with no picture or with no trace. The answer clears nothing by itself. The drives brief of the review that failed the drive never carries main's replay; the next review's drives brief carries it beside that drive, with nothing an earlier drive agent said of the drive, until a review after the answer decides the drive. Its drive agent says of a drive with a replay it judges failed whether every failure shows in main's replay too (`onMain`), refused when it says nothing, or says it of a drive with no replay. A failure accepted as on main does not keep the change from the gate or count toward the bound: the take's return and `quality standing` show it under its own heading, telling the session to park it as its own increment (or name the parked one), wait for a fix already in a pull request and re-drive once on top of it, or else name it in the pull request. One not accepted stands as 15.29 has it.",
+          "description": "ADR-1313, read with the drive agent as the judge (ADR-1431). `quality on-main <increment> <drive> --picture … --trace …` (quality_on_main) records the session's replay of a drive standing failed at the same step on origin/main, refused, recording nothing, for a drive that does not stand failed, with no picture or with no trace. The answer clears nothing by itself. The drives brief of the review that failed the drive never carries main's replay; the next review's drives brief carries it beside that drive, with nothing an earlier drive agent said of the drive, until a review after the answer decides the drive. Its drive agent says of a drive with a replay it judges failed whether every failure shows in main's replay too (`onMain`), refused when it says nothing, or says it of a drive with no replay. A failure accepted as on main does not keep the change from the gate or count toward the bound: the take's return and `quality standing` show it under its own heading, telling the session to park it as its own increment (or name the parked one), wait for a fix already in a pull request and re-drive once on top of it, or else name it in the pull request. One not accepted stands as 15.29 has it. A line of the owner's words is never answered on main (15.96).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can answer a failed drive on main, record the next review's drive answers with main's replay, and check an accepted failure shown and not standing and a rejected one standing."
@@ -1490,7 +1522,7 @@
           "description": "storytree increment_072941e54a35 (arc_511666026ec9, friction_cdcc2e7353a0): the drills of increment_d46175c0dda8 were briefed with no contracts, because a red-team increment names no capability and claiming the plants' capabilities onto it would block real lanes for the drill's length, so a drill measured the reviewer layers without the contracts a real review of the same change carries (ADR-1356 D7, contract 16.10).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and brief the same change not as a drill and see neither."
+            "reason": "A test can plant a change on a file of a capability its increment does not name, in a checkout, brief it as a drill and see that capability and its contracts in the brief, see no claim of it recorded, and given by hand as a diff not as a drill, see neither."
           }
         },
         {
@@ -1614,11 +1646,11 @@
           }
         },
         {
-          "title": "15.56 · A nonempty code slice's brief requires an answer only of each contract the change touches as 15.54 reads it or its increment planned (15.79), whether or not its diff came with a checkout and when its factory change is crossed, and says any other contract needs an answer only when the reviewer finds the change bears on it; `quality take` records that slice's return answering just those, refuses one leaving a touched one unanswered, and records any other it answers as judged; a code slice whose factory worktree was not read still requires every contract it lists",
-          "description": "storytree increment_7d859dc4a651 (arc_ac2c6842e6cb, ADR-1551 D1, question_dcbd387d07f7 option E, replacing ADR-1510 D1 and ADR-1548 D1): over 104 code reviews the owning-capability list asked for 82% of contracts and reviewers scripted \"met\" for them (friction_852340acc4b6); a replay found ADR-1548's test-reach list widens further (research_522532e618a8). A code review now requires only the touched contracts; the contracts the change's own test run reached are recorded as test evidence instead (15.58). Was: touched plus every contract on a capability owning a changed file (increment_14f7f08ab912).",
+          "title": "15.56 · A nonempty code slice's brief requires an answer only of each contract its increment planned (15.79) or the change touches as 15.54 reads it, on any added or removed line of the whole change, its test files' included though the slice's own diff leaves them out, whether or not its diff came with a checkout and when its factory change is crossed, and says any other contract needs an answer only when the reviewer finds the change bears on it; `quality take` records that slice's return answering just those, refuses one leaving a touched one unanswered, and records any other it answers as judged; a code slice whose factory worktree was not read still requires every contract it lists",
+          "description": "storytree increment_7d859dc4a651 (arc_ac2c6842e6cb, ADR-1551 D1, question_dcbd387d07f7 option E, replacing ADR-1510 D1 and ADR-1548 D1): over 104 code reviews the owning-capability list asked for 82% of contracts and reviewers scripted \"met\" for them (friction_852340acc4b6); a replay found ADR-1548's test-reach list widens further (research_522532e618a8). A code review now requires only the touched contracts; the contracts the change's own test run reached are recorded as test evidence instead (15.58). Was: touched plus every contract on a capability owning a changed file (increment_14f7f08ab912). storytree increment_cbefe64e85cd (friction_15215034188d): touched was read from the code slice's own diff, which leaves test files out, so increment_95cb928a0262's code reviews were told the change touched no contract while its tests named 1.7, which was not met; code carries no comments, so a number stands almost only in tests. Over 164 paired code reviews from 2026-12-26 to 2026-12-29 the whole change's lines take the mean required from 3.4 to 4.1.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can brief the code slice of a change from a worktree whose diff changes a file the map places on a listed capability, read only the touched contracts required and that capability's others not, take a return answering just those, and see a return leaving a touched one out refused."
+            "reason": "A test can brief the code slice of a change from a worktree whose diff changes a file the map places on a listed capability, read only the touched contracts required and that capability's others not, take a return answering just those, and see a return leaving a touched one out refused; and one whose number stands only on a changed test line required too."
           }
         },
         {
@@ -1742,8 +1774,8 @@
           }
         },
         {
-          "title": "15.72 · The quality_take tool takes a nonempty code slice's return as `quality take` does: read from a checkout, it refuses the return, recording nothing, when a checkout of the change whose diff holds a file has no test run kept at its reviewed commit, naming the folder, the commit and `pnpm test`, and otherwise records that run's test evidence in the taken review and says how many contracts it found passing and failing; it refuses a return given no `worktree` when the brief was read from one, asking for it; a brief given its diff by hand needs none and records none",
-          "description": "storytree increment_cd23d9b38e30 (arc_800ebdb0e23d): the tool took a code return with no evidence, so 15.58's refusal and record held on the command line only, while 15.64's brief, from either door, says the take will be refused.",
+          "title": "15.72 · The quality_take tool takes a nonempty code slice's return as `quality take` does: read from a checkout, it refuses the return, recording nothing, when a checkout of the change whose diff holds a file has no test run kept at its reviewed commit, naming the folder, the commit and `pnpm test`, and otherwise records that run's test evidence in the taken review and says how many contracts it found passing and failing; at both doors a return is refused, recording nothing, when its brief was read from a worktree and the take names none (no `worktree` at the tool, `--diff` in its place at the command line), asking for the worktree; a brief given its diff by hand needs none and records none",
+          "description": "storytree increment_cd23d9b38e30 (arc_800ebdb0e23d): the tool took a code return with no evidence, so 15.58's refusal and record held on the command line only, while 15.64's brief, from either door, says the take will be refused. storytree increment_5e64bcc17e09 (arc_af6da021bc28): `quality take --slice code --diff` still recorded such a return with no test evidence, so the refusal is now one rule both doors call.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can brief a code slice from a worktree through the tool, see the take refused with no run kept and with no worktree given, keep a run, and read the evidence in the taken review and the reply."
@@ -1774,7 +1806,7 @@
           }
         },
         {
-          "title": "15.76 · A slice's next brief names each check its last review taken left unverified, with the reason that review gave, to be judged on the whole change and not only on what changed since",
+          "title": "15.76 · A slice's next brief names each check its last review taken left unverified, with the reason that review gave, to be judged on the whole change and not only on what changed since; one its passed drives cleared (17.29) is left out only while the commit under review is the one they were driven on",
           "description": "friction_adf1cc8acee2: a check nobody could run was recorded as not tripped and the take read ready for the gate, against principle_c1855a8e6514. Planned by storytree increment_5b470c5030b3 (arc_800ebdb0e23d).",
           "proof": {
             "by": "test-criterion",
@@ -1859,6 +1891,110 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can declare tests in a loop, save red runs whose names do and do not fit the title's fixed parts, and read which the brief lists as red and which the take records as a hit."
+          }
+        },
+        {
+          "title": "15.87 · A code or test slice's brief whose change's own checkout holds no path of that slice says so naming that checkout by its project, in the words the brief's index of diffs names it by, never as 'this checkout'",
+          "description": "storytree increment_5cf30bfd4e60 (arc_800ebdb0e23d, friction_0a1913098c51): increment_28eb996efaf9's change was in its factory worktree only, and its code brief printed that worktree's diff, four non-test files, and then 'No path outside the test code changed in this checkout.', which its reviewer read as denying the diff just above. The line is about the change's own checkout alone, whether or not another checkout's diff stands above it; what each slice's line says after that (15.54) is unchanged.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief each slice of a change whose own checkout holds no path of it, with and without another checkout's diff above, and read which checkout the line names."
+          }
+        },
+        {
+          "title": "15.88 · A plan slice's brief or take given a diff, a checkout (`worktree` at the tools, `--checkout` at the command line), another half (`also`) or a drill is refused, issuing and recording nothing, alike through the quality_brief and quality_take tools and `quality brief` and `quality take`: a plan is reviewed from its increment alone",
+          "description": "storytree increment_5e64bcc17e09 (arc_af6da021bc28, escape_efc1acc79f71): `quality brief --slice plan` refused them, while quality_brief, quality_take and `quality take --slice plan` ignored them, so a drill's plan review was issued and recorded as the increment's own live one. A drill given as false and an empty `also` are not given. The tool's twin list (15.62) is read from the folder its server runs in, as the command line's is from its own.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put each of the four inputs through both doors' brief and take, read each refusal, and read that no brief or review was recorded."
+          }
+        },
+        {
+          "title": "15.89 · A code slice's or whole change's brief names each drive its last review taken had judged passed on the very commit now under review, in every checkout of the change, with that review and its pictures, as evidence a check asking whether the app was looked at may rest on; a drive judged otherwise, not yet answered, or passed on another commit is not named",
+          "description": "friction_80b31261e405: the drive runs after the review is taken, so the next code review on the same commit could not see that it had passed. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a code review of a worktree, record its drives, and read the next brief on the same commit and on a later one."
+          }
+        },
+        {
+          "title": "15.90 · A return may leave a check to its brief's drives: beside \"unverified\" it gives \"drives\", the ids of the listed drives whose passing would answer the check; a brief listing drives says so, and a return is refused, recording nothing, when \"drives\" is empty, names a drive the brief does not list, or stands beside a check not answered unverified",
+          "description": "friction_80b31261e405: the reviewer drives nothing (15.12), so it says which drives a check waits on and quality standing can clear it (17.29). The reviewer names them, so a drive never clears a check about a surface it does not show. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take returns naming listed, unlisted and no drives, through both doors, and read which are refused."
+          }
+        },
+        {
+          "title": "15.91 · A plan's brief is refused, naming each fault, when the section \"## His words to drive\" of the increment's body holds a line with no quoted words, a line with no place, or text that is neither a line nor a place",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. The section is a list: each top bullet quotes the owner's words and says what they say should be true, and each indented bullet under it is one place it applies (a screen, level or state). It is refused before the build so that no line is dropped in silence. An increment with no such section is briefed as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief plans with well and badly formed sections and read which are refused and the message."
+          }
+        },
+        {
+          "title": "15.92 · A code slice's or whole change's brief lists one drive for each place of each line of the owner's words, as the increment's last taken plan review read them, beside its guardrails; it is refused when the body's lines are not the ones that review read, and an increment with no lines gets the brief it got before",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. Each drive holds the line and its one place, so the rules every drive has (15.29: each answered once, with pictures; a failed one is a red on the change) hold place by place. The lines are listed whatever files the diff touches. The last plan review fixes them before the build; later words of his go into the plan and through a plan review again. Changed lines on an unchanged diff are something new to review. A line his later words took out of the plan, or reworded, takes its old failure with it: the failure stops counting toward the bound once a plan review has read the new lines, and the next code review does not list it. A drill's brief lists none.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a plan review, issue the code brief and read its drives, and change the body and read the refusal."
+          }
+        },
+        {
+          "title": "15.93 · The drives brief gives the drive agent each of the owner's lines with its place, says a mismatch with his words there fails the drive and taste does not, that a place needing real data is driven on a read-only copy and never writes to the live library, and asks for the minutes each such drive took",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D5 and D6.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the drives brief's text and data."
+          }
+        },
+        {
+          "title": "15.94 · `quality take --drives` refuses, recording nothing, an answer on a line of the owner's words, a fault included, that does not give the minutes it took as a number above zero, and records them with the answer",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D2: he gets a count of the time the check added. Other drives are answered as before.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take answers with and without minutes and read what is recorded."
+          }
+        },
+        {
+          "title": "15.95 · From the trial's last day the lines of the owner's words are drives no longer: no plan or code brief reads the section, and one a review already listed no longer stands, waits for an answer or is briefed to a drive agent, while what was recorded stays",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D4. The day is a constant in the code, 2027-01-11 in Sydney, until the hearing drive (increment_40219d1fcd7c) moves it to a week after both seeing and hearing can be checked (D3).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can set the clock either side of the day and read the briefs, the standing drives and the stored reading."
+          }
+        },
+        {
+          "title": "15.96 · A line of the owner's words judged failed is never answered on main: `quality on-main` refuses it, saying the change has not yet done what he asked",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D1: a mismatch goes back to the builder. A place where he asked for a change and the change was not made looks the same on main, so main showing it too is no excuse, as it is for a guardrail (15.31).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can answer a failed line on main and read the refusal."
+          }
+        },
+        {
+          "title": "15.97 · A line of the owner's words judged failed may be marked a false alarm with a reason, through the command and the tool: the mark is kept with that verdict and clears nothing, and one for any other drive, or with no reason, is refused",
+          "description": "ADR-1651 (storytree increment_1b094ef9e1c5, arc_3e5087314609), a one-week trial. ADR-1651 D2: he gets a count of the false alarms. Only a later review's drive judged passed clears the failure, as for any drive (15.29), so the session never clears its own.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can mark a failed line, read the mark on the stored verdict and see the drive still standing, and read each refusal."
+          }
+        },
+        {
+          "title": "15.98 · `quality brief` and the quality_brief tool, for a code or test slice or a whole change read from a checkout, are refused when that checkout's change edits a file of a capability its increment's nonempty capabilities list does not name. The refusal names each such capability with its files and the command that lists it, and issues no brief. Once the capability is listed the brief is issued.",
+          "description": "increment_1713cd934c0a, arc_ec6c8789f111, friction_314380898a33: on cloud lanes the edit hook runs out of time over the wss:// library and lets the edit through, and only the gate named it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can change a file of a capability its increment does not name, in a checkout, ask for a brief at both front doors and read the refusal with no brief recorded or saved, then list the capability and see the brief issued."
+          }
+        },
+        {
+          "title": "15.99 · A code slice's or whole change's brief names each evidence bucket link its increment's body or outcome holds, once each and whole, as evidence a check asking whether a surface was looked at may rest on, and says how to open one; it carries none of the body's or outcome's other text, and with no such link says nothing of evidence links; a test slice's brief names none",
+          "description": "friction_80b31261e405: when a review lists no drive, the pictures a lane uploaded with `pnpm evidence:upload` and linked on its increment could not reach the code reviewer, who may not read the increment, so its frontend-QA check stayed unverified. Planned by storytree increment_0f63c592bd4d (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can brief each slice of an increment whose body and outcome hold evidence links among other text, and read which links and which words the brief carries."
           }
         }
       ]
@@ -1956,7 +2092,7 @@
           }
         },
         {
-          "title": "16.12 · `quality standing <increment>` lists every slice's findings standing, each with its slice and the agent that answers it, and reads the change ready for the gate only when none stands in any slice and no check is left unverified in one (17.24)",
+          "title": "16.12 · `quality standing <increment>` lists every slice's findings standing, each with its slice and the agent that answers it, names each code or test slice with no review of the current change, and reads the change ready for the gate only when none stands in any slice, no check is left unverified in one (17.24), and both slices have a review of the current change: the slice's newest review, its own or the whole change's, still matches the branch's own change to that slice's files in every checkout of the change, a factory worktree made since included; a merge of main that leaves those files' change as it was, the lines around it included, does not reopen a slice, a checkout that can no longer be found does until the slice is briefed again, and a review given only a diff counts until the slice is reviewed again",
           "description": "ADR-1355 D3 (decision_3046496230d3), as designed by research_ffcadcc87bc3 §2, §3 and §5 (storytree increment_c6c626c64d7b) §3: a change reaches the gate when nothing stands in either slice. The quality_standing tool gives the same.",
           "proof": {
             "by": "test-criterion",
@@ -2019,7 +2155,7 @@
       "proposed": false,
       "contracts": [
         {
-          "title": "17.1 · A change's standing findings are the hits nobody has answered, the rejections no later review has accepted with its why, and the contracts the latest review found not met; a hit answered fixed, a rejection a later review accepted giving its why, or a contract a later review found met, does not stand, and a change with none, and no check left unverified (17.24), reads ready for the gate.",
+          "title": "17.1 · A change's standing findings are the hits nobody has answered, the rejections no later review has accepted with its why, and the contracts the latest review found not met; a hit answered fixed, a rejection a later review accepted giving its why, or a contract a later review found met, does not stand, and a change with none, no check left unverified (17.24), and a review of the current change in each of the code and test slices (16.12) reads ready for the gate; the take of one slice never does, saying only that none stands in that slice.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the standing findings for each mix of answers and later reviews, and ready when none stand."
@@ -2033,12 +2169,12 @@
           }
         },
         {
-          "title": "17.3 · Each review of one change is one iteration: with a finding still standing after the third, a fourth brief is refused, and the refusal names the owning arc and the findings that stand; it sends the session first to the review panel (17.20, ADR-1423 D1), and straight to an open question for the owner there only when a contract stands not met, the panel escalated after the latest review, or a panel has already granted the change its one review; the refusal itself raises no question, convenes no panel and releases no claim, and a change with no finding standing after the third is not refused.",
+          "title": "17.3 · Each review of one change is one iteration: with a finding still standing after the third, a fourth brief is refused, and the refusal names the owning arc and the findings that stand; it sends the session first to the review panel (17.20, ADR-1423 D1), and straight to an open question for the owner there only when more than one contract stands not met, the panel escalated after the latest review, or a panel has already granted the change its one review; the refusal itself raises no question, convenes no panel and releases no claim, and a change with no finding standing after the third is not refused.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run four reviews with a finding standing and read the refusal naming the arc and findings."
           },
-          "description": "ADR-1120 D1, as narrowed by ADR-1423 D1 and D2 (owner-directed, 2026-11-30): past the cap a panel of agents decides before the owner is asked, except where it could never grant."
+          "description": "ADR-1120 D1, as narrowed by ADR-1423 D1 and D2 (owner-directed, 2026-11-30): past the cap a panel of agents decides before the owner is asked, except where it could never grant. One contract not met goes to the panel too, whether the gap was main's (ADR-1643, decision_a301780c3dba) or the change's own (ADR-1660, decision_02784b154e28): only the panel can judge that the change now fixes it with a test that failed before the fix."
         },
         {
           "title": "17.4 · The command line and the agent link's tools record the same answer to a hit and give the same standing findings, each through this package's public API.",
@@ -2113,11 +2249,11 @@
           }
         },
         {
-          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, not linking the change, or settled before the latest review was taken",
-          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top.",
+          "title": "17.13 · A grant of one more review past the bound, recorded on the change's latest review taken, from the owner's settled answer to a question linking the capped change or holding it when he settled it (quality grant) or the review panel's verdict of grant (17.20), lets the next brief run once, naming the question and his answer or the panel's verdict; the granted review counts, so with a finding standing after it the brief after is refused again; an owner's grant is refused for a question not settled, neither linking the change nor holding it when settled, or settled before the latest review was taken",
+          "description": "ADR-1327 D1 (owner-directed, 2026-11-12): Mick settled question_95a5268c12bb by granting increment_9db74d3151c3 one more review (\"Yeah, sure.\", voice.note_308e0222a410), and the bound as built refused it. The grant is recorded on the change's latest review taken, so one answer covers one review, never a fresh bound of three. The command line's `quality grant` and the MCP server's quality_grant record the same grant. ADR-1423 D1 (owner-directed, 2026-11-30) narrows it: the review panel's verdict of grant is recorded the same way, naming the verdict instead of a settled question, and the owner's own grant still works on top. Settling a question takes it off the increments it held, so the hold is read from the increment's history as it stood just before the question was settled (friction_067a9d7526a1: a grant was refused though the question was raised holding the increment, as the bound's own refusal says to raise it).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can cap a change, refuse a grant from an open question, one not linking it and one settled before the latest review, record the grant from his settled answer, read the next brief issued naming it, and the brief after refused with a finding still standing."
+            "reason": "A test can cap a change, refuse a grant from an open question, one neither linking nor holding it and one settled before the latest review, record the grant from his settled answer to one linking it and to one only holding it, read the next brief issued naming it, and the brief after refused with a finding still standing."
           }
         },
         {
@@ -2145,11 +2281,11 @@
           }
         },
         {
-          "title": "17.17 · A slice whose diff has not changed since its last review taken, but whose contracts to answer have (the increment now names a capability or contract that review's brief did not hold, or no longer names one it did), is briefed, never refused as having nothing new to review",
-          "description": "storytree increment_d273819a06dd: its capabilities list was filled after both slices' first reviews, which its brief therefore listed no contract for; both slices' next briefs were refused as having nothing new to review (17.16), so contract 16.14 went unanswered.",
+          "title": "17.17 · A slice whose diff has not changed since its last review taken, but whose contracts to answer have (the increment now names a capability or contract that review's brief did not hold, or no longer names one it did; or a contract the slice lists is now touched by the change or planned by its increment, or no longer is), is briefed, never refused as having nothing new to review",
+          "description": "storytree increment_d273819a06dd: its capabilities list was filled after both slices' first reviews, which its brief therefore listed no contract for; both slices' next briefs were refused as having nothing new to review (17.16), so contract 16.14 went unanswered. storytree increment_60fabdd7ee12: a commit changing only a test that names another listed contract leaves the code slice's own diff and list as they were, while 15.56 now requires that contract of it.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can take a slice's review with nothing standing, add a capability to the increment without changing the diff, and see the slice's next brief issued holding that capability's contracts."
+            "reason": "A test can take a slice's review with nothing standing, add a capability to the increment without changing the diff, and see the slice's next brief issued holding that capability's contracts; and can take a clean code slice, commit only a test naming another listed contract, and see the next code brief issued requiring it, then refused again once taken."
           }
         },
         {
@@ -2169,7 +2305,7 @@
           }
         },
         {
-          "title": "17.20 · Past the bound, the review panel's verdict (quality panel, ADR-1423) is recorded on the change's latest review taken: its brief holds the standing findings with their answers, the contracts the latest review judged and the panel's rules; it records the verdicts of at least three members, each grant or escalate with a reason, and its verdict is grant only when every member grants and no contract stands not met, escalate otherwise; it is refused, writing nothing, before three reviews are taken or with nothing standing, a second time on the same review, and for a change a panel has already granted a review (one panel grant per slice); every verdict, with the findings it judged and each member's reasons, reads back from the ledger, and the refusal after an escalation says to carry it into the owner's question",
+          "title": "17.20 · Past the bound, the review panel's verdict (quality panel, ADR-1423) is recorded on the change's latest review taken: its brief holds the standing findings with their answers, the contracts the latest review judged and the panel's rules; it records the verdicts of at least three members, each grant or escalate with a reason, and its verdict is grant only when every member grants and no contract stands not met, or the only one that does is granted over as 17.27 or 17.28 says, escalate otherwise; it is refused, writing nothing, before three reviews are taken or with nothing standing, a second time on the same review, and for a change a panel has already granted a review (one panel grant per slice); every verdict, with the findings it judged and each member's reasons, reads back from the ledger, and the refusal after an escalation says to carry it into the owner's question",
           "description": "ADR-1423 D1, D2, D3 (decision_6e80f84f07b8, owner-directed by voice, 2026-11-30, voice.note_f8c130d97ced): \"when it goes past the cap, maybe we just bring a panel in. And the panel can decide whether another one should be granted or whether it should be escalated to me.\" Built by storytree increment_2eea5c6a2daf: the session convenes the panel from fresh-context agents (two blind judges and an adversary at least); the ledger keeps its verdict for the owner's audit.",
           "proof": {
             "by": "test-criterion",
@@ -2201,7 +2337,7 @@
           }
         },
         {
-          "title": "17.24 · `quality take` and `quality standing` name each check the latest review of a slice left unverified, with its slice and its reason, in place of reading ready for the gate; it is never a standing finding and never counts toward the review bound, and a later review answering it tripped or not clears it; the command line and the agent link's tools say the same",
+          "title": "17.24 · `quality take` and `quality standing` name each check the latest review of a slice left unverified, with its slice and its reason, in place of reading ready for the gate; it is never a standing finding and never counts toward the review bound, and a later review answering it tripped or not clears it, as do the passed drives it was left to (17.29); the command line and the agent link's tools say the same",
           "description": "friction_adf1cc8acee2: a check nobody could run was recorded as not tripped and the take read ready for the gate, against principle_c1855a8e6514. Planned by storytree increment_5b470c5030b3 (arc_800ebdb0e23d).",
           "proof": {
             "by": "test-criterion",
@@ -2214,6 +2350,46 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can read the panel's brief and see it carry the rule in those terms, citing ADR-1630 D1, with 17.21's 7.3 rule deferring to it."
+          }
+        },
+        {
+          "title": "17.26 · Every refusal of an owner's grant (quality grant) names the command that puts it right: a record that is no question, the command listing the arc's questions; a question not settled, the command settling it with the owner's answer; one neither linking the capped change nor holding it when settled, the command linking it, keeping the links it has; no review taken, the command issuing the review's brief; one settled before the latest review, the command raising a new question holding the increment",
+          "description": "From friction_067a9d7526a1 (increment_dad206be13ed, 2026-12-27): the refusal said the question did not link the increment and not how to link it, so the lane had to find the link step itself before the owner's yes could count.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask for a grant each refusal turns away and read the command its message names, and run the link the refusal names to see the same grant recorded."
+          }
+        },
+        {
+          "title": "17.27 · Over exactly one contract not met, the review panel's verdict is grant only when every member grants and states, apart from its reason, a complete ground: this one, that the gap was already origin/main's and the change now fixes it, naming that contract, what shows the gap on main and the test that failed before the fix, or 17.28's; a member granting without a ground, naming another contract, or leaving out the gap or the test makes the verdict escalate, whatever its reason says; each ground reads back with its member's verdict, and the panel's brief tells its members this rule and that a second contract not met, a gap not fixed or fixed with no such test, a contract change beside it, or a member who can show neither the gap on main nor 17.28's fix still escalates",
+          "description": "ADR-1643 D1, D2 (decision_a301780c3dba, owner-directed by voice, 2026-12-27, voice.note_fbaa18e6b76b), narrowing ADR-1575 D2 and ADR-1630 D2. Planned by storytree increment_0815d319ebc7 (arc_239bab43e1bc). Reworded by increment_c76e00d7659b for ADR-1660 D1 (decision_02784b154e28): the change's own gap, once fixed with a red-first test, has its own ground in 17.28.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can cap a change with one contract not met, record a panel whose members all state the ground and see the next brief run, and see each verdict missing part of it, or over two contracts, recorded as escalate; and read the rule in the panel's brief."
+          }
+        },
+        {
+          "title": "17.28 · Over exactly one contract not met, a review panel member may also grant on the ground that the change's own code left it unmet and the change now fixes it, naming apart from its reason that contract, the fix and the test that failed before the fix; the verdict is grant when every member grants with a complete ground, this one or 17.27's; a ground leaving out the fix or the test, or naming another contract, makes the verdict escalate, whatever its reason says; each ground reads back with its member's verdict, and the panel's brief and the refusal of the brief past the bound both tell of this ground beside 17.27's",
+          "description": "ADR-1660 D1, D2 (decision_02784b154e28, owner-directed by voice, 2026-12-28, voice.note_59630bf9a10e), narrowing ADR-1575 D2, ADR-1630 D2 and ADR-1643 D2. Planned by storytree increment_c76e00d7659b (arc_239bab43e1bc).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can cap a change with one contract not met, record a panel whose members state this ground and see the next brief run, see a ground missing the fix or the test recorded as escalate, and read the rule in the panel's brief and in the refusal."
+          }
+        },
+        {
+          "title": "17.29 · A check the latest review left to drives (15.90) is no longer named unverified once every drive it named is judged passed on that review, so a change with nothing else standing reads ready for the gate and its slice, unchanged, has nothing new to review; while any of them is failed, inconclusive, could not run or is not yet answered, the check stays named as 17.24 says",
+          "description": "friction_80b31261e405: quality standing kept saying the change was not ready after the drive the check waited on had passed. Planned by storytree increment_9e7d7ed3ee83 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can leave a check to two drives, record each verdict in turn, and read standing through both doors and the next brief."
+          }
+        },
+        {
+          "title": "17.30 · A change's brief that holds only the diff since its last review (17.5) names, beside that diff, each library record (15.22) and pending plan change the brief lists that was written, edited or retired since the brief of that review was issued, by its id, title and what happened to it, and each pending plan change withdrawn since; it says nothing changed since that review only when the diff holds nothing, no other checkout moved and no such record did; a test slice's brief, which lists no library record, names none",
+          "description": "friction_9684aa72ffc4: a hit answered by rewording a library record read as nothing changed, so the reviewer had nothing to re-check. Planned by storytree increment_1e23806b6326 (arc_800ebdb0e23d).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can take a review, edit, add, retire or withdraw a record with no commit, and read what the next brief names; with no record written, it still says nothing changed."
           }
         }
       ]
@@ -2238,7 +2414,7 @@
           }
         },
         {
-          "title": "18.3 · Recording a review also records what the graduated checks (capability 22) find on the same change: each as ran, with each hit, under the check it graduated from, by project and package, marked as the graduated check's and the part it enforces, one folded into the reviewer's hit on its line (16.17) being marked on that hit and counted, in the reading and the trial, as the graduated check's hit there too; the ledger's reading counts them under that check, and counts each part's trial per project by distinct place (agreed catches within two lines, leaks, false alarms, days, a place by its last answer, a review where the graduated check did not run counting nothing), proposing the owner's strike at 3 agreed catches in 3 changes over 14 days with no leak; a leak restarts the trial and, once its hit is settled (18.6), adds its place to the check's examples and parks an increment on the part's arc (ADR-1281 D2 to D4).",
+          "title": "18.3 · Recording a review also records what the graduated checks (capability 22) find on the same change: each as ran, with each hit, under the check it graduated from, by project and package, marked as the graduated check's and the part it enforces, one folded into the reviewer's hit on its line (16.17) being marked on that hit and counted, in the reading and the trial, as the graduated check's hit there too; the ledger's reading counts them under that check, and counts each part's trial per project by distinct place (agreed catches within two lines, leaks, false alarms, days, a place by its last answer, a review where the graduated check did not run counting nothing), proposing the owner's strike at 3 agreed catches in 3 changes over 14 days with no leak, and naming more false alarms than agreed catches as a reason to triage the check, never to narrow or widen it (ADR-1677 D1); a leak restarts the trial and, once its hit is settled (18.6), adds its place to the check's examples and to the part's open triage (18.13, 18.14), queued on the part's arc (ADR-1281 D2 to D4).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record a review and read graduated hits counted under their check, trial tallies and strike proposals."
@@ -2259,17 +2435,17 @@
           }
         },
         {
-          "title": "18.6 · A leak past a part on trial is written into its check's examples, and its widen-or-narrow increment parked, only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples is not written or parked again (ADR-1281 D4).",
+          "title": "18.6 · A leak past a part on trial is written into its check's examples, on one line, and its place put on the part's open triage (18.13, 18.14), only once the reviewer's hit at that place is settled: when the implementer answers it fixed, or when a later review's return judges its rejection and does not accept it; a take of the hit while it is unanswered records neither, a rejection that review accepts records neither ever, and a place already in the check's examples, however a later review words its finding, is not written or put on a triage again (ADR-1281 D4, ADR-1677 D1).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can take a review whose reviewer hit leaks, read nothing written, then answer it fixed, or reject it and take a return accepting or not accepting the rejection, and read the example and the increment written only for the settled leak, once."
+            "reason": "A test can take a review whose reviewer hit leaks, read nothing written, then answer it fixed, or reject it and take a return accepting or not accepting the rejection, and read the example and the triage's place written only for the settled leak, once."
           }
         },
         {
-          "title": "18.7 · A leak 18.6 recorded is undone when a later review's return accepts the rejection of its hit, as the implementer may reject a hit judged not accepted again, or one answered fixed: the take drops the place's line from the check's examples, keeping every other line, withdraws the open increment that leak parked with a note naming the hit, and says so; a place another reviewer hit there still leaks is not undone, and an increment already closed is left as it is (ADR-1281 D4).",
+          "title": "18.7 · A leak 18.6 recorded is undone when a later review's return accepts the rejection of its hit, as the implementer may reject a hit judged not accepted again, or one answered fixed: the take drops the place's line from the check's examples, keeping every other line, takes that place off the part's open triage, keeping every other place on it, withdraws the triage with a note naming the hit only when no place is left on it, and says which it did; a place another reviewer hit there still leaks is not undone, and a triage already closed is left as it is (ADR-1281 D4, ADR-1677 D1).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can settle a leak as 18.6 does, answer its hit rejected again, take a return accepting the rejection, and read the example line gone, the parked increment closed withdrawn and the take's line saying so; and take one accepting a rejection where another hit at the place still leaks, or whose parked increment already closed, and read nothing undone."
+            "reason": "A test can settle a leak as 18.6 does, answer its hit rejected again, take a return accepting the rejection, and read the example line gone, the triage closed withdrawn when that was its only place, and open with its other place when it had two, and the take's line saying which; and take one where another hit at the place still leaks, reading nothing undone, or whose triage already closed, reading it left as it was."
           }
         },
         {
@@ -2280,7 +2456,7 @@
           }
         },
         {
-          "title": "18.9 · A reviewer's hit tagged a part on trial agrees with that check's graduated hit of the same part in the same file within two lines, of the line its take recorded once a miscited one is moved (18.4, 18.10, 18.12), on either slice's review of one increment (its change read without the `/code` or `/test` slice, ADR-1355 D3), so a catch the graduated check made on the other slice's review is an agreed catch, not a leak: it restarts no trial and parks no widen-or-narrow increment (ADR-1281 D2, D4); and the changes the strike bar counts its agreed catches in count one increment once, not once per slice.",
+          "title": "18.9 · A reviewer's hit tagged a part on trial agrees with that check's graduated hit of the same part in the same file within two lines, of the line its take recorded once a miscited one is moved (18.4, 18.10, 18.12), on either slice's review of one increment (its change read without the `/code` or `/test` slice, ADR-1355 D3), so a catch the graduated check made on the other slice's review is an agreed catch, not a leak: it restarts no trial and puts no place on a triage (ADR-1281 D2, D4); and the changes the strike bar counts its agreed catches in count one increment once, not once per slice.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can count a trial whose graduated hit is on one slice's review and the reviewer's hit at that place on the other's, and read it agreed with no leak, and read agreed catches on both slices of one increment counted as one change."
@@ -2294,10 +2470,10 @@
           }
         },
         {
-          "title": "18.11 · The widen-or-narrow increment a settled leak parks carries a queue-time prediction: the graduated checks' own capability, 22 · Graduated checks, when the project's plan has it, queued waiting on each open increment already naming it, or else a none-needed reason saying the plan has none; and where queueing it is still refused, the answer or take that settled the leak does not fail with an unrelated refusal: its Leak line says the restart's queueing was refused, quotes the refusal, and says the answer stands, the place is in the check's examples and no increment is parked (increment_5d37971461da).",
+          "title": "18.11 · The open triage a settled leak queues carries a queue-time prediction: the graduated checks' own capability, 22 · Graduated checks, when the project's plan has it, queued waiting on each open increment already naming it, or else a none-needed reason saying the plan has none; and where queueing it, or adding the place to one already open, is still refused, the answer or take that settled the leak does not fail with an unrelated refusal: its Leak line says the restart's queueing was refused, quotes the refusal, and says the answer stands, the place is in the check's examples and it is on no triage (increment_5d37971461da).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can settle a leak in a plan holding 22 · Graduated checks and read the parked increment naming it, then settle a second leak and read its increment waiting on the first; settle one in a plan without it and read a none-needed reason; and settle one whose part's arc refuses the increment, reading the answer recorded, the example written, no increment parked and the Leak line quoting the refusal as the restart's."
+            "reason": "A test can settle a leak in a plan holding 22 · Graduated checks and read the triage naming it and waiting on an open increment that already named it; settle one in a plan without it and read a none-needed reason; and settle one whose part's arc refuses the increment, reading the answer recorded, the example written, no triage queued and the Leak line quoting the refusal as the restart's."
           }
         },
         {
@@ -2305,6 +2481,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can take a review whose trial hit cites an import, an unrelated line or a line past the file's end and read it recorded at the graduated hit's line and counted an agreed catch, and take one that is a second miss and read it recorded as cited and counted a leak."
+          }
+        },
+        {
+          "title": "18.13 · What a settled leak queues for a part on trial with no open triage is an open triage: its title says the graduated check on trial missed a place, and asks nobody to widen or narrow it; its body names the check and the part, gives the place and what the reviewer found there, asks what the root cause is, whether code can remove it (a shared helper, a fixture, a safer function), whether the check's claim was already right and whether the check is worth keeping, and says it may end in a fix in shared code, a narrower claim, the check removed, or nothing when the claim was already right, and that a widening needs Mick's yes to a question (ADR-1677 D1, ADR-1668)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_1d88c5be55a5 (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can settle a leak and read the queued increment's title and body."
+          }
+        },
+        {
+          "title": "18.14 · A part on trial has at most one open triage: a further leak settled while one is open queues nothing and adds its place and what the reviewer found there to that triage, keeping what the triage already held, and the Leak line names the triage it joined; a leak of another part, or one settled once the triage has closed, queues a triage of its own (ADR-1677 D1)",
+          "description": "ADR-1677 D1 (decision_1efd7730d385, owner-directed by voice, 2026-12-30, voice.note_22f37edb6745, voice.note_e613a57c2c1e), narrowing ADR-1281 D4. Planned by storytree increment_1d88c5be55a5 (arc_72704c6c7703).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can settle two leaks of one part and read one open triage holding both places, then settle one of another part, and one after the triage closes, and read a new triage for each."
           }
         }
       ]
@@ -2615,8 +2807,8 @@
           }
         },
         {
-          "title": "20.40 · A break that survives the tests its probe credits with its line is run, before it survives, against each passing test file reaching its file whose probe reading never saw that file run (no script in its own coverage or its children's whose path or source map names it, as when a child drops NODE_V8_COVERAGE or a copy runs with no source map): caught when that run fails, not run for lack of time when the report's time is out, never a survivor those tests were never run against; a test file that ran the file in its own coverage but none of the break's line is still left out",
-          "description": "increment_63cdd7e26251, left by increment_07a53ed9b099 (20.36), whose end state asked that where crediting is not reachable the report names the line not judged instead of a standing survivor. 20.36 credits a test running the line from a worker thread, a node child inheriting its environment, a copy of the file or a bundle, through V8 coverage and source maps; a child started with an environment that drops NODE_V8_COVERAGE, or a copy run with no source map, writes no coverage the probe can read, so its test file's reading holds no line of the file and breakHolders (probe.ts) dropped it whenever another test was credited with the line. The probe now records which changed files each test file's coverage saw at all; one that saw none is coverage-blind, not shown to miss the line, and is run whole after the credited tests survive. A test file whose own coverage saw the file but not the line stays out, so the report spends no time on tests shown not to run it.",
+          "title": "20.40 · A break that survives the tests its probe credits with its line is run, before it survives, against each passing test file reaching its file whose probe reading never saw that file run (no script in its own coverage or its children's whose path or source map names it, as when a child drops NODE_V8_COVERAGE or a renamed or changed copy runs with no source map): caught when that run fails, not run for lack of time when the report's time is out, never a survivor those tests were never run against; a test file that ran the file in its own coverage but none of the break's line is still left out",
+          "description": "increment_63cdd7e26251, left by increment_07a53ed9b099 (20.36), whose end state asked that where crediting is not reachable the report names the line not judged instead of a standing survivor. 20.36 credits a test running the line from a worker thread, a node child inheriting its environment, a copy of the file or a bundle, through V8 coverage and source maps; a child started with an environment that drops NODE_V8_COVERAGE, or a renamed or changed copy run with no source map (20.72 credits a plain copy), writes no coverage the probe can read, so its test file's reading holds no line of the file and breakHolders (probe.ts) dropped it whenever another test was credited with the line. The probe now records which changed files each test file's coverage saw at all; one that saw none is coverage-blind, not shown to miss the line, and is run whole after the credited tests survive. A test file whose own coverage saw the file but not the line stays out, so the report spends no time on tests shown not to run it.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run the report with the real test run on a checkout where one test file runs the changed line in its own process without telling the break, and another runs the file in a child started with an environment holding no NODE_V8_COVERAGE and fails on the break, and read the break caught, not a survivor; and on one where the second test file imports the file and runs only another line of it, and read that file never run with the break planted."
@@ -2829,6 +3021,78 @@
             "by": "test-criterion",
             "reason": "A test can move one of two tests sharing a number into an added file in a small repository and read the edited file's breaks caught with none weakened, and can retitle a test in place and read that an added file's test under its number is not paired with it."
           }
+        },
+        {
+          "title": "20.67 · An old version's test counts as catching a break, where the new version's tests that ran with it all pass, only when it fails again in a second run of the old version with the same break planted, naming the same tests of that version as the first; a break none of its tests fails on twice is neither caught nor weakened, and a weakening names only the tests that failed both times",
+          "description": "One unrelated failure of an unreliable test in the old version's planted run read as a catch, and no run of the new version could clear it: the report called voice's door.test.ts weakened on a break at plugins/voice/src/host.ts:404, a line neither version runs, because its unreliable 1.25 test happened to fail (hit 8868, friction_78ed225306f0, increment_d9382ddce626). The second run is made before the new version's confirming runs (20.45, 20.59), which a break it clears never needs. It is judged as the first is: one that times out within the report's time leaves the break caught and not weakened, and one the report's time runs out before or during leaves the break not run.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report an edited test file whose old version fails on a break in its first planted run only, one whose old version fails on it both times, and one where one test fails twice and another once, and read no catch and no weakening, a weakening, and a weakening naming the first test alone."
+          }
+        },
+        {
+          "title": "20.68 · A not-run break that survived a changed file's first tests, none of them a test the change adds or edits, and that the report's time runs out on before the further tests that load its file says it survived the tests in its own package that ran its line, never the change's own tests",
+          "description": "The tests 20.54 adds run after a file's first tests, and every break the time ran out on there was named as having survived the change's own tests, although a file with no changed test among its credited tests runs all of them first (20.53), so the line named tests that never ran (increment_07055cda97ee, seen by increment_bf77dfacbb4b's code review 1).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can give the report a fake run, a file credited to a test the change does not touch and a further test that loads it, run the time out after the first planted run, and read the break's not-run line."
+          }
+        },
+        {
+          "title": "20.69 · A test file the diff edits that does not exist at the commit its old version is read from is reported not judged because it is new on the branch, with no earlier version to compare; one whose old version git fails to read still says it could not be read",
+          "description": "From a change's second review on, the diff holds only what changed since the last review while old versions are read at the branch's base, so a test file the branch added before that review reads as edited and has no version there. The report said that version could not be read, and the reviewer checked whether git was broken (increment_5bda12cc22cb's test review 2, friction_62a9b270fb0f, increment_7b795e9622e0).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can add a test file on a branch, edit it in a later commit, give the report that later commit's diff with the branch's base, and read the file named new; and give it a commit git does not hold and read that the version could not be read."
+          }
+        },
+        {
+          "title": "20.70 · `quality kill … --name <title>` runs only the top-level test of that title in the test file, with nothing broken and with the break planted: red when it passes unbroken and fails or hangs planted, not red when it still passes, whatever the file's other tests do; the run is saved naming that test beside the break, so a later run naming another test of the file replaces neither its line nor its red evidence; a title that no top-level test passing with nothing broken carries is refused, naming it, with nothing planted and nothing saved",
+          "description": "A kill run took no test name, so killing one test of a long file ran all of it: 25 minutes for a 56-test file (friction_a3a6603c0bf1). The name is kept in the saved run's words for the break, so the QA ledger's table is unchanged (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a scratch checkout with a test file of several tests and read the answer, the saved runs, the next test brief's red evidence and the refusal."
+          }
+        },
+        {
+          "title": "20.71 · A kill run whose run with nothing broken meets its time limit before the test it is for has passed (the test --name gives, or any test of the file when none is named) is refused saying it did not finish, naming the test file and the limit and, when no test was named, --name, with nothing saved, and never answers not red; it still answers red when a test that did pass before the limit fails with the break planted",
+          "description": "A test the limit cut off dropped out of the tests that passed unbroken, so the run answered not red for a test it never ran, and that answer stayed as evidence under the hit (friction_a3a6603c0bf1). When the unbroken run timed out, a planted run that times out too is no sign of a hang, so only a test that passed unbroken and no longer passes makes it red (increment_ef11420b9b81).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the kill run a test run that times out unbroken and read the refusal, that nothing was saved, and the red answer when a test that passed before the limit fails planted."
+          }
+        },
+        {
+          "title": "20.72 · A line a test runs from a plain copy of a changed file, a script in a child process at another path with no source map, the file's name and exactly its length, credits that test as a line it runs from the file itself does; so its break runs that test and is caught, whether no test imports the file or the same test imports it too",
+          "description": "20.36 finds a copy only by its source map, and Node writes none for a plain .mjs run, so a break on scripts/test.mjs, which heavy-lock.test.mjs's 13.19 test runs from a copy, was reported untried though that test killed it (hits 8362 and 8373, friction_056d0315ab6d). V8's coverage of a script holds its length and the original's offsets, so name and length identify the copy; a renamed or changed copy is not matched (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose test copies a changed .mjs file to a temporary folder and runs the copy as a node child, once importing the file and once not, and read each break caught."
+          }
+        },
+        {
+          "title": "20.73 · A break in a changed file that no JavaScript or TypeScript test was seen to reach, by import or by running those that start a process, where Python tests stand in its package or plugin (or, for a file in none, anywhere in the checkout) and some Python file there starts a process, is not run, saying whether a test reaches the file is not known and naming those tests; never a survivor, nor recorded as a hit",
+          "description": "The report follows a child process by V8 coverage from JavaScript and TypeScript tests only. In SlopCodeBench's test_translator, Python tests ran a JavaScript runtime inlined into a generated program: 15 breaks were reported reached by no test and recorded as hits, 14 of them already caught (friction_056d0315ab6d, increment_b0046870b809). Python that starts no process cannot run the file, so its presence changes nothing.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose only tests are Python and start a process, and read the break not run with the reach not known and the tests named; and on one whose Python starts no process, and read it a survivor."
+          }
+        },
+        {
+          "title": "20.74 · An untried survivor, in a file no test was seen to reach, says its reach is not known, since no test the report can follow (a JavaScript or TypeScript one, by its imports or a node child process) was seen to reach the file, and names the tests it ran to see whether they load the file, when there were any; in the brief's report and in its hit, neither ever saying that no test reaches it",
+          "description": "A child started with an environment that drops NODE_V8_COVERAGE, one killed before it writes its coverage, a renamed copy, a shell command or another language's test leaves nothing the report can see, so 'reached by no test' claimed more than the run showed. It stays a hit, since coverage that shows nothing is evidence against reach (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report on a fixture whose one test runs the file in a child with no NODE_V8_COVERAGE, and on one with no candidate test, and read each survivor's report text and hit text."
+          }
+        },
+        {
+          "title": "20.75 · A break in a file no test imports is not run for lack of time, never an untried survivor, when the report's time runs out before every test that might load the file (20.21, 20.55) was run and none that ran loads it",
+          "description": "The measuring loop stopped at the deadline and the file was then reported reached by no test, though some of its candidate tests had never run (increment_b0046870b809).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the report with a clock whose time runs out before the candidate tests are measured, and read the break not run for lack of time and no survivor."
+          }
         }
       ]
     },
@@ -2902,7 +3166,7 @@
           }
         },
         {
-          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is not read), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
+          "title": "22.10 · The hand-written wait check also reads a tracked changed file under a testing/ folder that no src/ folder holds (a browser proof or capture script, which drives the app as a test does; a src/testing/ helper is the package's shared test support, such as a retry it exports, and is read for its temp-folder removals alone, 22.19), on the same lines and with the same exemptions as a file node:test runs as a test; and in every file it reads for waits, an awaited `.waitForTimeout(n)` (Playwright's bare sleep, `await page.waitForTimeout(250)`) with a non-zero delay is a bare sleep, naming waitUntil or quietFor, and a loop that awaits one inside is a loop that pauses to poll, naming waitUntil (ADR-1156 D5, ADR-1281 D4); a waitForTimeout of zero, one not awaited, and one in a string or comment are not trips.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change holding a testing/ script and a test file with Playwright sleeps, alone and inside a loop, and each exemption, and read which lines trip with the helper each names."
@@ -2970,6 +3234,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can feed a change whose files import each timers function under another name and wait on it, in loops and not, with each exemption, moved between files and with the name bound elsewhere, and read the tripping lines with the helper each names."
+          }
+        },
+        {
+          "title": "22.19 · The hand-written wait check also reads a tracked changed file under a testing/ folder that a src/ folder holds, however deep (a package's shared test support), for its temp-folder removals alone: an rm, rmSync, rmdir or rmdirSync of a folder the file made with mkdtemp trips at its line, naming removeTemp, wherever in the file it is written (a t.after or a process exit handler, for example), on the same lines and with the same exemptions as 22.4; a bare sleep or a polling loop there is not a trip (a retry such support exports is its own), and one sharing a line with such a removal leaves the removal's trip as it is; a file under src/ that node:test does not run and no testing/ folder holds is not read.",
+          "description": "From the test review of storytree increment_e78d35dcab75: at f9a0c9db, factory/plugins/session-manager/src/testing/private-home.ts made its home with mkdtempSync and removed it with its own rmSync in a process exit handler; the check read no helper under src/testing/, so it passed it and the part's trial restarted (increment_5481763640fa, ADR-1281 D4).",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed a change holding a src/testing/ helper with a removal, a sleep and a loop, and each exemption, and read which lines trip with the helper each names."
           }
         }
       ]
@@ -3180,19 +3452,19 @@
           }
         },
         {
-          "title": "25.11 · A rejection of a weakened-test hit marked as claiming it is no weakening at all is refused, and nothing written, unless the report that found it confirms the claim: each assertion the hit names gone is made word for word as often across the change's test files as on the default branch, or the test file's default-branch version passed its replay on the change's code; the refusal says to restore the test, reject the hit with its real reason for the reviewer to judge, or raise a question to the owner, and a confirmed claim is recorded with the report's confirmation and still goes to the next review to judge",
-          "description": "ADR-1469 D1 (question_cf4bc3c2c68b, option D without its citation requirement): about 399 of 924 rejections of weakened-test hits to 2026-12-04 said the hit was no weakening (\"a move\", \"still in the new test\"), and the Kimi lane's rejection of hit 6039 said so too (\"retained and strengthened, not dropped\"). A claim a reviewer believes is replaced by one the report checks with the two checks it already makes: the assertion counted word for word (25.9) and the old test replayed (25.3). The claim is marked on the answer (`quality answer <hit> rejected --no-weakening`, or quality_answer's noWeakening).",
+          "title": "25.11 · A rejection of a weakened-test hit marked as claiming it is no weakening at all is refused, and nothing written, unless the weakened-test report confirms the claim: in the report that found the hit, each assertion the hit names gone is made word for word as often across the change's test files as on the default branch, or the test file's default-branch version passed its replay on the change's code; or, for a fails-on-change hit, that version passed its replay in the change's newest report, an older report's pass never counting; the report's text names each test file whose default-branch version passed; the refusal says to restore the test, reject the hit with its real reason for the reviewer to judge, or raise a question to the owner, and a confirmed claim is recorded with the report's confirmation and still goes to the next review to judge",
+          "description": "ADR-1469 D1 (question_cf4bc3c2c68b, option D without its citation requirement): about 399 of 924 rejections of weakened-test hits to 2026-12-04 said the hit was no weakening (\"a move\", \"still in the new test\"), and the Kimi lane's rejection of hit 6039 said so too (\"retained and strengthened, not dropped\"). A claim a reviewer believes is replaced by one the report checks with the two checks it already makes: the assertion counted word for word (25.9) and the old test replayed (25.3). The claim is marked on the answer (`quality answer <hit> rejected --no-weakening`, or quality_answer's noWeakening). A fails-on-change hit is by definition unconfirmed in the report that found it, so hits 9841 and 9842, raised by a defect of the replay itself, could not be cleared once that defect was fixed (friction_654cc2b9e9a9); so a later run of the same report may confirm it, a default-branch version that passes its replay being what ADR-1572 D4 asks. The newest report alone decides is this contract's own rule, not the decision's: the change may have moved after an older pass.",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can answer a weakened-test hit rejected as no weakening where the report confirms it, and read it recorded with the confirmation and judged by the next review, and where it does not, read it refused with nothing written."
+            "reason": "A test can answer a weakened-test hit rejected as no weakening where the report confirms it, and read it recorded with the confirmation and judged by the next review, and where it does not, read it refused with nothing written; and answer a fails-on-change hit so after a later report passes its file, and after one that does not."
           }
         },
         {
-          "title": "25.12 · A replayed test file launches nothing real on the machine the report runs on: each replay runs with systemd-run, systemctl, claude and codex refused ahead of any other on its PATH, and with its user service bus pointing nowhere, so an old test that would start a unit or an agent starts none",
-          "description": "friction_cc9c87d451fd: increment_1805b4e2c381's review 1 replayed the old held-wake test of verbs.test.ts, which relied on --held to stop a launch and had no fake systemd-run; on the change's code it started a real question-prep unit running a real agent on the Mint box for 19 minutes, whose unit name then collided with the lane's live reading and sent two false Question prep failed FYIs. A replay runs a test the change no longer keeps, against code it was not written for, so nothing guards it from launching what it names. A test that puts its own fake ahead on PATH still reaches its fake.",
+          "title": "25.12 · A replayed test file launches nothing real on the machine the report runs on: each replay runs with systemd-run, systemctl, claude and codex refused ahead of any other on its PATH, with its user service bus pointing nowhere, and with no INVOCATION_ID, so an old test that would start a unit or an agent starts none, and code that starts its command through systemd-run only inside a systemd unit starts it plainly",
+          "description": "friction_cc9c87d451fd: increment_1805b4e2c381's review 1 replayed the old held-wake test of verbs.test.ts, which relied on --held to stop a launch and had no fake systemd-run; on the change's code it started a real question-prep unit running a real agent on the Mint box for 19 minutes, whose unit name then collided with the lane's live reading and sent two false Question prep failed FYIs. A replay runs a test the change no longer keeps, against code it was not written for, so nothing guards it from launching what it names. A test that puts its own fake ahead on PATH still reaches its fake. friction_654cc2b9e9a9: the replay kept the lane's INVOCATION_ID while refusing systemd-run, so services.test.mjs of agent-pool and of micks-agent-runner, whose code starts its command through systemd-run when that variable is set, failed its replay on origin/main's own code too, and was listed as failing on the change (hits 9841 and 9842).",
           "proof": {
             "by": "test-criterion",
-            "reason": "A test can run the weakened-test report on a change whose old test file spawns systemd-run, systemctl, claude and codex by name and writes out its user bus variables, with recording fakes of those names on the outer PATH, and read the recording empty and the bus variables pointing nowhere."
+            "reason": "A test can run the weakened-test report on a change whose old test file spawns systemd-run, systemctl, claude and codex by name and writes out its user bus variables and INVOCATION_ID, with recording fakes of those names on the outer PATH and INVOCATION_ID set outside, and read the recording empty, the bus variables pointing nowhere and INVOCATION_ID unset."
           }
         },
         {
@@ -3300,8 +3572,8 @@
           }
         },
         {
-          "title": "25.26 · A fails-on-change weakening recorded on the change before and not answered fixed is not recorded again when only the title of a failing test it quotes changed: the same file, as many failing tests in the same order, and each title unchanged or, under the same number, replacing one the file's default-branch version no longer holds, as the only title of that number there the earlier hit did not quote; one quoting any other failing test is recorded, and one folded in an amended-contract weakening (25.5) is read the same way",
-          "description": "increment_6bf91f49c908: test review 1 raised hit 8422 on packages/library/src/door/commands/commands.test.ts, rejected and accepted; the default branch then reworded test 17.37's title, and review 3 raised the same weakening as hit 8694, since a hit is known by its words and they quote the title (friction_3cda06503098). Where another test of that number, unquoted before, stands beside the new title, which one was retitled cannot be told, so it is recorded. The earlier titles are read from the hit's own words, so hits already in the ledger count.",
+          "title": "25.26 · A fails-on-change weakening recorded on the change before and not answered fixed is not recorded again when a later entry in the same file quotes a non-empty ordered subset of the earlier failing tests, each title unchanged or, under the same number, replacing one the file's default-branch version no longer holds, as the only title of that number there the earlier hit did not quote; one quoting any other failing test is recorded, and one folded in an amended-contract weakening (25.5) is read the same way",
+          "description": "increment_6bf91f49c908: test review 1 raised hit 8422 on packages/library/src/door/commands/commands.test.ts, rejected and accepted; the default branch then reworded test 17.37's title, and review 3 raised the same weakening as hit 8694, since a hit is known by its words and they quote the title (friction_3cda06503098). Where another test of that number, unquoted before, stands beside the new title, which one was retitled cannot be told, so it is recorded. The earlier titles are read from the hit's own words, so hits already in the ledger count. increment_454455c37e1b: test review 2 accepted hit 9483's rejection and its own take still raised hit 9484 on plugins/voice/src/door.test.ts, quoting a subset of the same tests in the same order and costing a third test review (friction_bad89f7d5d48).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can record hit 8422's weakening, take a second review whose report holds hit 8694's, and read nothing recorded, then read one recorded when the new title is another test's."
@@ -3313,6 +3585,30 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can move and rename modules a test file imports, repoint that file's imports, and read no weakening, then change the moved module's behaviour with a loosened assertion and read the replay naming the failing test."
+          }
+        },
+        {
+          "title": "25.28 · An assertion a paired test loses that some line of a list includes a text (assert or assert.ok on list.some((line) => line.includes(text)), or on list.includes(text) with the text a string) is not listed as removed when the change adds to that test an exact comparison of the whole list (deepEqual, deepStrictEqual, toEqual or toStrictEqual) with an array written out in the call, one item of which holds that text, or, for list.includes(text), is that text; one exact comparison replaces every such assertion whose text it holds, and one whose expected value holds the text in no item, that compares another list, or that the test already made before the change, replaces none",
+          "description": "The report matched a lost assertion to a new one by its subject, parts or shape, so assert.ok(log.some((line) => line.includes(\"connect ECONNREFUSED 127.0.0.1:5432\"))) tightened to assert.deepEqual(log, [\"...: connect ECONNREFUSED 127.0.0.1:5432\"]) read as removed with nothing replacing it, though every log the new one accepts the old one accepted; hit 9294 on increment_e7389f2078d0 cost a review and kept a redundant assertion. A text or an item may be a string or a template, a template's ${...} matching only the same expression. friction_1421210a3ee2, increment_37725454e74f.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose includes checks on a list become one exact comparison of that list and read no weakening, and read each check as removed when no item of the expected array holds its text or the comparison is on another list."
+          }
+        },
+        {
+          "title": "25.29 · An assertion a paired test loses is not listed as re-pinned when the test makes it on the same subject with the same matcher and an expected value spelled differently but strictly deep-equal to the old one, both worked out from the source alone: from literals, a leading minus, plus or not on one, arrays, objects and templates of them, and the calls map, flatMap, flat, concat, slice, reverse, sort without a comparator and join on an array and split, concat, slice, trim, toUpperCase and toLowerCase on a string, a map or flatMap callback being an arrow of plain parameters that returns one such expression; one whose value differs, or cannot be so worked out, is listed as before",
+          "description": "The report compared the two expected values' text, so [[\"library\", \"read\"], [\"question\", \"new\"]] respelled [\"library read\", \"question new\"].map((said) => said.split(\" \")) stood as re-pinned, and a no-weakening rejection could not be confirmed (25.11): hits 9471 and 9472 on increment_dad206be13ed cost three test reviews and a panel on two identical values. Nothing of the test is run: the values are read from its syntax, and any other name, call, operator, spread or regular expression leaves the value not worked out, so the hit stands. friction_41148fe8be66, increment_04a99406824b.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can scan a test whose expected value is respelled to an equal one and read no weakening, and read it re-pinned when the value differs or is built from a name or call the report cannot work out."
+          }
+        },
+        {
+          "title": "25.30 · A test of an edited file that fails on the change's code in its default-branch version is not listed as failing on the change when the change retitled it in that file, keeping its number, its words or an assertion, and the retitled test fails in the change's own version there too; a retitled test whose own version passes is still listed",
+          "description": "friction_82bfc9fe8a32 (hit 9830, increment_25af0288d767): a change to the title of the 5.1 test in packages/repo-checks/src/package-boundaries/package-boundaries.test.mjs alone was listed, because that test cannot pass in the replay's linked copy of the checkout in either version and 25.3 leaves out a test its own version also fails by its title. An old test is paired with one retitled test at most, as the scan of 25.1 and 25.2 pairs them: the same title first, then the same number, then the same words, then an assertion both make, and past the first never one whose title the default-branch version already had. One that keeps none of these reads as deleted there, and is still listed here. (increment_4ba882bdc23e)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can retitle a test, fail it in both versions and read nothing listed, then pass its own version and read it listed."
           }
         }
       ]

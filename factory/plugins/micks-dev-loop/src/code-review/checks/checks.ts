@@ -8,7 +8,7 @@ export interface Enforced {
 
 export type Slice = "code" | "test" | "plan";
 
-const PLAN_DECISION = { id: "decision_181eb2645edf", title: "A plan slice is reviewed when a lane claims an increment" } as const;
+const PLAN_DECISION = "decision_181eb2645edf";
 
 const TEST_PRINCIPLE = { id: "principle_049430a6e917", title: "Test creation principles" } as const;
 
@@ -53,7 +53,7 @@ export async function checks(library: Library): Promise<Check[]> {
       enforces,
       ...(check.fields.graduated === undefined ? {} : { graduated: check.fields.graduated }),
       ...(check.fields.projects === undefined ? {} : { projects: check.fields.projects }),
-      slice: enforces.some(({ id, title }) => id === PLAN_DECISION.id || title?.startsWith(PLAN_DECISION.title)) ? "plan" : enforces.some(({ id, title }) => id === TEST_PRINCIPLE.id || title === TEST_PRINCIPLE.title) ? "test" : "code",
+      slice: check.fields.links?.includes(PLAN_DECISION) ? "plan" : enforces.some(({ id, title }) => id === TEST_PRINCIPLE.id || title === TEST_PRINCIPLE.title) ? "test" : "code",
     };
   });
 }

@@ -1,4 +1,4 @@
-import { verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
+import { inProject, verb, VerbRefusal, type Verb, type VerbFamily, type VerbInputs } from "@storytree/library/verbs";
 
 import type { SessionVerbContext } from "../activity/verb-context.js";
 import { thisMachine, type LogReads } from "./activity-log.js";
@@ -40,7 +40,7 @@ const observe = verb({
 
 async function proofOf(context: SessionVerbContext, id: string): Promise<{ freshness: string }> {
   const record = await context.library.get(id);
-  if (record === null || record === undefined || record.type !== "contract") throw new VerbRefusal(`${id} is no contract: give the id of a contract proved by observability as proof.`);
+  if (record === null || record === undefined || record.type !== "contract") throw new VerbRefusal(`${id} is no contract${record ? "" : inProject(context.library.name)}: give the id of a contract proved by observability as proof.`);
   const proof = (record.fields as { proof?: { by: string; freshness?: string } }).proof;
   if (proof?.by !== "observability-as-proof" || proof.freshness === undefined) throw new VerbRefusal(`${id} is not proved by observability as proof, so a live reading does not prove it: its proof is ${proof?.by ?? "unstated"}.`);
   return { freshness: proof.freshness };

@@ -147,6 +147,52 @@ test("25.1 · an expected list that loses, changes or reorders an item, or whose
   assert.deepEqual(scanned(changes), each(changes, ["re-pinned"]));
 });
 
+const reread = (changes: Readonly<Record<string, readonly [string, string]>>) =>
+  Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, scanWeakenings({ [FILE]: asserted(before) }, { [FILE]: asserted(after) }).map(({ kind, what }) => ({ kind, what }))]));
+
+test("25.1 · an expected string or template differing only in spaces is listed as re-pinned, and an assertion whose subject holds a string or regular expression differing only in spaces is listed as removed", () => {
+  assert.deepEqual(reread({
+    string: ["assert.equal(label(), \"a  b\")", "assert.equal(label(), \"a b\")"],
+    "string, spaced inside brackets": ["assert.equal(label(), \"( a )\")", "assert.equal(label(), \"(a)\")"],
+    template: ["assert.equal(label(), `a  b`)", "assert.equal(label(), `a b`)"],
+    "string in the subject": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a b\"), 1)"],
+    "regular expression in the subject": ["assert.ok(/a  b/.test(label()))", "assert.ok(/a b/.test(label()))"],
+  }), {
+    string: [{ kind: "re-pinned", what: "`assert.equal(label(), \"a b\")` expects `\"a b\"` where it expected `\"a  b\"`" }],
+    "string, spaced inside brackets": [{ kind: "re-pinned", what: "`assert.equal(label(), \"(a)\")` expects `\"(a)\"` where it expected `\"( a )\"`" }],
+    template: [{ kind: "re-pinned", what: "`assert.equal(label(), `a b`)` expects ``a b`` where it expected ``a  b``" }],
+    "string in the subject": [{ kind: "removed", what: "`assert.equal(count(\"a  b\"), 1)` is reworded to `assert.equal(count(\"a b\"), 1)`" }],
+    "regular expression in the subject": [{ kind: "removed", what: "`assert.ok(/a  b/.test(label()))` is reworded to `assert.ok(/a b/.test(label()))`" }],
+  });
+});
+
+test("25.1 · a template whose one difference is a line break in place of a space is listed on one line with the break written as \\n, and a string only continued onto a second line by a backslash is not listed", () => {
+  assert.deepEqual(reread({
+    "line break": ["assert.equal(label(), `a b`)", "assert.equal(label(), `a\nb`)"],
+    "backslash continuation": ["assert.equal(count(\"a  b\"), 1)", "assert.equal(count(\"a \\\n b\"), 1)"],
+  }), {
+    "line break": [{ kind: "re-pinned", what: "`assert.equal(label(), `a\\nb`)` expects ``a\\nb`` where it expected ``a b``" }],
+    "backslash continuation": [],
+  });
+});
+
+test("25.1 · an assertion only re-indented, re-wrapped or given a trailing comma, with doubly spaced strings and regular expressions unchanged inside it, one only re-spaced inside a template's ${ }, and one whose unchanged multi-line templates are read with CRLF line ends are not listed", () => {
+  const multiline = "assert.equal(render(`x\ny`), `a  b\nc`)";
+  assert.deepEqual(reread({
+    "re-indented": ["assert.deepEqual(rows(\"a  b\"), [\n  \"c  d\"\n])", "assert.deepEqual(rows(\"a  b\"), [\n        \"c  d\"\n      ])"],
+    "re-wrapped with a trailing comma": ["assert.equal(label(\"a  b\"), \"c  d\")", "assert.equal(\n    label(\n      \"a  b\"\n    ),\n    \"c  d\",\n  )"],
+    "a regular expression re-wrapped": ["assert.ok(/a  b/.test(label()))", "assert.ok(\n    /a  b/.test(label()),\n  )"],
+    "code inside a template's ${ }": ["assert.equal(count(`a  b ${ x   +\n  y } c  d`), 2)", "assert.equal(count(`a  b ${x + y} c  d`), 2)"],
+    "CRLF line ends": [multiline, multiline.replaceAll("\n", "\r\n")],
+  }), {
+    "re-indented": [],
+    "re-wrapped with a trailing comma": [],
+    "a regular expression re-wrapped": [],
+    "code inside a template's ${ }": [],
+    "CRLF line ends": [],
+  });
+});
+
 function write(dir: string, files: Record<string, string>): void {
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
@@ -331,6 +377,63 @@ const oldFails = (before: string) => async (root: string, tests: readonly string
   const failing = readFileSync(join(root, tests[0]!), "utf8") === before ? [`${MOUNT_TEST}:5:1 7.1 · mounts each declared family`] : [];
   return { passed: failing.length === 0, ms: 1, failing };
 };
+
+const testsFailing = (failing: readonly string[]): TestRun => async (root, tests, _limit, _env, options) => {
+  const text = readFileSync(join(root, tests[0]!), "utf8");
+  const failed = failing.filter((title) => text.includes(`test("${title}"`) && (options?.names?.includes(title) ?? true)).map((title) => `${MOUNT_TEST}:5:1 ${title}`);
+  return { passed: failed.length === 0, ms: 1, failing: failed };
+};
+
+const mountTests = (...tests: (readonly [title: string, assertions: string])[]): string =>
+  [...MOUNT_HEAD, "const DECLARED = [\"a\", \"b\"];", ...tests.map(([title, assertions]) => `test("${title}", () => { ${assertions} });`)].join("\n") + "\n";
+
+async function listedFailing(before: string, after: string, failing: readonly string[]): Promise<string[]> {
+  const { dir, base } = editedCheckout(before, after);
+  try {
+    const report = await weakeningReport(dir, base, { run: testsFailing(failing) });
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual({ replayed: report.replayed, notRun: report.notRun }, { replayed: 1, notRun: [] });
+    return report.weakenings.filter(({ kind }) => kind === "fails-on-change").flatMap(({ quotes }) => quotes!.titles);
+  } finally {
+    await removeTemp(dir);
+  }
+}
+
+const WHOLE_LIST = "assert.deepEqual(mounted(), DECLARED);";
+const FIRST_ITEM = "assert.equal(mounted()[0], \"a\");";
+const SOMETHING = "assert.ok(mounted());";
+
+test("25.30 · a test retitled keeping its number, its words or an assertion is not listed when the retitled test fails in the change's own version too, and is listed when that one passes", async () => {
+  const retitles = {
+    "its number": ["7.1 · mounts each declared family", "7.1 · gives the whole list", SOMETHING],
+    "its words": ["7.1 · mounts each declared family", "8.4 · mounts each declared family", SOMETHING],
+    "an assertion": ["mounts each declared family", "holds the list in order", FIRST_ITEM],
+  } as const;
+  const listed: Record<string, { bothFail: string[]; ownPasses: string[] }> = {};
+  for (const [kept, [was, now, assertion]] of Object.entries(retitles)) {
+    const before = mountTests([was, `${WHOLE_LIST} ${FIRST_ITEM}`]);
+    const after = mountTests([now, assertion]);
+    listed[kept] = { bothFail: await listedFailing(before, after, [was, now]), ownPasses: await listedFailing(before, after, [was]) };
+  }
+  assert.deepEqual(listed, Object.fromEntries(Object.entries(retitles).map(([kept, [was]]) => [kept, { bothFail: [], ownPasses: [was] }])));
+});
+
+test("25.30 · an old test is paired with one retitled test at most, and never with a title the default-branch version had, so another old test under its number is still listed", async () => {
+  const first = "7.1 · mounts each declared family";
+  const second = "7.1 · puts a first";
+  const firstNow = "7.1 · gives the whole list";
+  const secondNow = "7.1 · leads with the letter a";
+  const before = mountTests([first, WHOLE_LIST], [second, FIRST_ITEM]);
+  assert.deepEqual({
+    "the other is gone": await listedFailing(before, mountTests([firstNow, SOMETHING]), [first, second, firstNow]),
+    "the other's own version passes": await listedFailing(before, mountTests([firstNow, SOMETHING], [secondNow, "assert.ok(mounted()[0]);"]), [first, second, firstNow]),
+    "the only other title is one the old version had": await listedFailing(before, mountTests([second, SOMETHING]), [first, second]),
+  }, {
+    "the other is gone": [second],
+    "the other's own version passes": [second],
+    "the only other title is one the old version had": [first],
+  });
+});
 
 test("25.3 · a file the change grows by an item in a list and changes otherwise too, or one either side of which parses only with errors recovered, is still listed when its origin/main version fails", async () => {
   const twice = (text: string) => text.replace("const DECLARED", "const SEEN = 1;\nconst SEEN = 2;\nconst DECLARED");
@@ -1433,7 +1536,7 @@ test("25.11 · a weakening whose lost assertion the change makes word for word a
   }
 });
 
-test("25.11 · a weakening whose test file's origin/main version passed its replay on the change's code carries confirms replayed, kept when its assertion is also made word for word, and none when its replay failed, timed out, or the weakening is a failing replay itself", async () => {
+test("25.11 · a weakening whose test file's origin/main version passed its replay on the change's code carries confirms replayed, kept when its assertion is also made word for word, and none when its replay failed, timed out, or the weakening is a failing replay itself, and the report names as passed only the files whose replay passed", async () => {
   const PINNED_BEFORE = lines(...HEAD, "test(\"8.7 · pinned\", () => { assert.equal(one(), 1); });");
   const { dir, base } = replayCheckout({
     [REPLAYED]: [lines(...HEAD, "test(\"8.6 · pair\", () => { assert.equal(one(), 1); assert.equal(five(), 5); });"), lines(...HEAD, "test(\"8.6 · pair\", () => { assert.equal(one(), 1); });")],
@@ -1458,6 +1561,7 @@ test("25.11 · a weakening whose test file's origin/main version passed its repl
       { file: PINNED, kind: "re-pinned", confirms: undefined },
       { file: REPLAYED, kind: "removed", confirms: "replayed" },
     ]);
+    assert.deepEqual(report.passed?.toSorted(), [BOTH, REPLAYED]);
   } finally {
     await removeTemp(dir);
   }
@@ -1466,16 +1570,20 @@ test("25.11 · a weakening whose test file's origin/main version passed its repl
 const SPLIT_FILE = "packages/demo/src/split.test.mjs";
 const SHOWN = (file: string, what: string, confirms?: "kept" | "replayed"): Weakening => ({ file, line: 1, kind: "removed", test: "8.1 · pair", what, ...(confirms === undefined ? {} : { confirms }) });
 
+async function keptAt(storytree: Parameters<typeof openReviews>[0], project: string, change: string, iteration: number, report: object): Promise<void> {
+  await (await storytree.ownDatabase(LEDGER_DATABASE)).query(
+    "INSERT INTO quality_mutations (project, change, iteration, report) VALUES ($1, $2, $3, $4) ON CONFLICT (project, change, iteration) DO UPDATE SET report = EXCLUDED.report",
+    [project, change, iteration, JSON.stringify(report)],
+  );
+}
+
 async function weakened(library: Library, storytree: Parameters<typeof openReviews>[0], weakenings: readonly Weakening[], read: string | ReturnType<typeof worktreeChange> = DIFF) {
   const increment = await plan(library);
   const reviews = await openReviews(storytree);
   await reviews.brief(library, increment, read);
   await reviews.take(library.name, increment, { review: 1, checks: [], contracts: [] });
   const report: WeakeningReport = { ran: true, weakenings, tests: [...new Set(weakenings.map(({ file }) => file))], edited: 1, replayed: 1, notRun: [], ms: 1 };
-  await (await storytree.ownDatabase(LEDGER_DATABASE)).query(
-    "INSERT INTO quality_mutations (project, change, iteration, report) VALUES ($1, $2, 1, $3) ON CONFLICT (project, change, iteration) DO UPDATE SET report = EXCLUDED.report",
-    [library.name, increment, JSON.stringify({ weakenings: { own: report, outside: [] } })],
-  );
+  await keptAt(storytree, library.name, increment, 1, { weakenings: { own: report, outside: [] } });
   const hits = await recordWeakenings(storytree, library.name, increment, 1);
   return { increment, reviews, hits: hits.filter(({ check }) => check === TEST_WEAKENING) };
 }
@@ -1651,7 +1759,85 @@ test("25.26 · hit 8422's weakening, rejected and accepted, is not recorded agai
   });
 });
 
-test("25.26 · a weakening is not recorded again when a quoted title is retitled beside an unchanged quoted test of its number, beside an unchanged title holding double quotes, or when both quoted titles are retitled", async () => {
+const HIT_9483_TITLES = [
+  "1.1 any path but /mcp/<secret>, /.well-known/* and a wrong secret included, is a bare 404, never 401, and starts no child",
+  "1.1 · the web request the door hands the MCP SDK for a served request is addressed http://127.0.0.1/mcp, never the secret route",
+  "1.2 on the secret route every method but POST is answered 405 with Allow: POST and an empty body",
+  "1.3 with caller ranges set, a missing, malformed or outside X-Forwarded-For last hop is 403 and runs no tool; one inside is served, whatever the caller wrote before it",
+  "1.4 a Host that is neither localhost nor configured is refused before any tool runs; a configured one is served",
+  "1.5 a body over 64 KB is answered 413, declared or found while reading, and the client sees 413 rather than a reset",
+  "1.21 a tool call whose arguments hold more than 100 elements is refused and starts no child, and a subscription stream is refused at once rather than held open",
+  "1.6 a JSON-RPC batch is answered 400 with error -32600 and runs none of its calls",
+  "1.7 at most 4 plain storytree reads run at once and 8 more wait; the rest are told the box is busy without a child",
+  "1.7 a library search child takes the search gate even when sent through the plain reads' gate, so a full gate of one kind neither refuses nor holds back the other kind's child",
+  "1.7 the defaults run 4 plain reads, 2 searches and 4 git children and queue 8, 4 and 8; each gate refuses the call past those at once, and a call queued at a full plain-read or search gate waits out one full command and its grace, then is refused",
+  "1.8 a child past its time limit is stopped and its call answers a tool error naming the limit, inside 60 s",
+  "1.8 a find's waits for a slot count against its search limit, so a queued find still answers by that limit",
+  "1.8 · a stopped child whose grandchild still holds its pipes open is not waited for: the run settles while the grandchild lives",
+  "5.16 · a door write from a checkout that names no project, a note kept or the point he last heard, sends no --project",
+  "1.9 a caller hanging up stops its running child, even one ignoring SIGTERM, takes a waiting call out of the queue, and frees its slot",
+  "1.25 four reads sent through one batch start one storytree child and are answered as the same reads run alone, the child holding the one storytree slot until the batch ends",
+  "1.25 a read in a batch past its time limit, or its call's deadline, answers as timed out by that limit while the batch's other reads still answer, and ending the batch stops the child and the slow read with it",
+  "1.25 a read in a batch whose output passes maxBytes answers truncated to those bytes as a lone child's does, and the batch's next read still answers",
+  "1.25 aborting the batch's signal, a caller hanging up, stops the batch child and the reads running in it, answers them as aborted and frees the storytree slot",
+  "1.25 a Children with spares on starts one `storytree batch` child on keepSpare before any call and never a second however often it is asked, and the waiting spare holds no storytree slot",
+  "1.25 the counts call's four reads go to the waiting spare, no new child starting during the call, each answered as the same read run alone, and the child holds the one storytree slot from the take until the call ends",
+  "1.25 a counts call's caller hanging up stops the spare it took and the read running in it, answers that read as aborted and frees the storytree slot",
+  "1.25 a counts call whose caller has already hung up gets its read refused as cancelled, the waiting spare is stopped, and no storytree slot is held",
+  "1.25 a spare whose child exited before the counts call is not used: the call starts a fresh batch child, its reads still answer, and no read goes to the dead one",
+  "1.25 closing the Children stops the waiting spare",
+  "1.25 a door started warm has one batch child waiting before any call; its catch_up counts go to that child, the next spare starting only after the call has answered, never two waiting; and closing the door stops the waiting one",
+  "1.10 an idle connection stays open for 100 s: the door keeps the socket and tells the caller it will for 100 s",
+  "1.10 · an event-stream answer's headers reach the caller while its call is still running, before any of its body",
+  "1.11 the door refuses to start, with one plain line and exit 1, on a bad secret, an unreadable repository or a range that is not a CIDR",
+  "1.12 a child gets an argument array with no shell, runs in the door's repository and inherits only PATH, HOME, LANG, TZ, STORYTREE_HOME and the system's temp and Windows basics",
+  "1.13 every child runs as the day's voice session (voice-YYYY-MM-DD) and no other harness's session",
+  "1.14 the log holds one line per request (method, tool, status, time, caller) and never the secret, the path or a tool's arguments",
+  "1.23 stopping the door refuses new connections and closes an idle one at once, while a call already running still answers in full, and close() resolves only after it",
+  "1.23 a call still running when the grace ends is closed and its child stopped, close() resolving after the grace and long before the call would have ended; the default grace is 30 s",
+  "1.23 a stopped door's process exits only after the call it was answering has answered, however long that takes inside the grace, with exit code 0",
+  "1.24 once the door listens it makes one library read, arc waits --project all, and no other, so the first call is not cold",
+  "1.24 a warming read that fails is one log line and the door keeps listening and keeps answering",
+  "1.24 a warming read that is still running does not hold the door's first call",
+  "4.19 with VOICE_ACTIVITY naming a file, the door writes there the calls running on its route, rising during calls and falling after, and when it last answered one; a request off its route moves neither",
+  "4.23 · a door that cannot write its serving file logs why and still serves",
+  "4.23 · with VOICE_ACTIVITY naming a file, a door run through a link writes beside it, once it listens, the folder its code is really in, its port and when it began listening; the check takes it as answering only for that folder, a file written since, and a port that answers 404",
+];
+const HIT_9484_TITLES = [
+  "1.1 any path but /mcp/<secret>, /.well-known/* and a wrong secret included, is a bare 404, never 401, and starts no child",
+  "1.7 a library search child takes the search gate even when sent through the plain reads' gate, so a full gate of one kind neither refuses nor holds back the other kind's child",
+  "1.7 the defaults run 4 plain reads, 2 searches and 4 git children and queue 8, 4 and 8; each gate refuses the call past those at once, and a call queued at a full plain-read or search gate waits out one full command and its grace, then is refused",
+  "1.8 · a stopped child whose grandchild still holds its pipes open is not waited for: the run settles while the grandchild lives",
+  "5.16 · a door write from a checkout that names no project, a note kept or the point he last heard, sends no --project",
+  "1.9 a caller hanging up stops its running child, even one ignoring SIGTERM, takes a waiting call out of the queue, and frees its slot",
+  "1.25 four reads sent through one batch start one storytree child and are answered as the same reads run alone, the child holding the one storytree slot until the batch ends",
+  "1.25 a read in a batch past its time limit, or its call's deadline, answers as timed out by that limit while the batch's other reads still answer, and ending the batch stops the child and the slow read with it",
+  "1.25 a read in a batch whose output passes maxBytes answers truncated to those bytes as a lone child's does, and the batch's next read still answers",
+  "1.25 aborting the batch's signal, a caller hanging up, stops the batch child and the reads running in it, answers them as aborted and frees the storytree slot",
+  "1.25 a Children with spares on starts one `storytree batch` child on keepSpare before any call and never a second however often it is asked, and the waiting spare holds no storytree slot",
+  "1.25 the counts call's four reads go to the waiting spare, no new child starting during the call, each answered as the same read run alone, and the child holds the one storytree slot from the take until the call ends",
+  "1.25 a counts call's caller hanging up stops the spare it took and the read running in it, answers that read as aborted and frees the storytree slot",
+  "1.25 a counts call whose caller has already hung up gets its read refused as cancelled, the waiting spare is stopped, and no storytree slot is held",
+  "1.25 a spare whose child exited before the counts call is not used: the call starts a fresh batch child, its reads still answer, and no read goes to the dead one",
+  "1.25 closing the Children stops the waiting spare",
+  "1.10 · an event-stream answer's headers reach the caller while its call is still running, before any of its body",
+  "1.11 the door refuses to start, with one plain line and exit 1, on a bad secret, an unreadable repository or a range that is not a CIDR",
+  "1.23 a stopped door's process exits only after the call it was answering has answered, however long that takes inside the grace, with exit code 0",
+  "1.24 once the door listens it makes one library read, arc waits --project all, and no other, so the first call is not cold",
+  "1.24 a warming read that fails is one log line and the door keeps listening and keeps answering",
+  "1.24 a warming read that is still running does not hold the door's first call",
+  "4.23 · with VOICE_ACTIVITY naming a file, a door run through a link writes beside it, once it listens, the folder its code is really in, its port and when it began listening; the check takes it as answering only for that folder, a file written since, and a port that answers 404",
+];
+
+test("25.26 · hit 9483's weakening, rejected and accepted, is not recorded again as hit 9484's, whose failing-test quotes are an ordered subset with earlier-only quotes before, between and after them", async () => {
+  await withLibrary(async (library, storytree) => {
+    const file = "plugins/voice/src/door.test.ts";
+    const { later } = await afterAccepted(library, storytree, [failsOn(HIT_9483_TITLES, HIT_9483_TITLES, file)], [failsOn(HIT_9484_TITLES, HIT_9484_TITLES, file)]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test("25.26 · a weakening is not recorded again when a quoted title is retitled beside an unchanged quoted test of its number, beside an unchanged title holding double quotes, when both quoted titles are retitled, or when its later quotes are an ordered subset", async () => {
   await withLibrary(async (library, storytree) => {
     const quoted = "17.19 · library new decision refuses with no authority, naming \"adr new\"";
     const refusesNow = "17.19 · library new decision refuses an accepted decision with no authority";
@@ -1659,6 +1845,8 @@ test("25.26 · a weakening is not recorded again when a quoted title is retitled
       "a quoted test of the same number still held": [failsOn([ONE_LINE_THEN, SIBLING]), failsOn([ONE_LINE_NOW, SIBLING])],
       "an unchanged title holding double quotes": [failsOn([quoted, ONE_LINE_THEN]), failsOn([quoted, ONE_LINE_NOW])],
       "both quoted titles retitled": [failsOn([REFUSES, ONE_LINE_THEN]), failsOn([refusesNow, ONE_LINE_NOW])],
+      "one failing test fewer": [failsOn([REFUSES, ONE_LINE_THEN]), failsOn([ONE_LINE_NOW])],
+      "one failing test fewer, the dropped one after the retitled one": [failsOn([ONE_LINE_THEN, REFUSES]), failsOn([ONE_LINE_NOW])],
     };
     const recorded: Record<string, string[]> = {};
     for (const [name, [first, second]] of Object.entries(cases)) recorded[name] = recordedFiles((await afterAccepted(library, storytree, [first], [second])).later);
@@ -1666,7 +1854,40 @@ test("25.26 · a weakening is not recorded again when a quoted title is retitled
   });
 });
 
-test("25.26 · a weakening is still recorded when it quotes another failing test (another number, one more, one fewer, swapped, unnumbered, a sibling of a title still held, or one of two unquoted titles of its number), is on another file, or repeats one answered fixed", async () => {
+const MOVES = `5.19 · moves are not [{"from", "to"}] is refused`;
+const NO_ROOM = "5.19 · a move naming no room is refused";
+const NO_ROOM_NOW = "5.19 · a move naming no room or target is refused";
+
+test(`25.26 · a weakening is not recorded again when an unchanged quoted title holds '", "', quoted beside a retitled one`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES, ONE_LINE_NOW], [MOVES, NO_ROOM, ONE_LINE_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when its only quoted title is an unchanged one holding '", "', a subset of the earlier quotes`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([MOVES], [MOVES, NO_ROOM, ONE_LINE_THEN])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is not recorded again when a title is retitled and the other test of its number the earlier hit quoted holds '", "'`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, NO_ROOM])], [failsOn([NO_ROOM_NOW], [MOVES, NO_ROOM_NOW])]);
+    assert.deepEqual(later.map(({ found }) => found), []);
+  });
+});
+
+test(`25.26 · a weakening is still recorded when its quoted title is only the part before '", "' of a title the earlier hit quoted`, async () => {
+  await withLibrary(async (library, storytree) => {
+    const fragment = `5.19 · moves are not [{"from`;
+    const { later } = await afterAccepted(library, storytree, [failsOn([MOVES, ONE_LINE_THEN])], [failsOn([fragment], [MOVES, fragment, ONE_LINE_THEN])]);
+    assert.deepEqual(recordedFiles(later), [COMMANDS_TEST]);
+  });
+});
+
+test("25.26 · a weakening is still recorded when it quotes another failing test (another number, one more, swapped, unnumbered, a sibling of a title still held, or one of two unquoted titles of its number), is on another file, or repeats one answered fixed", async () => {
   await withLibrary(async (library, storytree) => {
     const earlier = failsOn([REFUSES, ONE_LINE_THEN]);
     const retitled = failsOn([REFUSES, ONE_LINE_NOW]);
@@ -1675,8 +1896,6 @@ test("25.26 · a weakening is still recorded when it quotes another failing test
     const cases: Record<string, [Weakening, Weakening | Weakening[], ("accepted" | "fixed")?]> = {
       "another number, a prefix of the retitled one's": [earlier, failsOn([REFUSES, shorter])],
       "one failing test more": [earlier, failsOn([REFUSES, ONE_LINE_NOW, extra])],
-      "one failing test fewer": [earlier, failsOn([ONE_LINE_NOW])],
-      "one failing test fewer, the dropped one after the retitled one": [failsOn([ONE_LINE_THEN, REFUSES]), failsOn([ONE_LINE_NOW])],
       "the two in the other order": [earlier, failsOn([ONE_LINE_NOW, REFUSES])],
       "the earlier title still held while its sibling fails": [earlier, failsOn([REFUSES, SIBLING], [REFUSES, ONE_LINE_THEN, SIBLING])],
       "two unquoted titles of its number held": [earlier, failsOn([REFUSES, ONE_LINE_NOW], [REFUSES, ONE_LINE_NOW, SIBLING])],
@@ -1779,6 +1998,56 @@ test("25.11 · a rejection marked no weakening is recorded with the report's con
   });
 });
 
+const passing = (weakenings: readonly Weakening[], tests: readonly string[], passed: readonly string[]): WeakeningReport => ({ ran: true, weakenings, tests, passed, edited: tests.length, replayed: tests.length, notRun: [], ms: 1 });
+
+test("25.11 · a fails-on-change hit rejected and not accepted is refused as no weakening, with nothing written, while the change's newest weakened-test report does not pass its file, and once it does is recorded with the confirmation, still standing and judged by the next review; a later pass clears no other kind of hit", async () => {
+  await withLibrary(async (library, storytree) => {
+    const fails: Weakening = { file: FROM, line: 1, kind: "fails-on-change", test: "8.1 · pair", what: `${FROM}'s origin/main version fails on the change's code: "8.1 · pair", so the change alters what it protected` };
+    const { increment, reviews, hits: [failing, removed] } = await weakened(library, storytree, [fails, SHOWN(TO, "`assert.equal(five(), 5)` is gone")]);
+    const ledger = await openLedger(storytree);
+    const row = async (id: number) => (await ledger.rows(library.name)).hits.find((hit) => hit.id === id)!;
+    const claim = (id: number) => ledger.answer(library.name, id, { answer: "rejected", reason: "the replay passes now", noWeakening: true });
+    const unconfirmed = (error: unknown) => /restore/.test((error as Error).message) && /real reason/.test((error as Error).message) && /owner/.test((error as Error).message);
+    const refuses = async (id: number, why: string) => {
+      const was = await row(id);
+      await assert.rejects(claim(id), unconfirmed, why);
+      assert.deepEqual(await row(id), was, why);
+    };
+    const kept = (iteration: number, own: WeakeningReport, outside: readonly { folder: string; report: WeakeningReport }[] = []) => keptAt(storytree, library.name, increment, iteration, { weakenings: { own, outside } });
+    await ledger.answer(library.name, failing!.id, { answer: "rejected", reason: "the replay was broken" });
+    await ledger.answer(library.name, removed!.id, { answer: "rejected", reason: "the decision moved it" });
+
+    await kept(2, passing([fails], [FROM, TO], [TO]));
+    await refuses(failing!.id, "the newest report still lists the file as failing");
+    await kept(3, passing([], [FROM, TO], [FROM, TO]));
+    await kept(4, passing([], [FROM, TO], [TO]));
+    await refuses(failing!.id, "only an older report passed the file, and the newest did not replay it");
+    await kept(5, passing([], [TO], [TO]));
+    await refuses(failing!.id, "the newest report no longer lists the file");
+    await kept(6, passing([], [FROM], [FROM]), [{ folder: "/outside", report: passing([], [FROM], []) }]);
+    await refuses(failing!.id, "one report of the newest lists the file and does not pass it");
+
+    await kept(7, passing([], [FROM, TO], [FROM, TO]), [{ folder: "/outside", report: passing([], [TO], [TO]) }]);
+    await keptAt(storytree, library.name, increment, 8, {});
+    await refuses(removed!.id, "a later pass confirms a fails-on-change hit only");
+    await claim(failing!.id);
+    const confirmed = await row(failing!.id);
+    assert.deepEqual([confirmed.answer, confirmed.claim, confirmed.accepted], ["rejected", "no-weakening", false]);
+    assert.match(confirmed.reason!, /^the replay passes now\. .*origin\/main version passes on the change's code/);
+    const both = [failing!.id, removed!.id].sort();
+    assert.deepEqual((await reviews.standing(library.name, increment)).map(({ id }) => id).sort(), both);
+    assert.deepEqual([...(await reviews.brief(library, increment, DIFF)).judge].sort(), both);
+  });
+});
+
+test("25.11 · the weakened-test report's text gives one line for each test file whose origin/main version passed its replay, saying it passes on the change's code, whether or not the report lists a weakening", () => {
+  for (const weakenings of [[], [SHOWN(TO, "`assert.equal(five(), 5)` is gone")]]) {
+    const text = weakeningText(passing(weakenings, [FROM, TO, DROPPED], [FROM, DROPPED]));
+    const said = text.split("\n").filter((line) => /origin\/main(?:'s)? version passes on the change's code/.test(line) && line.includes(".test.mjs"));
+    assert.deepEqual(said.map((line) => [FROM, TO, DROPPED].filter((file) => line.includes(file)).join()).sort(), [DROPPED, FROM], text);
+  }
+});
+
 test("25.11 · a weakened-test hit a brief set apart as another branch's, answered rejected as no weakening, is confirmed by the report that found it and recorded with the confirmation", async () => {
   await withLibrary(async (library, storytree) => {
     const dir = branchCheckout();
@@ -1840,9 +2109,16 @@ test("25.4 · the weakened-test report and each weakening hit tell the reviewer 
   });
 });
 
+test("25.4 · the weakened-test report's recording sentence says an entry whose earlier hit was rejected and that rejection accepted is listed but not raised again", () => {
+  const found = SHOWN(FROM, "`assert.equal(two(), 2)` is gone");
+  const report: WeakeningReport = { ran: true, weakenings: [found], tests: [FROM], edited: 1, replayed: 1, notRun: [], ms: 1 };
+  const text = weakeningText(report);
+  assert.ok(text.includes("Each is recorded as a hit with this review for the implementer to answer, or, when its earlier hit was rejected and that rejection accepted, is listed but not raised again: restore the test, or reject the hit with the reason behind it."), text);
+});
+
 const LAUNCHERS = ["systemd-run", "systemctl", "claude", "codex"];
 
-test("25.12 · a replayed test file launches nothing real on the machine the report runs on: systemd-run, systemctl, claude and codex are refused ahead of any other on its PATH, and its user service bus points nowhere", { skip: process.platform === "win32" && "platform:posix: the launchers, refusing and fake, are shell scripts" }, async () => {
+test("25.12 · a replayed test file launches nothing real on the machine the report runs on: systemd-run, systemctl, claude and codex are refused ahead of any other on its PATH, its user service bus points nowhere, and it names no systemd unit (no INVOCATION_ID)", { skip: process.platform === "win32" && "platform:posix: the launchers, refusing and fake, are shell scripts" }, async () => {
   const fakes = mkdtempSync(join(tmpdir(), "qa-weakening-fakes-"));
   const outer = mkdtempSync(join(tmpdir(), "qa-weakening-outer-"));
   const recording = join(outer, "recording");
@@ -1859,7 +2135,7 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
     `test("9.1 · launches", () => {`,
     `  for (const name of ${JSON.stringify(LAUNCHERS)}) spawnSync(name, ["--version"], { stdio: "ignore" });`,
     `  const refused = spawnSync("systemd-run", ["--version"], { encoding: "utf8" });`,
-    `  writeFileSync(${JSON.stringify(written)}, JSON.stringify({ path: process.env.PATH ?? null, status: refused.status, error: refused.error?.code ?? null, stderr: refused.stderr ?? null, runtime: process.env.XDG_RUNTIME_DIR ?? null, bus: process.env.DBUS_SESSION_BUS_ADDRESS ?? null }));`,
+    `  writeFileSync(${JSON.stringify(written)}, JSON.stringify({ path: process.env.PATH ?? null, status: refused.status, error: refused.error?.code ?? null, stderr: refused.stderr ?? null, runtime: process.env.XDG_RUNTIME_DIR ?? null, bus: process.env.DBUS_SESSION_BUS_ADDRESS ?? null, unit: process.env.INVOCATION_ID ?? null }));`,
     "});",
   ].join("\n") + "\n";
   const dir = mkdtempSync(join(tmpdir(), "qa-weakening-launch-"));
@@ -1872,16 +2148,17 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
   rmSync(join(dir, "packages/demo/src/launch.test.mjs"));
   git("add", "-A");
   git("commit", "-qm", "change");
-  const was = { path: process.env["PATH"], runtime: process.env["XDG_RUNTIME_DIR"], bus: process.env["DBUS_SESSION_BUS_ADDRESS"] };
+  const was = { path: process.env["PATH"], runtime: process.env["XDG_RUNTIME_DIR"], bus: process.env["DBUS_SESSION_BUS_ADDRESS"], unit: process.env["INVOCATION_ID"] };
   try {
     process.env["PATH"] = `${fakes}${delimiter}${was.path ?? ""}`;
     process.env["XDG_RUNTIME_DIR"] = outer;
     process.env["DBUS_SESSION_BUS_ADDRESS"] = `unix:path=${join(outer, "bus")}`;
+    process.env["INVOCATION_ID"] = "0123456789abcdef0123456789abcdef";
     const report = await weakeningReport(dir, base, { budgetMs: 10 * 60_000 });
     assert.ok(report.ran, JSON.stringify(report));
     assert.equal(report.replayed, 1, JSON.stringify(report));
     assert.ok(existsSync(written), "the replay wrote out nothing");
-    const seen = JSON.parse(readFileSync(written, "utf8")) as { path: string | null; status: number | null; error: string | null; stderr: string | null; runtime: string | null; bus: string | null };
+    const seen = JSON.parse(readFileSync(written, "utf8")) as { path: string | null; status: number | null; error: string | null; stderr: string | null; runtime: string | null; bus: string | null; unit: string | null };
     assert.equal(existsSync(recording) ? readFileSync(recording, "utf8") : "", "");
     assert.equal(seen.error, null, `systemd-run could not be reached: ${seen.error}`);
     assert.ok(seen.status !== null && seen.status !== 0, `systemd-run was not refused: ${seen.status}`);
@@ -1894,8 +2171,9 @@ test("25.12 · a replayed test file launches nothing real on the machine the rep
     assert.notEqual(seen.bus, `unix:path=${join(outer, "bus")}`);
     const socket = /^unix:path=([^,]+)/.exec(seen.bus ?? "")?.[1];
     assert.ok(socket === undefined || !existsSync(socket), `DBUS_SESSION_BUS_ADDRESS ${seen.bus} names a socket that exists`);
+    assert.equal(seen.unit, null, `the replay names the systemd unit ${seen.unit}`);
   } finally {
-    for (const [name, value] of [["PATH", was.path], ["XDG_RUNTIME_DIR", was.runtime], ["DBUS_SESSION_BUS_ADDRESS", was.bus]] as const) {
+    for (const [name, value] of [["PATH", was.path], ["XDG_RUNTIME_DIR", was.runtime], ["DBUS_SESSION_BUS_ADDRESS", was.bus], ["INVOCATION_ID", was.unit]] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
@@ -2557,6 +2835,14 @@ test("25.22 · a same-file function called in an argument of the second helper's
 const removedFrom = (before: string, after: string): { kind: string; test: string }[] => scanWeakenings({ [FILE]: before }, { [FILE]: after }).map(({ kind, test: title }) => ({ kind, test: title }));
 const lostIn = (title: string) => [{ kind: "removed", test: title }];
 
+test("25.1 · an assertion moved into a same-file helper whose second helper returns an expression with a string differing only in spaces is listed as removed, and one whose string is unchanged is not", () => {
+  const moved = (spaced: string) => removedFrom(
+    opensBefore("assert.deepEqual([...host.querySelectorAll(\".a  .b\")].map((n) => n.id), [\"c\"]);"),
+    opensAfter(returning(`[...stage.host.querySelectorAll("${spaced}")].map((n) => n.id)`), "assert.deepEqual(shownSections(stage), [\"c\"]);"),
+  );
+  assert.deepEqual({ unchanged: moved(".a  .b"), respaced: moved(".a .b") }, { unchanged: [], respaced: lostIn(OPENS_TITLE) });
+});
+
 test("25.22 · the two-helper move is followed with two second helpers in one subject, a held assertion laid over lines, an awaited second helper that is not async, and empty or bare-return functions beside it", () => {
   const hidden = ["function hiddenSections(stage) {", "  return stage.host.hidden;", "}"].join("\n");
   const stubs = ["const noop = () => {};", "function halt() {", "  return;", "}"].join("\n");
@@ -2833,4 +3119,258 @@ test("25.25 · a test brief's weakened-test report that gives up waiting for a s
   } finally {
     await removeTemp(dir);
   }
+});
+
+const logging = (assertions: readonly string[]): string => ["test(\"3.1 · logs\", () => {", ...assertions.map((assertion) => `  ${assertion};`), "});"].join("\n") + "\n";
+const listedFor = (before: readonly string[], after: readonly string[]): string[] => scanWeakenings({ [FILE]: logging(before) }, { [FILE]: logging(after) }).map(({ what }) => what);
+const listedForEach = (changes: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [before, after]]) => [change, listedFor(before, after)]));
+const someLine = (text: string, list = "log"): string => `assert.ok(${list}.some((line) => line.includes(${text})))`;
+const goneUnreplaced = (assertion: string, subject = assertion.slice(assertion.indexOf("(") + 1, assertion.lastIndexOf(")"))): string => `\`${assertion}\` is gone, and no assertion on \`${subject}\` replaces it`;
+const DISK_FULL = someLine("\"disk full\"");
+const WHOLE_LOG = "assert.deepEqual(log, [\"started\", \"error: disk full\"])";
+
+test("25.28 · an includes check on a list, replaced by an added deepEqual, deepStrictEqual, toEqual or toStrictEqual of that list with an array one item of which holds the text, or for list.includes(text) is the text, is not listed as removed", () => {
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    "some, deepEqual": [[DISK_FULL], [WHOLE_LOG]],
+    "bare assert, deepStrictEqual": [["assert(log.some((entry) => entry.includes(\"disk full\")))"], ["assert.deepStrictEqual(log, [\"error: disk full\", \"stopped\"])"]],
+    "some with a message, expect toEqual": [["assert.ok(log.some((line) => line.includes(\"disk full\")), \"the error is logged\")"], ["expect(log).toEqual([\"error: disk full\"])"]],
+    "toStrictEqual on a property": [[someLine("\"disk full\"", "run.log")], ["expect(run.log).toStrictEqual([\"error: disk full\"])"]],
+    "the text written with other quotes": [[someLine("'no \"tmp\" folder'")], ["assert.deepEqual(log, [\"error: no \\\"tmp\\\" folder\"])"]],
+    "a text within a template item's own words": [[DISK_FULL], ["assert.deepEqual(log, [`${level}: disk full`])"]],
+    "a template with the same expression": [[someLine("`took ${ms} ms`")], ["assert.deepEqual(log, [`job took ${ms} ms in all`])"]],
+    "list.includes, the text an item": [["assert.ok(log.includes(\"a\"))"], ["assert.deepEqual(log, [\"b\", \"a\"])"]],
+    "list.includes of a template, the template an item": [["assert(log.includes(`took ${ms} ms`))"], ["assert.deepEqual(log, [`took ${ms} ms`])"]],
+  };
+  assert.deepEqual(listedForEach(changes), Object.fromEntries(Object.keys(changes).map((change) => [change, []])));
+});
+
+test("25.28 · one added exact comparison replaces every includes check whose text one of its items holds, even where it also re-pins an older comparison, and each check it does not answer is still listed as removed", () => {
+  const started = someLine("\"started\"");
+  const stopped = someLine("\"stopped\"");
+  const other = someLine("\"disk full\"", "seen");
+  const split = someLine("\"started error\"");
+  const contained = "assert.ok(log.includes(\"disk full\"))";
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    "two checks": [[started, DISK_FULL], [WHOLE_LOG]],
+    "a text no item holds": [[started, stopped, DISK_FULL], [WHOLE_LOG]],
+    "a text spread over two items": [[DISK_FULL, split], ["assert.deepEqual(log, [\"started\", \"error: disk full\"])"]],
+    "a check on another list": [[DISK_FULL, other], [WHOLE_LOG]],
+    "list.includes of a text an item only contains": [[DISK_FULL, contained], [WHOLE_LOG]],
+    "a re-pinned comparison": [["assert.deepEqual(log, [\"disk full\"])", DISK_FULL], [WHOLE_LOG]],
+  };
+  assert.deepEqual(listedForEach(changes), {
+    "two checks": [],
+    "a text no item holds": [goneUnreplaced(stopped)],
+    "a text spread over two items": [goneUnreplaced(split)],
+    "a check on another list": [goneUnreplaced(other)],
+    "list.includes of a text an item only contains": [goneUnreplaced(contained)],
+    "a re-pinned comparison": ["`assert.deepEqual(log, [\"started\", \"error: disk full\"])` expects `[\"started\", \"error: disk full\"]` where it expected `[\"disk full\"]`"],
+  });
+});
+
+test("25.28 · an includes check is still listed as removed where the only comparison holding its text was already in the test, is in another test, is not an exact one of that list with an array written out in the call, or holds the text in no item's own words, or where the check is negated, is held to false by equal or toBe, is not that some line of the list includes the text, gives includes a second argument or the some callback a second parameter, or is list.includes of a value that is not a string or template", () => {
+  const unchanged: Record<string, readonly [string, readonly string[]]> = {
+    "a comparison the test already made": [DISK_FULL, [WHOLE_LOG]],
+  };
+  const replacing: Record<string, readonly [string, string]> = {
+    "another list": [DISK_FULL, "assert.deepEqual(run.log, [\"error: disk full\"])"],
+    "a partial comparison": [DISK_FULL, "assert.partialDeepStrictEqual(log, [\"error: disk full\"])"],
+    "a negated comparison": [DISK_FULL, "expect(log).not.toEqual([\"error: disk full\"])"],
+    "an array named elsewhere": [DISK_FULL, "assert.deepEqual(log, DISK_FULL_LOG)"],
+    "the text only in a call's argument": [DISK_FULL, "assert.deepEqual(log, [render(\"disk full\")])"],
+    "the text only in a template's expression": [DISK_FULL, "assert.deepEqual(log, [`error: ${reason(\"disk full\")}`])"],
+    "a template with another expression": [someLine("`took ${ms} ms`"), "assert.deepEqual(log, [`took ${ms + 1} ms`])"],
+    "a negated check": ["assert.ok(!log.some((line) => line.includes(\"disk full\")))", WHOLE_LOG],
+    "every line": ["assert.ok(log.every((line) => line.includes(\"disk full\")))", WHOLE_LOG],
+    "another value includes the text": ["assert.ok(log.some((line) => other.includes(\"disk full\")))", WHOLE_LOG],
+    "list.includes from a position": ["assert.ok(log.includes(\"error: disk full\", 1))", WHOLE_LOG],
+    "a line's includes from a position": ["assert.ok(log.some((line) => line.includes(\"disk full\", 7)))", WHOLE_LOG],
+    "a callback reading the line's index": ["assert.ok(log.some((line, at) => line.includes(`step ${at}`)))", "assert.deepEqual(log, [`step ${at}`])"],
+    "list.includes of a value": ["assert.ok(log.includes(first))", "assert.deepEqual(log, [first])"],
+  };
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    ...Object.fromEntries(Object.entries(unchanged).map(([change, [lost, kept]]) => [change, [[lost, ...kept], kept] as const])),
+    ...Object.fromEntries(Object.entries(replacing).map(([change, [lost, added]]) => [change, [[lost], [added]] as const])),
+  };
+  const lost = Object.entries({ ...unchanged, ...replacing }).map(([change, [assertion]]) => [change, [goneUnreplaced(assertion)]]);
+  assert.deepEqual(listedForEach(changes), Object.fromEntries(lost));
+  const noLine = "assert.equal(log.some((line) => line.includes(\"disk full\")), false)";
+  const absent = "expect(log.includes(\"a\")).toBe(false)";
+  assert.deepEqual(listedForEach({ "equal false": [[noLine], [WHOLE_LOG]], "toBe false": [[absent], ["assert.deepEqual(log, [\"a\"])"]] }), {
+    "equal false": [goneUnreplaced(noLine, "log.some((line) => line.includes(\"disk full\"))")],
+    "toBe false": [goneUnreplaced(absent, "log.includes(\"a\")")],
+  });
+  const elsewhere = (first: readonly string[], second: readonly string[]): string => logging(first) + logging(second).replace("3.1 · logs", "3.2 · other logs");
+  assert.deepEqual(scanWeakenings({ [FILE]: elsewhere([DISK_FULL], []) }, { [FILE]: elsewhere([], [WHOLE_LOG]) }).map(({ test: title, what }) => ({ title, what })), [{ title: "3.1 · logs", what: goneUnreplaced(DISK_FULL) }]);
+});
+
+const saying = (expected: string): string => `assert.deepEqual(said(), ${expected})`;
+const repinned = (was: string, now: string, assertion = saying): string => `\`${assertion(now)}\` expects \`${now}\` where it expected \`${was}\``;
+const respellings = (changes: Readonly<Record<string, readonly [string, string]>>): Record<string, readonly [readonly string[], readonly string[]]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, now]]) => [change, [[saying(was)], [saying(now)]] as const]));
+const noneListed = (changes: Readonly<Record<string, unknown>>): Record<string, string[]> => Object.fromEntries(Object.keys(changes).map((change) => [change, []]));
+const eachRepinned = (changes: Readonly<Record<string, readonly [string, string]>>): Record<string, string[]> =>
+  Object.fromEntries(Object.entries(changes).map(([change, [was, now]]) => [change, [repinned(was, now)]]));
+
+test("25.29 · an expected value respelled through map, flatMap, flat, concat, slice, reverse, sort without a comparator or join on an array, or split, concat, slice, trim, toUpperCase or toLowerCase on a string, to a strictly equal value is not listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "map and split, the friction's respelling": ["[[\"library\", \"read\"], [\"question\", \"new\"]]", "[\"library read\", \"question new\"].map((said) => said.split(\" \"))"],
+    "flatMap": ["[\"library\", \"read\", \"question\", \"new\"]", "[\"library read\", \"question new\"].flatMap((said) => said.split(\" \"))"],
+    "flatMap flattening one level only": ["[[\"a\"], [\"b\"]]", "[\"a\", \"b\"].flatMap((name) => [[name]])"],
+    "flat": ["[\"a\", \"b\", [\"c\"]]", "[[\"a\"], [\"b\", [\"c\"]]].flat()"],
+    "flat to a depth": ["[\"a\", \"b\", \"c\"]", "[[\"a\"], [\"b\", [\"c\"]]].flat(2)"],
+    "concat of arrays and values": ["[\"a\", \"b\", \"c\", [\"d\"]]", "[\"a\"].concat([\"b\"], \"c\", [[\"d\"]])"],
+    "slice of an array from a position": ["[\"b\", \"c\"]", "[\"a\", \"b\", \"c\"].slice(1)"],
+    "slice of an array from the end": ["[\"b\"]", "[\"a\", \"b\", \"c\"].slice(-2, -1)"],
+    "reverse": ["[\"b\", \"a\"]", "[\"a\", \"b\"].reverse()"],
+    "sort, which orders numbers as text": ["[1, 10, 9]", "[10, 9, 1].sort()"],
+    "join with a separator": ["\"library read\"", "[\"library\", \"read\"].join(\" \")"],
+    "join with none": ["\"a,b\"", "[\"a\", \"b\"].join()"],
+    "split with a limit": ["[\"a\", \"b\"]", "\"a,b,c\".split(\",\", 2)"],
+    "concat of strings and a number": ["\"library read 2\"", "\"library\".concat(\" read \", 2)"],
+    "slice of a string": ["\"read\"", "\"library read\".slice(8)"],
+    "slice of a string from the end": ["\"rea\"", "\"library read\".slice(-4, -1)"],
+    "trim": ["\"read\"", "\" \\t read \\n\".trim()"],
+    "toUpperCase": ["\"GET\"", "\"Get\".toUpperCase()"],
+    "toLowerCase": ["\"get\"", "\"Get\".toLowerCase()"],
+    "one call on another's result": ["\"B A\"", "\"a,b\".split(\",\").reverse().join(\" \").toUpperCase()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), noneListed(changes));
+});
+
+test("25.29 · an expected literal, object, template or signed number spelled another way but strictly equal, and one built by callbacks that take an index or are nested, is not listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a string's quotes": ["\"say \\\"hi\\\"\"", "'say \"hi\"'"],
+    "a string's escapes": ["\"A\"", "\"\\u0041\""],
+    "a number's digits": ["1000", "1_000"],
+    "a big integer's digits": ["10n", "0xan"],
+    "null and booleans": ["[null, true, false]", "[null].concat(true, false)"],
+    "a plus sign": ["[-3, 3]", "[-3, +3]"],
+    "a minus sign": ["-255", "-0xff"],
+    "a negation": ["false", "!true"],
+    "an object's keys reordered": ["{ name: \"a\", size: 1 }", "{ size: 1, name: \"a\" }"],
+    "an object's keys quoted": ["{ name: \"a\", 1: \"b\" }", "{ \"name\": \"a\", \"1\": \"b\" }"],
+    "an object holding calls": ["[{ said: [\"a\", \"b\"] }]", "[{ said: \"a b\".split(\" \") }]"],
+    "a plain template": ["\"question new\"", "`question new`"],
+    "a template's escapes": ["\"a\\nb\"", "`a\\nb`"],
+    "a template of values": ["\"question new -1\"", "`question ${\"new\"} ${-1}`"],
+    "a callback's index": ["[\"0 a\", \"1 b\"]", "[\"a\", \"b\"].map((name, at) => `${at} ${name}`)"],
+    "a callback returning an object": ["[{ name: \"a\", at: 0 }, { name: \"b\", at: 1 }]", "[\"a\", \"b\"].map((name, at) => ({ name, at: at }))"],
+    "a nested callback reading the outer one's parameter": ["[[\"a1\", \"a2\"], [\"b1\", \"b2\"]]", "[\"a\", \"b\"].map((outer) => [\"1\", \"2\"].map((inner) => outer.concat(inner)))"],
+    "a nested callback shadowing the outer one's parameter": ["[[\"A\", \"B\"]]", "[\"a b\"].map((said) => said.split(\" \").map((said) => said.toUpperCase()))"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), noneListed(changes));
+});
+
+test("25.29 · an equal respelling is not listed under each assert and expect matcher that states an expected value, and where one subject has two, it answers the old value it equals, leaving the other listed", () => {
+  const was = "[\"a b\"]";
+  const now = "[\"a\", \"b\"].join(\" \").split(\",\")";
+  const matchers: Record<string, (expected: string) => string> = {
+    "assert.equal": (expected) => `assert.equal(said(), ${expected})`,
+    "assert.strictEqual": (expected) => `assert.strictEqual(said(), ${expected})`,
+    "assert.deepStrictEqual with a message": (expected) => `assert.deepStrictEqual(said(), ${expected}, "said")`,
+    "assert.partialDeepStrictEqual": (expected) => `assert.partialDeepStrictEqual(said(), ${expected})`,
+    "assert.notDeepEqual": (expected) => `assert.notDeepEqual(said(), ${expected})`,
+    "expect toBe": (expected) => `expect(said()).toBe(${expected})`,
+    "expect toEqual": (expected) => `expect(said()).toEqual(${expected})`,
+    "expect toStrictEqual": (expected) => `expect(said()).toStrictEqual(${expected})`,
+    "expect not.toEqual": (expected) => `expect(said()).not.toEqual(${expected})`,
+  };
+  const changes: Record<string, readonly [readonly string[], readonly string[]]> = {
+    ...Object.fromEntries(Object.entries(matchers).map(([matcher, assertion]) => [matcher, [[assertion(was)], [assertion(now)]] as const])),
+    "expect toHaveLength": [["expect(said()).toHaveLength(2)"], ["expect(said()).toHaveLength(+2)"]],
+  };
+  assert.deepEqual(listedForEach(changes), noneListed(changes));
+  assert.deepEqual(listedFor([saying("1"), saying("2")], [saying("+2"), saying("3")]), [repinned("1", "3")]);
+});
+
+test("25.29 · an expected value respelled to one that differs, in type, order, sign, keys or what a call returns, is still listed as re-pinned", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a number for a string": ["1", "\"1\""],
+    "a number for a big integer": ["1n", "1"],
+    "another item": ["[\"a\", \"b\"]", "[\"a\", \"c\"].concat()"],
+    "another order": ["[\"a\", \"b\"]", "[\"b\", \"a\"]"],
+    "another order by reverse": ["[\"a\", \"b\"]", "[\"a\", \"b\"].reverse()"],
+    "numbers sorted as text": ["[1, 9, 10]", "[10, 9, 1].sort()"],
+    "a minus sign added": ["1", "-1"],
+    "a minus zero": ["0", "-0"],
+    "a plus for a minus": ["[-3]", "[+3]"],
+    "a negation": ["true", "!true"],
+    "an object's value": ["{a: 1, b: 2}", "{b: 2, a: 3}"],
+    "an object's extra key": ["{a: 1}", "{a: 1, b: null}"],
+    "an object's lost key": ["{a: 1, b: 2}", "{a: 1}"],
+    "a template's value": ["\"a b\"", "`a ${\"c\"}`"],
+    "a map callback's result": ["[\"a1\"]", "[\"a\"].map((name) => name.concat(2))"],
+    "a map callback's index": ["[\"a1\", \"b2\"]", "[\"a\", \"b\"].map((name, at) => name.concat(at))"],
+    "a flatMap one level deep": ["[\"a\"]", "[\"a\"].flatMap((name) => [[name]])"],
+    "a flat one level deep": ["[\"a\", \"b\"]", "[\"a\", [[\"b\"]]].flat()"],
+    "a concat that keeps an inner list": ["[1, 2]", "[1].concat([[2]])"],
+    "a slice of an array": ["[\"a\", \"b\"]", "[\"a\", \"b\", \"c\"].slice(1)"],
+    "a join with the default separator": ["\"a b\"", "[\"a\", \"b\"].join()"],
+    "a split": ["[\"a b\"]", "\"a b\".split(\" \")"],
+    "a string concat in another order": ["\"ab\"", "\"b\".concat(\"a\")"],
+    "a string slice": ["\"read\"", "\"library read\".slice(7)"],
+    "a trim": ["\" a \"", "\" a \".trim()"],
+    "an upper case": ["\"Get\"", "\"get\".toUpperCase()"],
+    "a lower case": ["\"Get\"", "\"GET\".toLowerCase()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), eachRepinned(changes));
+});
+
+test("25.29 · an expected value built from a name, another call, a comparator, a regular expression, a spread, an operator, a callback that is not a plain arrow returning one value, a computed or __proto__ key, an optional call or a call that would throw is still listed as re-pinned, however equal it looks", () => {
+  const changes: Record<string, readonly [string, string]> = {
+    "a name": ["[\"a\", \"b\"]", "[FIRST, \"b\"]"],
+    "a name in a callback": ["[\"a\"]", "[\"a\"].map((name) => FIRST)"],
+    "a name in a template": ["\"a b\"", "`a ${SECOND}`"],
+    "a shorthand name": ["{a: 1}", "{a}"],
+    "a member": ["2", "\"ab\".length"],
+    "filter": ["[\"a\"]", "[\"a\"].filter((name) => name)"],
+    "repeat": ["\"aa\"", "\"a\".repeat(2)"],
+    "replace": ["\"a b\"", "\"a-b\".replace(\"-\", \" \")"],
+    "a global function": ["\"1\"", "String(1)"],
+    "a static method": ["[\"a\"]", "Object.keys({a: 1})"],
+    "a sort with a comparator": ["[\"a\", \"b\"]", "[\"a\", \"b\"].sort(() => 0)"],
+    "a split on a regular expression": ["[\"a\", \"b\"]", "\"a b\".split(/ /)"],
+    "an array spread": ["[\"a\", \"b\"]", "[...[\"a\"], \"b\"]"],
+    "an object spread": ["{a: 1}", "{...{a: 1}}"],
+    "a spread argument": ["\"ab\"", "\"a\".concat(...[\"b\"])"],
+    "an added pair of strings": ["\"ab\"", "\"a\" + \"b\""],
+    "an added pair of numbers": ["2", "1 + 1"],
+    "a condition": ["1", "true ? 1 : 2"],
+    "a block body": ["[[\"a\", \"b\"]]", "[\"a b\"].map((said) => {return said.split(\" \");})"],
+    "a function expression": ["[\"a\"]", "[\"a\"].map(function (name) {return name;})"],
+    "a named callback": ["[\"1\"]", "[1].map(String)"],
+    "a destructured array parameter": ["[\"a\"]", "[[\"a\", \"b\"]].map(([first]) => first)"],
+    "a destructured object parameter": ["[\"a\"]", "[{name: \"a\"}].map(({name}) => name)"],
+    "a defaulted parameter": ["[\"a\"]", "[\"a\"].map((name = \"b\") => name)"],
+    "a rest parameter": ["[[\"a\"]]", "[\"a\"].map((...all) => all.slice(0, 1))"],
+    "an async callback": ["[\"a\"]", "[\"a\"].map(async (name) => name)"],
+    "a computed key": ["{a: 1}", "{[\"a\"]: 1}"],
+    "a __proto__ key beside the others": ["{a: 1}", "{a: 1, __proto__: 1}"],
+    "a __proto__ key on both sides": ["{__proto__: null, a: 1}", "{a: 1, __proto__: null}"],
+    "an optional call": ["[\"a\", \"b\"]", "\"a b\"?.split(\" \")"],
+    "an optional method": ["\"A\"", "\"a\".toUpperCase?.()"],
+    "an array's call on a string": ["\"ba\"", "\"ab\".reverse()"],
+    "a string's call on an array": ["\"a\"", "[\"a\"].trim()"],
+    "a map with no callback": ["[\"a\"]", "[\"a\"].map()"],
+    "a callback that would throw": ["[\"1\"]", "[1].map((one) => one.trim())"],
+    "a call on null": ["\"a\"", "null.trim()"],
+  };
+  assert.deepEqual(listedForEach(respellings(changes)), eachRepinned(changes));
+});
+
+test("25.29 · an equal respelling made under another matcher or on another subject does not keep the lost assertion, which is listed as re-pinned or loosened as before", () => {
+  const was = "assert.equal(count(), 1)";
+  const changed = "assert.equal(count(), 2)";
+  const listed = "`assert.equal(count(), 2)` expects `2` where it expected `1`";
+  assert.deepEqual(listedForEach({
+    "another matcher": [[was], [changed, "assert.strictEqual(count(), +1)"]],
+    "another subject": [[was], [changed, "assert.equal(total(), +1)"]],
+    "a looser matcher": [[was], ["assert.notEqual(count(), +1)"]],
+  }), {
+    "another matcher": [listed],
+    "another subject": [listed],
+    "a looser matcher": ["`assert.equal(count(), 1)` is loosened to `assert.notEqual(count(), +1)`"],
+  });
 });

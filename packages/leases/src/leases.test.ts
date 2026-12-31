@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 
 import { connect, type Storytree } from "@storytree/library";
@@ -419,7 +418,7 @@ test("1.2 · a ticket whose holder's process on this machine is dead is dropped:
 
 test("1.2 · with no liveness reader given, a ticket on this machine whose process has exited is dropped and one whose process is running keeps its place", async (t) => {
   const db = await seam.leasesPool(await server(t));
-  const exited = spawnSync(process.execPath, ["-e", ""]).pid!;
+  const exited = 2 ** 31 - 1;
 
   const deadKey = newKey();
   await seam.takeLease({ db, key: deadKey, capacity: 1, holder: holder(exited), alive: () => true });
@@ -700,7 +699,7 @@ test("1.4 · many looks through one pooled client leave no listener behind on it
   t.after(() => db.end());
   const warnings: string[] = [];
   const onWarning = (warning: Error): void => {
-    warnings.push(warning.name);
+    if (warning.name === "MaxListenersExceededWarning") warnings.push(warning.name);
   };
   process.on("warning", onWarning);
   t.after(() => process.off("warning", onWarning));

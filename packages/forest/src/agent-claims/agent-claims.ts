@@ -1,8 +1,5 @@
-import { sessionColour } from "./claim-mark.ts";
-import { logReading, type LogReading } from "@storytree/session-management/readings";
+import { logReading, sessionColour, type LogReading } from "@storytree/session-management/readings";
 import type { Line } from "@storytree/library";
-
-export { sessionColour };
 
 export interface ClaimRow {
   id: string;

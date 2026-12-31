@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
 import { SCHEMA_VERSIONS } from "../../project/index.js";
 import { type RecordEnvelope } from "../store/index.js";
 import { NewerSchemaError, SchemaError, type FieldsOf, type RecordType } from "./index.js";
-import { BACKENDS, type Library, MINIMAL, schemaError, unknownType, untyped, type TableType } from "./testing/schema-library.js";
+import { BACKENDS, MINIMAL, schemaError, unknownType, untyped, type TableType } from "./testing/schema-library.js";
+import { withLibrary } from "../../testing/with-library.js";
 
 const FULL: { readonly [T in TableType]: FieldsOf<T> } = {
   arc: { title: "Launch v1", description: "The first public release", stories: ["story-1", "story-2"], intent: "Ship sign-up", endState: "Visitors can sign up", parked: true },
@@ -55,19 +56,8 @@ function newerVersion(id: string, type: RecordType, version: number): (error: un
   };
 }
 
-for (const backend of BACKENDS) {
-  const contract = (number: string, title: string, body: (library: Library) => Promise<void>): void => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-
-  contract("3.1", "saving a story with no title is refused, the error names title, and nothing is written", async ({ records, transactions }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("3.1 saving a story with no title is refused, the error names title, and nothing is written", () => withLibrary(backend, async ({ records, transactions }) => {
     const untitled = { description: "By email, with a confirmation link" };
     const attempts = [
       () => records.create("story", untyped(untitled), { id: "story-1" }),
@@ -120,9 +110,9 @@ for (const backend of BACKENDS) {
     const saved = await records.create("story", { title: "Visitor can sign up", ...untitled }, { id: "story-1" });
     assert.deepEqual(saved.fields, { title: "Visitor can sign up", description: "By email, with a confirmation link" });
     assert.deepEqual(await transactions.get("story-1"), saved);
-  });
+  }));
 
-  contract("3.2", "an unknown field (for example titel) is refused and named", async ({ records, transactions }) => {
+  test("3.2 an unknown field (for example titel) is refused and named", () => withLibrary(backend, async ({ records, transactions }) => {
     await assert.rejects(
       records.create("story", untyped({ title: "Visitor can sign up", titel: "Visitor can sign up" }), { id: "story-1" }),
       schemaError("story", ["titel"], 'story: unknown field "titel"'),
@@ -157,9 +147,9 @@ for (const backend of BACKENDS) {
     );
     assert.deepEqual(await transactions.get("story-1"), story, "the record is unchanged");
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
-  });
+  }));
 
-  contract("3.3", "an unknown type is refused a create and a list while no record of it is stored; a stored record of an undeclared kind reads by id as stored, marked dormant, lists empty and is refused an edit", async ({ records, transactions }) => {
+  test("3.3 an unknown type is refused a create and a list while no record of it is stored; a stored record of an undeclared kind reads by id as stored, marked dormant, lists empty and is refused an edit", () => withLibrary(backend, async ({ records, transactions }) => {
     const unknownTypes = [
       "widget",
       "note",
@@ -193,9 +183,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await transactions.history(), before, "no history entry was written");
 
     for (const type of TYPES) assert.deepEqual(await records.list(type), [], `list("${type}")`);
-  });
+  }));
 
-  contract("3.4", "every stored record carries its schema version (1 today)", async ({ records, transactions }) => {
+  test("3.4 every stored record carries its schema version (1 today)", () => withLibrary(backend, async ({ records, transactions }) => {
     for (const type of TYPES) assert.ok(Number.isSafeInteger(SCHEMA_VERSIONS[type]) && SCHEMA_VERSIONS[type] >= 1, type);
 
     const created: RecordEnvelope[] = [];
@@ -250,9 +240,9 @@ for (const backend of BACKENDS) {
     const since = trail[0]?.seq ?? assert.fail("no history for story-given");
     assert.deepEqual(await records.history({ since }), trail.slice(1));
     assert.deepEqual(await records.history(), await transactions.history());
-  });
+  }));
 
-  contract("3.5", "reading a record stamped with a version newer than this code knows is refused, saying so, never guessed at", async ({ records, transactions }) => {
+  test("3.5 reading a record stamped with a version newer than this code knows is refused, saying so, never guessed at", () => withLibrary(backend, async ({ records, transactions }) => {
     const today = await records.create("story", MINIMAL.story, { id: "story-today" });
     const futureVersion = SCHEMA_VERSIONS.story + 1;
     const future = await transactions.save({
@@ -285,9 +275,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await records.list("arc"), []);
     await records.retire("story-future", "written by a newer storytree");
     assert.deepEqual(await records.list("story"), [today]);
-  });
+  }));
 
-  contract("3.6", "an edit that would leave the record invalid is refused, and nothing is written", async ({ records, transactions }) => {
+  test("3.6 an edit that would leave the record invalid is refused, and nothing is written", () => withLibrary(backend, async ({ records, transactions }) => {
     const story = await records.create("story", FULL.story, { id: "story-1" });
     const capability = await records.create("capability", FULL.capability, { id: "capability-1" });
     const health = await records.create("health", FULL.health, { id: "health-1" });
@@ -321,9 +311,36 @@ for (const backend of BACKENDS) {
     assert.equal(await records.edit("story-missing", { title: "Visitor can sign up" }), null);
     assert.equal(await transactions.get("story-missing"), null);
     assert.deepEqual(await transactions.history(), history);
-  });
+  }));
 
-  contract("robustness", "a NUL character or a lone UTF-16 surrogate in any field is refused and named, so both backends agree", async ({ records, transactions }) => {
+  test("3.28 an edit adding a list entry of the wrong shape, or adding to a field the type does not have, is refused naming the field, with nothing written", () => withLibrary(backend, async ({ records, transactions }) => {
+    const decision = await records.create("decision", FULL.decision, { id: "decision-1" });
+    const before = await transactions.history();
+
+    const refused: [add: Record<string, unknown[]>, field: string][] = [
+      [{ supersedes: [42] }, "supersedes"],
+      [{ supersedesClauses: [{ clauses: ["D1"] }] }, "supersedesClauses"],
+      [{ supersedesClauses: [{ decision: "decision-2", clauses: ["one"], extra: true }] }, "supersedesClauses"],
+      [{ links: ["story\u0000two"] }, "links"],
+      [{ lnks: ["story-2"] }, "lnks"],
+      [{ links: ["story-2"], lnks: ["story-3"] }, "lnks"],
+    ];
+    for (const [add, field] of refused) {
+      await assert.rejects(records.edit("decision-1", {}, { add }), (error: unknown) => {
+        assert.ok(error instanceof SchemaError, `expected a SchemaError, got: ${String(error)}`);
+        assert.deepEqual([...new Set(error.fields)], [field], `the field at fault: ${error.message}`);
+        assert.ok(error.message.startsWith("decision: ") && error.message.includes(JSON.stringify(field)), `the message names ${field}: ${error.message}`);
+        return true;
+      }, `adding ${JSON.stringify(add)} is refused`);
+    }
+    assert.deepEqual(await transactions.get("decision-1"), decision, "no record change");
+    assert.deepEqual(await transactions.history(), before, "no history entry was written");
+
+    const added = await records.edit("decision-1", {}, { add: { links: ["story-2"] } });
+    assert.deepEqual(added?.fields, { ...FULL.decision, links: ["story-1", "story-2"] }, "an entry of the right shape is written");
+  }));
+
+  test("robustness a NUL character or a lone UTF-16 surrogate in any field is refused and named, so both backends agree", () => withLibrary(backend, async ({ records, transactions }) => {
     const unstorable: [text: string, what: RegExp][] = [
       ["Visitor\u0000can sign up", /NUL/],
       ["Visitor can sign up \uD83C", /surrogate/],
@@ -357,5 +374,5 @@ for (const backend of BACKENDS) {
     assert.equal(saved.fields.title, title);
     assert.deepEqual(await records.get("story-2"), saved);
     assert.deepEqual(await transactions.get("story-2"), saved);
-  });
-}
+  }));
+});

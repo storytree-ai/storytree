@@ -1,4 +1,5 @@
 import type { Library, WriteOptions } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import type { ActivityLog, LaneMessage } from "../activity/index.js";
 import { readClaim } from "../claims/claims.js";
@@ -43,7 +44,7 @@ export async function messageLane(context: MessageContext, { increment, mode, te
   }
   if (mode === "note") {
     const note = `Note to its lane (${now.toISOString().slice(0, 10)}, from session ${context.session}, not shown to the lane's model): ${said}`;
-    await context.library.editIncrement(increment, (stored) => {
+    await workRecords(context.library).editIncrement(increment, (stored) => {
       const body = (stored.body ?? "").trimEnd();
       return { body: body === "" ? note : `${body}\n\n${note}` };
     }, context.writer);

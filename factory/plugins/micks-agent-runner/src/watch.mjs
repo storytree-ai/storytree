@@ -8,29 +8,31 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { hopVia, noteRed, watchHops } from "./claim-chains.mjs";
+import { isCodeScan, queueSecurity, redSecurity, scanSetup } from "./code-scan.mjs";
+import { flaked, retry } from "./flake-retry.mjs";
 import { servicePath } from "./github-app.mjs";
 import { blockedBy, boxHoldStarts, boxSurvey, boxWake, wakeManager, watchHotspots, watchLiveLimit, watchRedHolds } from "./manager-wake.mjs";
+import { enqueueStranded, isHeld, putBack, readQueue } from "./merge-queue.mjs";
 import { jobStarted, noWorkflowHolds, workflowCount, workflowsRead } from "./no-workflow.mjs";
-import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap, RUNNER } from "./pool-config.mjs";
+import { ownerVerdictEnds } from "./owner-verdict.mjs";
+import { BOX_RUNNER, FACTORY, LOCAL_RUNNER, poolConfig, readCap } from "./pool-config.mjs";
 import { LANE_RUN, storytreeCommand } from "./runner.mjs";
 import { boxRoom, readBoxReading } from "./pace.mjs";
 import { codeVersion, countEngines, holdRunner, localBrief, processTable, WINDOWS_PROCESSES } from "./queue.mjs";
 import { EXEMPTIONS_EVERY_MS, exemptionChanges, watchExemptions } from "./exemptions-watch.mjs";
 import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDULE_URL, watchNode } from "./node-watch.mjs";
-import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, raisedSince, recordFix, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
+import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
+import { WATCH_CODE } from "./watch-code.mjs";
 
 export { workflowCount };
-export { blockedBy, boxRoom, wakeManager };
-export { reachOf, readFailures };
-export const WATCH_CODE = ["watch.mjs", "release-watch.mjs", "security-brief.mjs", "exemptions-watch.mjs", "node-watch.mjs", "queue.mjs", "pace.mjs", "runner.mjs", "engine.mjs", "kimi.mjs", "scope.mjs", "pool-config.mjs", "no-workflow.mjs", "manager-wake.mjs", "read-failures.mjs"]
-  .map((name) => `${RUNNER}/${name}`);
+export { blockedBy, boxRoom, wakeManager, WATCH_CODE };
+export { reachOf, readFailures, FOLLOWERS, scanSetup };
 
 const run = promisify(execFile);
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 const SUPERSEDED = /^Canceling since a higher priority waiting request for .+ exists/;
-const EJECTED = new Set(["FAILED_CHECKS", "BRANCH_PROTECTION_FAILURE"]);
 export const MARKS = [/watch\.mjs run( |$)/];
 const LOOP_MARKS = [/watch\.mjs watch( |$)/];
 
@@ -40,8 +42,6 @@ export const RESTART = 3;
 const HELD_DAYS = 3;
 const HELD_MS = HELD_DAYS * 86_400_000;
 const UNREADABLE_MS = 60 * 60_000;
-const ENQUEUE_TRIES = 3;
-const ENQUEUE_RETRY_MS = 60 * 60_000;
 export const JOBLESS_MS = 30 * 60_000;
 
 export function readPull(pull, { since, now, graceMs, home = HOME }) {
@@ -64,48 +64,22 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   };
   const security = names.filter(isSecurityCheck);
   if (security.length) {
+    const scans = failed.filter((check) => isSecurityCheck(check.name ?? check.context));
+    const failedAt = scans.map((check) => check.completedAt).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
     return { state: "red", head, why: `${security.join(", ")} failed`, logs: [], checks: security, security,
-      ...runsOf(failed.filter((check) => isSecurityCheck(check.name ?? check.context))) };
+      ...(failedAt ? { failedAt } : {}), ...runsOf(scans) };
   }
   if (pull.mergeable === "CONFLICTING") {
     return { state: "red", head, why: `it conflicts with main: merge origin/main and resolve the conflicts${why ? `; also ${why}` : ""}`, logs,
       checks: names, conflict: true, branch: pull.headRefName };
   }
   if (failed.length) return { state: "red", head, why, logs, checks: names, ...runsOf(failed) };
-  const removal = pull.timelineItems?.nodes?.at(-1);
-  const removedAt = Date.parse(removal?.createdAt);
-  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [] };
-  }
-  const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
-  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
-  const held = pull.isDraft || pull.labels?.nodes?.some((label) => label.name === "hold");
-  if (!pull.mergeQueueEntry && !held && finished && verified && pull.mergeable !== "UNKNOWN" && !(now - removedAt <= graceMs) && pull.id) {
-    return { state: "pending", head, stranded: pull.id };
-  }
+  const queued = readQueue(pull, checks, { since, now, graceMs });
+  if (queued) return queued;
   const suites = pull.commits?.nodes?.[0]?.commit?.checkSuites?.nodes ?? [];
   const emptySuite = suites.some((suite) => suite.workflowRun && suite.status !== "COMPLETED" && suite.checkRuns?.totalCount === 0);
-  if (!pull.mergeQueueEntry && !held && (emptySuite || !checks.some((check) => check.__typename === "CheckRun"))) return { state: "pending", head, jobless: true };
+  if (!pull.mergeQueueEntry && !isHeld(pull) && (emptySuite || !checks.some((check) => check.__typename === "CheckRun"))) return { state: "pending", head, jobless: true };
   return { state: "pending", head };
-}
-
-export const SETUP_ATTEMPTS = 3;
-const SETUP_STEP = /^(Set up job|Initialize CodeQL|Checkout|Run actions\/checkout)/i;
-const isCodeScan = (name) => isSecurityCheck(name) && name !== "secret-check";
-
-export function scanSetup(pull, runs, alerts) {
-  if (!pull.security?.every(isCodeScan) || !runs.length || alerts > 0) return pull;
-  const jobs = runs.flatMap((one) => one.jobs.filter((job) => job.steps > 0 && job.conclusion === "failure" && isCodeScan(job.name)));
-  const steps = [...new Set(jobs.map((job) => job.failed))];
-  const why = alerts === 0 ? "no open alert on its merge ref"
-    : jobs.length && steps.every((step) => SETUP_STEP.test(step ?? "")) ? `it failed at ${steps.join(", ")}` : undefined;
-  if (!why) return pull;
-  if (runs.some((one) => one.status !== "completed")) return { state: "pending", head: pull.head };
-  const said = `${pull.checks.join(", ")} failed before analysing (${why})`;
-  const { security, ...plain } = pull;
-  if (runs.every((one) => one.attempt < SETUP_ATTEMPTS)) return { ...plain, why: said, runner: { runs, why: said } };
-  return { ...plain, why: `${said} on ${SETUP_ATTEMPTS} attempts: an infrastructure red`,
-    logs: runs.map((one) => `https://github.com/${one.repo}/actions/runs/${one.id}`) };
 }
 
 export async function readScan(pull, pr, { json, jobs, api = REPO, home = HOME }) {
@@ -146,7 +120,7 @@ const VIEW = ["--json", "headRefName,isCrossRepository,headRepository,headReposi
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id title state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
+    __typename ... on CheckRun { name status conclusion completedAt detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } checkSuites(first: 20) { nodes { status conclusion app { slug } workflowRun { databaseId } checkRuns { totalCount } } } } } }
   timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 20) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason
     beforeCommit { oid parents(first: 2) { nodes { oid } } } } } }
 } } }`;
@@ -182,7 +156,7 @@ async function queueFailures(repo, commit, home = HOME, gh = ghRun) {
     const jobs = await Promise.all((await jobsOf(repo, one, api, gh)).map(async (job) => ({ ...job, log: redJob(job) ? await jobLog(repo, job.id, api, gh) : "" })));
     runs.push({ id, attempt: one.run_attempt, repo: home, jobs });
   }
-  return { checks, tests: readFailures(runs, new Set()).tests };
+  return { checks, tests: readFailures(runs, new Set()).tests, security: queueSecurity(checks, runs.flatMap((one) => one.jobs)) };
 }
 
 export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 10 * 60_000, home = HOME, seen = new Set(), gh = ghRun }) {
@@ -251,22 +225,24 @@ async function failedLog(repo, one, jobs, home = HOME, gh = ghRun) {
   const key = `${one.id}:${one.run_attempt}`;
   if (logsSeen.has(key)) return logsSeen.get(key);
   if (one.status !== "completed" || !jobs.some((job) => job.steps > 0 && job.conclusion === "failure")) return "";
-  const log = (await gh(["run", "view", String(one.id), "--log-failed", "-R", home], { cwd: repo, maxBuffer: 64 * 1024 * 1024 }).catch(() => ({ stdout: "" }))).stdout;
-  logsSeen.set(key, log);
+  const log = await gh(["run", "view", String(one.id), "--log-failed", "-R", home], { cwd: repo, maxBuffer: 64 * 1024 * 1024 }).then((read) => read.stdout, () => undefined);
+  if (log !== undefined) logsSeen.set(key, log);
   return log;
 }
 export const asRun = (run, jobs) => ({ id: run.id, sha: run.head_sha, created: run.created_at, updated: run.updated_at, status: run.status,
   conclusion: run.conclusion, attempt: run.run_attempt, url: run.html_url, repo: run.repository?.full_name ?? REPO.replace(/^repos\//, ""), job: jobs && failedJob(jobs),
   ...(jobs && securityJobs(jobs).length ? { security: securityJobs(jobs) } : {}) });
 
-async function headRuns(read, runs) {
+async function headRuns(read, runs, { crashed, verdicts } = {}) {
   const head = runs[0] && runs[0].status === "completed" && runs[0].conclusion !== "success" ? await read.jobs(runs[0]) : undefined;
-  const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head)) : null;
-  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault } : asRun(run));
+  const fault = head && runs[0].run_attempt < RUNNER_ATTEMPTS ? runnerFault(head, await read.log(runs[0], head), crashed) : null;
+  const log = head && verdicts ? await read.log(runs[0], head) : "";
+  const failed = head && verdicts ? log === undefined ? null : verdicts(log, head) : undefined;
+  return runs.map((run, i) => i === 0 ? { ...asRun(run, head), fault, ...(failed !== undefined ? { failed } : {}) } : asRun(run));
 }
 
-export async function releasesOnGitHub({ repo, now = Date.now,
-  read = { json: (path) => ghJson(repo, path), jobs: (one) => jobsOf(repo, one), log: (one, jobs) => failedLog(repo, one, jobs) } }) {
+export async function releasesOnGitHub({ repo, now = Date.now, gh = ghRun,
+  read = { json: (path) => ghJson(repo, path, gh), jobs: (one) => jobsOf(repo, one, REPO, gh), log: (one, jobs) => failedLog(repo, one, jobs, HOME, gh) } }) {
   const latest = await read.json(`${REPO}/releases/latest`);
   const release = { tag: latest.tag_name, sha: latest.target_commitish, at: latest.published_at };
   const attempts = [];
@@ -278,8 +254,12 @@ export async function releasesOnGitHub({ repo, now = Date.now,
     attempts.push({ ...asRun(run, jobs), ...(fault ? { fault } : {}), ...(fault && macShortage(jobs, await read.log(run, jobs)) ? { shortage: true } : {}) });
   }
   const main = await headRuns(read, (await read.json(`${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=30`)).workflow_runs);
-  const nightly = await headRuns(read, (await read.json(`${REPO}/actions/workflows/macos-nightly.yml/runs?branch=main&per_page=5`)).workflow_runs);
-  return { release, ...judgeReleases({ release, attempts, main, now: now() }), nightly: judgeNightly(nightly, { now: now() }) };
+  const nightlies = {};
+  for (const nightly of NIGHTLIES) {
+    const runs = (await read.json(`${REPO}/actions/workflows/${nightly.workflow}/runs?branch=main&per_page=5`)).workflow_runs;
+    nightlies[nightly.key] = judgeNightly(await headRuns(read, runs, nightly), { now: now(), nightly });
+  }
+  return { release, ...judgeReleases({ release, attempts, main, now: now() }), ...nightlies };
 }
 
 const recordPath = (dir, pr) => join(dir, `${pr}.json`);
@@ -497,12 +477,6 @@ export async function recordVerdict({ dir, pr, kind, summary, queued, question }
   await save(dir, record);
 }
 
-function repeats(fixes, failures) {
-  if (failures.tests.length) return failures.tests.some((test) => fixes.some((fix) => fix.tests?.includes(test)));
-  return failures.units.some((unit) => fixes.some((fix) => !fix.tests?.length && fix.units?.includes(unit)));
-}
-const named = (failures) => (failures.tests.length ? failures.tests : failures.units).join("; ");
-
 export async function watchOnce({ dir, look, stateOf, storytree, cutover = async () => undefined, startFix, startReview, startedAs = async () => undefined, rerun, refresh, behind, enqueue, retrigger, workflows, reached, alive, room, limit, cap = 6, backoff = 15 * 60_000, folders = {}, now = Date.now, say, disposition, withhold, survey, wake, holdStarts }) {
   const dated = (message) => say(`${new Date(now()).toISOString().replace(/\.\d{3}Z$/, "Z")} ${message}`);
   const tell = (args, project) => storytree(args, project).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${error.message.split("\n")[0]}`); return ""; });
@@ -533,30 +507,8 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     await letGo(record, `PR #${pr} ${why}; released by the watcher`);
     await ended(record, pull);
   };
-  const retry = async (record, pull) => {
-    const { pr } = record, failures = pull.failures;
-    let by;
-    try {
-      if (!refresh) throw new Error("no refresh");
-      await refresh(pr, pull.head, repoOf(record));
-      by = "main merged into its branch";
-    } catch {
-      try {
-        if (!rerun || !failures) throw new Error("no rerun");
-        for (const one of failures.runs) {
-          await rerun(one);
-          await tell(["workspace", "rerun", String(one.id), "--repo", one.repo, "--attempt", String(one.attempt + 1), "--what", "pr"], record.project);
-        }
-        by = "its failed runs rerun";
-      } catch (error) {
-        dated(`PR #${pr} red, to be retried, but neither a merge of main nor a rerun was taken (${error.message.split("\n")[0]}); looking again next time`);
-        return false;
-      }
-    }
-    record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key });
-    await save(dir, record);
-    return true;
-  };
+  const queue = { enqueue, dated, now, save: (record) => save(dir, record) };
+  const retries = { refresh, rerun, tell, dated, now, repoOf, cap, save: queue.save };
   const all = await records(dir);
   for (const record of all) {
     if (!record.starting) continue;
@@ -672,27 +624,13 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     if (running.has(pr)) continue;
     if (record.fixing) { record.fixing = null; await save(dir, record); }
     await jobStarted(record, pull, { tell, dated, at: libraryOf(record) });
+    if (await ownerVerdictEnds(record, pull, { tell, letGo, ended, dated, at })) continue;
     if (now() - Date.parse(record.handedAt) > HELD_MS && !(record.noWorkflow && await noWorkflowHolds(record, { tell, storytree, workflows, dated, now, save: () => save(dir, record), at: libraryOf(record), on: repoOf(record) }))) {
       await backOnArc(record, pull, `has been open for ${HELD_DAYS} days since it was handed over`);
       dated(`PR #${pr} open past ${HELD_DAYS} days: its claims are released and ${increment} is back on its arc as ready work`);
       continue;
     }
-    const refusal = record.enqueueRefused?.head === pull.head ? record.enqueueRefused : undefined;
-    const waiting = refusal?.tries >= ENQUEUE_TRIES && now() - Date.parse(refusal.at) < ENQUEUE_RETRY_MS;
-    if (pull.stranded && enqueue && !waiting && (record.enqueued?.head !== pull.head || record.enqueued.refused)) {
-      try {
-        await enqueue(pull.stranded, pull.head);
-        record.enqueued = { head: pull.head };
-        dated(`PR #${pr} green and unheld but outside the merge queue: enqueued at ${pull.head}`);
-      } catch (error) {
-        const tries = (refusal?.tries ?? 0) + 1;
-        record.enqueueRefused = { head: pull.head, tries, at: new Date(now()).toISOString() };
-        if (tries <= ENQUEUE_TRIES) dated(`PR #${pr} green and unheld but outside the merge queue: the enqueue was refused (${error.message.split("\n")[0]})`
-          + (tries === ENQUEUE_TRIES ? `, ${tries} times on this head: trying once an hour from now` : "; trying again next time"));
-      }
-      await save(dir, record);
-      continue;
-    }
+    if (await enqueueStranded(record, pull, queue)) continue;
     if (pull.jobless && record.jobless?.head !== pull.head) {
       record.jobless = { head: pull.head, since: new Date(now()).toISOString() };
       await save(dir, record);
@@ -734,14 +672,10 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
         continue;
       }
     }
+    if (await putBack(record, pull, queue)) continue;
     const last = record.fixes.at(-1);
     const failures = pull.failures;
-    if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head)) continue;
-    const flake = failures?.outside && !repeats(record.fixes, failures);
-    if (flake && record.fixes.length < cap && (refresh || rerun)) {
-      if (await retry(record, pull)) dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);
-      continue;
-    }
+    if (await flaked(record, pull, retries)) continue;
     const allowed = pull.conflict ? limit + 1 : limit;
     if (pull.conflict && last && !last.refused && !last.moved && last.head && last.head !== pull.head) {
       last.moved = true;
@@ -794,16 +728,9 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
       dated(`PR #${pr} still red after ${record.fixes.length} sessions: ${increment} waits on the owner`);
       continue;
     }
-    const verdict = (spent && last?.review) || last?.security || last?.verdict?.kind === "owner" ? last.verdict : undefined;
-    if (verdict?.kind === "owner") {
-      if (!record.closed) await tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${verdict.question}`], at);
-      await letGo(record, `PR #${pr} waits on the owner's answer to ${verdict.question}; released by the watcher`);
-      await ended(record, pull);
-      dated(`PR #${pr} still red: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
-      continue;
-    }
+    const verdict = (spent && last?.review) || last?.security ? last.verdict : undefined;
     if (verdict?.kind === "flake" || verdict?.kind === "elsewhere") {
-      if (await retry(record, pull)) dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ? ` (queued as ${verdict.queued})` : ""}`}: ${record.fixes.at(-1).by}`);
+      if (await retry(record, pull, retries)) dated(`PR #${pr} red, which its review judged ${verdict.kind === "flake" ? "random" : `a test elsewhere${verdict.queued ? ` (queued as ${verdict.queued})` : ""}`}: ${record.fixes.at(-1).by}`);
       continue;
     }
     const reviewing = spent && verdict?.kind !== "fix";
@@ -826,14 +753,14 @@ export async function watchOnce({ dir, look, stateOf, storytree, cutover = async
     const fixLogs = record.fixes.filter((one) => one.log && !one.review).map((one) => one.log);
     const lag = !reviewing && behind ? await behind(pull.head, repoOf(record)).catch(() => undefined) : undefined;
     const where = at ? { ...folders, checkout: at.folder, pool: folders.checkout } : folders;
-    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : pull.security ? { security: true } : {}),
+    const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : redSecurity(pull, record.queueReds) ? { security: true } : {}),
       ...(pull.conflict ? { conflict: true } : {}), ...(failures && !reviewing ? { units: failures.units, tests: failures.tests } : {}) };
     record.starting = { kind: reviewing ? "review" : "fix", n, entry };
     await save(dir, record);
     const session = reviewing
       ? await startReview({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(reviewBrief({ pr, increment, why: pull.why, logs: pull.logs, fixLogs, n, cap, closed: record.closed, project: at }), where) })
       : await startFix({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(fixBrief({ pr, increment, why: pull.why, logs: pull.logs, n: counted + 1, limit: allowed, keepOpen: record.keepOpen, closed: record.closed,
-        review: verdict?.summary, lag, project: at, security: pull.security }), where) });
+        review: verdict?.summary, lag, project: at, security: redSecurity(pull, record.queueReds) }), where) });
     record.fixing = { pid: session.pid };
     record.fixes.push({ ...entry, pid: session.pid, log: session.log });
     delete record.starting;
@@ -1033,7 +960,7 @@ export function boxDefaults({ home = homedir(), env = process.env, platform = pr
     behind: async (head, on = HOME) => JSON.parse((await run("gh", ["api", `repos/${on}/compare/${head}...main`, "--jq", "{count: .ahead_by, subjects: [.commits[].commit.message | split(\"\\n\")[0]]}"], { cwd: repo })).stdout),
     rerun: (one) => run("gh", ["run", "rerun", String(one.id), "--failed", "-R", one.repo ?? HOME], { cwd: repo })
       .catch(() => run("gh", ["run", "rerun", String(one.id), "-R", one.repo ?? HOME], { cwd: repo })),
-    startNightly: () => exec("gh", ["workflow", "run", "macos-nightly.yml", "--ref", "main", "-R", HOME], { cwd: repo }),
+    ...nightlyOnGitHub({ exec, repo, home: HOME }),
     tail: async (one) => (await run("gh", ["run", "view", String(one.id), "--log-failed"], { cwd: repo, maxBuffer: 64 * 1024 * 1024 }))
       .stdout.trimEnd().split("\n").slice(-30).join("\n"),
     questionOpen: async (id) => !/, (settled|retired)\b/.test((await run("pnpm", ["-s", "storytree", "question", "show", id], { cwd: repo })).stdout.split("\n")[1] ?? ""),
@@ -1127,21 +1054,8 @@ export async function main(args, box = {}) {
     out(`PR #${args[1]}: verdict "${args[2]}" recorded; the watcher acts on it at its next look.`);
     return 0;
   }
-  if (args[0] === "release-fix" && args.includes("--refused")) {
-    const stop = args.includes("--nightly") ? "nightly" : "release";
-    const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-    const recorded = await recordFix({ dir: b.dir, stop, refused: true, capability: flag("--capability"), holder: flag("--holder"), now: b.now });
-    out(recorded ? `Recorded the claim refusal on the ${stop} stop: it does not count against the fix limit.`
-      : `No ${stop} stop is recorded: nothing to attach the refusal to.`);
-    return recorded ? 0 : 1;
-  }
-  if (args[0] === "release-fix" && /^--(pr|question)$/.test(args[1] ?? "") && args[2]) {
-    const stop = args.includes("--nightly") ? "nightly" : "release";
-    const recorded = await recordFix({ dir: b.dir, stop, ...(args[1] === "--pr" ? { pr: Number(args[2]) } : { question: args[2] }) });
-    out(recorded ? `Recorded ${args[2]} on the ${stop} stop: the watcher starts no other fix session while it is open.`
-      : `No ${stop} stop is recorded: nothing to attach it to.`);
-    return recorded ? 0 : 1;
-  }
+  const fixed = args[0] === "release-fix" ? await releaseFixCommand(args, b, out) : undefined;
+  if (fixed !== undefined) return fixed;
   if (args[0] === "forget") {
     const { prs, to } = await forget({ dir: b.dir, now: b.now });
     out(prs.length ? `set aside ${prs.length} hand-off${prs.length === 1 ? "" : "s"} (${prs.map((pr) => `#${pr}`).join(", ")}) into ${to}` : "no hand-offs to set aside");
@@ -1164,7 +1078,7 @@ export async function main(args, box = {}) {
     if (!found.length) out("no hand-offs");
     return 0;
   }
-  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly] | forget | run | status`); return 2; }
+  if (args[0] !== "run" && args[0] !== "watch") { out(`usage: watch.mjs handover <pr> <increment> [--keep-open] [--repo <owner/name>] | hand <pr> <increment> [--session <id>] [--keep-open] [--repo <owner/name>] [--refused [--holder <session>]] | verdict <pr> ${VERDICTS.join("|")} --summary <text> | release-fix --pr <n> | --question <id> [--nightly [${NIGHTLIES.map((one) => one.key).join("|")}]] | forget | run | status`); return 2; }
   const say = b.say ?? ((line) => out(line));
   const dated = (message) => say(`${new Date(b.now()).toISOString()} ${message}`);
   if (args[0] === "run") {

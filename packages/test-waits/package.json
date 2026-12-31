@@ -3,7 +3,7 @@
   "story": "story_9299f25282ad",
   "private": true,
   "type": "module",
-  "description": "Test waits (story_9299f25282ad, ADR-1156): one wait helper and one temp-removal helper for every package's tests, backing off inside a budget scaled by the environment's factor. It depends on no workspace package, so every package's tests can import it without a cycle.",
+  "description": "Test waits (story_9299f25282ad, ADR-1156): one wait helper, one temp-removal helper and one helper that starts a Node program with Node's own warnings off, for every package's tests; waits and removals back off inside a budget scaled by the environment's factor. It depends on no workspace package, so every package's tests can import it without a cycle.",
   "exports": {
     ".": "./src/index.ts"
   },

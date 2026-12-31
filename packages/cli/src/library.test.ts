@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 
 import { connect } from "@storytree/library";
 import { LIBRARY_FAMILIES } from "@storytree/library/commands";
+import { workRecords } from "@storytree/work-records";
 
 import { parseArgs } from "./door/args.js";
 import type { Context } from "./door/door.js";
@@ -233,8 +234,8 @@ test("library 17.51 `edit` changes only the named fields", async () => {
     const story = await library.addStory({ title: "Sign up", description: "Visitors join" });
     const capability = await library.addCapability({ story: story.id, title: "Email" });
     const contract = await library.addContract({ capability: capability.id, title: "Sends mail" });
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Form", objective: "Build it", body: "Email form" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors join" });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Form", objective: "Build it", body: "Email form" });
     const decision = await library.recordDecision({ title: "Mailer", text: "Mailgun", status: "accepted" });
     for (const record of [story, capability, contract, arc, increment, decision]) {
       const ran = await world.run(["library", "edit", record.id, "--title", "New title", "--project", world.project]);

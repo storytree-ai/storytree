@@ -10,6 +10,7 @@ import { WAIT_LIMIT_MS } from "./heavy-lock.mjs";
 import { reach } from "./reach.mjs";
 import { checkout as gitCheckout, removeTemp, storytree as checkout } from "./testing.mjs";
 import { refuseStaleFactory } from "./verbs.mjs";
+import { workRecords } from "@storytree/work-records";
 
 const FORCE_EXIT_AFTER_MS = 5000;
 process.env.CAPTURE_CHANNEL ??= "chrome";
@@ -17,7 +18,7 @@ after(() => { setTimeout(() => process.exit(), FORCE_EXIT_AFTER_MS).unref(); });
 
 const { CATALOGUE } = await reach(checkout, "@storytree/map-renderer/actions");
 const { openActivityLog } = await reach(checkout, "@storytree/session-management");
-const { waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
+const { scaled, waitUntil } = await reach(checkout, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
 const { connect } = await reach(checkout, "@storytree/library");
 const { leasesPool, queueOf } = await reach(checkout, "@storytree/leases", ["@storytree/session-management"]);
 
@@ -238,6 +239,35 @@ const playwright = await reach(process.env.STORYTREE_CHECKOUT, "playwright-core"
   assert.deepEqual(JSON.parse(readFileSync(launched, "utf8")), { executablePath: electron, args: [app, "--project", "lag-standard"], settings: { library: { location: "postgres", address: address.toString() } } });
   assert.equal(code, 1, said);
   assert.match(said, /^lag:desktop: launch recorded, no Electron started$/m);
+});
+
+test("8.61 · pnpm lag:desktop --chromium draws in software even when the environment asks captures for the graphics card", async (t) => {
+  const base = mkdtempSync(path.join(tmpdir(), "lag-drawing-"));
+  t.after(() => removeTemp(base));
+  const home = path.join(base, "home"), temp = path.join(base, "temp");
+  for (const folder of [home, temp]) mkdirSync(folder);
+  const { PGPASSWORD } = configureLeaseHome(home);
+  const launched = path.join(base, "launched.json"), standIn = path.join(base, "playwright.mjs");
+  writeFileSync(standIn, `import { writeFileSync } from "node:fs";
+export const chromium = {
+  executablePath: () => "/nowhere/chrome",
+  launch: async (options) => {
+    writeFileSync(${JSON.stringify(launched)}, JSON.stringify(options));
+    throw new Error("launch recorded, no browser started");
+  },
+};
+`);
+  const { STORYTREE_HEAVY_LOCK_HOLDER: _holder, ...env } = process.env;
+  const run = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./desktop-lag.mjs", import.meta.url)), "--chromium", "--snapshot", "code-rows", "--out", path.join(base, "out")], {
+    cwd: checkout, env: { ...env, STORYTREE_HOME: home, PGPASSWORD, TMPDIR: temp, TMP: temp, TEMP: temp, CAPTURE_PLAYWRIGHT: standIn, CAPTURE_GRAPHICS: "card" }, stdio: ["ignore", "pipe", "pipe"], timeout: 300_000,
+  });
+  let said = "";
+  for (const stream of [run.stdout, run.stderr]) stream.on("data", (data) => { said += data; });
+  await new Promise((done) => run.on("close", done));
+  assert.ok(existsSync(launched), `the Chromium launcher was reached: ${said}`);
+  const { args } = JSON.parse(readFileSync(launched, "utf8"));
+  assert.deepEqual(args.filter((arg) => !["--no-sandbox", "--disable-dev-shm-usage"].includes(arg)).toSorted(),
+    ["--enable-unsafe-swiftshader", "--in-process-gpu", "--use-angle=swiftshader-webgl", "--use-gl=angle"], said);
 });
 
 test("8.6 pnpm lag:desktop's Chromium page answers the Arcs board's start reads from the seeded library, not the stand-in bridge's empty defaults", async () => {
@@ -899,14 +929,14 @@ function fetchBaseline() {
   }
 }
 
-test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each checkout's own schema and gives both sides the same logical news writes", { timeout: 300_000 }, async () => {
+test("8.52 pnpm lag:desktop --against seeds equivalent libraries through each checkout's own schema and gives both sides the same logical news writes", { timeout: scaled(300_000) }, async () => {
   fetchBaseline();
   await withAgainst("06ce3f09", { root: checkout }, async (appDir) => {
     const comparedCheckout = path.resolve(appDir, "..", "..");
     const oldLibrary = await import(pathToFileURL(path.join(comparedCheckout, "packages", "library", "src", "index.ts")).href);
     const oldSessions = await import(pathToFileURL(path.join(comparedCheckout, "packages", "session-management", "src", "index.ts")).href);
     const content = async (library, activityLog, url, project) => {
-      const [tree, arcs] = await Promise.all([library.projectTree(), library.arcViews()]);
+      const [tree, arcs] = await Promise.all([library.projectTree(), workRecords(library).arcViews()]);
       const log = await activityLog(url);
       let lines;
       try {
@@ -1376,8 +1406,8 @@ test("8.55 pnpm lag:desktop's seeded library seeds a second, small project lag-o
       projects: (await context.storytree.listProjects()).filter((name) => name.startsWith("lag-")).sort(),
       otherStories: (await other.projectTree()).stories.length,
       standardStories: (await standard.projectTree()).stories.length,
-      otherArcs: (await other.arcViews()).length,
-      standardArcs: (await standard.arcViews()).length,
+      otherArcs: (await workRecords(other).arcViews()).length,
+      standardArcs: (await workRecords(standard).arcViews()).length,
     };
   }, { temp });
   assert.equal(seen.name, "lag-other");

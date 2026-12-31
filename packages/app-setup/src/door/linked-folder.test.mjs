@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const PACKAGE = path.join(ROOT, "packages", "app-setup");
@@ -33,17 +32,7 @@ const ownEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
 const env = { ...ownEnv, HOME: home, USERPROFILE: home, STORYTREE_HOME: path.join(home, ".storytree") };
 const noPrograms = { ...Object.fromEntries(Object.entries(env).filter(([name]) => !/^path$/i.test(name))), PATH: empty };
 
-function start(program, { args = [], cwd = ROOT, imports = [TSX], vars = env } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...imports.flatMap((each) => ["--import", each]), program, ...args], { cwd, env: vars, stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
-    child.on("error", reject);
-    child.on("close", (status) => resolve({ status, stdout, stderr }));
-  });
-}
+const start = (program, { args = [], cwd = ROOT, imports = [TSX], vars = env } = {}) => runNode([...imports.flatMap((each) => ["--import", each]), program, ...args], { cwd, env: vars, timeout: 90_000 });
 
 const install = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
@@ -52,13 +41,13 @@ const CASES = [
     program: "packages/app-setup/src/door/dev-home.ts",
     does: "asked for nothing prints its usage and exits 2",
     options: {},
-    expected: { status: 2, stdout: "", stderr: "usage: dev-home <dir> --codex [--claude] | dev-home <dir> --remove\n" },
+    expected: { status: 2, signal: null, stdout: "", stderr: "usage: dev-home <dir> --codex [--claude] | dev-home <dir> --remove\n" },
   },
   {
     program: "packages/app-setup/src/door/journey-aggregates.ts",
     does: "with no query key to be had says so and exits 1",
     options: { args: ["--project", "12", "--days", "7", install], cwd: temp, vars: noPrograms },
-    expected: { status: 1, stdout: "", stderr: "No query-read key: set POSTHOG_QUERY_APIKEY or the secret posthog_query_apikey.\n" },
+    expected: { status: 1, signal: null, stdout: "", stderr: "No query-read key: set POSTHOG_QUERY_APIKEY or the secret posthog_query_apikey.\n" },
   },
 ];
 
@@ -112,7 +101,7 @@ describe("a Setup program started through a linked folder", { concurrency: 2 }, 
       status: 0,
       stdout: ENTRIES.map(({ built }) => `built ${path.join("packages", "app-setup", "dist", built)}\n`).join(""),
       stderr: phases.map((phase) => `buildBins: ${phase} START (N ms)\nbuildBins: ${phase} PASS (N ms)\n`).join(""),
-      ran: ENTRIES.map(({ built }) => ({ status: 0, stdout: `planted ${built}\n`, stderr: "" })),
+      ran: ENTRIES.map(({ built }) => ({ status: 0, signal: null, stdout: `planted ${built}\n`, stderr: "" })),
     });
     assert.deepEqual(await build(linked), real);
   });

@@ -11,6 +11,7 @@ import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbContext, type
 import { forgetProjectActivity, openActivityLog, type ActivityLog } from "@storytree/session-management";
 import { MEASURES_FAMILIES } from "@storytree/session-management/measures/verbs";
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import * as codeMeasures from "./index.js";
 import { measureKinds } from "./kind.js";
@@ -281,10 +282,10 @@ test("4.4 · storytree code-measures story prints each story's lane cost as the 
   const { library, log, db, context, alpha, beta, gamma } = await world(t);
   const alphaCap = (await library.addCapability({ title: "Alpha cap", story: alpha })).id;
   const betaCap = (await library.addCapability({ title: "Beta cap", story: beta })).id;
-  const arc = await library.createArc({ title: "Lanes", intent: "Drive lanes", endState: "Lanes closed" });
-  const lane = async (title: string, capability: string, session: string, input: number, output: number, closing: Parameters<Library["closeIncrement"]>[1]) => {
-    const id = (await library.addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities: [capability] })).id;
-    await library.closeIncrement(id, closing);
+  const arc = await workRecords(library).createArc({ title: "Lanes", intent: "Drive lanes", endState: "Lanes closed" });
+  const lane = async (title: string, capability: string, session: string, input: number, output: number, closing: Parameters<ReturnType<typeof workRecords<Library>>["closeIncrement"]>[1]) => {
+    const id = (await workRecords(library).addIncrement({ arc: arc.id, title, objective: title, body: title, capabilities: [capability] })).id;
+    await workRecords(library).closeIncrement(id, closing);
     await log.append(context.project, { source: "hook", folder: "/work", harness: "claude-code", session, kind: "claimed", increment: id, reason: title });
     await log.transcripts.store(context.project, session, [{ part: "", start: 0, finish: 999, record: claudeLine(`req_${session}`, input, output) }]);
   };

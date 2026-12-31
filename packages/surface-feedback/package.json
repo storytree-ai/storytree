@@ -42,13 +42,14 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@storytree/work-records": "workspace:*",
     "@storytree/library": "workspace:*",
     "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",
     "esbuild": "^0.28.2",
-    "playwright-core": "1.60.0",
+    "playwright-core": "1.66.1",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2"
   }

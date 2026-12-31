@@ -104,12 +104,13 @@ const few = <T>(item: fc.Arbitrary<T>) => fc.array(item, { maxLength: 3 });
 const island: fc.Arbitrary<Island> = fc.record({
   story,
   title: name,
-  x: fc.double({ min: -500, max: 500, noNaN: true }),
-  z: fc.double({ min: -500, max: 500, noNaN: true }),
+  place: fc.record({ row: fc.nat(8), slot: fc.nat(11), slots: fc.integer({ min: 1, max: 12 }) }).map(({ row, slot, slots }) => ({ row, slot: slot % slots, slots })),
+  lines: fc.integer({ min: 1, max: 200_000 }),
+  capabilities: fc.nat(40),
+  imported: fc.constant(true as const),
   trees: few(fc.record({ capability: fc.option(capability, { nil: undefined }), form: fc.constantFrom("seedling" as const, "pale" as const, "green" as const, "dead" as const), status: word, contracts: fc.nat(12) })),
   land: fc.record({ territories: few(fc.record({ capability, status: word, lines: fc.integer({ min: 1, max: 4000 }) })), files: few(fc.record({ path: fc.constantFrom("src/a.ts", "src/b.ts", "src/c.ts"), lines: fc.integer({ min: 1, max: 900 }), capability })) }),
-  area: fc.integer({ min: 100, max: 90000 }),
-}, { requiredKeys: ["story", "title", "x", "z", "trees"] }).map(({ story, ...drawn }) => ({ story, ...drawn, key: JSON.stringify(drawn) }));
+}, { requiredKeys: ["story", "title", "place", "capabilities", "trees"] }).map(({ story, ...drawn }) => ({ story, ...drawn, key: JSON.stringify(drawn) }));
 const link = fc.record({ from: capability, to: capability });
 const fields: { readonly [K in keyof Required<ForestScene>]-?: fc.Arbitrary<NonNullable<ForestScene[K]>> } = {
   islands: fc.uniqueArray(island, { selector: ({ story }) => story, minLength: 1, maxLength: 4 }),
@@ -133,14 +134,18 @@ const fields: { readonly [K in keyof Required<ForestScene>]-?: fc.Arbitrary<NonN
 };
 const keys = Object.keys(fields) as (keyof ForestScene)[];
 const shownScene: fc.Arbitrary<ForestScene> = fc.record(fields, { requiredKeys: ["islands"] });
-const oneField = fc.constantFrom(...keys).chain((key) => (fields[key] as fc.Arbitrary<unknown>).map((value) => ({ key, value })));
+const changedFrom = (shown: ForestScene) => fc.record(Object.fromEntries(keys.map((key) =>
+  [key, (fields[key] as fc.Arbitrary<unknown>).filter((value) => JSON.stringify(value) !== JSON.stringify(shown[key] ?? []))])))
+  .map((changed) => ({ shown, changed }));
 const placesOf = (scene: ForestScene) => new Map(scene.islands.map(({ story }, index) => [story, index]));
 
 test("3.2 · a live update whose only change is in any one field of the scene is drawn, never dropped, and the same scene is not drawn again (escape_1fee55c9d4ab)", async (t) => {
-  await propertyCheck(t, { why: { pattern: "escape_1fee55c9d4ab" } }, fc.property(shownScene, oneField, (shown, { key, value }) => {
-    fc.pre(JSON.stringify(shown[key] ?? []) !== JSON.stringify(value));
+  await propertyCheck(t, { why: { pattern: "escape_1fee55c9d4ab" }, runs: 5 }, fc.property(shownScene.chain(changedFrom), ({ shown, changed }) => {
     const onShow = { scene: shown, places: placesOf(shown) };
     assert.equal(nextScene(onShow, structuredClone(shown), placesOf(shown)), undefined, "the same scene is not drawn again");
-    assert.notEqual(nextScene(onShow, { ...structuredClone(shown), [key]: value }, placesOf(shown)), undefined, `a change in ${key} alone is drawn`);
+    for (const key of keys) {
+      const value = changed[key];
+      assert.notEqual(nextScene(onShow, { ...structuredClone(shown), [key]: value }, placesOf(shown)), undefined, `a change in ${key} alone is drawn`);
+    }
   }));
 });

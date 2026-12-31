@@ -55,7 +55,7 @@ test("3.1 recorded Claude Code hook inputs (a start, a file edit, a shell comman
   });
 });
 
-test("3.2 recorded Codex hook inputs make the same four lines, with the edited files read out of its patch text", { timeout: 150_000 }, async () => {
+test("3.2 recorded Codex hook inputs make the same four lines, with the edited files read out of its patch text, a file it spells both relative and absolute under the session's folder named once", { timeout: 150_000 }, async () => {
   const project = uniqueProjectName();
   await withTempDir(async (dir) => {
     const folder = await projectFolder(dir, project);
@@ -93,6 +93,12 @@ test("3.2 recorded Codex hook inputs make the same four lines, with the edited f
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
       { ...common, kind: "file-edited", files: ["hello.txt", "greeting.txt", "notes.txt"] },
     ]);
+
+    const soFar = (await linesOf(project)).length;
+    const spelledTwice = `*** Begin Patch\n*** Update File: hello.txt\n*** Update File: ${path.join(folder, "hello.txt")}\n*** End Patch`;
+    await runHook("codex", JSON.stringify({ ...JSON.parse(recorded("codex", "post-tool-use-apply-patch", folder)), tool_input: { command: spelledTwice } }), home, [], GUARDED);
+    await drainQueued();
+    assert.deepEqual((await linesOf(project)).slice(soFar).map(written), [{ ...common, kind: "file-edited", files: ["hello.txt"] }]);
   });
 });
 

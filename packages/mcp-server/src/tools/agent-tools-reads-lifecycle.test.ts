@@ -8,6 +8,7 @@ import pg from "pg";
 import { readClaims } from "@storytree/session-management";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { approveCheckout, placeTestServer, projectDatabase, testServerUrl } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { registerWorkTools } from "./work-tools.js";
 import type { Answer, Call, Define } from "./server.js";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
@@ -129,7 +130,7 @@ test("10.1 it parks an increment, starts it by claiming it, and closes it landed
   await withProject(async ({ folder, project, library, log }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc, capability } = await planned(agent);
-      const incrementOf = async (id: string) => (await library.arcView(arc))?.increments.find((one) => one.id === id)?.fields;
+      const incrementOf = async (id: string) => (await workRecords(library).arcView(arc))?.increments.find((one) => one.id === id)?.fields;
 
       const increment = idOf(await agent.call("park_increment", { arc, title: "Email form", objective: "Build the email form", body: "Red then green, contract by contract", capabilities: [capability] }));
       assert.equal((await incrementOf(increment))?.status, "proposal");
@@ -148,7 +149,7 @@ test("10.1 it parks an increment, starts it by claiming it, and closes it landed
       assert.match(closed.text, /reads closed/);
       assert.equal((await incrementOf(increment))?.outcome?.pr, "#12");
       assert.deepEqual(await readClaims(log, project), [], "closing it ended the claim");
-      assert.equal((await library.arcView(arc))?.state, "closed");
+      assert.equal((await workRecords(library).arcView(arc))?.state, "closed");
 
       const recorded = idOf(await agent.call("park_increment", { arc, title: "Hotfix", objective: "Fix the typo", body: "Fixed straight away", outcome: { disposition: "landed", pr: "#13" } }));
       assert.equal((await incrementOf(recorded))?.status, "closed", "a landing never parked is born closed");
@@ -156,12 +157,12 @@ test("10.1 it parks an increment, starts it by claiming it, and closes it landed
       const reopening = await agent.call("park_increment", { arc, title: "Welcome email", objective: "Send one", body: "After sign-up" });
       assert.equal(reopening.isError, false, reopening.text);
       assert.match(reopening.text, /re-opens/);
-      assert.equal((await library.arcView(arc))?.state, "active");
+      assert.equal((await workRecords(library).arcView(arc))?.state, "active");
 
       assert.equal((await agent.call("park_arc", { arc, parked: true })).isError, false);
-      assert.equal((await library.arcView(arc))?.state, "parked");
+      assert.equal((await workRecords(library).arcView(arc))?.state, "parked");
       assert.equal((await agent.call("park_arc", { arc, parked: false })).isError, false);
-      assert.equal((await library.arcView(arc))?.state, "active");
+      assert.equal((await workRecords(library).arcView(arc))?.state, "active");
     });
   });
 });
@@ -188,7 +189,7 @@ test("10.1 a committed close remains successful when a newer sibling schema prev
     await withAgent(folder, codex("closing-agent"), async (agent) => {
       const { arc } = await planned(agent);
       const increment = idOf(await agent.call("park_increment", { arc, title: "Email form", objective: "Build it", body: "Ready to close" }));
-      const future = await library.addIncrement({ arc, title: "Future work", objective: "Later", body: "Written by newer code" });
+      const future = await workRecords(library).addIncrement({ arc, title: "Future work", objective: "Later", body: "Written by newer code" });
       assert.equal((await agent.call("claim", { increment, reason: "Finish form" })).isError, false);
       const url = new URL(testServerUrl());
       url.pathname = `/${projectDatabase(project)}`;
@@ -230,8 +231,8 @@ test("10.1 a committed close remains successful when a newer sibling schema prev
 for (const tool of ["park_increment", "move_increment"] as const) {
   test(`${tool === "park_increment" ? "6.9" : "6.28"} ${tool} keeps its committed result when a follow-up arc read fails`, async () => {
     await withProject(async ({ folder, project, library, log }) => {
-      const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "Shipped" });
-      const done = await library.addIncrement({ arc: arc.id, title: "Earlier work", objective: "Ship it", body: "Done", outcome: { disposition: "landed", pr: "#1" } });
+      const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "Shipped" });
+      const done = await workRecords(library).addIncrement({ arc: arc.id, title: "Earlier work", objective: "Ship it", body: "Done", outcome: { disposition: "landed", pr: "#1" } });
       const acts = new Map<string, (args: never, call: Call) => Promise<Answer>>();
       registerWorkTools(((name, _description, _input, act) => acts.set(name, act as never)) as Define);
       let committed = false;
@@ -239,10 +240,10 @@ for (const tool of ["park_increment", "move_increment"] as const) {
         get(target, key) {
           if (key === "arcView") return async (id: string) => {
             if (committed) throw new Error("Arc connection lost");
-            return target.arcView(id);
+            return workRecords(target).arcView(id);
           };
           if (key === "addIncrement" || key === "moveIncrement") return async (...args: never[]) => {
-            const saved = await (target[key] as (...input: never[]) => Promise<unknown>)(...args);
+            const saved = await (workRecords(target)[key] as (...input: never[]) => Promise<unknown>)(...args);
             committed = true;
             return saved;
           };
@@ -409,8 +410,8 @@ test("9.14 show_plan lists live arcs and those closed yesterday or today; given 
       const { arc: live } = await planned(agent);
       const closedOn = async (date: string) => {
         const arc = idOf(await agent.call("plan_arc", { title: `Closed ${date}`, intent: "Ship it", end_state: "Shipped" }));
-        const increment = await library.addIncrement({ arc, title: "Ship it", objective: "Ship it", body: "Red then green" });
-        await library.closeIncrement(increment.id, { pr: "#1", disposition: "landed", date });
+        const increment = await workRecords(library).addIncrement({ arc, title: "Ship it", objective: "Ship it", body: "Red then green" });
+        await workRecords(library).closeIncrement(increment.id, { pr: "#1", disposition: "landed", date });
         return arc;
       };
       const now = new Date();

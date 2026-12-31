@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { connect } from "@storytree/library";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
-import { BuiltCommand, inWorld } from "./testing/cli.js";
+import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName } from "./testing/cli.js";
 
 const command = new BuiltCommand();
 
@@ -67,6 +69,41 @@ test("10.3 `capability built` switches a capability's proposed flag off, `capabi
     const unknown = await world.run(["capability", "built", "capability_000000000000", "--project", world.project]);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stderr, /no capability "capability_000000000000"/);
+  });
+});
+
+test("10.20 · tree, contract and capability commands given a part the plan does not hold are refused naming the project searched", async () => {
+  await inWorld(command, async (world) => {
+    const library = await world.library();
+    await library.addStory({ title: "Visitor can sign up" });
+    const other = uniqueProjectName();
+    const server = await connect({ url: testServerUrl() });
+    try {
+      await library.markFactory();
+      await (await server.openProject(other)).recordFactory(world.project);
+      const capability = "capability_000000000000";
+      const cases: [string[], string][] = [
+        [["tree", "No such story"], `no story "No such story" in project "${world.project}"`],
+        [["contract", "list", "No such story"], `no story or capability "No such story" in project "${world.project}"`],
+        [["contract", "show", "contract_000000000000"], `no contract "contract_000000000000" in project "${world.project}"`],
+        [["capability", "built", capability, "--project", world.project], `no capability "${capability}" in project "${world.project}"`],
+        [["capability", "proposed", capability, "--project", other], `no capability "${capability}" in project "${other}"`],
+      ];
+
+      const said: [string, number | null, string][] = [];
+      for (const [args] of cases) {
+        const ran = await world.run(args);
+        said.push([args.join(" "), ran.code, ran.stderr.split(/\r?\n/)[0]!]);
+      }
+
+      assert.deepEqual(said, cases.map(([args, message]) => [args.join(" "), 1, message]));
+    } finally {
+      try {
+        await server.close();
+      } finally {
+        await dropTestProjects([other]);
+      }
+    }
   });
 });
 
@@ -194,27 +231,6 @@ test("ci-health 3.31 `storytree health worklist` prints the oldest three capabil
   });
 });
 
-test("ci-health 3.32 `storytree health worklist` says on a proposed capability's line when its tests already pass and only its proposed flag is left, and then offers `storytree capability built <capability>` as the next step", async () => {
-  await inWorld(command, async (world) => {
-    const library = await world.library();
-    const story = await library.addStory({ title: "Visitor can sign up" });
-    const form = await library.addCapability({ title: "Email form", story: story.id });
-    const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
-
-    const unbuilt = await world.run(["health", "worklist"]);
-    assert.equal(unbuilt.code, 0, unbuilt.stderr);
-    assert.doesNotMatch(unbuilt.stdout, /already pass|capability built/);
-    assert.match(unbuilt.stdout, new RegExp(`storytree library read ${form.id}`));
-
-    await library.recordVerified(check.id, "passing");
-    const ran = await world.run(["health", "worklist"]);
-    assert.equal(ran.code, 0, ran.stderr);
-    const line = ran.stdout.split(/\r?\n/).find((one) => one.includes("Email form"))!;
-    assert.match(line, /proposed — not built, the agent's to move.*its tests already pass on main; only its proposed flag is left/);
-    assert.match(ran.stdout, new RegExp(`storytree capability built ${form.id}`));
-  });
-});
-
 test("10.9 `storytree plan` prints what the show_plan tool answers: each story, capability and contract with its health, and the arcs; a window it cannot read is refused as the tool refuses it", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
@@ -222,7 +238,7 @@ test("10.9 `storytree plan` prints what the show_plan tool answers: each story, 
     const form = await library.addCapability({ title: "Email form", story: story.id });
     const check = await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.reportHealth(check.id, "passing", { by: "agent" });
-    const arc = await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const ran = await world.run(["plan"]);
 
@@ -247,7 +263,7 @@ test("10.9 `storytree plan` prints what the show_plan tool answers: each story, 
 test("10.10 `storytree show`, the word agents reach for by the show_plan tool, prints the plan as `storytree plan` does; given a record's id it names `storytree library read <id>` and `storytree arc show <arc>`", async () => {
   await inWorld(command, async (world) => {
     const library = await world.library();
-    await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const shown = await world.run(["show"]);
     const planned = await world.run(["plan"]);
@@ -303,7 +319,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
     }
     const nowhere = await world.run(["contract", "list", "No such story"]);
     assert.equal(nowhere.code, 1);
-    assert.match(nowhere.stderr, /no story or capability "No such story" in this project/);
+    assert.match(nowhere.stderr, new RegExp(`no story or capability "No such story" in project "${world.project}"`));
 
     const unchecked = await world.run(["contract", "show", made!.id]);
     assert.match(unchecked.stdout, /reported: not checked/);
@@ -312,7 +328,7 @@ test("10.11 `storytree contract show <contract>` prints one contract with its re
     for (const id of ["contract_000000000000", capability.id]) {
       const unknown = await world.run(["contract", "show", id]);
       assert.equal(unknown.code, 1);
-      assert.match(unknown.stderr, new RegExp(`no contract "${id}" in this project`));
+      assert.match(unknown.stderr, new RegExp(`no contract "${id}" in project "${world.project}"`));
     }
   });
 });
@@ -433,7 +449,7 @@ test("10.16 `storytree plan --id <story|capability|arc>` prints that part of the
     const form = await library.addCapability({ title: "Email form", story: story.id });
     await library.addContract({ title: "1.1 · Rejects an email with no @", capability: form.id });
     await library.addStory({ title: "Visitor can log in" });
-    const arc = await library.createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
+    const arc = await workRecords(library).createArc({ title: "Sign-up works", intent: "Visitors can sign up", endState: "The form sends its email" });
 
     const one = await world.run(["plan", "--id", story.id]);
     assert.equal(one.code, 0, one.stderr);

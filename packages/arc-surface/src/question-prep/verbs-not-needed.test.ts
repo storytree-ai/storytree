@@ -5,11 +5,12 @@ import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
 import { withLibrary } from "@storytree/library/testing/pg";
+import { workRecords } from "@storytree/work-records";
 
 import { PROCESS, PREP_PROCESS, WORDS, prepWake, withRunner, withPoolRecord, journalsOf, raiseOpen, NOT_WINDOWS, withFakeSystemdRun, RECORD_ARGV } from "./testing/wake-door.js";
 
-const predict = (library: Library, id: string) => library.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
-const mark = (library: Library, id: string) => library.prepQuestion(id, { stance: "agrees" });
+const predict = (library: Library, id: string) => workRecords(library).predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
+const mark = (library: Library, id: string) => workRecords(library).prepQuestion(id, { stance: "agrees" });
 
 async function prep(library: Library, id: string): Promise<void> {
   await predict(library, id);
@@ -18,8 +19,8 @@ async function prep(library: Library, id: string): Promise<void> {
 
 async function settledAndScored(library: Library, id: string): Promise<void> {
   await predict(library, id);
-  await library.settleQuestion(id, { answer: "Mailgun" });
-  await library.scoreQuestion(id, { prediction: "match", recommendation: "match", by: "lane" });
+  await workRecords(library).settleQuestion(id, { answer: "Mailgun" });
+  await workRecords(library).scoreQuestion(id, { prediction: "match", recommendation: "match", by: "lane" });
 }
 
 const leftPending = async (dir: string, ids: readonly string[]): Promise<void> => {
@@ -38,13 +39,13 @@ async function statesIn(library: Library) {
   await prep(library, prepped);
   await prep(library, given);
   await prep(library, edited);
-  await library.editQuestion(edited, { context: "We send far more mail" });
+  await workRecords(library).editQuestion(edited, { context: "We send far more mail" });
   await prep(library, markOnly);
-  await library.retire((await library.questionPrediction(markOnly))!.id, "sealed against the wrong options");
+  await library.retire((await workRecords(library).questionPrediction(markOnly))!.id, "sealed against the wrong options");
   await predict(library, predictedOnly);
   await predict(library, settled);
-  await library.settleQuestion(settled, { answer: "Mailgun" });
-  await library.retireQuestion(retired, "wrong to ask");
+  await workRecords(library).settleQuestion(settled, { answer: "Mailgun" });
+  await workRecords(library).retireQuestion(retired, "wrong to ask");
   return { needed: [edited, markOnly, predictedOnly, untouched], notNeeded: [prepped, settled, retired], given };
 }
 
@@ -85,8 +86,8 @@ test("6.10 · `schedule prep-wake` reads each id an earlier wake left pending in
       const own = await statesIn(library);
       const theirs = await statesIn(other);
       const [parked] = await raiseOpen(library, "Parked");
-      const view = (await library.list("question")).find(({ id }) => id === parked)!;
-      await library.parkArc(view.fields.arc);
+      const view = (await workRecords(library).listQuestions()).find(({ id }) => id === parked)!;
+      await workRecords(library).parkArc(view.fields.arc);
       const unheld = `unheld-1${"a".repeat(32)}`;
       const there = (id: string) => `${other.name}:${id}`;
       const left = [...own.needed, parked, "question_6a1000000001", ...theirs.needed.map(there), there("question_6a1000000002"), `${unheld}:question_6a1000000003`];
@@ -119,11 +120,11 @@ test("6.10 · `schedule prep-wake --precheck` still starts a settled question it
       const [unscored, scored, unpredicted] = await raiseOpen(library, "Unscored", "Scored", "Unpredicted");
       const [theirUnscored, theirScored] = await raiseOpen(other, "Unscored", "Scored");
       await predict(library, unscored);
-      await library.settleQuestion(unscored, { answer: "Mailgun" });
+      await workRecords(library).settleQuestion(unscored, { answer: "Mailgun" });
       await settledAndScored(library, scored);
-      await library.settleQuestion(unpredicted, { answer: "Mailgun" });
+      await workRecords(library).settleQuestion(unpredicted, { answer: "Mailgun" });
       await predict(other, theirUnscored);
-      await other.settleQuestion(theirUnscored, { answer: "Mailgun" });
+      await workRecords(other).settleQuestion(theirUnscored, { answer: "Mailgun" });
       await settledAndScored(other, theirScored);
       const there = (id: string) => `${other.name}:${id}`;
       await withFakeSystemdRun(`${RECORD_ARGV}\nexit 0`, async (box) => {

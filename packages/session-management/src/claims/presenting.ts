@@ -1,4 +1,5 @@
-import type { Library, SchemaRecord } from "@storytree/library";
+import type { Library } from "@storytree/library";
+import { isQuestion, prepCurrent, workRecords } from "@storytree/work-records";
 import { holdLease, queueOf, releaseLease } from "@storytree/leases";
 
 import { readSessions } from "../sessions/sessions.js";
@@ -13,7 +14,9 @@ export interface Presenter {
 export type PresentAnswer =
   | { ok: true; since: string }
   | { ok: false; refused: "presenting"; presenter: Presenter }
-  | { ok: false; refused: "settled" | "unknown-question"; question: string };
+  | { ok: false; refused: "settled" | "unprepared" | "unknown-question"; question: string };
+
+type Question = Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listQuestions"]>>[number];
 
 type PresentContext = Pick<ClaimContext, "log" | "library" | "project" | "session" | "writer">;
 
@@ -23,6 +26,7 @@ export async function presentQuestion(context: PresentContext, id: string): Prom
   const question = await questionNamed(context.library, id);
   if (question === undefined) return { ok: false, refused: "unknown-question", question: id };
   if (question.fields.lifecycle === "settled") return { ok: false, refused: "settled", question: id };
+  if (!prepCurrent(question)) return { ok: false, refused: "unprepared", question: id };
   const answer = await holdLease({
     db: await context.log.leases(),
     key: keyOf(context.project, id),
@@ -41,7 +45,7 @@ export async function stopPresenting(context: PresentContext, id: string): Promi
   return releaseLease({ db: await context.log.leases(), key: keyOf(context.project, id), session: context.session });
 }
 
-export async function presentersOf(log: ClaimContext["log"], project: string, questions: readonly SchemaRecord<"question">[]): Promise<Map<string, Presenter>> {
+export async function presentersOf(log: ClaimContext["log"], project: string, questions: readonly Question[]): Promise<Map<string, Presenter>> {
   if (questions.length === 0) return new Map();
   const db = await log.leases();
   const standing = (await Promise.all(questions.map(async (question) =>
@@ -76,7 +80,7 @@ async function liveSession(log: ClaimContext["log"], project: string, session: s
   return (await readSessions(log, project, { of: [session] })).some((one) => (one.state === "working" || one.state === "waiting") && one.closeOut === undefined);
 }
 
-async function questionNamed(library: Library, id: string): Promise<SchemaRecord<"question"> | undefined> {
+async function questionNamed(library: Library, id: string): Promise<Question | undefined> {
   const record = await library.get(id);
-  return record?.type === "question" ? (record as SchemaRecord<"question">) : undefined;
+  return isQuestion(record) ? record : undefined;
 }

@@ -117,6 +117,7 @@ function emptyListEnd({ change, crossesNoCapability, noneNeeded }: Brief): strin
 }
 
 function contractsPart(brief: Brief, short: ReadonlySet<Brief["contracts"][number]>, contractListed: (contract: Brief["contracts"][number], indent: string) => string): string[] {
+  const each = brief.empty === true ? "for each you answer" : "for each";
   return [
     "",
     `Checks (${brief.checks.length}): for each, say whether the change trips it, and where (file, line, what you found). ${COULD_NOT_RUN}`,
@@ -127,9 +128,9 @@ function contractsPart(brief: Brief, short: ReadonlySet<Brief["contracts"][numbe
     ...unverifiedLines(brief),
     "",
     `Contracts (${brief.contracts.length}): ${brief.slice === "test"
-      ? `${brief.answer === undefined ? "for each, say" : `${askedOf("touches")}. Say`} whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. Never say whether it is met: that is the code slice's to say.`
+      ? `${brief.answer === undefined ? `${each}, say` : `${askedOf("touches")}. Say`} whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. Never say whether it is met: that is the code slice's to say.`
       : brief.slice === "code"
-      ? `${brief.answer === undefined ? "for each, say whether the change does what it says" : `${askedOf("bears on")}: say whether the change does what each says`} ("met"), and why not. Never say whether the change touches it, nor its test or a changed line: those are the test slice's to say.`
+      ? `${brief.answer === undefined ? `${each}, say whether the change does what it says` : `${askedOf("bears on")}: say whether the change does what each says`} ("met"), and why not. Never say whether the change touches it, nor its test or a changed line: those are the test slice's to say.`
       : `for each, say whether the change does what it says, and why not, and whether the change touches it ("touched"): it adds or rewords the contract, or changes code under it. For each one it touches, find the contract's existing tests (its number in its story's package's test titles) and name, as "test", the one that covers the changed behaviour (<file> › <title>); where none does, give "at", the changed line's file and line, and it is taken as a hit asking for one. "Met" alone is no answer for a touched contract.`}${short.size === 0 ? "" : ` With every contract whole this brief would run past one read, so the ${short.size} the change does not touch are one line each, its id and its title's start: where that is not enough to judge one, read it whole with \`storytree library read <id>\` (one only in a plugin's plan, in that plan file), and judge it on the diff as the others.`}`,
     ...(brief.answer === undefined ? [] : [`  ${requiredText(brief.answer.length, brief.contracts.length, brief.slice)}`]),
     ...(brief.empty === true ? [`  This slice's change holds no path of its own, so its contracts need no answer: answer every check, and leave a contract out unless you have a finding on it (contract 15.49).`] : []),
@@ -168,8 +169,20 @@ function recordsPart(brief: Brief, plan: readonly PlanEntry[]): string[] {
     ]),
     ...((brief.guardrails ?? []).length === 0 ? [] : [
       "",
-      `Guardrails (${brief.guardrails!.length}): drives this change sets off, each a guardrail or a contract marked for agentic user acceptance testing. You drive none of them and give no answer to one: a drive agent in a fresh context drives and judges each once your return is taken (ADR-1431 D1), and a return giving one is refused.`,
+      `Guardrails (${brief.guardrails!.length}): drives this change sets off, each ${brief.guardrails!.some(({ words }) => words !== undefined) ? "a guardrail, a contract marked for agentic user acceptance testing or a line of the owner's words at one place" : "a guardrail or a contract marked for agentic user acceptance testing"}. You drive none of them and give no answer to one: a drive agent in a fresh context drives and judges each once your return is taken (ADR-1431 D1), and a return giving one is refused.`,
+      'A check you cannot run for want of one of these drives may be left to it: beside "unverified", give "drives": ["<id>", …], naming only drives that would show the surface the check asks about. Once every drive it names is judged passed, the check is no longer named unverified.',
       ...brief.guardrails!.map((guardrail) => `  ${guardrail.id}  ${guardrail.on.title}\n    ${guardrail.check}${(guardrail.needs ?? []).length === 0 ? "" : `\n    pictures it needs:${guardrail.needs!.map((picture) => `\n      - ${picture}`).join("")}`}`),
+    ]),
+    ...((brief.passed ?? []).length === 0 ? [] : [
+      "",
+      `Passed drives (${brief.passed!.length}): judged passed on the commit now under review, and evidence a check asking whether the app was looked at may rest on.`,
+      ...brief.passed!.map(({ guardrail, review, pictures }) => `  ${guardrail}  passed at review ${review}  pictures: ${pictures.join(", ")}`),
+    ]),
+    ...(brief.evidence === undefined ? [] : [
+      "",
+      `Evidence links (${brief.evidence.length}): uploaded files the increment links, which a check asking whether a surface was looked at may rest on.`,
+      'The bucket is private: open one with `gcloud storage cp --credential-file-override="$HOME/.storytree/evidence/uploader.json" "gs://<bucket>/<path>" <folder>`, the link with https://storage.cloud.google.com/ replaced by gs://. With no uploader key, a check that needs it stays unverified.',
+      ...brief.evidence.map((link) => `  ${link}`),
     ]),
     ...((brief.reds ?? []).length === 0 ? [] : [
       "",
@@ -241,13 +254,15 @@ function planBriefText(brief: Brief): string {
 }
 
 function checkoutsPart(brief: Brief): (string | Listed)[] {
+  const own = `the change's own checkout (project ${brief.project})`;
+  const asksEach = brief.answer === undefined && brief.empty !== true;
   return [
     ...(brief.factory === undefined ? [] : [
       "",
       brief.factory.unread !== undefined
-        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin}'s change was not read`).join("; ")}: ${brief.factory.unread}. Answer each of their contracts not met, saying so: a return answering one met is refused.`
+        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin}'s change was not read`).join("; ")}: ${brief.factory.unread}. ${asksEach ? "Answer each of their contracts not met" : "Any of their contracts you answer is answered not met"}, saying so: a return answering one met is refused.`
         : brief.factory.crossed !== undefined
-        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin} is crossed only`).join("; ")}: ${brief.factory.crossed}. Its capabilities are named because the increment's promises run through them (ADR-1208): ${brief.answer === undefined ? "answer each of their contracts on whether the diff below keeps it" : "for those of their contracts you answer, say whether the diff below keeps each"}, untouched, as a return answering one touched is refused. If the change does edit their code elsewhere, answer ${brief.answer === undefined ? "them" : "the contracts it bears on"} not met, saying so.`
+        ? `Factory plugins (${brief.factory.plugins.join(", ")}): ${brief.factory.plugins.map((plugin) => `${plugin} is crossed only`).join("; ")}: ${brief.factory.crossed}. Its capabilities are named because the increment's promises run through them (ADR-1208): ${asksEach ? "answer each of their contracts on whether the diff below keeps it" : "for those of their contracts you answer, say whether the diff below keeps each"}, untouched, as a return answering one touched is refused. If the change does edit their code elsewhere, answer ${asksEach ? "them" : "the contracts it bears on"} not met, saying so.`
         : `Factory plugins (${brief.factory.plugins.join(", ")}): their contracts above are as their plan files on the increment's branch number them; one marked as the plan's only is new in it. Their change is ${brief.factory.diff === undefined ? `the diff below, read from ${brief.factory.folder}` : `the factory worktree ${brief.factory.folder}'s diff against its default branch, judged with the checks and contracts like the diff below:`}`,
       ...(brief.factory.diff === undefined ? [] : [{ checkout: `the factory worktree ${brief.factory.folder}`, diff: brief.factory.diff }]),
     ]),
@@ -258,10 +273,14 @@ function checkoutsPart(brief: Brief): (string | Listed)[] {
     ]),
     "",
     brief.since !== undefined
-      ? `${brief.diff === "" ? ((brief.since.moved ?? []).length === 0 ? "Nothing changed" : "Nothing changed in this worktree") : "The diff of what changed"} since review ${brief.since.review} (commit ${brief.since.head.slice(0, 12)}), which read the whole change${(brief.since.moved ?? []).map((moved) => `; since then the checkout ${moved.folder} moved ${moved.from === undefined ? "" : `from commit ${moved.from.slice(0, 12)} `}to ${moved.to.slice(0, 12)}, so judge what changed there too (its diff above${moved.from === undefined ? "" : `; \`git diff ${moved.from}\` in it reads only the new part`})`).join("")}: judge the checks and contracts on what changed, the whole change being in its worktree, and raise no finding the earlier hits already hold.`
-      : brief.slice !== undefined && diffPackages(brief.diff).length === 0 ? `No ${brief.slice === "test" ? "test-code path" : "path outside the test code"} changed in this checkout${brief.slice === "test" ? ": judge the contracts you answer for the test covering each on the branch as it stands." : "."}`
+      ? `${brief.diff === "" ? `${brief.since.records === undefined ? "Nothing" : "No file"} changed${(brief.since.moved ?? []).length === 0 ? "" : " in this worktree"}` : "The diff of what changed"} since review ${brief.since.review} (commit ${brief.since.head.slice(0, 12)}), which read the whole change${(brief.since.moved ?? []).map((moved) => `; since then the checkout ${moved.folder} moved ${moved.from === undefined ? "" : `from commit ${moved.from.slice(0, 12)} `}to ${moved.to.slice(0, 12)}, so judge what changed there too (its diff above${moved.from === undefined ? "" : `; \`git diff ${moved.from}\` in it reads only the new part`})`).join("")}: judge the checks and contracts on what changed, the whole change being in its worktree, and raise no finding the earlier hits already hold.`
+      : brief.slice !== undefined && diffPackages(brief.diff).length === 0 ? `No ${brief.slice === "test" ? "test-code path" : "path outside the test code"} changed in ${own}${brief.slice === "test" ? ": judge the contracts you answer for the test covering each on the branch as it stands." : "."}`
       : diffPackages(brief.diff).length === 0 ? `The diff touches no file: the change under review is ${[...((brief.plan ?? []).length === 0 ? [] : ["its pending plan changes"]), ...((brief.records ?? []).length === 0 ? [] : ["the library records above"])].join(" and ") || ((brief.readings ?? []).length === 0 ? "its pending plan changes" : `the reading of ${brief.readings!.join(", ")}, driven as ${brief.readings!.length === 1 ? "its guardrail" : "their guardrails"} above`)}.` : brief.base?.local ? `The diff against ${brief.base.ref}, this repository's own default branch: it has no origin/main.` : `The diff against ${brief.base?.ref ?? "origin/main"}:`,
-    { checkout: `the change's own checkout (project ${brief.project})`, diff: brief.diff, ...(brief.since?.files === undefined ? {} : { since: { review: brief.since.review, files: brief.since.files } }) },
+    ...(brief.since?.records === undefined ? [] : [
+      "Written, edited, retired or withdrawn since that review, and part of what changed (the text of each, unless withdrawn, is listed above):",
+      ...brief.since.records.map(({ record, title, action }) => `  ${record}  ${title}  ${action}`),
+    ]),
+    { checkout: own, diff: brief.diff, ...(brief.since?.files === undefined ? {} : { since: { review: brief.since.review, files: brief.since.files } }) },
   ];
 }
 
@@ -314,7 +333,7 @@ export function takenText(taken: Taken): string {
     ...graduatedNotRunLines(taken.graduatedNotRun),
     ...(taken.namesNoCapability === undefined ? [] : [`The review answered no contract: ${taken.namesNoCapability} names no capability, so this is not a clean review. Fill its list with \`${capabilitiesCommand(taken.namesNoCapability)} <capability>,…\`, or link the capabilities it rebuilds without claiming them with \`${linksCommand(taken.namesNoCapability)} <capability>,…\` (which replaces its links), and review again.`]),
     ...(taken.crossesNoCapability === true ? ["The review answered no contract, and its diff crosses no capability: the empty capabilities list is expected."] : []),
-    standingText(taken.standing, taken.unmet, taken.failed, taken.inconclusive, taken.onMain, taken.unverified),
+    standingText(taken.standing, taken.unmet, taken.failed, taken.inconclusive, taken.onMain, taken.unverified, [], slice),
     ...(slice === undefined ? [] : [`That is the ${slice} slice's alone: \`quality standing ${unsliced(change)}\` reads every slice's.`]),
     ...(taken.inconclusive.some(({ why, fault }) => fault === undefined && why === AWAITS)
       ? [`Each drive awaiting its drive agent is driven and judged by one drive agent: start ONE (the \`drive-agent\` subagent) in a fresh context that never saw this review, naming only the increment and the worktree. Its brief is \`pnpm storytree quality drives ${unsliced(change)}\` (the quality_drives tool), and it records its answers with \`pnpm storytree quality take ${unsliced(change)} --drives @<file>\` (quality_take with \`drives\`) (ADR-1431 D1).`]
@@ -324,6 +343,10 @@ export function takenText(taken: Taken): string {
 
 export function onMainText(guardrail: string): string {
   return `Recorded the answer on main for drive ${guardrail}. It clears nothing yet: commit, review again, and the next review's drive agent, given main's replay beside the drive, judges whether its failure shows on main too (ADR-1313 D1).`;
+}
+
+export function falseAlarmText(guardrail: string): string {
+  return `Marked the failure of drive ${guardrail} a false alarm, for the count. It clears nothing: only a later review's drive judged passed does.`;
 }
 
 export function droveText(read: Read, failed: readonly Failed[], inconclusive: readonly Inconclusive[], onMain: readonly OnMain[] = []): string {
@@ -340,6 +363,8 @@ const speaksOfMotion = ({ check }: { readonly check: string }): boolean => /\b(t
 export function drivesText(brief: DrivesPrompt): string {
   const { increment, drives } = brief;
   const replay = drives.some(({ main }) => main !== undefined);
+  const said = drives.some(({ words }) => words !== undefined);
+  const minutes = said ? `,"minutes":<minutes it took>` : "";
   const header = [
     `Drives of review ${brief.review} of change ${brief.change}${brief.commit === undefined ? "" : ` (commit ${brief.commit.slice(0, 12)})`}: you are its drive agent, the one that drives and judges each drive (ADR-1431 D1).`,
     `Increment ${increment.id}: ${increment.title}${increment.objective === undefined ? "" : `. ${increment.objective}`}`,
@@ -352,12 +377,19 @@ export function drivesText(brief: DrivesPrompt): string {
     "Then judge each drive from its own pictures and trace, against its check's fixed criteria and no others: open every picture (the Read tool shows it). Ask, of each thing the check says a user should be able to tell there (not what you would like shown), the screen-review questions (ADR-1295 D2, narrowed by ADR-1328 D2): can you tell it, and where do you look to tell it? None, or more than one place, is a finding. What is told only on hover, in a tooltip or in an accessible label is judged only from a picture captured in that state. Fail a drive only for what a user would trip on (ADR-1328 D1): something shown that is false, stale passing as live or broken, a contradiction of an accepted decision, a dead end, or the check left unmet; taste in layout, wording, sizes or label and name placement, where nothing shown is wrong, fails nothing. Answer each drive passed, failed with why, or inconclusive with why when the evidence cannot tell; inconclusive is never a pass.",
     "A drive you cannot bring to the state its check names, because the harness, the build or the fixtures broke, is answered could not run, with the fault, never swapped for an easier drive.",
     "The generic smoke launch (check-app-linux: one seeded story, the window closed and reopened, exit 0, nothing clicked) is never a drive: drive to the state nearest the change and click through only that part.",
+    ...(said
+      ? [
+        "A drive whose id holds #words- is one line of his words at one place: judge it against his words there. A mismatch with his words fails the drive, and taste still fails nothing.",
+        "A place that needs real data is driven on a read-only copy (seedHolding in apps/desktop/src/capture/fresh-seed.ts, or liveAnswers in live.ts there, for reading only): you never write to the live library.",
+        "Time each such drive from the clock (date +%s before and after) and give its minutes, above zero, one that could not run included.",
+      ]
+      : []),
     ...(drives.length === 0
       ? ["This review lists no drive: there is nothing to drive; record the empty answers."]
       : [...(brief.answered ? [`Review ${brief.review} is already answered: answer one or more of the drives below; one you leave out keeps its answer.`] : []), `Drives (${drives.length}):`, ...drives.map((drive) => `  ${drive.id}  ${drive.on.title}\n    ${drive.check}${(drive.needs ?? []).length === 0 ? "" : `\n    pictures it needs:${drive.needs!.map((picture) => `\n      - ${picture}`).join("")}`}${drive.main === undefined ? "" : `\n    replay on main: the session's replay of this drive at the same step on origin/main. Main's pictures: ${drive.main.pictures.join(", ")}\n    main's trace: ${drive.main.trace}`}`)]),
     ...(replay
       ? ["Judge each drive first from its own pictures, as above. Of one with a replay on main that you judge failed, open main's pictures too and say \"onMain\": true only when every failure you found in the drive shows in main's replay as well, and false when any does not. A failure accepted as on main does not hold the change (ADR-1313)."]
       : []),
-    `Record it: quality take ${unsliced(brief.change)} --drives @<file>, the file holding {"review":${brief.review},"drives":[{"guardrail":"<id>","verdict":"passed|failed|inconclusive","why":"…","pictures":["<picture>"],"trace":"<what you did, step by step>"${replay ? `,"onMain":true|false` : ""}} or {"guardrail":"<id>","fault":"why it could not run"}]}`,
+    `Record it: quality take ${unsliced(brief.change)} --drives @<file>, the file holding {"review":${brief.review},"drives":[{"guardrail":"<id>","verdict":"passed|failed|inconclusive","why":"…","pictures":["<picture>"],"trace":"<what you did, step by step>"${replay ? `,"onMain":true|false` : ""}${minutes}} or {"guardrail":"<id>","fault":"why it could not run"${minutes}}]}`,
   ].join("\n");
 }

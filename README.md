@@ -6,9 +6,9 @@ A living map of your project, for you and your agents. Here is storytree's own m
 
 *Storytree's own map, grown by its agents: each island is one part of the code, and the left rail lists the work on it.*
 
-> **Early alpha: not ready for use yet.** Storytree is built in the open, and this repository is where you can
-> follow it. It changes daily, its releases are unsigned, and things break. Watch or star the repository to follow
-> along; install it only if you are happy to hit rough edges.
+> **Open source: clone it, change it, make it yours.** Storytree does not work out of the box. It is here to learn
+> from, and to get working for your own use through your own changes. It is early alpha: it changes daily, and things
+> break. There is an installer below, but its releases are unsigned: use it only if you are happy to hit rough edges.
 
 ## Official sources
 
@@ -57,8 +57,8 @@ It says which build that is and the day it was published, as does the
 [stable channel's page](https://github.com/storytree-ai/storytree/tree/release-channel-stable); work that landed
 after that day is only in alpha, which [INSTALL.md](INSTALL.md#stable-or-alpha) says how to choose.
 Once it is installed, **Help → First-run guide** in the app covers setup, connection checks, the offline
-license and feedback. Anyone may clone this repository, but that is not the install: an agent opened in a
-clone takes on storytree's own development guidance (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+license and feedback. You can also clone this repository and change it for your own use. An agent opened in a
+clone takes on storytree's own development guidance (see [CONTRIBUTING.md](CONTRIBUTING.md)), so change that too.
 
 ## What storytree does
 
@@ -68,9 +68,10 @@ Claude Code or Codex the way you do now, and storytree shows you what is being b
 
 ### A forest that grows as stories land
 
-Each project is a forest, like storytree's own at the top of this page. Each island is one story:
-one thing the project lets someone do, and the code that does it. An island grows as the work on
-its story lands, so the shape of the forest is the shape of the project.
+Each project is a forest, like storytree's own at the top of this page. Each island is one story.
+A story node owns one responsibility that you can state in one plain sentence, it has one reason to change, and every capability inside it serves that sentence and actually works with the others.
+Its code lives in one package. An island grows as the work on its story lands, so the shape of the
+forest is the shape of the project.
 
 ### The plan, and where each piece of it stands
 

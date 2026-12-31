@@ -237,8 +237,8 @@ test("14.10 · parseExceptions reads a function entry's name as everything betwe
   ]);
 });
 
-test("14.10 · an exceptions-list line naming '<callback of test>' or '<anonymous>' silences that long anonymous function, while an unlisted '<callback of describe>' in the same file is still warned on", async (t) => {
-  const testFile = text(callbacks("test", 85), callbacks("describe", 82));
+test("14.10 · an exceptions-list line naming '<callback of test>' or '<anonymous>' silences that long anonymous function, while an unlisted '<callback of beforeEach>' in the same file is still warned on", async (t) => {
+  const testFile = text(callbacks("test", 85), callbacks("beforeEach", 82));
   const root = tree(t, { "packages/x/src/a.test.mjs": testFile, "packages/x/src/b.mjs": text(anonymous(90)) });
   const rule = ["- packages/x/src/a.test.mjs#<callback of test>: one scenario per step", "- packages/x/src/b.mjs#<anonymous>: a single dispatch"].join("\n");
   const warnings = await lengthWarnings(root, {
@@ -248,7 +248,7 @@ test("14.10 · an exceptions-list line naming '<callback of test>' or '<anonymou
   });
 
   assert.equal(warnings.length, 1, warnings.join("\n"));
-  assert.ok(warnings[0].startsWith(`packages/x/src/a.test.mjs:${lineOf(testFile, 'describe("case", () => {')} <callback of describe> is 82 lines, past the 80-line limit for a function`), warnings[0]);
+  assert.ok(warnings[0].startsWith(`packages/x/src/a.test.mjs:${lineOf(testFile, 'beforeEach("case", () => {')} <callback of beforeEach> is 82 lines, past the 80-line limit for a function`), warnings[0]);
 });
 
 test("14.11 · an exceptions-list entry for '<callback of test>' whose callback is at 80 lines is reported stale, to be dropped, while one for '<anonymous>' still past 80 is not", async (t) => {
@@ -275,4 +275,93 @@ test("14.18 · the length rule warns on a long file and function under factory/p
     ],
     warnings.join("\n"),
   );
+});
+
+const block = (open, length) => [open, ...steps(length - 2, "  "), "});"];
+const holding = (open, ...inner) => [open, ...inner.flat(), "});"];
+const plain = (name, length) => [`function ${name}() {`, ...steps(length - 2, "  "), "}"];
+const pastFunction = (file, source, open, name, length) => `${file}:${lineOf(source, open)} ${name} is ${length} lines, past the 80-line limit for a function`;
+const headsOf = (warnings) => warnings.map((warning) => warning.split(": decompose")[0]);
+
+test("14.9 · the callback handed to describe(), describe.skip() or describe.only() is not warned on whatever its length, while a test's, test.skip()'s and test.only()'s callback inside it, any other function there, and a near-miss callee still are", async (t) => {
+  const inside = text(
+    holding(
+      "describe(backend.label, () => {",
+      block('test("one", () => {', 81),
+      block('test.skip("two", () => {', 82),
+      block('test.only("three", () => {', 83),
+      block('test("at the limit", () => {', 80),
+      block("before(() => {", 84),
+      plain("helper", 85),
+    ),
+  );
+  const beside = text(
+    block('describe.skip("skipped", () => {', 90),
+    block('describe.only("focused", () => {', 91),
+    block('describe("named", function suite() {', 92),
+    block('describeBackend("near miss", () => {', 86),
+    block('fake.describe("another object", () => {', 87),
+  );
+  const [a, b] = ["packages/x/src/inside.test.mjs", "packages/x/src/beside.test.mjs"];
+  const root = tree(t, { [a]: inside, [b]: beside });
+  const warnings = await lengthWarnings(root, { changed: [a, b], base: () => undefined, exceptions: none });
+
+  assert.deepEqual(
+    headsOf(warnings),
+    [
+      pastFunction(a, inside, 'test("one", () => {', "<callback of test>", 81),
+      pastFunction(a, inside, 'test.skip("two", () => {', "<callback of skip>", 82),
+      pastFunction(a, inside, 'test.only("three", () => {', "<callback of only>", 83),
+      pastFunction(a, inside, "before(() => {", "<callback of before>", 84),
+      pastFunction(a, inside, "function helper() {", "helper", 85),
+      pastFunction(b, beside, 'describeBackend("near miss", () => {', "<callback of describeBackend>", 86),
+      pastFunction(b, beside, 'fake.describe("another object", () => {', "<callback of describe>", 87),
+    ],
+    warnings.join("\n"),
+  );
+});
+
+test("14.9 · a describe() callback's lines still count to its file's 600: a test file of one describe() around tests each under 80 lines, 610 lines in all, gets the file's warning alone", async (t) => {
+  const tests = Array.from({ length: 8 }, (_, i) => block(`test("case ${i}", () => {`, 76));
+  const file = "packages/x/src/long.test.mjs";
+  const root = tree(t, { [file]: text(holding('describe("store", () => {', ...tests)) });
+  const warnings = await lengthWarnings(root, { changed: [file], base: () => undefined, exceptions: none });
+
+  assert.deepEqual(headsOf(warnings), [`${file} is 610 lines, past the 600-line limit for a file`], warnings.join("\n"));
+});
+
+test("14.9 · a test.skip() callback past 80 is paired with its own base beside a describe.skip() callback of the same name: the one the change grows is warned on, the one it leaves is not", async (t) => {
+  const version = (suite, grows) => text(block('describe.skip("suite", () => {', suite), block('test.skip("grows", () => {', grows), block('test.skip("steady", () => {', 88));
+  const before = version(200, 85);
+  const after = version(201, 90);
+  const file = "packages/x/src/skips.test.mjs";
+  const root = tree(t, { [file]: after });
+  const warnings = await lengthWarnings(root, { changed: [file], base: () => before, exceptions: none });
+
+  assert.deepEqual(headsOf(warnings), [pastFunction(file, after, 'test.skip("grows", () => {', "<callback of skip>", 90)], warnings.join("\n"));
+});
+
+test("14.11 · an exceptions-list entry naming a describe(), describe.skip() or describe.only() callback silences nothing, so it is reported stale as one whose function is gone, unless a measured function of that name is past 80", async (t) => {
+  const root = tree(t, {
+    "packages/x/src/plain.test.mjs": text(block('describe("case", () => {', 90), block('describe("named", function suite() {', 90)),
+    "packages/x/src/skip.test.mjs": text(block('describe.skip("case", () => {', 90)),
+    "packages/x/src/only.test.mjs": text(block('describe.only("case", () => {', 90), block('test.only("case", () => {', 80)),
+    "packages/x/src/mixed.test.mjs": text(block('describe.skip("case", () => {', 90), block('test.skip("case", () => {', 81)),
+  });
+  const rule = [
+    "- packages/x/src/plain.test.mjs#<callback of describe>: kept whole",
+    "- packages/x/src/plain.test.mjs#suite: kept whole",
+    "- packages/x/src/skip.test.mjs#<callback of skip>: kept whole",
+    "- packages/x/src/only.test.mjs#<callback of only>: kept whole",
+    "- packages/x/src/mixed.test.mjs#<callback of skip>: one scenario per step",
+  ].join("\n");
+  const warnings = await lengthWarnings(root, { changed: [], base: () => undefined, exceptions: async () => ({ entries: parseExceptions(rule) }) });
+
+  const stale = (named, why) => `exceptions list entry packages/x/src/${named} is stale (${why}): drop it from ${EXCEPTIONS_RECORD}`;
+  assert.deepEqual(warnings, [
+    stale("plain.test.mjs#<callback of describe>", "its function is gone"),
+    stale("plain.test.mjs#suite", "its function is gone"),
+    stale("skip.test.mjs#<callback of skip>", "its function is gone"),
+    stale("only.test.mjs#<callback of only>", "80 lines, at or under 80"),
+  ]);
 });

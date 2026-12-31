@@ -3,7 +3,7 @@ import { execFile, spawn as spawnChild } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -15,7 +15,7 @@ import { appHome } from "./fixtures/github-app.mjs";
 import { NO_ROOM, NO_ROOM_TEXT, ROOMY, TWO_ROOM, TWO_ROOM_TEXT } from "./fixtures/readings.mjs";
 import { GH_WRAPPER } from "./github-app.mjs";
 import { countEngines } from "./queue.mjs";
-import { LOCAL_RUNNER, MICKS_CONFIG, poolConfig, RUNNER } from "./pool-config.mjs";
+import { FACTORY, LOCAL_RUNNER, MICKS_CONFIG, poolConfig, RUNNER } from "./pool-config.mjs";
 import { adoptRequests, asRun, ensureWatcher, flipDraft, forget, hand, handedOff, handOver, handThroughLibrary, HOME, homeOf, isFixSession, lookOnGitHub, main, ownerOf, onMain, failedOnQueue, projectOf, queueOutcome, queueRemovals, readFailures, readPull, reachOf, recordVerdict, remoteCommand, RESTART, boxDefaults, jobFields, readScan, scanSetup, watchOnce } from "./watch.mjs";
 import * as watching from "./watch.mjs";
 
@@ -138,7 +138,7 @@ test("4.2 · a red check, or the queue's ejection the requeue left out, is red; 
   assert.equal(readPull(pull({ checks: [passed, { ...failed, status: "IN_PROGRESS", conclusion: null }] }), options).state, "pending");
   const ejected = { createdAt: minutes(-20), reason: "failed_checks" };
   assert.deepEqual(readPull(pull({ checks: [passed], removed: [ejected] }), options),
-    { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [] });
+    { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [], removedAt: minutes(-20) });
   assert.equal(readPull(pull({ checks: [passed], removed: [ejected], queued: true }), options).state, "pending", "requeued");
   assert.equal(readPull(pull({ checks: [passed], removed: [{ ...ejected, createdAt: minutes(-5) }] }), options).state, "pending", "the requeue's grace");
   assert.equal(readPull(pull({ checks: [passed], removed: [{ ...ejected, createdAt: minutes(-90) }] }), options).state, "pending", "before the hand-off");
@@ -334,6 +334,136 @@ test("4.69 · an owner verdict from an ordinary fix session on a red pull reques
   assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
 });
 
+const reading = (change) => readPull(pull(change), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+const askedOwner = async (t, { cap } = {}) => {
+  const b = await box(t);
+  b.enqueued = [];
+  b.options.enqueue = async (id, head) => { b.enqueued.push([id, head]); };
+  if (cap) b.options.cap = cap;
+  await handOff(b);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  await recordVerdict({ dir: b.dir, pr: 41, kind: "owner", summary: "it needs a paid runner", question: "question_abc" });
+  b.calls.length = 0;
+  return b;
+};
+const endedOnTheQuestion = async (b) => {
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 waits on the owner's answer to question_abc"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 waits on the owner's answer to question_abc; released by the watcher"],
+  ], "its event wait is cleared naming the question and its claims let go: no owner wait, and not back on its arc");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []], "no further session, and nothing put into the merge queue");
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+};
+const draft = () => reading({ head: "h2", checks: [passed], draft: true });
+
+test("16.16 · an owner verdict ends the hand-off at the next look after its session ends, and not before, while the pull request is a draft reading pending", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = draft();
+  assert.deepEqual(b.looks[41], { state: "pending", head: "h2" });
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [], "a session still running is left to end first");
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a pending pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict ends the hand-off while the pull request reads green outside the merge queue, and does not enqueue it", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [passed] });
+  assert.deepEqual(b.looks[41], { state: "pending", head: "h1", stranded: "PR_41" });
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a green pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict ends the hand-off of a pull request the merge queue removed, and does not put it back", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [{ ...passed, completedAt: minutes(-60) }], removed: [{ createdAt: minutes(-20), reason: "failed_checks" }] });
+  assert.deepEqual([b.looks[41].state, b.looks[41].requeue], ["red", "PR_41"]);
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · an owner verdict on a hand-off held past three days ends it on the question, not back on its arc", async (t) => {
+  const b = await askedOwner(t);
+  b.tick(3 * 86_400_000 + 60_000);
+  b.looks[41] = draft();
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+  assert.doesNotMatch(b.lines.join("\n"), /still red/, "a pending pull request is not logged as red");
+});
+
+test("16.16 · an owner verdict from the session that reaches the session cap ends the hand-off on the question, with no owner wait", async (t) => {
+  const b = await askedOwner(t, { cap: 1 });
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · an owner verdict ends a hand-off that conflicts with main with its sessions spent on the question, not back on its arc", async (t) => {
+  const b = await askedOwner(t, { cap: 1 });
+  b.looks[41] = conflictOn("h1");
+  b.live.clear();
+  await watchOnce(b.options);
+  await endedOnTheQuestion(b);
+});
+
+test("16.16 · a pull request that merged after an owner verdict still closes its increment as landed", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ state: "MERGED" });
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", "PR #41 merged"],
+    ["arc", "increment", "close", "increment_one", "--disposition", "landed", "--pr", "41"],
+    ["workspace", "let-go", "41", "--reason", "PR #41 merged; released by the watcher", "--merged"],
+  ]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · a pull request whose head is not on its repository keeps its own handling despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  b.looks[41] = reading({ checks: [passed], cross: true, from: "mallory/storytree" });
+  assert.equal(b.looks[41].state, "foreign");
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(b.calls, [
+    ["arc", "increment", "unwait", "increment_one", "--for", "event", "--reason", `PR #41's head is not on ${HOME}`],
+    ["workspace", "let-go", "41", "--reason", `PR #41's head is not on ${HOME}; released by the watcher`],
+  ], "cleared and let go for the head, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · a pull request whose increment closed withdrawn is held off the merge queue despite an owner verdict", async (t) => {
+  const b = await askedOwner(t);
+  const withheld = [];
+  b.options.disposition = async () => "withdrawn";
+  b.options.withhold = async (pr, repo) => { withheld.push([pr, repo]); };
+  b.looks[41] = draft();
+  b.live.clear();
+  await watchOnce(b.options);
+  assert.deepEqual(withheld, [[41, HOME]], "held and dequeued");
+  assert.deepEqual(b.calls, [["workspace", "let-go", "41", "--reason", "PR #41 is not watched: increment_one closed withdrawn; released by the watcher"]], "let go for the withdrawal, not for the question");
+  assert.deepEqual([b.fixes.length, b.reviews.length, b.enqueued], [1, 0, []]);
+  assert.deepEqual(await readdir(b.dir), [], "the hand-off is dropped");
+});
+
+test("16.16 · the watcher's log names the pull request an owner verdict ends and the question it waits on, saying a green one is green and a draft pending", async (t) => {
+  for (const [look, state] of [[draft(), "pending"], [reading({ checks: [passed] }), "green"]]) {
+    const b = await askedOwner(t);
+    b.looks[41] = look;
+    b.live.clear();
+    await watchOnce(b.options);
+    assert.match(b.lines.join("\n"), new RegExp(`PR #41\\b.*\\b${state}\\b.*question_abc`), `${state}: said in the log`);
+  }
+});
+
 test("4.12 · a pull request that conflicts with main past the fix limit gets one more fix session, and no owner wait", async (t) => {
   const b = await box(t);
   await handOff(b);
@@ -507,7 +637,7 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
 
   const home = await mkdtemp(join(tmpdir(), "lane-watch-home-"));
   t.after(() => removeTemp(home));
-  const repo = join(home, "code", "storytree03");
+  const repo = join(home, "code", "storytree03", "factory");
   await mkdir(join(home, ".storytree"), { recursive: true });
   await writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03" }));
   const git = (...args) => promisify(execFile)("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo });
@@ -518,10 +648,10 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
     await git("commit", "-qm", path);
   };
   await mkdir(repo, { recursive: true });
-  await git("init", "-q");
+  await git("init", "-q", "..");
   await commit(`${RUNNER}/watch.mjs`, "watcher v1");
-  await commit("packages/dev-loop/src/test-runner.mjs", "tests v1");
-  const merges = [() => commit("packages/dev-loop/src/test-runner.mjs", "tests v2"),
+  await commit("../packages/dev-loop/src/test-runner.mjs", "tests v1");
+  const merges = [() => commit("../packages/dev-loop/src/test-runner.mjs", "tests v2"),
     () => commit(`${RUNNER}/watch.mjs`, "watcher v2")];
   looks = 0;
   b.looks[41] = { state: "pending", head: "h1" };
@@ -529,6 +659,13 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
   assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(merges.length, "it restarts once its own code changes"); await merges.shift()(); } }), RESTART);
   assert.equal(looks, 2, "the test runner changed: it looked again; then its own code changed: it restarted");
+
+  await commit("../packages/claude-code-mod/src/index.mjs", "mod v1"), await commit("../packages/library/src/index.ts", "library v1");
+  const packageMerges = [() => commit("../packages/library/src/index.ts", "library v2"), () => commit("../packages/claude-code-mod/src/index.mjs", "mod v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+    sleep: async () => { assert.ok(packageMerges.length, "it restarts once a package it loads at start changes"); await packageMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 2, "the library changed: it looked again; then a package it loads at start changed: it restarted");
 
   await commit(`${RUNNER}/node-watch.mjs`, "node look v1");
   const nodeMerges = [() => commit(`${RUNNER}/node-watch.mjs`, "node look v2")];
@@ -544,11 +681,42 @@ test("4.10 · a watcher whose code changes between two looks ends with the resta
     sleep: async () => { assert.ok(briefMerges.length, "it restarts once its security brief changes"); await briefMerges.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its security brief changed: it restarted");
 
+  await commit(`${RUNNER}/merge-queue.mjs`, "merge queue v1");
+  const queueMerges = [() => commit(`${RUNNER}/merge-queue.mjs`, "merge queue v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+    sleep: async () => { assert.ok(queueMerges.length, "it restarts once its merge-queue steps change"); await queueMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 1, "its merge-queue steps changed: it restarted");
+
+  await commit(`${RUNNER}/flake-retry.mjs`, "flake retry v1");
+  const retryMerges = [() => commit(`${RUNNER}/flake-retry.mjs`, "flake retry v2")];
+  looks = 0;
+  assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
+    sleep: async () => { assert.ok(retryMerges.length, "it restarts once its flake retry changes"); await retryMerges.shift()(); } }), RESTART);
+  assert.equal(looks, 1, "its flake retry changed: it restarted");
+
   looks = 0;
   const configured = [() => writeFile(join(home, ".storytree", "agent-pool.json"), JSON.stringify({ checkout: "~/code/storytree03", watcher: { fixesPerRed: 3 } }))];
   assert.equal(await main(["watch"], { ...unpinned, home, codeRepo: repo,
     sleep: async () => { assert.ok(configured.length, "it restarts once its configuration changes"); await configured.shift()(); } }), RESTART);
   assert.equal(looks, 1, "its configuration changed: it restarted");
+});
+
+test("4.10 · every module watch.mjs imports, directly or through another, its own or one another workspace package loads as it starts, is named in WATCH_CODE", async () => {
+  const src = dirname(fileURLToPath(import.meta.url));
+  const reached = new Set([join(src, "watch.mjs")]);
+  for (const file of reached) {
+    const text = await readFile(file, "utf8");
+    for (const [, path] of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|^import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) reached.add(join(dirname(file), path));
+    for (const [, name] of text.matchAll(/^(?:(?:import|export)\b(?!\s+type\b)[^"';]*?\bfrom\s*|import\s+)["']([^."'][^"']*)["']/gm)) {
+      const at = import.meta.resolve(name);
+      if (at.startsWith("file:") && !at.includes("/node_modules/")) reached.add(fileURLToPath(at));
+    }
+  }
+  const paths = [...reached].map((file) => relative(FACTORY, file).replaceAll("\\", "/"));
+  assert.ok([`${RUNNER}/queue.mjs`, `${RUNNER}/command.mjs`, "../packages/claude-code-mod/src/index.mjs", "../packages/file-replacement/src/rename-into-place.ts", "../packages/base-dev-loop/src/import-graph.mjs"].every((path) => paths.includes(path)), `the walk followed watch.mjs's imports and theirs: ${paths}`);
+  const unlisted = paths.filter((path) => !watching.WATCH_CODE.includes(path)).sort();
+  assert.deepEqual(unlisted, [], `WATCH_CODE leaves out ${unlisted.join(", ")}`);
 });
 
 test("4.42 · the look loop reads main's changes to the secret-check exemptions list once an hour, not on every look", async (t) => {
@@ -2108,6 +2276,68 @@ test("4.65 · a unit killed for a hung file reads as that file's failure alone: 
   assert.deepEqual(single.tests, [file], "a file-level ✖ line under a single-file heading whose FAIL row killed that file is dropped, though two units failed");
 });
 
+const VICTIM = "8.5 setup installs the full command beside its hooks; the launcher reads the library and runs doctor";
+const CUT_AT_COMMA = "3.11 a list field given to `new` or `edit` as comma-separated ids is written as a list";
+const MID_8_5 = `killed mid-test: packages/cli/src/launcher.test.ts › ${VICTIM}`;
+const MID_3_11 = `killed mid-test: packages/cli/src/library-writes.test.ts › ${CUT_AT_COMMA}, from any shell`;
+const HUNG_FILE = "packages/cli/src/front-door.test.ts";
+const cliRed = (listed, ...own) => {
+  const why = `failed after 363.6 s (limit 1577 s, learned), killed; ${HUNG_FILE}: its last reported test ended, and its process sat idle without exiting (a handle left open or an exit that hangs, or a test waiting in a synchronous call that uses no CPU); ${listed}`;
+  return ["=== packages/cli ===", "✖ packages\\cli\\src\\front-door.test.ts (192591.3253ms)",
+    "✔ 16.2 a word pnpm's script shell changed is refused by its place, counting from 1, and its first line; words that arrived as written are not (1.4924ms)",
+    `✖ ${VICTIM} (102717.2582ms)`, ...own, `test harness: packages/cli ${why}`, "results:", `  FAIL    packages/cli — ${why}`];
+};
+
+test("16.10 · a subtest the FAIL row lists as killed mid-test is no failing test, its whole name matched though it holds a semicolon, whatever the row prints after it", () => {
+  const cases = [
+    ["as run 47438069370 printed it, another killed test after it", `${MID_8_5}; ${MID_3_11}`, "\r\n"],
+    ["at the row's end, after another killed test", `${MID_3_11}; ${MID_8_5}`, "\r\n"],
+    ["at the row's end, in a log with bare newlines", MID_8_5, "\n"],
+    ["before the skip count", `${MID_8_5}, 51 skipped`, "\r\n"],
+    ["before a spared file", `${MID_8_5}; packages/cli/src/library.test.ts: its exit was waited on 3.2 s past its last test, spared because its unit was busy`, "\r\n"],
+    ["before the per-test limit part", `${MID_8_5}; timed out at the per-test limit of 120 s (default): packages/cli/src/journey.test.ts › 1.2 · a journey ends`, "\r\n"],
+  ];
+  for (const [where, listed, ending] of cases) {
+    const log = logged(...cliRed(listed)).split("\n").map((line) => `${line}${ending}`).join("");
+    const read = readFailures([ci([job("verify on Windows 1/2", log)])], reachOf([]));
+    assert.deepEqual(read.tests, [HUNG_FILE], `listed ${where}`);
+    assert.deepEqual(read.where, { [HUNG_FILE]: "packages/cli" }, `listed ${where}`);
+  }
+});
+
+test("16.10 · a failed subtest the FAIL row does not list is still read beside a listed one, though its name starts a listed name, and so is a listed name failing in another unit", () => {
+  const unlisted = ["15.3 the command line's status reads the plan", "8.5 setup installs the full command beside its hooks", CUT_AT_COMMA];
+  const read = readFailures([ci([job("verify on Windows 1/2", logged("=== packages/library ===", `✖ ${VICTIM} (9ms)`, "  FAIL    packages/library — 3 s",
+    ...cliRed(`${MID_8_5}; ${MID_3_11}`, ...unlisted.map((name) => `✖ ${name} (657ms)`))))])], reachOf([]));
+  for (const name of unlisted) {
+    assert.ok(read.tests.includes(name), `${name} is still a failing test: ${JSON.stringify(read.tests)}`);
+    assert.equal(read.where[name], "packages/cli", name);
+  }
+  assert.ok(read.tests.includes(VICTIM), `the listed name failed in packages/library too: ${JSON.stringify(read.tests)}`);
+  assert.equal(read.where[VICTIM], "packages/library");
+});
+
+const PASSED_WITH_MARK = "✔ 4.65 · a unit killed for a hung file reads as that file's failure alone: a file the kill cut short, whose ✖ line has no failed subtest of its own, is no failing test, and a failed subtest's ✖ line is still read (0.4427ms)";
+
+test("16.9 · in a plugin's log only a line that starts with the failure mark is a failed test: a passing title or printed output holding the mark is not one, and an indented failure or one behind gh's job and step columns still is", () => {
+  const read = (log) => readFailures([ci([job("verify on Linux", log)])], reachOf([]));
+  const red = read(logged("=== factory/plugins/micks-agent-runner ===", PASSED_WITH_MARK, "the watcher printed ✖ 9.9 · a quoted line (1ms)", "✖ 3.5 · a lane launches (9ms)", "  FAIL    factory/plugins/micks-agent-runner — 3 s"));
+  assert.deepEqual(red.tests, ["3.5 · a lane launches"]);
+  assert.deepEqual(red.where, { "3.5 · a lane launches": "factory/plugins/micks-agent-runner" });
+  assert.deepEqual(read(logged("    ✖ 3.6 · a nested test fails (4ms)")).tests, ["3.6 · a nested test fails"], "an indented failure");
+  assert.deepEqual(read(`verify on Linux\tRun the gate\t${logged("✖ 3.7 · a column test fails (5ms)")}`).tests, ["3.7 · a column test fails"], "a failure behind the job and step columns");
+  assert.deepEqual(read(`verify on Linux\tRun the gate\t${logged("the watcher printed ✖ 9.8 · a quoted column line (1ms)")}`).tests, [], "printed output behind the job and step columns");
+});
+
+test("16.10 · a unit killed for a hung file reads as that file's failure alone when its log holds a passing test whose title holds the failure mark", () => {
+  const unit = "factory/plugins/micks-agent-runner";
+  const hung = `${unit}/src/watch.test.mjs`;
+  const killed = `killed; ${hung}: its last reported test ended, and its process sat idle without exiting`;
+  const read = readFailures([ci([job("verify on Linux", logged(`=== ${unit} ===`, PASSED_WITH_MARK, `  FAIL    ${unit} — failed after 9 s, ${killed}`))])], reachOf([]));
+  assert.deepEqual(read.tests, [hung]);
+  assert.deepEqual(read.where, { [hung]: unit });
+});
+
 test("16.9 · a plugin under factory/plugins/ is a unit of its own: in the pull request's reach when it changes it and outside it when it does not, with its failed tests placed under its package or single-file heading and in the repeat pass", () => {
   const changed = reachOf(["factory/plugins/session-manager/src/run.ts", "factory/plugins/README.md", "packages/library/src/a.ts"]);
   assert.deepEqual([...changed].sort(), ["factory/plugins/session-manager", "packages/library"]);
@@ -2214,6 +2444,125 @@ test("4.35 · a test that fails again on the same pull request counts, wherever 
   b.looks[41] = flaky({ head: "h3", run: 8, tests: ["9.1 · another"], outside: false });
   await watchOnce(b.options);
   assert.equal(b.fixes.length, 2, "a red in reach counts as before");
+});
+
+test("16.11 · after a flake retry, a failed check with no readable failing tests on that head still waits, and a conflict with main starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  assert.equal((await saved(b)).fixes.at(-1).flake, true, "the head's red was retried as a flake");
+  b.tick(10 * 60_000);
+  b.looks[41] = red;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "an unread red on the retried head waits for the retried run");
+  b.looks[41] = conflictOn("h1");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a conflict on the retried head starts its fix session");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 3: [^]*it conflicts with main/);
+});
+
+test("16.11 · after a flake retry, a merge-queue removal dated before the retry still waits, and one dated after it on that head starts its fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.tick(30 * 60_000);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  const retried = (await saved(b)).fixes.at(-1);
+  assert.deepEqual([retried.flake, retried.head, retried.at], [true, "h1", minutes(30)]);
+  b.tick(40 * 60_000);
+  const removedOn = (minute) => readPull(pull({ checks: [passed], removed: [{ createdAt: minutes(minute), reason: "failed_checks" }] }), { since: minutes(0), now: at + 70 * 60_000, graceMs: 10 * 60_000 });
+  b.looks[41] = removedOn(20);
+  assert.equal(b.looks[41].state, "red");
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0, "a removal from before the retry is the red the retry was made for");
+  b.looks[41] = removedOn(50);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "a removal after the retry is a fresh queue red");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
+});
+
+const securityCheck = (name, run, completedAt) => ({ __typename: "CheckRun", name, status: "COMPLETED", conclusion: "FAILURE", completedAt,
+  detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/${run}0` });
+const redChecks = (...checks) => readPull(pull({ checks: [passed, ...checks] }), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+
+test("16.13 · after a flake retry that merged main, a security check that finished no later than the retry waits on that head, and one that finished after it starts the security fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  b.options.refresh = async () => {};
+  await handOff(b);
+  b.tick(30 * 60_000);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  const retried = (await saved(b)).fixes.at(-1);
+  assert.deepEqual([retried.flake, retried.head, retried.at], [true, "h1", minutes(30)]);
+  b.tick(40 * 60_000);
+  for (const finished of [minutes(20), "2026-10-10T12:30:00Z"]) {
+    b.looks[41] = redChecks(securityCheck("CodeQL", 7, finished));
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 0, `a check that finished ${finished}, no later than the merge of main, is covered by it, whatever its run`);
+  }
+  b.looks[41] = redChecks(securityCheck("CodeQL", 7, minutes(50)), securityCheck("secret-check", 8, minutes(20)));
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "the last of its security checks finished after the retry, so the retry does not cover the red");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*CodeQL, secret-check failed[^]*code-scanning\/alerts/);
+  assert.equal((await saved(b)).fixes.at(-1).security, true);
+});
+
+test("16.13 · after a flake retry that reran failed runs, a security check that finished before it waits only when its own run was rerun: one of another run or naming no run, or one that finished after it, starts the security fix session", async (t) => {
+  const retriedByRerun = async () => {
+    const b = await box(t);
+    const reruns = [];
+    b.options.refresh = async () => { throw new Error("the branch is up to date with main"); };
+    b.options.rerun = async (one) => { reruns.push(one.id); };
+    await handOff(b);
+    b.looks[41] = flaky();
+    await watchOnce(b.options);
+    assert.deepEqual(reruns, [5], "the retry reran run 5");
+    b.tick(10 * 60_000);
+    return b;
+  };
+  const own = await retriedByRerun();
+  own.looks[41] = redChecks(securityCheck("CodeQL", 5, minutes(-5)));
+  await watchOnce(own.options);
+  assert.equal(own.fixes.length, 0, "the rerun replaces that check, so the red is the one the retry was made for");
+  const uncovered = {
+    "the rerun run's check finished again after the retry": [securityCheck("CodeQL", 5, minutes(5))],
+    "a check of a run the retry did not rerun": [securityCheck("CodeQL", 7, minutes(-5))],
+    "one of two checks is of a run the retry did not rerun": [securityCheck("CodeQL", 5, minutes(-5)), securityCheck("secret-check", 7, minutes(-6))],
+    "a check that names no Actions run": [{ ...securityCheck("CodeQL", 5, minutes(-5)), detailsUrl: "https://github.com/storytree-ai/storytree/runs/5" }],
+  };
+  for (const [why, checks] of Object.entries(uncovered)) {
+    const b = await retriedByRerun();
+    b.looks[41] = redChecks(...checks);
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 1, `${why}: the retry does not cover it`);
+    assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*code-scanning\/alerts/, why);
+  }
+});
+
+test("16.13 · after a flake retry, a scan that analysed nothing on that head is rerun with no session while it has reruns left, and once they are spent starts an ordinary fix session, the retry uncounted", async (t) => {
+  const b = await box(t);
+  const reruns = [];
+  b.options.refresh = async () => {};
+  b.options.rerun = async (one) => { reruns.push(one.id); };
+  await handOff(b);
+  b.looks[41] = flaky();
+  await watchOnce(b.options);
+  b.tick(10 * 60_000);
+  const scan = redChecks(securityCheck("Analyze (c-cpp)", 7, minutes(5)));
+  const job = { name: "Analyze (c-cpp)", conclusion: "failure", steps: 4, failed: "Initialize CodeQL" };
+  const runs = (attempt) => [{ id: 7, attempt, status: "completed", repo: "storytree-ai/storytree", jobs: [job] }];
+  b.looks[41] = scanSetup(scan, runs(1), 0);
+  await watchOnce(b.options);
+  assert.deepEqual(reruns, [7], "the scan is rerun");
+  assert.equal(b.fixes.length, 0, "with no model session");
+  b.looks[41] = scanSetup(scan, runs(3), 0);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "its reruns are spent, and it finished after the retry");
+  assert.match(b.fixes[0].brief, /Fix session 1 of 2: [^]*failed before analysing[^]*an infrastructure red/);
+  assert.doesNotMatch(b.fixes[0].brief, /code-scanning\/alerts/, "not the security brief");
 });
 
 test("4.36 · a pull request whose session cap is spent on flakes goes to the owner naming its flaky tests, each queued on or added to the one investigation of that test and none filed as friction, never back on its arc", async (t) => {
@@ -2350,6 +2699,17 @@ test("4.41 · a failed code-scanning or secret check is a security red, whatever
   assert.doesNotMatch(JSON.stringify(conflicting), /https?:/);
   assert.equal(readPull(pull({ checks: [passed, { ...scan("CodeQL"), conclusion: "SUCCESS" }, failed] }), options).security, undefined);
   assert.equal(readPull(pull({ checks: [scan("Analyze the logs")] }), options).security, undefined);
+});
+
+test("16.13 · the red a failed security check reads as says when the last of those security checks finished, and says nothing when none of them names a time", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const check = (name, completedAt = null) => ({ ...failed, name, completedAt });
+  const read = readPull(pull({ checks: [check("secret-check", minutes(10)), check("CodeQL", minutes(30)), check("Analyze (javascript-typescript)", minutes(20)), check("Analyze (actions)"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(read.security, ["secret-check", "CodeQL", "Analyze (javascript-typescript)", "Analyze (actions)"]);
+  assert.equal(read.failedAt, minutes(30));
+  const untimed = readPull(pull({ checks: [check("CodeQL"), check("verify on Windows", minutes(50))] }), options);
+  assert.deepEqual(untimed.security, ["CodeQL"]);
+  assert.equal("failedAt" in untimed, false);
 });
 
 test("4.41 · a code-scanning red starts a fix session that reads its alerts signed in, with no log or alert text in its brief or the watcher's log, and leaves the owner a retro of a friction report, a check queued on the linter arc with its capability prediction and an FYI, with no question", async (t) => {
@@ -2896,7 +3256,8 @@ test("4.60 · a check cancelled because a newer run of its concurrency group too
   assert.deepEqual(read.checks, ["verify on Windows"], "only the cancel no newer run explains");
 });
 
-test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's", () => {
+test("4.72 · a failed verify or automerge of a run cancelled for a newer run of its concurrency group is not red; it stays red beside a job of that run that really failed, when its run was not superseded, and when it is another run's; ./watch hands those follower jobs as FOLLOWERS, verify and automerge", () => {
+  assert.deepEqual(watching.FOLLOWERS, new Set(["verify", "automerge"]), "the follower jobs ./watch hands");
   const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
   const check = (name, run, conclusion, ...messages) => ({ __typename: "CheckRun", name, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion,
     detailsUrl: `https://github.com/storytree-ai/storytree/actions/runs/${run}/job/9${run}${name.length}`, annotations: { nodes: messages.map((message) => ({ message })) } });
@@ -3431,4 +3792,445 @@ test("4.63 · a job log GitHub refuses for any other reason (HTTP 502) is not re
 
   assert.deepEqual({ state: look.state, failures: look.failures, queue: look.queueReds?.map(({ commit, tests }) => ({ commit, tests })) },
     { state: "red", failures: undefined, queue: [{ commit: "q964", tests: [] }] });
+});
+
+const verifiedAt = (minute, extra = {}) => ({ ...passed, completedAt: minutes(minute), ...extra });
+const ejectedAt = (minute, reason = "failed_checks") => ({ createdAt: minutes(minute), reason });
+const failingTests = { ...red, failures: { outside: true, units: ["packages/forest-world"], tests: ["4.17 · a browser draws"], runs: [{ id: 5, attempt: 1, repo: "storytree-ai/storytree" }], key: "5:1" } };
+async function queueBox(t) {
+  const b = await box(t);
+  const queue = { ...b, enqueued: [], tried: [], refuse: false, shows: pull() };
+  b.options.look = async (pr, record) => readPull(queue.shows, { since: record.fixes.at(-1)?.at ?? record.handedAt, now: b.options.now(), graceMs: 10 * 60_000 });
+  b.options.enqueue = async (id, head) => {
+    queue.tried.push(head);
+    if (queue.refuse) throw new Error("not mergeable yet");
+    queue.enqueued.push([id, head]);
+  };
+  queue.look = async (after = 0) => { b.tick(after * 60_000); await watchOnce(b.options); };
+  await handOff(b);
+  b.calls.length = 0;
+  return queue;
+}
+
+test("16.12 · the red a merge-queue removal for failed checks reads as carries the pull request's id to put it back when its latest verify passed and no other failed-checks removal came since that verify finished", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const read = (checks, removed) => readPull(pull({ checks, removed }), options);
+  assert.deepEqual(read([verifiedAt(-60)], [ejectedAt(-20)]),
+    { state: "red", head: "h1", why: "the merge queue removed it (failed_checks) and did not take it back", logs: [], checks: [], removedAt: minutes(-20), requeue: "PR_41" });
+  const twice = [ejectedAt(-50), ejectedAt(-20, "FAILED_CHECKS")];
+  assert.equal(read([verifiedAt(-30)], twice).requeue, "PR_41", "a removal before verify finished does not count");
+  assert.equal(read([verifiedAt(-15)], [ejectedAt(-20)]).requeue, "PR_41", "a verify that passed again after the only removal still allows the put-back");
+  assert.equal(read([verifiedAt(-60), verifiedAt(-30)], twice).requeue, "PR_41", "the latest verify, listed last, decides");
+  assert.equal(read([verifiedAt(-30), verifiedAt(-60)], twice).requeue, "PR_41", "the latest verify, listed first, decides");
+  assert.equal(read([verifiedAt(-60)], [ejectedAt(-40, "merge_conflict"), ejectedAt(-20)]).requeue, "PR_41", "a removal for another reason does not count");
+  assert.deepEqual(read([verifiedAt(-60)], [ejectedAt(-10)]), { state: "pending", head: "h1" }, "ten minutes old: the Requeue workflow's");
+});
+
+test("16.12 · a removal's red carries no put-back for a draft or held pull request, no passed latest verify, a conflict with main, a second removal since verify, or a branch_protection_failure", () => {
+  const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+  const green = { checks: [verifiedAt(-60)], removed: [ejectedAt(-20)] };
+  const read = (change = {}) => readPull(pull({ ...green, ...change }), options);
+  assert.equal(read().requeue, "PR_41", "the control: nothing stands against this one");
+  const skipped = verifiedAt(-30, { conclusion: "SKIPPED" });
+  for (const [what, change] of Object.entries({
+    "a draft": { draft: true },
+    "the hold label": { labels: ["hold"] },
+    "no verify": { checks: [verifiedAt(-60, { name: "verify on Windows" })] },
+    "the latest verify skipped": { checks: [verifiedAt(-60), skipped] },
+    "the latest verify skipped, listed first": { checks: [skipped, verifiedAt(-60)] },
+    "a conflict with main": { mergeable: "CONFLICTING" },
+    "a second removal since verify": { removed: [ejectedAt(-40), ejectedAt(-20)] },
+    "a branch_protection_failure": { removed: [ejectedAt(-20, "branch_protection_failure")] },
+  })) {
+    const found = read(change);
+    assert.deepEqual([found.state, found.requeue], ["red", undefined], what);
+  }
+});
+
+for (const [what, also, mergeable, only = verifiedAt(-60)] of [
+  ["a check still runs", [{ ...passed, name: "verify on Windows", status: "IN_PROGRESS", conclusion: null }], "MERGEABLE"],
+  ["a commit status is still pending", [{ __typename: "StatusContext", context: "deploy", state: "PENDING" }], "MERGEABLE"],
+  ["mergeability is not yet known", [], "UNKNOWN"],
+  ["its only verify is running again", [], "MERGEABLE", { ...passed, status: "IN_PROGRESS", conclusion: null }],
+]) {
+  test(`16.12 · while ${what}, a removal that could otherwise be put back reads as pending, and one that could not stays red`, () => {
+    const options = { since: minutes(-60), now: at, graceMs: 10 * 60_000 };
+    const read = ({ verify = only, ...change } = {}) => readPull(pull({ checks: [verify, ...also], mergeable, removed: [ejectedAt(-20)], ...change }), options);
+    assert.deepEqual(read(), { state: "pending", head: "h1" });
+    for (const [blocked, change] of Object.entries({
+      "a draft": { draft: true },
+      "the hold label": { labels: ["hold"] },
+      "no passed verify": { verify: verifiedAt(-30, { conclusion: "SKIPPED" }) },
+      "no verify at all": { verify: verifiedAt(-60, { name: "verify on Windows" }) },
+      ...(only.completedAt && { "a second removal since verify": { removed: [ejectedAt(-40), ejectedAt(-20)] } }),
+      "a branch_protection_failure": { removed: [ejectedAt(-20, "branch_protection_failure")] },
+    })) {
+      const found = read(change);
+      assert.deepEqual([found.state, found.requeue], ["red", undefined], blocked);
+    }
+  });
+}
+
+test("16.12 · the watcher's read of a pull request on GitHub learns when verify finished, so a removal before that does not stop the put-back and a second one since it does", async () => {
+  const removed = [ejectedAt(-50), ejectedAt(-20)];
+  const look = async (verify) => {
+    const gh = async (args) => {
+      assert.equal(args[1], "graphql", args.join(" "));
+      const { completedAt, ...unasked } = verify;
+      const answered = args.find((one) => one.startsWith("query=")).includes("completedAt") ? verify : unasked;
+      return { stdout: JSON.stringify({ data: { repository: { pullRequest: pull({ checks: [answered], removed }) } } }), stderr: "" };
+    };
+    return lookOnGitHub(41, { repo: join(tmpdir(), "no-checkout-16-12"), since: minutes(-60), now: () => at, gh });
+  };
+  assert.equal((await look(verifiedAt(-30))).requeue, "PR_41", "one removal since verify finished");
+  const twice = await look(verifiedAt(-60));
+  assert.deepEqual([twice.state, twice.requeue], ["red", undefined], "two removals since verify finished");
+});
+
+const unwaited = (queue) => queue.calls.filter((args) => args[2] === "unwait");
+const removedGreen = (change = {}) => pull({ checks: [verifiedAt(-60)], removed: [ejectedAt(5)], ...change });
+
+test("16.12 · the watcher puts a green pull request the merge queue removed back at its head once, though it had enqueued that head before and no engine slot is free, with no session and its event wait kept", async (t) => {
+  const queue = await queueBox(t);
+  queue.noRoom();
+  queue.shows = pull({ checks: [verifiedAt(-60)] });
+  await queue.look();
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"]], "a stranded head is enqueued");
+  queue.shows = pull({ checks: [verifiedAt(-60)], removed: [ejectedAt(5)] });
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"], ["PR_41", "h1"]], "put back after its removal");
+  await queue.look(1);
+  assert.equal(queue.enqueued.length, 2, "once");
+  assert.equal(queue.fixes.length, 0);
+  assert.deepEqual(unwaited(queue), [], "the increment still waits for the landing");
+});
+
+test("16.12 · for ten minutes after a put-back the watcher waits for GitHub to show it queued, then gives a pull request still out its usual queue red", async (t) => {
+  const queue = await queueBox(t);
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(9);
+  assert.equal(queue.fixes.length, 0, "nine minutes on: still waiting");
+  await queue.look(2);
+  assert.equal(queue.fixes.length, 1);
+  assert.match(queue.fixes[0].brief, /Fix session 1 of 2: [^]*the merge queue removed it \(failed_checks\)/);
+  assert.equal(queue.enqueued.length, 1, "not put back a second time");
+  assert.equal(unwaited(queue).length, 1);
+});
+
+test("16.12 · a second removal on a head already put back starts a fix session, the put-back uncounted, even when verify ran again between them, and a new head is put back afresh", async (t) => {
+  for (const verified of [-60, 30]) {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen();
+    await queue.look(20);
+    queue.shows = removedGreen({ queued: true });
+    await queue.look(10);
+    queue.shows = removedGreen({ checks: [verifiedAt(verified)], removed: [ejectedAt(5), ejectedAt(40)] });
+    await queue.look(30);
+    assert.equal(queue.fixes.length, 1, `verify finished at ${verified}: the second removal gets a fix session`);
+    assert.match(queue.fixes[0].brief, /Fix session 1 of 2: /);
+    assert.deepEqual(queue.enqueued, [["PR_41", "h1"]], `verify finished at ${verified}: and no second put-back`);
+    queue.live.clear();
+    queue.shows = removedGreen({ head: "h2", checks: [verifiedAt(70)], removed: [ejectedAt(5), ejectedAt(40), ejectedAt(80)] });
+    await queue.look(40);
+    assert.deepEqual(queue.enqueued, [["PR_41", "h1"], ["PR_41", "h2"]], "a new head is put back");
+    assert.equal(queue.fixes.length, 1);
+  }
+});
+
+test("16.12 · a pull request whose fix sessions are spent is still put back, and only one still out ten minutes later gets the review", async (t) => {
+  const queue = await queueBox(t);
+  for (const head of ["h1", "h2"]) {
+    queue.shows = pull({ head, checks: [verifiedAt(-60), failed] });
+    await queue.look();
+    queue.live.clear();
+  }
+  queue.shows = removedGreen({ head: "h3" });
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h3"]]);
+  assert.deepEqual([queue.fixes.length, queue.reviews.length], [2, 0], "the put-back starts no session");
+  await queue.look(11);
+  assert.deepEqual([queue.fixes.length, queue.reviews.length], [2, 1]);
+});
+
+test("16.12 · a refused put-back is tried again at the next look, and the third refusal on a head starts the usual handling at that same look, the head not put back again", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [1, 0], "refusal 1: no session yet");
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 0], "refusal 2: no session yet");
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [3, 1], "the third refusal's own look starts the fix session");
+  queue.live.clear();
+  queue.shows = removedGreen({ checks: [verifiedAt(25)], removed: [ejectedAt(5), ejectedAt(30)] });
+  await queue.look(23);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [3, 2], "its next removal gets a fix session, not another put-back");
+});
+
+test("16.12 · each refused put-back is logged, the first two as to be tried again and the third as giving up on the head", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(1);
+  await queue.look(1);
+  const said = queue.lines.filter((line) => /put-back was refused/.test(line));
+  assert.equal(said.length, 3, queue.lines.join("\n"));
+  for (const line of said.slice(0, 2)) assert.match(line, /PR #41 .*\(not mergeable yet\); trying again next time$/);
+  assert.match(said[2], /PR #41 .*\(not mergeable yet\), 3 times on this head: giving up on putting it back$/);
+});
+
+test("16.12 · refused put-backs are counted on each head afresh", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  await queue.look(1);
+  queue.shows = removedGreen({ head: "h2", checks: [verifiedAt(22)], removed: [ejectedAt(5), ejectedAt(25)] });
+  await queue.look(19);
+  await queue.look(1);
+  assert.deepEqual([queue.tried, queue.fixes.length], [["h1", "h1", "h2", "h2"], 0]);
+  await queue.look(1);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [5, 1]);
+});
+
+test("16.12 · a put-back accepted after a refusal starts the ten-minute wait, not a session", async (t) => {
+  const queue = await queueBox(t);
+  queue.refuse = true;
+  queue.shows = removedGreen();
+  await queue.look(20);
+  queue.refuse = false;
+  await queue.look(20);
+  assert.deepEqual(queue.enqueued, [["PR_41", "h1"]]);
+  await queue.look(9);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 0], "the ten minutes run from the accepted put-back");
+  await queue.look(2);
+  assert.deepEqual([queue.tried.length, queue.fixes.length], [2, 1]);
+});
+
+for (const [what, change, said] of [
+  ["a failed check", { checks: [verifiedAt(-60), failed] }, /verify on Windows failed/],
+  ["a conflict with main", { mergeable: "CONFLICTING" }, /it conflicts with main/],
+]) {
+  test(`16.12 · ${what} on the head within ten minutes of a put-back gets its fix session at once`, async (t) => {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen();
+    await queue.look(20);
+    assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+    queue.shows = removedGreen(change);
+    await queue.look(5);
+    assert.equal(queue.fixes.length, 1);
+    assert.match(queue.fixes[0].brief, said);
+  });
+}
+
+for (const [what, change] of [
+  ["a check still runs", { checks: [verifiedAt(-60), { ...passed, name: "verify on Windows", status: "IN_PROGRESS", conclusion: null }] }],
+  ["a commit status is still pending", { checks: [verifiedAt(-60), { __typename: "StatusContext", context: "deploy", state: "PENDING" }] }],
+  ["mergeability is not yet known", { mergeable: "UNKNOWN" }],
+]) {
+  test(`16.12 · a removed pull request is waited on with no session while ${what}, and put back once that has settled`, async (t) => {
+    const queue = await queueBox(t);
+    queue.shows = removedGreen(change);
+    await queue.look(20);
+    assert.deepEqual([queue.enqueued, queue.fixes.length, unwaited(queue)], [[], 0, []]);
+    queue.shows = removedGreen();
+    await queue.look(5);
+    assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+  });
+}
+
+test("16.12 · a removal made after a flake retry on the same head is put back once before any fix session, neither the retry nor the put-back counted", async (t) => {
+  const queue = await queueBox(t);
+  queue.options.refresh = async () => {};
+  const read = queue.options.look;
+  queue.options.look = async () => failingTests;
+  await queue.look(30);
+  assert.equal((await saved(queue)).fixes.at(-1).flake, true, "the head's red was retried as a flake");
+  queue.options.look = read;
+  queue.shows = pull({ checks: [verifiedAt(45)], removed: [ejectedAt(50)] });
+  await queue.look(40);
+  assert.deepEqual([queue.enqueued, queue.fixes.length], [[["PR_41", "h1"]], 0]);
+  await queue.look(11);
+  assert.equal(queue.fixes.length, 1);
+  assert.match(queue.fixes[0].brief, /Fix session 1 of 2: /);
+});
+
+const removedOn = (minute, reason) => readPull(pull({ checks: [passed], removed: [ejectedAt(minute, reason)] }), { since: minutes(-60), now: at, graceMs: 10 * 60_000 });
+const queueRed = (minute, security, checks = security) => ({ at: minutes(minute), commit: `queue${minute}`, parents: ["main", "h1"], checks: [...checks, "verify on Linux"], tests: [],
+  ...(security ? { security } : {}) });
+async function fixFor(t, look) {
+  const b = await box(t);
+  await handOff(b);
+  b.looks[41] = look;
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1, "one fix session");
+  return { brief: b.fixes[0].brief, security: (await saved(b)).fixes[0].security };
+}
+function assertReproducesScan(brief) {
+  const step = /\n- Code scanning \([^]*?(?=\n- |$)/.exec(brief)?.[0];
+  assert.ok(step, `no code-scanning step:\n${brief}`);
+  assert.match(step, /refus|\b403\b/i, "when GitHub refuses the session the alert");
+  assert.match(step, /\bnone\b|\bempty\b|\bno (?:open )?alerts?\b/i, "or lists none on the pull request's ref");
+  assert.match(step, /\bcurl\b[^|`]*\s(?:-[A-KM-Za-z]*L|--location\b)/, "the download follows GitHub's redirect");
+  assert.match(step, /https:\/\/github\.com\/github\/codeql-action\/releases\/latest\/download\/codeql-bundle-linux64\.tar\.gz[^|`]*\|\s*tar\b/);
+  assert.match(step, /\bdatabase\s+create\b/);
+  assert.match(step, /--language[= ]+javascript-typescript\b/);
+  assert.match(step, /--build-mode[= ]+none\b/);
+  assert.match(step, /--source-root[= ]+\S/);
+  assert.match(step, /\bdatabase\s+analyze\b/);
+  assert.match(step, /javascript-code-scanning\.qls\b/);
+  assert.match(step, /--format[= ]+csv\b/);
+  assert.match(step, /--output[= ]+["']?(?:\/|~|\$|<)/, "the results are not written to a path inside the folder the session works in");
+  assert.match(step, /outside\s+the\s+worktree/);
+}
+const NO_SCAN = /codeql-bundle|\bdatabase\s+(?:create|analyze)\b|javascript-code-scanning/;
+
+test("16.14 · a pull request the merge queue removed on failed security checks starts a fix session on the security brief, naming them and how to reproduce a code-scanning alert, recorded as a security one, though the session starts a look after the queue red was read", async (t) => {
+  const b = await box(t);
+  await handOff(b);
+  b.noRoom();
+  b.looks[41] = { ...removedOn(-20), queueReds: [queueRed(-20, ["CodeQL verdict", "secret-check"])] };
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 0);
+  b.options.room = async () => true;
+  b.looks[41] = removedOn(-20);
+  await watchOnce(b.options);
+  assert.equal(b.fixes.length, 1);
+  const { brief } = b.fixes[0];
+  assert.match(brief, /security check \(CodeQL verdict, secret-check\)/);
+  assert.match(brief, /no alert text/);
+  assert.match(brief, /code-scanning\/alerts\?ref=refs\/pull\/41\/merge/);
+  assert.match(brief, /pnpm check:secrets/);
+  assert.doesNotMatch(brief, /--log-failed/, "not the ordinary brief's failing log");
+  assertReproducesScan(brief);
+  assert.equal((await saved(b)).fixes[0].security, true);
+});
+
+test("16.14 · only the failed security checks of the removal the red is for count: an earlier removal's, checks that could not be read and a removal with no security check left get the ordinary brief", async (t) => {
+  const mine = await fixFor(t, { ...removedOn(-20), queueReds: [queueRed(-40, ["secret-check"]), queueRed(-20, ["CodeQL"])] });
+  assert.match(mine.brief, /security check \(CodeQL\)/);
+  assert.doesNotMatch(mine.brief, /check:secrets/, "the earlier removal's secret check is not this red's");
+  assert.equal(mine.security, true);
+
+  for (const [what, look] of Object.entries({
+    "the security check failed on an earlier removal only": { ...removedOn(-20), queueReds: [queueRed(-40, ["CodeQL"]), queueRed(-20, [], [])] },
+    "this removal is one no queue commit is read for": { ...removedOn(-20, "branch_protection_failure"), queueReds: [queueRed(-40, ["CodeQL"])] },
+    "this removal's failed checks could not be read": { ...removedOn(-20), queueReds: [{ ...queueRed(-20, undefined, []), checks: [] }] },
+    "its only code-scanning check analysed nothing": { ...removedOn(-20), queueReds: [queueRed(-20, [], ["CodeQL analyze (c-cpp)"])] },
+  })) {
+    const { brief, security } = await fixFor(t, look);
+    assert.match(brief, /gh run view <run> --log-failed/, what);
+    assert.doesNotMatch(brief, /security check \(|code-scanning\/alerts/, what);
+    assert.doesNotMatch(brief, NO_SCAN, what);
+    assert.equal(security, undefined, what);
+  }
+});
+
+test("16.14 · a pull request's own code-scanning red is told how to reproduce the alert too, and a red of the secret check alone, its own or the queue's, is told no scan", async (t) => {
+  const own = (check) => ({ state: "red", head: "h1", why: `${check} failed`, logs: [], checks: [check], security: [check] });
+  assertReproducesScan((await fixFor(t, own("CodeQL"))).brief);
+  for (const look of [own("secret-check"), { ...removedOn(-20), queueReds: [queueRed(-20, ["secret-check"])] }]) {
+    const { brief } = await fixFor(t, look);
+    assert.match(brief, /pnpm check:secrets/);
+    assert.doesNotMatch(brief, NO_SCAN);
+  }
+});
+
+const QUEUE_TEST = "9.9 · queue-test-marker, a test the queue saw fail";
+const QUEUE_LOG = logged("=== packages/agent-pool ===", "src/alert.ts:41 queue-log-marker", `✖ ${QUEUE_TEST} (9ms)`, "  FAIL    packages/agent-pool — 3 s");
+const QUEUE_TEXT = /queue-(?:log|test)-marker/;
+function queueGh(removals) {
+  const api = `repos/${HOME}`;
+  const removed = removals.map(({ commit, minute }) => ({ createdAt: minutes(minute), reason: "FAILED_CHECKS", beforeCommit: { oid: commit, parents: { nodes: [{ oid: "main" }, { oid: "h1" }] } } }));
+  const routes = {};
+  for (const { commit, run, jobs } of removals) {
+    if (!jobs) continue;
+    routes[`${api}/commits/${commit}/check-runs?per_page=100`] = { check_runs: jobs.map(([name], i) => ({ name, conclusion: "failure", details_url: `https://github.com/${HOME}/actions/runs/${run}/job/${run}${i}` })) };
+    routes[`${api}/actions/runs/${run}`] = { id: run, run_attempt: 1, status: "completed", repository: { full_name: HOME } };
+    routes[`${api}/actions/runs/${run}/jobs?filter=latest&per_page=100`] = { jobs: jobs.map(([name, step], i) => ({ id: Number(`${run}${i}`), name, conclusion: "failure", runner_name: "linux-1",
+      steps: [{ name: "Set up job", conclusion: step === "Set up job" ? "failure" : "success" }, { name: step, conclusion: "failure" }] })) };
+  }
+  return async (args) => {
+    if (args[1] === "graphql") return { stdout: JSON.stringify({ data: { repository: { pullRequest: pull({ checks: [passed], removed }) } } }) };
+    if (/\/actions\/jobs\/\d+\/logs$/.test(args[1])) return { stdout: QUEUE_LOG };
+    if (!(args[1] in routes)) throw new Error(`no route ${args.join(" ")}`);
+    return { stdout: JSON.stringify(routes[args[1]]) };
+  };
+}
+
+test("16.14 · the watcher's read of a merge-queue removal names its failed security jobs, a code-scanning job that failed at a setup step left out, and the fix session it starts is a security one naming those, or an ordinary one when none is left", async (t) => {
+  const unread = { commit: "q790", minute: -50, run: 7900 };
+  const setupOnly = { commit: "q791", minute: -40, run: 7901, jobs: [
+    ["CodeQL analyze (c-cpp)", "Initialize CodeQL"], ["CodeQL verdict", "CodeQL analysed"], ["Analyze (actions)", "Run actions/checkout@v5"], ["verify on Linux", "test"]] };
+  const mixed = { commit: "q792", minute: -30, run: 7902, jobs: [
+    ["CodeQL analyze (javascript-typescript)", "Initialize CodeQL"], ["CodeQL analyze (python)", "Set up job"], ["CodeQL verdict", "Judge new alerts"],
+    ["Analyze (actions)", "Perform CodeQL Analysis"], ["secret-check", "Run actions/checkout@v5"], ["verify on Linux", "test"]] };
+  const read = (gh) => (pr) => lookOnGitHub(pr, { repo: join(tmpdir(), "no-checkout-16-14"), since: minutes(-60), now: () => at, gh });
+
+  const session = async (removals) => {
+    const b = await box(t);
+    await handOff(b);
+    b.options.look = read(queueGh(removals));
+    await watchOnce(b.options);
+    assert.equal(b.fixes.length, 1);
+    const [{ brief }] = b.fixes;
+    assert.doesNotMatch(brief, QUEUE_TEXT, "the brief holds no text of the queue's failure");
+    assert.doesNotMatch(b.lines.join("\n"), QUEUE_TEXT, "nor do the watcher's log lines");
+    return { brief, security: (await saved(b)).fixes[0].security };
+  };
+  const real = await session([mixed]);
+  const named = /security check \((.*?)\)\. /.exec(real.brief)?.[1];
+  for (const name of ["Analyze (actions)", "CodeQL verdict", "secret-check"]) assert.ok(named?.includes(name), `${name} is named: ${real.brief}`);
+  assert.doesNotMatch(named, /javascript-typescript|python|verify/);
+  assert.equal(real.security, true);
+
+  const look = await read(queueGh([unread, setupOnly, mixed]))(41);
+  assert.deepEqual(look.queueReds?.map((one) => [one.commit, [...one.security ?? []].sort()]), [
+    ["q790", []],
+    ["q791", []],
+    ["q792", ["Analyze (actions)", "CodeQL verdict", "secret-check"]],
+  ]);
+  assert.deepEqual(look.queueReds[2].tests, [QUEUE_TEST], "the queue's failing test is read, so there is text to keep out");
+
+  const setup = await session([setupOnly]);
+  assert.match(setup.brief, /--log-failed/);
+  assert.doesNotMatch(setup.brief, /security check \(|code-scanning\/alerts/);
+  assert.equal(setup.security, undefined);
+});
+
+test("16.15 · a CodeQL verdict that judged nothing, its analysis unfinished or the alerts unread, is rerun with no fix session, then starts an ordinary one; a judged alert, a failed analysis or an open alert stays a security red", async (t) => {
+  const jobOf = (name, step) => ({ name, conclusion: "failure", steps: 6, failed: step });
+  const runsOf = (attempt, ...jobs) => [{ id: 7, attempt, status: "completed", repo: "storytree-ai/storytree", jobs }];
+  const verdictOnly = redChecks(securityCheck("CodeQL verdict", 7, minutes(-5)));
+  const both = redChecks(securityCheck("CodeQL analyze (c-cpp)", 7, minutes(-6)), securityCheck("CodeQL verdict", 7, minutes(-5)));
+
+  for (const [what, scan, jobs] of [
+    ["an analysis that did not finish", both, [jobOf("CodeQL analyze (c-cpp)", "Initialize CodeQL"), jobOf("CodeQL verdict", "CodeQL analysed")]],
+    ["alerts that could not be read", verdictOnly, [jobOf("CodeQL verdict", "Read the alerts")]],
+  ]) {
+    const b = await box(t);
+    const reruns = [];
+    b.options.rerun = async (run) => { reruns.push(run.id); };
+    await handOff(b);
+    for (const attempt of [1, 2]) {
+      b.looks[41] = scanSetup(scan, runsOf(attempt, ...jobs), undefined);
+      await watchOnce(b.options);
+    }
+    assert.deepEqual(reruns, [7, 7], `${what}: rerun below three attempts`);
+    assert.equal(b.fixes.length, 0, `${what}: with no fix session`);
+    b.looks[41] = scanSetup(scan, runsOf(3, ...jobs), undefined);
+    await watchOnce(b.options);
+    assert.deepEqual(reruns, [7, 7], `${what}: no rerun once spent`);
+    assert.equal(b.fixes.length, 1, what);
+    assert.match(b.fixes[0].brief, /--log-failed/, `${what}: an ordinary fix session`);
+    assert.doesNotMatch(b.fixes[0].brief, /code-scanning\/alerts/, what);
+    assert.equal((await saved(b)).fixes[0].security, undefined, what);
+  }
+
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Judge new alerts")), undefined), verdictOnly, "a verdict that judged a new alert");
+  assert.deepEqual(scanSetup(both, runsOf(1, jobOf("CodeQL analyze (c-cpp)", "Perform CodeQL Analysis"), jobOf("CodeQL verdict", "CodeQL analysed")), undefined), both, "a failed analysis proper");
+  assert.deepEqual(scanSetup(verdictOnly, runsOf(1, jobOf("CodeQL verdict", "Read the alerts")), 2), verdictOnly, "an open alert on the pull request's ref");
 });

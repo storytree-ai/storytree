@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { CATALOGUE } from "@storytree/map-renderer/actions";
 import type { HealthRun, Library } from "@storytree/library";
 import { frictionRecords } from "@storytree/friction";
+import { workRecords } from "@storytree/work-records";
 import { STABLE_BRANCH } from "./release-channel.js";
 import { type Git, versionAt } from "./release-source.js";
 import { stableCandidate, type LagVerdict, type PublishedBuild, type StableCandidate } from "./stable-candidate.js";
@@ -254,7 +255,7 @@ export async function findStableCandidate(options: { library: Pick<Library, "lis
     },
     async concerns() {
       const text = (fields: Record<string, unknown>, names: string[]) => names.map(n => fields[n]).filter(v => typeof v === "string").join("\n");
-      const [frictions, questions] = await Promise.all([frictionRecords(options.library), options.library.list("question")]);
+      const [frictions, questions] = await Promise.all([frictionRecords(options.library), workRecords(options.library).listQuestions()]);
       return [
         ...frictions.filter(f => f.fields["state"] === "open" || f.fields["state"] === "routed")
           .map(f => ({ id: f.id, title: String(f.fields["title"]), text: text(f.fields, ["statement", "description", "evidence", "impact"]) })),
@@ -341,9 +342,9 @@ export async function pinRelease(version: string, options: { library: Pick<Libra
     async pullRequests(commit) {
       return mergedPullRequests(git("log", "--first-parent", "--merges", "--format=%s", commit));
     },
-    increments: () => options.library.list("increment"),
+    increments: () => workRecords(options.library).listIncrements(),
     cutover: () => options.library.prCutover(),
-    swept: async version => sweptBy(await options.library.list("question"), version),
+    swept: async version => sweptBy(await workRecords(options.library).listQuestions(), version),
     async macos(commit) {
       const { workflow_runs } = await api("actions/workflows/macos-nightly.yml/runs?branch=main&status=completed&per_page=50") as {
         workflow_runs: { id: number; head_sha: string; head_branch: string | null; conclusion: string | null }[] };

@@ -87,7 +87,7 @@
     },
     {
       "title": "13 · The watcher answers a red macOS nightly on main",
-      "description": "Reads main's macOS nightly runs and answers a red one as a red run of main's CI: rerun on a runner fault, else fix sessions, then the owner on its arc; a green one ends it; one that has not run in 26 hours is started.\n\nsrc/release-watch.mjs (judgeNightly) and watch.mjs's release look on the Mint box (ADR-1303 D2, ADR-1032 D2). It is this plugin's alone, not the base Agent runner's, whose copy reads no nightly; its contract was the base's 4.57 until increment_182357225699. (ADR-1216 D4)",
+      "description": "Reads main's runs of each nightly it lists (macOS, the real app opened a week behind, and the captures) and answers a red one as a red run of main's CI: rerun on a runner fault, else fix sessions, then the owner on that nightly's arc; a green one ends its own stop alone; one that has not run within its limit (26 hours, the captures 30) is started.\n\nsrc/release-watch.mjs (judgeNightly) and watch.mjs's release look on the Mint box (ADR-1303 D2, ADR-1032 D2). It is this plugin's alone, not the base Agent runner's, whose copy reads no nightly; its contract was the base's 4.57 until increment_182357225699. (ADR-1216 D4)",
       "proposed": false,
       "contracts": [
         {
@@ -108,10 +108,66 @@
         },
         {
           "title": "13.3 · A stop question the watcher raises after its fix sessions says what failed, what each session found, and recommends a next step",
-          "description": "Each release or nightly fix session's brief names a findings file beside the stop's record and ends by writing it, as JSON: what failed (the job, the step, the error or failing tests), what the session tried, what it found, the pull request or branch it left (or the claim it backed off from), and what it would do next and why. When the watcher raises the stop's owner question after the fix limit, its context carries what failed (from the latest findings that name it, else the failing run's job and the last lines of its log), one paragraph per fix session on what it tried and found and what it left, or that it left no findings, and the sessions' log paths as references; its recommendation is the latest named next step, marked non-binding, and says none was named only when no session named one. (increment_0c4f8bc98327, from question_ce85679d7ab3 reaching the owner with only log paths)",
+          "description": "Each release or nightly fix session's brief names a findings file beside the stop's record and ends by writing it, as JSON: what failed (the job, the step, the error or failing tests), what the session tried, what it found, the pull request or branch it left (or the claim it backed off from), and what it would do next and why. When the watcher raises the stop's owner question after the fix limit, its context carries what failed (from the latest findings that name it, else the failing run's job and the last lines of its log), one paragraph per fix session on what it tried and found and what it left, or that it left no findings, and the sessions' log paths as references; its recommendation is the latest named next step, marked non-binding, and says none was named only when no session named one. (increment_0c4f8bc98327, from question_ce85679d7ab3 reaching the owner with only log paths) It holds for each nightly the watcher answers, on that nightly's own arc.",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run two fix sessions that leave findings files and check the question the watcher raises carries each one and the last next step as its recommendation."
+          }
+        },
+        {
+          "title": "13.4 · A nightly fix that has merged is proved on main before another fix session starts",
+          "description": "When the pull request a macOS nightly stop records is no longer handed over, the watcher asks GitHub whether and when it merged. If it merged, and main's newest nightly, red, was created before that merge, the red says nothing about the fix: the watcher starts one nightly on main, says so, and starts no fix session and asks no one until a nightly created after the merge has ended. It starts no second one at a later look, nor beside one contract 13.2 starts at the same look. If that nightly ends red, the next fix session starts, or past the fix limit the question, as 13.1 says; if it ends green, 13.1 ends the stop. A start GitHub refuses, or a merge GitHub cannot be asked about, is said and tried again at the next look, with no fix session meanwhile. A pull request that closed without merging, or is still open though no longer handed over, holds nothing: the next fix session starts as before. The release stop is not changed. (increment_7b94ff891133, from friction_510ce5a4a803) It holds for each nightly the watcher answers: a week-behind fix is proved by a week-behind nightly on main, a captures fix by a captures nightly.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record a fix pull request on a nightly stop, say it merged after or before the red run, or never, and count the nightlies and the fix sessions started."
+          }
+        },
+        {
+          "title": "13.5 · A red week-behind nightly on main is rerun on a runner fault, else fixed, then put to the owner on its arc, on a stop of its own",
+          "description": "The watcher reads main's \"Week behind nightly\" runs (week-behind-nightly.yml, contracts 1.54 to 1.56 of the Desktop app) and answers them by 13.1's rules: a red only the runner caused is rerun, bounded the same way; any other red starts one fix session at a time, and past the fix limit the watcher asks the owner on arc_c1d6a5bcc2ae. Its stop has its own record, count, pull request and question, apart from the release stop's and the macOS nightly's: a green week-behind nightly ends its own stop and no other, and a green macOS nightly does not end it. A fix session records on it with `release-fix … --nightly week-behind`. (increment_88f054eb3416, from voice.note_1d51e1943a73)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher red and green runs of both nightlies and check the reruns, fix sessions, questions and which stop each green ends."
+          }
+        },
+        {
+          "title": "13.6 · A week-behind nightly that has not run on main in 26 hours is said and started by the watcher",
+          "description": "When main's newest \"Week behind nightly\" run, whatever its state, was created more than 26 hours ago, or main has none, the watcher says so in its log, naming the week-behind nightly, and starts one on main (`gh workflow run week-behind-nightly.yml --ref main`), as 13.2 does for macOS. A start GitHub refuses is said, and tried again at the next look. It starts no other nightly, no fix session, and asks no one. (increment_88f054eb3416)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher week-behind runs older than 26 hours, or none, beside a fresh macOS nightly and check which workflow is started."
+          }
+        },
+        {
+          "title": "13.7 · A week-behind nightly's fix brief and owner question say which part of the check failed, and the brief how a fix is proved",
+          "description": "The brief says what the check does and quotes the check's own verdict lines from the failing run's log: the app did not finish loading, showed an error, or used too much memory, or the check could not judge; a run that ended before any verdict is said to have. It says a fix is proved by starting the workflow by hand on the fix's branch, that the memory limit is never raised without new readings from GitHub's runner written down with their source, and that a question to the owner gives the reason the check does not pass or the options he must choose between. The question the watcher raises itself past the fix limit quotes the same verdict lines. (increment_88f054eb3416, by the rule on arc_cc24a908a339)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a red run's log with each kind of verdict line, or none, and read the brief and the question."
+          }
+        },
+        {
+          "title": "13.8 · A red captures nightly on main is rerun on a runner fault, else fixed, then put to the owner, on a stop of its own",
+          "description": "The watcher reads main's \"Captures nightly\" runs (captures-nightly.yml, contracts 12.2 and 12.3 of storytree's own repository checks) and answers them by 13.1's rules: a red only the runner caused is rerun, bounded the same way; any other red starts one fix session at a time, and past the fix limit the watcher asks the owner on arc_505293b9310c, the standing own-notes arc (ADR-1494 D1). A red shard is the runner's when no runner took it, or when every capture it names as failed is a browser that crashed at launch; a crash beside any other failed capture is no runner fault. Its stop has its own record, count, pull request and question: a green captures nightly ends its own stop and no other, and no other nightly's green ends it. A fix session records on it with `release-fix … --nightly captures`. (increment_979d81976541)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher red and green runs of all three nightlies, and shards red on crashes alone or on a crash and a failure, and check the reruns, fix sessions, questions and which stop each green ends."
+          }
+        },
+        {
+          "title": "13.9 · A captures nightly that has not run on main in 30 hours is said and started by the watcher",
+          "description": "When main's newest \"Captures nightly\" run, whatever its state, was created more than 30 hours ago, or main has none, the watcher says so in its log, naming the captures nightly and, for a run too old, when it began and the 30 hours, and starts one on main (`gh workflow run captures-nightly.yml --ref main`), as 13.2 does for macOS. Its limit is longer than the others' 26 hours because its scheduled runs have begun 26 hours 11 minutes apart (27 to 28 December 2026). A start GitHub refuses is said, and tried again at the next look. It starts no other nightly, no fix session, and asks no one. (increment_979d81976541)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher captures runs 27 and 31 hours old, or none, beside fresh runs of the other nightlies and check which workflow is started."
+          }
+        },
+        {
+          "title": "13.10 · A captures nightly's fix brief and owner question name every red shard and capture, and the brief how a fix is proved",
+          "description": "The brief says what the run does and quotes, from the failing run's log, every failed capture of every red shard with its first error, not only the first; a red shard that names no capture is given with how it ended and the step it failed at. It says the workflow always checks out main, so starting it on a branch proves nothing about that branch, and that a fix is proved by running the named captures' steps from packages/repo-checks/src/capture-runs/capture-runs.json where no storytree can be reached, with STORYTREE_HOME set to a new empty folder, since an empty value counts as unset and reads the real library. It says no capture is dropped from that list to get to green without asking the owner, that the fix's increment goes on the arc that owns what failed or else on a new arc of its own, and that a question to the owner gives the reason the run does not pass or the options he must choose between. The question the watcher raises itself past the fix limit names the same shards and captures. (increment_979d81976541, by the rule on arc_cc24a908a339)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can feed the watcher a run red on several shards, one of them naming no capture, and read the brief and the question."
           }
         }
       ]
@@ -288,6 +344,14 @@
             "by": "test-criterion",
             "reason": "A test can read, in the brief a lane is given, the pull-request rule for factory/plugins and voice alone under the clone rule."
           }
+        },
+        {
+          "title": "14.22 · An increment whose code lives in a plugin that stands in the checkout's own factory/plugins is not kept off a cloud lane for that plugin, whether its stories or its text name it; one whose code lives in a plugin that does not stand there still is, and only that plugin is named",
+          "description": "A cloud lane's checkout holds those plugins, so it can change and land them as any storytree pull request; voice's code is still only in the old factory repository, which it cannot fetch or push. It narrows storytree's agent-pool contract 3.49 for this runner; every other reason that keeps work off the cloud stands. (increment_e78d35dcab75)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can ask whyNotCloud about an increment naming a plugin the checkout holds, one it does not, and both, and read the reason."
+          }
         }
       ]
     },
@@ -406,6 +470,62 @@
             "by": "test-criterion",
             "reason": "A test can give the watcher a red naming a plugin the pull request changes and one it does not, and read the reach, the test's place and the brief."
           }
+        },
+        {
+          "title": "16.10 · A unit killed for a hung file reads to the plugin's watcher as that file's failure alone: neither a file the kill cut short, whose ✖ line has no failed subtest of its own, nor a subtest the FAIL row lists as killed mid-test is a failing test",
+          "description": "The factory's twin of storytree's agent-pool contract 4.65. A subtest is a victim when its whole name is the one the row lists after \"killed mid-test: <file> › \", even when the name holds \"; \"; a failed subtest the row does not list, or one of the same name in another unit, is still read. (increment_a2b77c89b37b)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "readFailures returns the tests it read from a log string, which a plain test can compare."
+          }
+        },
+        {
+          "title": "16.11 · In the factory's copy of the watcher, a flake retry covers only the red it was made for: a conflict, or a merge-queue removal made after the retry, on the same head gets the watcher's usual handling",
+          "description": "The factory's twin of storytree's agent-pool contract 4.75. A handed-over pull request whose last session record is a flake retry on its current head: a conflict with main starts its fix session as any conflict does, and a merge-queue removal dated after the retry is handled as any queue red is: put back once where contract 16.12 allows it, otherwise its fix session starts. A removal dated before the retry, or a failed check whose failing tests could not be read (a security check aside, contract 16.13), still waits for the retried run. The red a merge-queue removal reads as says when the queue removed it (removedAt). (increment_067cc3c8fa31)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can retry a flake, then show a conflict or a queue removal on the same head and check whether a fix session starts."
+          }
+        },
+        {
+          "title": "16.12 · In the factory's copy of the watcher, a handed-over pull request the merge queue removed for failed checks, its own checks green, is put back once on that head before any fix session starts",
+          "description": "The factory's twin of storytree's agent-pool contract 4.76. Inputs: a handed-over pull request, open and out of the merge queue, whose latest removal, made since the hand-off or its last session, was for failed checks more than ten minutes ago; its head's checks; its queue removals; and what the watcher has already done on that head. Outputs: when every check on the head has finished, its latest verify passed, it is neither a draft nor labelled hold, GitHub reads it as mergeable, and no earlier failed-checks removal came after that verify finished (so a verify that passed again after the removal still allows the put-back), the watcher enqueues it at that head and starts no session, whatever sessions ran before. The put-back counts as no session. For ten minutes after an accepted put-back the watcher waits for GitHub to show it queued; one still out after that, or removed again on that head, gets the watcher's usual handling of a queue red. A second removal since verify is never put back, whoever made the first put-back, so the Requeue workflow (.github/workflows/requeue.yml), which stays as it is and counts the same removals, and the watcher never both put one back. A new head is put back afresh. Errors: a refused enqueue is tried again at the next look; the third refusal on a head gets the usual handling at that same look. Any other removal reason is left as today. A removal ten minutes old or less reads as pending, not red: the watcher neither puts it back nor starts a session, leaving those minutes to the Requeue workflow. While a check on the head still runs, its verify run again included, or GitHub has not yet worked out whether it is mergeable, a pull request that could otherwise be put back reads as pending: the watcher waits for a later look, and starts no session. (increment_50d9f4fb8ee2)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can show the watcher a queue removal with the head's checks green, and check for one enqueue and no session, then a second removal and check a fix session starts."
+          }
+        },
+        {
+          "title": "16.13 · In the factory's copy of the watcher, after a flake retry, a security check that goes red on the same head gets the watcher's usual handling, unless the retry already covers that red",
+          "description": "The factory's twin of storytree's agent-pool contract 4.78. Inputs: a handed-over pull request whose last session record is a flake retry on its current head, and a failed security check (code scanning or secret-check) now read on that head, with when it finished and the Actions run it belongs to. Outputs: it is handled as any security red is (its fix session starts, within the usual limits; a scan that analysed nothing is rerun with no session while it has reruns left, and starts an ordinary fix session once they are spent), and the retry counts nothing against the fix limit. The watcher still waits while the retry covers the red: the check finished no later than the retry, and the retry either merged main into the branch or reran the check's own run. A check that finished before a rerun of other runs, or names no run, is not covered. The red a failed security check reads as says when the last of those checks finished (failedAt). (increment_1f927c11de03)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can retry a flake, then show a failed security check on the same head and check whether a fix session starts."
+          }
+        },
+        {
+          "title": "16.14 · In the factory's copy of the watcher, a pull request the merge queue removed on a failed security check gets the security fix brief, which says how to reproduce a code-scanning alert on the box when GitHub does not show it",
+          "description": "The factory's twin of storytree's agent-pool contract 4.79. Inputs: a handed-over pull request the merge queue removed for failed checks, its own checks green, that is due a fix session; and the names of the checks that failed on that removal's queue commit. Outputs: when one or more of them is a security check (code scanning or secret-check, contract 4.41), the fix session's brief is the security brief naming those checks, and the session is recorded as a security one, as for a red on the pull request itself; its brief carries no alert or log text. The code-scanning step of any security brief, a queue red's or a pull request's own, says how to reproduce the alert on the box when GitHub refuses the session the alert or lists none on the pull request's ref: the commands that fetch the CodeQL command line, scan a folder and write each result's rule, file and line to a file outside the worktree. Only the checks of the removal the red is for count, never an earlier removal's. A code-scanning check that analysed nothing (its job failed at a setup step, as contract 4.56 lists them) is not counted. Errors: a removal whose failed checks could not be read, or that has no security check left to count, gets the ordinary brief as before. (increment_65cd139b5ee9)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the watcher a queue removal with its failed checks' names and read the brief its fix session starts with."
+          }
+        },
+        {
+          "title": "16.15 · In the factory's copy of the watcher, a CodeQL verdict that judged nothing, its analysis unfinished or the alerts unread, is rerun with no fix session, then starts an ordinary one",
+          "description": "The factory's twin of the part of storytree's agent-pool contract 4.56 about the advanced-setup verdict. Inputs: a pull request red on code-scanning checks alone, each failed job named by its first failed step. Outputs: when every failed scan job stopped at a setup step, with the verdict's \"CodeQL analysed\" and \"Read the alerts\" among those steps, the red is a scan that analysed nothing: its runs are rerun while each is below three attempts, with no fix session, and once spent it starts an ordinary fix session, not a security one. A verdict that failed at \"Judge new alerts\", a failed analysis proper, or an open alert on the pull request's ref stays a security red. (increment_65cd139b5ee9)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can hand the watcher the failed jobs and their first failed steps and read whether the red is rerun or stays a security red."
+          }
+        },
+        {
+          "title": "16.16 · In the factory's copy of the watcher, an owner verdict from a hand-off's last session ends the hand-off at the next look, whatever the checks read",
+          "description": "The factory's twin of storytree's agent-pool contract 4.69. Inputs: a handed-over pull request whose last fix or review session recorded an owner verdict naming its question, at the next look after that session ends. Outputs: whatever the checks read (red, green, or a draft's pending) and however long it has been open, the watcher starts no further fix or review session on that pull request, never puts it into the merge queue, clears the increment's event wait saying which question it waits on, releases the claims and drops the hand-off. A session still running is left to end first. Errors: a pull request that merged or closed first, one whose head is not on its repository, or one whose increment closed withdrawn keeps its own handling. (increment_540ba3818822)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can record an owner verdict, hand the watcher a pull request reading red, green or pending, and read what it clears, releases and starts."
+          }
         }
       ]
     },
@@ -486,7 +606,7 @@
         },
         {
           "title": "19.2 · A release or nightly fix session's claim back-off counts nothing and retries after the holder releases the capability",
-          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly]`. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
+          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly [week-behind|captures]]`: `--nightly` alone names the macOS nightly's stop, a name after it that nightly's, and a name no nightly has is refused and recorded nowhere. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
           "proof": {
             "by": "test-criterion",
             "reason": "Tests can record release and nightly back-offs, vary the noticeboard, and check the retry, counted limit and owner question."
@@ -504,7 +624,7 @@
     },
     {
       "title": "20 · The box acts on GitHub as automation's App, never as the owner's login",
-      "description": "Who the Mint box acts as on GitHub: automation's GitHub App (storytree-automation), with no setting to act as the owner and no fallback to his gh login (increment_331543417334, the plan's retirement step). Every gh call of the watcher, the dispatcher, the runner and a lane carries a one-hour installation token made on the box from the App's key, git's https credential for github.com is that token, and a lane's commits are by the App's bot; with the App's files missing it refuses rather than act as anyone else. Pushes stay on the deploy keys. Only a machine-only pool (the owner's own laptop, ADR-1179's machineOnly) runs as whoever is signed in on that machine, since the App's key lives on the box alone.\n\nsrc/github-app.mjs (the token command, its cache and the credential helper), box/gh/gh (the gh wrapper), the services' and the runner's environments, box/run-lane.sh. The App's files: ~/.storytree/github-app/automation.json (appId, installationId, name) and automation.pem (0600, folder 0700); the key never reaches an agent's text, a log, a pull request or the library. Steps 1 and 5 of the plan research_3e2413cf2e8e (arc_b76a6e9e295d, increment_5668a5b39767, increment_331543417334; ADR-1177, ADR-1336). It is this plugin's alone.",
+      "description": "Who the Mint box acts as on GitHub: automation's GitHub App (storytree-automation), with no setting to act as the owner and no fallback to his gh login (increment_331543417334, the plan's retirement step). Every gh call of the watcher, the dispatcher, the runner and a lane carries a one-hour installation token made on the box from the App's key, git's https credential for github.com is that token, and a lane's commits are by the App's bot; with the App's files missing it refuses rather than act as anyone else. Pushes stay on the deploy keys. Only a machine-only pool (the owner's own laptop, ADR-1179's machineOnly) runs as whoever is signed in on that machine, since the App's key lives on the box alone.\n\nsrc/github-app.mjs (the token command, its cache and the credential helper), src/app-token.mjs (one installation token from the App's files), src/token-helper.mjs (the helper that holds those files under a user of its own and hands out the token over a local socket) and box/token-helper/ (its service and installer), box/gh/gh (the gh wrapper), the services' and the runner's environments, box/run-lane.sh. The App's files: ~/.storytree/github-app/automation.json (appId, installationId, name) and automation.pem (0600, folder 0700); the key never reaches an agent's text, a log, a pull request or the library. Steps 1 and 5 of the plan research_3e2413cf2e8e (arc_b76a6e9e295d, increment_5668a5b39767, increment_331543417334; ADR-1177, ADR-1336). It is this plugin's alone.",
       "proposed": false,
       "contracts": [
         {
@@ -553,6 +673,38 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can run main([\"hand\", ...]) with no env of its own on a box-shaped home (a lanes folder holding run-lane.sh, a shared pool's configuration, an App home with a cached token) from a plain PATH whose only gh is a fake that answers the pull request only with the App's token, and check the hand-over is accepted; and that a machine-only pool's or an off-box run's environment is unchanged."
+          }
+        },
+        {
+          "title": "20.7 · The token helper answers each connection to its socket with the App's name and an installation token that has ten minutes or more left",
+          "description": "`node token-helper.mjs <App folder> <socket>` listens on that Unix socket, mode 0660, and answers every connection, which sends nothing, with one line of JSON, then closes it: `{ token, expiresAt, name }`, the token made from the App folder's automation.json and automation.pem as 20.1 makes one, and the name automation.json's. It hands the same token to every caller while ten minutes or more are left, then makes a new one; the token is held in memory and written nowhere. When it can make none (a missing or badly kept key, GitHub's refusal) the line is `{ error }`, holding none of the key, and it goes on answering the next connection. A caller that hangs up early does not stop it.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can start it on a temporary folder with a stand-in key and GitHub faked, connect, and read each answer, the reuse and renewal around the ten-minute mark, the socket's mode and each error."
+          }
+        },
+        {
+          "title": "20.8 · With a token helper's socket in the home's App folder, every act on GitHub takes its token and the App's name from the helper, and is refused when the helper gives none",
+          "description": "When ~/.storytree/github-app/helper.sock is there (a socket or a link to one), installationToken, and so the token command, the gh wrapper and the git credential helper, returns the token the helper answers with, and botAuthor takes the App's name from the same answer: automation.json, automation.pem and the token cache are neither needed, read nor written. When the helper cannot be reached, answers an error or does not answer within 30 seconds, the act is refused saying why, and a key in the same folder is not used in its place. With no helper.sock, 20.1 to 20.6 hold as they are.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put a stand-in helper's socket, or a link to nothing, in a temporary home with and without a key beside it, and check the token command's, the wrapper's, git's and the lane environment's answers."
+          }
+        },
+        {
+          "title": "20.9 · The token helper's installer prints each command it would run and changes nothing, until --apply runs those same commands",
+          "description": "`box/token-helper/install.sh --agents <user> --app-files <folder> [--node <node>]` prints, in order, the commands that make the helper's own system user, copy node and the helper's files to a folder root owns, put the App's two files in a folder only the helper's user can read, install and start its systemd service, and link helper.sock into the agents' user's App folder; it runs none of them. With --apply it runs those commands in that order, stopping at the first that fails, and can be run again. `--undo --agents <user>` prints, or with --apply runs, the commands that remove the link, the service and the copy, leaving the App's files and the helper's user. An unknown agents' user, a missing App file or no node is refused before any command.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can put recording stand-ins for the system's commands on PATH, run the installer with and without --apply, and compare what was printed with what was run."
+          }
+        },
+        {
+          "title": "20.10 · The token helper runs from the files its installer copies alone, with no checkout beside them",
+          "description": "The helper's files the installer copies, put in an empty folder with nothing of the repository beside or above them, start under plain node and answer a connection with a token, so the installed helper loads no code a merge can change.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can read the copied files from the installer's own dry run, copy them to an empty folder and start the helper there with a stand-in key and GitHub faked."
           }
         }
       ]
@@ -839,6 +991,22 @@
             "by": "test-criterion",
             "reason": "A test can dry-run the sweep on a fixture folder and compare the folder before and after."
           }
+        },
+        {
+          "title": "27.5 · Given --help, the sweep's command prints its usage and changes nothing",
+          "description": "`node src/sweep.mjs --help`, alone or beside other arguments, `install --help` included, prints the usage naming the sweep, its --dry-run and --lanes options and install, exits 0, sweeps no file and installs no timer.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command on a fixture folder holding files a sweep would delete, and compare the folder, the output and the exit code."
+          }
+        },
+        {
+          "title": "27.6 · Given an argument it does not know, the sweep's command refuses with its usage and changes nothing",
+          "description": "Any argument but install, --dry-run and --lanes with its folder (for install, any but --dry-run), or a --lanes with no folder after it, makes the command name that argument and print the usage on the error stream, exit 1, sweep no file and install no timer. With no argument, as the daily timer runs it, it still sweeps the lanes folder.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the command with each such argument on a fixture folder holding files a sweep would delete, and compare the folder, the error and the exit code."
+          }
         }
       ]
     },
@@ -847,8 +1015,7 @@
       "description": "The dispatcher actually running on the Mint box uses base storytree's pool-policy step before each survey, its pool health reads the same outage marker, and the stand-in mounts the base pool verbs while agent-pool is switched off. src/launch.mjs, src/health.mjs, src/policy-verbs.mjs and package.json (increment_c2f9b01a2419, ADR-1455 D1, D2; ADR-1216 D4).",
       "proposed": false,
       "dependsOn": [
-        "capability_1ff838825ebe",
-        "capability_7aecfc858e32"
+        "capability_1ff838825ebe"
       ],
       "contracts": [
         {

@@ -5,6 +5,7 @@ import path from "node:path";
 const RUNS = "packages/repo-checks/src/capture-runs/capture-runs.json";
 const SCRIPT = /^(?:capture|build|proof)\.mjs$/;
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
+const TAIL_CHARACTERS = 8000;
 
 function within(folder, found) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -50,7 +51,8 @@ export function firstError(output) {
   const caret = lines.findIndex((line) => /^\s*\^+\s*$/.test(line));
   const after = caret < 0 ? undefined : lines.slice(caret + 1).find((line) => line.trim() !== "");
   const named = lines.find((line) => /Error: /.test(line));
-  return (after ?? named ?? lines.findLast((line) => line.trim() !== "") ?? "").trim();
+  const first = (after ?? named ?? lines.findLast((line) => line.trim() !== "") ?? "").trim();
+  return /browserType\.launch\b/.test(first) && /signal=SIGSEGV/.test(output) ? `${first} (signal=SIGSEGV)` : first;
 }
 
 function step(root, [script, ...args], timeoutMs) {
@@ -58,6 +60,8 @@ function step(root, [script, ...args], timeoutMs) {
     const child = spawn(process.execPath, ["--import", "tsx", script, ...args], { cwd: root, env: process.env, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let timedOut = false;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => { output += chunk; });
     child.stderr.on("data", (chunk) => { output += chunk; });
     const timer = setTimeout(() => {
@@ -67,7 +71,7 @@ function step(root, [script, ...args], timeoutMs) {
     }, timeoutMs);
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ ok: code === 0 && !timedOut, reason: timedOut ? `timed out after ${Math.round(timeoutMs / 1000)} s` : firstError(output) || `exited ${code}` });
+      resolve({ ok: code === 0 && !timedOut, reason: timedOut ? `timed out after ${Math.round(timeoutMs / 1000)} s` : firstError(output) || `exited ${code}`, tail: output.slice(-TAIL_CHARACTERS) });
     });
   });
 }
@@ -85,7 +89,10 @@ export async function runCaptures({ root, runs, shard, timeoutMs = DEFAULT_TIMEO
       if (!outcome.ok) break;
     }
     log(`${outcome.ok ? "passed" : "failed"} ${last} (${Math.round((Date.now() - started) / 1000)} s)`);
-    if (!outcome.ok) failures.push(`${last}: ${outcome.reason}`);
+    if (!outcome.ok) {
+      if (outcome.tail !== "") log(outcome.tail.replace(/\n$/, "").split("\n").map((line) => `    | ${line}`).join("\n"));
+      failures.push(`${last}: ${outcome.reason}`);
+    }
   }
   if (failures.length > 0) {
     error(`${failures.length} of ${chosen.length} capture runs failed:\n${failures.map((failure) => `  ${failure}`).join("\n")}`);

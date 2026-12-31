@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { checks, onTrial, type Check, type Graduated } from "../checks/checks.js";
 import { GRADUATED_CHECKS, graduatedChecks } from "../graduated/graduated.js";
@@ -185,7 +186,7 @@ export interface Trial {
   readonly falseAlarms: number;
   readonly leaks: readonly Place[];
   readonly proposed: boolean;
-  readonly narrow: boolean;
+  readonly triage: boolean;
 }
 
 function lastAt(hits: readonly HitRow[]): HitRow[] {
@@ -229,7 +230,7 @@ export function countTrial(check: string, part: Graduated, rows: { readonly runs
     started: new Date(started).toISOString(), days, agreed: agreed.length, changes, falseAlarms, leaks: leaked.map((hit) => placeOf(hit, earliest.get(hit)!.review, under
       .filter((one) => one.foundBy === "reviewer" && one.change === hit.change && one.file === hit.file && one.line === hit.line).map(({ id }) => id))),
     proposed: part.struck === undefined && agreed.length >= STRIKE_BAR.agreed && changes >= STRIKE_BAR.changes && days >= STRIKE_BAR.days,
-    narrow: falseAlarms > agreed.length,
+    triage: falseAlarms > agreed.length,
   };
 }
 
@@ -260,7 +261,7 @@ export function trialsText(reading: readonly Trial[]): string[] {
         ...(trial.struck !== undefined ? [] : trial.proposed
           ? [`    Bar met: propose the owner's strike, \`storytree quality graduate ${trial.check} --strike --part ${JSON.stringify(trial.part)}\`.`]
           : [`    Not yet at the bar: ${short.join(", ")}.`]),
-        ...(trial.narrow ? ["    More false alarms than agreed catches: a reason to narrow the pattern."] : []),
+        ...(trial.triage ? ["    More false alarms than agreed catches: a reason to triage the check (ADR-1677 D1)."] : []),
       ];
     }),
   ];
@@ -268,9 +269,54 @@ export function trialsText(reading: readonly Trial[]): string[] {
 
 const GRADUATED_CHECKS_CAPABILITY = "22 · Graduated checks";
 
-const leakObjective = (trial: Trial, where: string) => `Architecture checks' ${trial.enforcedBy} catches what the reviewer found at ${where} under "${trial.part}", or the part's wording no longer covers it (ADR-1281 D4).`;
-
 const leakExample = (trial: Trial, where: string) => `Leaked past Architecture checks' ${trial.enforcedBy} on trial (${trial.part}): ${where}`;
+
+const recordsPlace = (example: string) => (line: string) => line === example || line.startsWith(`${example}: `);
+
+const partOnTrial = (trial: Trial) => `Part on trial: ${trial.enforcedBy}, part of ${trial.check}: "${trial.part}"`;
+
+const placePrefix = (where: string) => `- ${where}, review `;
+
+const listedPlaces = (body: string) => body.split("\n").filter((line) => line.startsWith("- "));
+
+const triageBody = (trial: Trial, place: string) => [
+  `Architecture checks' ${trial.enforcedBy}, on trial for part of ${trial.check}, missed each place listed here: the reviewer tagged it under that part on a review where the check ran and did not hit it. The trial restarted, and the place is in the check's examples (ADR-1281 D4).`,
+  "What is the root cause? Can code remove it (a shared helper, a fixture, a safer function)? Was the check's claim already right? Is the check worth keeping?",
+  "This may end in a fix in shared code, a narrower claim, the check removed, or nothing when the claim was already right (ADR-1677 D1). Widening the check needs Mick's yes to a question (ADR-1668).",
+  partOnTrial(trial),
+  place,
+].join("\n\n");
+
+async function openTriages(library: Library, trial: Trial) {
+  const line = partOnTrial(trial);
+  return (await workRecords(library).listIncrements()).filter(({ fields }) => fields.status !== "closed" && fields.body.split(/\r?\n/).includes(line));
+}
+
+async function putOnTriage(library: Library, trial: Trial, place: string): Promise<string> {
+  const [open] = await openTriages(library, trial);
+  if (open !== undefined) {
+    await workRecords(library).editIncrement(open.id, (stored) => ({ body: `${stored.body}\n${place}` }));
+    return `the place joins ${open.id}, its open triage`;
+  }
+  const arc = (await graduatedOf(library, trial.check)).find(({ part }) => part === trial.part)?.arc;
+  if (arc === undefined) return "no arc is named on the part, so no increment is parked: name one with `storytree quality graduate --arc`";
+  const capability = (await library.list("capability")).find(({ fields }) => (fields as { title?: string }).title === GRADUATED_CHECKS_CAPABILITY);
+  const prediction = capability === undefined
+    ? { capabilities: [], noneNeeded: `The plan has no capability titled "${GRADUATED_CHECKS_CAPABILITY}", the graduated checks' own, for this triage to name.` }
+    : {
+      capabilities: [capability.id],
+      waits: (await workRecords(library).listIncrements())
+        .filter(({ fields }) => fields.status !== "closed" && ((fields as { capabilities?: string[] }).capabilities ?? []).includes(capability.id))
+        .map(({ id }) => ({ on: id, reason: `${GRADUATED_CHECKS_CAPABILITY} is one increment's at a time: this one touches the same checks.` })),
+    };
+  const increment = await workRecords(library).addIncrement({
+    arc, title: `The check ${trial.enforcedBy} on trial missed a place: what is the root cause, and is the check worth keeping?`,
+    objective: `Find the root cause of what Architecture checks' ${trial.enforcedBy} missed, and whether the check is worth keeping (ADR-1677 D1).`,
+    body: triageBody(trial, place),
+    ...prediction,
+  } as never);
+  return `${increment.id}, its open triage, is queued on ${arc}`;
+}
 
 export async function restartOnLeaks(library: Library, ledger: Pick<Ledger, "rows">, settled: readonly number[], now = new Date()): Promise<string[]> {
   const lines: string[] = [];
@@ -280,34 +326,19 @@ export async function restartOnLeaks(library: Library, ledger: Pick<Ledger, "row
       const where = `${place.change} ${place.file}:${place.line}`;
       const record = await library.get(trial.check);
       const examples = (record?.fields as { examples?: string } | undefined)?.examples;
-      const example = `${leakExample(trial, where)}${place.found === undefined ? "" : `: ${place.found}`}`;
-      if (examples?.split("\n").includes(example)) continue;
+      const recorded = leakExample(trial, where);
+      if (examples?.split("\n").some(recordsPlace(recorded))) continue;
+      const found = place.found === undefined ? "" : `: ${squash(place.found)}`;
+      const example = `${recorded}${found}`;
       await library.editNote(trial.check, { examples: examples === undefined ? example : `${examples}\n${example}` });
-      const arc = (await graduatedOf(library, trial.check)).find(({ part }) => part === trial.part)?.arc;
-      let parked = "no arc is named on the part, so no increment is parked: name one with `storytree quality graduate --arc`";
-      if (arc !== undefined) {
-        const capability = (await library.list("capability")).find(({ fields }) => (fields as { title?: string }).title === GRADUATED_CHECKS_CAPABILITY);
-        const prediction = capability === undefined
-          ? { capabilities: [], noneNeeded: `The plan has no capability titled "${GRADUATED_CHECKS_CAPABILITY}", the graduated checks' own, for this widen-or-narrow increment to name.` }
-          : {
-            capabilities: [capability.id],
-            waits: (await library.list("increment"))
-              .filter(({ fields }) => fields.status !== "closed" && ((fields as { capabilities?: string[] }).capabilities ?? []).includes(capability.id))
-              .map(({ id }) => ({ on: id, reason: `${GRADUATED_CHECKS_CAPABILITY} is one increment's at a time: this one touches the same checks.` })),
-          };
-        try {
-          const increment = await library.addIncrement({
-            arc, title: `Widen ${trial.enforcedBy}, or narrow the part of ${trial.check} on trial, for a leak at ${place.file}:${place.line}`,
-            objective: leakObjective(trial, where),
-            body: `The reviewer tagged ${where} as "${trial.part}" on review ${place.review}, where ${trial.enforcedBy} ran and did not hit it${place.found === undefined ? "" : ` (it found: ${place.found})`}. The trial restarted, and the place is in ${trial.check}'s examples.`,
-            ...prediction,
-          } as never);
-          parked = `${increment.id} is parked on ${arc} to widen the check or narrow the part`;
-        } catch (error) {
-          parked = `the restart's queueing was refused (${error instanceof Error ? error.message : String(error)}), so the answer stands, the place is in the check's examples and no increment is parked`;
-        }
+      const line = `${placePrefix(where)}${place.review}${found}`;
+      let triaged: string;
+      try {
+        triaged = await putOnTriage(library, trial, line);
+      } catch (error) {
+        triaged = `the restart's queueing was refused (${error instanceof Error ? error.message : String(error)}), so the answer stands, the place is in the check's examples and it is on no triage`;
       }
-      lines.push(`  Leak: ${trial.check}'s part on trial "${trial.part}" missed ${place.file}:${place.line}; its trial restarts, the place is in the check's examples, and ${parked}.`);
+      lines.push(`  Leak: ${trial.check}'s part on trial "${trial.part}" missed ${place.file}:${place.line}; its trial restarts, the place is in the check's examples, and ${triaged}.`);
     }
   }
   return lines;
@@ -325,17 +356,23 @@ export async function undoLeaks(library: Library, ledger: Pick<Ledger, "rows">, 
       const where = `${change} ${hit.file}:${hit.line}`;
       const example = leakExample(trial, where);
       const examples = (((await library.get(trial.check))?.fields as { examples?: string } | undefined)?.examples ?? "").split("\n");
-      const kept = examples.filter((line) => line !== example && !line.startsWith(`${example}: `));
+      const isThisPlace = recordsPlace(example);
+      const kept = examples.filter((line) => !isThisPlace(line));
       if (kept.length === examples.length) continue;
       await library.editNote(trial.check, { examples: kept.every((line) => line === "") ? undefined : kept.join("\n") });
-      const arc = (await graduatedOf(library, trial.check)).find(({ part }) => part === trial.part)?.arc;
-      const objective = leakObjective(trial, where);
-      const open = arc === undefined ? undefined : (await library.list("increment"))
-        .find(({ fields }) => fields.arc === arc && fields.objective === objective && fields.status !== "closed");
+      const prefix = placePrefix(where);
+      const open = (await openTriages(library, trial)).find(({ fields }) => fields.body.split("\n").some((line) => line.startsWith(prefix)));
+      let left = "";
       if (open !== undefined) {
-        await library.closeIncrement(open.id, { disposition: "withdrawn", note: `The rejection of hit ${hit.id} was accepted, so ${where} did not leak past "${trial.part}" (ADR-1281 D4).` });
+        const edited = await workRecords(library).editIncrement(open.id, (stored) => ({ body: stored.body.split("\n").filter((line) => !line.startsWith(prefix)).join("\n") }));
+        if (listedPlaces(edited!.fields.body).length > 0) {
+          left = ` and its place leaves ${open.id}, which stays open with the places left`;
+        } else {
+          await workRecords(library).closeIncrement(open.id, { disposition: "withdrawn", note: `The rejection of hit ${hit.id} was accepted, so ${where} did not leak past "${trial.part}" (ADR-1281 D4).` });
+          left = ` and ${open.id} is withdrawn`;
+        }
       }
-      lines.push(`  Leak undone: ${trial.check}'s part on trial "${trial.part}" at ${hit.file}:${hit.line} was not a leak (hit ${hit.id}'s rejection accepted); its line leaves the check's examples${open === undefined ? "" : ` and ${open.id} is withdrawn`}.`);
+      lines.push(`  Leak undone: ${trial.check}'s part on trial "${trial.part}" at ${hit.file}:${hit.line} was not a leak (hit ${hit.id}'s rejection accepted); its line leaves the check's examples${left}.`);
     }
   }
   return lines;

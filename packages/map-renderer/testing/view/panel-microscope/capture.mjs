@@ -2,18 +2,17 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCapture, buildFolder, captureOutput, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
-import { seedHolding } from '../../../../../apps/desktop/src/capture/fresh-seed.ts';
+import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/map/evidence', 'panel-microscope');
 const name = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'after';
-const fresh = await seedHolding(['The library'], { committed: () => ({ seed: { tree: { stories: [] } }, survey: {} }) });
-const library = fresh.seed.tree.stories.find(story => story.title === 'The library');
-const desktop = fresh.seed.tree.stories.find(story => story.title === 'Desktop app');
-const others = fresh.seed.tree.stories.filter(story => story !== library).map(story => story === desktop ? story : { ...story, capabilities: [], edges: [] });
-const seed = { ...fresh.seed, tree: { ...fresh.seed.tree, stories: [library, ...others] } };
-const survey = Object.fromEntries(Object.entries(fresh.survey).map(([id, each]) => [id, id === library.id ? each : { files: [], edges: each.edges ?? [] }]));
+const committed = captureSeed('code-rows', { islands: ['The library', 'Desktop app'] });
+const library = committed.seed.tree.stories.find(story => story.title === 'The library');
+const desktop = committed.seed.tree.stories.find(story => story.title === 'Desktop app');
+const others = committed.seed.tree.stories.filter(story => story !== library).map(story => story === desktop ? story : { ...story, capabilities: [], edges: [] });
+const seed = { ...committed.seed, tree: { ...committed.seed.tree, stories: [library, ...others] } };
+const survey = Object.fromEntries(Object.entries(committed.survey).map(([id, each]) => [id, id === library.id ? each : { files: [], edges: each.edges ?? [] }]));
 const known = new Set(library.capabilities.map(c => c.id));
 const topLevel = library.capabilities.filter(c => c.parent === undefined || !known.has(c.parent));
 const childrenOf = id => library.capabilities.filter(c => c.parent === id);
@@ -73,7 +72,7 @@ const pickStory = (story, { laid = true } = {}) => async ({ page, settle }) => {
 };
 
 await runCapture({
-  folder: pictures, dist, seed, survey, name,
+  folder: pictures, dist, seed, survey, name, layouts: committed.layouts,
   prepare: async ({ page }) => {
     await until(page, () => document.body.dataset.state === 'ready');
     await until(page, () => document.querySelector('[data-layout="laying-out"]') === null, undefined, 1_200_000);

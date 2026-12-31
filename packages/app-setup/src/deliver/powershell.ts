@@ -7,6 +7,8 @@ export interface PowerShellOptions {
   readonly env?: NodeJS.ProcessEnv;
 }
 
+const LOAD_UTILITY = "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')";
+
 type Exec = (file: string, args: readonly string[], options: Record<string, unknown>) => unknown;
 
 export function runPowerShell(script: string, options: PowerShellOptions, exec: Exec = execFileSync as Exec): string {
@@ -14,7 +16,7 @@ export function runPowerShell(script: string, options: PowerShellOptions, exec: 
   for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
   return exec(
     path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(`${LOAD_UTILITY}\n${script}`, "utf16le").toString("base64")],
     { input: options.input, env, windowsHide: true, timeout: options.timeoutMs, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
   ) as string;
 }

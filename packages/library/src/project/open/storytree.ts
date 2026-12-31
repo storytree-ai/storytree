@@ -11,28 +11,23 @@ import { WorkModel } from "../../map/index.js";
 import { WorkInFlight } from "../../work/index.js";
 import { addressServer, type ConnectOptions } from "../shared/address.js";
 import { CachedTransactions } from "./record-cache.js";
-import { cannotCreateDatabases, ConnectionError, isInsufficientPrivilege, sqlState } from "../shared/connection-error.js";
+import { ConnectionError, sqlState } from "../shared/connection-error.js";
 import { assertProjectName, ProjectGoneError } from "./names.js";
 import { FactoryCircle, InheritedRecords, OutsideCircleError, ProjectLineage, type Reached } from "./factory.js";
 import { SwitchedRecords, type SystemSwitches } from "./switches.js";
-import { createDatabase, createDatabaseAs, quoteIdentifier } from "./databases.js";
-import { openTables, setUpOwnDatabase } from "./tables.js";
+import { openTables } from "./tables.js";
 import { recordVersioned } from "./record-versions.js";
-import { schemaMerged, type SchemaMerged } from "./schema-merged.js";
+import { schemaMergedOnce, type SchemaMerged } from "./schema-merged.js";
 import { readSnapshot, readSnapshotPages, writeSnapshot, type ProjectSnapshot, type SnapshotPage } from "./snapshot.js";
 import { localServer, PROJECT_DATABASE_PREFIX, projectDatabase, type ServerAccess, type WaitBounds } from "../shared/server.js";
+import { ServerDatabases, type OwnDatabaseOptions } from "../shared/server-databases.js";
 
-export type { ConnectOptions };
+export type { ConnectOptions, OwnDatabaseOptions };
 export interface OpenOptions {
   readonly create?: boolean;
   readonly identity?: string;
   readonly system?: SystemSwitches;
   readonly kinds?: readonly PluginRecordKind[];
-}
-
-export interface OwnDatabaseOptions {
-  readonly tables?: readonly string[];
-  readonly declaredIn?: readonly (string | undefined)[];
 }
 
 export interface Storytree {
@@ -92,13 +87,6 @@ function onTestServer(address: string): boolean {
 
 const SCHEMA_FILE = import.meta.url === undefined ? undefined : path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts");
 
-const mergedOnce = new Map<string, SchemaMerged>();
-function schemaMergedOnce(file: string): SchemaMerged {
-  let standing = mergedOnce.get(file);
-  if (standing === undefined) mergedOnce.set(file, (standing = schemaMerged(file)));
-  return standing;
-}
-
 export type ProjectSeams = {
   readonly embedder?: EmbedderSource;
   readonly vectorCache?: string | null;
@@ -109,10 +97,9 @@ export type ProjectSeams = {
 
 class ServerConnection implements Storytree {
   readonly #server: ServerAccess;
+  readonly #databases: ServerDatabases;
   readonly #projects = new Set<ProjectLibrary>();
   readonly #opening = new Set<Promise<Project>>();
-  readonly #own = new Map<string, Promise<Pool>>();
-  readonly #ownSetUp = new Map<string, Promise<void>>();
   readonly #embedder: EmbedderSource | undefined;
   readonly #vectorCache: string | null;
   readonly #recordCache: string | null;
@@ -123,6 +110,7 @@ class ServerConnection implements Storytree {
     this.#server = server;
     this.#embedder = seams.embedder;
     this.#merged = seams.sharedLibrary === true ? (seams.schemaMerged ?? schemaMergedOnce) : undefined;
+    this.#databases = new ServerDatabases(server, this.#merged);
     this.#vectorCache = seams.vectorCache === undefined
       ? (seams.embedder === undefined ? path.join(modelsFolder(), "vectors.sqlite") : null)
       : seams.vectorCache;
@@ -147,8 +135,8 @@ class ServerConnection implements Storytree {
     const database = projectDatabase(name);
     let identity: string | undefined;
     try {
-      if (options.create !== false) await this.#createDatabaseIfMissing(database);
-      identity = await this.#databaseIdentity(database);
+      if (options.create !== false) await this.#databases.createDatabaseIfMissing(database);
+      identity = await this.#databases.databaseIdentity(database);
       if (identity === undefined || (options.create === false && options.identity !== undefined && identity !== options.identity)) throw new ProjectGoneError(name);
       return await this.#openFound(name, database, identity, options);
     } catch (error) {
@@ -159,20 +147,11 @@ class ServerConnection implements Storytree {
   }
 
   async #deletedUnder(database: string, error: unknown): Promise<boolean> {
-    return [undefined, "57P01", "3D000", "55000"].includes(sqlState(error)) && (await this.#goneWithin(database, 5_000));
-  }
-
-  async #goneWithin(database: string, ms: number): Promise<boolean> {
-    const look = "SELECT 1 FROM pg_database WHERE datname = $1 AND datconnlimit <> -2";
-    for (const until = Date.now() + ms; ; await new Promise((resolve) => setTimeout(resolve, 50))) {
-      const live = await this.#server.admin.query(look, [database]).then(({ rowCount }) => (rowCount ?? 0) > 0, () => true);
-      if (!live) return true;
-      if (Date.now() >= until) return false;
-    }
+    return [undefined, "57P01", "3D000", "55000"].includes(sqlState(error)) && (await this.#databases.goneWithin(database, 5_000));
   }
 
   async #openFound(name: string, database: string, identity: string, options: OpenOptions & { readonly inherit?: boolean }): Promise<Project> {
-    const pool = this.#server.pool(database, await this.#owningRole(database));
+    const pool = await this.#databases.pool(database);
     try {
       const merged = this.#merged;
       await openTables(pool, name, merged && (() => (SCHEMA_FILE === undefined ? { merged: true } : merged(SCHEMA_FILE))));
@@ -206,63 +185,19 @@ class ServerConnection implements Storytree {
     return undefined;
   }
 
-  async ownDatabase(name: string, options: OwnDatabaseOptions = {}): Promise<Pool> {
+  async ownDatabase(name: string, options?: OwnDatabaseOptions): Promise<Pool> {
     this.#assertOpen();
-    if (name.startsWith(PROJECT_DATABASE_PREFIX) || name === "" || name === "postgres") {
-      return Promise.reject(new Error(`"${name}" is not a database of its own to hand out: it is a project's, or the server's.`));
-    }
-    let pool = this.#own.get(name);
-    if (pool === undefined) {
-      pool = this.#createDatabaseIfMissing(name).then(
-        async () => this.#server.pool(name, await this.#owningRole(name)),
-        (error: unknown) => Promise.reject(this.#server.explain(error)),
-      );
-      pool.catch(() => this.#own.delete(name));
-      this.#own.set(name, pool);
-    }
-    if (options.tables === undefined || options.tables.length === 0) return pool;
-    const tables = options.tables;
-    const declaredIn = (options.declaredIn ?? []).map((file) => (file?.startsWith("file:") ? fileURLToPath(file) : file));
-    const merged = this.#merged;
-    const standing = merged && ((): SchemaMerged =>
-      declaredIn.length === 0
-        ? { merged: false, why: "its caller names no file declaring its tables" }
-        : (declaredIn.map((file): SchemaMerged => (file === undefined ? { merged: true } : merged(file))).find((one) => !one.merged) ?? { merged: true }));
-    const key = `${name}\0${declaredIn.join("\0")}\0${tables.join("\0")}`;
-    let setUp = this.#ownSetUp.get(key);
-    if (setUp === undefined) {
-      setUp = pool.then((opened) => setUpOwnDatabase(opened, name, tables, standing).catch((error: unknown) => Promise.reject(this.#server.explain(error))));
-      setUp.catch(() => this.#ownSetUp.delete(key));
-      this.#ownSetUp.set(key, setUp);
-    }
-    await setUp;
-    return pool;
+    return this.#databases.ownDatabase(name, options);
   }
 
   async listProjects(): Promise<string[]> {
     this.#assertOpen();
-    try {
-      const { rows } = await this.#server.admin.query<{ datname: string }>(
-        "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
-        [PROJECT_DATABASE_PREFIX],
-      );
-      return rows.map((row) => row.datname.slice(PROJECT_DATABASE_PREFIX.length)).sort();
-    } catch (error) {
-      throw this.#server.explain(error);
-    }
+    return this.#databases.names(PROJECT_DATABASE_PREFIX);
   }
 
   async projectIdentities(): Promise<Record<string, string>> {
     this.#assertOpen();
-    try {
-      const { rows } = await this.#server.admin.query<{ datname: string; identity: string }>(
-        "SELECT datname, oid::text AS identity FROM pg_database WHERE starts_with(datname, $1) ORDER BY datname",
-        [PROJECT_DATABASE_PREFIX],
-      );
-      return Object.fromEntries(rows.map((row) => [row.datname.slice(PROJECT_DATABASE_PREFIX.length), row.identity]));
-    } catch (error) {
-      throw this.#server.explain(error);
-    }
+    return this.#databases.identities(PROJECT_DATABASE_PREFIX);
   }
 
   async snapshot(name: string): Promise<ProjectSnapshot> {
@@ -300,15 +235,7 @@ class ServerConnection implements Storytree {
     assertProjectName(name);
     if (!(await this.listProjects()).includes(name)) throw new Error(`There is no project "${name}" to delete.`);
     await Promise.all([...this.#projects].filter((project) => project.name === name).map((project) => project.close()));
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.#server.admin.query(`DROP DATABASE IF EXISTS ${quoteIdentifier(projectDatabase(name))} WITH (FORCE)`);
-        return;
-      } catch (error) {
-        if ((error as { code?: unknown }).code !== "42501" || attempt >= 20) throw this.#server.explain(error);
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-    }
+    await this.#databases.drop(projectDatabase(name));
   }
 
   close(): Promise<void> {
@@ -317,74 +244,14 @@ class ServerConnection implements Storytree {
   }
 
   async #close(): Promise<void> {
-    try {
-      await Promise.allSettled(this.#opening);
-      const own = await Promise.allSettled(this.#own.values());
-      const closed = await Promise.allSettled([
-        ...[...this.#projects].map((project) => project.close()),
-        ...own.map((opened) => (opened.status === "fulfilled" && !opened.value.ended ? opened.value.end() : undefined)),
-        this.#server.admin.end(),
-      ]);
-      const failed = closed.find((result) => result.status === "rejected");
-      if (failed?.status === "rejected") throw failed.reason;
-    } finally {
-      this.#server.close();
-    }
+    await Promise.allSettled(this.#opening);
+    const closed = await Promise.allSettled([...[...this.#projects].map((project) => project.close()), this.#databases.close()]);
+    const failed = closed.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
   }
 
   #assertOpen(): void {
     if (this.#closing !== undefined) throw new Error("This library server connection is closed.");
-  }
-
-  async #owningRole(database: string): Promise<string | undefined> {
-    const { rows } = await this.#server.admin.query<{ owner: string; mine: boolean; may: boolean }>(
-      `SELECT pg_get_userbyid(datdba) AS owner, datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user) AS mine,
-              pg_has_role(current_user, datdba, 'SET') AS may
-         FROM pg_database WHERE datname = $1`,
-      [database],
-    );
-    const [found] = rows;
-    return found === undefined || found.mine || !found.may ? undefined : found.owner;
-  }
-
-  async #databaseExists(database: string): Promise<boolean> {
-    return (await this.#server.admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [database])).rows.length > 0;
-  }
-
-  async #databaseIdentity(database: string): Promise<string | undefined> {
-    return (await this.#server.admin.query<{ identity: string }>("SELECT oid::text AS identity FROM pg_database WHERE datname = $1", [database])).rows[0]?.identity;
-  }
-
-  async #createDatabaseIfMissing(database: string): Promise<void> {
-    const { admin } = this.#server;
-    if (await this.#databaseExists(database)) return;
-    try {
-      await createDatabase(admin, database);
-    } catch (error) {
-      if (!isInsufficientPrivilege(error)) throw error;
-      const creator = await this.#creatorRole();
-      if (creator !== undefined) return createDatabaseAs(admin, creator, database);
-      const user = await this.#serverUser().catch(() => undefined);
-      if (user !== undefined) throw cannotCreateDatabases(user, error);
-      throw error;
-    }
-  }
-
-  async #creatorRole(): Promise<string | undefined> {
-    const { rows } = await this.#server.admin.query<{ name: string }>(
-      `SELECT rolname AS name FROM pg_roles
-        WHERE rolcreatedb
-          AND pg_has_role(session_user, oid,
-                CASE WHEN current_setting('server_version_num')::int >= 160000 THEN 'SET' ELSE 'MEMBER' END)
-        ORDER BY rolname COLLATE "C"
-        LIMIT 1`,
-    );
-    return rows[0]?.name;
-  }
-
-  async #serverUser(): Promise<string | undefined> {
-    const { rows } = await this.#server.admin.query<{ name: string }>("SELECT session_user AS name");
-    return rows[0]?.name;
   }
 }
 

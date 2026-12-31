@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { connect } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbFamilies, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -33,12 +34,12 @@ test("3.11 · the arc surface declares the `arc` family, with `arc increment` wi
   const increment = arc!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
 
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const work = await library.addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body: "…" });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const work = await workRecords(library).addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body: "…" });
   const raised = await verbOf(question!, "new").act({ arc: plan.id, title: "Which mailer?", stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both free", options: "Mailgun or SES", hold: [work.id] }, context, WORDS);
-  const [asked] = await library.questions(plan.id);
+  const [asked] = await workRecords(library).questions(plan.id);
   assert.equal(raised.text, `Raised question ${asked!.id} on ${plan.id}, holding ${work.id}.`);
-  assert.deepEqual((await library.holds()).heldOn[work.id], [asked!.id]);
+  assert.deepEqual((await workRecords(library).holds()).heldOn[work.id], [asked!.id]);
 
   await verbOf(increment, "edit").act({ increment: work.id, "held-on": "" }, context, WORDS);
   assert.equal(((await library.get(work.id))?.fields as { heldOn?: string[] }).heldOn, undefined, "an empty --held-on clears the hold");
@@ -62,9 +63,9 @@ test("3.17 · `arc increment edit --escape-of <pr|increment> --escape-commit <sh
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const story = await library.addStory({ title: "Visitor can sign up" });
-  const fix = await library.addIncrement({ arc: plan.id, title: "Fix sign-up", objective: "Mend it", body: "…" });
+  const fix = await workRecords(library).addIncrement({ arc: plan.id, title: "Fix sign-up", objective: "Mend it", body: "…" });
   const escapeOf = async () => ((await library.get(fix.id))?.fields as { escape?: unknown }).escape;
 
   await verbOf(increment, "edit").act({ increment: fix.id, "escape-of": "#1234", "escape-commit": "9807a1e", "escape-story": story.id }, context, WORDS);
@@ -98,8 +99,8 @@ test("3.44 · `arc increment edit --remedies none`, or an empty --remedies, clea
   const remedy = (title: string) => library.writeKnowledge("principle", { title, description: "Delay", statement: "Retry on timeout", why: "Mail times out", howToApply: "Retry twice" });
   const first = await remedy("Slow mail");
   const later = await remedy("Slow mail again");
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const fix = await library.addIncrement({ arc: plan.id, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const fix = await workRecords(library).addIncrement({ arc: plan.id, title: "Retry mail", objective: "Retry", body: "…", remedies: [first.id] });
   const remedies = async () => ((await library.get(fix.id))?.fields as { remedies?: string[] }).remedies ?? [];
 
   await verbOf(increment, "edit").act({ increment: fix.id, remedies: later.id }, context, WORDS);
@@ -190,7 +191,7 @@ test("3.46 · `arc increment new` and `arc increment edit` declare --leaves-out 
   const minimumToRed = await principle("Minimum test to red");
   const plainLanguage = await principle("Plain language first");
   await library.writeKnowledge("agent", { title: "builder", description: "The builder.", oneLine: "The builder.", role: "R.", outcome: "O.", context: [plainLanguage], tools: "T.", workflow: "W.", rules: [slowGrowth, minimumToRed, plainLanguage] });
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const fieldsOf = async (id: string) => (await library.get(id))?.fields as { leavesOut?: string[]; objective?: string };
   for (const name of ["new", "edit"]) {
     const declared = verbOf(increment, name).inputs["leaves-out"] as { kind?: string; optional?: true } | undefined;
@@ -226,8 +227,8 @@ test("3.49 · `arc increment new --pool never` queues the increment with pool ne
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const plan = await library.createArc({ title: "Drills", intent: "Plant", endState: "Caught" });
-  const parkedIds = async () => (await library.workSurvey(new Date(), {})).increments.map((one) => one.id);
+  const plan = await workRecords(library).createArc({ title: "Drills", intent: "Plant", endState: "Caught" });
+  const parkedIds = async () => (await workRecords(library).workSurvey(new Date(), {})).increments.map((one) => one.id);
 
   await assert.rejects(verbOf(increment, "new").act({ arc: plan.id, title: "Scratch", objective: "Plant", body: "The steps.", pool: "sometimes" }, context, WORDS),
     (error: unknown) => error instanceof VerbRefusal && error.misuse);
@@ -246,7 +247,7 @@ test("3.49 · `arc increment new --pool never` queues the increment with pool ne
   assert.deepEqual([await poolOf(ordinaryId), ((await library.get(ordinaryId))?.fields as { title: string }).title], [undefined, "Ordinary"], "a refused edit writes nothing");
   await assert.rejects(verbOf(increment, "edit").act({ increment: scratch, pool: "never" }, context, WORDS), misuse);
 
-  const logged = async () => (await library.arcView(plan.id))!.increments.length;
+  const logged = async () => (await workRecords(library).arcView(plan.id))!.increments.length;
   const before = await logged();
   await assert.rejects(verbOf(increment, "add").act({ arc: plan.id, title: "Landed", objective: "Done", body: "The steps.", pool: "never", disposition: "landed" }, context, WORDS), misuse);
   assert.equal(await logged(), before, "a refused add records nothing");
@@ -267,10 +268,10 @@ test("3.57 · `arc increment edit --append-body <text|@file>` adds the text afte
   });
   const increment = ARC_FAMILIES.find((family) => family.name === "arc")!.families!.find((family) => family.name === "increment")!;
   const context: ArcVerbContext = { library, sessions: stubSessions(), project, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
-  const plan = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const plan = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
   const added = "Residue:\n\n1. the first  point\n2. the second";
-  const work = await library.addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body });
+  const work = await workRecords(library).addIncrement({ arc: plan.id, title: "Mail", objective: "Send", body });
   const bodyOf = async () => ((await library.get(work.id))?.fields as { body?: string }).body;
 
   await verbOf(increment, "edit").act({ increment: work.id, "append-body": added }, context, WORDS);

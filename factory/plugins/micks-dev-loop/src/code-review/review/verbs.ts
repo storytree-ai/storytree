@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { verb, VerbRefusal } from "@storytree/library/verbs";
 
-import { servedAs, server, sliceOfWord, SLICE_INPUT, type QualityVerbContext } from "../verb-parts.js";
+import { refusePlanInputs, servedAs, server, sliceOfWord, SLICE_INPUT, type QualityVerbContext } from "../verb-parts.js";
 import { readable } from "./review-reading.js";
 import type { ReviewReturn } from "./review.js";
 
@@ -57,7 +57,7 @@ const briefVerb = verb({
     if (diff !== undefined && checkout !== undefined) throw new VerbRefusal("give the change's diff or its checkout, not both", { misuse: true });
     const slice = sliceOfWord(word);
     if (slice === "plan") {
-      if (diff !== undefined || checkout !== undefined || (also ?? []).length > 0 || drill) throw new VerbRefusal("the plan slice reads no diff and no checkout: give the increment alone", { misuse: true });
+      refusePlanInputs({ diff, checkout, also, drill });
       const { briefText, openReviews, sliceChange } = await import("../index.js");
       const text = briefText(await (await openReviews(server(context))).brief(context.library, sliceChange(increment, slice), context.folder));
       const files = reviewFiles(increment, slice, context, context.folder);
@@ -66,6 +66,8 @@ const briefVerb = verb({
     const { briefWithReports, claimingWriters, drillChange, factoryHalf, factoryPlugins, openReviews, sliceChange, worktreeChange } = await import("../index.js");
     const reviews = await openReviews(server(context));
     const folder = diff === undefined ? await changeCheckout(increment, context, checkout) : context.folder;
+    const read = diff ?? worktreeChange(folder);
+    if (typeof read !== "string" && !drill) await (await import("./review-contracts.js")).refuseUnlisted(context.library, increment, read);
     const factory = checkout === undefined || drill ? (await import("@storytree/project-and-caller")).factoryFolder().folder : folder;
     const named = (also ?? []).map((other) => resolve(context.folder, other));
     const half = checkout === undefined && !drill ? factoryHalf(factory, increment, [folder, ...named]) : undefined;
@@ -73,7 +75,7 @@ const briefVerb = verb({
     const halves = named.map((other) => worktreeChange(other));
     const writers = context.log === undefined ? [] : await claimingWriters(context.log as Parameters<typeof claimingWriters>[0], context.project, increment);
     const change = drill ? drillChange(increment, checkout === undefined ? undefined : folder) : increment;
-    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), diff ?? worktreeChange(folder), undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers, drill ? undefined : folder);
+    const brief = await reviews.brief(context.library, slice === undefined ? change : sliceChange(change, slice), read, undefined, factoryPlugins(factory, increment, drill && diff === undefined ? [folder, ...named] : named, drill), halves, writers, drill ? undefined : folder);
     const { text } = await briefWithReports(server(context), brief, diff === undefined ? folder : undefined);
     const files = reviewFiles(change, slice, context, folder);
     return {
@@ -112,6 +114,7 @@ const takeVerb = verb({
     }
     if (diff !== undefined && checkout !== undefined) throw new VerbRefusal("give the change's diff or its checkout, not both", { misuse: true });
     const slice = sliceOfWord(word);
+    if (slice === "plan") refusePlanInputs({ diff, checkout, also, drill });
     const { drillChange, evidenceText, factoryHalf, graduatedFindings, heldRef, openLedger, openReviews, relocateMiscited, restartOnLeaks, sliceChange, takenText, takenWithReports, testEvidence, undoLeaks } = await import("../index.js");
     let text = given;
     if (text === undefined) {
@@ -203,4 +206,21 @@ const onMainVerb = verb({
   },
 });
 
-export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb];
+const falseAlarmVerb = verb({
+  consumers: ["agent"],
+  command: { family: "quality", name: "false-alarm", summary: "mark a line of the owner's words judged failed as a false alarm, with why: kept with the verdict for the count, clearing nothing", usage: "quality false-alarm <increment> <drive> --reason <why>" },
+  tool: servedAs("quality_false_alarm"),
+  writes: true,
+  inputs: {
+    increment: { kind: "text", word: 0, describe: "the increment whose change was reviewed" },
+    drive: { kind: "text", word: 1, describe: "the drive of his line judged failed, as the brief names it" },
+    reason: { kind: "text", describe: "why the failure was a false alarm" },
+  },
+  async act({ increment, drive, reason }, context: QualityVerbContext) {
+    const { falseAlarmText, openReviews } = await import("../index.js");
+    await (await openReviews(server(context))).falseAlarm(context.library.name, increment, drive, reason);
+    return { text: falseAlarmText(drive) };
+  },
+});
+
+export const reviewVerbs = [briefVerb, takeVerb, drivesVerb, onMainVerb, falseAlarmVerb];

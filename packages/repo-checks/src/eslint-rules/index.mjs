@@ -11,6 +11,7 @@ import noEnDashOnlyRange from "./no-en-dash-only-range.mjs";
 import noFileUrlPathname from "./no-file-url-pathname.mjs";
 import noFirstOnlySanitize from "./no-first-only-sanitize.mjs";
 import noHappyDomEqual from "./no-happy-dom-equal.mjs";
+import noLostListEntry from "./no-lost-list-entry.mjs";
 import noNonExcludingLock from "./no-non-excluding-lock.mjs";
 import noOneCharacterEscape from "./no-one-character-escape.mjs";
 import noPartialEscape from "./no-partial-escape.mjs";
@@ -35,6 +36,7 @@ import numberedTestAsserts from "./numbered-test-asserts.mjs";
 import oneFormCommandLine from "./one-form-command-line.mjs";
 import pollSaysOutageOnce from "./poll-says-outage-once.mjs";
 import posixCommands from "./posix-commands.mjs";
+import redJobsLeaveOutFollowers from "./red-jobs-leave-out-followers.mjs";
 import remoteCacheDomain from "./remote-cache-domain.mjs";
 import sketchBundleNames from "./sketch-bundle-names.mjs";
 import writeNamesPlace from "./write-names-place.mjs";
@@ -82,5 +84,7 @@ export default {
     "no-unguarded-list-extend": noUnguardedListExtend,
     "no-single-try-rename": noSingleTryRename,
     "no-stored-list-spread": noStoredListSpread,
+    "red-jobs-leave-out-followers": redJobsLeaveOutFollowers,
+    "no-lost-list-entry": noLostListEntry,
   },
 };

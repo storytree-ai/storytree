@@ -37,7 +37,6 @@ export function installUnderway(options: { home: string; runningBuild: string; n
 export interface StartFlags {
   readonly smoke: boolean;
   readonly startCheck: boolean;
-  readonly callbackCheck: boolean;
   readonly quit: boolean;
   readonly background: boolean;
 }
@@ -63,7 +62,7 @@ export interface StartWhileInstalling {
 
 export function answerStartWhileInstalling(start: StartWhileInstalling): boolean {
   const { args } = start;
-  if (start.platform !== "win32" || args.smoke || args.startCheck || args.callbackCheck || !start.installed()) return false;
+  if (start.platform !== "win32" || args.smoke || args.startCheck || !start.installed()) return false;
   const installing = start.underway();
   if (installing === undefined) return false;
   if (args.quit || args.background) {

@@ -28,6 +28,7 @@
     "@storytree/forest": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/session-management": "workspace:*",
+    "@storytree/work-records": "workspace:*",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
@@ -40,6 +41,6 @@
     "@types/react-dom": "^19.1.6",
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",
-    "playwright-core": "1.60.0"
+    "playwright-core": "1.66.1"
   }
 }

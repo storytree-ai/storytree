@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, useStoryKinds, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { feedbackKinds, routeFeedback, sendFeedback, type FeedbackNote } from "../record/kind.js";
 import { FEEDBACK_FAMILIES } from "./verbs.js";
@@ -44,7 +45,7 @@ test("4.1 · `feedback list` shows each new feedback note, oldest first, with it
   const later = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T10:00:00.000Z"), { screenshot: Uint8Array.from([0xff, 0xd8]) });
   const earlier = await sendFeedback(library, note("The gear menu is slow", "2026-10-24T09:00:00.000Z"));
   const done = await sendFeedback(library, note("Already handled", "2026-10-24T08:00:00.000Z"));
-  const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
+  const own = await workRecords(library).createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
   await routeFeedback(library, done.id, { route: "closed", arc: own.id, routeReason: "Covered by increment_000000000009" });
 
   const waiting = (await list.act({ all: false }, context, WORDS)).text;
@@ -61,8 +62,8 @@ test("4.1 · `feedback list` shows each new feedback note, oldest first, with it
 
 test("4.2 · `feedback route <feedback> --to increment|question|closed --reason` marks a new note routed with its route, target and reason; an increment or question target must be a live record of that kind, an already routed note or a non-feedback id is refused with nothing written", async (t) => {
   const { library, context } = await aProject(t);
-  const arc = await library.createArc({ title: "Arcs drawer", intent: "An intent", endState: "An end state" });
-  const work = await library.addIncrement({ arc: arc.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
+  const arc = await workRecords(library).createArc({ title: "Arcs drawer", intent: "An intent", endState: "An end state" });
+  const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
   const sent = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T10:00:00.000Z"));
   const refused = async (input: Record<string, string>, pattern: RegExp) => {
     await assert.rejects(route.act(input, context, WORDS), (error: Error) => error instanceof VerbRefusal && pattern.test(error.message));
@@ -130,8 +131,8 @@ test("4.3 · `feedback show <feedback> [--screenshot <file>]` prints the note wh
   await assert.rejects(readFile(join(context.folder, "none.jpg")), { code: "ENOENT" });
   assert.match((await show.act({ feedback: pictured.id }, context, WORDS)).text, /screenshot: yes; save it with --screenshot/);
 
-  const arc = await library.createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
-  const work = await library.addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
+  const arc = await workRecords(library).createArc({ title: "Messages", intent: "Place feedback", endState: "Feedback is placed" });
+  const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Place it", objective: "Write the arc", body: "Red then green" });
   await routeFeedback(library, plain.id, { route: "increment", routedTo: work.id, routeReason: "Its arc owns it" });
   const placed = (await show.act({ feedback: plain.id }, context, WORDS)).text;
   assert.ok(placed.includes(`arc: ${arc.id}`), `shows the routed note's arc:\n${placed}`);
@@ -140,9 +141,9 @@ test("4.3 · `feedback show <feedback> [--screenshot <file>]` prints the note wh
 test("4.25 · feedback route --replaces a,b records on the routed note the earlier messages it replaces; an id that is no message's is refused and the note stays unrouted", async (t) => {
   const { library, context } = await aProject(t);
   const earlier = await sendFeedback(library, note("The drawer hides the island", "2026-10-24T09:00:00.000Z"));
-  const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+  const fyi = await workRecords(library).recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
   const voice = "voice.note_0123456789ab";
-  const own = await library.createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
+  const own = await workRecords(library).createArc({ title: "Own notes", intent: "An intent", endState: "An end state" });
   const sent = await sendFeedback(library, note("The drawer still hides the island", "2026-10-24T10:00:00.000Z"));
   const other = await sendFeedback(library, note("Unrelated", "2026-10-24T11:00:00.000Z"));
 
@@ -162,9 +163,9 @@ test("4.25 · feedback route --replaces a,b records on the routed note the earli
 
 test("4.26 · `feedback route <feedback> --to closed --arc <arc>` stores that arc on the note, which then shows among the arc's messages; a closed route naming no --arc is refused, saying to name the project's own-notes arc when none fits, as is --arc on an increment or question route, each with nothing written", async (t) => {
   const { library, context } = await aProject(t);
-  const own = await library.createArc({ title: "Own notes", intent: "Where closed notes sit", endState: "Every note is placed" });
-  const other = await library.createArc({ title: "Other arc", intent: "Elsewhere", endState: "Elsewhere" });
-  const work = await library.addIncrement({ arc: other.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
+  const own = await workRecords(library).createArc({ title: "Own notes", intent: "Where closed notes sit", endState: "Every note is placed" });
+  const other = await workRecords(library).createArc({ title: "Other arc", intent: "Elsewhere", endState: "Elsewhere" });
+  const work = await workRecords(library).addIncrement({ arc: other.id, title: "Keep the island in view", objective: "It stays in view", body: "…" });
   const sent = await sendFeedback(library, note("Already covered elsewhere", "2026-10-24T10:00:00.000Z"));
   const unrouted = async (): Promise<void> => {
     const fields = (await library.get(sent.id))!.fields as Record<string, unknown>;
@@ -183,6 +184,30 @@ test("4.26 · `feedback route <feedback> --to closed --arc <arc>` stores that ar
   const answer = await route.act({ feedback: sent.id, to: "closed", arc: own.id, reason: "Covered" }, context, WORDS);
   assert.equal(answer.text, `Routed ${sent.id} to closed.`);
   assert.equal(((await library.get(sent.id))!.fields as Record<string, unknown>).arc, own.id);
-  assert.deepEqual((await library.arcMessages(own.id)).map(({ record }) => record.id), [sent.id]);
-  assert.deepEqual(await library.arcMessages(other.id), [], "the note shows on no other arc");
+  assert.deepEqual((await workRecords(library).arcMessages(own.id)).map(({ record }) => record.id), [sent.id]);
+  assert.deepEqual(await workRecords(library).arcMessages(other.id), [], "the note shows on no other arc");
+});
+
+test("4.27 · A feedback command naming a note or target the library does not hold is refused naming the project searched", async (t) => {
+  const { context } = await aProject(t);
+  const never = "feedback_000000000000";
+  const answerTo = (command: typeof show, input: Record<string, string>) => command.act(input, context, WORDS).then(
+    (answer) => `answered: ${answer.text}`,
+    (error: unknown) => (error instanceof VerbRefusal ? error.message : `failed: ${String(error)}`),
+  );
+
+  assert.deepEqual(
+    {
+      show: await answerTo(show, { feedback: never }),
+      route: await answerTo(route, { feedback: never, to: "closed", arc: "arc_000000000000", reason: "r" }),
+      increment: await answerTo(route, { feedback: never, to: "increment", target: "increment_000000000000", reason: "r" }),
+      question: await answerTo(route, { feedback: never, to: "question", target: "question_000000000000", reason: "r" }),
+    },
+    {
+      show: `no feedback note "${never}" in project "${context.project}"`,
+      route: `no feedback note "${never}" in project "${context.project}"`,
+      increment: `increment_000000000000 is no live record in project "${context.project}", not an increment`,
+      question: `question_000000000000 is no live record in project "${context.project}", not a question`,
+    },
+  );
 });

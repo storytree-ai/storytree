@@ -18,7 +18,7 @@ import { commandAt } from "./leading-words.js";
 import { limitOf, withinLimit, type Step } from "../activity/learned-limits.js";
 import { enqueue } from "./queue.js";
 import { shellEdits } from "./shell-edits.js";
-import { script, substitutions, substitutionText, type Operator, type Word } from "./shell-writes.js";
+import { script, substitutions, substitutionText, ticks, type Operator, type Word } from "./shell-writes.js";
 
 export const SHELL_GUARD = "--shell-guard";
 
@@ -51,14 +51,15 @@ class Reading {
   #searched = false;
   #piped = false;
   #shelled = false;
+  #opening = false;
 
   kills(text: string): boolean {
-    for (const { words, before } of simpleCommands(text, "", ranBy, "whole")) {
+    for (const { words, before, target } of simpleCommands(text, "", ranBy, "whole")) {
       for (const [index, operator] of before.entries()) {
         if (operator.body !== undefined) this.#documents.push(operator);
         this.#step(operator.op, before[index - 1]?.op);
       }
-      if (words.some((word) => this.#take(word))) return true;
+      if (words.some((word) => this.#take(word, word.target || target))) return true;
     }
     return false;
   }
@@ -82,7 +83,7 @@ class Reading {
   #step(op: string, after: string | undefined): void {
     if (op === "(") {
       if (after === "<") this.#open(this.#argv, xargsKill(this.#argv));
-      else if (this.#argv.at(-1)?.endsWith("$")) this.#open(this.#argv, killIn(this.#argv));
+      else if (this.#opening || this.#argv.at(-1)?.endsWith("$")) this.#open(this.#argv, killIn(this.#argv));
       else this.#open([], false);
     } else if (op === ")") this.#close();
     else if (op === "|" || op === "|&") {
@@ -94,9 +95,15 @@ class Reading {
     }
   }
 
-  #take({ word, live }: Word): boolean {
-    const backticks = live.filter(({ at, bare }) => bare && word[at] === "`").map(({ at }) => at);
-    return this.#quoted(word, live) || this.#unquoted(word, backticks);
+  #take(one: Word, target: boolean | undefined): boolean {
+    return this.#quoted(one.word, one.live) || this.#unquoted(one.word, ticks(one), target);
+  }
+
+  #aim(word: string): boolean {
+    this.#piped = false;
+    this.#opening = word.endsWith("$");
+    this.#named.add(path.normalize(word));
+    return false;
   }
 
   #quoted(word: string, live: Word["live"]): boolean {
@@ -115,20 +122,22 @@ class Reading {
     return refused;
   }
 
-  #unquoted(word: string, backticks: readonly number[]): boolean {
+  #unquoted(word: string, backticks: readonly number[], target: boolean | undefined): boolean {
     let from = 0;
+    const piece = (text: string) => (target !== undefined && ((target && from === 0) || !this.#outer.at(-1)?.ticked) ? this.#aim(text) : this.#add(text));
     for (const at of backticks) {
-      if (at > from && this.#add(word.slice(from, at))) return true;
+      if (at > from && piece(word.slice(from, at))) return true;
       if (this.#outer.at(-1)?.ticked) this.#close();
       else this.#open(this.#argv, killIn(this.#argv), true);
       from = at + 1;
     }
-    return (from === 0 || from < word.length) && this.#add(word.slice(from));
+    return (from === 0 || from < word.length) && piece(word.slice(from));
   }
 
   #add(word: string): boolean {
     this.#argv.push(word);
     this.#piped = false;
+    this.#opening = false;
     const { at, wrappers } = commandAt(this.#argv);
     const name = path.basename(this.#argv[at] ?? "");
     const sudoShell = at === this.#argv.length && wrappers.at(-1) === "sudo" && SUDO_SHELL.test(word);

@@ -6,7 +6,7 @@ import { LIFECYCLE_CHANNELS } from "@storytree/app/lifecycle/bridge";
 import { PROJECTS_CHANNELS } from "@storytree/app/projects/bridge";
 import { UPDATES_CHANNELS } from "@storytree/app/updates/bridge";
 import { PAGE_READS_CHANNELS, SURFACES_CHANNELS } from "@storytree/app/surfaces";
-import { FEEDBACK_IDENTITY_CHANNELS, SETUP_HELP_CHANNELS } from "@storytree/app-setup/bridge";
+import { SETUP_HELP_CHANNELS } from "@storytree/app-setup/bridge";
 import { FOREST_CHANNELS } from "@storytree/forest/page";
 import { JOURNEY_CHANNELS } from "@storytree/app-setup/journey-events/bridge";
 
@@ -42,17 +42,16 @@ test("8.1 the app's own operations and the setup help's travel on the channels t
   const heard: unknown[][] = [];
   const answers = <Channels extends Record<string, string>>(channels: Channels) =>
     Object.fromEntries(Object.keys(channels).map((name) => [name, async (...args: unknown[]) => { heard.push([name, ...args]); return `${name} answered`; }])) as { [Method in keyof Channels]: (...args: unknown[]) => Promise<string> };
-  for (const channels of [UPDATES_CHANNELS, LIFECYCLE_CHANNELS, PROJECTS_CHANNELS, SETUP_HELP_CHANNELS, FEEDBACK_IDENTITY_CHANNELS]) answerPage(ipc, channels, answers(channels));
+  for (const channels of [UPDATES_CHANNELS, LIFECYCLE_CHANNELS, PROJECTS_CHANNELS, SETUP_HELP_CHANNELS]) answerPage(ipc, channels, answers(channels));
 
-  const page = createBridge(async (channel, ...args) => handlers.get(channel)!({}, ...args), { feedbackIdentity: true });
+  const page = createBridge(async (channel, ...args) => handlers.get(channel)!({}, ...args));
   assert.equal(await page.checkForUpdates("check"), "checkForUpdates answered");
   assert.equal(await page.setSignIn(false), "setSignIn answered");
   assert.equal(await page.setInstallChoice("on quit" as never), "setInstallChoice answered");
   assert.equal(await page.chooseProject("tree"), "chooseProject answered");
   assert.equal(await page.deleteProject("tree", "tree", true), "deleteProject answered");
   assert.equal(await page.copyHelpText("words"), "copyHelpText answered");
-  assert.equal(await page.feedbackIdentity!.signOut(), "signOut answered");
-  assert.deepEqual(heard, [["checkForUpdates", "check"], ["setSignIn", false], ["setInstallChoice", "on quit"], ["chooseProject", "tree"], ["deleteProject", "tree", "tree", true], ["copyHelpText", "words"], ["signOut"]]);
+  assert.deepEqual(heard, [["checkForUpdates", "check"], ["setSignIn", false], ["setInstallChoice", "on quit"], ["chooseProject", "tree"], ["deleteProject", "tree", "tree", true], ["copyHelpText", "words"]]);
 });
 
 test("8.8 · an unreachable library is said once per outage: its reads resolve, so no handler stack is logged, app.log gets one line as it starts and one as it ends, and the page is told it in plain words; any other failure still rejects", async () => {

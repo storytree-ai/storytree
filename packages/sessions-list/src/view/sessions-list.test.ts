@@ -7,9 +7,9 @@ import { Window } from "happy-dom";
 import { heldReading, type PageReading } from "@storytree/forest/page-reading";
 import { waitUntil } from "@storytree/test-waits";
 import { arcsAfter, FAILURES_WINDOW_MS, isSessionRows, mountSessionsList, NEWS_STEP, readContext, refreshFailures, sessionsOutage, SessionsList, StepFailed } from "./sessions-list.js";
-import type { ArcView } from "@storytree/library";
+import type { ArcView } from "../sessions-list/sessions-list.js";
 import { LIBRARY_UNREACHABLE } from "@storytree/library/connection-error";
-import { sessionColour } from "@storytree/forest/claim-mark";
+import { sessionColour } from "@storytree/session-management/readings";
 import type { SessionRow } from "../sessions-list/sessions-list.js";
 
 const row: SessionRow = { id: "parent", label: "Build <signup>", agent: "Codex", state: "waiting",

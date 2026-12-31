@@ -1,4 +1,6 @@
-import type { HistoryEntry, HistoryFilter, ListFilter, OutsideRead, RecordEnvelope, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Upgrade, Validate } from "./types.js";
+import { isDeepStrictEqual } from "node:util";
+
+import type { EditInput, HistoryEntry, HistoryFilter, ListFilter, OutsideRead, RecordEnvelope, RevertedWrite, RevertInput, RevertWritesInput, SaveInput, Upgrade, Validate } from "./types.js";
 
 export function now(): string {
   return new Date().toISOString();
@@ -105,19 +107,31 @@ export function savedRecord(input: SaveInput, current: RecordEnvelope | undefine
   };
 }
 
-export function editedRecord(
-  stored: RecordEnvelope,
-  fields: Record<string, unknown>,
-  at: string,
-  upgrade?: Upgrade,
-): RecordEnvelope {
-  const current = upgrade === undefined ? stored : upgrade(jsonCopy(stored));
-  const merged = new Map(Object.entries(current.fields));
+export function editedRecord(stored: RecordEnvelope, input: EditInput, at: string): RecordEnvelope {
+  const current = input.upgrade === undefined ? stored : input.upgrade(jsonCopy(stored));
+  return { ...current, fields: jsonCopy(mergedFields(current.fields, input.fields, input)), updatedAt: at };
+}
+
+export function mergedFields(stored: Record<string, unknown>, fields: Record<string, unknown>, lists: Pick<EditInput, "add" | "remove">): Record<string, unknown> {
+  const merged = new Map(Object.entries(stored));
   for (const [key, value] of Object.entries(fields)) {
     if (value === undefined) merged.delete(key);
     else merged.set(key, value);
   }
-  return { ...current, fields: jsonCopy(Object.fromEntries(merged)), updatedAt: at };
+  const added = new Map(Object.entries(jsonCopy(lists.add ?? {})));
+  const removed = new Map(Object.entries(jsonCopy(lists.remove ?? {})));
+  for (const field of new Set([...removed.keys(), ...added.keys()])) {
+    if (Object.hasOwn(fields, field)) throw new RangeError(`field ${JSON.stringify(field)} cannot be set whole and also added to or removed from in one edit`);
+    const held = merged.get(field);
+    if (held !== undefined && !Array.isArray(held)) throw new RangeError(`field ${JSON.stringify(field)} is not a list, so nothing can be added to it or removed from it`);
+    const gone = removed.get(field) ?? [];
+    const list: unknown[] = (held ?? []).filter((entry) => !gone.some((one) => isDeepStrictEqual(one, entry)));
+    for (const entry of added.get(field) ?? []) {
+      if (!list.some((one) => isDeepStrictEqual(one, entry))) list.push(entry);
+    }
+    if (held !== undefined || added.has(field)) merged.set(field, list);
+  }
+  return Object.fromEntries(merged);
 }
 
 export function revertInput(input: RevertInput): RevertInput {

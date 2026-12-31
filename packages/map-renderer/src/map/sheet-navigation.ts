@@ -3,6 +3,7 @@ import { NAMEPLATE_ROOM, sheetPlaces } from "@storytree/forest";
 import { SEA_GAP } from "@storytree/forest";
 import { turnToIsland, type FacingIsland, type GlobeTurn } from "./never-hidden.js";
 import type { ForestScene } from "@storytree/forest";
+import { drawnScene } from "./drawn-scene.js";
 import { islandCoast, islandCoastReach } from "@storytree/forest-world/geometry";
 import { islandLayout, type LinkDock } from "@storytree/forest/territories";
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS, SHEET_TILT, sheetPoint, sheetSpot, storeLayout, type SheetExtent, type SheetPoint, type StoreLayout } from "@storytree/forest-world/planet";
@@ -22,14 +23,15 @@ export function opensBare(mode: ForestMode): boolean {
   return mode === "library";
 }
 
-export function sheetLayout(scene: ForestScene, places: ReadonlyMap<string, number>, frame?: ForestScene, laid?: ReadonlyMap<string, readonly LinkDock[]>) {
-  const placed = sheetPlaces((frame ?? scene).islands.map(island => {
+export function sheetLayout(built: ForestScene, places: ReadonlyMap<string, number>, frame?: ForestScene, laid?: ReadonlyMap<string, readonly LinkDock[]>) {
+  const scene = drawnScene(built), framed = drawnScene(frame ?? built);
+  const placed = sheetPlaces(framed.islands.map(island => {
     const place = places.get(island.story);
     if (place === undefined) throw new Error(`No permanent place for ${island.title}`);
     return { story: island.story, place, reach: islandCoastReach(island) };
   }));
-  const land = (frame ?? scene).islands.length === 0 ? { west: -BARE_FLOOR / 2, east: BARE_FLOOR / 2, south: -BARE_FLOOR / 2, north: BARE_FLOOR / 2 } : placed.bounds;
-  const stood = storeColumn((frame ?? scene).stores ?? [], land);
+  const land = framed.islands.length === 0 ? { west: -BARE_FLOOR / 2, east: BARE_FLOOR / 2, south: -BARE_FLOOR / 2, north: BARE_FLOOR / 2 } : placed.bounds;
+  const stood = storeColumn(framed.stores ?? [], land);
   const { west, east, south, north } = stood.bounds;
   const centre = { x: (west + east) / 2, y: (south + north) / 2 };
   const extent: SheetExtent = { width: east - west + 2 * MARGIN, height: north - south + 2 * MARGIN };

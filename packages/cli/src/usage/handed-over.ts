@@ -1,7 +1,10 @@
-import type { SchemaRecord } from "@storytree/library";
+import type { Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import { BARS, type Candidate } from "./learn.js";
 import type { LearnerWorld } from "./learner.js";
+
+type Increment = Awaited<ReturnType<ReturnType<typeof workRecords<Library>>["listIncrements"]>>[number];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -21,14 +24,14 @@ function namedIn(statement: string): ReadonlySet<string> {
   return new Set(statement.replace(/\.$/, "").split(/\? |; /).flatMap((part) => part.replace(/ \(.*$/, "").split(" / ")));
 }
 
-function stillCovers({ fields }: SchemaRecord<"increment">, days: number, now: Date): boolean {
+function stillCovers({ fields }: Increment, days: number, now: Date): boolean {
   if (fields.status !== "closed") return true;
   const closingDay = Date.parse(fields.outcome!.date.slice(0, 10));
   return now.getTime() < closingDay + (days + 1) * DAY_MS;
 }
 
 export async function handedOver(world: LearnerWorld): Promise<(group: string, verbs: readonly Candidate[]) => Candidate[]> {
-  const view = await world.library.arcView(world.arcs.cuts);
+  const view = await workRecords(world.library).arcView(world.arcs.cuts);
   const increments = view?.increments ?? [];
   const questions = view?.questions ?? [];
   return (group, verbs) => {

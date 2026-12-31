@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { type FieldEdit, type LibrarySchema, type ListFilter, type RecordType, type SchemaRecord, SchemaRecords, type Transactions, type WriteOptions } from "../../records/index.js";
+import { type FieldEdit, type LibrarySchema, type ListFilter, mergedFields, type RecordType, type SchemaRecord, SchemaRecords, type Transactions, type WriteOptions } from "../../records/index.js";
 import { assertProjectName, ProjectGoneError } from "./names.js";
 
 export const SYSTEM_KINDS: readonly RecordType[] = ["agent", "check", "principle", "guardrail", "pattern", "process"];
@@ -94,7 +94,7 @@ export class InheritedRecords extends SchemaRecords {
     const target = await this.get(id);
     if (target === null || (await super.get(target.id)) !== null) return super.edit(target?.id ?? id, fields, options);
     options.checkCurrent?.(target);
-    const copy = Object.fromEntries(Object.entries({ ...target.fields, ...fields }).filter(([, value]) => value !== undefined));
+    const copy = mergedFields(target.fields, fields, options);
     try {
       return await this.create(target.type, copy as never, { id: target.id, onlyIfNew: true, ...writerOf(options) });
     } catch (error) {

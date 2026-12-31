@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -8,8 +9,12 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { PLUGIN_FOLDER } from "@storytree/claude-code-mod";
-import { sessionsFrom } from "@storytree/session-management";
+import { connect } from "@storytree/library";
+import { dropTestDatabases, testServerUrl, uniqueProjectName } from "@storytree/library/testing/pg";
+import { markedProject } from "@storytree/project-and-caller/testing/pg";
+import { claim, openActivityLog, readClaims, sessionsFrom } from "@storytree/session-management";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { main, runLane, SIGNALED } from "./runner.mjs";
 import { command, force, lane, receipt, start } from "./testing/runner-lane.mjs";
@@ -783,7 +788,8 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
   const options = await lane(t);
   const session = "5e55105e-0000-4000-8000-0000000000f2";
   const recorded = [];
-  options.sessionEveryMs = 60_000;
+  const pollEveryMs = 61_234;
+  options.sessionEveryMs = pollEveryMs;
   options.exited = async (line) => { recorded.push(line); };
   const fix = ["--fix", "5:increment_abc:fix-5-1"];
   await force(options, "claude");
@@ -794,11 +800,19 @@ test("1.34 · a fix session's runner records fix-started when its engine ends be
 
   recorded.length = 0;
   options.commands.claude = command(receipt);
-  const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
-  const before = timers();
-  assert.equal(await main(["run", ...fix, options.brief, options.log, options.err], options), 0);
+  const inThisRun = new AsyncLocalStorage();
+  const timers = [];
+  const startTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (...args) => {
+    const timer = startTimer(...args);
+    if (inThisRun.getStore()) timers.push({ timer, delay: args[1] });
+    return timer;
+  });
+  t.after(() => timers.forEach(({ timer }) => clearTimeout(timer)));
+  assert.equal(await inThisRun.run(true, () => main(["run", ...fix, options.brief, options.log, options.err], options)), 0);
   assert.deepEqual(recorded, [], "no session id in its log: nothing recorded");
-  assert.equal(timers(), before, "the poll's timer ended with the engine run");
+  assert.ok(timers.some(({ delay }) => delay === pollEveryMs), "the run started a poll of its log for the session id");
+  assert.deepEqual(timers.filter(({ timer }) => !timer._destroyed).map(({ delay }) => delay), [], "delays of the timers the run left running");
 });
 
 test("1.18 · A lane with no lane token of its own does not start: no engine runs and it stays queued; an engine that starts is told to load no claude.ai tool servers", async (t) => {
@@ -847,4 +861,66 @@ test("1.19 · A lane refused for want of its token asks the owner once, on its i
   settled = false;
   assert.equal(await main(["run", options.brief, options.log, options.err], options), 75);
   assert.equal(asked().length, 2);
+});
+
+const STORYTREE = fileURLToPath(new URL("../../cli/src/bins/storytree.ts", import.meta.url));
+const CALLERS = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID", "STORYTREE_SESSION_ID", "CLAUDECODE"];
+
+for (const [title, callers] of [
+  ["1.38 · The lane runner's release of an ended lane's claims is accepted by storytree's own command, though the runner itself runs in no agent session", {}],
+  ["1.38 · The lane runner releases an ended lane's claims as its own session, \"pool\", whatever caller its own environment names", { CLAUDE_CODE_SESSION_ID: "the-shell-that-started-the-runner" }],
+]) test(title, async (t) => {
+  const options = await lane(t);
+  const project = uniqueProjectName();
+  const home = join(options.home, ".storytree", "0.3");
+  await mkdir(home);
+  const address = new URL(testServerUrl());
+  const password = decodeURIComponent(address.password);
+  address.password = "";
+  await writeFile(join(home, "settings.json"), JSON.stringify({ library: { location: "postgres", address: address.href } }));
+  await writeFile(join(home, "auth.json"), JSON.stringify({ postgres: { key: password } }));
+  const previous = process.env.STORYTREE_HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.STORYTREE_HOME;
+    else process.env.STORYTREE_HOME = previous;
+  });
+  process.env.STORYTREE_HOME = home;
+  options.env.STORYTREE_HOME = home;
+  const storytree = await connect({ url: testServerUrl() });
+  const log = await openActivityLog(testServerUrl());
+  t.after(async () => {
+    await log.close();
+    await storytree.close();
+    await dropTestDatabases([`storytree_${project}`]);
+  });
+  const library = await storytree.openProject(project);
+  const arc = await workRecords(library).createArc({ title: "Lanes", intent: "An intent", endState: "An end state" });
+  const story = await library.addStory({ title: "A lane ends" });
+  const mine = await library.addCapability({ title: "The ended lane's part", story: story.id });
+  const theirs = await library.addCapability({ title: "Another lane's part", story: story.id });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "The lane's work", objective: "Do it", body: "The steps." });
+  const ended = "9a1d0000-0000-4000-8000-0000000e4ded", other = "9a1d0000-0000-4000-8000-000000000b0b";
+  for (const [session, id] of [[ended, increment.id], [ended, mine.id], [other, theirs.id]]) {
+    const answer = await claim({ log, library, project, session, harness: "claude-code" }, id, "building");
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+  }
+  await markedProject(storytree, options.cwd, project, home);
+  options.commands = { ...options.commands, claude: command(`console.log(JSON.stringify({type:'system',subtype:'init',session_id:${JSON.stringify(ended)}}));`),
+    storytree: [process.execPath, "--import", import.meta.resolve("tsx"), STORYTREE] };
+  await force(options, "claude");
+  delete options.exited;
+  let pushed = false;
+  Object.assign(options, { project, increment: increment.id, heads: async () => (pushed = !pushed) ? {} : { "claude/increment-x": "2222" } });
+  for (const name of CALLERS) delete options.env[name];
+  Object.assign(options.env, callers);
+
+  assert.equal(await runLane(options), 0, options.lines.join("\n"));
+
+  const held = await readClaims(log, project);
+  assert.deepEqual(held.map((one) => [one.session, one.increment ?? one.capability]), [[other, theirs.id]], options.lines.join("\n"));
+  const releases = await log.lines(project, { kinds: ["released"] });
+  assert.deepEqual([...new Set(releases.map((one) => `${one.session} for ${one.holder}`))], [`pool for ${ended}`], options.lines.join("\n"));
+  assert.deepEqual(options.lines.filter((line) => /refused/i.test(line)), []);
+  const [summary = ""] = options.lines.filter((line) => line.includes(`released ${ended}'s claims at the lane's end: `));
+  assert.deepEqual(summary.split(": ").at(-1).split(", ").sort(), [increment.id, mine.id].sort(), options.lines.join("\n"));
 });

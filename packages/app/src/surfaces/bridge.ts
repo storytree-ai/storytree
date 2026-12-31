@@ -1,6 +1,7 @@
 import type { ContextReading, LinesStart, SessionWindow } from "@storytree/session-management";
-import type { AnnotatedTree, ArcView, BoardArcView, Changes, ChangesFilter, DayWindow, Holds, Line, LineKind, LinesSince, Note, PrCutover, SchemaRecord } from "@storytree/library";
+import type { AnnotatedTree, Changes, ChangesFilter, Line, LineKind, LinesSince, Note, PrCutover, SchemaRecord } from "@storytree/library";
 
+import type { ArcView, BoardArcView, DayWindow, Holds } from "./reads.js";
 import type { SurfaceReading } from "./switches.js";
 
 export type SurfacesResult = { readonly ok: true; readonly value: readonly SurfaceReading[] } | { readonly ok: false; readonly error: string };

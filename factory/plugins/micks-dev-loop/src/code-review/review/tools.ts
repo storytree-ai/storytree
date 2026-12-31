@@ -9,12 +9,14 @@ import { drillChange, openLedger, sliceChange } from "../ledger/ledger.js";
 import { briefWithReports } from "../weakening/brief.js";
 import { takenWithReports } from "../weakening/weakening.js";
 import { AGENT, AGENT_WRITES, type DefineTool } from "../tools.js";
+import { refusePlanInputs } from "../verb-parts.js";
+import { refuseUnlisted } from "./review-contracts.js";
 import { ONE_READ, readable } from "./review-reading.js";
-import { briefText, claimingWriters, drivesPrompt, drivesText, evidenceText, factoryHalf, factoryPlugins, heldRef, onMainText, openReviews, recordDrives, takenText, testEvidence, worktreeChange, type Brief, type DrivesReturn, type ReviewReturn } from "./review.js";
+import { briefText, claimingWriters, drivesPrompt, drivesText, evidenceText, factoryHalf, falseAlarmText, factoryPlugins, heldRef, onMainText, openReviews, recordDrives, takenText, testEvidence, worktreeChange, type Brief, type DrivesReturn, type ReviewReturn } from "./review.js";
 
 const reviewReturn = z.object({
   review: z.number().int().optional().describe("The review it answers, as its brief numbers it: a return naming none, or another, is refused"),
-  checks: z.array(z.object({ check: z.string(), tripped: z.boolean().optional(), unverified: z.string().optional().describe("Why the check could not be run, given in place of tripped and hits"), hits: z.array(z.object({
+  checks: z.array(z.object({ check: z.string(), tripped: z.boolean().optional(), unverified: z.string().optional().describe("Why the check could not be run, given in place of tripped and hits"), drives: z.array(z.string()).optional().describe("Beside unverified only: the ids of the brief's drives whose passing would answer the check, each one that would show the surface it asks about"), hits: z.array(z.object({
     file: z.string().optional().describe("The file the hit is in; a plan hit names none"), line: z.number().optional().describe("The line the hit is on; a plan hit names none"), found: z.string(),
     part: z.string().optional().describe("The check's part on trial the hit falls under, as the brief names it, when it does; for a plan hit, the part of the plan it is on: body, contracts, capabilities, rules, waits or done"),
     to: z.string().optional().describe("For an out-of-kind hit: the agent it goes to, builder or test-writer; for a plan hit, the planner, or left out"),
@@ -38,6 +40,7 @@ const drivesReturn = z.object({
     trace: z.string().optional().describe("What the drive agent did, step by step, or the file it is saved in"),
     onMain: z.boolean().optional().describe("Of a drive with a replay on main judged failed: true only when every failure found shows in main's replay too"),
     fault: z.string().optional().describe("For a drive that could not run: why, in place of a verdict"),
+    minutes: z.number().optional().describe("Of a drive of a line of the owner's words, a fault included: the minutes it took, above zero"),
   })).describe("An answer on each drive in the drives brief; of an already answered review, on one or more of them"),
 });
 
@@ -70,14 +73,17 @@ export function reviewTools(define: DefineTool): void {
     slice,
   }), async ({ increment, diff, worktree, also, drill, slice: sliced }, { library, storytree, project, log, folder }) => {
     if (sliced === "plan") {
-      const brief = await (await openReviews(storytree)).brief(library, sliceChange(increment, "plan"), worktree ?? "");
+      refusePlanInputs({ diff, checkout: worktree, also, drill });
+      const brief = await (await openReviews(storytree)).brief(library, sliceChange(increment, "plan"), folder ?? "");
       return { text: served(brief, briefText(brief)), data: { brief } };
     }
     if (diff === undefined && worktree === undefined) throw new Error("Give the change's diff, or the worktree whose branch is the change: this server's folder is not the branch.");
     const writers = log === undefined ? [] : await claimingWriters(log as Parameters<typeof claimingWriters>[0], project, increment);
     const factory = (await import("@storytree/project-and-caller")).factoryFolder().folder;
     const halves = withHalf(factory, increment, drill, worktree, also);
-    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), diff ?? worktreeChange(worktree!), undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((half) => worktreeChange(half)), writers, drill ? undefined : worktree ?? folder);
+    const read = diff ?? worktreeChange(worktree!);
+    if (typeof read !== "string" && drill !== true) await refuseUnlisted(library, increment, read);
+    const brief = await (await openReviews(storytree)).brief(library, changeOf(increment, drill, sliced, worktree), read, undefined, factoryPlugins(factory, increment, drill === true && worktree !== undefined ? [worktree, ...halves] : halves, drill), halves.map((half) => worktreeChange(half)), writers, drill ? undefined : worktree ?? folder);
     const { text, mutation } = await briefWithReports(storytree, brief, diff === undefined ? worktree : undefined);
     return { text: served(brief, text), data: { brief, ...(mutation === undefined ? {} : { mutation }) } };
   }, AGENT);
@@ -98,6 +104,7 @@ export function reviewTools(define: DefineTool): void {
     }
     if (review === undefined) throw new Error("Give the reviewer's return.");
     if (sliced === "plan") {
+      refusePlanInputs({ checkout: worktree, also, drill });
       const taken = await (await openReviews(storytree)).take(project, sliceChange(increment, "plan"), review as ReviewReturn);
       return { text: takenText(taken), data: { taken } };
     }
@@ -109,7 +116,6 @@ export function reviewTools(define: DefineTool): void {
     const reviews = await openReviews(storytree);
     const change = changeOf(increment, drill, sliced, worktree);
     const awaiting = sliced === "code" ? await reviews.awaiting(project, change) : undefined;
-    if (worktree === undefined && awaiting?.mark !== undefined) throw new Error(`Give \`worktree\`: the brief of ${change} was read from one, and its test run is checked there.`);
     const evidence = awaiting === undefined ? undefined : await testEvidence(library, awaiting, worktree);
     const taken = await takenWithReports(storytree, reviews, project, change, await reviews.take(project, change, moved.review, graduated, evidence));
     const ledger = await openLedger(storytree);
@@ -133,5 +139,17 @@ export function reviewTools(define: DefineTool): void {
   }), async ({ increment, guardrail, pictures, trace }, { storytree, library: { name: project } }) => {
     await (await openReviews(storytree)).answerOnMain(project, increment, { guardrail, pictures, trace });
     return { text: onMainText(guardrail), data: { guardrail, pictures, trace } };
+  }, AGENT_WRITES);
+  falseAlarmTool(define);
+}
+
+function falseAlarmTool(define: DefineTool): void {
+  define("quality_false_alarm", "Mark a line of the owner's words judged failed as a false alarm, with why: kept with the verdict for the count, clearing nothing.", z.object({
+    increment: z.string().min(1).describe("The increment whose change was reviewed"),
+    guardrail: z.string().min(1).describe("The drive of his line judged failed, as the brief names it"),
+    reason: z.string().describe("Why the failure was a false alarm"),
+  }), async ({ increment, guardrail, reason }, { storytree, library: { name: project } }) => {
+    await (await openReviews(storytree)).falseAlarm(project, increment, guardrail, reason);
+    return { text: falseAlarmText(guardrail), data: { guardrail, reason } };
   }, AGENT_WRITES);
 }

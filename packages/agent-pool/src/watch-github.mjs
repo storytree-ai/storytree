@@ -28,22 +28,31 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   };
   const security = names.filter(isSecurityCheck);
   if (security.length) {
+    const scans = failed.filter((check) => isSecurityCheck(check.name ?? check.context));
+    const failedAt = scans.map((check) => check.completedAt).filter(Boolean).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
     return { state: "red", head, why: `${security.join(", ")} failed`, logs: [], checks: security, security,
-      ...runsOf(failed.filter((check) => isSecurityCheck(check.name ?? check.context))) };
+      ...(failedAt ? { failedAt } : {}), ...runsOf(scans) };
   }
   if (pull.mergeable === "CONFLICTING") {
     return { state: "red", head, why: `it conflicts with main: merge origin/main and resolve the conflicts${why ? `; also ${why}` : ""}`, logs,
       checks: names, conflict: true, branch: pull.headRefName };
   }
   if (failed.length) return { state: "red", head, why, logs, checks: names, ...runsOf(failed) };
-  const removal = pull.timelineItems?.nodes?.at(-1);
+  const removals = pull.timelineItems?.nodes ?? [];
+  const removal = removals.at(-1);
   const removedAt = Date.parse(removal?.createdAt);
-  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
-    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [] };
-  }
   const finished = checks.every((check) => check.__typename === "StatusContext" ? check.state !== "PENDING" && check.state !== "EXPECTED" : check.status === "COMPLETED");
-  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
   const held = pull.isDraft || pull.labels?.nodes?.some((label) => label.name === "hold");
+  if (!pull.mergeQueueEntry && EJECTED.has(removal?.reason?.toUpperCase()) && removedAt > Date.parse(since) && now - removedAt > graceMs) {
+    const verify = checks.filter((check) => check.name === "verify" && check.completedAt).sort((a, b) => Date.parse(a.completedAt) - Date.parse(b.completedAt)).at(-1);
+    const again = removals.slice(0, -1).some((one) => one.reason?.toUpperCase() === "FAILED_CHECKS" && Date.parse(one.createdAt) > Date.parse(verify?.completedAt));
+    const rerunning = checks.some((check) => check.name === "verify" && check.status !== "COMPLETED");
+    const mayPutBack = removal.reason.toUpperCase() === "FAILED_CHECKS" && !held && (rerunning || (verify?.conclusion === "SUCCESS" && !again)) && pull.id;
+    if (mayPutBack && (!finished || pull.mergeable === "UNKNOWN")) return { state: "pending", head };
+    return { state: "red", head, why: `the merge queue removed it (${removal.reason}) and did not take it back`, logs: [], checks: [], removedAt: removal.createdAt,
+      ...(mayPutBack && pull.mergeable === "MERGEABLE" ? { requeue: pull.id } : {}) };
+  }
+  const verified = checks.some((check) => check.name === "verify" && check.conclusion === "SUCCESS");
   if (!pull.mergeQueueEntry && !held && finished && verified && pull.mergeable !== "UNKNOWN" && !(now - removedAt <= graceMs) && pull.id) {
     return { state: "pending", head, stranded: pull.id };
   }
@@ -87,7 +96,7 @@ export const ownPull = (pull, home = HOME) => pull?.isCrossRepository === false 
 const QUERY = `query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
   id state isDraft headRefOid headRefName isCrossRepository headRepository { nameWithOwner } mergeable mergeQueueEntry { state } labels(first: 100) { nodes { name } }
   commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename ... on CheckRun { name status conclusion detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } } } }
+    __typename ... on CheckRun { name status conclusion completedAt detailsUrl annotations(first: 5) { nodes { message } } } ... on StatusContext { context state targetUrl } } } } } } }
   timelineItems(itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT], last: 20) { nodes { ... on RemovedFromMergeQueueEvent { createdAt reason
     beforeCommit { oid parents(first: 2) { nodes { oid } } } } } }
 } } }`;
@@ -123,7 +132,8 @@ async function queueFailures(repo, commit, home = HOME, gh = ghRun) {
     const jobs = await Promise.all((await jobsOf(repo, one, api, gh)).map(async (job) => ({ ...job, log: redJob(job) ? await jobLog(repo, job.id, api, gh) : "" })));
     runs.push({ id, attempt: one.run_attempt, repo: home, jobs });
   }
-  return { checks, tests: readFailures(runs, new Set()).tests };
+  const unscanned = new Set(runs.flatMap((one) => one.jobs).filter((job) => isCodeScan(job.name) && SETUP_STEP.test(job.failed ?? "")).map((job) => job.name));
+  return { checks, tests: readFailures(runs, new Set()).tests, security: checks.filter((name) => isSecurityCheck(name) && !unscanned.has(name)) };
 }
 
 export async function lookOnGitHub(pr, { repo, since, now = Date.now, graceMs = 10 * 60_000, home = HOME, seen = new Set(), gh = ghRun }) {
@@ -162,11 +172,22 @@ export function reachOf(files) {
 
 const PACKAGE = /^((?:packages|apps|factory\/plugins)\/[^/]+)/;
 
+const KILLED = "killed mid-test: ";
+const ENTRY_END = /^(?:$|; killed mid-test: |, \d+ skipped|; [^;]*: its exit was waited on|; timed out at the per-test limit)/;
+
+function listedKilled(row, name) {
+  for (let at = row.indexOf(KILLED); at >= 0; at = row.indexOf(KILLED, at + 1)) {
+    const named = row.indexOf(" › ", at) + 3;
+    if (row.startsWith(name, named) && ENTRY_END.test(row.slice(named + name.length))) return true;
+  }
+  return false;
+}
+
 export function readFailures(runs, reach) {
   const units = new Set(), tests = new Set(), where = {};
   let outside = true;
   for (const job of runs.flatMap((one) => one.jobs).filter(redJob)) {
-    const failed = new Set(), killed = new Map(), found = [];
+    const failed = new Set(), killed = new Map(), midTest = new Map(), found = [];
     let heading, raw, listed;
     for (const line of (job.log ?? "").split("\n")) {
       const head = /\s=== (.+?) ===\s*$/.exec(line);
@@ -184,6 +205,7 @@ export function readFailures(runs, reach) {
         const files = line.split("; ").filter((part) => part.includes(": its last reported test ended"))
           .map((part) => part.slice(0, part.indexOf(": its last reported test ended")).split(" ").pop());
         if (files.length) killed.set(unit, files);
+        if (line.includes(KILLED)) midTest.set(unit, line.trimEnd());
       }
       const test = failedTest(line);
       if (test) found.push([test, listed ? listed.find(([, entry]) => entry.endsWith(` › ${test}`))?.[0] : heading, raw, !!listed]);
@@ -193,6 +215,7 @@ export function readFailures(runs, reach) {
     for (const [test, placed, file, repeated] of found) {
       const unit = placed ?? (repeated ? undefined : only);
       if ((killed.has(unit) || killed.has(file)) && !/\s/.test(test) && /[\\/]/.test(test)) continue;
+      if (listedKilled(midTest.get(unit) ?? "", test)) continue;
       tests.add(test);
       if (unit) where[test] ??= unit;
     }

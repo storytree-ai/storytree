@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { AnnotatedTree, ArcView, Line, NewLine } from "@storytree/library";
-import { logReading } from "@storytree/session-management/readings";
-import { claimTints, replayWisps, sessionColour, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
+import type { AnnotatedTree, Line, NewLine } from "@storytree/library";
+import { logReading, sessionColour } from "@storytree/session-management/readings";
+import { claimTints, replayWisps, sessionWisps, type ClaimRow, type SessionWisp } from "./agent-claims.js";
 
 const START = Date.UTC(2026, 8, 27, 12);
 const MINUTE = 60_000;
@@ -28,7 +28,7 @@ const at = (minutes: number) => new Date(START + minutes * MINUTE);
 const claim = (capability: string): NewLine => ({ kind: "claimed", ...a, source: "tool", capability, reason: "building sign-up" });
 const storyOf = new Map(tree.stories.flatMap(story => story.capabilities.map(capability => [capability.id, story.id] as const)));
 const arcs = [{ arc: { id: "arc", fields: { title: "Billing" } }, state: "active", questions: [],
-  increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }] as unknown as ArcView[];
+  increments: [{ id: "inc", fields: { title: "Invoices", status: "active", capabilities: ["invoice"] } }] }];
 const rowsAt = (log: Log, minutes: number): ClaimRow[] => {
   const { fold } = logReading(log.lines);
   const claims = fold.claims({ now: at(minutes) });

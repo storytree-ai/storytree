@@ -846,3 +846,52 @@ test("7.39 · check:factory-tests picks and runs the tests of the factory folder
   assert.equal(absent.run, false, JSON.stringify(absent));
   assert.ok(absent.reason.includes(factory), `the reason names the absent folder: ${absent.reason}`);
 });
+
+test("7.39 · check:factory-tests picks and runs no test of a plugin whose package.json names in `frozen` where it lives now, reads one with no or an unreadable package.json, and is NOT RUN with the reason when only shared and frozen plugins are left", async (t) => {
+  const temp = realpathSync(mkdtempSync(path.join(tmpdir(), "frozen-temp-")));
+  t.after(() => removeTemp(temp));
+  const ran = path.join(temp, "ran.jsonl");
+  const recording = `${RUNNER}appendFileSync(${JSON.stringify(ran)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`;
+  const testOf = (name) => `plugins/${name}/src/${name}.test.mjs`;
+  const read = ["bare", "thawed", "torn", "voice"];
+  const { root, factory } = runnerFactory(t, {
+    ...Object.fromEntries(read.map((name) => [testOf(name), asserting("branch")])),
+    [testOf("shared")]: asserting("stale"),
+    [testOf("spend")]: asserting("stale"),
+    "plugins/spend/package.json": JSON.stringify({ name: "spend", type: "module", frozen: "factory/plugins/session-manager/src/spend" }),
+    "plugins/thawed/package.json": JSON.stringify({ name: "thawed", type: "module", frozen: false }),
+    "plugins/torn/package.json": "{ torn",
+    "plugins/voice/package.json": manifest("voice"),
+  }, recording);
+  put(root, "factory/plugins/shared/package.json", manifest("shared"));
+  put(root, "packages/widget/src/index.mjs", 'export const value = "branch";\nexport const more = 1;\n');
+  const home = path.join(temp, "home");
+  setFactory(factory, home);
+  const bin = path.join(temp, "bin");
+  put(bin, "pnpm", `#!${process.execPath}\n`);
+  chmodSync(path.join(bin, "pnpm"), 0o755);
+  put(bin, "pnpm.cmd", "@exit /b 0\r\n");
+  const script = fileURLToPath(new URL("./factory-tests.mjs", import.meta.url));
+  const env = { ...process.env, STORYTREE_HOME: home, STORYTREE_CHECKOUT: storytree, STORYTREE_FACTORY: undefined, NODE_TEST_CONTEXT: undefined, TMPDIR: temp, TEMP: temp, TMP: temp, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const asked = (...args) => spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), script, ...args], { cwd: root, env, encoding: "utf8" });
+  const decision = () => {
+    const run = asked("--when");
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim().split("\n").at(-1));
+  };
+
+  const one = decision();
+  assert.equal(one.run, true, JSON.stringify(one));
+  assert.match(one.reason, /^4 factory test files reach/);
+  const checked = asked();
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.doesNotMatch(checked.stdout + checked.stderr, /shared|spend/);
+  assert.ok(existsSync(ran), `the picked tests ran\n${checked.stdout}${checked.stderr}`);
+  assert.deepEqual(JSON.parse(readFileSync(ran, "utf8")), read.map(testOf));
+
+  await Promise.all(read.map((name) => removeTemp(path.join(factory, "plugins", name))));
+  const only = decision();
+  assert.equal(only.run, false, JSON.stringify(only));
+  assert.ok(only.reason.includes(factory), `the reason names the folder with no plugin to read: ${only.reason}`);
+  assert.match(only.reason, /frozen/);
+});

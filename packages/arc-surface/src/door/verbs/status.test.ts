@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { boardView } from "../../board/board.js";
 import { recentWindow } from "../../board/closed-range.js";
@@ -29,8 +30,8 @@ async function aProject(t: TestContext): Promise<{ library: Library; project: st
   return { library, project };
 }
 
-const anArc = (library: Library, title: string) => library.createArc({ title, intent: `Ship ${title}`, endState: `${title} is live` });
-const work = (library: Library, arc: string, title: string) => library.addIncrement({ arc, title, objective: title, body: "…" });
+const anArc = (library: Library, title: string) => workRecords(library).createArc({ title, intent: `Ship ${title}`, endState: `${title} is live` });
+const work = (library: Library, arc: string, title: string) => workRecords(library).addIncrement({ arc, title, objective: title, body: "…" });
 
 test("3.13 · `arc status` gives one line per active arc, moving ones first, each with its state and why: Working (increment, session, machine, since), Landed since --since (with its pull request), Ready, Waiting on you (question titles or owner-wait notes), Blocked (on what, until when) or Idle (nothing parked); the strongest state printed, the other mentioned", async (t) => {
   const { library, project } = await aProject(t);
@@ -44,7 +45,7 @@ test("3.13 · `arc status` gives one line per active arc, moving ones first, eac
   const landed = await anArc(library, "Docs");
   const working = await anArc(library, "Sign-up");
   const parked = await anArc(library, "Someday");
-  await library.parkArc(parked.id);
+  await workRecords(library).parkArc(parked.id);
 
   const index = await work(library, blocked.id, "Index");
   const domain = await work(library, blocked.id, "Domain");
@@ -56,13 +57,13 @@ test("3.13 · `arc status` gives one line per active arc, moving ones first, eac
   const schema = await work(library, working.id, "Schema");
   const form = await work(library, working.id, "Form");
 
-  await library.addWait(index.id, invoices.id, "needs billing");
-  await library.addWaitFor(domain.id, { releaser: "event", note: "DNS propagates", checkBack: "2099-01-01" });
-  const store = await library.raiseQuestion({ arc: waiting.id, title: "Which store first?", stakes: "Launch waits.", statement: "Apple or Google?", context: "Both take a week.", options: "Apple or Google." });
-  await library.editIncrement(listing.id, { heldOn: [store.id] });
-  await library.addWaitFor(testflight.id, { releaser: "owner", note: "Sign the Apple agreement", why: "it unblocks the work" });
-  await library.closeIncrement(outline.id, { disposition: "landed", pr: "#13" });
-  await library.closeIncrement(schema.id, { disposition: "landed", pr: "#12" });
+  await workRecords(library).addWait(index.id, invoices.id, "needs billing");
+  await workRecords(library).addWaitFor(domain.id, { releaser: "event", note: "DNS propagates", checkBack: "2099-01-01" });
+  const store = await workRecords(library).raiseQuestion({ arc: waiting.id, title: "Which store first?", stakes: "Launch waits.", statement: "Apple or Google?", context: "Both take a week.", options: "Apple or Google." });
+  await workRecords(library).editIncrement(listing.id, { heldOn: [store.id] });
+  await workRecords(library).addWaitFor(testflight.id, { releaser: "owner", note: "Sign the Apple agreement", why: "it unblocks the work" });
+  await workRecords(library).closeIncrement(outline.id, { disposition: "landed", pr: "#13" });
+  await workRecords(library).closeIncrement(schema.id, { disposition: "landed", pr: "#12" });
   const since = "2026-12-01T08:30:00.000Z";
   sessions.hold(holding({ session: "codex-lane", label: "Codex", harness: "codex", machine: "mint", increment: form.id, reason: "building the form", since }));
   const when = `${new Intl.DateTimeFormat("sv-SE", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(since))} UTC`;
@@ -109,7 +110,7 @@ test("3.14 · `arc status` reads the board's arcs and the holds once each howeve
   const arc = await anArc(library, "Docs");
   const outline = await work(library, arc.id, "Outline");
   await work(library, arc.id, "Pages");
-  await library.closeIncrement(outline.id, { disposition: "landed", pr: "#13" });
+  await workRecords(library).closeIncrement(outline.id, { disposition: "landed", pr: "#13" });
   const landedLine = (text: string) => text.split("\n").find((line) => line.includes(arc.id))!;
   assert.match(landedLine((await status.act({}, context, WORDS)).text), /^ {2}Landed /);
   for (const since of ["30m", "2h", "1d"]) assert.match(landedLine((await status.act({ since }, context, WORDS)).text), /^ {2}Landed /, since);
@@ -128,7 +129,7 @@ test("3.24 · `arc status` reads a wait on a capability's claim against the clai
   const surface = await library.addCapability({ title: "Arc surface", story: story.id });
   const arc = await anArc(library, "Speed");
   const fix = await work(library, arc.id, "Open-app speed fix");
-  await library.addWait(fix.id, surface.id, "refused: another session holds it");
+  await workRecords(library).addWait(fix.id, surface.id, "refused: another session holds it");
   sessions.hold(holding({ session: "codex-lane", label: "Codex", harness: "codex", capability: surface.id, reason: "building the surface" }));
 
   const line = async () => (await status.act({}, context, WORDS)).text.split("\n").find((one) => one.includes(arc.id))!;
@@ -142,10 +143,10 @@ test("3.24 · `arc status` reads a wait on a capability's claim against the clai
   const other = await anArc(library, "Panels");
   const panel = await work(library, other.id, "Panel");
   const parkedWork = await work(library, other.id, "Queue work");
-  await library.editIncrement(panel.id, { capabilities: [board.id] });
-  await library.editIncrement(parkedWork.id, { capabilities: [queue.id] });
-  await library.addWait(fix.id, board.id, "board is taken");
-  await library.addWait(fix.id, queue.id, "queue was taken");
+  await workRecords(library).editIncrement(panel.id, { capabilities: [board.id] });
+  await workRecords(library).editIncrement(parkedWork.id, { capabilities: [queue.id] });
+  await workRecords(library).addWait(fix.id, board.id, "board is taken");
+  await workRecords(library).addWait(fix.id, queue.id, "queue was taken");
   sessions.hold(holding({ session: "claude-lane", label: "Claude Code", harness: "claude-code", increment: panel.id, reason: "building the panel" }));
   assert.equal(await line(), `  Blocked         ${arc.id}  Speed — ${fix.id} Open-app speed fix: waits on ${board.id} ${board.fields.title} (board is taken)`);
 });
@@ -160,14 +161,14 @@ test("3.25 · the board, `arc show` and `arc waits` read a wait on a capability'
   const surface = await library.addCapability({ title: "Arc surface", story: story.id });
   const arc = await anArc(library, "Speed");
   const fix = await work(library, arc.id, "Open-app speed fix");
-  await library.addWait(fix.id, surface.id, "refused: another session holds it");
-  await library.addWaitFor(fix.id, { releaser: "owner", note: "Sign the Apple agreement", why: "it unblocks the work" });
+  await workRecords(library).addWait(fix.id, surface.id, "refused: another session holds it");
+  await workRecords(library).addWaitFor(fix.id, { releaser: "owner", note: "Sign the Apple agreement", why: "it unblocks the work" });
   sessions.hold(holding({ session: "codex-lane", label: "Codex", harness: "codex", capability: surface.id, reason: "building the surface" }));
 
   const shown = async () => (await verbNamed("show").act({ arc: arc.id }, context, WORDS)).text;
   const waiting = async () => (await verbNamed("waits").act({}, context, WORDS)).text;
   const bar = async () => {
-    const [arcs, holds, reading] = await Promise.all([library.boardArcs(recentWindow(Date.now())), library.holds(), sessions.reading(context, Date.now())]);
+    const [arcs, holds, reading] = await Promise.all([workRecords(library).boardArcs(recentWindow(Date.now())), workRecords(library).holds(), sessions.reading(context, Date.now())]);
     const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, reading, new Date());
     return board.lanes.flatMap(({ bars }) => bars).find(({ id }) => id === fix.id)!;
   };
@@ -184,7 +185,7 @@ test("3.25 · the board, `arc show` and `arc waits` read a wait on a capability'
 
   const other = await anArc(library, "Panels");
   const panel = await work(library, other.id, "Panel");
-  await library.editIncrement(panel.id, { capabilities: [surface.id] });
+  await workRecords(library).editIncrement(panel.id, { capabilities: [surface.id] });
   sessions.hold(holding({ session: "claude-lane", label: "Claude Code", harness: "claude-code", increment: panel.id, reason: "building the panel" }));
   assert.match(await shown(), new RegExp(`waits on ${surface.id}`));
   assert.deepEqual((await bar()).waits.map(({ id }) => id), [surface.id]);
@@ -201,14 +202,14 @@ test("3.26 · a wait on a capability's claim reads cleared on the board, in `arc
   const queue = await library.addCapability({ title: "Queue", story: story.id });
   const arc = await anArc(library, "Speed");
   const fix = await work(library, arc.id, "Open-app speed fix");
-  await library.editIncrement(fix.id, { capabilities: [surface.id] });
-  await library.addWait(fix.id, surface.id, "refused: another session holds it");
-  await library.addWait(fix.id, queue.id, "refused: queue is taken");
+  await workRecords(library).editIncrement(fix.id, { capabilities: [surface.id] });
+  await workRecords(library).addWait(fix.id, surface.id, "refused: another session holds it");
+  await workRecords(library).addWait(fix.id, queue.id, "refused: queue is taken");
 
   const shown = async () => (await verbNamed("show").act({ arc: arc.id }, context, WORDS)).text;
   const line = async () => (await status.act({}, context, WORDS)).text.split("\n").find((one) => one.includes(arc.id))!;
   const bar = async () => {
-    const [arcs, holds, reading] = await Promise.all([library.boardArcs(recentWindow(Date.now())), library.holds(), sessions.reading(context, Date.now())]);
+    const [arcs, holds, reading] = await Promise.all([workRecords(library).boardArcs(recentWindow(Date.now())), workRecords(library).holds(), sessions.reading(context, Date.now())]);
     const board = boardView({ arcs: [...arcs], waits: { ...holds.waits }, heldOn: { ...holds.heldOn }, waitsFor: { ...holds.waitsFor } }, reading, new Date());
     return board.lanes.flatMap(({ bars }) => bars).find(({ id }) => id === fix.id)!;
   };
@@ -221,7 +222,7 @@ test("3.26 · a wait on a capability's claim reads cleared on the board, in `arc
 
   const other = await anArc(library, "Panels");
   const panel = await work(library, other.id, "Panel");
-  await library.editIncrement(panel.id, { capabilities: [surface.id] });
+  await workRecords(library).editIncrement(panel.id, { capabilities: [surface.id] });
   sessions.hold(holding({ session: "codex-lane", label: "Codex", harness: "codex", increment: panel.id, reason: "building the panel" }));
   assert.match(await shown(), new RegExp(`waits on ${surface.id}: refused: another session holds it`));
   assert.doesNotMatch(await shown(), new RegExp(`waits on ${queue.id}`));
@@ -238,7 +239,7 @@ test("3.40 · an arc holding more than 20 increments, open and closed together, 
     const arc = await anArc(library, title);
     const made = [];
     for (let at = 0; at < count; at++) made.push(await work(library, arc.id, `${title} ${at}`));
-    for (const increment of made.slice(0, 10)) await library.closeIncrement(increment.id, { disposition: "landed", pr: "#1" });
+    for (const increment of made.slice(0, 10)) await workRecords(library).closeIncrement(increment.id, { disposition: "landed", pr: "#1" });
     return arc;
   };
   const big = await filled("Hardening", 21);
@@ -255,6 +256,6 @@ test("3.40 · an arc holding more than 20 increments, open and closed together, 
   assert.doesNotMatch(lines.find((line) => line.includes(small.id)) ?? "", /decomposition/, lines.join("\n"));
 
   const more = await work(library, big.id, "Hardening 21");
-  await library.closeIncrement(more.id, { disposition: "landed", pr: "#2" });
+  await workRecords(library).closeIncrement(more.id, { disposition: "landed", pr: "#2" });
   assert.ok((await verbNamed("show").act({ arc: big.id }, context, WORDS)).text.includes("it holds 22 increments"));
 });

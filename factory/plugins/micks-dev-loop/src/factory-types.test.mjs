@@ -63,6 +63,23 @@ test("7.25 · a type error the branch's storytree brings, which the plugin does 
   assert.match(verdict.error, /'b'/);
 });
 
+test("7.25 · a factory folder reached through a symlink still has a type error the branch brings named by its path within the plugin, and one the plugin already has printed by that path without failing on it", async (t) => {
+  const { root, factory } = fixture(t, {
+    linked: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITH_B },
+    branch: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITHOUT_B },
+    plugins: { demo: { files: { "src/use.ts": 'import { make } from "@storytree/widget";\n\nexport const out = make({ a: "x", b: 1 });\nexport const old: number = "s";\n' } } },
+  });
+  const elsewhere = mkdtempSync(path.join(tmpdir(), "factory-types-link-"));
+  t.after(() => removeTemp(elsewhere));
+  const link = path.join(elsewhere, "factory");
+  symlinkSync(factory, link, "junction");
+  const verdict = await run(root, link);
+  assert.equal(verdict.code, 1, verdict.log + verdict.error);
+  assert.match(verdict.error, /^ {2}demo: src\/use\.ts:3:\d+ TS2353 .*'b'/m);
+  assert.match(verdict.log, /^demo: src\/use\.ts:4:\d+ TS2322 /m);
+  assert.doesNotMatch(verdict.error, /TS2322/);
+});
+
 test("7.25 · a type error the plugin has against both the linked and the branch's storytree is printed and does not fail the check", async (t) => {
   const { root, factory } = fixture(t, {
     linked: { "packages/widget/package.json": widget(ROOT_EXPORT), "packages/widget/src/index.ts": MAKE_WITH_B },
@@ -596,6 +613,27 @@ test("7.39 · check:factory-types reads STORYTREE_FACTORY's folder, not the sett
   assert.equal(checked.status, 1, checked.stdout + checked.stderr);
   assert.deepEqual(failedPlugins(checked.stderr), ["voice", "voice", "voice"], checked.stderr);
   assert.doesNotMatch(checked.stdout + checked.stderr, /shared|settled/);
+});
+
+test("7.39 · check:factory-types leaves out a plugin whose package.json names in `frozen` where it lives now, reads one with no or an unreadable package.json, and is NOT RUN with the reason when only shared and frozen plugins are left", async (t) => {
+  const { root, factory } = sharingFixture(t, ["bare", "shared", "spend", "thawed", "torn", "voice"]);
+  const plugin = (name, file) => path.join(factory, "plugins", name, file);
+  put(factory, "plugins/spend/package.json", JSON.stringify({ name: "spend", type: "module", frozen: "factory/plugins/session-manager/src/spend" }));
+  put(factory, "plugins/thawed/package.json", JSON.stringify({ name: "thawed", type: "module", frozen: false }));
+  put(factory, "plugins/torn/package.json", "{ torn");
+  await Promise.all([plugin("bare", "package.json"), plugin("bare", "tsconfig.json"), plugin("torn", "tsconfig.json")].map(removeTemp));
+  const home = settingsNaming(t, factory);
+
+  const checked = scriptIn(root, home);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  assert.deepEqual([...new Set(failedPlugins(checked.stderr))].sort(), ["bare", "thawed", "torn", "voice"], checked.stderr);
+  assert.doesNotMatch(checked.stdout + checked.stderr, /spend/);
+
+  await Promise.all(["bare", "thawed", "torn", "voice"].map((name) => removeTemp(path.join(factory, "plugins", name))));
+  const only = decisionIn(root, home);
+  assert.equal(only.run, false, JSON.stringify(only));
+  assert.ok(only.reason.includes(factory), `the reason names the folder with no plugin to read: ${only.reason}`);
+  assert.match(only.reason, /frozen/);
 });
 
 test("7.41 · check:factory-types reads an export typed by a .d.mts beside its .mjs through that declaration, so a typechecked plugin importing it gets no missing-declaration error", async (t) => {

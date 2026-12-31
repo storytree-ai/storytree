@@ -13,6 +13,8 @@ export { CLOUD_MACHINE, labelOf, machineLabel, modelLabel } from "../activity/la
 export type { Beat, Restart };
 export type { BranchInFolder, CloseOut, Listing, PullState, RunningCommand, Session, SessionApp, SessionOptions, SessionState } from "./session-shape.js";
 
+export { sessionColour } from "./session-colour.js";
+
 export const QUIET_MS = 30 * 60 * 1000;
 
 export const LONGEST_COMMAND_MS = 12 * 60 * 60 * 1000;

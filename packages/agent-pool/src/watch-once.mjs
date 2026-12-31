@@ -9,12 +9,15 @@ import { HELD_DAYS, HELD_MS, libraryOf, recordPath, records, repoOf, save } from
 const UNREADABLE_MS = 60 * 60_000;
 const ENQUEUE_TRIES = 3;
 const ENQUEUE_RETRY_MS = 60 * 60_000;
+const REQUEUE_WAIT_MS = 10 * 60_000;
 
 function repeats(fixes, failures) {
   if (failures.tests.length) return failures.tests.some((test) => fixes.some((fix) => fix.tests?.includes(test)));
   return failures.units.some((unit) => fixes.some((fix) => !fix.tests?.length && fix.units?.includes(unit)));
 }
 const named = (failures) => (failures.tests.length ? failures.tests : failures.units).join("; ");
+const retryCovers = (retried, pull) => !pull.failedAt || (Date.parse(pull.failedAt) <= Date.parse(retried.at)
+  && (!retried.reran || Boolean(pull.runs?.every((id) => retried.reran.includes(id)))));
 
 function context(options) {
   const { storytree, cutover = async () => undefined, startedAs = async () => undefined, cap = 6, backoff = 15 * 60_000, folders = {}, now = Date.now, say } = options;
@@ -67,7 +70,7 @@ async function backOnArc(c, record, pull, why) {
 async function retry(c, record, pull) {
   const { dir, tell, dated, now, refresh, rerun } = c;
   const { pr } = record, failures = pull.failures;
-  let by;
+  let by, reran;
   try {
     if (!refresh) throw new Error("no refresh");
     await refresh(pr, pull.head, repoOf(record));
@@ -80,12 +83,13 @@ async function retry(c, record, pull) {
         await tell(["workspace", "rerun", String(one.id), "--repo", one.repo, "--attempt", String(one.attempt + 1), "--what", "pr"], record.project);
       }
       by = "its failed runs rerun";
+      reran = failures.runs.map((one) => one.id);
     } catch (error) {
       dated(`PR #${pr} red, to be retried, but neither a merge of main nor a rerun was taken (${error.message.split("\n")[0]}); looking again next time`);
       return false;
     }
   }
-  record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key });
+  record.fixes.push({ at: new Date(now()).toISOString(), head: pull.head, flake: true, by, units: failures?.units ?? [], tests: failures?.tests ?? [], where: failures?.where ?? {}, runs: failures?.key, ...(reran ? { reran } : {}) });
   await save(dir, record);
   return true;
 }
@@ -280,11 +284,31 @@ async function runnerOnly(c, record, pull) {
   return true;
 }
 
+async function putBack(c, record, pull) {
+  const { dir, dated, enqueue } = c;
+  const { pr } = record;
+  const last = record.requeued?.head === pull.head ? record.requeued : undefined;
+  if (last?.at) return Boolean(pull.removedAt) && c.now() - Date.parse(last.at) < REQUEUE_WAIT_MS;
+  if (!(pull.requeue && enqueue) || last?.tries >= ENQUEUE_TRIES) return false;
+  const what = `PR #${pr} green but removed from the merge queue for failed checks`;
+  try {
+    await enqueue(pull.requeue, pull.head);
+    record.requeued = { head: pull.head, at: new Date(c.now()).toISOString() };
+    dated(`${what}: put back at ${pull.head}`);
+  } catch (error) {
+    record.requeued = { head: pull.head, tries: (last?.tries ?? 0) + 1 };
+    dated(`${what}: the put-back was refused (${error.message.split("\n")[0]})`
+      + (record.requeued.tries < ENQUEUE_TRIES ? "; trying again next time" : `, ${ENQUEUE_TRIES} times on this head: giving up on putting it back`));
+  }
+  await save(dir, record);
+  return !(record.requeued.tries >= ENQUEUE_TRIES);
+}
+
 async function flaked(c, record, pull) {
   const { pr } = record;
   const last = record.fixes.at(-1);
   const failures = pull.failures;
-  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head)) return true;
+  if (last?.flake && (failures ? last.runs === failures.key : last.head === pull.head && !pull.conflict && !(Date.parse(pull.removedAt) > Date.parse(last.at)) && retryCovers(last, pull))) return true;
   const flake = failures?.outside && !repeats(record.fixes, failures);
   if (!(flake && record.fixes.length < c.cap && (c.refresh || c.rerun))) return false;
   if (await retry(c, record, pull)) c.dated(`PR #${pr} red only on tests outside what it changes (${named(failures)}): ${record.fixes.at(-1).by}, not counted against its fix limit`);
@@ -300,7 +324,7 @@ async function tally(c, record, pull) {
   }
   const counted = record.fixes.filter((fix) => !fix.refused && !fix.moved && !fix.flake && !fix.review).length;
   const spent = counted >= allowed || record.fixes.length >= c.cap;
-  const verdict = (spent && last?.review) || last?.security || last?.verdict?.kind === "owner" ? last.verdict : undefined;
+  const verdict = (spent && last?.review) || last?.security ? last.verdict : undefined;
   return { last, failures: pull.failures, allowed, counted, spent, verdict, reviewing: spent && verdict?.kind !== "fix" };
 }
 
@@ -365,13 +389,14 @@ async function atCap(c, record, pull, { counted }) {
   return true;
 }
 
-async function ownerVerdict(c, record, pull, { verdict }) {
+async function ownerVerdict(c, record, pull) {
   const { pr, increment } = record, at = libraryOf(record);
+  const verdict = record.fixes.at(-1)?.verdict;
   if (verdict?.kind !== "owner") return false;
   if (!record.closed) await c.tell(["arc", "increment", "unwait", increment, "--for", "event", "--reason", `PR #${pr} waits on the owner's answer to ${verdict.question}`], at);
   await c.letGo(record, `PR #${pr} waits on the owner's answer to ${verdict.question}; released by the watcher`);
   await ended(c, record, pull);
-  c.dated(`PR #${pr} still red: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
+  c.dated(`PR #${pr} ${pull.stranded ? "green" : pull.state}: its review put it to the owner in ${verdict.question} (${verdict.summary})`);
   return true;
 }
 
@@ -407,14 +432,16 @@ async function launch(c, record, pull, { failures, allowed, counted, verdict, re
   const fixLogs = record.fixes.filter((one) => one.log && !one.review).map((one) => one.log);
   const lag = !reviewing && behind ? await behind(pull.head, repoOf(record)).catch(() => undefined) : undefined;
   const where = at ? { ...folders, checkout: at.folder, pool: folders.checkout } : folders;
-  const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : pull.security ? { security: true } : {}),
+  const queued = record.queueReds?.find((red) => red.at === pull.removedAt)?.security;
+  const security = pull.security ?? (queued?.length ? queued : undefined);
+  const entry = { at: new Date(now()).toISOString(), head: pull.head, ...(reviewing ? { review: true } : security ? { security: true } : {}),
     ...(pull.conflict ? { conflict: true } : {}), ...(failures && !reviewing ? { units: failures.units, tests: failures.tests } : {}) };
   record.starting = { kind: reviewing ? "review" : "fix", n, entry };
   await save(dir, record);
   const session = reviewing
     ? await startReview({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(reviewBrief({ pr, increment, why: pull.why, logs: pull.logs, fixLogs, n, cap, closed: record.closed, project: at }), where) })
     : await startFix({ pr, increment, n, ...(at ? { project: at } : {}), brief: localBrief(fixBrief({ pr, increment, why: pull.why, logs: pull.logs, n: counted + 1, limit: allowed, keepOpen: record.keepOpen, closed: record.closed,
-      review: verdict?.summary, lag, project: at, security: pull.security }), where) });
+      review: verdict?.summary, lag, project: at, security }), where) });
   record.fixing = { pid: session.pid };
   record.fixes.push({ ...entry, pid: session.pid, log: session.log });
   delete record.starting;
@@ -424,8 +451,8 @@ async function launch(c, record, pull, { failures, allowed, counted, verdict, re
     : `PR #${pr} red (${pull.why}): fix session ${counted + 1}${verdict ? ", after its review," : ` of ${allowed}`} started, log ${session.log}`);
 }
 
-const BEFORE_TALLY = [foreign, finished, withdrawn, idle, overHeld, stranded, notRed, runnerOnly, flaked];
-const AFTER_TALLY = [spentClosed, spentConflict, atCap, ownerVerdict, flakeVerdict, heldBack, notOpen];
+const BEFORE_TALLY = [foreign, finished, withdrawn, idle, ownerVerdict, overHeld, stranded, notRed, runnerOnly, putBack, flaked];
+const AFTER_TALLY = [spentClosed, spentConflict, atCap, flakeVerdict, heldBack, notOpen];
 
 async function watchRecord(c, record) {
   if (await cutOver(c, record)) return;

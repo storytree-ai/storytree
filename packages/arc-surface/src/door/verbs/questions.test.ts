@@ -5,6 +5,9 @@ import { test, type TestContext } from "node:test";
 import { connect, type Library } from "@storytree/library";
 import { commandInput } from "@storytree/library/command-input";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { openActivityLog } from "@storytree/session-management/activity";
+import { arcSessions } from "@storytree/session-management/arc-sessions";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -36,8 +39,8 @@ async function opened(t: TestContext): Promise<{ library: Library; context: ArcV
 
 test("3.22 · the question family declares predict, prediction, score and prep, each storing or reading through the library and printing it; question show and list carry no would-be answer, list flags the prep mark, and a refused step prints its reason", async (t) => {
   const { library, context, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   const reads = async (): Promise<string[]> => [await run("show", { question: question.id }), await run("list", { arc: undefined })];
   const unsealed = await reads();
 
@@ -50,20 +53,20 @@ test("3.22 · the question family declares predict, prediction, score and prep, 
 
   assert.match(await run("prep", { question: question.id, stance: "differs", reason: "SES is cheaper" }), new RegExp(`Prepped ${question.id}: differs from the raiser`));
   assert.match(await run("list", { arc: undefined }), new RegExp(`${question.id} .*\\(prepped: differs\\)`));
-  await library.editQuestion(question.id, { options: "1. Mailgun 2. SES 3. Postmark" });
+  await workRecords(library).editQuestion(question.id, { options: "1. Mailgun 2. SES 3. Postmark" });
   assert.match(await run("list", { arc: undefined }), new RegExp(`${question.id} .*\\(unprepared: edited since its prep\\)`));
 
   await assert.rejects(run("score", { question: question.id, prediction: "match", recommendation: "different", by: undefined }), (error: unknown) => error instanceof VerbRefusal && /open/.test(error.message), "an open question's score is refused with its reason");
-  await library.settleQuestion(question.id, { answer: "SES" });
+  await workRecords(library).settleQuestion(question.id, { answer: "SES" });
   await assert.rejects(run("predict", { question: question.id, pick: "1", confidence: "low", why: "x" }), (error: unknown) => error instanceof VerbRefusal && /settled/.test(error.message));
   assert.match(await run("score", { question: question.id, prediction: "match", recommendation: "different", by: undefined }), new RegExp(`Scored ${question.id} by person:test: would-be answer match, raiser's recommendation different`));
 
-  const unpredicted = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const unpredicted = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   await assert.rejects(run("prep", { question: unpredicted.id, stance: "differs", reason: undefined }), (error: unknown) => error instanceof VerbRefusal && /--reason/.test(error.message));
-  await library.settleQuestion(unpredicted.id, { answer: "Mailgun" });
+  await workRecords(library).settleQuestion(unpredicted.id, { answer: "Mailgun" });
   assert.equal(await run("score", { question: unpredicted.id, prediction: undefined, recommendation: "match", by: "lane" }), `Scored ${unpredicted.id} by lane: raiser's recommendation match.`);
-  const unwritten = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  await library.settleQuestion(unwritten.id, { answer: "Mailgun" });
+  const unwritten = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  await workRecords(library).settleQuestion(unwritten.id, { answer: "Mailgun" });
   const scoreVerb = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "score") as Verb<VerbInputs, ArcVerbContext>;
   const { writer: _writer, ...noWriter } = context;
   assert.match((await scoreVerb.act({ question: unwritten.id, recommendation: "match" } as never, noWriter as ArcVerbContext, WORDS)).text, new RegExp(`^Scored ${unwritten.id} by person:test:`));
@@ -76,7 +79,7 @@ test("3.22 · the question family declares predict, prediction, score and prep, 
     ["score", { recommendation: "match" }],
     ["prep", { stance: "agrees" }],
   ] as const) {
-    await assert.rejects(run(name, { question: ghost, ...input }), (error: unknown) => error instanceof VerbRefusal && error.message === `no question "${ghost}" in this project`, `${name} names the missing question`);
+    await assert.rejects(run(name, { question: ghost, ...input }), (error: unknown) => error instanceof VerbRefusal && error.message === `no question "${ghost}" in project "${context.project}"`, `${name} names the missing question`);
   }
 });
 
@@ -84,12 +87,12 @@ test("3.23 · question deviation counts, per confidence band, the would-be answe
   const { library, run } = await opened(t);
   assert.equal(await run("deviation", { days: undefined }), "No question settled in the last 14 days has been scored.");
 
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const settle = async (prediction: { confidence: "high" | "medium" | "low" } | undefined, score: { prediction?: "match" | "different"; recommendation: "match" | "different" } | undefined): Promise<void> => {
-    const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
-    if (prediction !== undefined) await library.predictQuestion(question.id, { pick: 1, confidence: prediction.confidence, why: "Simplest" });
-    await library.settleQuestion(question.id, { answer: "Mailgun" });
-    if (score !== undefined) await library.scoreQuestion(question.id, { ...score, by: "lane" });
+    const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+    if (prediction !== undefined) await workRecords(library).predictQuestion(question.id, { pick: 1, confidence: prediction.confidence, why: "Simplest" });
+    await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
+    if (score !== undefined) await workRecords(library).scoreQuestion(question.id, { ...score, by: "lane" });
   };
   await settle({ confidence: "medium" }, undefined);
   assert.equal(await run("deviation", { days: undefined }), "No question settled in the last 14 days has been scored. 1 settled unscored.");
@@ -110,10 +113,10 @@ test("3.23 · question deviation counts, per confidence band, the would-be answe
 
 test("3.32 · question new links the ids given with --links, comma-separated, as well as the records its words name; question show names each linked record by title on an Evidence line after Holding, or as no longer live once retired, and question list counts them right after the title", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
   const research = await library.recordDecision({ status: "accepted", title: "Mailgun's API is the simplest", text: "Measured." });
   const named = await library.recordDecision({ status: "accepted", title: "One mail service", text: "One." });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps." });
 
   const raised = await run("new", { ...ASK, arc: arc.id, context: `As ${named.id} says`, links: research.id, hold: [increment.id] });
   const id = /Raised question (question_[0-9a-f]{12})/.exec(raised)?.[1] ?? "";
@@ -121,10 +124,10 @@ test("3.32 · question new links the ids given with --links, comma-separated, as
 
   const shown = await run("show", { question: id });
   assert.match(shown, new RegExp(`Holding: ${increment.id}\\n\\nEvidence: Mailgun's API is the simplest \\[${research.id}\\], One mail service \\[${named.id}\\]$`));
-  await library.predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
-  await library.prepQuestion(id, { stance: "agrees" });
+  await workRecords(library).predictQuestion(id, { pick: 1, confidence: "high", why: "Simplest" });
+  await workRecords(library).prepQuestion(id, { stance: "agrees" });
   assert.match(await run("list", { arc: undefined }), new RegExp(`${id}  \\[${arc.id}\\]  Which mailer\\?  \\(2 linked\\)  \\(prepped: agrees\\)`));
-  const plain = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const plain = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   assert.doesNotMatch(await run("show", { question: plain.id }), /Evidence/, "a question citing nothing shows no Evidence line");
   assert.match(await run("list", { arc: undefined }), new RegExp(`${plain.id}  \\[${arc.id}\\]  Which mailer\\?$`, "m"));
   await assert.rejects(run("new", { ...ASK, arc: arc.id, links: arc.id, hold: [] }), /arc/, "a link to an arc is refused");
@@ -134,13 +137,13 @@ test("3.32 · question new links the ids given with --links, comma-separated, as
 
 test("3.33 · question link-named links each named question's, or with --all every question's, live records its words name that it does not link yet, open or settled, and says how many it added", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const other = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const other = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   const research = await library.recordDecision({ status: "accepted", title: "Mailgun's API is the simplest", text: "Measured." });
-  await library.editQuestion(question.id, { context: `See ${research.id}` });
-  await library.settleQuestion(question.id, { answer: "Mailgun" });
-  await library.editQuestion(other.id, { context: `Asked after ${question.id}` });
+  await workRecords(library).editQuestion(question.id, { context: `See ${research.id}` });
+  await workRecords(library).settleQuestion(question.id, { answer: "Mailgun" });
+  await workRecords(library).editQuestion(other.id, { context: `Asked after ${question.id}` });
 
   assert.equal(await run("link-named", { questions: [question.id], all: false }), `Linked 1 record ${question.id} names.`);
   assert.deepEqual(((await library.get(question.id))?.fields as { links?: string[] } | undefined)?.links, [research.id]);
@@ -153,21 +156,21 @@ test("3.33 · question link-named links each named question's, or with --all eve
 
 test("3.47 · question list --ready lists only the open questions whose prep mark is current, then says how many more wait for their assistant prep and names each unheard \"Question prep failed\" FYI about one of them by its id, never a waiting question's id or title", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const ask = (title: string) => library.raiseQuestion({ arc: arc.id, ...ASK, title });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const ask = (title: string) => workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title });
   const raised = await ask("Freshly raised sender");
   const edited = await ask("Reworded host");
   const prepped = await ask("Prepped mailer");
   const failed = await ask("Failed region");
   for (const question of [edited, prepped]) {
-    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
-    await library.prepQuestion(question.id, { stance: "agrees" });
+    await workRecords(library).predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
+    await workRecords(library).prepQuestion(question.id, { stance: "agrees" });
   }
-  await library.editQuestion(edited.id, { context: "Both free, and SES is already set up" });
-  const fyi = (title: string, about: string) => library.recordFyi({ title, what: "prep: the engine died", about, by: "question prep launcher" });
+  await workRecords(library).editQuestion(edited.id, { context: "Both free, and SES is already set up" });
+  const fyi = (title: string, about: string) => workRecords(library).recordFyi({ title, what: "prep: the engine died", about, by: "question prep launcher" });
   const failure = await fyi("Question prep failed", failed.id);
   const heard = await fyi("Question prep failed", raised.id);
-  await library.markFyisHeard([heard.id]);
+  await workRecords(library).markFyisHeard([heard.id]);
   await fyi("Question prep failed", arc.id);
   await fyi("Question prep failed", prepped.id);
   await fyi("A routine was paused", edited.id);
@@ -189,47 +192,44 @@ test("3.47 · question list --ready lists only the open questions whose prep mar
 
 test("3.48 · question present refuses an open question whose prep mark is not current, none or edited since, saying it waits for its assistant prep and setting no presenting mark; a prepped one is presented, and --done still clears", async (t) => {
   const { library, context } = await opened(t);
-  const presented: string[] = [];
-  const stopped: string[] = [];
-  const sessions = stubSessions({
-    async present(_context, question) {
-      presented.push(question);
-      return { ok: true, since: "2026-12-04T09:00:00.000Z" };
-    },
-    async stopPresenting(_context, question) {
-      stopped.push(question);
-      return true;
-    },
-  });
+  const log = await openActivityLog(process.env.STORYTREE_TEST_PG_URL!);
+  t.after(() => log.close());
+  await log.append(context.project, { session: "claude-test", harness: "claude-code", source: "hook", kind: "session-started" });
+  const sessions = arcSessions(log);
+  const presenting = async (question: string): Promise<string | undefined> => {
+    const record = (await library.get(question))!;
+    return (await sessions.presenters(context, [record as Parameters<typeof sessions.presenters>[1][number]])).get(question)?.session;
+  };
   const present = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === "present") as Verb<VerbInputs, ArcVerbContext>;
   const act = async (question: string, done = false): Promise<string> => (await present.act({ question, done } as never, { ...context, session: "claude-test", sessions }, WORDS)).text;
 
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const unprepped = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const edited = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const prepped = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const unprepped = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const edited = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const prepped = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   for (const question of [edited, prepped]) {
-    await library.predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
-    await library.prepQuestion(question.id, { stance: "agrees" });
+    await workRecords(library).predictQuestion(question.id, { pick: 1, confidence: "high", why: "Simplest" });
+    await workRecords(library).prepQuestion(question.id, { stance: "agrees" });
   }
-  await library.editQuestion(edited.id, { context: "Both free, and SES is already set up" });
+  await workRecords(library).editQuestion(edited.id, { context: "Both free, and SES is already set up" });
 
   for (const waiting of [unprepped, edited]) {
     await assert.rejects(act(waiting.id), (error: unknown) => error instanceof VerbRefusal && error.message.includes(waiting.id) && /waits for its assistant prep/.test(error.message));
-    assert.equal(((await library.get(waiting.id))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "no presenting mark is set");
+    assert.equal(await presenting(waiting.id), undefined, "no presenting mark is set");
+    assert.equal(((await library.get(waiting.id))?.fields as { presenting?: unknown } | undefined)?.presenting, undefined, "no presenting field is written");
   }
-  assert.deepEqual(presented, [], "the session was never asked to mark a waiting question");
 
   assert.match(await act(prepped.id), new RegExp(`^${prepped.id} is being put to the owner by this session`));
-  assert.deepEqual(presented, [prepped.id]);
-  assert.match(await act(unprepped.id, true), new RegExp(`^${unprepped.id} is no longer being put to the owner by this session`));
-  assert.deepEqual(stopped, [unprepped.id], "--done clears whatever the prep state");
+  assert.equal(await presenting(prepped.id), "claude-test");
+  await workRecords(library).editQuestion(prepped.id, { context: "Both free, and SES is already set up" });
+  assert.match(await act(prepped.id, true), new RegExp(`^${prepped.id} is no longer being put to the owner by this session`), "--done clears a mark whatever the prep state");
+  assert.equal(await presenting(prepped.id), undefined);
 });
 
 test("3.50 · question list asks sessions for presenters when no open question has a presenting field and prints the existing flag with the lease holder's label and session id", async (t) => {
   const { library, context } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   assert.equal(question.fields.presenting, undefined, "the open question has no legacy presenting field");
 
   const asked: string[][] = [];
@@ -248,9 +248,9 @@ test("3.50 · question list asks sessions for presenters when no open question h
 
 test("3.58 · question list leaves out an open question a later question, open or settled, replaces, from the list with or without --arc, and leaves the replaced question's record open", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const replaced = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which mailer first?" });
-  const kept = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const replaced = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title: "Which mailer first?" });
+  const kept = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
   const later = await run("new", { ...ASK, title: "Which mailer now?", arc: arc.id, replaces: replaced.id, hold: [] });
   const laterId = /Raised question (question_[0-9a-f]{12})/.exec(later)?.[1] ?? "";
 
@@ -260,9 +260,9 @@ test("3.58 · question list leaves out an open question a later question, open o
     assert.ok(listed.includes(kept.id), `an unreplaced question stays listed: ${listed}`);
     assert.ok(!listed.includes(replaced.id), `the replaced question leaves the list: ${listed}`);
   }
-  assert.equal((await library.list("question")).find(({ id }) => id === replaced.id)?.fields.lifecycle, "open", "the replaced question's record is not edited");
+  assert.equal((await workRecords(library).listQuestions()).find(({ id }) => id === replaced.id)?.fields.lifecycle, "open", "the replaced question's record is not edited");
 
-  await library.settleQuestion(laterId, { answer: "Mailgun" });
+  await workRecords(library).settleQuestion(laterId, { answer: "Mailgun" });
   const settledReplacer = await run("list", { arc: arc.id });
   assert.ok(!settledReplacer.includes(replaced.id), `a settled later question still hides the one it replaced: ${settledReplacer}`);
 });
@@ -284,9 +284,9 @@ test("3.42 · question list and show and arc list and show read the factory's li
   const product = await storytree.openProject(productName);
   await product.recordFactory(factoryName);
   await storytree.openProject(outsideName);
-  const siteArc = await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
-  const siteQuestion = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
-  const toolArc = await factory.createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
+  const siteArc = await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
+  const siteQuestion = await workRecords(product).raiseQuestion({ arc: siteArc.id, ...ASK });
+  const toolArc = await workRecords(factory).createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
   const contextOf = (library: Library): ArcVerbContext => ({ library, sessions: stubSessions(), project: library.name, session: "person:test", folder: "/work" });
   const run = async (family: string, name: string, input: Record<string, unknown>, context: ArcVerbContext): Promise<string> => {
     const verb = ARC_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
@@ -323,12 +323,12 @@ test("3.43 · question list and arc waits with --project all read every library 
   await factory.markFactory();
   const product = await storytree.openProject(productName);
   await product.recordFactory(factoryName);
-  const siteArc = await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
-  const siteQuestion = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
-  const domain = await product.addIncrement({ arc: siteArc.id, title: "Domain", objective: "Domain", body: "…" });
-  await product.addWaitFor(domain.id, { releaser: "owner", note: "Buy the domain", why: "the site needs it" });
-  const toolArc = await factory.createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
-  const toolQuestion = await factory.raiseQuestion({ arc: toolArc.id, ...ASK, title: "Which runner?" });
+  const siteArc = await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
+  const siteQuestion = await workRecords(product).raiseQuestion({ arc: siteArc.id, ...ASK });
+  const domain = await workRecords(product).addIncrement({ arc: siteArc.id, title: "Domain", objective: "Domain", body: "…" });
+  await workRecords(product).addWaitFor(domain.id, { releaser: "owner", note: "Buy the domain", why: "the site needs it" });
+  const toolArc = await workRecords(factory).createArc({ title: "The factory's tooling", intent: "Tools", endState: "Tooled" });
+  const toolQuestion = await workRecords(factory).raiseQuestion({ arc: toolArc.id, ...ASK, title: "Which runner?" });
   const context: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work", writer: { actor: "person:test" } };
   const run = async (family: string, name: string, input: Record<string, unknown>): Promise<string> => {
     const verb = ARC_FAMILIES.find((one) => one.name === family)!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
@@ -371,13 +371,13 @@ test("3.63 · question prediction and question deviation read the factory's libr
   const product = await storytree.openProject(productName);
   await product.recordFactory(factoryName);
   await storytree.openProject(outsideName);
-  const siteArc = await product.createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
-  const predicted = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
-  await product.predictQuestion(predicted.id, { pick: 2, confidence: "high", why: "SES is the cheaper by far" });
-  const settled = await product.raiseQuestion({ arc: siteArc.id, ...ASK });
-  await product.predictQuestion(settled.id, { pick: 1, confidence: "high", why: "Simplest" });
-  await product.settleQuestion(settled.id, { answer: "Mailgun" });
-  await product.scoreQuestion(settled.id, { prediction: "match", recommendation: "match", by: "lane" });
+  const siteArc = await workRecords(product).createArc({ title: "Ricky's site goes live", intent: "Ship it", endState: "It is live" });
+  const predicted = await workRecords(product).raiseQuestion({ arc: siteArc.id, ...ASK });
+  await workRecords(product).predictQuestion(predicted.id, { pick: 2, confidence: "high", why: "SES is the cheaper by far" });
+  const settled = await workRecords(product).raiseQuestion({ arc: siteArc.id, ...ASK });
+  await workRecords(product).predictQuestion(settled.id, { pick: 1, confidence: "high", why: "Simplest" });
+  await workRecords(product).settleQuestion(settled.id, { answer: "Mailgun" });
+  await workRecords(product).scoreQuestion(settled.id, { prediction: "match", recommendation: "match", by: "lane" });
   const fromFactory: ArcVerbContext = { library: factory, sessions: stubSessions(), project: factoryName, session: "person:test", folder: "/work" };
   const run = async (name: string, input: Record<string, unknown>): Promise<string> => {
     const verb = ARC_FAMILIES.find((one) => one.name === "question")!.verbs.find((one) => "name" in one.command && one.command.name === name) as Verb<VerbInputs, ArcVerbContext>;
@@ -395,9 +395,9 @@ test("3.63 · question prediction and question deviation read the factory's libr
 
 test("3.56 · question new takes --replaces a,b and --answers <note> and the raised question carries them; a bad id is refused and nothing is raised", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const earlier = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const fyi = await library.recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const earlier = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const fyi = await workRecords(library).recordFyi({ title: "A pull request opened", what: "It is open", about: "PR #31", by: "watcher" });
   const note = "voice.note_0123456789ab";
 
   const raised = await run("new", { ...ASK, arc: arc.id, replaces: `${earlier.id},${fyi.id}`, answers: note, hold: [] });
@@ -405,7 +405,7 @@ test("3.56 · question new takes --replaces a,b and --answers <note> and the rai
   const fields = (await library.get(id))?.fields as { replaces?: string[]; answers?: string } | undefined;
   assert.deepEqual([fields?.replaces, fields?.answers], [[earlier.id, fyi.id], note]);
 
-  const count = (await library.list("question")).length;
+  const count = (await workRecords(library).listQuestions()).length;
   for (const [bad, input] of [
     ["question_000000000000", { replaces: "question_000000000000" }],
     ["nonsense", { replaces: `${earlier.id},nonsense` }],
@@ -414,17 +414,17 @@ test("3.56 · question new takes --replaces a,b and --answers <note> and the rai
   ] as const) {
     await assert.rejects(run("new", { ...ASK, arc: arc.id, hold: [], ...input }), (error: unknown) => error instanceof VerbRefusal && error.message.includes(bad), `refuses ${bad}`);
   }
-  assert.equal((await library.list("question")).length, count, "nothing was raised");
+  assert.equal((await workRecords(library).listQuestions()).length, count, "nothing was raised");
 });
 
 test("3.61 · question show lists, for an open question, the unheard FYIs read with it (12.34) under FYIs with it, not yet heard (n), each in fyi list's line form; a question with none, or a settled one, has no such section", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const open = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const bare = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which region?" });
-  const fyi = (title: string, about: string, at: string) => library.recordFyi({ title, what: `${title} happened\nand a second line`, about, by: "session:s", at });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const open = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const bare = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title: "Which region?" });
+  const fyi = (title: string, about: string, at: string) => workRecords(library).recordFyi({ title, what: `${title} happened\nand a second line`, about, by: "session:s", at });
   const heard = await fyi("Already heard", open.id, "2026-12-01T08:00:00.000Z");
-  await library.markFyisHeard([heard.id]);
+  await workRecords(library).markFyisHeard([heard.id]);
   const second = await fyi("Written second", open.id, "2026-12-01T10:30:00.000Z");
   const first = await fyi("Written first", open.id, "2026-12-01T09:15:00.000Z");
   await fyi("About something else", "PR #7", "2026-12-01T09:00:00.000Z");
@@ -435,15 +435,15 @@ test("3.61 · question show lists, for an open question, the unheard FYIs read w
   assert.ok(shown.includes(`FYIs with it, not yet heard (2):\n${line(first)}\n${line(second)}`), shown);
   assert.ok(!shown.includes(heard.id), "a heard FYI is not listed");
   assert.doesNotMatch(await run("show", { question: bare.id }), /FYIs with it/, "a question with none shows no section");
-  await library.settleQuestion(open.id, { answer: "Mailgun" });
+  await workRecords(library).settleQuestion(open.id, { answer: "Mailgun" });
   assert.doesNotMatch(await run("show", { question: open.id }), /FYIs with it/, "a settled question shows no section");
 });
 
 test("3.61 · question list --ready's prep-failed line ends (storytree question show <question> names them), not pointing at fyi list", async (t) => {
   const { library, run } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const failed = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const failure = await library.recordFyi({ title: "Question prep failed", what: "prep: the engine died", about: failed.id, by: "question prep launcher" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const failed = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const failure = await workRecords(library).recordFyi({ title: "Question prep failed", what: "prep: the engine died", about: failed.id, by: "question prep launcher" });
 
   const ready = await run("list", { arc: undefined, ready: true });
   assert.ok(ready.split("\n").includes(`Prep failed, unheard: ${failure.id} (storytree question show <question> names them).`), ready);
@@ -467,11 +467,11 @@ const theRule = (library: Library, title = "Send through Mailgun", number?: numb
 
 test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> retires the question as the prep's and names the rule and the increments released; a question question retire retires is not recorded as the prep's", async (t) => {
   const { library, context } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
-  const plain = await library.raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
+  const plain = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title: "Which sender?" });
   const rule = await theRule(library);
-  const hold = async (title: string, on: string) => library.addIncrement({ arc: arc.id, title, objective: "Build it", body: "Steps.", heldOn: [on] });
+  const hold = async (title: string, on: string) => workRecords(library).addIncrement({ arc: arc.id, title, objective: "Build it", body: "Steps.", heldOn: [on] });
   const form = await hold("Email form", question.id);
   const receipt = await hold("Receipt email", question.id);
   const other = await hold("Sender name", plain.id);
@@ -480,11 +480,11 @@ test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> r
   for (const named of [question.id, rule.id, form.id, receipt.id]) assert.ok(answer.includes(named), `the answer names ${named}: ${answer}`);
   assert.ok(!answer.includes(other.id), answer);
   assert.equal(await library.get(question.id), null);
-  assert.deepEqual(await library.heldOnQuestion(form.id), []);
+  assert.deepEqual(await workRecords(library).heldOnQuestion(form.id), []);
 
   await typed(context, "retire", [plain.id], { reason: "His rule names the mailer" });
   assert.deepEqual(
-    (await library.questionsRetiredByRule()).map(({ id, rule: cited, why }) => ({ id, rule: cited, why })),
+    (await workRecords(library).questionsRetiredByRule()).map(({ id, rule: cited, why }) => ({ id, rule: cited, why })),
     [{ id: question.id, rule: rule.id, why: "His rule names the mailer" }],
   );
   const last = (await library.history({ id: question.id })).at(-1)!;
@@ -493,10 +493,10 @@ test("3.66 · question retire-by-rule <question> --rule <decision> --why <why> r
 
 test("3.66 · question retire-by-rule refuses, writing nothing, while another live session is putting the question to the owner, and allows the caller's own presenting", async (t) => {
   const { library, context } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   const rule = await theRule(library);
-  const held = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps.", heldOn: [question.id] });
+  const held = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build it", body: "Steps.", heldOn: [question.id] });
   const presentedBy = (session: string): ArcVerbContext => ({
     ...context,
     session: "claude-prep",
@@ -514,7 +514,7 @@ test("3.66 · question retire-by-rule refuses, writing nothing, while another li
     (error: unknown) => error instanceof VerbRefusal && error.message.includes(question.id) && /being put to|putting/i.test(error.message),
   );
   assert.deepEqual(await library.history(), history, "nothing was written");
-  assert.deepEqual(await library.heldOnQuestion(held.id), [question.id]);
+  assert.deepEqual(await workRecords(library).heldOnQuestion(held.id), [question.id]);
 
   const answer = await typed(presentedBy("claude-prep"), "retire-by-rule", [question.id], given);
   assert.ok(answer.includes(held.id), answer);
@@ -523,8 +523,8 @@ test("3.66 · question retire-by-rule refuses, writing nothing, while another li
 
 test("3.66 · question retire-by-rule prints the library's refusal of a rule that is not the owner's, or of a question that is not there, writing nothing", async (t) => {
   const { library, context } = await opened(t);
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const question = await library.raiseQuestion({ arc: arc.id, ...ASK });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK });
   const rule = await theRule(library);
   const agents = await library.recordDecision({ status: "accepted", title: "Retry twice", text: "Twice." });
 
@@ -556,11 +556,11 @@ test("3.67 · question retired-by-rule [--project <project|all>] counts and list
 
   assert.equal(await typed(context, "retired-by-rule", []), "0 questions retired by the prep.");
   const retiredIn = async (library: Library, title: string, why: string, ruleTitle: string, number: number) => {
-    const arc = await library.createArc({ title: `Arc of ${title}`, intent: "Ship it", endState: "It is live" });
-    const question = await library.raiseQuestion({ arc: arc.id, ...ASK, title });
+    const arc = await workRecords(library).createArc({ title: `Arc of ${title}`, intent: "Ship it", endState: "It is live" });
+    const question = await workRecords(library).raiseQuestion({ arc: arc.id, ...ASK, title });
     const rule = await theRule(library, ruleTitle, number);
-    await library.retireQuestionByRule(question.id, { rule: rule.id, why });
-    const { at } = (await library.questionsRetiredByRule()).find(({ id }) => id === question.id)!;
+    await workRecords(library).retireQuestionByRule(question.id, { rule: rule.id, why });
+    const { at } = (await workRecords(library).questionsRetiredByRule()).find(({ id }) => id === question.id)!;
     const as = (named: string) => ({ id: question.id, entry: `  - ${question.id}  [${arc.id}]  ${title}\n      retired ${at} under ${named}: ${why}` });
     return { rule: rule.id, as };
   };
@@ -570,9 +570,9 @@ test("3.67 · question retired-by-rule [--project <project|all>] counts and list
   await factory.retire(sender.rule, "withdrawn");
   const inFactory = [mailer.as(`ADR-0042 Mail goes through Mailgun [${mailer.rule}]`), sender.as(sender.rule)];
   const inProduct = [region.as(`ADR-0007 Data stays in Europe [${region.rule}]`)];
-  const plainArc = await product.createArc({ title: "Plain", intent: "Ship it", endState: "It is live" });
-  const plain = await product.raiseQuestion({ arc: plainArc.id, ...ASK, title: "Which footer?" });
-  await product.retireQuestion(plain.id, "asked in error");
+  const plainArc = await workRecords(product).createArc({ title: "Plain", intent: "Ship it", endState: "It is live" });
+  const plain = await workRecords(product).raiseQuestion({ arc: plainArc.id, ...ASK, title: "Which footer?" });
+  await workRecords(product).retireQuestion(plain.id, "asked in error");
 
   const holds = (text: string, entries: typeof inFactory, absent: typeof inFactory): void => {
     for (const { entry } of entries) assert.ok(text.includes(entry), `lists ${entry}: ${text}`);

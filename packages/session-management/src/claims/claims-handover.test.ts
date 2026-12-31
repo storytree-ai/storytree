@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readClaim, readClaims } from "../index.js";
+import { queueOf } from "@storytree/leases";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
+import type { ActivityLog, LogReads } from "../activity/index.js";
 import { closeOut, readSessions } from "../sessions/index.js";
 import { claim, claimAll, claimClearingOwnerWait, claimRefusal, closed, closeRefusal, holdForPull, letGo, recordQueueRed, recordRed, recordRerun, release, type MergeWatch } from "./index.js";
 import { endMergedClaims } from "./merges.js";
+import { STANDING_CLAIMS } from "./standing.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { withWorld, arcOf, statusOf, clockPastLastLine } from "../testing/claims-world.js";
 
@@ -94,7 +98,7 @@ test("5.68 an increment that waits on a capability's claim is not held by the cl
     const work = await park("email form", [emailForm]);
     assert.ok((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok);
     assert.ok((await claim(as("A", { branch: "feature/signup" }), emailForm, "building the email form")).ok);
-    await library.addWait(work, emailForm, "refused: another session holds it");
+    await workRecords(library).addWait(work, emailForm, "refused: another session holds it");
     await holdForPull(as("C"), "A", 12, "feature/signup");
 
     const fixer = as("D", { branch: "feature/signup" });
@@ -173,7 +177,7 @@ test("5.56 a hand-over also holds the session's claims on the handed increment, 
     const other = as("A", { branch: "claude/increment-reset" });
     assert.ok((await claim(other, reset, "driving the reset link")).ok);
     assert.ok((await claim(other, resetLink, "building the reset link")).ok);
-    await library.pendChange(lane, { record: emailForm, fields: { title: "Address form" } });
+    await workRecords(library).pendChange(lane, { record: emailForm, fields: { title: "Address form" } });
 
     assert.deepEqual(await holdForPull(as("C"), "A", 12, "claude/compassionate-babbage-r9i7pv", lane), [lane, emailForm, passwordReset]);
     assert.deepEqual((await readClaims(log, project)).map(({ increment, capability, session, branch }) => [increment ?? capability, session, branch]), [
@@ -215,7 +219,7 @@ test("5.61 letting go of a merged pull request applies each held increment's pen
     const { park } = await arcOf(library);
     const work = await park("email form", [emailForm]);
     assert.ok((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok);
-    await library.pendChange(work, { record: emailForm, fields: { title: "Address form" } });
+    await workRecords(library).pendChange(work, { record: emailForm, fields: { title: "Address form" } });
     await holdForPull(as("C"), "A", 12, "feature/signup");
 
     const failing = { ...as("C"), library: { ...library, applyPending: async () => { throw new Error("library unreachable"); } } as typeof library };
@@ -232,7 +236,7 @@ test("5.61 letting go of a merged pull request applies each held increment's pen
 
     const reset = await park("password reset", [passwordReset]);
     assert.ok((await claim(as("B", { branch: "feature/reset" }), reset, "driving the reset")).ok);
-    await library.pendChange(reset, { record: passwordReset, fields: { title: "Reset link" } });
+    await workRecords(library).pendChange(reset, { record: passwordReset, fields: { title: "Reset link" } });
     await holdForPull(as("C"), "B", 13, "feature/reset");
     await letGo(as("C"), 13, "PR #13 closed without merging");
     assert.notEqual(((await library.get(passwordReset))?.fields as { title?: string } | undefined)?.title, "Reset link", "a let-go that is no merge applies nothing");
@@ -244,7 +248,7 @@ test("5.61 letting go of a merged pull request also applies the pending plan cha
     const { park } = await arcOf(library);
     const work = await park("email form", [emailForm]);
     assert.ok((await claim(as("A", { branch: "feature/signup" }), work, "driving the email form")).ok);
-    await library.pendChange(work, { record: emailForm, fields: { title: "Address form" } });
+    await workRecords(library).pendChange(work, { record: emailForm, fields: { title: "Address form" } });
     await holdForPull(as("C"), "A", 12, "feature/signup");
     await clockPastLastLine(log, project, 20, "the clock to pass the held claim, so a merge now comes after it");
     const merges: MergeWatch = { mergedPulls: async () => [{ number: 12, mergedAt: new Date().toISOString() }], everyMs: 0 };
@@ -409,7 +413,7 @@ test("5.55 · an increment this session already holds counts as taken in a claim
     const [held, blocker] = [await park("email form", [emailForm]), await park("design")];
     assert.ok((await claim(as("A"), held, "building the email form")).ok);
     await log.append(project, { session: "A", harness: "claude-code", source: "hook", kind: "session-ended", reason: "other" });
-    await library.addWait(held, blocker, "the design comes first");
+    await workRecords(library).addWait(held, blocker, "the design comes first");
     assert.equal((await readClaim(log, project, held))?.holder, "idle", "quiet before the call");
 
     const taken = await claimAll(as("A"), [held, emailForm], "building the email form");
@@ -423,32 +427,223 @@ test("5.55 · an increment this session already holds counts as taken in a claim
   });
 });
 
+function countingWhoHolds(log: ActivityLog): () => number {
+  let count = 0;
+  const counted = <Reads extends LogReads>(reads: Reads): Reads => ({
+    ...reads,
+    read: (query: Parameters<LogReads["read"]>[0]) => {
+      if (query.text === STANDING_CLAIMS.text) count += 1;
+      return reads.read(query);
+    },
+  });
+  const reading = log.reading.bind(log);
+  const locked = log.locked.bind(log);
+  log.reading = (project) => counted(reading(project));
+  log.locked = (project, work) => locked(project, (inside) => work(counted(inside)));
+  return () => count;
+}
+
+test("5.139 · one call claiming seven free capabilities holds all seven and reads who holds what, outside the claim lock and under it together, no more often than a claim of one", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign in" });
+    const seven = [passwordReset];
+    for (const title of ["Sign-in form", "Sign-out", "Session cookie", "Remember me", "Locked account", "Audit line"]) {
+      seven.push((await library.addCapability({ title, story: story.id })).id);
+    }
+    const reads = countingWhoHolds(log);
+
+    const single = await claim(as("B"), emailForm, "building the email form");
+    const forOne = reads();
+    const several = await claimAll(as("A"), seven, "building sign-in");
+    const forSeven = reads() - forOne;
+
+    assert.ok(single.ok, JSON.stringify(single));
+    assert.ok(several.ok, JSON.stringify(several));
+    assert.deepEqual((await readClaims(log, project)).filter(({ session }) => session === "A").map(({ capability }) => capability).sort(), [...seven].sort());
+    assert.ok(forSeven <= forOne, `who holds what was read ${forSeven} times for seven capabilities and ${forOne} times for one`);
+  });
+});
+
+async function leasesOn(log: ActivityLog, project: string, id: string): Promise<{ session: string | undefined; reason: string }[]> {
+  return (await queueOf(await log.leases(), `claim:${project}/${id}`)).map(({ session, reason }) => ({ session, reason }));
+}
+
+async function linesAfter(log: ActivityLog, project: string, cursor: number) {
+  return (await log.since(project, cursor)).lines.map((line) => [line.kind, line.session, "capability" in line ? line.capability : undefined, "holder" in line ? line.holder : undefined]);
+}
+
+test("5.139 · a claim of several refused at its last id, held by another live session, writes one claim-refused line and no claimed or released line, and leaves the claiming session no lease on any of them", async () => {
+  await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+    const story = await library.addStory({ title: "Visitor can sign in" });
+    const signIn = (await library.addCapability({ title: "Sign-in form", story: story.id })).id;
+    const [first, middle, last] = [emailForm, passwordReset, signIn].sort() as [string, string, string];
+    assert.ok((await claim(as("B"), last, "fixing the last one")).ok);
+    const { cursor } = await log.since(project, 0);
+
+    const refused = await claimAll(as("A"), [last, middle, first], "building sign-up");
+
+    assert.ok(!refused.ok && refused.id === last && refused.refusal.refused === "held", JSON.stringify(refused));
+    assert.deepEqual(await linesAfter(log, project, cursor), [["claim-refused", "A", last, "B"]]);
+    assert.deepEqual(await leasesOn(log, project, first), []);
+    assert.deepEqual(await leasesOn(log, project, middle), []);
+    assert.deepEqual(await leasesOn(log, project, last), [{ session: "B", reason: "fixing the last one" }]);
+  });
+});
+
+function intercepting(log: ActivityLog, overrides: Partial<ActivityLog>): ActivityLog {
+  return new Proxy(log, {
+    get(target, property) {
+      if (property in overrides) return overrides[property as keyof ActivityLog];
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+function failingClaimedLine(log: ActivityLog, project: string, id: string): ActivityLog {
+  const fail = (line: Parameters<ActivityLog["append"]>[1]): void => {
+    if (line.kind === "claimed" && line.capability === id) throw new Error("the claimed line could not be written");
+  };
+  return intercepting(log, {
+    append: async (name, line, options) => {
+      fail(line);
+      return log.append(name, line, options);
+    },
+    locked: (name, work) => log.locked(name, (inside) => work({
+      ...inside,
+      append: async (line) => {
+        fail(line);
+        return inside.append(line);
+      },
+    })),
+  });
+}
+
+function failingLease(log: ActivityLog, project: string, id: string): ActivityLog {
+  const bound = <Target extends object>(target: Target, overrides: Record<string, unknown>): Target => new Proxy(target, {
+    get(of, property) {
+      if (typeof property === "string" && property in overrides) return overrides[property];
+      const value = Reflect.get(of, property, of) as unknown;
+      return typeof value === "function" ? value.bind(of) : value;
+    },
+  });
+  return intercepting(log, {
+    leases: async () => {
+      const pool = await log.leases();
+      return bound(pool, {
+        connect: async () => {
+          const client = await pool.connect();
+          return bound(client, {
+            query: async (text: string, values?: unknown[]) => {
+              if (values?.includes(`claim:${project}/${id}`)) throw new Error("the lease could not be taken");
+              return client.query(text, values);
+            },
+          });
+        },
+      });
+    },
+  });
+}
+
+for (const [what, failing, message] of [
+  ["claimed line", failingClaimedLine, /the claimed line could not be written/],
+  ["lease", failingLease, /the lease could not be taken/],
+] as const) {
+  test(`5.139 · a claim of several whose last ${what} fails throws that error and leaves no claimed line and no lease from the call, while a capability the session held before it stays held with its lease`, async () => {
+    await withWorld(async ({ log, library, project, emailForm, passwordReset, as }) => {
+      const story = await library.addStory({ title: "Visitor can sign in" });
+      const signIn = (await library.addCapability({ title: "Sign-in form", story: story.id })).id;
+      const signOut = (await library.addCapability({ title: "Sign-out", story: story.id })).id;
+      const [held, second, third, last] = [emailForm, passwordReset, signIn, signOut].sort() as [string, string, string, string];
+      assert.ok((await claim(as("A"), held, "claimed before the call")).ok);
+      const { cursor } = await log.since(project, 0);
+
+      await assert.rejects(claimAll(as("A", { log: failing(log, project, last) }), [last, third, held, second], "building sign-up"), message);
+
+      assert.deepEqual((await linesAfter(log, project, cursor)).filter(([kind]) => kind === "claimed"), []);
+      assert.deepEqual((await readClaims(log, project)).map(({ capability, session }) => [capability, session]), [[held, "A"]]);
+      assert.deepEqual(await leasesOn(log, project, held), [{ session: "A", reason: "claimed before the call" }]);
+      for (const id of [second, third, last]) assert.deepEqual(await leasesOn(log, project, id), [], id);
+    });
+  });
+}
+
+for (const [kind, later] of [
+  ["unknown-capability", async () => ({ id: "capability_zzzzzzzzzzzz", names: "capability_zzzzzzzzzzzz" })],
+  ["closed", async (library) => {
+    const { park } = await arcOf(library);
+    const done = await park("done work");
+    await workRecords(library).closeIncrement(done, { pr: "#9", disposition: "landed" });
+    return { id: done, names: done };
+  }],
+  ["waiting", async (library) => {
+    const { park } = await arcOf(library);
+    const [waiter, blocker] = [await park("email form"), await park("design")];
+    await workRecords(library).addWait(waiter, blocker, "the design comes first");
+    return { id: waiter, names: blocker };
+  }],
+] as [string, (library: Parameters<typeof arcOf>[0]) => Promise<{ id: string; names: string }>][]) {
+  test(`5.139 · a claim of a free capability and a later-sorting id refused as ${kind} answers that refusal at that id, writes no line and leaves neither held nor leased`, async () => {
+    await withWorld(async ({ log, library, project, emailForm, as }) => {
+      const { id, names } = await later(library);
+      const { cursor } = await log.since(project, 0);
+
+      const refused = await claimAll(as("A"), [id, emailForm], "building sign-up");
+
+      assert.ok(!refused.ok, JSON.stringify(refused));
+      const { refusal } = refused;
+      const named = refusal.refused === "waiting" ? refusal.waits.map(({ on }) => on)
+        : refusal.refused === "closed" ? [refusal.increment]
+        : refusal.refused === "unknown-capability" ? [refusal.capability]
+        : [];
+      assert.deepEqual([refused.id, refusal.refused, named], [id, kind, [names]]);
+      assert.deepEqual(await linesAfter(log, project, cursor), []);
+      assert.deepEqual(await readClaims(log, project), []);
+      assert.deepEqual(await leasesOn(log, project, emailForm), []);
+      assert.deepEqual(await leasesOn(log, project, id), []);
+    });
+  });
+}
+
+test("5.139 · a claim of several with an earlier id held by another live session and a later unknown one answers the held one", async () => {
+  await withWorld(async ({ log, project, emailForm, as }) => {
+    assert.ok((await claim(as("B"), emailForm, "building the email form")).ok);
+    const { cursor } = await log.since(project, 0);
+
+    const refused = await claimAll(as("A"), ["capability_zzzzzzzzzzzz", emailForm], "building sign-up");
+
+    assert.ok(!refused.ok && refused.refusal.refused === "held", JSON.stringify(refused));
+    assert.deepEqual([refused.id, refused.refusal.holder.session], [emailForm, "B"]);
+    assert.deepEqual(await linesAfter(log, project, cursor), [["claim-refused", "A", emailForm, "B"]]);
+  });
+});
+
 test("5.57 a session clearing an owner wait to finish the increment itself claims it first, through that wait, so it holds it from the clear until the close; anything else still holding it refuses the claim and leaves the wait standing", async () => {
   await withWorld(async ({ log, project, library, as }) => {
     const { arc, park } = await arcOf(library);
     const install = await park("real install");
-    await library.addWaitFor(install, { releaser: "owner", note: "run the install on the old laptop", why: "it unblocks the work" });
+    await workRecords(library).addWaitFor(install, { releaser: "owner", note: "run the install on the old laptop", why: "it unblocks the work" });
 
     const cleared = await claimClearingOwnerWait(as("A"), install, "finishing the install");
     assert.ok(cleared.ok, JSON.stringify(cleared));
-    assert.deepEqual(await library.waitsFor(install), [], "the owner wait is cleared");
+    assert.deepEqual(await workRecords(library).waitsFor(install), [], "the owner wait is cleared");
     assert.equal((await readClaim(log, project, install))?.session, "A", "A holds it the moment the wait is gone, so a dispatcher skips it");
     assert.equal(await statusOf(library, arc, install), "active");
     const late = await claim(as("B"), install, "a pool lane");
     assert.ok(!late.ok && late.refused === "held", "a lane started in between is refused");
 
-    await library.closeIncrement(install, { pr: "#9", disposition: "landed" });
+    await workRecords(library).closeIncrement(install, { pr: "#9", disposition: "landed" });
     await closed(as("A"), install, "landed");
     assert.equal(await readClaim(log, project, install), undefined, "the close ends the claim");
 
     const held = await park("held elsewhere");
-    await library.addWaitFor(held, { releaser: "owner", note: "sign in", why: "it unblocks the work" });
+    await workRecords(library).addWaitFor(held, { releaser: "owner", note: "sign in", why: "it unblocks the work" });
     const blocker = await park("blocker");
-    await library.addWait(held, blocker, "it needs the blocker");
+    await workRecords(library).addWait(held, blocker, "it needs the blocker");
     const refused = await claimClearingOwnerWait(as("A"), held, "finishing it");
     assert.ok(!refused.ok && refused.refused === "waiting");
     assert.deepEqual(refused.waits.map(({ on }) => on), [blocker], "only what else holds it is named");
-    assert.equal((await library.waitsFor(held)).length, 1, "the owner wait stands");
+    assert.equal((await workRecords(library).waitsFor(held)).length, 1, "the owner wait stands");
     assert.equal(await readClaim(log, project, held), undefined);
   });
 });

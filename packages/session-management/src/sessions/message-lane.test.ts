@@ -6,6 +6,7 @@ import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/p
 
 import { openActivityLog } from "../activity/index.js";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { claim } from "../claims/claims.js";
 import { deliveryText, messageLane } from "./message-lane.js";
@@ -20,8 +21,8 @@ async function withLane(work: (on: { project: string; increment: string; log: Aw
   try {
     const library = await storytree.openProject(project);
     const story = await library.addStory({ title: "Visitor gets mail" });
-    const arc = await library.createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Send it", objective: "Send mail", body: "Promise: mail is sent." })).id;
+    const arc = await workRecords(library).createArc({ title: "Email", intent: "Send mail", endState: "Mail is sent", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Send it", objective: "Send mail", body: "Promise: mail is sent." })).id;
     await log.append(project, { session: "lane", harness, source: "hook", kind: "session-started" });
     const held = await claim({ log, library, project, session: "lane", harness }, increment, "build it");
     assert.equal(held.ok, true);
@@ -74,8 +75,8 @@ test("4.50 · A message that cannot reach a running pool lane is refused with th
     const from = (session: string) => ({ log, library, project, session });
     const steer = (session: string, text = "Use the SES client.", to = increment) => messageLane(from(session), { increment: to, mode: "steer", text });
 
-    const arc = (await library.list("arc"))[0]!.id;
-    const unheld = (await library.addIncrement({ arc, title: "Bounce it", objective: "See bounces", body: "Promise: bounces are seen." })).id;
+    const arc = (await workRecords(library).listArcs())[0]!.id;
+    const unheld = (await workRecords(library).addIncrement({ arc, title: "Bounce it", objective: "See bounces", body: "Promise: bounces are seen." })).id;
     assert.deepEqual(await steer("owner-terminal", "x", unheld), { ok: false, refused: "no-lane", increment: unheld });
     assert.deepEqual(await steer("owner-terminal", "   "), { ok: false, refused: "empty" });
 
@@ -114,9 +115,9 @@ test("4.66 · A note to a running pool lane keeps text another library instance 
         editIncrement: async (...given) => {
           if (!added) {
             added = true;
-            await other.editIncrement(increment, { appendBody: "Checked by hand.\n\n" });
+            await workRecords(other).editIncrement(increment, { appendBody: "Checked by hand.\n\n" });
           }
-          return library.editIncrement(...given);
+          return workRecords(library).editIncrement(...given);
         },
       };
       const now = new Date("2026-03-04T12:00:00.000Z");

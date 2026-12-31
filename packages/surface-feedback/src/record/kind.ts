@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { type FieldsOf, type Library, type SchemaRecord, type StoryRecordKind, type WriteOptions } from "@storytree/library";
-import { checkMessageLinks } from "@storytree/library/message-links";
+import { checkMessageLinks } from "@storytree/work-records";
 
 const nonEmpty = z.string().min(1);
 
@@ -71,7 +71,7 @@ declare module "@storytree/library" {
   }
 }
 
-export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", version: 1, schema }];
+export const feedbackKinds: readonly StoryRecordKind[] = [{ kind: "feedback", version: 1, get declaredIn() { return import.meta.url; }, schema }];
 
 export interface FeedbackRoute {
   readonly route: NonNullable<FieldsOf<"feedback">["route"]>;
@@ -106,7 +106,7 @@ export async function feedbackScreenshot(library: Pick<Library, "mediaFile">, id
   return (await library.mediaFile(id, element ? "element.jpg" : "screenshot.jpg"))?.bytes ?? null;
 }
 
-export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
+export async function routeFeedback(library: Pick<Library, "get" | "editStoryRecord" | "name">, id: string, route: FeedbackRoute, options: WriteOptions = {}): Promise<SchemaRecord<"feedback"> | null> {
   const note = await library.get(id);
   if (note?.type !== "feedback") return null;
   await checkMessageLinks(library, route);

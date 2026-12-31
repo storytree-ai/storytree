@@ -5,6 +5,7 @@ import { connect, type Library, type Storytree } from "@storytree/library";
 import { testServerUrl, uniqueProjectName, withTestClient } from "@storytree/library/testing/pg";
 import type { DoorWords, Verb, VerbInputs } from "@storytree/library/verbs";
 import { waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -58,8 +59,8 @@ function verbOf(family: "arc increment" | "question", name: string): Verb<VerbIn
 }
 
 async function queued(library: Library) {
-  const arc = await library.createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
-  const work = await library.addIncrement({ arc: arc.id, title: "Mail", objective: "Send", body: "…" });
+  const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship it", endState: "It is live" });
+  const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Mail", objective: "Send", body: "…" });
   return { arc: arc.id, increment: work.id };
 }
 
@@ -88,7 +89,7 @@ test("3.68 · `question new --hold` runs started together on one increment from 
     await startedTogether(project, () => contexts.map(async (context, index) =>
       verbOf("question", "new").act({ arc, title: `Which mailer ${index}?`, stakes: "Sign-up waits", statement: "Mailgun or SES?", context: "Both free", options: "Mailgun or SES", hold: [increment] } as never, context, WORDS)));
 
-    const asked = (await library.questions(arc)).map((question) => question.id);
+    const asked = (await workRecords(library).questions(arc)).map((question) => question.id);
     assert.equal(asked.length, COUNT);
     assert.deepEqual([...((await fieldsOf(library, increment)).heldOn ?? [])].sort(), asked.sort());
   });

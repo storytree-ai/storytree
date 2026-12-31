@@ -7,12 +7,11 @@ export const opensTheApp = (action: LagAction): boolean => action.perform.some((
 export interface StartFacts {
   smoke: boolean;
   startCheck: boolean;
-  callbackCheck: boolean;
   background: boolean;
 }
 
 export const recordsLag = (start: StartFacts, recorder?: string): boolean =>
-  !(start.smoke || start.startCheck || start.callbackCheck || recorder === "off");
+  !(start.smoke || start.startCheck || recorder === "off");
 
 export function startReading({ start, recorder, record }: { start: StartFacts; recorder?: string | undefined; record(readings: LagReading[]): Promise<void> }) {
   let over = !recordsLag(start, recorder) || start.background;

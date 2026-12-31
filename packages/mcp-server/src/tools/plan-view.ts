@@ -1,6 +1,8 @@
-import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type ArcMessage, type DayWindow, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
+import { ANCHOR_ID, anchorGaps, CONTRACT_PROOFS, wordAndWhy, type AnnotatedTree, type DecisionView, type HealthState, type Library, type NodeHealth } from "@storytree/library";
 import { oversizedSaid } from "@storytree/arc-surface/verbs";
 import { readClaims, readSessions } from "@storytree/session-management";
+import { inProject } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 import type { Answer, Call } from "./server.js";
 import { quoted } from "./text.js";
 
@@ -40,10 +42,13 @@ type Capability = Story["capabilities"][number];
 type PlanArc = AnnotatedTree["arcs"][number];
 type IncrementRow = { id: string; fields: { title: string; status: string } };
 type Plan = Awaited<ReturnType<typeof readPlan>>;
+type Door = ReturnType<typeof workRecords<Library>>;
+type ArcMessage = Awaited<ReturnType<Door["arcMessages"]>>[number];
+export type DayWindow = Parameters<Door["closedArcs"]>[0];
 
 async function readPlan({ library, log, project, quietMs }: PlanReading, closed: DayWindow | undefined) {
   const now = Date.now();
-  const arcRead = closed === undefined ? library.boardArcs({ from: dayOf(now, -1), to: dayOf(now, 1) }) : library.closedArcs(closed);
+  const arcRead = closed === undefined ? workRecords(library).boardArcs({ from: dayOf(now, -1), to: dayOf(now, 1) }) : workRecords(library).closedArcs(closed);
   const [tree, views, claims, inView, decisions] = await Promise.all([library.projectTree(), arcRead, readClaims(log, project, { quietMs }), readSessions(log, project, { quietMs, of: "in-view" }), library.decisions()]);
   const closedOn = new Map(views.map((view) => [view.arc.id, view.closed]));
   const arcs = tree.arcs.filter((arc) => closedOn.has(arc.id));
@@ -178,9 +183,9 @@ async function partAnswer(plan: Plan, library: Library, id: string, budget: numb
     if (capability !== undefined) return capabilityAnswer(plan, story, capability);
   }
   const arc = plan.tree.arcs.find((one) => one.id === id);
-  if (arc === undefined) return { text: `Nothing in the plan has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
+  if (arc === undefined) return { text: `Nothing${inProject(library.name)} has the id ${id}: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`, refused: true };
   const listed = plan.incrementsOf.get(id);
-  const [messages, view] = await Promise.all([library.arcMessages(id), listed === undefined ? library.arcView(id) : Promise.resolve(null)]);
+  const [messages, view] = await Promise.all([workRecords(library).arcMessages(id), listed === undefined ? workRecords(library).arcView(id) : Promise.resolve(null)]);
   const increments = listed ?? view?.increments ?? [];
   return {
     text: [...arcLines(plan, arc, increments), "", `Messages (${messages.length})`, ...messageLines(messages)].join("\n"),

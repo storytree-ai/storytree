@@ -1,4 +1,4 @@
-import type { DayWindow } from "@storytree/library";
+import type { DayWindow } from "../work-states/work-reads.js";
 
 export type ClosedRange = { preset: "today" | "yesterday" | "week" } | { from: string; to: string };
 

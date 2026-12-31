@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { runNode } from "@storytree/test-waits";
 
 import * as allocationRule from "./allocation-rule.ts";
 import * as capabilityList from "./capability-list.mjs";
@@ -107,13 +108,13 @@ test("13.8 · the git hooks the dev loop installs run check files that exist", (
   assertAtTheDoor(named);
 });
 
-test("13.8 · importing every file in src/door/ starts no program: no output, no exit code", () => {
+test("13.8 · importing every file in src/door/ starts no program: no output, no exit code", async () => {
   const files = readdirSync(path.join(ROOT, DOOR)).filter((name) => /\.(mjs|ts)$/.test(name) && !/\.test\.(mjs|ts)$/.test(name));
   assert.deepEqual(files.sort(), Object.keys(DOOR_MODULES).sort(), `${DOOR} holds exactly the door files this test imports`);
   assert.equal(process.exitCode, undefined);
   const urls = files.map((name) => pathToFileURL(path.join(ROOT, DOOR, name)).href);
   const script = 'for (const url of process.argv.slice(1)) await import(url); process.stdout.write(`imported ${process.exitCode ?? 0}`);';
-  const run = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script, ...urls], { cwd: ROOT, encoding: "utf8", timeout: 120_000 });
+  const run = await runNode(["--import", "tsx", "--input-type=module", "-e", script, ...urls], { cwd: ROOT, timeout: 120_000 });
   assert.equal(run.stderr, "");
   assert.equal(run.stdout, "imported 0");
   assert.equal(run.status, 0);

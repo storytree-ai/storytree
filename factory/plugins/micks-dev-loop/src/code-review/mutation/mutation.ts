@@ -12,14 +12,17 @@ import type { Storytree } from "@storytree/library";
 import { inTransaction, ledgerDatabase, writeReview, type HitRow } from "../ledger/ledger.js";
 import { briefText, outsideCheckouts, packageOf, reportedOf, type Brief, type Reviews, type Taken } from "../review/review.js";
 import { folderOf, PackageGraph, readPackages } from "./packages.js";
+import { measureLoaded } from "./loaded-files.js";
 import { heapCeilingMb, runSlots, TEST_HEAP_MB } from "./memory.js";
 import { SlotWait, slotWaitText } from "./slot-wait.js";
 import { creditedLimit, loadedByCache, ownFirst, restPasses, secondPass, withLoaded, type Later } from "./second-pass.js";
 import { judgeEachEdited, keepNamedWhole, movedInto, passingIn, STANDS_WHOLE } from "./edited.js";
 import { creditedOutcome, namePattern, probedIn, probeOf, probeRun, programOf, resultsIn, watchStop, type Planting, type ProbeReading, type ProbeTargets, type Unbroken } from "./probe.js";
-import { readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
+import { pythonTests, readCommandGraph, selectDownstream, testsNaming, type Reach } from "./reach.js";
 import { alive, TestPostgres } from "./test-postgres.js";
 import { OUT_OF_TIME, survivedSomeTests } from "./not-run.js";
+import { textAt } from "./old-text.js";
+import { reachUnknown, unreached } from "./unreached.js";
 
 export type { Reach } from "./reach.js";
 export { TestPostgres };
@@ -90,6 +93,7 @@ export interface Survivor {
   readonly pattern?: string;
   readonly damage: number;
   readonly untried?: true;
+  readonly measured?: readonly string[];
 }
 
 export interface MutationWeakening {
@@ -421,14 +425,6 @@ function addedTests(diff: string): string[] {
   return added;
 }
 
-function textAt(root: string, commit: string, file: string): string | undefined {
-  try {
-    return execFileSync("git", ["show", `${commit}:./${file}`], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
-  } catch {
-    return undefined;
-  }
-}
-
 const UNSEEN_LOAD = /(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\s*\(|(?<![.\w$])exec\s*\(|\bimport\s*\(\s*(?!["'][^"'`]*["']\s*[,)])/;
 
 export function unitOf(file: string): string | undefined {
@@ -746,25 +742,6 @@ function killBelow(pid: number): void {
   }
 }
 
-function loadedFiles(coverage: string, real: string): Set<string> {
-  const found = new Set<string>();
-  for (const name of readdirSync(coverage).filter((one) => one.endsWith(".json"))) {
-    try {
-      const { result: scripts, "source-map-cache": cache } = JSON.parse(readFileSync(path.join(coverage, name), "utf8")) as { result?: { url?: string }[]; "source-map-cache"?: Record<string, { data?: { sources?: string[] } }> };
-      for (const { url } of scripts ?? []) {
-        for (const at of [url, ...(url === undefined ? [] : (cache?.[url] ?? (url.startsWith("file:") ? cache?.[pathToFileURL(fileURLToPath(url)).href] : undefined))?.data?.sources ?? [])]) {
-          if (!at?.startsWith("file:")) continue;
-          const relative = path.relative(real, fileURLToPath(at));
-          if (!relative.startsWith("..") && !path.isAbsolute(relative)) found.add(relative.split(path.sep).join("/"));
-        }
-      }
-    } catch {
-      continue;
-    }
-  }
-  return found;
-}
-
 function defaultReach(root: string, breaks: readonly Break[], editing: readonly (readonly [string, number])[]): Reach {
   const packages = readPackages(root);
   const graph = new PackageGraph(packages);
@@ -784,7 +761,7 @@ function judgingOf(root: string, diff: string, editing: readonly (readonly [stri
       return fileBreaks(file, text, Array.from({ length: text.split("\n").length }, (_, index) => index + 1), arid);
     });
     const old = from === undefined ? undefined : textAt(root, from, test);
-    const moved = old === undefined ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
+    const moved = old == null ? [] : movedInto(test, old, readFileSync(path.join(root, test), "utf8"), added);
     return { test, at, old, moved, breaks: spread(all, share) };
   });
 }
@@ -827,32 +804,22 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
   const copy = copyCheckout(root, copied, scratch);
   const postgres = new TestPostgres(true, scratch);
   const scene = { root, copy, run, left, env: async () => ({ ...(await postgres.env()), ...options.env }), ...(options.machine === undefined ? {} : { machine: options.machine }) };
-  const measure = async (test: string, env: NodeJS.ProcessEnv): Promise<Set<string>> => {
-    const coverage = mkdtempSync(path.join(scratch, "st-mutation-coverage-"));
-    const found = new Set<string>();
-    try {
-      const result = await run(copy, [test], left(), { ...env, NODE_V8_COVERAGE: coverage });
-      if (!result.timedOut || left() > 0) unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
-      for (const one of loadedFiles(coverage, realpathSync(copy))) found.add(one);
-    } finally {
-      try {
-        rmSync(coverage, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      } catch {}
-    }
-    return found;
-  };
   const later: Later[] = [];
   const importing = new Set<string>();
-  const loadedBy = loadedByCache(left, async (test) => measure(test, { ...(await postgres.env()), ...options.env }));
+  const ran = (test: string, result: Awaited<ReturnType<TestRun>>) => unbroken.set(test, { passed: result.passed, ms: result.ms, passing: passingIn(test, result.passing), ...runEvidence(result) });
+  const loadedBy = loadedByCache(left, async (test) => measureLoaded(test, { ...(await postgres.env()), ...options.env }, { scratch, copy, changed: byFile.keys(), run, left, ran }));
   const changedTests = new Set([...editedTests(diff).keys(), ...addedTests(diff)]);
   try {
     for (const [file, planted] of byFile) {
       const damage = reach.damage(file);
       const imported = reach.tests(file);
       if (imported.length > 0) importing.add(file);
-      const tests = imported.length > 0 ? imported : await loadedBy(file, reach.candidates?.(file) ?? []);
-      if (tests.length === 0) {
-        survivors.push(...planted.map(({ line, source, what, pattern }) => ({ file, line, source, what, ...(pattern === undefined ? {} : { pattern }), damage, untried: true as const })));
+      const candidates = imported.length > 0 ? [] : reach.candidates?.(file) ?? [];
+      const tests = imported.length > 0 ? imported : await loadedBy(file, candidates);
+      if (tests === undefined || tests.length === 0) {
+        const unjudged = unreached(file, planted, { timedOut: tests === undefined, damage, candidates, python: () => pythonTests(root, file) });
+        notRun.push(...unjudged.notRun);
+        survivors.push(...unjudged.survivors);
         continue;
       }
       const env = { ...(await postgres.env()), ...options.env };
@@ -903,7 +870,7 @@ export async function mutationReport(root: string, diff: string, arid: readonly 
       later.push({ file, damage, tests: first, passing, missed, tried, passingOf, planting, rest, limitOf });
     }
     later.splice(0, later.length, ...await withLoaded(later, importing, reach.candidates, loadedBy));
-    caught += await restPasses(later, notRun);
+    caught += await restPasses(later, notRun, changedTests);
     for (const entry of later) {
       const result = await secondPass(entry, { reach, unbroken, counts });
       caught += result.caught;
@@ -1019,7 +986,7 @@ export function mutationText(report: MutationReport, folder?: string): string {
     ...(report.waitedMs === undefined ? [] : [`The report ${slotWaitText(report.waitedMs)}.`]),
     ...(report.survivors.length === 0 ? [] : [
       "Each survivor is recorded as a hit with this review, for the implementer to answer: add or fix a test that notices it, or reject it with a reason, which puts its line on the arid list. Not yours to judge; most damaging first:",
-      ...report.survivors.map((one) => `  ${one.file}:${one.line}  ${one.what}${learnedFrom(one)}${one.untried ? ", untried: no test reaches the file" : ""}  (${one.damage} file${one.damage === 1 ? "" : "s"} depend on it)\n    ${one.source}`),
+      ...report.survivors.map((one) => `  ${one.file}:${one.line}  ${one.what}${learnedFrom(one)}${one.untried ? `, untried: ${reachUnknown(one)}` : ""}  (${one.damage} file${one.damage === 1 ? "" : "s"} depend on it)\n    ${one.source}`),
     ]),
     ...report.notRun.map((one) => `  not run  ${one.file}:${one.line}: ${one.why}`),
     ...(report.leftOut ?? []).flatMap(({ file, tests }) => [
@@ -1048,7 +1015,7 @@ function learnedFrom(one: Survivor): string {
 }
 
 function survivorFound(one: Survivor, folder?: string): string {
-  return `mutation survivor${folder === undefined ? "" : ` in the checkout ${folder}`}: ${one.what}${learnedFrom(one)} on \`${one.source}\` ${one.untried ? "is reached by no test" : "was noticed by no test reaching the file"} (${one.damage} file${one.damage === 1 ? "" : "s"} depend on it); add or fix a test that notices it, and see it red against the break with \`quality kill <hit> <test file>\`, given this hit's number, or reject it to put the line on the arid list`;
+  return `mutation survivor${folder === undefined ? "" : ` in the checkout ${folder}`}: ${one.what}${learnedFrom(one)} on \`${one.source}\` ${one.untried ? `is untried: ${reachUnknown(one)}` : "was noticed by no test reaching the file"} (${one.damage} file${one.damage === 1 ? "" : "s"} depend on it); add or fix a test that notices it, and see it red against the break with \`quality kill <hit> <test file>\`, given this hit's number, or reject it to put the line on the arid list`;
 }
 
 type Pool = Awaited<ReturnType<typeof ledgerDatabase>>;

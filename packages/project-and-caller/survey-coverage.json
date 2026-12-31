@@ -15,24 +15,6 @@
   "2": 6,
   "8": 37
  },
- "src/identity/client.ts": {
-  "6": 170
- },
- "src/identity/command.ts": {
-  "6": 3
- },
- "src/identity/desktop.ts": {
-  "6": 119
- },
- "src/identity/session-store.ts": {
-  "6": 149
- },
- "src/identity/verbs.ts": {
-  "6": 4
- },
- "src/identity/workos-token.ts": {
-  "6": 42
- },
  "src/routing/local-handoff.ts": {
   "1": 173,
   "2": 5

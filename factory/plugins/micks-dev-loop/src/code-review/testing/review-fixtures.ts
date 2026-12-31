@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { Library } from "@storytree/library";
+import type { Library, WriteOptions } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import type { Brief, ReviewReturn } from "../index.js";
 
@@ -27,8 +28,8 @@ export async function plan(library: Library) {
   const first = await library.addContract({ capability: named.id, title: "1.1 · A bad email is refused", description: "No @, no account." });
   const second = await library.addContract({ capability: named.id, title: "1.2 · A good email is kept" });
   await library.addContract({ capability: other.id, title: "2.1 · A reset link expires" });
-  const arc = await library.createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Email form", objective: "Build the email form", body: "SECRET BREAKDOWN of how to build it", capabilities: [named.id] });
+  const arc = await workRecords(library).createArc({ title: "Launch sign-up", intent: "Ship sign-up", endState: "Visitors sign up", stories: [story.id] });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Email form", objective: "Build the email form", body: "SECRET BREAKDOWN of how to build it", capabilities: [named.id] });
   const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
   const tautology = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
   const skips = await library.writeKnowledge("check", { title: "Silent skip", description: "Tests that skip without saying so.", question: "Does any test skip silently?", enforces: [principle.id] });
@@ -50,11 +51,17 @@ export async function codeCheck(library: Library): Promise<string> {
   return (await library.writeKnowledge("check", { title: "Surface rebuilt by news", description: "A surface rebuilt on news it does not show.", question: "Does any surface rebuild itself on news it does not show?", enforces: [guardrail.id] })).id;
 }
 
-export const PLAN_DECISION = "A plan slice is reviewed when a lane claims an increment";
+export async function planDecision(library: Library): Promise<string> {
+  const fixed: WriteOptions & { readonly id: string } = { id: "decision_181eb2645edf" };
+  const { id } = await library.recordDecision({ status: "accepted", title: "Plans are read by their own reviewer", text: "D1. A claimed increment's plan is reviewed before its lane builds." }, fixed);
+  if (id !== fixed.id) throw new Error(`the plan decision was stored as ${id}, not under ${fixed.id}`);
+  return id;
+}
 
 export async function planCheck(library: Library): Promise<string> {
-  const decision = await library.writeKnowledge("principle", { title: `${PLAN_DECISION}, and its reviewer answers what it reads`, description: "A plan is reviewed before its lane builds.", statement: "A claimed increment's plan is reviewed before its lane builds.", why: "A plan too thin to judge sends a lane the wrong way.", howToApply: "Review the plan at the claim." });
-  return (await library.writeKnowledge("check", { title: "Plan names its surface", description: "A plan whose change can be seen says where.", question: "Does the plan leave a visible change with no surface named?", enforces: [decision.id] })).id;
+  const decision = await planDecision(library);
+  const principle = await library.writeKnowledge("principle", { title: "A visible change names its surface", description: "A plan says where a change is seen.", statement: "A plan names the surface its change is seen on.", why: "A change seen nowhere cannot be checked.", howToApply: "Name the surface in the plan." });
+  return (await library.writeKnowledge("check", { title: "Plan names its surface", description: "A plan whose change can be seen says where.", question: "Does the plan leave a visible change with no surface named?", enforces: [principle.id], links: [decision] })).id;
 }
 
 export interface PlanHit { part: string; found: string; to?: string; file?: string; line?: number }
@@ -113,4 +120,29 @@ export function cutNextLane(dir: string): () => void {
   writeFileSync(join(dir, LANE_FILE), "export const a = 1;\nexport const c = 3;\n");
   git("commit", "-qam", "this lane's change");
   return () => { git("checkout", "-q", first); };
+}
+
+export async function drivenStory(library: Library, capability: string, drives: readonly string[]): Promise<string[]> {
+  const { story } = (await library.get(capability))!.fields as { story: string };
+  await library.editStory(story, { title: "Library", guardrails: drives.map((check) => ({ check, trigger: "change" as const })) });
+  return drives.map((_, index) => `${story}#${index + 1}`);
+}
+
+export function drivenCheckout(): string {
+  const dir = branchCheckout();
+  writeFileSync(join(dir, "packages/library/src/capability.json"), JSON.stringify({ capability: "1 · Email form" }));
+  return dir;
+}
+
+export function judged(guardrail: string, verdict: "passed" | "failed" | "inconclusive", ...pictures: string[]) {
+  return { guardrail, verdict, ...(verdict === "passed" ? {} : { why: `the panel was judged ${verdict}` }), pictures, trace: "opened the panel" };
+}
+
+export function leftToDrives(review: ReviewReturn, left: Readonly<Record<string, { why: string; drives: readonly string[] }>>): ReviewReturn {
+  return { ...review, checks: review.checks.map((answer) => (answer.check in left ? { check: answer.check, unverified: left[answer.check]!.why, drives: left[answer.check]!.drives } : answer)) as never };
+}
+
+export function commitLane(dir: string, name: string): void {
+  writeFileSync(join(dir, LANE_FILE), `export const a = 1;\nexport const b = 2;\nexport const ${name} = 3;\n`);
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", name], { cwd: dir });
 }

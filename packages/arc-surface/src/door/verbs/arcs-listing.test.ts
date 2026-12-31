@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 
 import { connect, type Library, type SchemaRecord } from "@storytree/library";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import { holding, stubSessions } from "./testing/sessions.js";
 import { ARC_FAMILIES, type ArcVerbContext } from "./index.js";
@@ -33,9 +34,9 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   const story = await library.addStory({ title: "Visitor can sign up" });
   const form = await library.addCapability({ title: "Form", story: story.id });
   const checks = await library.addCapability({ title: "Checks", story: story.id });
-  const arc = await library.createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
-  const drain = await library.createArc({ title: "Drain", intent: "Route health", endState: "Nothing unrouted" });
-  const first = await library.addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "…", capabilities: [form.id] });
+  const arc = await workRecords(library).createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
+  const drain = await workRecords(library).createArc({ title: "Drain", intent: "Route health", endState: "Nothing unrouted" });
+  const first = await workRecords(library).addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "…", capabilities: [form.id] });
 
   const before = await library.history();
   let refusal = "";
@@ -46,7 +47,7 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   assert.ok(refusal.includes("queue it waiting on each it follows"), `the refusal says to queue it waiting: ${refusal}`);
   assert.deepEqual(await library.history(), before, "nothing was written");
 
-  const second = await library.addIncrement({ arc: drain.id, title: "Route the checks", objective: "Route them", body: "…", capabilities: [checks.id] });
+  const second = await workRecords(library).addIncrement({ arc: drain.id, title: "Route the checks", objective: "Route them", body: "…", capabilities: [checks.id] });
   const edit = verbOf("edit");
   const told = await edit.act({ increment: second.id, capabilities: `${checks.id},${form.id}` }, context, WORDS);
   assert.deepEqual(((await library.get(second.id))?.fields as { capabilities?: string[] }).capabilities, [checks.id, form.id], "the edit is written");
@@ -60,8 +61,8 @@ test("3.28 · `arc increment new` naming a capability another open increment lis
   assert.equal(again.text, `Edited increment ${second.id}.`, "a capability it already listed is not told of again");
 
   const label = await library.addCapability({ title: "Label", story: story.id });
-  await library.editIncrement(first.id, { capabilities: [form.id, label.id] });
-  const third = await library.addIncrement({ arc: drain.id, title: "Route the label", objective: "Route it", body: "…" });
+  await workRecords(library).editIncrement(first.id, { capabilities: [form.id, label.id] });
+  const third = await workRecords(library).addIncrement({ arc: drain.id, title: "Route the label", objective: "Route it", body: "…" });
   const both = (await edit.act({ increment: third.id, capabilities: `${form.id},${label.id}` }, context, WORDS)).text.split("\n");
   assert.ok(both.some((line) => line.includes(first.id) && line.includes(`${form.id}, ${label.id} are also`)), `two capabilities another lists are told together: ${both.join("\n")}`);
 });
@@ -74,8 +75,8 @@ test("library 10.82 · `arc increment edit` of an increment another live session
   const form = await library.addCapability({ title: "Form", story: story.id });
   const mail = await library.addCapability({ title: "Mail", story: story.id });
   const page = await library.addCapability({ title: "Page", story: story.id });
-  const arc = await library.createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
-  const work = await library.addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", capabilities: [form.id, mail.id] });
+  const arc = await workRecords(library).createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
+  const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", capabilities: [form.id, mail.id] });
   sessions.hold(holding({ session: "holder", label: "driving the form", reason: "driving the form", increment: work.id }));
   const edit = verbOf("edit");
   const fieldsOf = async () => (await library.get(work.id))?.fields as { body?: string; capabilities?: string[] };
@@ -102,13 +103,13 @@ test("library 10.82 · `arc increment edit` of an increment another live session
 
 test("3.53 · arc show ends with live messages oldest first, each kind, different source project and full text, and prints From note beneath the arc and each listed open or closed increment and open or settled question a message routed to", async (t) => {
   const { library, project } = await aProject(t);
-  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages and sources are visible" });
-  const increment = await library.addIncrement({ arc: arc.id, title: "Read them", objective: "Show messages", body: "Red then green" });
-  const closedIncrement = await library.addIncrement({ arc: arc.id, title: "Read them all", objective: "Show every message", body: "Done" });
-  await library.closeIncrement(closedIncrement.id, { disposition: "landed", note: "Messages shown" });
-  const question = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which?", context: "Two.", options: "First or second." });
-  const settledQuestion = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target?", context: "Two.", options: "First or second." });
-  await library.settleQuestion(settledQuestion.id, { answer: "The second." });
+  const arc = await workRecords(library).createArc({ title: "Routed work", intent: "Read messages", endState: "Messages and sources are visible" });
+  const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Read them", objective: "Show messages", body: "Red then green" });
+  const closedIncrement = await workRecords(library).addIncrement({ arc: arc.id, title: "Read them all", objective: "Show every message", body: "Done" });
+  await workRecords(library).closeIncrement(closedIncrement.id, { disposition: "landed", note: "Messages shown" });
+  const question = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which?", context: "Two.", options: "First or second." });
+  const settledQuestion = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target?", context: "Two.", options: "First or second." });
+  await workRecords(library).settleQuestion(settledQuestion.id, { answer: "The second." });
   const feedback = {
     id: "feedback_000000000201",
     type: "feedback",
@@ -175,7 +176,7 @@ test("3.53 · arc show ends with live messages oldest first, each kind, differen
 
 test("3.54 · arc show lists an FYI placed on the arc among its messages as fyi, with its title and what happened as its text", async (t) => {
   const { library, project } = await aProject(t);
-  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const arc = await workRecords(library).createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
   const fyi = {
     id: "fyi_000000000401",
     type: "fyi",
@@ -203,10 +204,10 @@ test("3.54 · arc show lists an FYI placed on the arc among its messages as fyi,
 
 test("3.55 · arc show lists a question on the arc among its messages as question, its text its title, lifecycle and statement, then for a settled one its answer; a voice note answering a question says which question it replies to", async (t) => {
   const { library, project } = await aProject(t);
-  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
-  const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
-  const toSettle = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
-  await library.settleQuestion(toSettle.id, { answer: "The second." });
+  const arc = await workRecords(library).createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const open = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+  const toSettle = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+  await workRecords(library).settleQuestion(toSettle.id, { answer: "The second." });
   const settled = await library.get(toSettle.id);
   assert.ok(settled !== null, "the settled question is read back");
   const reply = {
@@ -241,9 +242,9 @@ test("3.55 · arc show lists a question on the arc among its messages as questio
 
 test("3.62 · arc show prints an FYI read with an open question beneath that question's message, as With: its id, title and what happened, never as its own message", async (t) => {
   const { library, project } = await aProject(t);
-  const arc = await library.createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
-  const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
-  const next = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+  const arc = await workRecords(library).createArc({ title: "Routed work", intent: "Read messages", endState: "Messages are visible" });
+  const open = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+  const next = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
   const fyi = (id: string, title: string, what: string) => ({
     id,
     type: "fyi",
@@ -282,8 +283,8 @@ test("3.65 · `arc increment edit --links` names by id each of the links it drop
     (await library.addStory({ title: "Visitor can sign out" })).id,
     (await library.addStory({ title: "Visitor can reset a password" })).id,
   ];
-  const arc = await library.createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
-  const work = await library.addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", links: [first, kept, second] });
+  const arc = await workRecords(library).createArc({ title: "Signup", intent: "Ship signup", endState: "Signup is live" });
+  const work = await workRecords(library).addIncrement({ arc: arc.id, title: "Route the form", objective: "Route it", body: "Red then green", links: [first, kept, second] });
   const edit = verbOf("edit");
   const linksOf = async () => ((await library.get(work.id))?.fields as { links?: string[] }).links;
 

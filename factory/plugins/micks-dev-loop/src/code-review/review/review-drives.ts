@@ -1,5 +1,5 @@
 import { elsewhere } from "./loop.js";
-import type { DrivesBrief, DrivesReturn, Failed, Inconclusive, Main, OnMain, TakenRow, Verdict } from "./review-types.js";
+import type { DrivesBrief, DrivesReturn, Failed, Inconclusive, Main, OnMain, PassedDrive, TakenRow, Verdict } from "./review-types.js";
 
 export const AWAITS = "awaits its drive agent";
 
@@ -46,7 +46,8 @@ export function driveRefusals(brief: DrivesBrief, row: TakenRow, answers: Drives
     problems.push(answered && row.brief.guardrails?.some((drive) => drive.id === id) ? `drive ${id} is already answered: review ${brief.review} judged it passed or failed` : `drive ${id} is not in the brief`);
   }
   for (const answer of given) {
-    const { guardrail } = answer;
+    const { guardrail, minutes } = answer;
+    if (brief.drives.some((drive) => drive.id === guardrail && drive.words !== undefined) && !(typeof minutes === "number" && minutes > 0)) problems.push(`drive ${guardrail} gives no minutes: give the minutes it took, a number above zero`);
     if ("fault" in answer && !("verdict" in answer)) {
       if (typeof answer.fault !== "string" || answer.fault.trim() === "") problems.push(`drive ${guardrail} could not run and the drive agent does not say why`);
       continue;
@@ -84,6 +85,13 @@ export function failedIn(row: TakenRow): (readonly string[])[] {
   return (row.brief.guardrails ?? []).flatMap(({ id }) => {
     const verdict = verdictIn(row, id);
     return verdict?.verdict === "failed" ? [verdict.pictures] : [];
+  });
+}
+
+export function passedIn(row: TakenRow): PassedDrive[] {
+  return (row.brief.guardrails ?? []).flatMap(({ id }) => {
+    const verdict = verdictIn(row, id);
+    return verdict?.verdict === "passed" ? [{ guardrail: id, review: row.iteration, pictures: verdict.pictures }] : [];
   });
 }
 

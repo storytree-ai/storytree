@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
-import { main, poolRules, prepareCheckout, PUSH_URL, startHold } from "./launch.mjs";
+import { main, poolRules, prepareCheckout, PUSH_URL, readPowerLine, startHold } from "./launch.mjs";
 import { localBrief, withLockFile } from "./queue.mjs";
 import { box, folder, poolWork } from "./testing/launch-box.mjs";
 
@@ -70,6 +70,20 @@ test("3.27 · the start rule holds a lane back on battery and while the library 
   for (const line of ["Online", "Unknown", ""]) assert.equal(await startHold({ power: async () => line, refusals: online }), undefined, `power line ${line || "unread"}`);
   assert.equal(await startHold({ power: async () => { throw new Error("no powershell"); }, refusals: online }), undefined, "an unread power line holds nothing back");
   assert.equal((await startHold({ power: async () => "Offline", refusals: () => assert.fail("probed while on battery") })).windows[0], "power");
+});
+
+test("3.27 · on Windows the power line is read by one PowerShell command that loads Microsoft.PowerShell.Utility by its full path under $PSHOME before its Add-Type, and is answered trimmed", async () => {
+  const ran = [];
+  const line = await readPowerLine({ platform: "win32", exec: async (command, args) => { ran.push({ command, args }); return { stdout: "Offline\r\n" }; } });
+  assert.equal(line, "Offline");
+  assert.equal(ran.length, 1);
+  assert.equal(ran[0].command, "powershell.exe");
+  assert.deepEqual(ran[0].args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-Command"]);
+  assert.deepEqual(ran[0].args.at(-1).split(/;|\n/).map((statement) => statement.trim()).filter(Boolean), [
+    "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "[System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus",
+  ]);
 });
 
 test("3.27 · a machine-only dispatcher on battery or offline starts nothing and says why once, then starts once plugged in and online; any other dispatcher never reads them", async (t) => {
@@ -361,4 +375,17 @@ test("3.65 · the shipped pool brief tells a cloud lane whose hour is over to wr
   assert.match(over, /no retry|(do not|don't|never) (retry|run it (again|twice))|without retrying|run it once/i);
   assert.match(over, /\bstop\b/i);
   assert.match(over, /never\b[^.]*\bGitHub\b/i);
+});
+
+test("3.69 · the shipped pool brief has a change to a plugin in factory/plugins land by a storytree pull request handed to the watcher, keeps the factory-clone rule, and names voice in the opening line of every rule that sends a lane to the factory clone or a factory worktree", async () => {
+  const shipped = await readFile(new URL("./pool-brief.md", import.meta.url), "utf8");
+  const rules = shipped.split(/\n(?=- )/);
+  const opening = (rule) => rule.split("\n")[0];
+
+  const landing = rules.filter((rule) => rule.includes("factory/plugins") && !/push origin HEAD:main|worktree add/.test(rule) && /storytree/i.test(rule) && /pull request/i.test(rule) && /watcher/i.test(rule));
+  assert.ok(landing.length > 0, `no rule says a change to factory/plugins lands by a storytree pull request handed to the watcher:\n${shipped}`);
+
+  const clone = rules.filter((rule) => /your-factory|push origin HEAD:main|factory worktree|worktree of (the )?(old )?factory/i.test(rule));
+  assert.ok(clone.some((rule) => rule.includes("your-factory") && rule.includes("push origin HEAD:main")), `voice still lands from the factory clone:\n${shipped}`);
+  assert.deepEqual(clone.filter((rule) => !/\bvoice\b/i.test(opening(rule))).map((rule) => opening(rule).slice(0, 90)), []);
 });

@@ -106,3 +106,27 @@ test("9.5 · pin retire retires the pin through the library with the reason and 
   assert.ok(error instanceof VerbRefusal);
   assert.match(error.message, /no live pin/);
 });
+
+test("9.8 · pin retire of an id the library does not hold, never there or a retired pin, is refused naming the project searched and retires nothing; an id of another kind keeps its words", async () => {
+  const { library, pins, writes } = pinLibrary();
+  const held = {
+    ...library,
+    name: "orchard",
+    get: async (id: string) => (id === CAPABILITY ? { id, type: "capability" } : library.get(id)),
+  };
+  const writer = { actor: "session:s" };
+  const pinContext = { ...context, library: held, writer, pinWorld: async () => live } as unknown as PinVerbContext;
+  await verbNamed("new").act({ on: CAPABILITY, icon: "queue", label: "Jobs", evidence: "jobs.ts:3", commit: "0123abc" }, pinContext, WORDS);
+  await verbNamed("retire").act({ id: "pin_000000000001", reason: "the queue moved" }, pinContext, WORDS);
+  assert.equal(pins.size, 0);
+  const before = [...writes];
+  const refused = async (id: string): Promise<string> => {
+    const error = await verbNamed("retire").act({ id, reason: "again" }, pinContext, WORDS).then((answer) => answer.text, (thrown: unknown) => thrown);
+    assert.ok(error instanceof VerbRefusal, String(error));
+    return error.message;
+  };
+
+  for (const id of ["pin_0000000000ff", "pin_000000000001"]) assert.equal(await refused(id), `${id} is no live pin in project "orchard".`);
+  assert.equal(await refused(CAPABILITY), `${CAPABILITY} is no live pin.`);
+  assert.deepEqual(writes, before);
+});

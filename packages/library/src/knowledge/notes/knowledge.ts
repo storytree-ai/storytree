@@ -1,4 +1,4 @@
-import { byCreation, checkReference, checkReferences, type Expected, type FieldsOf, handedNoteKind, liveRecord, loopThrough, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
+import { byCreation, checkReference, checkReferences, closedIds, type Expected, type FieldsOf, handedNoteKind, inProject, judgedBy, liveRecord, loopThrough, type PhraseRecordKinds, type RankedRecordKinds, readingKinds, type RecordType, type SchemaRecord, type StoryNoteKinds, type SchemaRecords, unstorable, type WriteOptions } from "../../records/index.js";
 import type { KnowledgeKind } from "../schema.js";
 import { defaultEmbedder } from "../search/embedding-model.js";
 import { ARTIFACT_KINDS, historyKinds, knowledgeKinds } from "../kinds.js";
@@ -27,7 +27,8 @@ export interface Ranking {
   readonly vectors: VectorStore;
 }
 export const RANK_LIMIT = 10;
-export type PlanKind = "story" | "capability" | "contract" | "arc" | "increment";
+const PARTS = ["story", "capability", "contract"] as const;
+export type PlanKind = (typeof PARTS)[number] | (keyof RankedRecordKinds & RecordType);
 export type Findable = Note | SchemaRecord<PlanKind>;
 export interface Ranked<T extends SchemaRecord = Note> {
   readonly by: "meaning" | "words";
@@ -44,7 +45,7 @@ export interface RankOptions {
   readonly history?: boolean;
   readonly kinds?: readonly (NoteType | PlanKind)[];
 }
-export type PhraseKind = NoteType | PlanKind | "question";
+export type PhraseKind = NoteType | PlanKind | (keyof PhraseRecordKinds & RecordType);
 export interface PhraseOptions {
   readonly kinds?: readonly PhraseKind[];
   readonly fields?: readonly string[];
@@ -78,14 +79,17 @@ export function noteTypes(): readonly NoteType[] {
   return ["decision", "definition", ...knowledgeKinds()] as NoteType[];
 }
 
-const PLAN_KINDS: readonly PlanKind[] = ["story", "capability", "contract", "arc", "increment"];
+function searched(ranked: boolean): PhraseKind[] {
+  const notes: readonly string[] = noteTypes();
+  return readingKinds().flatMap(({ kind, reading }) => (reading?.search?.ranked === ranked && !notes.includes(kind) ? [kind as PhraseKind] : []));
+}
 
-function findableKinds(): readonly (NoteType | PlanKind)[] {
-  return [...noteTypes(), ...PLAN_KINDS];
+export function findableKinds(): readonly (NoteType | PlanKind)[] {
+  return [...noteTypes(), ...PARTS, ...(searched(true) as PlanKind[])];
 }
 
 function phraseKinds(): readonly PhraseKind[] {
-  return [...noteTypes(), ...PLAN_KINDS, "question"];
+  return [...findableKinds(), ...searched(false)];
 }
 
 const REFERENCE_FIELDS: ReadonlySet<string> = new Set([
@@ -189,7 +193,7 @@ export class Knowledge {
 
   async #liveDecision(id: string): Promise<SchemaRecord<"decision">> {
     const decision = await liveRecord(this.#records, id, ["decision"]);
-    if (decision === null) throw new RangeError(`${id} is not a live decision`);
+    if (decision === null) throw new RangeError(`${id} is not a live decision${inProject(this.#records.project)}`);
     return decision;
   }
 
@@ -293,9 +297,12 @@ export class Knowledge {
     const narrowedBy = new Map<string, NarrowingDecision[]>();
     const closed = new Set<string>();
     const ranked = await this.#rankAmong(async () => {
-      const [notes, questions, ...plan] = await Promise.all([this.#notes(), this.#records.list("question"), ...PLAN_KINDS.map((type) => this.#records.list(type))]);
-      const all: Findable[] = [...notes, ...plan.flat()].sort(byCreation);
-      for (const id of closedWork(all, questions)) closed.add(id);
+      const findable: readonly string[] = findableKinds();
+      const beside = judgedBy(findable).filter((kind) => !noteTypes().includes(kind as NoteType));
+      const [notes, ...lists] = await Promise.all([this.#notes(), ...beside.map((type) => this.#records.list(type as RecordType))]);
+      const read = lists.flat();
+      const all = [...notes, ...read.filter((record) => findable.includes(record.type))].sort(byCreation) as Findable[];
+      for (const id of closedIds([...notes, ...read])) closed.add(id);
       const accepted = all.filter((record): record is SchemaRecord<"decision"> => record.type === "decision" && record.fields.status === "accepted");
       const superseded = new Set(accepted.flatMap((decision) => decision.fields.supersedes ?? []));
       for (const decision of accepted) {
@@ -426,23 +433,6 @@ function textsOf(note: SchemaRecord): string[] {
 
 function openFirst<T>(ranked: readonly T[], isClosed: (item: T) => boolean): T[] {
   return [...ranked.filter((item) => !isClosed(item)), ...ranked.filter(isClosed)];
-}
-
-function closedWork(records: readonly Findable[], questions: readonly SchemaRecord<"question">[]): string[] {
-  const increments = records.filter((record): record is SchemaRecord<"increment"> => record.type === "increment");
-  const asking = new Set(questions.filter(({ fields }) => fields.lifecycle === "open").map(({ fields }) => fields.arc));
-  const byArc = new Map<string, SchemaRecord<"increment">[]>();
-  for (const increment of increments) {
-    const own = byArc.get(increment.fields.arc);
-    if (own === undefined) byArc.set(increment.fields.arc, [increment]);
-    else own.push(increment);
-  }
-  const closedArcs = records.filter(({ id, type }) => {
-    if (type !== "arc" || asking.has(id)) return false;
-    const own = byArc.get(id) ?? [];
-    return own.length > 0 && own.every(({ fields }) => fields.status === "closed");
-  });
-  return [...increments.filter(({ fields }) => fields.status === "closed"), ...closedArcs].map(({ id }) => id);
 }
 
 function liftByTitle<T extends SchemaRecord>(ranked: readonly { item: T; score: number }[], query: string): { item: T; score: number }[] {

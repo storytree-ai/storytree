@@ -8,6 +8,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { build } from "esbuild";
+import { connect } from "@storytree/library";
 import { findBinaries, pgCtl } from "@storytree/local-postgres";
 import { removeTemp, waitUntil } from "@storytree/test-waits";
 
@@ -82,7 +83,7 @@ const powerMonitor = standIn(new EventEmitter());
 const BrowserWindow = function () {
   let destroyed = false;
   const window = Object.assign(new EventEmitter(), {
-    webContents: standIn({ executeJavaScript: async () => "" }),
+    webContents: standIn(Object.assign(new EventEmitter(), { executeJavaScript: async () => "" })),
     loadURL: async (url) => { process.send({ loaded: url }); if (startCheck) window.emit("unresponsive"); },
     isDestroyed: () => destroyed,
     destroy: () => { destroyed = true; },
@@ -92,8 +93,30 @@ const BrowserWindow = function () {
   return standIn(window);
 };
 BrowserWindow.getAllWindows = () => windows.map(standIn);
+const installed = process.env.STAND_IN_INSTALLED !== undefined;
+if (installed) {
+  const bundle = path.join(dir, "storytree.app");
+  process.resourcesPath = path.join(bundle, "Contents", "Resources");
+  fs.mkdirSync(process.resourcesPath, { recursive: true });
+  fs.writeFileSync(path.join(process.resourcesPath, "storytree-installed"), "");
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ storytree: { macSigning: "developer-id" } }));
+  fs.writeFileSync(path.join(process.env.STORYTREE_HOME, "delivery.json"), JSON.stringify({ schema: 1, installDir: process.platform === "darwin" ? bundle : dir }));
+  process.env.APPIMAGE = path.join(dir, "storytree-0.3");
+  globalThis.fetch = async () => { throw new Error("a test reaches no network"); };
+}
+const handlers = new Map();
+const ipcMain = standIn({ handle: (channel, listener) => {
+  if (handlers.has(channel)) throw new Error("Attempted to register a second handler for '" + channel + "'");
+  handlers.set(channel, listener);
+} });
+const answer = async ({ id, channel, args }) => {
+  try {
+    if (!handlers.has(channel)) throw new Error("No handler registered for '" + channel + "'");
+    process.send({ id, answer: await handlers.get(channel)({}, ...args) });
+  } catch (error) { process.send({ id, refused: error.message }); }
+};
 const app = standIn(Object.assign(new EventEmitter(), {
-  isPackaged: false,
+  isPackaged: installed,
   getVersion: () => "0.0.0",
   getAppPath: () => {
     if (process.env.STAND_IN_QUITS_AS_BUILD_IS_READ && libraryFailed && waitsAtQuit === undefined) quitAndEndTheHeldWaits();
@@ -110,7 +133,7 @@ const app = standIn(Object.assign(new EventEmitter(), {
   },
 }));
 const Tray = function () { trays += 1; return anything; };
-const electron = standIn({ app, BrowserWindow, powerMonitor, Tray });
+const electron = standIn({ app, BrowserWindow, powerMonitor, Tray, ipcMain });
 process.on("exit", () => {
   const write = (file, value) => fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
   write("destroyed.json", windows.map((window) => window.isDestroyed()));
@@ -136,6 +159,7 @@ perf.monitorEventLoopDelay = (options) => {
 };
 const meet = (ms) => delays.forEach((delay) => delay.meet(ms));
 process.on("message", ([say, ms]) => {
+  if (say === "ask") void answer(ms);
   if (say === "stop responding") windows[0].emit("unresponsive");
   if (say === "sleep through a delay") {
     powerMonitor.emit("suspend");
@@ -143,6 +167,12 @@ process.on("message", ([say, ms]) => {
     powerMonitor.emit("resume");
   }
   if (say === "delay") meet(ms);
+  if (say === "the page fails, then the main process") {
+    const page = windows[0].webContents;
+    page.emit("console-message", { level: "error", message: "Uncaught ReferenceError: globe is not defined", sourceId: "file:///app/renderer.js", lineNumber: 812 });
+    page.emit("render-process-gone", {}, { reason: "oom", exitCode: 9 });
+    process.emit("uncaughtException", new Error("the main process's own error"));
+  }
   if (say === "quit, ending the pending waits at once") quitAndEndTheHeldWaits();
   if (say === "quit") app.emit("before-quit", { preventDefault() {} });
   if (say === "delay, then quit") {
@@ -176,7 +206,7 @@ async function bundledMain(t: TestContext, standIn: string) {
   await build({
     ...main,
     entryPoints: [fileURLToPath(new URL("../door/main.ts", import.meta.url))],
-    define: { ...main.define, STORYTREE_JOURNEY_KEY: "undefined", STORYTREE_WORKOS_CLIENT_ID: "undefined" },
+    define: { ...main.define, STORYTREE_JOURNEY_KEY: "undefined" },
     logLevel: "silent",
   });
   const runner = path.join(dist, "run.cjs");
@@ -218,9 +248,11 @@ async function libraryThatRefusesThePassword(t: TestContext) {
   return `postgres://nobody@127.0.0.1:${(server.address() as AddressInfo).port}/none`;
 }
 
-async function running(t: TestContext, args: string[] = [], set: Record<string, string> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
-  const { dist, runner, home, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
-  mkdirSync(home);
+async function running(t: TestContext, args: string[] = [], set: Record<string, string | undefined> = {}, address = "postgres://nobody@127.0.0.1:1/none") {
+  const { dist, runner, home: named, bundle, stopWith } = await bundledMain(t, RUNNING_STAND_IN);
+  const unnamed = "STORYTREE_HOME" in set && set.STORYTREE_HOME === undefined;
+  const home = unnamed ? path.join(dist, ".storytree", "0.3") : named;
+  mkdirSync(home, { recursive: true });
   const library = address === "local" ? { location: "local" } : { location: "postgres", address };
   writeFileSync(path.join(home, "settings.json"), JSON.stringify({ library }));
   const inherited = Object.fromEntries(["PATH", "SystemRoot", "TEMP", "TMP", "TMPDIR"].flatMap((name) => process.env[name] === undefined ? [] : [[name, process.env[name]]]));
@@ -238,7 +270,9 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   });
   const loaded: string[] = [];
   let stallRead = false;
-  child.on("message", (heard: { loaded?: string; stallRead?: boolean }) => {
+  const answers = new Map<number, { answer?: unknown; refused?: string }>();
+  child.on("message", (heard: { loaded?: string; stallRead?: boolean; id?: number; answer?: unknown; refused?: string }) => {
+    if (heard.id !== undefined) answers.set(heard.id, heard);
     if (heard.loaded !== undefined) loaded.push(heard.loaded);
     if (heard.stallRead) stallRead = true;
   });
@@ -257,7 +291,17 @@ async function running(t: TestContext, args: string[] = [], set: Record<string, 
   }, budgetMs, what);
   const destroyed = () => JSON.parse(readFileSync(path.join(dist, "destroyed.json"), "utf8")) as boolean[];
   const atExit = () => JSON.parse(readFileSync(path.join(dist, "quit.json"), "utf8")) as { waitsAtQuit?: number; triesAfterQuit: number; trays: number };
-  return { say: (what: string, ms = 0) => child.send([what, ms]), until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
+  let asked = 0;
+  const ask = async (channel: string, ...args: unknown[]) => {
+    const id = ++asked;
+    child.send(["ask", { id, channel, args }]);
+    await until(() => answers.has(id), `an answer on ${channel}`);
+    const { answer, refused } = answers.get(id)!;
+    assert.equal(refused, undefined, `${channel} was refused: ${refused}\n${said}`);
+    return answer;
+  };
+  const waitingForTheLibrary = () => until(() => loaded.some((url) => new URL(url).searchParams.has("waiting")), "the page to show the wait for the library", 30_000);
+  return { say: (what: string, ms = 0) => child.send([what, ms]), ask, waitingForTheLibrary, until, loaded, freezes, stallRead: () => stallRead, destroyed, atExit, exited, said: () => said, home };
 }
 
 test("1.27 · a second start while the app is open hands over to it: it quits at once, never waiting to be ready, so it opens no window and starts no database", { timeout: 120_000 }, async (t) => {
@@ -327,4 +371,88 @@ test("5.13 · a start check's page is told to mount no lag recorder, and its win
   assert.equal(await app.exited, 0, app.said());
   assert.deepEqual(app.loaded, ["storytree-app://page/index.html?lag-recorder=off"]);
   assert.deepEqual(app.freezes(), [], app.said());
+});
+
+test("4.13 · 4.24 · 1.12 · while the app still waits for a library it cannot reach, the gear's install choice, update channel, sign-in and update status all answer, in a development copy saying none of the three can be set and it installs no releases", { timeout: 120_000 }, async (t) => {
+  const app = await running(t);
+  await app.waitingForTheLibrary();
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: false, choice: { mode: "quiet" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: false, channel: "stable" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: false, on: false });
+  const updates = await app.ask("storytree:check-for-updates", "status") as { phase: string };
+  assert.equal(updates.phase, "unavailable");
+});
+
+test("4.13 · 4.24 · 1.12 · in an installed copy that follows releases, while the app still waits for its library, the update status is not unavailable, and a changed install choice, update channel and opening at sign-in are each kept and read back", { timeout: 120_000 }, async (t) => {
+  const app = await running(t, [], { STAND_IN_INSTALLED: "yes" });
+  await app.waitingForTheLibrary();
+  assert.deepEqual(await app.ask("storytree:check-for-updates", "status"), { phase: "idle", runningBuild: "0.0.0" }, app.said());
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: true, choice: { mode: "quiet" } });
+  await app.ask("storytree:set-install-choice", { mode: "manual" });
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: true, choice: { mode: "manual" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: true, channel: "stable" });
+  await app.ask("storytree:set-release-channel", "alpha");
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: true, channel: "alpha" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: true });
+  await app.ask("storytree:set-sign-in", false);
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: true, on: false });
+});
+
+test("4.13 · 4.24 · 1.12 · once the library has failed for good and the window shows the problem, the gear's install choice, update channel, sign-in and update status still answer", { timeout: 120_000 }, async (t) => {
+  const library = await libraryThatRefusesThePassword(t);
+  const app = await running(t, [], {}, library);
+  await app.until(() => app.loaded.some((url) => new URL(url).searchParams.get("problem")?.includes("refused the password")), "the page to show the library's problem", 30_000);
+  assert.deepEqual(await app.ask("storytree:read-install-choice"), { available: false, choice: { mode: "quiet" } });
+  assert.deepEqual(await app.ask("storytree:read-release-channel"), { available: false, channel: "stable" });
+  assert.deepEqual(await app.ask("storytree:read-sign-in"), { available: false, on: false });
+  const updates = await app.ask("storytree:check-for-updates", "status") as { phase: string };
+  assert.equal(updates.phase, "unavailable");
+});
+
+async function errorRowsUpToTheMainProcess(home: string) {
+  const { user, password, port } = JSON.parse(readFileSync(path.join(home, "pgdata.auth", "connection.json"), "utf8")) as { user: string; password: string; port: number };
+  const library = await connect({ url: `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@127.0.0.1:${port}/postgres` });
+  try {
+    const probe = await library.ownDatabase("main-test-probe");
+    await waitUntil(async () => (await probe.query("SELECT 1 FROM pg_database WHERE datname = 'storytree-app-errors'")).rows.length > 0, 30_000, "the app to make its error database");
+    const errors = await library.ownDatabase("storytree-app-errors");
+    return await waitUntil(async () => {
+      const made = await errors.query("SELECT to_regclass('main_errors') IS NOT NULL AS made");
+      if (!(made.rows[0] as { made: boolean }).made) return undefined;
+      const { rows } = await errors.query<{ kind: string; stack: string; source?: string | null; count: number }>('SELECT * FROM main_errors ORDER BY kind COLLATE "C"');
+      return rows.some((row) => row.kind === "uncaught-exception") ? rows : undefined;
+    }, 30_000, "the main process's error to be a row");
+  } finally {
+    await library.close();
+  }
+}
+
+test("9.8 · 9.9 · on an ordinary start the window's console error and its renderer going away are rows in the library of the user's own home; on a home named by STORYTREE_HOME app.log has both and only the main process's error is a row", { timeout: 240_000 }, async (t) => {
+  const message = "Uncaught ReferenceError: globe is not defined";
+  for (const { start, set, window } of [
+    { start: "ordinary", set: { STORYTREE_HOME: undefined }, window: [
+      { kind: "page-error", source: "file:///app/renderer.js:812", count: 1 },
+      { kind: "renderer-gone", source: null, count: 1 },
+    ] },
+    { start: "on a named home", set: {}, window: [] },
+  ]) {
+    const app = await running(t, [], { ...set, STAND_IN_APP_PATH: desktop }, "local");
+    await app.until(() => app.loaded.length > 0 && /^library: postgres:/m.test(app.said()), "the app to open its window and its library", 60_000);
+    app.say("the page fails, then the main process");
+    const rows = await errorRowsUpToTheMainProcess(app.home);
+    assert.deepEqual(
+      rows.map(({ kind, source, count }) => ({ kind, source: source ?? null, count })),
+      [...window, { kind: "uncaught-exception", source: null, count: 1 }],
+      `${start}: ${app.said()}`,
+    );
+    if (window.length > 0) {
+      assert.equal(rows[0]!.stack, message, app.said());
+      assert.match(rows[1]!.stack, /\boom\b.*\b9\b/, app.said());
+    }
+    const logged = readFileSync(path.join(app.home, "app.log"), "utf8");
+    assert.ok(logged.includes(`page error (file:///app/renderer.js:812): ${message}`), `${start}: ${logged}`);
+    assert.ok(logged.includes("page's renderer gone: oom (exit code 9)"), `${start}: ${logged}`);
+    app.say("quit");
+    assert.equal(await app.exited, 0, app.said());
+  }
 });

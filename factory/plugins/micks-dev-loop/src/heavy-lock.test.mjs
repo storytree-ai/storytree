@@ -13,7 +13,7 @@ import { reach } from "./reach.mjs";
 import { storytree } from "./testing.mjs";
 
 const { quietFor, removeTemp, scaled, waitUntil } = await reach(storytree, "@storytree/test-waits", ["@storytree/base-dev-loop"]);
-const { killTree } = await reach(storytree, "@storytree/base-dev-loop/unit-run");
+const { killTree, laneFreeEnv } = await reach(storytree, "@storytree/base-dev-loop/unit-run");
 const { connect } = await reach(storytree, "@storytree/library");
 const { leasesPool, queueOf, takeLease } = await reach(storytree, "@storytree/leases", ["@storytree/session-management"]);
 
@@ -301,6 +301,183 @@ test("13.13 HOLDER_ENV carries only the granted ticket while it is held, so a ne
   assert.deepEqual(await tickets(), []);
 });
 
+async function wholeRunInAnotherProcess(t, container = {}) {
+  const { dir, env, start } = commandMachine(t);
+  delete env.CLAUDE_CODE_REMOTE;
+  Object.assign(env, container);
+  const machine = heavyLock.machineLabel({ env, home: dir });
+  const reader = await leaseReader(t, dir, machine);
+  const stopFile = path.join(dir, "stop-holder");
+  const holder = start(["--input-type=module", "-e", `
+    import { existsSync } from 'node:fs';
+    import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
+    const release = await acquireHeavyLock({ root: process.cwd(), what: 'holder' });
+    console.log('under ' + JSON.stringify(process.env));
+    let released = false;
+    setInterval(async () => {
+      if (released || !existsSync(${JSON.stringify(stopFile)})) return;
+      released = true;
+      await release();
+      console.log('released');
+    }, 25);
+  `]);
+  await until(() => /^under .*\n/m.test(holder.output()));
+  const under = JSON.parse(holder.output().match(/^under (.*)$/m)[1]);
+  const [held] = await reader.tickets();
+  assert.ok(held?.heldAt, "the whole run holds the lease");
+  assert.equal(under[HOLDER_ENV], held.ticket, "what it starts carries its ticket");
+  return { dir, start, machine, reader, holder, stopFile, under, ticket: held.ticket };
+}
+
+const wholeRecords = (dir) => readdirSync(dir).filter((name) => name.startsWith("heavy-run.whole-")).sort();
+const recordNames = (...tickets) => tickets.map((ticket) => `heavy-run.whole-${ticket}.json`).sort();
+
+function startedAlone(env) {
+  const alone = { ...env };
+  delete alone[HOLDER_ENV];
+  return alone;
+}
+
+async function freeLightSlots(dir, env) {
+  const releases = [];
+  const takeUntilRefused = async () => {
+    for (;;) releases.push(await acquireHeavyLock({ root: dir, what: "probe", scope: "files", waitMs: 0, pollMs: 10, env: startedAlone(env), leases: leaseOpener(), log: () => {} }));
+  };
+  try {
+    await assert.rejects(takeUntilRefused, /waiting for a light slot/);
+    return releases.length;
+  } finally {
+    for (const release of releases) release();
+  }
+}
+
+const nestedSurroundings = [
+  { where: "", container: {}, handedOn: (under) => ({ ...under }) },
+  { where: " in a cloud container, with the environment the test runner hands its tests,", container: { CLAUDE_CODE_REMOTE: "true" }, handedOn: laneFreeEnv },
+];
+
+for (const [[which, scope], { where, container, handedOn }] of [["a whole run", undefined], ["a run of named test files", "files"]].flatMap((run) => nestedSurroundings.map((surrounding) => [run, surrounding]))) {
+  test(`13.26 · ${which} started under a whole run that still holds the lease${where} starts without opening the shared library, takes no ticket and no light slot, and releases nothing`, { timeout: 60_000 }, async (t) => {
+    const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t, container);
+    const queued = async () => (await reader.tickets()).map((entry) => entry.ticket);
+    let opened = 0;
+    const leases = async () => {
+      opened += 1;
+      throw new Error("the shared library was opened");
+    };
+    const env = handedOn(under);
+    assert.equal(env[HOLDER_ENV], ticket, "the nested run carries the whole run's ticket");
+    let release;
+    await assert.doesNotReject(async () => {
+      release = await acquireHeavyLock({ root: dir, what: "nested", scope, waitMs: 0, env, leases, log: () => {} });
+    }, "the nested run starts though the library opener refuses every call");
+    assert.equal(opened, 0, "the shared library was never opened");
+    assert.deepEqual(await queued(), [ticket]);
+    assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS);
+    await release();
+    assert.equal(env[HOLDER_ENV], ticket);
+    assert.deepEqual(await queued(), [ticket]);
+  });
+}
+
+test("13.26 · a run carrying the ticket of a whole run takes its own hold under another machine's label, and once that whole run has released the lease while its process lives on", { timeout: 60_000 }, async (t) => {
+  const { dir, machine, reader, holder, stopFile, under, ticket } = await wholeRunInAnotherProcess(t);
+  const elsewhere = await leaseReader(t, dir, `${machine}-elsewhere`);
+  const run = (env, extra) => acquireHeavyLock({ root: dir, what: "later", waitMs: 0, pollMs: 10, env, leases: leaseOpener(), headroom: cramped, log: () => {}, ...extra });
+  const held = async (queue) => (await queue.tickets()).filter((entry) => entry.heldAt !== undefined).map((entry) => entry.ticket);
+
+  const foreign = { ...under };
+  const releaseForeign = await run(foreign, { machine: `${machine}-elsewhere` });
+  assert.notEqual(foreign[HOLDER_ENV], ticket);
+  assert.deepEqual(await held(elsewhere), [foreign[HOLDER_ENV]]);
+  await releaseForeign();
+
+  writeFileSync(stopFile, "stop");
+  await until(() => holder.output().includes("released"));
+  assert.equal(holder.child.exitCode, null, "the released run's process lives on");
+  assert.deepEqual(await reader.tickets(), []);
+  const other = startedAlone(under);
+  const releaseOther = await run(other);
+  const late = { ...under };
+  const releaseLate = await run(late, { headroom: roomy });
+  assert.notEqual(late[HOLDER_ENV], ticket);
+  assert.deepEqual(await held(reader), [other[HOLDER_ENV], late[HOLDER_ENV]]);
+  await releaseLate();
+  await releaseOther();
+  assert.deepEqual(await reader.tickets(), []);
+
+  const files = { ...under };
+  const releaseFiles = await run(files, { scope: "files" });
+  assert.notEqual(files[HOLDER_ENV], ticket);
+  assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS - 1);
+  releaseFiles();
+});
+
+test("13.26 · a run carrying the ticket of a whole run whose process was killed takes its own hold", { timeout: 60_000 }, async (t) => {
+  const { dir, reader, holder, under, ticket } = await wholeRunInAnotherProcess(t);
+  holder.child.kill("SIGKILL");
+  await holder.done;
+  const run = (env, scope) => acquireHeavyLock({ root: dir, what: "later", scope, waitMs: 0, pollMs: 10, env, leases: leaseOpener(), headroom: cramped, log: () => {} });
+
+  const files = { ...under };
+  const releaseFiles = await run(files, "files");
+  assert.notEqual(files[HOLDER_ENV], ticket);
+  assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS - 1);
+  releaseFiles();
+
+  const whole = { ...under };
+  const releaseWhole = await run(whole);
+  assert.notEqual(whole[HOLDER_ENV], ticket);
+  assert.deepEqual((await reader.tickets()).map((entry) => ({ ticket: entry.ticket, pid: entry.pid, held: entry.heldAt !== undefined })), [{ ticket: whole[HOLDER_ENV], pid: process.pid, held: true }]);
+  await releaseWhole();
+  assert.deepEqual(await reader.tickets(), []);
+});
+
+test("13.26 · a run started under a whole run that still holds the lease, with no local record of its ticket, finds it held through the shared library, takes no ticket and no light slot, and releases nothing", { timeout: 60_000 }, async (t) => {
+  const { dir, reader, under, ticket } = await wholeRunInAnotherProcess(t);
+  const records = wholeRecords(dir);
+  assert.deepEqual(records, recordNames(ticket));
+  for (const name of records) unlinkSync(path.join(dir, name));
+  const queued = async () => (await reader.tickets()).map((entry) => entry.ticket);
+  for (const scope of [undefined, "files"]) {
+    let opened = 0;
+    const open = leaseOpener();
+    const leases = async () => {
+      opened += 1;
+      return open();
+    };
+    const env = { ...under };
+    const release = await acquireHeavyLock({ root: dir, what: "nested", scope, waitMs: 0, pollMs: 10, env, leases, headroom: roomy, log: () => {} });
+    assert.equal(opened, 1, `scope ${scope}: the ticket was looked up in the shared library`);
+    assert.equal(env[HOLDER_ENV], ticket, `scope ${scope}`);
+    assert.deepEqual(await queued(), [ticket], `scope ${scope}`);
+    assert.equal(await freeLightSlots(dir, under), heavyLock.LIGHT_SLOTS, `scope ${scope}`);
+    await release();
+    assert.equal(env[HOLDER_ENV], ticket, `scope ${scope}`);
+    assert.deepEqual(await queued(), [ticket], `scope ${scope}`);
+  }
+});
+
+test("13.26 · a whole run taking the lease leaves no local record of a killed whole run in the home, and keeps a live one's", { timeout: 60_000 }, async (t) => {
+  const { dir, start, under, ticket } = await wholeRunInAnotherProcess(t);
+  const killed = start(["--input-type=module", "-e", `
+    import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
+    await acquireHeavyLock({ root: process.cwd(), what: 'killed', headroom: async () => ({ room: true }) });
+    console.log('holding ' + process.env.${HOLDER_ENV});
+    setInterval(() => {}, 1000);
+  `]);
+  await until(() => /^holding .*\n/m.test(killed.output()));
+  const gone = killed.output().match(/^holding (.*)$/m)[1];
+  killed.child.kill("SIGKILL");
+  await killed.done;
+  assert.deepEqual(wholeRecords(dir), recordNames(ticket, gone));
+
+  const env = startedAlone(under);
+  const release = await acquireHeavyLock({ root: dir, what: "later", waitMs: 10_000, pollMs: 10, env, leases: leaseOpener(), headroom: roomy, log: () => {} });
+  assert.deepEqual(wholeRecords(dir), recordNames(ticket, env[HOLDER_ENV]));
+  await release();
+});
+
 test("13.15 cancelling a waiting capture starts no command, removes its waiting ticket and leaves the current holder alone", { timeout: 60_000, skip: process.platform === "win32" && "platform:posix: Windows cannot send a catchable signal to another Node process" }, async (t) => {
   const { dir, start, wrapper } = commandMachine(t);
   const { tickets } = await leaseReader(t, dir);
@@ -482,7 +659,7 @@ test("13.15 clearing an abandoned lease removes one whose holder has gone and ke
   });
   await clearAbandonedHeavyLock(dir);
   assert.deepEqual(await tickets(), []);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   await takeLease({ db, key, capacity: 1, holder: { reason: "gone", machine: hostname(), pid: gone }, alive: () => true });
   assert.equal((await tickets()).length, 1);
   await clearAbandonedHeavyLock(dir);
@@ -585,7 +762,7 @@ test("13.8 a light slot whose holder has gone is taken over", { timeout: 60_000 
   const full = run("full");
   await until(() => full.output().includes("holding full"));
   assert.deepEqual((await tickets()).map(({ pid }) => pid), [full.child.pid]);
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   for (const slot of [1, 2]) writeFileSync(path.join(dir, `heavy-run.light-${slot}.lock`), JSON.stringify({ id: `ghost-${slot}`, pid: gone }));
   const light = run("light", "files");
   await until(() => light.output().includes("holding light"));
@@ -693,16 +870,23 @@ test("13.18 a light-slot waiter whose slots never change holder gives up after i
 async function separateFullHolder(t, what = "lag-measure") {
   const machine = commandMachine(t);
   const reader = await leaseReader(t, machine.dir);
+  const stopFile = path.join(machine.dir, "stop-full-holder");
   const holder = machine.start(["--input-type=module", "-e", `
+    import { existsSync } from 'node:fs';
     import { acquireHeavyLock } from ${JSON.stringify(new URL("./heavy-lock.mjs", import.meta.url).href)};
-    await acquireHeavyLock({ root: process.cwd(), what: ${JSON.stringify(what)}, log: () => {} });
-    console.log('holding'); setInterval(() => {}, 1000);
+    const release = await acquireHeavyLock({ root: process.cwd(), what: ${JSON.stringify(what)}, log: () => {} });
+    console.log('holding');
+    const timer = setInterval(async () => { if (existsSync(${JSON.stringify(stopFile)})) { clearInterval(timer); await release(); } }, 25);
   `]);
   await until(() => holder.output().includes("holding"));
   const [held] = await reader.tickets();
   assert.ok(held?.heldAt, holder.output());
   assert.equal(held.pid, holder.child.pid);
-  return { ...machine, holder, held, tickets: reader.tickets };
+  const leave = async () => {
+    writeFileSync(stopFile, "stop");
+    assert.equal((await finished(holder)).code, 0, holder.output());
+  };
+  return { ...machine, holder, held, leave, tickets: reader.tickets };
 }
 
 const OLD_FACTORY = fileURLToPath(new URL("./testing/old-factory/", import.meta.url));
@@ -807,7 +991,9 @@ test("13.12 a test run naming a folder and a test file outside it takes the whol
 });
 
 test("13.19 a factory test run that starts its own test Postgres takes its worktree's run slot, so a second waits naming the first's pid and what it runs and starts once the first ends, and a run given a server's url takes none", { timeout: 240_000 }, async (t) => {
-  const { dir, start } = commandMachine(t);
+  const machine = commandMachine(t);
+  const { start } = machine;
+  const dir = realpathSync(machine.dir);
   oldFactory(dir);
   mkdirSync(path.join(dir, "tests"));
   const started = path.join(dir, "started");
@@ -892,16 +1078,32 @@ async function pluginMachine(t) {
 
 const testsRun = (output) => [...output.matchAll(/^[✔✖] (.+?) \(\d/gm)].map(([, name]) => name).sort();
 
-async function unqueued(run) {
-  await waitUntil(() => run.child.exitCode !== null || /waiting for/.test(run.output()), 30_000, "the run to end or wait");
-  assert.doesNotMatch(run.output(), /waiting for/);
+function within(run, check, what) {
+  return waitUntil(check, 20_000, what).catch((error) => {
+    const said = `${error.message}\nthe run's exit code is ${run.child.exitCode}, its output:\n${run.output()}`;
+    run.child.stdout.destroy();
+    run.child.stderr.destroy();
+    assert.fail(said);
+  });
+}
+
+async function finished(run) {
+  let closed = false;
+  run.done.finally(() => { closed = true; }).catch(() => {});
+  await within(run, () => closed, "the run to end");
   return run.done;
+}
+
+async function unqueued(run) {
+  await within(run, () => run.child.exitCode !== null || /waiting for/.test(run.output()), "the run to end or wait");
+  assert.doesNotMatch(run.output(), /waiting for/);
+  return finished(run);
 }
 
 const namesFolder = (folder) => new RegExp(`${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\\\/]?\\.?[\\w-])`);
 
 test("13.21 the factory's test run reads a path from the folder the run works in, the plugin's own, else from the factory root, and runs what it names there alone", { timeout: 180_000 }, async (t) => {
-  const { root, plugin, writeTests, run, holder, held, tickets } = await pluginMachine(t);
+  const { root, plugin, writeTests, run, held, leave, tickets } = await pluginMachine(t);
   writeTests("plugins/fake/src/named.test.mjs", "named");
   writeTests("plugins/fake/src/shared.test.mjs", "shared, the plugin's");
   writeTests("src/shared.test.mjs", "shared, the root's");
@@ -917,8 +1119,8 @@ test("13.21 the factory's test run reads a path from the folder the run works in
   }
   assert.deepEqual(await tickets(), [held], "the holder keeps its lease");
 
-  killTree(holder.child);
-  const folder = await run(plugin, "src").done;
+  await leave();
+  const folder = await finished(run(plugin, "src"));
   assert.equal(folder.code, 0, folder.output);
   assert.deepEqual(testsRun(folder.output), ["named", "shared, the plugin's"], folder.output);
 });
@@ -937,7 +1139,7 @@ test("13.21 a path found in neither the folder the run works in nor the factory 
 });
 
 test("13.22 --test-name-pattern=<pattern> runs only the tests whose name matches, of a named file under a light slot and, with no path, of every plugin under the whole lease", { timeout: 120_000 }, async (t) => {
-  const { root, writeTests, run, holder, held, tickets } = await pluginMachine(t);
+  const { root, writeTests, run, held, leave, tickets } = await pluginMachine(t);
   writeTests("plugins/fake/src/named.test.mjs", "the door=open case", "the door=shut case");
   writeTests("plugins/other/src/other.test.mjs", "another door=open case", "another door=shut case");
 
@@ -947,12 +1149,12 @@ test("13.22 --test-name-pattern=<pattern> runs only the tests whose name matches
   assert.deepEqual(await tickets(), [held], "the holder keeps its lease");
 
   const every = run(root, "--test-name-pattern=door=open");
-  await waitUntil(() => every.child.exitCode !== null || /waiting for/.test(every.output()), 30_000, "the run to end or wait");
+  await within(every, () => every.child.exitCode !== null || /waiting for/.test(every.output()), "the run to end or wait");
   assert.equal(every.child.exitCode, null, every.output());
   assert.match(every.output(), /waiting for/);
   assert.doesNotMatch(every.output(), /light slot/);
-  killTree(holder.child);
-  const ended = await every.done;
+  await leave();
+  const ended = await finished(every);
   assert.equal(ended.code, 0, ended.output);
   assert.deepEqual(testsRun(ended.output), ["another door=open case", "the door=open case"], ended.output);
 });
@@ -1090,6 +1292,15 @@ test("13.17 two cloud containers both named vm get different labels starting vm-
   assert.notEqual(leaseKey(homeA, labelA), leaseKey(homeA, labelB));
 });
 
+test("13.17 · in a home that already holds a container-id file, a run without CLAUDE_CODE_REMOTE gets the same hostname-id label as a run with it set, and leaves the id file as it was", (t) => {
+  const home = containerHome(t);
+  const file = path.join(home, "container-id");
+  writeFileSync(file, "0011223344556677\n");
+  assert.equal(heavyLock.machineLabel({ env: {}, home, name: "vm" }), "vm-0011223344556677");
+  assert.equal(heavyLock.machineLabel({ env: cloud, home, name: "vm" }), "vm-0011223344556677");
+  assert.equal(readFileSync(file, "utf8"), "0011223344556677\n");
+});
+
 test("13.17 a run under one container's label takes the lease while a live holder has the same home under the other's, each ticket names its own label, and a busy check sees only its own", async (t) => {
   const { dir, env } = commandMachine(t);
   const [labelA, labelB] = ["vm-aaaa1111", "vm-bbbb2222"];
@@ -1114,7 +1325,7 @@ test("13.17 clearing under one container's label drops its own gone ticket, keep
   const readerA = await leaseReader(t, dir, labelA);
   const readerB = await leaseReader(t, dir, labelB);
   const leases = leaseOpener();
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   const plant = (reader, machine) => takeLease({ db: reader.db, key: reader.key, capacity: 3, holder: { reason: machine, machine, pid: gone }, alive: () => true });
   await plant(readerA, labelA);
   await plant(readerA, labelB);
@@ -1153,7 +1364,7 @@ test("13.17 on a machine that is not a cloud container the label is the hostname
   const release = await acquireHeavyLock({ root: dir, what: "plain run", env: plain, leases, log: () => {} });
   assert.deepEqual((await tickets()).map((entry) => ({ key: entry.key, machine: entry.machine })), [{ key, machine: hostname() }]);
   await release();
-  const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+  const gone = 2 ** 31 - 1;
   await takeLease({ db, key, capacity: 1, holder: { reason: "gone", machine: hostname(), pid: gone }, alive: () => true });
   await clearAbandonedHeavyLock(dir, leases, { env: plain });
   assert.deepEqual(await tickets(), []);

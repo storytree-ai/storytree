@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import { checkStory } from "./record-run.mjs";
 import { contractsCoveredBy, contractsOf, judge, markPending, packageOf, recordHealth } from "./test-run.mjs";
@@ -115,6 +116,25 @@ test("7.27 · judge: a range written with a hyphen counts for each contract in i
   const { verdicts, unmapped } = judge({ contracts: [...named, "2.14", "2.18"], results: [result], coverage: () => new Set() });
   assert.deepEqual(unmapped, []);
   assert.deepEqual([...verdicts.values()].map(({ number, state, failed }) => [number, state, failed]), [...named.map((number) => [number, "failing", 1]), ["2.14", "not-checked", 0], ["2.18", "not-checked", 0]]);
+});
+
+test("7.30 · judge: contract numbers joined by \" · \" at the start of a title each count for the test's result, ranges and comma lists among them, while a number, range or list opening the words after the last \" · \" counts for none", async (t) => {
+  for (const [title, numbers] of [
+    ["3.20 · 3.14 · in a real browser, each territory is filled", ["3.14", "3.20"]],
+    ["13.1 · 13.31 · 13.32 · 3.64 · the lag catalogue times switching", ["3.64", "13.1", "13.31", "13.32"]],
+    ["4.1 · 4.2–4.3, 4.5 · words", ["4.1", "4.2", "4.3", "4.5"]],
+    ["3.1, 3.2 · 3.4-3.5 / 3.7 and 3.8 · words", ["3.1", "3.2", "3.4", "3.5", "3.7", "3.8"]],
+    ["5.1 · 2.5 seconds later", ["5.1"]],
+    ["5.1 · 2.5–2.7, 3.5 seconds later", ["5.1"]],
+    ["5.1 · 5.2 · 2.5 seconds later", ["5.1", "5.2"]],
+  ]) {
+    await t.test(title, () => {
+      const contracts = ["2.5", "2.6", "2.7", "3.1", "3.2", "3.4", "3.5", "3.7", "3.8", "3.14", "3.20", "3.64", "4.1", "4.2", "4.3", "4.5", "5.1", "5.2", "13.1", "13.31", "13.32"];
+      const { verdicts, unmapped } = judge({ contracts, results: [{ name: title, suites: [], file: "a.test.ts", status: "failed", message: "boom" }], coverage: () => new Set() });
+      assert.deepEqual([...verdicts.values()].filter(({ total }) => total > 0).map(({ number, state, failed }) => [number, state, failed]), numbers.map((number) => [number, "failing", 1]));
+      assert.deepEqual(unmapped, []);
+    });
+  }
 });
 
 test("7.1 · judge: every contract in a leading list shares the test's result, once each", async (t) => {
@@ -321,7 +341,7 @@ test("7.1, 7.2 · storytree's own check of a story records a contract not checke
     const run = async () => ({ code: 1, results: [{ name, suites: [], file, status: "failed", message: "test failed", exitCode: 1 }] });
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
     const { state, was } = (await lib.health(contractIds.get("1.1"))).verified;
-    const fyis = (await lib.unplacedFyis()).map(({ fields }) => fields.title);
+    const fyis = (await workRecords(lib).unplacedFyis()).map(({ fields }) => fields.title);
     assert.deepEqual({ state, was: was?.state, fyis }, { state: "not-checked", was: "passing", fyis: [] });
   });
 });

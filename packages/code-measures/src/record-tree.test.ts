@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { mounted, type Verb, type VerbContext, type VerbInputs } from "@storytree/library/verbs";
 import { connect, useStoryKinds, type Library } from "@storytree/library";
+import { workRecords } from "@storytree/work-records";
 
 import * as codeMeasures from "./index.js";
 import { measureKinds, measuresOf } from "./kind.js";
@@ -163,13 +164,13 @@ async function loopFixture(t: TestContext, looped: boolean, version = 1) {
     await db.query("UPDATE measure_recordings SET recorded_at = recorded_at - interval '25 hours' WHERE project = $1 AND machine = 'mint'", [library.name]);
   };
   const loops = async () => (await seam.measureSeries(db, { project: library.name, story: alpha.id, measure: SIBLING_LOOPS, version })).map(({ value }) => value);
-  const parked = async (story: string) => (await library.arcView(shapeArcOf(story)))?.increments ?? [];
+  const parked = async (story: string) => (await workRecords(library).arcView(shapeArcOf(story)))?.increments ?? [];
   return { library, alpha, beta, caps, repo, db, record, nextDay, loops, parked };
 }
 
 const parkLine = (answer: string) => answer.split("\n").find((line) => /\bqueue/i.test(line));
 
-test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading says to cut; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
+test("3.8 · recordMeasures parks exactly one open increment on the story's shape arc, the arc linking the story, when its sibling-loop reading rises from its last one on the machine: none at the first reading, its body naming the story, the old and new counts, the loop's members and the edge the inversions reading names; a second run the same day parks none, and a later rise adds its reading to that open increment rather than park a second", async (t) => {
   const { library, alpha, beta, caps, repo, record, nextDay, loops, parked } = await loopFixture(t, false);
 
   const first = await record();
@@ -186,7 +187,7 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   const [one, ...more] = await parked(alpha.id);
   assert.ok(one !== undefined && more.length === 0, `exactly one increment is parked on Alpha tools' shape arc: ${rose}`);
   assert.notEqual(one.fields.status, "closed", "it is left open for a session to take");
-  assert.deepEqual((await library.arcView(shapeArcOf(alpha.id)))?.arc.fields.stories, [alpha.id], "the shape arc links the story");
+  assert.deepEqual((await workRecords(library).arcView(shapeArcOf(alpha.id)))?.arc.fields.stories, [alpha.id], "the shape arc links the story");
   assert.deepEqual(await parked(beta.id), [], "Beta kit's reading did not rise, so nothing is parked for it");
   const body = one.fields.body;
   assert.ok(body.includes("Alpha tools"), `the body names the story: ${body}`);
@@ -194,8 +195,9 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   assert.ok(one.fields.noneNeeded?.endsWith("when it is queued."), `the none-needed reason says when it is queued: ${one.fields.noneNeeded}`);
   assert.match(body, /\b0\b[^\n]*\b1\b/, `the old count, then the new one: ${body}`);
   assert.ok(body.includes(caps.alpha.fields.title) && body.includes(caps.gamma.fields.title), `the loop's members: ${body}`);
-  assert.match(body, /1 · Alpha[^\n→]*→[^\n]*2 · Gamma/, `the edge to cut runs from Alpha, imported also by Beta kit, to Gamma: ${body}`);
+  assert.match(body, /1 · Alpha[^\n→]*→[^\n]*2 · Gamma/, `the inverted edge runs from Alpha, imported also by Beta kit, to Gamma: ${body}`);
   assert.doesNotMatch(body, /2 · Gamma[^\n→]*→[^\n]*1 · Alpha/, `never the other way: ${body}`);
+  assert.match(body, /Inverted edge, under the top level: 1 · Alpha → 2 · Gamma\W+the plan records no dependency in this direction\W*$/m, `the edge says the plan records no dependency that way, and nothing of an ordinary edge back: ${body}`);
   assert.ok(rose.split("\n").some((line) => line.startsWith("Queued for rising sibling loops: queued " + one.id)), `the answer names the increment queued: ${rose}`);
 
   repo.write("packages/alpha-tools/src/a.ts", "export function a(x: number): number {\n  return x;\n}\n");
@@ -216,6 +218,23 @@ test("3.8 · recordMeasures parks exactly one open increment on the story's shap
   assert.ok(added.includes(caps.delta.fields.title) && added.includes(caps.epsilon.fields.title), `naming the new loop's members: ${grown}`);
 });
 
+test("3.8 · recordMeasures ends the parked increment's inverted edge with the plan recording that direction as a dependency and the edge back coming only from a file of re-exports, naming it", async (t) => {
+  const { library, alpha, caps, repo, record, nextDay, parked } = await loopFixture(t, false);
+  await library.editCapability(caps.alpha.id, { dependsOn: [caps.gamma.id] });
+  repo.write("packages/alpha-tools/src/y.ts", "export const y = () => 1;\n");
+  repo.write("packages/alpha-tools/src/barrel.ts", 'export { x } from "./x.js";\n');
+  repo.write("packages/alpha-tools/src/gamma.test.ts", 'import { test } from "node:test";\nimport { x } from "./barrel.js";\nimport { y } from "./y.js";\ntest("2.1 · gamma", () => void [x, y]);\n');
+  repo.commitAsOrigin("2026-11-10T12:30:00Z");
+
+  await record();
+  await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
+  const rose = await record();
+  const [one] = await parked(alpha.id);
+  assert.ok(one !== undefined, `one increment is parked: ${rose}`);
+  const body = one.fields.body;
+  assert.match(body, /Inverted edge, under the top level: 1 · Alpha → 2 · Gamma\W+the plan records this direction as a dependency\W+the edge back comes only from files of re-exports: packages\/alpha-tools\/src\/barrel\.ts\W*$/m, body);
+});
+
 test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood at its first reading, on later runs while the count stays", async (t) => {
   const { alpha, beta, record, nextDay, loops, parked } = await loopFixture(t, true);
 
@@ -233,7 +252,7 @@ test("3.8 · recordMeasures parks nothing for a story whose sibling loop stood a
 test("3.8 · recordMeasures parks the sibling-loop increment carrying a queue-time capability prediction, a non-blank none-needed reason or a capabilities list, which storytree's own project refuses an open increment without", async (t) => {
   const { library, record, nextDay } = await loopFixture(t, false);
   const parks: Parameters<RecordLibrary["addIncrement"]>[0][] = [];
-  const watching: RecordLibrary = { ...library, addIncrement: (increment, options) => (parks.push(increment), library.addIncrement(increment, options)) };
+  const watching: RecordLibrary = { ...library, addIncrement: (increment, options) => (parks.push(increment), workRecords(library).addIncrement(increment, options)) };
   await record(watching);
   await nextDay("x.ts", X_LOOPED, "2026-11-11T12:00:00Z");
   const rose = await record(watching);
@@ -250,14 +269,14 @@ test("3.8 · recordMeasures racing another run, whose shape arc and open increme
   let other: string | undefined;
   const racing: RecordLibrary = {
     projectTree: library.projectTree.bind(library),
-    createArc: library.createArc.bind(library),
-    addIncrement: library.addIncrement.bind(library),
-    editIncrement: library.editIncrement.bind(library),
+    createArc: workRecords(library).createArc,
+    addIncrement: workRecords(library).addIncrement,
+    editIncrement: workRecords(library).editIncrement,
     async arcView(id, at) {
-      const seen = await library.arcView(id, at);
+      const seen = await workRecords(library).arcView(id, at);
       if (seen === null && other === undefined) {
-        await library.createArc({ title: "Alpha tools' shape, made by the other run", intent: "The run racing this one made it first.", endState: "Its increments are closed.", stories: [alpha.id] }, { id, onlyIfNew: true });
-        other = (await library.addIncrement({ arc: id, title: "The other run's increment", objective: "Judge the loop.", body: "Parked by the other run." })).id;
+        await workRecords(library).createArc({ title: "Alpha tools' shape, made by the other run", intent: "The run racing this one made it first.", endState: "Its increments are closed.", stories: [alpha.id] }, { id, onlyIfNew: true });
+        other = (await workRecords(library).addIncrement({ arc: id, title: "The other run's increment", objective: "Judge the loop.", body: "Parked by the other run." })).id;
       }
       return seen;
     },
@@ -266,7 +285,7 @@ test("3.8 · recordMeasures racing another run, whose shape arc and open increme
   assert.deepEqual(await loops(), [0, 1], `the racing run still records its reading: ${raced}`);
   const all = await parked(alpha.id);
   assert.deepEqual(all.map(({ id }) => id), [other], `the other run's increment is the only one on the arc: ${raced}`);
-  assert.equal((await library.arcView(shapeArcOf(alpha.id)))?.arc.fields.title, "Alpha tools' shape, made by the other run", "the arc the other run made is kept as it made it");
+  assert.equal((await workRecords(library).arcView(shapeArcOf(alpha.id)))?.arc.fields.title, "Alpha tools' shape, made by the other run", "the arc the other run made is kept as it made it");
   const body = all[0]!.fields.body;
   assert.ok(body.startsWith("Parked by the other run.") && body.includes("1 · Alpha") && body.includes("2 · Gamma"), `the racing run's reading is added to the open increment: ${body}`);
 });
@@ -286,15 +305,15 @@ test("3.9 · a later sibling-loop reading added to a story's open shape incremen
     let added = false;
     const meanwhile: RecordLibrary = {
       projectTree: library.projectTree.bind(library),
-      createArc: library.createArc.bind(library),
-      addIncrement: library.addIncrement.bind(library),
-      arcView: library.arcView.bind(library),
+      createArc: workRecords(library).createArc,
+      addIncrement: workRecords(library).addIncrement,
+      arcView: workRecords(library).arcView,
       editIncrement: async (...given) => {
         if (!added) {
           added = true;
-          await other.editIncrement(open.id, { appendBody: "Checked by hand." });
+          await workRecords(other).editIncrement(open.id, { appendBody: "Checked by hand." });
         }
-        return library.editIncrement(...given);
+        return workRecords(library).editIncrement(...given);
       },
     };
 

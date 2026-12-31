@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 
 import { assertTimestamp, byN, changesOf, type ContractEntry, RACERS, warmUp } from "./behaviour-suite-helpers.js";
-import type { Transactions } from "./types.js";
+import type { EditInput, Transactions } from "./types.js";
 
-async function saveCreatesAndReplaces(store: Transactions): Promise<void> {
+export async function saveCreatesAndReplaces(store: Transactions): Promise<void> {
   const fields = { title: "First light", tags: ["draft"], meta: { stars: 3, done: false, due: null } };
   const created = await store.save({ id: "note-1", type: "note", fields, actor: "agent-a" });
 
@@ -79,7 +79,7 @@ async function saveCreatesAndReplaces(store: Transactions): Promise<void> {
   assert.deepEqual(await store.get("raced"), raced.at(-1)?.record, "the stored record is the last save's");
 }
 
-async function editChangesOnlyNamedFields(store: Transactions): Promise<void> {
+export async function editChangesOnlyNamedFields(store: Transactions): Promise<void> {
   const saved = await store.save({
     id: "task-1",
     type: "task",
@@ -150,7 +150,7 @@ async function editChangesOnlyNamedFields(store: Transactions): Promise<void> {
   assert.deepEqual(await store.get("task-1"), asStored, "the stored record is untouched");
 }
 
-async function editMergesOntoStored(store: Transactions): Promise<void> {
+export async function editMergesOntoStored(store: Transactions): Promise<void> {
   await store.save({ id: "plan", type: "note", fields: { a: 0, b: 0, keep: "yes" } });
 
   const readEarlier = await store.get("plan");
@@ -185,7 +185,7 @@ async function editMergesOntoStored(store: Transactions): Promise<void> {
   assert.deepEqual(racing.at(-1)?.record, final);
 }
 
-async function editOfMissingReturnsNull(store: Transactions): Promise<void> {
+export async function editOfMissingReturnsNull(store: Transactions): Promise<void> {
   const refuseEverything = (): void => {
     throw new Error("validate should not run: there is no record to validate");
   };
@@ -215,7 +215,7 @@ async function editOfMissingReturnsNull(store: Transactions): Promise<void> {
   assert.deepEqual(await store.history(), before, "no history entry was written");
 }
 
-async function getOfMissingReturnsNull(store: Transactions): Promise<void> {
+export async function getOfMissingReturnsNull(store: Transactions): Promise<void> {
   assert.equal(await store.get("anything"), null, "an empty store");
 
   await store.save({ id: "Present", type: "note", fields: {} });
@@ -249,7 +249,7 @@ async function getOfMissingReturnsNull(store: Transactions): Promise<void> {
   assert.equal((await store.get("Present"))?.id, "Present", "control: the stored record is found by its exact id");
 }
 
-async function listReturnsCurrentByType(store: Transactions): Promise<void> {
+export async function listReturnsCurrentByType(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note"), [], "an empty store");
 
   for (const id of ["note-b", "🌲-tree", "Note-a", "étude", "_draft", "note-a", "Ｆull"]) {
@@ -282,7 +282,7 @@ async function listReturnsCurrentByType(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note"), asStored, "the stored records are untouched");
 }
 
-async function retireRemovesAndRecords(store: Transactions): Promise<void> {
+export async function retireRemovesAndRecords(store: Transactions): Promise<void> {
   const keep = await store.save({ id: "keep", type: "note", fields: { title: "Keep" } });
   const created = await store.save({ id: "drop", type: "note", fields: { title: "Drop", body: "v1" } });
   const last = await store.edit({ id: "drop", fields: { body: "v2" } });
@@ -312,7 +312,7 @@ async function retireRemovesAndRecords(store: Transactions): Promise<void> {
   assert.deepEqual(await store.list("note"), [keep]);
 }
 
-async function saveWithoutHistory(store: Transactions): Promise<void> {
+export async function saveWithoutHistory(store: Transactions): Promise<void> {
   const created = await store.save({ id: "without-history-save", type: "note", fields: { value: "first" }, actor: "creator", history: false });
   const replaced = await store.save({ id: "without-history-save", type: "note", fields: { value: "second" }, actor: "replacer", history: false });
   assert.deepEqual(await store.get("without-history-save"), replaced, "save replaces the current record");
@@ -331,6 +331,95 @@ async function saveWithoutHistory(store: Transactions): Promise<void> {
   );
 }
 
+export async function editAddsAndRemovesEntries(store: Transactions): Promise<void> {
+  await store.save({ id: "list", type: "note", fields: { title: "Shelves", tags: ["a", "b"], refs: [{ decision: "d1", clauses: ["D1"] }] } });
+
+  const added = await store.edit({ id: "list", fields: { title: "Shelved" }, add: { tags: ["c", "a", "d", "d"], owners: ["x"] } });
+  assert.deepEqual(
+    added?.fields,
+    { title: "Shelved", tags: ["a", "b", "c", "d"], refs: [{ decision: "d1", clauses: ["D1"] }], owners: ["x"] },
+    "new entries go after the stored ones, an entry already there or given twice is held once, an absent list is started, and the whole field beside them is set",
+  );
+  assert.deepEqual(await store.get("list"), added);
+
+  const byValue = await store.edit({ id: "list", fields: {}, add: { refs: [{ clauses: ["D1"], decision: "d1" }, { decision: "d1", clauses: ["D2"] }] } });
+  assert.deepEqual(
+    byValue?.fields.refs,
+    [{ decision: "d1", clauses: ["D1"] }, { decision: "d1", clauses: ["D2"] }],
+    "an equal object with its keys in another order is already there; one differing inside is added",
+  );
+
+  const removed = await store.edit({ id: "list", fields: {}, remove: { refs: [{ clauses: ["D1"], decision: "d1" }], tags: ["b", "never there"] } });
+  assert.deepEqual(removed?.fields.refs, [{ decision: "d1", clauses: ["D2"] }], "an entry is removed by its value");
+  assert.deepEqual(removed?.fields.tags, ["a", "c", "d"], "removing an entry that is not there changes nothing else");
+
+  const movedToEnd = await store.edit({ id: "list", fields: {}, remove: { tags: ["a"] }, add: { tags: ["a"] } });
+  assert.deepEqual(movedToEnd?.fields.tags, ["c", "d", "a"], "removals are applied first, then additions");
+
+  await store.save({ id: "twice", type: "note", fields: { tags: ["a", "b", "a"] } });
+  const both = await store.edit({ id: "twice", fields: {}, remove: { tags: ["a"] } });
+  assert.deepEqual(both?.fields.tags, ["b"], "every entry equal to a removed one goes");
+  assert.deepEqual(await store.get("twice"), both);
+
+  await store.save({ id: "old", type: "note", fields: { tags: ["kept"] } });
+  const upgraded = await store.edit({
+    id: "old",
+    fields: {},
+    add: { labels: ["new"] },
+    upgrade: (record) => ({ ...record, version: 2, fields: { labels: record.fields.tags } }),
+  });
+  assert.deepEqual(upgraded?.fields, { labels: ["kept", "new"] }, "the addition is applied to the stored record as upgraded");
+
+  const old = Array.from({ length: RACERS }, (_, n) => `old${n}`);
+  await store.save({ id: "raced", type: "note", fields: { tags: old } });
+  await warmUp(store);
+  await Promise.all(old.map((entry, n) => store.edit({ id: "raced", fields: {}, remove: { tags: [entry] }, add: { tags: [`new${n}`], owners: [`owner${n}`, "everyone"] } })));
+  const raced = await store.get("raced");
+  assert.deepEqual(
+    [...(raced?.fields.tags as string[])].sort(),
+    Array.from({ length: RACERS }, (_, n) => `new${n}`),
+    "every racing removal and every racing addition is kept",
+  );
+  assert.deepEqual(
+    [...(raced?.fields.owners as string[])].sort(),
+    ["everyone", ...Array.from({ length: RACERS }, (_, n) => `owner${n}`)],
+    "an entry racing edits all add is held once",
+  );
+  const history = await store.history({ id: "raced" });
+  assert.equal(history.length, RACERS + 1, "one history entry per edit");
+  assert.deepEqual(history.at(-1)?.record, raced);
+}
+
+export async function editRefusesListChangesOfNonLists(store: Transactions): Promise<void> {
+  const saved = await store.save({ id: "thing", type: "note", fields: { headline: "one", tally: 3, shape: { a: 1 }, vacant: null, flag: false, tags: ["a"] } });
+  const history = await store.history();
+
+  const refused: [what: string, change: Pick<EditInput, "fields" | "add" | "remove">, field: string][] = [
+    ["adding to a string", { fields: {}, add: { headline: ["two"] } }, "headline"],
+    ["removing from a string", { fields: {}, remove: { headline: ["one"] } }, "headline"],
+    ["adding to a number", { fields: {}, add: { tally: [4] } }, "tally"],
+    ["adding to an object", { fields: {}, add: { shape: ["b"] } }, "shape"],
+    ["adding to null", { fields: {}, add: { vacant: ["b"] } }, "vacant"],
+    ["adding to false", { fields: {}, add: { flag: ["b"] } }, "flag"],
+    ["a list set whole and added to", { fields: { tags: ["z"] }, add: { tags: ["y"] } }, "tags"],
+    ["a list set whole and removed from", { fields: { tags: ["z"] }, remove: { tags: ["a"] } }, "tags"],
+    ["a list unset whole and added to", { fields: { tags: undefined }, add: { tags: ["y"] } }, "tags"],
+    ["a good change beside a bad one", { fields: { tally: 4 }, add: { tags: ["y"], headline: ["two"] } }, "headline"],
+  ];
+  for (const [what, change, field] of refused) {
+    await assert.rejects(
+      store.edit({ id: "thing", ...change }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error && error.message.includes(field), `${what}: the refusal names ${field}: ${String(error)}`);
+        return true;
+      },
+      `${what} is refused`,
+    );
+    assert.deepEqual(await store.get("thing"), saved, `${what}: the record is unchanged`);
+    assert.deepEqual(await store.history(), history, `${what}: no history entry was written`);
+  }
+}
+
 export const WRITES: readonly ContractEntry[] = [
   ["2.1", "save creates a record; saving the same id again replaces it; by default each save appends one history entry", saveCreatesAndReplaces],
   ["2.2", "edit changes only the fields it names; every other field keeps its stored value", editChangesOnlyNamedFields],
@@ -340,4 +429,6 @@ export const WRITES: readonly ContractEntry[] = [
   ["2.6", "list(type) returns only that type's current records, ordered by id, and [] when there are none", listReturnsCurrentByType],
   ["2.7", "retire removes the record from get and list, keeps the reason in history, and is a harmless no-op when repeated or missing", retireRemovesAndRecords],
   ["2.30", "history:false keeps the created entry while later save and saveAll writes replace current state without appending history", saveWithoutHistory],
+  ["2.33", "edit applies entries to add to and remove from a list field to the latest stored record: racing additions and removals are all kept, an entry is held once and matched by value, and an absent list is started", editAddsAndRemovesEntries],
+  ["2.34", "adding to or removing from a field holding something other than a list, or one the same edit also sets whole, is refused naming the field, with nothing written", editRefusesListChangesOfNonLists],
 ];

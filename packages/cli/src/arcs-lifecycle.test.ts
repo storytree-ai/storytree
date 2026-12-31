@@ -9,6 +9,7 @@ import pg from "pg";
 import { connect, type Library, type Line } from "@storytree/library";
 import { claim, openActivityLog, readClaims, type ActivityLog } from "@storytree/session-management";
 import { withTempDir } from "@storytree/project-and-caller/testing/folders";
+import { workRecords } from "@storytree/work-records";
 
 import { BuiltCommand, dropTestProjects, inWorld, testServerUrl, uniqueProjectName, type World } from "./testing/cli.js";
 
@@ -28,9 +29,9 @@ test("arc-surface 3.85 `arc edit --priority` sets and clears an arc's priority, 
       const ran = await world.run(["arc", "edit", id, "--priority", priority]);
       assert.equal(ran.code, 0, ran.stderr);
     }
-    assert.equal((await library.arcView(first))!.arc.fields.priority, 1);
+    assert.equal((await workRecords(library).arcView(first))!.arc.fields.priority, 1);
     assert.equal((await world.run(["arc", "edit", cleared, "--priority", "none"])).code, 0);
-    assert.equal((await library.arcView(cleared))!.arc.fields.priority, undefined);
+    assert.equal((await workRecords(library).arcView(cleared))!.arc.fields.priority, undefined);
 
     const before = (await library.changesSince(0)).changes.length;
     for (const wrong of ["0", "-1", "1.5", "first", ""]) {
@@ -64,7 +65,7 @@ test("arc-surface 3.70 a close with no pull request needs a note", async () => {
     const parked = await world.run(["arc", "increment", "new", "--arc", arc, "--title", "2027", "--objective", "Build it", "--body", "The form, then its checks"]);
     assert.equal(parked.code, 0, parked.stderr);
     const increment = idIn(parked.stdout, "increment");
-    assert.equal((await (await world.library()).arcView(arc))?.increments[0]?.fields.title, "2027");
+    assert.equal((await workRecords((await world.library())).arcView(arc))?.increments[0]?.fields.title, "2027");
 
     const bare = await world.run(["arc", "increment", "close", increment, "--disposition", "withdrawn"]);
     assert.equal(bare.code, 1);
@@ -72,7 +73,7 @@ test("arc-surface 3.70 a close with no pull request needs a note", async () => {
 
     const noted = await world.run(["arc", "increment", "close", increment, "--disposition", "withdrawn", "--note", "Folded into the sign-up page"]);
     assert.equal(noted.code, 0, noted.stderr);
-    const view = await (await world.library()).arcView(arc);
+    const view = await workRecords((await world.library())).arcView(arc);
     assert.deepEqual(view?.increments.map((one) => one.fields.outcome?.note), ["Folded into the sign-up page"]);
   });
 });
@@ -81,7 +82,7 @@ test("arc-surface 3.70 correct-closure requires a reason and corrects a closed o
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const increment = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const increment = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
     const args = ["arc", "increment", "correct-closure", increment.id, "--disposition", "landed", "--pr", "857"];
     const reason = "Its own pull request merged; withdrawn was a mistake";
     const before = await library.history({ id: increment.id });
@@ -89,7 +90,7 @@ test("arc-surface 3.70 correct-closure requires a reason and corrects a closed o
     assert.equal(open.code, 1, open.stderr);
     assert.match(open.stderr, /must be closed/);
     assert.deepEqual(await library.history({ id: increment.id }), before);
-    await library.closeIncrement(increment.id, { disposition: "withdrawn", date: "2026-10-01", note: "Already done" });
+    await workRecords(library).closeIncrement(increment.id, { disposition: "withdrawn", date: "2026-10-01", note: "Already done" });
     const closed = await library.history({ id: increment.id });
     const bare = await world.run(args);
     assert.equal(bare.code, 2, bare.stderr);
@@ -121,8 +122,8 @@ test("arc-surface 3.71 a wait that would close a loop is refused, naming the loo
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const first = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
-    const second = await library.addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
+    const first = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const second = await workRecords(library).addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
     const waited = await world.run(["arc", "increment", "wait", second.id, "--on", first.id, "--reason", "needs the tables"]);
     assert.equal(waited.code, 0, waited.stderr);
     const before = (await library.changesSince(0)).cursor;
@@ -140,9 +141,9 @@ test("arc-surface 3.72 `arc show` names what each waiting increment waits for", 
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const first = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
-    const second = await library.addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
-    await library.addWait(second.id, first.id, "needs the tables");
+    const first = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const second = await workRecords(library).addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
+    await workRecords(library).addWait(second.id, first.id, "needs the tables");
 
     const ran = await world.run(["arc", "show", arc]);
 
@@ -161,13 +162,13 @@ test("arc-surface 3.72 `arc show` reads a wait on work held on your question as 
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const held = await library.addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
-    const middle = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
-    const far = await library.addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
-    const question = await library.raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
-    await library.editIncrement(held.id, { heldOn: [question.id] });
-    await library.addWait(middle.id, held.id, "needs the mailer");
-    await library.addWait(far.id, middle.id, "needs the tables");
+    const held = await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Mail", body: "…" });
+    const middle = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const far = await workRecords(library).addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
+    const question = await workRecords(library).raiseQuestion({ arc, title: "Which mailer?", stakes: "s", statement: "q", context: "c", options: "o" });
+    await workRecords(library).editIncrement(held.id, { heldOn: [question.id] });
+    await workRecords(library).addWait(middle.id, held.id, "needs the mailer");
+    await workRecords(library).addWait(far.id, middle.id, "needs the tables");
 
     const ran = await world.run(["arc", "show", arc]);
 
@@ -185,10 +186,10 @@ test("arc-surface 3.79 `arc show` says nothing of a wait whose blocker has lande
   await inWorld(command, async (world) => {
     const library = await world.library();
     const arc = await anArc(world);
-    const first = await library.addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
-    const second = await library.addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
-    await library.addWait(second.id, first.id, "needs the tables");
-    await library.closeIncrement(first.id, { pr: "#1", disposition: "landed" });
+    const first = await workRecords(library).addIncrement({ arc, title: "Schema", objective: "Tables", body: "…" });
+    const second = await workRecords(library).addIncrement({ arc, title: "Form", objective: "The form", body: "…" });
+    await workRecords(library).addWait(second.id, first.id, "needs the tables");
+    await workRecords(library).closeIncrement(first.id, { pr: "#1", disposition: "landed" });
 
     const ran = await world.run(["arc", "show", arc]);
 
@@ -205,10 +206,10 @@ test("arc-surface 3.80 `arc increment unstart` returns an active increment nobod
     const arc = await anArc(world);
     const log = await openActivityLog(testServerUrl());
     try {
-      const held = await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
+      const held = await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
       assert.equal((await claim({ log, library, project: world.project, session: "holder", harness: "claude-code" }, held.id, "building the form")).ok, true);
-      const proposal = await library.addIncrement({ arc, title: "Copy", objective: "Write it", body: "…" });
-      const closed = await library.addIncrement({ arc, title: "Done", objective: "Done", body: "…", outcome: { pr: "#2", disposition: "landed" } });
+      const proposal = await workRecords(library).addIncrement({ arc, title: "Copy", objective: "Write it", body: "…" });
+      const closed = await workRecords(library).addIncrement({ arc, title: "Done", objective: "Done", body: "…", outcome: { pr: "#2", disposition: "landed" } });
       for (const [id, why] of [[held.id, /holder/], [proposal.id, /proposal/], [closed.id, /closed/]] as const) {
         const history = await library.history({ id });
         const refused = await world.run(["arc", "increment", "unstart", id]);
@@ -217,12 +218,12 @@ test("arc-surface 3.80 `arc increment unstart` returns an active increment nobod
         assert.deepEqual(await library.history({ id }), history, "nothing was written");
       }
 
-      const stranded = await library.addIncrement({ arc, title: "Stranded", objective: "Left active", body: "…" });
-      await library.advanceIncrement(stranded.id, "active");
+      const stranded = await workRecords(library).addIncrement({ arc, title: "Stranded", objective: "Left active", body: "…" });
+      await workRecords(library).advanceIncrement(stranded.id, "active");
       const ran = await world.run(["arc", "increment", "unstart", stranded.id]);
       assert.equal(ran.code, 0, ran.stderr);
       assert.match(ran.stdout, /proposal/);
-      assert.equal((await library.arcView(arc))?.increments.find(({ id }) => id === stranded.id)?.fields.status, "proposal");
+      assert.equal((await workRecords(library).arcView(arc))?.increments.find(({ id }) => id === stranded.id)?.fields.status, "proposal");
     } finally {
       await log.close();
     }
@@ -232,10 +233,10 @@ test("arc-surface 3.80 `arc increment unstart` returns an active increment nobod
 test("arc-surface 3.80 `arc increment unstart --project <another>` refuses an active increment a session holds in that project's library, naming its holder, with nothing written, run from a folder whose project is not that one", async () => {
   await inWorld(command, async (world) => {
     await withABuiltProject(world, async (built) => {
-      const arc = (await built.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
+      const arc = (await workRecords(built).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
       const log = await openActivityLog(testServerUrl());
       try {
-        const held = await built.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
+        const held = await workRecords(built).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
         assert.equal((await claim({ log, library: built, project: built.name, session: "holder", harness: "claude-code" }, held.id, "building the form")).ok, true);
         const history = await built.history({ id: held.id });
 
@@ -263,7 +264,7 @@ test("arc-surface 3.74 closing an increment ends its claim for any outcome, clos
         ["failed", { CODEX_THREAD_ID: "holder" }, "holder"],
         ["withdrawn", {}, `person:${userInfo().username}`],
       ] as const) {
-        const increment = await library.addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
+        const increment = await workRecords(library).addIncrement({ arc, title: "Email form", objective: "Build it", body: "…" });
         const held = await claim({ log, library, project: world.project, session: "holder", harness: "claude-code" }, increment.id, "building the form");
         assert.equal(held.ok, true);
         const before = await logged(log, world.project);
@@ -278,12 +279,12 @@ test("arc-surface 3.74 closing an increment ends its claim for any outcome, clos
         const another = await world.run([...close, ...outcome], { CODEX_THREAD_ID: "closer" });
         assert.equal(another.code, 1, another.stdout);
         assert.match(another.stderr, /held by .*holder/);
-        assert.notEqual((await library.arcView(arc))?.increments.find((one) => one.id === increment.id)?.fields.status, "closed", "another live session's close leaves it open");
+        assert.notEqual((await workRecords(library).arcView(arc))?.increments.find((one) => one.id === increment.id)?.fields.status, "closed", "another live session's close leaves it open");
         assert.deepEqual(await logged(log, world.project), before);
 
         const ran = await world.run([...close, ...outcome], env);
         assert.equal(ran.code, 0, ran.stderr);
-        const closed = (await library.arcView(arc))?.increments.find((one) => one.id === increment.id)?.fields.outcome;
+        const closed = (await workRecords(library).arcView(arc))?.increments.find((one) => one.id === increment.id)?.fields.outcome;
         assert.equal(closed?.disposition, disposition);
         if (disposition === "landed") assert.equal(closed?.pr, "132");
         assert.deepEqual(await readClaims(log, world.project), [], "closing it must end the claim");
@@ -306,7 +307,7 @@ test("arc-surface 3.75 `arc increment move` re-homes open work with its claim an
   await inWorld(command, async (world) => {
     const library = await world.library();
     const [from, to] = [await anArc(world), await anArc(world)];
-    const increment = await library.addIncrement({ arc: from, title: "Email form", objective: "Build it", body: "…" });
+    const increment = await workRecords(library).addIncrement({ arc: from, title: "Email form", objective: "Build it", body: "…" });
     const log = await openActivityLog(testServerUrl());
     try {
       assert.equal((await claim({ log, library, project: world.project, session: "holder", harness: "claude-code" }, increment.id, "building the form")).ok, true);
@@ -316,17 +317,17 @@ test("arc-surface 3.75 `arc increment move` re-homes open work with its claim an
 
       const ran = await world.run(["arc", "increment", "move", increment.id, "--to", to, "--reason", "belongs with the launch"]);
       assert.equal(ran.code, 0, ran.stderr);
-      assert.deepEqual((await library.arcView(to))?.increments.map(({ id }) => id), [increment.id]);
-      assert.deepEqual((await library.arcView(from))?.increments, []);
+      assert.deepEqual((await workRecords(library).arcView(to))?.increments.map(({ id }) => id), [increment.id]);
+      assert.deepEqual((await workRecords(library).arcView(from))?.increments, []);
       assert.equal((await readClaims(log, world.project))[0]?.increment, increment.id, "the claim survives the move");
 
-      await library.closeIncrement(increment.id, { disposition: "landed", pr: "#7" });
+      await workRecords(library).closeIncrement(increment.id, { disposition: "landed", pr: "#7" });
       const historyArc = await anArc(world);
-      const closedSeed = await library.addIncrement({ arc: historyArc, title: "Earlier", objective: "Done", body: "Done" });
-      await library.closeIncrement(closedSeed.id, { disposition: "landed", pr: "#6" });
+      const closedSeed = await workRecords(library).addIncrement({ arc: historyArc, title: "Earlier", objective: "Done", body: "Done" });
+      await workRecords(library).closeIncrement(closedSeed.id, { disposition: "landed", pr: "#6" });
       const historyMove = await world.run(["arc", "increment", "move", increment.id, "--to", historyArc, "--reason", "separate the completed phase"]);
       assert.equal(historyMove.code, 0, historyMove.stderr);
-      const moved = (await library.arcView(historyArc))?.increments.find(({ id }) => id === increment.id);
+      const moved = (await workRecords(library).arcView(historyArc))?.increments.find(({ id }) => id === increment.id);
       assert.equal(moved?.fields.status, "closed");
       assert.equal(moved?.fields.outcome?.pr, "#7");
     } finally {
@@ -342,10 +343,10 @@ test("arc-surface 3.86 `arc show` says under each open increment how many pendin
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
-    const increment = await library.addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
-    await library.advanceIncrement(increment.id, "active");
-    await library.pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
-    await library.pendChange(increment.id, { record: promise.id, retire: "overtaken" });
+    const increment = await workRecords(library).addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
+    await workRecords(library).advanceIncrement(increment.id, "active");
+    await workRecords(library).pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
+    await workRecords(library).pendChange(increment.id, { record: promise.id, retire: "overtaken" });
 
     const shown = await world.run(["arc", "show", arc]);
     assert.equal(shown.code, 0, shown.stderr);
@@ -362,12 +363,12 @@ test("arc-surface 3.87 `arc increment settle-pending` applies the leftover pendi
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
-    const landed = await library.addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
-    const failed = await library.addIncrement({ arc, title: "Drop the check", objective: "Drop it", body: "Red then green" });
-    await library.advanceIncrement(landed.id, "active");
-    await library.advanceIncrement(failed.id, "active");
-    await library.pendChange(landed.id, { record: form.id, fields: { description: "Where they type it" } });
-    await library.pendChange(failed.id, { record: promise.id, retire: "overtaken" });
+    const landed = await workRecords(library).addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
+    const failed = await workRecords(library).addIncrement({ arc, title: "Drop the check", objective: "Drop it", body: "Red then green" });
+    await workRecords(library).advanceIncrement(landed.id, "active");
+    await workRecords(library).advanceIncrement(failed.id, "active");
+    await workRecords(library).pendChange(landed.id, { record: form.id, fields: { description: "Where they type it" } });
+    await workRecords(library).pendChange(failed.id, { record: promise.id, retire: "overtaken" });
     const url = new URL(testServerUrl());
     url.pathname = `/storytree_${world.project}`;
     const client = new pg.Client({ connectionString: url.href });
@@ -400,10 +401,10 @@ test("arc-surface 3.93 `arc increment drop-pending <increment> <record> --reason
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
-    const increment = await library.addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
-    await library.advanceIncrement(increment.id, "active");
-    await library.pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
-    await library.pendChange(increment.id, { record: promise.id, retire: "overtaken" });
+    const increment = await workRecords(library).addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
+    await workRecords(library).advanceIncrement(increment.id, "active");
+    await workRecords(library).pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
+    await workRecords(library).pendChange(increment.id, { record: promise.id, retire: "overtaken" });
 
     const dropped = await world.run(["arc", "increment", "drop-pending", increment.id, form.id, "--reason", "overtaken by the plugin's plan"]);
     assert.equal(dropped.code, 0, dropped.stderr);
@@ -424,10 +425,10 @@ test("arc-surface 3.95 `arc increment apply-pending <increment> --pr <n>` applie
     const story = await library.addStory({ title: "Sign up" });
     const form = await library.addCapability({ story: story.id, title: "Form" });
     const promise = await library.addContract({ capability: form.id, title: "Accepts an address" });
-    const increment = await library.addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
-    await library.advanceIncrement(increment.id, "active");
-    await library.pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
-    await library.pendChange(increment.id, { record: promise.id, fields: { title: "Accepts an email address" } });
+    const increment = await workRecords(library).addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" });
+    await workRecords(library).advanceIncrement(increment.id, "active");
+    await workRecords(library).pendChange(increment.id, { record: form.id, fields: { description: "Where they type it" } });
+    await workRecords(library).pendChange(increment.id, { record: promise.id, fields: { title: "Accepts an email address" } });
     await library.editContract(promise.id, { title: "Accepts a postal address" });
     await withTempDir(async (ghFolder) => {
       fakeGh(ghFolder);
@@ -460,7 +461,7 @@ test("arc-surface 3.95 `arc increment apply-pending <increment> --pr <n>` applie
 });
 
 async function anArc(world: World): Promise<string> {
-  const arc = await (await world.library()).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const arc = await workRecords((await world.library())).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" });
   return arc.id;
 }
 

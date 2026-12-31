@@ -12,7 +12,7 @@ import PROJECT_RECORDS from "#parts/projectRecords";
 import STORY_KINDS from "#parts/storyKinds";
 import { mount } from "@storytree/plugin-loader/switch";
 import { readPartsOff, readStandIns } from "@storytree/project-and-caller";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, safeStorage, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, shell, Tray } from "electron";
 
 import {
   agentActiveAt,
@@ -46,7 +46,7 @@ import {
   type PageReads,
 } from "@storytree/app";
 import { projectsOnThisComputer, setupHelpActions } from "@storytree/app-setup";
-import { FEEDBACK_IDENTITY_CHANNELS, FEEDBACK_IDENTITY_OFFERED, SETUP_HELP_CHANNELS } from "@storytree/app-setup/bridge";
+import { SETUP_HELP_CHANNELS } from "@storytree/app-setup/bridge";
 import { createJourneyRuntime, type JourneyRuntime } from "@storytree/app-setup/journey-events/runtime";
 import { JOURNEY_CHANNELS } from "@storytree/app-setup/journey-events/bridge";
 import { LIFECYCLE_CHANNELS } from "@storytree/app/lifecycle/bridge";
@@ -62,25 +62,11 @@ import { appVersion as runningVersion } from "@storytree/app/version";
 import { connect, useStoryKinds, type AnnotatedTree, type Storytree } from "@storytree/library";
 import { asReader, nameReader } from "@storytree/library/reads";
 import { findBinaries, start, type LocalPostgres } from "@storytree/local-postgres";
-import {
-  AUTH_CALLBACK,
-  AUTH_SCHEME,
-  callbackSession,
-  callbackUrls,
-  createFeedbackIdentity,
-  feedbackIdentityConfig,
-  type CallbackSession,
-  type FeedbackIdentityConfig,
-} from "@storytree/project-and-caller/identity/desktop";
-import { createDefaultStorage } from "@workos/authkit-electron";
-import { createCeremony, createPublicWorkOS, createSessionManager, registerProtocol, toAuthKitConfig } from "@workos/authkit-electron/internals";
-import { AuthKitCore, AuthOperations, sessionEncryption } from "@workos/authkit-session";
 
 import { APP_OWNER, appHome } from "../home.js";
 import { answerPage, answerPageParts, declaredSurfaces, type PageHandlers, sayOutagesOnce, STAND_INS_OFFERED, unlessClosedByQuitting } from "../page-operations.js";
 import { parseArgs } from "../main/args.js";
-import { registersSignInScheme, routeCallback } from "../main/callback-check.js";
-import { answerAppEvents, answerCallbackCheckEvents } from "../main/app-events.js";
+import { answerAppEvents } from "../main/app-events.js";
 import { iconColourway } from "../main/app-icon.js";
 import { createTrayIcon, createWindowIcon } from "../main/tray-icon.js";
 import { channelChoice, followReleases, installedApp, registerInstalledAppUpdate, releasesInstall } from "../main/releases.js";
@@ -88,7 +74,7 @@ import { keepDrawingThroughGpuResets } from "../main/gpu-resets.js";
 import { askToReportErrors, mainErrorRecords, reportBox } from "../main/main-error-records.js";
 import { packagedBuild } from "../main/packaged-build.js";
 import { logMainErrors } from "../main/main-errors.js";
-import { logPageErrors } from "../main/page-errors.js";
+import { logPageErrors, recordsPageErrors } from "../main/page-errors.js";
 import { CLEAR_FIRST_LAUNCH } from "../main/smoke-first-launch.js";
 import { smokeElectronFiles, smokePhases } from "../main/smoke-phases.js";
 import { drewText, pageState, stressWindow, windowSteps } from "../main/smoke-stress.js";
@@ -104,8 +90,6 @@ import { finishStartCheck, runWhenReady } from "../main/start-check.js";
 import { answerStartMarks, processLaunchedAt, startMarks } from "../main/start-marks.js";
 import { appLog, teeConsole } from "../main/app-log.js";
 import { START_MARK } from "../bridge.js";
-
-declare const STORYTREE_WORKOS_CLIENT_ID: string | undefined;
 
 useStoryKinds(STORY_KINDS.parts);
 let build = app.isPackaged ? packagedBuild(app.getVersion()) : "";
@@ -137,21 +121,17 @@ logMainErrors(process, {
 
 const home = appHome();
 const log = appLog(path.join(home.dir, "app.log"));
-if (!args.smoke && !args.startCheck && !args.callbackCheck) teeConsole(console, log);
+if (!args.smoke && !args.startCheck) teeConsole(console, log);
 const recordLag = (readings: LagReading[]) => createLagRuntime({ home: home.dir, appVersion: runningVersion({ packaged: app.isPackaged, packagedVersion: () => app.getVersion(), appPath: app.getAppPath() }) }).recordLag(readings);
 const opening = startReading({ start: args, recorder: process.env.STORYTREE_LAG_RECORDER, record: recordLag });
 let freezes: ReturnType<typeof watchFreezes> | undefined;
-const marks = args.startCheck || args.callbackCheck ? { mark() {} } : startMarks({ launchedAt: processLaunchedAt(), log, told: opening.mark });
+const marks = args.startCheck ? { mark() {} } : startMarks({ launchedAt: processLaunchedAt(), log, told: opening.mark });
 const SMOKE_TIMEOUT_MS = 180_000;
 
 const scratch = args.smoke ? smokeElectronFiles({ shared: home.electron, tmp: tmpdir() }) : undefined;
 if (scratch !== undefined) console.log(scratch.line);
 app.setPath("userData", scratch?.dir ?? home.electron);
 keepDrawingThroughGpuResets(app);
-
-const identityConfig = feedbackIdentityConfig(STORYTREE_WORKOS_CLIENT_ID);
-let signInSession: CallbackSession | undefined;
-const earlyCallbacks: string[] = [];
 
 let postgres: LocalPostgres | undefined;
 let postgresStarting: Promise<LocalPostgres> | undefined;
@@ -185,7 +165,7 @@ const lifecycle = background({
   },
   relaunch,
   error: (line) => verdict.error(line),
-  ...(args.smoke || args.startCheck || args.callbackCheck ? {} : {
+  ...(args.smoke || args.startCheck ? {} : {
     limit: restartLimit({ file: path.join(home.dir, "restarts.json"), stopped: message => errorRecords.record("restarts-stopped", message) }),
   }),
 });
@@ -205,11 +185,8 @@ if (installing) {
   app.quit();
 } else if (args.quit) {
   app.exit(0);
-} else if (args.callbackCheck) {
-  answerCallbackCheckEvents(app, process, { deliver: deliverCallback, exit: (code) => app.exit(code) });
-  void runWhenReady(app.whenReady(), checkCallbacks, fail);
 } else {
-  answerAppEvents(app, process, { deliver: deliverCallback, lifecycle, showWindow, quitApp: () => app.quit() });
+  answerAppEvents(app, process, { lifecycle, showWindow, quitApp: () => app.quit() });
   if (args.smoke) {
     setTimeout(() => {
       console.error(phases.gaveUp(SMOKE_TIMEOUT_MS));
@@ -236,12 +213,13 @@ async function run(): Promise<void> {
   answerParts(page, appVersion, treesRead);
   answerSetupAndLibrary(page, treesRead);
   if (args.startCheck) return startCheck();
+  const { installing, canRestart, quiet, signingIn } = answerSettings(page);
+  if (!args.smoke) releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
   phases.phase("opening the library");
   const started = await openAtStartup({ open: openLibrary, show: (query) => showPage(query, !args.background && !args.smoke), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
   build = await whichBuild();
   if ("stopped" in started || stopping.stopping()) return;
   const [project, problem] = "opened" in started ? [started.opened, undefined] : [undefined, started.problem];
-  const { installing, canRestart, quiet, signingIn } = answerSettings(page);
   console.log(`storytree 0.3: ${build}`);
   windowQuery = problem === undefined ? {} : { problem };
   if (args.smoke) {
@@ -254,7 +232,6 @@ async function run(): Promise<void> {
     libraryWork();
     try { signingIn.apply(); } catch (error) { console.error(`opening at sign-in: ${messageOf(error)}`); }
     setInterval(() => void asReader("app lookAround", () => reads?.lookAround()), LOOK_EVERY_MS).unref();
-    releases = followReleases({ restart: lifecycle.restart, canRestart, quiet }, home.dir, () => installing.read().choice);
     if ("unreachable" in started && started.unreachable) {
       void keepTryingBehind({ open: openLibrary, opened: libraryWork, show: (query) => showPage(query, false), log: (line) => console.error(line), stopped: stopping.stopping, now: Date.now, sleep });
     }
@@ -304,16 +281,6 @@ function answerSetupAndLibrary(page: PageHandlers, treesRead: Map<unknown, Annot
     projectRecords: windowProjectRecords(PROJECT_RECORDS, readStandIns(home.dir), partsOff),
   });
   answerPage(page, SETUP_HELP_CHANNELS, { ...help, addProject: () => help.addProject().then(result => journey!.afterProjectAdded(result)) });
-  const feedbackIdentity = identityConfig === undefined ? undefined : startFeedbackIdentity(identityConfig);
-  ipcMain.on(FEEDBACK_IDENTITY_OFFERED, (event) => { event.returnValue = feedbackIdentity !== undefined; });
-  if (feedbackIdentity !== undefined) {
-    answerPage(page, FEEDBACK_IDENTITY_CHANNELS, feedbackIdentity);
-    if (registersSignInScheme(args, true)) {
-      registerProtocol(AUTH_SCHEME);
-      for (const url of [...earlyCallbacks.splice(0), ...callbackUrls(process.argv)]) deliverCallback(url);
-    }
-  }
-
   answerPage(page, PROJECTS_CHANNELS, projectAnswers({ reads: () => reads, projects: () => projects }));
   answerPage(page, PAGE_READS_CHANNELS, {
     ...lateReads(Object.keys(PAGE_READS_CHANNELS) as (keyof typeof PAGE_READS_CHANNELS & keyof PageReads)[], open),
@@ -435,37 +402,6 @@ function showTray(): void {
   });
 }
 
-function startFeedbackIdentity(config: FeedbackIdentityConfig): ReturnType<typeof createFeedbackIdentity> {
-  const authKit = { clientId: config.clientId, redirectUri: AUTH_CALLBACK };
-  const storage = createDefaultStorage({ name: "feedback-sign-in" });
-  const authKitConfig = toAuthKitConfig(authKit, () => storage.getOrCreateCookiePassword());
-  const client = createPublicWorkOS(config.clientId);
-  const core = new AuthKitCore(authKitConfig, client, sessionEncryption);
-  const operations = new AuthOperations(core, client, authKitConfig, sessionEncryption);
-  const manager = createSessionManager({ core, operations, storage, client, clientId: config.clientId, ceremony: createCeremony(authKit) });
-  signInSession = callbackSession(
-    {
-      beginSignIn: () => manager.beginSignIn(),
-      completeCallback: (code, state) => manager.completeCallback(code, state),
-      getUser: () => manager.getUser(),
-      signOut: () => manager.signOut(),
-    },
-    () => safeStorage.isEncryptionAvailable(),
-  );
-  return createFeedbackIdentity({ clientId: config.clientId, session: signInSession });
-}
-
-function deliverCallback(url: string): void {
-  routeCallback(url, { offered: identityConfig !== undefined, session: signInSession, early: earlyCallbacks, report: args.callbackCheck ? console.log : undefined });
-}
-
-async function checkCallbacks(): Promise<void> {
-  if (identityConfig !== undefined) startFeedbackIdentity(identityConfig);
-  if (registersSignInScheme(args, identityConfig !== undefined)) registerProtocol(AUTH_SCHEME);
-  console.log("callback check: waiting for sign-in callbacks");
-  for (const url of [...earlyCallbacks.splice(0), ...callbackUrls(process.argv)]) deliverCallback(url);
-}
-
 function showWindow(): void {
   bringWindowForward(BrowserWindow.getAllWindows(), { stopping: stopping.stopping(), open: () => openWindow(windowQuery) });
 }
@@ -529,7 +465,7 @@ function pageWindow(query: WindowQuery): { window: BrowserWindow; loaded: Promis
     webPreferences: pageWebPreferences(__dirname),
   });
   keepPageInWindow(window, { headless: args.smoke || args.pageCheck });
-  logPageErrors(window.webContents, line => console.error(line));
+  logPageErrors(window.webContents, line => console.error(line), recordsPageErrors({ ...args, home: process.env.STORYTREE_HOME }) ? errorRecords.record : undefined);
   titleWindow(window, build);
   freezes?.window(window);
   window.once("ready-to-show", () => marks.mark("window ready to show"));

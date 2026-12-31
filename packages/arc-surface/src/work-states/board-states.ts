@@ -1,4 +1,4 @@
-import type { ArcState as Lifecycle, BoardIncrement, Hold, NoteWait } from "@storytree/library";
+import type { ArcLifecycle as Lifecycle, BoardIncrement, Hold, NoteWait } from "./work-reads.js";
 
 export type IncrementState = "landed" | "not-completed" | "waiting-on-you" | "in-ci" | "queued" | "blocked" | "held" | "open";
 export type ArcState = "closed" | "parked" | "waiting" | "blocked" | "queued" | "in-progress" | "idle" | "ready" | "quiet";

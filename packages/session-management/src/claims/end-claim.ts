@@ -1,4 +1,5 @@
-import type { IncrementStatus, Library, Line, NewLine, WriteOptions } from "@storytree/library";
+import type { Library, Line, NewLine, WriteOptions } from "@storytree/library";
+import { isIncrement, workRecords } from "@storytree/work-records";
 
 import type { LockedLog } from "../activity/activity-log.js";
 import { partOf, standingFrom, type Ending } from "../fold/readings.js";
@@ -50,7 +51,7 @@ function endingLine(ender: Ender, on: On, ending: Ending): NewLine {
 export async function returnUnclosed(returning: Returning, increment: string | undefined): Promise<true | undefined> {
   if (increment === undefined) return undefined;
   const work = await returning.library.get(increment);
-  if (work?.type !== "increment" || (work.fields as { status: IncrementStatus }).status !== "active") return undefined;
-  await returning.library.returnIncrement(increment, { ...returning.writer, actor: `session:${returning.session}` });
+  if (!isIncrement(work) || work.fields.status !== "active") return undefined;
+  await workRecords(returning.library).returnIncrement(increment, { ...returning.writer, actor: `session:${returning.session}` });
   return true;
 }

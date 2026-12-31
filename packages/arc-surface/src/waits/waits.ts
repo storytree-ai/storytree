@@ -1,5 +1,5 @@
-import type { Hold } from "@storytree/library";
 import type { ArcState, IncrementState } from "../work-states/board-states.js";
+import type { Hold } from "../work-states/work-reads.js";
 
 export interface ArcWait extends Hold {
   title?: string;

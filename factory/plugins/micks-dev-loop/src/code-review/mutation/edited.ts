@@ -148,6 +148,20 @@ async function attempt(at: Judging, env: NodeJS.ProcessEnv, files: readonly stri
   return { result, ...(tops === undefined ? {} : { selecting: tops }) };
 }
 
+function plantedLimit(at: Judging, base: Baseline): number {
+  return Math.min(at.left(), Math.max(20_000, 3 * base.ms + 5_000));
+}
+
+async function caughtAgain(at: Judging, env: NodeJS.ProcessEnv, base: Baseline, caught: readonly string[], selecting: Tops | undefined): Promise<string[] | "timedOut" | "unnamed" | "outOfTime"> {
+  if (at.left() <= 0) return "outOfTime";
+  const tops = selecting === undefined ? undefined : new Map([[base.before, selecting.get(base.before)!]]);
+  const { result } = await attempt(at, env, [base.before], plantedLimit(at, base), base.readings, tops);
+  if (result.timedOut) return "timedOut";
+  if (result.passing === undefined) return "unnamed";
+  const still = new Set(result.passing);
+  return caught.filter((name) => !still.has(name));
+}
+
 async function othersCatch(at: Judging, env: NodeJS.ProcessEnv, one: Break, base: Baseline, limitMs: number, unplanted: Unplanted): Promise<boolean | "outOfTime"> {
   const { selection } = base;
   if (selection === undefined || selection.others.length === 0) return false;
@@ -178,7 +192,7 @@ async function wholeCatches(at: Judging, env: NodeJS.ProcessEnv, base: Baseline,
 }
 
 async function verdictOf(at: Judging, env: NodeJS.ProcessEnv, one: Break, base: Baseline, unplanted: Unplanted): Promise<Verdict> {
-  const limitMs = Math.min(at.left(), Math.max(20_000, 3 * base.ms + 5_000));
+  const limitMs = plantedLimit(at, base);
   const key = `${one.file}:${one.line}`;
   const { selection } = base;
   const files = [base.before, ...base.news].filter((file) => selection?.tops.get(file)?.length !== 0);
@@ -190,18 +204,25 @@ async function verdictOf(at: Judging, env: NodeJS.ProcessEnv, one: Break, base: 
   const still = new Set<string>();
   const judgedOld: string[] = [];
   const judgedNew: string[] = [];
+  let oldSelecting: Tops | undefined;
   for (const [held, tops] of groups) {
     if (held.length === 0) continue;
     const { result, selecting } = await attempt(at, env, held, limitMs, base.readings, tops);
     if (result.timedOut) return "timedOut";
     if (result.passing === undefined) return "unnamed";
     for (const name of result.passing) still.add(name);
+    if (held.includes(base.before)) oldSelecting = selecting;
     for (const [file, passing, judged] of [[base.before, base.oldPassing, judgedOld], ...base.news.map((news) => [news, passingIn(news, base.newPassing)!, judgedNew] as const)] as const) {
       if (held.includes(file)) judged.push(...passing.filter((name) => selecting === undefined || selecting.get(file)!.includes(base.tops.get(name) ?? "")));
     }
   }
-  const caught = judgedOld.filter((name) => !still.has(name));
+  let caught = judgedOld.filter((name) => !still.has(name));
   let kept = judgedNew.every((name) => still.has(name));
+  if (kept && caught.length > 0) {
+    const repeated = await caughtAgain(at, env, base, caught, oldSelecting);
+    if (typeof repeated === "string") return repeated;
+    caught = repeated;
+  }
   if (kept && caught.length > 0) {
     const others = await othersCatch(at, env, one, base, limitMs, unplanted);
     const caughtByNew = others === false ? await wholeCatches(at, env, base, unplanted) : others;
@@ -303,7 +324,7 @@ export async function judgeEdited(at: Judging, test: string, line: number, old: 
 export interface EditedJudging {
   readonly test: string;
   readonly at: number;
-  readonly old: string | undefined;
+  readonly old: string | null | undefined;
   readonly moved: readonly string[];
   readonly breaks: readonly Break[];
 }
@@ -314,6 +335,7 @@ export async function judgeEachEdited(scene: Judging, from: string | undefined, 
     const none = { test, at, planted: 0, caught: 0, weakened: [], notRun: 0 };
     if (from === undefined) edited.push({ ...none, why: "no commit to read its version before the change from" });
     else if (old === undefined) edited.push({ ...none, why: `its version at ${from.slice(0, 12)} could not be read` });
+    else if (old === null) edited.push({ ...none, why: `new on the branch: not in ${from.slice(0, 12)}, so there is no earlier version to compare` });
     else if (some.length === 0) edited.push({ ...none, why: "the source it reaches has no line a break fits" });
     else if (standsWhole(test, old, readFileSync(path.join(scene.root, test), "utf8"))) edited.push({ ...none, why: STANDS_WHOLE });
     else edited.push(await judgeEdited(scene, test, at, old, some, moved));

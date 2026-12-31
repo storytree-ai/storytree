@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 
 import { MissingReferenceError } from "../../records/index.js";
 import { capabilityWhy, wordAndWhy, type HealthColumn } from "./index.js";
-import { BACKENDS, contractOn, later, NO_CONTRACT, OBSERVED, smallPlan } from "./testing/health-record.js";
+import { BACKENDS, later, NO_CONTRACT, OBSERVED, smallPlan } from "./testing/health-record.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("5.8", "a capability that is not healthy carries its reason in the annotated tree, and a healthy one none", async ({ health, work }) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("5.8 a capability that is not healthy carries its reason in the annotated tree, and a healthy one none", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const whyOf = async () => (await health.annotate()).stories[0]!.capabilities.find(({ id }) => id === capability.id)!.why;
     const elsewhere = await work.addCapability({ title: "Elsewhere", story: capability.fields.story });
@@ -25,8 +24,8 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await whyOf(), { reason: "needs owner", mover: "owner", contracts: [sibling.id], since: owner.at });
     await health.recordVerified(sibling.id, "passing");
     assert.equal(await whyOf(), undefined, "healthy: no reason");
-  });
-  contract("5.10", "in a project whose health nothing verifies, a built capability carries no reason, is marked as shown by the agent's report, says so, and is off the worklist", async ({ health, work }) => {
+  }));
+  test("5.10 in a project whose health nothing verifies, a built capability carries no reason, is marked as shown by the agent's report, says so, and is off the worklist", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     const annotated = async () => {
       const tree = await health.annotate();
@@ -49,9 +48,9 @@ for (const backend of BACKENDS) {
     assert.equal("unverified" in verified.tree, false);
     assert.equal("reportOnly" in verified.capability, false);
     assert.deepEqual(verified.capability.why, { reason: "no test names it", mover: "agent", contracts: [sibling.id] }, "once something verifies the project, today's reasons");
-  });
+  }));
 
-  contract("5.9", "the health worklist lists each capability not healthy with its reason and since when, oldest first, leaving off one an open increment lists among its capabilities", async ({ health, work, flight }) => {
+  test("5.9 the health worklist lists each capability not healthy with its reason and since when, oldest first, leaving off one an open increment lists among its capabilities", () => withLibrary(backend, async ({ health, work, flight }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const untested = await work.addCapability({ title: "Thank-you page", story: story.id });
     const failing = await work.addCapability({ title: "Email form", story: story.id });
@@ -79,8 +78,8 @@ for (const backend of BACKENDS) {
 
     await flight.closeIncrement(fix.id, { disposition: "landed", pr: "1" });
     assert.deepEqual((await health.worklist()).map(({ capability }) => capability), [untested.id, proposed.id, routed.id, failing.id], "its route closed, it is offered again");
-  });
-  contract("5.30", "a capability a settled owner question records its answer leaves unbuilt is routed by that question: off the health worklist while the question stands", async ({ health, work, flight }) => {
+  }));
+  test("5.30 a capability a settled owner question records its answer leaves unbuilt is routed by that question: off the health worklist while the question stands", () => withLibrary(backend, async ({ health, work, flight }) => {
     const { capability } = await smallPlan(work);
     const arc = await flight.createArc({ title: "Launch v1", intent: "An intent", endState: "An end state" });
     const question = await flight.raiseQuestion({ arc: arc.id, title: "Build social sign-in?", stakes: "Sign-in", statement: "Build it now?", context: "It is retired", options: "A. Build it. B. Leave it unbuilt." });
@@ -94,9 +93,9 @@ for (const backend of BACKENDS) {
 
     await flight.retireQuestion(question.id, "Asked in error");
     assert.equal(await offered(), true, "the question gone, it is offered again");
-  });
+  }));
 
-  contract("5.31", "a live reading recorded for a contract proved by observability is its verified state: passing while within its freshness, not re-run once older, failing when it saw a fail", async ({ health, work, records }) => {
+  test("5.31 a live reading recorded for a contract proved by observability is its verified state: passing while within its freshness, not re-run once older, failing when it saw a fail", () => withLibrary(backend, async ({ health, work, records }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     await work.setProposed(capability.id, false);
     await health.recordVerified(sibling.id, "passing");
@@ -140,9 +139,9 @@ for (const backend of BACKENDS) {
     await assert.rejects(health.recordObserved("contract_000000000000", "passing", { machine: "mint", evidence: "seen" }), MissingReferenceError, "a reading for no live contract is refused");
 
     await assert.rejects(health.recordObserved(sibling.id, "passing", { machine: "mint", evidence: "seen" }), /is not proved by observability as proof/, "a reading for a contract another proof proves is refused");
-  });
+  }));
 
-  contract("5.32", "for a contract proved by observability a test run's skip or pass does not stand in for its live reading, a test's fail still fails it, and with no reading its reason is no live reading", async ({ health, work }) => {
+  test("5.32 for a contract proved by observability a test run's skip or pass does not stand in for its live reading, a test's fail still fails it, and with no reading its reason is no live reading", () => withLibrary(backend, async ({ health, work }) => {
     const { capability, contract, sibling } = await smallPlan(work);
     await work.setProposed(capability.id, false);
     await health.recordVerified(sibling.id, "passing");
@@ -162,9 +161,9 @@ for (const backend of BACKENDS) {
     await health.recordVerified(contract.id, "failing", { by: "storytree test run on CI", source: "ci", note: "1 failed" });
     const red = (await health.health(contract.id)).verified;
     assert.deepEqual({ state: red.state, note: red.note }, { state: "failing", note: "1 failed" }, "a test's fail still fails it");
-  });
+  }));
 
-  contract("5.11", "a capability whose every contract carrying its reason a run in progress will record says it waits on that run; once the run records it, or the run's time is up, it is offered by what it records", async ({ health, work }) => {
+  test("5.11 a capability whose every contract carrying its reason a run in progress will record says it waits on that run; once the run records it, or the run's time is up, it is offered by what it records", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const bad = await work.addContract({ title: "1.1 · Rejects a bad email", capability: form.id });
@@ -197,8 +196,8 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await health.worklist()).map(({ capability, why, waits }) => ({ capability, reason: why.reason, waits })), [
       { capability: page.id, reason: "failing", waits: undefined },
     ], "the run recorded them: the healthy one is off the list, the failing one offered");
-  });
-  contract("5.12", "a capability whose story's code changed on main after its contracts carrying its reason were last verified waits on that commit's run; once they are verified after it, or the time is up, it is offered by what is recorded", async ({ health, work }) => {
+  }));
+  test("5.12 a capability whose story's code changed on main after its contracts carrying its reason were last verified waits on that commit's run; once they are verified after it, or the time is up, it is offered by what is recorded", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const other = await work.addStory({ title: "Visitor can sign in" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
@@ -237,9 +236,9 @@ for (const backend of BACKENDS) {
     await later();
     await health.recordVerified(bad.id, "failing");
     assert.equal((await health.worklist({ changed })).find(({ capability }) => capability === form.id)!.waits, undefined, "verified since the commit: offered by what is recorded");
-  });
+  }));
 
-  contract("5.37", "a capability of a plugin's story whose plugin's main moved at a commit after its carrying contracts were last verified is held with no time limit, its note naming the commit and storytree health plugin <plugin>; one verified at or after that commit is offered by what is recorded", async ({ health, work }) => {
+  test("5.37 a capability of a plugin's story whose plugin's main moved at a commit after its carrying contracts were last verified is held with no time limit, its note naming the commit and storytree health plugin <plugin>; one verified at or after that commit is offered by what is recorded", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Mick's dev loop" });
     const stale = await work.addCapability({ title: "Guidance check", story: story.id });
     const checked = await work.addContract({ title: "1.1 · Checks the guidance", capability: stale.id });
@@ -266,24 +265,9 @@ for (const backend of BACKENDS) {
     await later();
     await health.recordVerified(checked.id, "failing");
     assert.equal((await health.worklist({ plugins, now: days })).find(({ capability }) => capability === stale.id)!.waits, undefined, "verified since the commit: offered by what is recorded");
-  });
+  }));
 
-  contract("5.14", "a proposed capability with at least one contract and every contract verified passing is on the worklist still not built and the agent's, marked that its contracts already pass; one with no contract or any contract not passing is not so marked", async ({ health, work }) => {
-    const { story, capability, contract, sibling } = await smallPlan(work);
-    const empty = await work.addCapability({ title: "Nothing promised", story: story.id });
-    const itemOf = async (id: string) => (await health.worklist()).find((item) => item.capability === id)!;
-    await health.recordVerified(contract.id, "passing");
-    assert.equal((await itemOf(capability.id)).contractsPass, undefined, "one contract not verified");
-    await health.recordVerified(sibling.id, "passing");
-    const passing = await itemOf(capability.id);
-    assert.equal(passing.contractsPass, true);
-    assert.deepEqual([passing.status, passing.why.reason, passing.why.mover], ["proposed", "not built", "agent"], "its reason and mover unchanged");
-    assert.equal((await itemOf(empty.id)).contractsPass, undefined, "no contract");
-    await health.recordVerified(sibling.id, "failing");
-    assert.equal((await itemOf(capability.id)).contractsPass, undefined, "one failing");
-  });
-
-  contract("5.15", "a capability whose every contract carrying \"no test names it\" a test on main names is held back, saying so with main's commit, until a run records it; one with any such contract unnamed on main is offered as before", async ({ health, work }) => {
+  test("5.15 a capability whose every contract carrying \"no test names it\" a test on main names is held back, saying so with main's commit, until a run records it; one with any such contract unnamed on main is offered as before", () => withLibrary(backend, async ({ health, work }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const bad = await work.addContract({ title: "1.1 · Rejects a bad email", capability: form.id });
@@ -315,9 +299,9 @@ for (const backend of BACKENDS) {
       { capability: form.id, reason: "failing", waits: undefined },
       { capability: page.id, reason: "failing", waits: undefined },
     ], "a run recorded them: offered by what it records, a named test no hold on another reason");
-  });
+  }));
 
-  contract("5.18", "a health worklist item whose reason is failing carries the verified note of the first contract carrying it, with the failure's message that note holds; an item with any other reason carries none", async ({ health, work }) => {
+  test("5.18 a health worklist item whose reason is failing carries the verified note of the first contract carrying it, with the failure's message that note holds; an item with any other reason carries none", () => withLibrary(backend, async ({ health, work }) => {
     const { story, capability, contract, sibling } = await smallPlan(work);
     const page = await work.addCapability({ title: "Thank-you page", story: story.id });
     await work.addContract({ title: "Shows thanks", capability: page.id });
@@ -333,9 +317,9 @@ for (const backend of BACKENDS) {
     assert.equal((await itemOf(page.id)).failure, undefined, "no test names it: no failure to quote");
     await health.recordVerified(contract.id, "passing");
     assert.equal((await itemOf(capability.id)).failure, note, "the one contract still failing says why");
-  });
+  }));
 
-  contract("5.16", "an explored capability of an imported story has no health until it has a contract: no reason, and off the worklist; given a contract, it is read as any capability", async ({ health, work }) => {
+  test("5.16 an explored capability of an imported story has no health until it has a contract: no reason, and off the worklist; given a contract, it is read as any capability", () => withLibrary(backend, async ({ health, work }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const stats = await work.addCapability({ title: "Stats page", story: app!.id, covers: ["app/stats"] });
     const built = await work.addStory({ title: "Visitor can sign up" });
@@ -346,9 +330,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual((await health.worklist()).map(({ capability }) => capability), [form.id]);
     await work.addContract({ title: "Shows the week's totals", capability: stats.id });
     assert.equal((await health.worklist()).find(({ capability }) => capability === stats.id)?.why.reason, "not built", "a contract puts it on the ordinary ladder");
-  });
+  }));
 
-  contract("5.20", "a capability's reading from tests no contract claims rolls into its verified health, its word and its story's, and when failing makes its reason failing with the reading's note on its worklist item; a not-checked reading counts for nothing, and the reading is refused on anything but a live capability", async ({ health, work }) => {
+  test("5.20 a capability's reading from tests no contract claims rolls into its verified health, its word and its story's, and when failing makes its reason failing with the reading's note on its worklist item; a not-checked reading counts for nothing, and the reading is refused on anything but a live capability", () => withLibrary(backend, async ({ health, work }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const stats = await work.addCapability({ title: "Stats page", story: app!.id, covers: ["app/stats"] });
     const cart = await work.addCapability({ title: "Cart", story: app!.id, covers: ["app/cart"] });
@@ -388,9 +372,9 @@ for (const backend of BACKENDS) {
     for (const id of [totals.id, app!.id, NO_CONTRACT]) {
       await assert.rejects(health.recordUnclaimed(id, "failing"), (error) => error instanceof MissingReferenceError && error.field === "node" && error.id === id, id);
     }
-  });
+  }));
 
-  contract("5.21", "an explored capability of an imported story with a verified result tied to it takes its verified word and reason even while proposed; with none tied it stays proposed, and a built story's stays proposed whatever its health", async ({ health, work }) => {
+  test("5.21 an explored capability of an imported story with a verified result tied to it takes its verified word and reason even while proposed; with none tied it stays proposed, and a built story's reads unhealthy once one of its contracts is verified failing", () => withLibrary(backend, async ({ health, work }) => {
     const { added: [app] } = await work.mapStories("/code/app", [{ package: ".", title: "app", folders: ["."] }]);
     const retrieval = await work.addCapability({ title: "Retrieval", story: app!.id, covers: ["app/retrieval"] });
     const api = await work.addCapability({ title: "API", story: app!.id, covers: ["app/api"] });
@@ -415,13 +399,13 @@ for (const backend of BACKENDS) {
     assert.equal(of.get(unclaimedOnly.id)!.why, undefined);
     assert.equal(of.get(untied.id)!.status, "proposed", "no result tied: still proposed");
     assert.equal(of.get(untied.id)!.why?.reason, "not built");
-    assert.equal(of.get(built.capability.id)!.status, "proposed", "a built story's capability stays proposed while its flag is on");
-    assert.equal(of.get(built.capability.id)!.why?.reason, "not built");
+    assert.equal(of.get(built.capability.id)!.status, "unhealthy", "a built story's capability with a failing contract reads red while its flag is on");
+    assert.deepEqual(of.get(built.capability.id)!.why, { reason: "failing", mover: "agent", contracts: [built.contract.id], since: of.get(built.capability.id)!.contracts.find(({ id }) => id === built.contract.id)!.health.verified.at });
     await health.recordVerified(passes.id, "failing", { by: "a local test run" });
     of = await read();
     assert.equal(of.get(api.id)!.status, "unhealthy", "and turns red when a tied test fails");
-  });
-}
+  }));
+});
 
 test("5.8 one reason per capability that is not healthy, the agent's work ranked before the owner's", () => {
   const c = (id: string, verified: HealthColumn) => ({ id, verified });

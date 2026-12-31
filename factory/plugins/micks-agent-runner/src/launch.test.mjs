@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
@@ -10,9 +10,10 @@ import { fileURLToPath } from "node:url";
 
 import { GITHUB_REMOTES } from "@storytree/project-and-caller/testing/github-remotes";
 import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import * as launch from "./launch.mjs";
-import { LIVE_CONFIG, laneOnce, main, NOT_STARTED, planRules, poolRules, prepareCheckout, PUSH_URL, runPool, startHold } from "./launch.mjs";
+import { LIVE_CONFIG, laneOnce, main, NOT_STARTED, planRules, poolRules, prepareCheckout, PUSH_URL, readPowerLine, runPool, startHold } from "./launch.mjs";
 import { LOCAL_RUNNER, RUNNER } from "./pool-config.mjs";
 import { codeVersion, localBrief, reserveSlot, withLockFile } from "./queue.mjs";
 import { force } from "./fixtures/force-engine.mjs";
@@ -1130,8 +1131,7 @@ test("3.26 · on Windows the checkout lock is a lock file: a second holder waits
 
 test("3.26 · the lock file's own liveness check: a live holder, or one it may not signal, is waited on; a gone one's file is taken over", async (t) => {
   const path = join(await folder(t), "night-checkout.lock");
-  const gone = spawn(process.execPath, ["-e", ""]);
-  await new Promise((done) => gone.once("exit", done));
+  const gone = 2 ** 31 - 1;
   for (const holder of [process.pid, process.platform === "win32" ? 4 : 1]) {
     await writeFile(path, `${holder}\n`);
     let waited = 0;
@@ -1139,7 +1139,7 @@ test("3.26 · the lock file's own liveness check: a live holder, or one it may n
     assert.equal(await holding, "ran");
     assert.equal(waited, 1, `holder ${holder} is waited on`);
   }
-  await writeFile(path, `${gone.pid}\n`);
+  await writeFile(path, `${gone}\n`);
   assert.equal(await withLockFile(path, async () => "ran", { pid: 3, sleep: async () => assert.fail("a gone holder's lock blocked") }), "ran");
 });
 
@@ -1170,6 +1170,20 @@ test("3.27 · the start rule holds a lane back on battery and while the library 
   for (const line of ["Online", "Unknown", ""]) assert.equal(await startHold({ power: async () => line, refusals: online }), undefined, `power line ${line || "unread"}`);
   assert.equal(await startHold({ power: async () => { throw new Error("no powershell"); }, refusals: online }), undefined, "an unread power line holds nothing back");
   assert.equal((await startHold({ power: async () => "Offline", refusals: () => assert.fail("probed while on battery") })).windows[0], "power");
+});
+
+test("3.27 · on Windows the power line is read by one PowerShell command that loads Microsoft.PowerShell.Utility by its full path under $PSHOME before its Add-Type, and is answered trimmed", async () => {
+  const ran = [];
+  const line = await readPowerLine({ platform: "win32", exec: async (command, args) => { ran.push({ command, args }); return { stdout: "Offline\r\n" }; } });
+  assert.equal(line, "Offline");
+  assert.equal(ran.length, 1);
+  assert.equal(ran[0].command, "powershell.exe");
+  assert.deepEqual(ran[0].args.slice(0, -1), ["-NoProfile", "-NonInteractive", "-Command"]);
+  assert.deepEqual(ran[0].args.at(-1).split(/;|\n/).map((statement) => statement.trim()).filter(Boolean), [
+    "Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1')",
+    "Add-Type -AssemblyName System.Windows.Forms",
+    "[System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus",
+  ]);
 });
 
 test("3.27 · a machine-only dispatcher on battery or offline starts nothing and says why once, then starts once plugged in and online; any other dispatcher never reads them", async (t) => {
@@ -1924,7 +1938,7 @@ test("3.50 · the dispatcher judges its cloud lanes by the claim history and bod
   picks.secretsFile = join(picks.lanesDir, "secrets.json");
   await writeFile(picks.secretsFile, JSON.stringify({ CLOUD_TRIGGER_TOKEN: "sk-ant-oat01-x", CLOUD_TRIGGER_ID: "trig_01abc" }));
   const looked = [];
-  picks.plugins = async (one) => { looked.push(one.id); return ["micks-dev-loop"]; };
+  picks.plugins = async (one) => { looked.push(one.id); return ["voice"]; };
   assert.equal(await main(["pool"], picks), 0);
   assert.deepEqual(looked.slice(0, 1), ["y"], "the given plugins reader answers for the pick");
   assert.deepEqual(fetches, [], "a pick naming a factory plugin is never fired");
@@ -2076,14 +2090,16 @@ test("22.9 · the pool names its lanes the always-on engine from the box's confi
   const b = await box(t, { survey: async () => poolWork(ids), count: async () => 0, maxLanes: async () => 5 });
   await alwaysOnPool(b, { codex: { model: "c" }, claude: { model: "x" }, kimi: { model: "k" } });
   b.runLane = async (options) => { got.push(options.engine); return 0; };
-  let looks = 0;
+  let looks = 0, queueing = false;
   const configs = [{ alwaysOn: { engine: "kimi", lanes: 1 }, kimi: { model: "k" } }, { alwaysOn: { engine: "kimi", lanes: 1 } }, { alwaysOn: { engine: "kimi", lanes: 1 }, kimi: { model: "k", active: false } }];
   b.sleep = async () => {
     await new Promise((go) => setImmediate(go));
     looks += 1;
-    if (got.length === ids.length && got.length <= configs.length) {
+    if (!queueing && got.length === ids.length && got.length <= configs.length) {
+      queueing = true;
       await alwaysOnPool(b, { codex: { model: "c" }, claude: { model: "x" }, ...configs[got.length - 1] });
       ids.push(`lane${ids.length}`);
+      queueing = false;
     }
     if (got.length >= 4 || looks > 400) await writeFile(join(b.lanesDir, "pool-stop"), "");
   };
@@ -2458,8 +2474,8 @@ test("37.1 · `pool` writes a fired increment's report from the bucket into that
   try {
     const library = await storytree.openProject("storytree");
     try {
-      const arc = await library.createArc({ title: "Cut-off lanes", intent: "An intent", endState: "An end state" });
-      const fired = await library.addIncrement({ arc: arc.id, title: "Fired to the cloud", objective: "Do it", body: "The steps.", noneNeeded: "a stand-in increment of this test" });
+      const arc = await workRecords(library).createArc({ title: "Cut-off lanes", intent: "An intent", endState: "An end state" });
+      const fired = await workRecords(library).addIncrement({ arc: arc.id, title: "Fired to the cloud", objective: "Do it", body: "The steps.", noneNeeded: "a stand-in increment of this test" });
       await writeFile(join(b.lanesDir, "pool-cloud.json"), ledgerOf([fired.id]).text);
       const name = objectName(fired.id);
       t.mock.method(globalThis, "fetch", google({ [name]: uploaded(fired.id, { doing: "zz-left-in-the-bucket" }) }).fetch);

@@ -18,6 +18,8 @@ An increment is claimed and you are about to build it. Use it again at each revi
 1. Focus the map on the files you will change (the `focus` tool or `storytree map --select file:<path>`). Update or retire any contract the change overtakes, or raise it for the owner when it needs his decision.
 2. **Plan review** (ADR-1594, ADR-1595):
    - Append to the increment's body each function or job you will add or change, and where: the story node, the package and the capability (`edit_plan`'s `append_body`).
+   - Check that the body quotes the owner's own words that asked for the work, or the request it came from; add them if not. The reviewer compares the plan with what it finds there (ADR-1650).
+   - When those words are about something he will see, check the body lists them, with every place each applies, under `## His words to drive` ("Planning an arc or an increment", step 1; on trial, ADR-1651). The code review drives the lines the last plan review read, and is refused when the body's have changed since: have the plan reviewed again.
    - Spawn a fresh `plan-reviewer`, briefed only with the increment and the worktree.
    - Fix the plan, or reject each hit with a reason (`storytree quality answer <hit> fixed|rejected [--reason …] --increment <increment>`).
    - Review again while `storytree quality standing <increment>` lists a plan finding.
@@ -34,6 +36,7 @@ An increment is claimed and you are about to build it. Use it again at each revi
    - A code hit that a test can pin goes first to the test writer, which turns each distinct point the finding makes into its own failing test; then the builder turns them green.
    - A hit no test can pin goes to the builder. You may send a pinnable one straight to the builder, saying why in the hit's answer (ADR-1570 D6).
    - Record each answer: `quality answer <hit> fixed|rejected … --increment <increment>`. A contract not met is fixed, or put to the owner.
+   - A failed drive of his words (its id holds `#words-`) goes back to the builder and is never answered on main. If the failure itself was wrong, record that with `storytree quality false-alarm <increment> <drive> --reason …`; it is for the trial's count and clears nothing, so review again.
    - While a slice lists a finding, commit and review that slice again.
 7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1570 D7). Do what the refusal says:
    - Convene the panel it names (`storytree quality panel <increment> --slice …`): three fresh subagents, two `blind-reviewer` judges and one adversary (ADR-1423). Or escalate with the escalate skill, quoting the standing findings and any panel verdict.

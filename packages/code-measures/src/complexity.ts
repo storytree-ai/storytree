@@ -6,6 +6,7 @@ export interface FunctionReading {
   readonly complexity: number;
   readonly cyclomatic: number;
   readonly length: number;
+  readonly callee?: string;
 }
 
 export interface ComplexityReading {
@@ -52,6 +53,19 @@ function nameOf(fn: Node, parent: Node | undefined, className: string | undefine
     return parent.type === "ObjectProperty" || className === undefined ? key : `${className}.${key}`;
   }
   return "<anonymous>";
+}
+
+function dotted(node: Node): string | undefined {
+  if (node.type === "Identifier") return node.name as string;
+  if (node.type !== "MemberExpression" || node.computed === true) return undefined;
+  const object = dotted(node.object as Node);
+  const property = node.property as Node;
+  return object === undefined || property.type !== "Identifier" ? undefined : `${object}.${property.name as string}`;
+}
+
+function calleeOf(fn: Node, parent: Node | undefined): string | undefined {
+  if (parent?.type !== "CallExpression" || !(parent.arguments as Node[]).includes(fn)) return undefined;
+  return dotted(parent.callee as Node);
 }
 
 class Scorer {
@@ -153,7 +167,8 @@ export function functionsOf(file: SourceText): FunctionReading[] {
       const end = node.loc!.end.line;
       let length = 0;
       for (let line = start; line <= end; line++) if (codeLines.has(line)) length++;
-      found.push({ name, line: start, complexity: scorer.total, cyclomatic: cyclomaticOf(node), length });
+      const callee = calleeOf(node, parent);
+      found.push({ name, line: start, complexity: scorer.total, cyclomatic: cyclomaticOf(node), length, ...(callee === undefined ? {} : { callee }) });
       for (const child of childrenOf(node)) visit(child, node, className);
       return;
     }

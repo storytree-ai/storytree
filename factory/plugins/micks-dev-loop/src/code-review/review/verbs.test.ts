@@ -13,10 +13,11 @@ import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
 
 import { claim, forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
-import { branchCheckout, plan, planReturn, savedBrief, sliceReturn } from "../testing/review-fixtures.js";
+import { branchCheckout, DIFF, plan, planReturn, savedBrief, sliceReturn } from "../testing/review-fixtures.js";
 import { drillChange, LEDGER_DATABASE, openLedger, openReviews, qualityTools, sliceChange, worktreeChange, type Brief } from "../index.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
 
@@ -45,9 +46,9 @@ test("15.8 · `quality brief` runs in a worktree whose generic claimed branch wa
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
-      const other = await library.addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const other = await workRecords(library).addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
       const id = increment.id.replace(/^increment_/, "");
       git(dir, "worktree", "add", "-q", "-b", "work", worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe renamed branch's change\n");
@@ -91,8 +92,8 @@ test("15.8 · `quality brief` run from the main checkout with the increment's cl
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
       const id = increment.id.replace(/^increment_/, "");
       git(dir, "worktree", "add", "-q", "-b", `claude/increment-${id}-x`, worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe worktree's change\n");
@@ -133,9 +134,9 @@ test("15.8 · `quality brief` run from the main checkout reads the worktree on t
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
-      const other = await library.addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] });
+      const other = await workRecords(library).addIncrement({ arc: arc.id, title: "Other", objective: "Other", body: "b", capabilities: [] });
       git(dir, "worktree", "add", "-q", "-b", "work-the-door-claimed", worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe door's claimed branch's change\n");
       git(worktree, "commit", "-qam", "the change");
@@ -178,8 +179,8 @@ test("15.22 · `quality brief` lists beside the diff the library record the incr
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Manager", intent: "Sweep", endState: "Swept", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Sweep", objective: "Sweep", body: "b", capabilities: [] });
+      const arc = await workRecords(library).createArc({ title: "Manager", intent: "Sweep", endState: "Swept", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Sweep", objective: "Sweep", body: "b", capabilities: [] });
       const steps = { trigger: "Every two hours.", steps: "Release quiet claims.", surfaces: "The sessions list.", failureModes: "A live claim released." };
       await library.writeKnowledge("process", { title: "An older process", description: "Written before the claim.", statement: "Older.", ...steps }, { actor: "session:S" });
       const log = await openActivityLog(testServerUrl());
@@ -228,8 +229,8 @@ test("15.38 · `quality brief` saves its brief and names its return at paths in 
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
       const log = await openActivityLog(testServerUrl());
       try {
         const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
@@ -335,8 +336,8 @@ async function claimedWorktreeWorld(body: (world: {
 
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "The library" });
-      const arc = await library.createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
+      const arc = await workRecords(library).createArc({ title: "Notes", intent: "Write notes", endState: "Written", stories: [story.id] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Notes", objective: "Write notes", body: "b", capabilities: [] })).id;
       const branch = `claude/increment-${increment.replace(/^increment_/, "")}-take`;
       git(main, "worktree", "add", "-q", "-b", branch, worktree, "origin/main");
       writeFileSync(join(worktree, "packages/library/src/notes.md"), "base\nthe claimed worktree's change\n");
@@ -690,19 +691,27 @@ test("15.24 · `quality brief` and `take` run with no --checkout read the factor
   }
 });
 
-function branchOnMain(dir: string, branch: string, files: Record<string, string>): void {
+function branchOnMain(dir: string, branch: string, files: Record<string, string | null>, base: Record<string, string> = {}): void {
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  const write = (held: Record<string, string | null>) => {
+    for (const [file, text] of Object.entries(held)) {
+      if (text === null) {
+        rmSync(join(dir, file));
+        continue;
+      }
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text);
+    }
+  };
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "README.md"), "first\n");
+  write(base);
   git("init", "-q", "-b", "main");
   git("add", ".");
   git("commit", "-qm", "first");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("checkout", "-qb", branch);
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(join(dir, file, ".."), { recursive: true });
-    writeFileSync(join(dir, file), text);
-  }
+  write(files);
   git("add", ".");
   git("commit", "-qm", "the change");
 }
@@ -711,8 +720,8 @@ async function graduatedWorld(body: (world: { increment: string; check: string; 
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Talk by voice" });
     const capability = await library.addCapability({ title: "1 · Connector", story: story.id });
-    const arc = await library.createArc({ title: "Voice moves out", intent: "Voice is a plugin", endState: "Voice runs from the factory", stories: [story.id] });
-    const increment = await library.addIncrement({ arc: arc.id, title: "Move voice", objective: "Voice in the factory", body: "Red then green", capabilities: [capability.id] });
+    const arc = await workRecords(library).createArc({ title: "Voice moves out", intent: "Voice is a plugin", endState: "Voice runs from the factory", stories: [story.id] });
+    const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Move voice", objective: "Voice in the factory", body: "Red then green", capabilities: [capability.id] });
     const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
     const check = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
     const log = await openActivityLog(testServerUrl());
@@ -784,8 +793,8 @@ test("15.29 · `quality drives` prints the drive agent's brief and `quality take
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Desktop app", guardrails: [{ check: "Drive the real app", trigger: "change" }] });
     const capability = await library.addCapability({ title: "1 · Panel", story: story.id });
-    const arc = await library.createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
+    const arc = await workRecords(library).createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
     const { openReviews } = await import("../index.js");
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, "diff --git a/packages/app/src/a.ts b/packages/app/src/a.ts\n+x\n");
@@ -812,8 +821,8 @@ test("15.67 · `quality drives` offers `quality take --drives` while a drive is 
   await withLibrary(async (library, storytree) => {
     const story = await library.addStory({ title: "Desktop app", guardrails: [{ check: "Drive the real app", trigger: "change" }] });
     const capability = await library.addCapability({ title: "1 · Panel", story: story.id });
-    const arc = await library.createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
-    const increment = (await library.addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
+    const arc = await workRecords(library).createArc({ title: "Panel", intent: "Show it", endState: "Shown", stories: [story.id] });
+    const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Panel", objective: "Show it", body: "b", capabilities: [capability.id] })).id;
     const reviews = await openReviews(storytree);
     await reviews.brief(library, increment, "diff --git a/packages/app/src/a.ts b/packages/app/src/a.ts\n+x\n");
     await reviews.take(library.name, increment, { review: 1, checks: [], contracts: [] });
@@ -833,12 +842,13 @@ test("15.67 · `quality drives` offers `quality take --drives` while a drive is 
 
 const RESET = "packages/visitor-can-sign-up/src/reset.ts";
 const RESET_CAPABILITY = "packages/visitor-can-sign-up/src/capability.json";
+const SIGN_UP = "packages/visitor-can-sign-up/src";
 
-async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object) => Promise<string> }) => Promise<void>): Promise<void> {
+async function crossingWorld(body: (world: { increment: string; named: string; crossed: string; contracts: { first: string; second: string; crossed: string }; checkout: string; library: Library; log: Awaited<ReturnType<typeof openActivityLog>>; door: (drill: boolean) => Promise<string>; tool: (drill: boolean) => Promise<Brief>; call: (name: string, args: object) => Promise<{ text: string; data?: Record<string, unknown> }>; act: (name: string, input: object, folder?: string) => Promise<string>; reviews: Awaited<ReturnType<typeof openReviews>> }) => Promise<void>, { changed = { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) }, base = {} }: { changed?: Record<string, string | null>; base?: Record<string, string> } = {}): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), "qa-verbs-crossed-"));
   try {
     const checkout = join(root, "checkout");
-    branchOnMain(checkout, "plant", { [RESET]: "export const ttl = 1;\n", [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset" }) });
+    branchOnMain(checkout, "plant", changed, base);
     await withLibrary(async (library, storytree) => {
       const { increment, capability, contracts } = await plan(library);
       const crossed = (await library.list("capability")).find(({ fields }) => (fields as { title?: string }).title === "2 · Password reset")!.id;
@@ -852,8 +862,8 @@ async function crossingWorld(body: (world: { increment: string; named: string; c
         const door = async (drill: boolean) => savedBrief((await verbs.get("brief")!.act({ increment, checkout, slice: "code", ...(drill ? { drill: true } : {}) } as never, context, WORDS)).text);
         const tool = async (drill: boolean) => (await tools["quality_brief"]!({ increment, worktree: checkout, slice: "code", ...(drill ? { drill: true } : {}) }, { library, storytree, project: library.name, log })).data!.brief as Brief;
         const call = (name: string, args: object) => tools[name]!(args, { library, storytree, project: library.name, log });
-        const act = async (name: string, input: object) => (await verbs.get(name)!.act(input as never, context, WORDS)).text;
-        await body({ increment, named: capability, crossed, contracts: { first: contracts[0]!, second: contracts[1]!, crossed: reset }, checkout, library, log, door, tool, call, act });
+        const act = async (name: string, input: object, folder?: string) => (await verbs.get(name)!.act(input as never, folder === undefined ? context : { ...context, folder }, WORDS)).text;
+        await body({ increment, named: capability, crossed, contracts: { first: contracts[0]!, second: contracts[1]!, crossed: reset }, checkout, library, log, door, tool, call, act, reviews: await openReviews(storytree) });
       } finally {
         await log.close();
         await forgetProjectActivity(storytree, library.name);
@@ -888,15 +898,201 @@ test("15.40 · a drill's brief read from a checkout whose change edits a file of
   });
 });
 
-test("15.40 · the same change briefed not as a drill, on both front doors, lists only the named capability 1 and its contracts 1.1 and 1.2, neither capability 2 nor contract 2.1", async () => {
-  await crossingWorld(async ({ named, crossed, contracts, door, tool }) => {
-    const brief = await tool(false);
+const changeDiff = (checkout: string) => execFileSync("git", ["diff", "origin/main...HEAD"], { cwd: checkout, encoding: "utf8" });
+
+async function refusalOf(run: () => Promise<unknown>): Promise<string> {
+  let answer: unknown;
+  try {
+    answer = await run();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  assert.fail(`the brief was not refused: ${JSON.stringify(answer).slice(0, 600)}`);
+}
+
+interface Unlisted { id: string; title: string; files: string[] }
+
+function namesUnlisted(refusal: string, increment: string, unlisted: Unlisted[]): void {
+  assert.ok(refusal.includes(`storytree arc increment edit ${increment} --capabilities`), `the refusal names the command that lists a capability:\n${refusal}`);
+  for (const { id, title, files } of unlisted) {
+    const line = refusal.split("\n").find((one) => one.includes(id) && one.includes(title));
+    assert.ok(line !== undefined, `the refusal names ${title} (${id}):\n${refusal}`);
+    for (const file of files) assert.ok(line.includes(file), `the refusal names ${file} with ${title}:\n${refusal}`);
+    for (const other of unlisted.flatMap((one) => one.files).filter((file) => !files.includes(file))) assert.ok(!line.includes(other), `the refusal does not give ${title} the file ${other}:\n${refusal}`);
+  }
+}
+
+test("15.40 · the same change briefed not as a drill lists neither capability 2 nor contract 2.1: given by hand as a diff, on both front doors, it lists only the named capability 1 and its contracts 1.1 and 1.2, and read from the checkout it is refused on both, leaving the brief awaiting a return as it was", async () => {
+  await crossingWorld(async ({ increment, named, crossed, contracts, checkout, library, reviews, door, tool, call, act }) => {
+    const diff = changeDiff(checkout);
+    const brief = (await call("quality_brief", { increment, diff, slice: "code" })).data!.brief as Brief;
     assert.deepEqual(brief.capabilities!.map(({ id }) => id), [named]);
     assert.deepEqual(brief.contracts.map(({ id }) => id), [contracts.first, contracts.second]);
 
-    const text = await door(false);
+    const text = savedBrief(await act("brief", { increment, diff, slice: "code" }));
     assert.match(text, /^Contracts \(2\): /m);
     assert.ok(!text.includes(crossed) && !text.includes(contracts.crossed) && !text.includes("› 2 · Password reset"), `the command line's brief names neither capability 2 nor contract 2.1:\n${text}`);
+
+    const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
+    for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+    assert.deepEqual(await reviews.awaiting(library.name, sliceChange(increment, "code")), awaiting);
+  });
+});
+
+const TWO_AND_THREE_CROSSED = {
+  [RESET]: "export const ttl = 1;\n",
+  [`${SIGN_UP}/token.ts`]: "export const token = 1;\n",
+  [`${SIGN_UP}/email.ts`]: "export const email = 1;\n",
+  [`${SIGN_UP}/email.test.ts`]: "import assert from \"node:assert/strict\";\nassert.ok(true);\n",
+  [`${SIGN_UP}/session.ts`]: "export const session = 1;\n",
+  [RESET_CAPABILITY]: JSON.stringify({ capability: "2 · Password reset", exceptions: { "email.ts": "1 · Email form", "email.test.ts": "1 · Email form", "session.ts": "3 · Session" } }),
+};
+
+const SHAPES = [["the code slice", "code"], ["the test slice", "test"], ["the whole change", undefined]] as const;
+
+async function listedByEachStep(library: Library, increment: string, named: string, crossed: string, briefOf: (slice: "code" | "test" | undefined) => Promise<unknown>, reviews: Awaited<ReturnType<typeof openReviews>>): Promise<void> {
+  const story = (await library.list("story"))[0]!.id;
+  const third = (await library.addCapability({ title: "3 · Session", story })).id;
+  const two: Unlisted = { id: crossed, title: "2 · Password reset", files: [RESET, `${SIGN_UP}/token.ts`] };
+  const three: Unlisted = { id: third, title: "3 · Session", files: [`${SIGN_UP}/session.ts`] };
+  const changeOf = (slice: "code" | "test" | undefined) => (slice === undefined ? increment : sliceChange(increment, slice));
+
+  for (const [shape, slice] of SHAPES) {
+    const refusal = await refusalOf(() => briefOf(slice));
+    namesUnlisted(refusal, increment, [two, three]);
+    assert.ok(!refusal.includes("1 · Email form") && !refusal.includes(`${SIGN_UP}/email`), `the refusal of ${shape} names neither capability 1 nor its files:\n${refusal}`);
+    assert.equal(await reviews.awaiting(library.name, changeOf(slice)), undefined, `no brief of ${shape} is recorded`);
+  }
+  assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith(`qa-${increment}-`)), [], "no brief is saved");
+
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+  for (const [shape, slice] of SHAPES) {
+    const refusal = await refusalOf(() => briefOf(slice));
+    namesUnlisted(refusal, increment, [three]);
+    assert.ok(!refusal.includes("2 · Password reset") && !refusal.includes(RESET) && !refusal.includes(`${SIGN_UP}/token.ts`), `the refusal of ${shape} no longer names the listed capability 2:\n${refusal}`);
+  }
+
+  await workRecords(library).editIncrement(increment, { capabilities: [named, crossed, third] });
+  for (const [shape, slice] of SHAPES) {
+    await briefOf(slice);
+    assert.notEqual(await reviews.awaiting(library.name, changeOf(slice)), undefined, `the brief of ${shape} is issued`);
+  }
+}
+
+test("15.98 · `quality brief` of the code slice, the test slice and the whole change, read from a checkout that edits files of capabilities 2 and 3, which the increment does not name, is refused naming each with its id, its files and the command that lists it, recording and saving no brief; with capability 2 listed it names capability 3 alone, and with both listed each brief is issued", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, act }) => {
+    await listedByEachStep(library, increment, named, crossed, async (slice) => savedBrief(await act("brief", { increment, checkout, ...(slice === undefined ? {} : { slice }) })), reviews);
+  }, { changed: TWO_AND_THREE_CROSSED });
+});
+
+test("15.98 · the quality_brief tool's code slice, test slice and whole change, read from a worktree that edits files of capabilities 2 and 3, which the increment does not name, are refused naming each with its id, its files and the command that lists it, recording and saving no brief; with capability 2 listed it names capability 3 alone, and with both listed each brief is issued", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, call }) => {
+    await listedByEachStep(library, increment, named, crossed, (slice) => call("quality_brief", { increment, worktree: checkout, ...(slice === undefined ? {} : { slice }) }), reviews);
+  }, { changed: TWO_AND_THREE_CROSSED });
+});
+
+test("15.98 · `quality brief` with no --checkout, run in the checkout whose change edits a file of capability 2, is refused naming it; issued once it is listed, and refused again once it is taken off the list, it leaves the saved brief, the return at its path and the brief awaiting a return as they were", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, reviews, act }) => {
+    const two = { id: crossed, title: "2 · Password reset", files: [RESET] };
+    const brief = () => act("brief", { increment, slice: "code" }, checkout);
+    namesUnlisted(await refusalOf(brief), increment, [two]);
+
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    const printed = /^Brief saved to (\S+)\nReturn to (\S+)$/m.exec(await brief());
+    assert.ok(printed !== null, "the listed brief names its saved and return paths");
+    const [, saved, back] = printed as unknown as [string, string, string];
+    try {
+      writeFileSync(back, "a reviewer's return not yet taken");
+      const held = readFileSync(saved, "utf8");
+      const awaiting = await reviews.awaiting(library.name, sliceChange(increment, "code"));
+
+      await workRecords(library).editIncrement(increment, { capabilities: [named] });
+      namesUnlisted(await refusalOf(brief), increment, [two]);
+      assert.equal(readFileSync(saved, "utf8"), held);
+      assert.equal(readFileSync(back, "utf8"), "a reviewer's return not yet taken");
+      assert.deepEqual(await reviews.awaiting(library.name, sliceChange(increment, "code")), awaiting);
+    } finally {
+      rmSync(saved, { force: true });
+      rmSync(back, { force: true });
+    }
+  });
+});
+
+test("15.98 · a change refused when read from a checkout is still briefed, on both front doors, when given by hand as a diff, and when the increment's capabilities list is empty", async () => {
+  await crossingWorld(async ({ increment, crossed, checkout, library, door, tool, call, act }) => {
+    const diff = changeDiff(checkout);
+    assert.ok((await call("quality_brief", { increment, diff, slice: "code" })).data!.brief, "the tool briefs the hand-given diff");
+    assert.match(savedBrief(await act("brief", { increment, diff, slice: "code" })), /\+export const ttl = 1;/);
+    for (const refused of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(refused), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+
+    await workRecords(library).editIncrement(increment, { capabilities: [] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /\+export const ttl = 1;/);
+  });
+});
+
+test("15.98 · in a checkout with no origin/main, whose change is read against the local main, a change editing a file of capability 2 is refused on both front doors, and briefed once capability 2 is listed", async () => {
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, door, tool }) => {
+    execFileSync("git", ["update-ref", "-d", "refs/remotes/origin/main"], { cwd: checkout });
+    for (const brief of [() => tool(false), () => door(false)]) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [RESET] }]);
+
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    assert.deepEqual((await tool(false)).base, { ref: "main", local: true });
+    assert.match(await door(false), /\+export const ttl = 1;/);
+  });
+});
+
+test("15.98 · a file whose only change follows a renamed package's import is no capability change: with a real edit to capability 3 beside it both front doors are refused naming capability 3 and not capability 2, and with capability 3 alone listed the brief is issued", async () => {
+  const declared = JSON.stringify({ capability: "2 · Password reset", exceptions: { "session.ts": "3 · Session" } });
+  await crossingWorld(async ({ increment, named, crossed, library, door, tool }) => {
+    const story = (await library.list("story"))[0]!.id;
+    const third = (await library.addCapability({ title: "3 · Session", story })).id;
+    for (const brief of [() => tool(false), () => door(false)]) {
+      const refusal = await refusalOf(brief);
+      namesUnlisted(refusal, increment, [{ id: third, title: "3 · Session", files: [`${SIGN_UP}/session.ts`] }]);
+      assert.ok(!refusal.includes(crossed) && !refusal.includes(RESET), `the refusal names neither capability 2 nor the file that only follows the rename:\n${refusal}`);
+    }
+
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /\+export const session = 1;/);
+  }, {
+    base: { "packages/mailer/package.json": JSON.stringify({ name: "@t/mailer" }), [RESET]: "import \"@t/mailer\";\nexport const ttl = 1;\n", [RESET_CAPABILITY]: declared },
+    changed: { "packages/mailer/package.json": JSON.stringify({ name: "@t/post" }), [RESET]: "import \"@t/post\";\nexport const ttl = 1;\n", [`${SIGN_UP}/session.ts`]: "export const session = 1;\n" },
+  });
+});
+
+test("15.98 · a change whose only edit is deleting a test file of capability 2, which the increment does not name, is refused on both front doors naming capability 2 and that file, and briefed on both once capability 2 is listed", async () => {
+  const expiry = `${SIGN_UP}/expiry.test.ts`;
+  await crossingWorld(async ({ increment, named, crossed, checkout, library, call, act }) => {
+    const briefs = [() => call("quality_brief", { increment, worktree: checkout }), async () => savedBrief(await act("brief", { increment, checkout }))];
+    for (const brief of briefs) namesUnlisted(await refusalOf(brief), increment, [{ id: crossed, title: "2 · Password reset", files: [expiry] }]);
+
+    await workRecords(library).editIncrement(increment, { capabilities: [named, crossed] });
+    for (const brief of briefs) await brief();
+  }, {
+    base: { [expiry]: "import { test } from \"node:test\";\ntest(\"2.1 · A reset link expires\", () => {});\n" },
+    changed: { [expiry]: null },
+  });
+});
+
+test("15.98 · a change that adds an entry naming capability 3 to an existing capability.json is refused on both front doors naming capability 3 and that file, not capability 2, which only an untouched entry names, and briefed once capability 3 alone is listed beside capability 1", async () => {
+  const untouched = { "token.ts": "2 · Password reset" };
+  await crossingWorld(async ({ increment, named, crossed, library, door, tool }) => {
+    const story = (await library.list("story"))[0]!.id;
+    const third = (await library.addCapability({ title: "3 · Session", story })).id;
+    for (const brief of [() => tool(false), () => door(false)]) {
+      const refusal = await refusalOf(brief);
+      namesUnlisted(refusal, increment, [{ id: third, title: "3 · Session", files: [RESET_CAPABILITY] }]);
+      assert.ok(!refusal.includes(crossed) && !refusal.includes("2 · Password reset"), `the refusal does not name capability 2:\n${refusal}`);
+    }
+
+    await workRecords(library).editIncrement(increment, { capabilities: [named, third] });
+    assert.equal((await tool(false)).slice, "code");
+    assert.match(await door(false), /3 · Session/);
+  }, {
+    base: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: untouched }) },
+    changed: { [RESET_CAPABILITY]: JSON.stringify({ capability: "1 · Email form", exceptions: { ...untouched, "session.ts": "3 · Session" } }) },
   });
 });
 
@@ -930,7 +1126,7 @@ test("15.59 · `quality brief --slice plan` and the quality_brief tool's slice p
   try {
     await withLibrary(async (library, storytree) => {
       const { arc, increment } = await plan(library);
-      const second = (await library.addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
+      const second = (await workRecords(library).addIncrement({ arc, title: "Second", objective: "Do a second thing", body: "Second breakdown.", noneNeeded: "nothing to build" })).id;
       const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
       const context = { folder, library, project: library.name, session: "person:plan", server: storytree, claims: async () => [] } as unknown as SessionVerbContext;
       const inputs: Record<string, { parse(args: object): object }> = {};
@@ -961,6 +1157,181 @@ test("15.59 · `quality brief --slice plan` and the quality_brief tool's slice p
     for (const file of saved) rmSync(file, { force: true });
     await removeTemp(folder);
   }
+});
+
+type Refusals = Record<string, string>;
+
+interface PlanDoors {
+  library: Library;
+  story: string;
+  folder: string;
+  checkout: string;
+  planned: string;
+  another: () => Promise<string>;
+  command: (verb: "brief" | "take", inputs: object) => Promise<string>;
+  tool: (name: "quality_brief" | "quality_take", args: object) => Promise<{ text: string; data?: Record<string, unknown> }>;
+  awaiting: (change: string) => Promise<Brief | undefined>;
+}
+
+async function planDoorsWorld(body: (world: PlanDoors) => Promise<void>): Promise<void> {
+  const folder = mkdtempSync(join(tmpdir(), "qa-plan-alone-"));
+  try {
+    const checkout = join(folder, "checkout");
+    branchOnMain(checkout, "plant", { "packages/library/src/a.ts": "export const a = 1;\n" });
+    await withLibrary(async (library, storytree) => {
+      const { arc, increment, capability } = await plan(library);
+      const story = ((await library.get(capability))!.fields as { story: string }).story;
+      const verbs = new Map(QUALITY_FAMILIES[0]!.verbs.map((one) => [(one.command as { name: string }).name, one]));
+      const context = { folder, library, project: library.name, session: "person:plan", server: storytree, claims: async () => [] } as unknown as SessionVerbContext;
+      const inputs: Record<string, { parse(args: object): object }> = {};
+      const tools: Record<string, (args: object, call: object) => Promise<{ text: string; data?: Record<string, unknown> }>> = {};
+      qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
+      try {
+        await body({
+          library,
+          story,
+          folder,
+          checkout,
+          planned: increment,
+          another: async () => (await workRecords(library).addIncrement({ arc, title: "Another", objective: "Do another thing", body: "b", noneNeeded: "nothing to build" })).id,
+          command: async (verb, given) => {
+            const { text } = await verbs.get(verb)!.act(given as never, context, WORDS);
+            if (verb === "brief") savedBrief(text);
+            return text;
+          },
+          tool: (name, args) => tools[name]!(inputs[name]!.parse(args), { library, storytree, project: library.name, folder }),
+          awaiting: async (change) => (await openReviews(storytree)).awaiting(library.name, change),
+        });
+      } finally {
+        const { forgetProjectQuality } = await import("../index.js");
+        await forgetProjectQuality(storytree, library.name);
+      }
+    });
+  } finally {
+    await removeTemp(folder);
+  }
+}
+
+async function planAloneAnswer(door: "command" | "tool", run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    const { message } = error as Error;
+    const alone = /\bplan\b/.test(message) && /\bincrement alone\b/.test(message);
+    return alone && (door === "tool" || error instanceof VerbRefusal) ? "refused" : message;
+  }
+  return "accepted";
+}
+
+async function briefedAnyway(world: PlanDoors, increment: string): Promise<string> {
+  const changes = [increment, drillChange(increment), drillChange(increment, world.checkout)].map((change) => sliceChange(change, "plan"));
+  const issued = await Promise.all(changes.map(world.awaiting));
+  return issued.every((brief) => brief === undefined) ? "nothing issued" : "a brief issued";
+}
+
+const each = (inputs: Record<string, object>, answer: string): Refusals => Object.fromEntries(Object.keys(inputs).map((name) => [name, answer]));
+
+const commandInputs = (checkout: string): Record<string, object> => ({ diff: { diff: DIFF }, checkout: { checkout }, also: { also: [checkout] }, drill: { drill: true } });
+
+const NOT_GIVEN = { drill: false, also: [] };
+
+test("15.88 · `quality brief --slice plan` given a diff, a checkout, --also or --drill is refused as a plan reviewed from its increment alone, issuing no brief, and issues one given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs = commandInputs(world.checkout);
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const answer = await planAloneAnswer("command", () => world.command("brief", { increment, slice: "plan", ...given }));
+      answers[name] = `${answer}; ${await briefedAnyway(world, increment)}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing issued"));
+
+    await world.command("brief", { increment: world.planned, slice: "plan", ...NOT_GIVEN });
+    assert.equal((await world.awaiting(sliceChange(world.planned, "plan")))?.iteration, 1);
+  });
+});
+
+test("15.88 · `quality take --slice plan` given a diff, a checkout, --also or --drill is refused as a plan reviewed from its increment alone, recording no review, and records the return given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs = commandInputs(world.checkout);
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const change = sliceChange(increment, "plan");
+      await world.command("brief", { increment, slice: "plan" });
+      const returned = JSON.stringify(planReturn((await world.awaiting(change))!));
+      const answer = await planAloneAnswer("command", () => world.command("take", { increment, slice: "plan", return: returned, ...given }));
+      answers[name] = `${answer}; ${(await world.awaiting(change)) === undefined ? "a review recorded" : "nothing recorded"}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing recorded"));
+
+    const change = sliceChange(world.planned, "plan");
+    await world.command("brief", { increment: world.planned, slice: "plan" });
+    const returned = JSON.stringify(planReturn((await world.awaiting(change))!));
+    const taken = await world.command("take", { increment: world.planned, slice: "plan", return: returned, ...NOT_GIVEN });
+    assert.match(taken, new RegExp(`^Recorded review ${change}#1: no hits\\.`));
+  });
+});
+
+test("15.88 · the quality_brief tool's slice plan given a diff, a worktree, `also` or a drill is refused as a plan reviewed from its increment alone, issuing no brief, and issues one given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs: Record<string, object> = { diff: { diff: DIFF }, worktree: { worktree: world.checkout }, also: { also: [world.checkout] }, drill: { drill: true } };
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const answer = await planAloneAnswer("tool", () => world.tool("quality_brief", { increment, slice: "plan", ...given }));
+      answers[name] = `${answer}; ${await briefedAnyway(world, increment)}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing issued"));
+
+    const issued = (await world.tool("quality_brief", { increment: world.planned, slice: "plan", ...NOT_GIVEN })).data!.brief as Brief;
+    assert.deepEqual([issued.change, issued.iteration], [sliceChange(world.planned, "plan"), 1]);
+  });
+});
+
+test("15.88 · the quality_take tool's slice plan given a worktree, `also` or a drill is refused as a plan reviewed from its increment alone, recording no review, and records the return given drill false and an empty also", async () => {
+  await planDoorsWorld(async (world) => {
+    const inputs: Record<string, object> = { worktree: { worktree: world.checkout }, also: { also: [world.checkout] }, drill: { drill: true } };
+    const answers: Refusals = {};
+    for (const [name, given] of Object.entries(inputs)) {
+      const increment = await world.another();
+      const change = sliceChange(increment, "plan");
+      const returned = planReturn((await world.tool("quality_brief", { increment, slice: "plan" })).data!.brief as Brief);
+      const answer = await planAloneAnswer("tool", () => world.tool("quality_take", { increment, slice: "plan", return: returned, ...given }));
+      answers[name] = `${answer}; ${(await world.awaiting(change)) === undefined ? "a review recorded" : "nothing recorded"}`;
+    }
+    assert.deepEqual(answers, each(inputs, "refused; nothing recorded"));
+
+    const returned = planReturn((await world.tool("quality_brief", { increment: world.planned, slice: "plan" })).data!.brief as Brief);
+    const taken = await world.tool("quality_take", { increment: world.planned, slice: "plan", return: returned, ...NOT_GIVEN });
+    assert.match(taken.text, new RegExp(`^Recorded review ${sliceChange(world.planned, "plan")}#1: no hits\\.`));
+  });
+});
+
+test("15.88 · 15.62 · the quality_brief tool's plan brief, given no worktree, lists the twin list of the plan's node found in the call's folder", async () => {
+  await planDoorsWorld(async (world) => {
+    mkdirSync(join(world.folder, "packages/quiet/src"), { recursive: true });
+    writeFileSync(join(world.folder, "packages/quiet/package.json"), JSON.stringify({ name: "@storytree/quiet", story: world.story }));
+    writeFileSync(join(world.folder, "packages/quiet/src/only.ts"), "export function lonely(p) {\n  return p.value + 1;\n}\n");
+
+    const issued = await world.tool("quality_brief", { increment: world.planned, slice: "plan" });
+
+    const { twins } = (issued.data!.brief as Brief).planned as unknown as { twins?: { node: string; pairs: unknown[] }[] };
+    assert.deepEqual(twins?.map(({ node, pairs }) => ({ node, pairs })), [{ node: "quiet", pairs: [] }], issued.text);
+  });
+});
+
+test("15.72 · `quality take --slice code --diff` on a brief read from a worktree is refused asking for the worktree, recording nothing, and the same return taken without --diff is recorded", async () => {
+  await claimedWorktreeWorld(async ({ increment, main, worktree, sessions, act, brief }) => {
+    const briefed = await brief(sessions[0], worktree);
+    const review = Number(/Review (\d+) of the code slice/.exec(briefed.held)?.[1]);
+    const diff = execFileSync("git", ["diff", "origin/main"], { cwd: worktree, encoding: "utf8" });
+    assert.match(diff, /\+the claimed worktree's change/);
+
+    await assert.rejects(act("take", { diff, return: returnFor(briefed.held) }, sessions[0], main), /\bworktree\b/);
+    const taken = await act("take", { return: returnFor(briefed.held) }, sessions[0], main);
+    assert.match(taken.text, new RegExp(`^Recorded review ${increment}/code#${review}: no hits\\.`), "the refused take recorded nothing, so this review is still the first");
+  });
 });
 
 const HELD = "1.1 · A wrong secret is answered 404";
@@ -999,8 +1370,8 @@ async function drillWorld(body: (world: { increment: string; factory: string; ha
     await withLibrary(async (library, storytree) => {
       const imported = await library.importPluginPlan("voice", JSON.parse(readFileSync(join(factory, "plugins/voice/plan.json"), "utf8")));
       const capability = (await library.list("capability")).find(({ fields }) => fields.story === imported.story)!.id;
-      const arc = await library.createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
-      const increment = (await library.addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability] })).id;
+      const arc = await workRecords(library).createArc({ title: "Voice grows", intent: "Voice does more", endState: "Voice does more", stories: [imported.story] });
+      const increment = (await workRecords(library).addIncrement({ arc: arc.id, title: "Voice grows", objective: "Voice does more", body: "Red then green", capabilities: [capability] })).id;
       gitAs(factory, "worktree", "add", "-q", "-b", `claude/increment-${increment.replace(/^increment_/, "")}-voice`, half, "main");
       commitVoice(half, [HELD, INCREMENTS_OWN], { "plugins/voice/src/door/door.ts": "export const timeout = 30;\n", "plugins/voice/src/door/door.test.ts": DOOR_TEST });
       const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
@@ -1227,7 +1598,7 @@ test("15.77 · a plan slice's brief longer than one read says its length, saved 
   await longBriefWorld(async ({ library, arc, written, brief, tool }) => {
     const over = longLine(53_565, "b");
     const body = [over, ...Array.from({ length: 1_500 }, (_, i) => `Step ${i} of the build plan, as the planner wrote it.`)].join("\n");
-    const add = async (title: string) => (await library.addIncrement({ arc, title, objective: "Plan at length", body, noneNeeded: "nothing to build" })).id;
+    const add = async (title: string) => (await workRecords(library).addIncrement({ arc, title, objective: "Plan at length", body, noneNeeded: "nothing to build" })).id;
     const command = await add("By command");
     const served = await add("By tool");
 

@@ -17,7 +17,7 @@ A choice only the owner can make becomes a question on its arc, written so he ca
 
 ## Steps
 
-1. **Decision or act?** If there are real options he must choose between, it is a question. A step only he can take, with no choice in it (a sign-in, a sudo command, a GitHub setting, a key), is an owner wait (ADR-0938 D1). Before asking about a machine or a setting, check that machine's own record (its config files, its sudo log) for whether he already did it.
+1. **Decision or act?** If there are real options he must choose between, it is a question. A step only he can take, with no choice in it (a sign-in, a sudo command, a GitHub setting, a key), is an owner wait (ADR-1654 D1, D5). Before asking about a machine or a setting, check that machine's own record (its config files, its sudo log) for whether he already did it.
 2. **Owner wait.** Set it with `set_wait` (with `why`), or `storytree arc increment wait <increment> --for owner --note … --why … [--rank <n>]`. When nothing holds it yet, use `storytree arc increment new … --wait-for owner --wait-note … --wait-why …`.
    - The note says how to do it. It leaves out readiness ("once X merges"): that is a wait on the work, or an event wait.
    - The why says in a line what it protects or unblocks, never why it outranks his others.
@@ -42,7 +42,7 @@ A choice only the owner can make becomes a question on its arc, written so he ca
    - close out and end.
 
    Waiting for CI or the merge queue needs no live session, because a hand-over keeps your claims for the pull request. An inline approval acted on in the same turn needs no question.
-5. **His answer** is settled in the same landing as the decision that records it (`settle_question`, or `storytree question settle <question> --answer <his words> --arc <arc>`). Retitle each open increment whose title stands for that answer with its result (ADR-1604 D3).
+5. **His answer** is settled in the same landing as the decision that records it (`settle_question`, or `storytree question settle <question> --answer <his words> --arc <arc>`). Retitle each open increment whose title stands for that answer with its result (ADR-1653 D5).
    - Retire only a question that was wrong to ask (`retire_question`): retiring an answered one destroys the answer.
    - Of two open questions asking the same choice, retire the later one with `--reason "duplicate of <earlier>: …"` (ADR-1607 D5).
 6. **His act done in the session** is recorded at once on the record it affects: settle its question, clear its wait (`clear_wait`, or `storytree arc increment unwait <increment> --for owner --reason …`, saying what he did), or note it on the arc.

@@ -9,6 +9,7 @@ import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { countingStore, longHistory } from "@storytree/project-and-caller/testing/egress";
 import { git } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, dropTestProjects, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("9.45 plan_capability and edit_plan take a parent whose code, read from the project's code survey, has a folder with its own entry file, and refuse one whose code has none, naming the rule, with nothing written", async () => {
@@ -195,7 +196,7 @@ test("9.49 · edit_plan sets an arc's rules and an increment's rules, replacing 
   await withProject(async ({ folder, library }) => {
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const { arc } = await planned(agent);
-      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
+      const increment = (await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
       const fieldsOf = async (id: string) => (await library.get(id))?.fields as Record<string, unknown>;
       const intent = (await fieldsOf(arc)).intent;
 
@@ -231,7 +232,7 @@ test("9.50 · edit_plan sets the default rules an increment leaves out (leaves_o
       const minimumToRed = await principle("Minimum test to red");
       const plainLanguage = await principle("Plain language first");
       await library.writeKnowledge("agent", { title: "builder", description: "The builder.", oneLine: "The builder.", role: "R.", outcome: "O.", context: [plainLanguage], tools: "T.", workflow: "W.", rules: [slowGrowth, minimumToRed, plainLanguage] });
-      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
+      const increment = (await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green" })).id;
       const fieldsOf = async () => (await library.get(increment))?.fields as Record<string, unknown>;
 
       const set = await agent.call("edit_plan", { id: increment, leaves_out: [minimumToRed, slowGrowth] });
@@ -295,11 +296,11 @@ test("10.10 edit_plan with project <another> refuses an increment's capabilities
       await library.markFactory();
       const product = await storytree.openProject(productName);
       await product.recordFactory(project);
-      const arc = (await product.createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
+      const arc = (await workRecords(product).createArc({ title: "Launch v1", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
       const story = await product.addStory({ title: "Sign up" });
       const form = await product.addCapability({ story: story.id, title: "Form" });
-      const theirs = await product.addIncrement({ arc, title: "Email form", objective: "Build it", body: "Red then green", capabilities: [form.id] } as never);
-      const mine = await product.addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "Red then green" });
+      const theirs = await workRecords(product).addIncrement({ arc, title: "Email form", objective: "Build it", body: "Red then green", capabilities: [form.id] } as never);
+      const mine = await workRecords(product).addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "Red then green" });
       assert.equal((await claim({ log, library: product, project: productName, session: "claude-1", harness: "claude-code" }, theirs.id, "driving the email form")).ok, true);
       await withAgent(folder, codex("codex-1"), async (agent) => {
         const history = await product.history({ id: mine.id });
@@ -327,8 +328,8 @@ test("10.19 edit_plan takes a capability off an increment's list though one it k
     });
     const story = ((await library.get(capability))?.fields as { story: string }).story;
     const copy = await library.addCapability({ story, title: "Copy" });
-    const mine = await library.addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
-    await library.editIncrement(mine.id, { capabilities: [capability, copy.id] });
+    const mine = await workRecords(library).addIncrement({ arc, title: "Form copy", objective: "Reword it", body: "…" });
+    await workRecords(library).editIncrement(mine.id, { capabilities: [capability, copy.id] });
     await withAgent(folder, codex("codex-1"), async (agent) => {
       const dropped = await agent.call("edit_plan", { id: mine.id, capabilities: [capability] });
       assert.equal(dropped.isError, false, `dropping a capability adds none to check: ${dropped.text}`);
@@ -469,7 +470,7 @@ test("library 4.62 · plan_edge, under an increment's claim holding a pending re
       const after = ((await library.get(increment))?.fields as { pending?: { record: string }[] }).pending ?? [];
       assert.deepEqual(after.map(({ record }) => record), [edge, idOf(reversed)], "the refused edge does not wait");
 
-      await library.applyPending(increment, "#41");
+      await workRecords(library).applyPending(increment, "#41");
       const edges = await liveEdges();
       assert.deepEqual(edges.filter(({ from }) => from === capability).map(({ to }) => to), [link], "the refused edge is not written");
       assert.deepEqual((await library.get(idOf(reversed)))?.fields, { from: capability, to: link });
@@ -486,10 +487,10 @@ test("9.9 edit_plan with project <another>, under an increment's claim in that p
       await library.markFactory();
       const product = await storytree.openProject(productName);
       await product.recordFactory(project);
-      const arc = (await product.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
+      const arc = (await workRecords(product).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" })).id;
       const story = await product.addStory({ title: "Sign up" });
       const form = await product.addCapability({ story: story.id, title: "Form" });
-      const increment = (await product.addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" })).id;
+      const increment = (await workRecords(product).addIncrement({ arc, title: "Address form", objective: "Rename it", body: "Red then green" })).id;
       assert.equal((await claim({ log, library: product, project: productName, session: "claude-1", harness: "claude-code", branch: "claude/address-form" }, increment, "driving the address form")).ok, true);
       const live = await product.get(form.id);
       await withAgent(folder, claudeCode("claude-1"), async (agent) => {
@@ -581,7 +582,7 @@ test("9.54 · edit_plan's append_body on an increment adds the text after its st
       const { arc } = await planned(agent);
       const body = "Red first.\n\n- one\n- two\n\nThen green, `kept` as typed.";
       const added = "Residue:\n\n1. the first  point\n2. the second";
-      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body })).id;
+      const increment = (await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Send mail", body })).id;
       const bodyOf = async () => ((await library.get(increment))?.fields as { body?: string }).body;
 
       const appended = await agent.call("edit_plan", { id: increment, append_body: added });
@@ -606,7 +607,7 @@ test("9.56 · edit_plan's links names by id each of an increment's links it drop
         (await library.addStory({ title: "Visitor can sign out" })).id,
         (await library.addStory({ title: "Visitor can reset a password" })).id,
       ];
-      const increment = (await library.addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green", links: [first, kept, second] })).id;
+      const increment = (await workRecords(library).addIncrement({ arc, title: "Mailer", objective: "Send mail", body: "Red then green", links: [first, kept, second] })).id;
       const linksOf = async () => ((await library.get(increment))?.fields as { links?: string[] }).links;
 
       const replaced = await agent.call("edit_plan", { id: increment, links: [kept, added] });

@@ -7,6 +7,8 @@ import { createReader, databaseOf, withStorytree } from "../../testing/project-l
 import { dropTestRoles, testRoleUrl as as, testServerUrl, uniqueProjectName, withTestClient } from "../../testing/pg.js";
 import { ProjectGoneError, connect, type Project, type Storytree } from "../index.js";
 import { FactoryCircle, type InheritedRecords } from "./factory.js";
+import { amid } from "../../work/in-flight/testing/amid.js";
+import type { Library } from "../../work/in-flight/testing/pending-changes.js";
 import type { FieldsOf, RecordType } from "../../records/index.js";
 
 test("1.35 a project records whether it is the user's factory or a product naming its factory, and refuses to be both (ADR-1040)", async () => {
@@ -250,6 +252,64 @@ test("1.63 · Retiring a system record a product only inherits from its factory,
       assert.deepEqual(await built.records.history({ id: record.id }), [], "the product wrote nothing under its id");
     }
     assert.deepEqual((await built.records.list("principle")).map((each) => each.id), failures.map(({ record }) => record.id).sort());
+  });
+});
+
+test("1.65 · Adding to or removing from a list of a record a product only inherits from its factory writes the product's own copy holding the factory's entries with the change, leaving the factory's record as it was, and additions made at once from separate library instances are all kept", async () => {
+  const [factory, product] = [uniqueProjectName(), uniqueProjectName()];
+  await withStorytree([databaseOf(factory), databaseOf(product)], async (storytree) => {
+    const made = await storytree.openProject(factory);
+    await made.lineage.markFactory();
+    const principle = (title: string) => made.knowledge.writeKnowledge("principle", { title, description: `${title}.`, statement: "Do it.", why: "It helps.", howToApply: "Do it." });
+    const [first, second, third] = [await principle("Keep it small"), await principle("Test first"), await principle("Name things plainly")];
+    const role = (title: string) => made.knowledge.writeKnowledge("agent", {
+      title, description: "Builds.", oneLine: "Builds.", role: "Build.", outcome: "Built.", context: [first.id], tools: "All", workflow: "Build it.",
+    });
+    const [builder, reviewer, planner] = [await role("builder"), await role("reviewer"), await role("planner")];
+    const check = await made.knowledge.writeKnowledge("check", { title: "Proxy assertion", description: "Proxies pass.", question: "Is any assertion a proxy?", enforces: [first.id, second.id] });
+    const before = await storytree.openProject(product);
+    await before.lineage.recordFactory(factory);
+    await before.close();
+    const built = await storytree.openProject(product);
+
+    const added = await built.records.edit(builder.id, {}, { add: { context: [second.id] } });
+    assert.deepEqual((added?.fields as { context?: string[] } | undefined)?.context, [first.id, second.id], "the copy holds the factory's entry and the added one");
+    assert.deepEqual((await built.records.get(builder.id))?.fields, { ...builder.fields, context: [first.id, second.id] });
+    assert.deepEqual((await built.records.history({ id: builder.id })).map((entry) => entry.action), ["created"], "it is the product's own copy");
+
+    await built.records.edit(check.id, {}, { remove: { enforces: [first.id] }, add: { enforces: [third.id] } });
+    assert.deepEqual((await built.records.get(check.id))?.fields, { ...check.fields, enforces: [second.id, third.id] });
+
+    const opened: Awaited<ReturnType<typeof connect>>[] = [];
+    const another = async () => {
+      const other = await connect({ url: testServerUrl() });
+      opened.push(other);
+      return other.openProject(product);
+    };
+    try {
+      await amid({ another } as unknown as Library, reviewer.id, (_, one) => one.records.edit(reviewer.id, {}, { add: { context: [second.id] } }), [
+        (_, two) => two.records.inOneWrite(() => two.records.edit(reviewer.id, {}, { add: { context: [third.id] } })),
+      ]);
+
+      const theirs = await another();
+      const create = built.records.create.bind(built.records);
+      built.records.create = (async (...given: Parameters<typeof create>) => {
+        await theirs.records.edit(planner.id, {}, { add: { context: [third.id] } });
+        return create(...given);
+      }) as typeof create;
+      const late = await built.records.edit(planner.id, {}, { add: { context: [second.id] } });
+      assert.deepEqual((late?.fields as { context?: string[] } | undefined)?.context, [first.id, third.id, second.id], "an addition whose copy another instance made first is applied to that copy");
+      assert.deepEqual((await theirs.records.get(planner.id))?.fields, { ...planner.fields, context: [first.id, third.id, second.id] });
+      assert.deepEqual((await theirs.records.history({ id: planner.id })).map((entry) => entry.action), ["created", "updated"], "the other instance's copy came first");
+    } finally {
+      await Promise.all(opened.map((other) => other.close()));
+    }
+    const raced = (await built.records.get(reviewer.id))?.fields as { context?: string[] } | undefined;
+    assert.deepEqual([...(raced?.context ?? [])].sort(), [first.id, second.id, third.id].sort(), "both additions are kept beside the factory's entry");
+
+    for (const record of [builder, reviewer, planner, check]) {
+      assert.deepEqual(await made.records.get(record.id), record, "the factory's record is as it was");
+    }
   });
 });
 

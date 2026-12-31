@@ -1,10 +1,12 @@
 import type { Library, Storytree } from "@storytree/library";
-import { refuseSharedCapability } from "@storytree/library/commands";
+import { inProject } from "@storytree/library/verbs";
 import { z } from "zod";
 
 import { closed, currentBranch, increments, readClaims, releaseAsked } from "@storytree/session-management";
 import { CLOUD_MACHINE, incrementMachine, MachineNameError } from "@storytree/session-management/machines";
 import { claimClearingOwnerWait, claimContext as sessionClaimContext, closeRefusalText, refusalText } from "@storytree/session-management/tools";
+import { workRecords } from "@storytree/work-records";
+import { refuseSharedCapability } from "@storytree/work-records/commands";
 import { lineOf, type Answer, type Call, type Define } from "./server.js";
 import { quoted } from "./text.js";
 
@@ -84,8 +86,8 @@ async function queueIncrement({ arc, title, objective, body, capabilities, none_
   if (wait_for_owner === undefined && (wait_for_owner_why !== undefined || wait_for_owner_rank !== undefined)) return { text: "wait_for_owner_why and wait_for_owner_rank go with wait_for_owner.", refused: true };
   const named = machine === undefined ? { machine: undefined } : await machineChecked(storytree, machine);
   if ("refused" in named) return named.refused;
-  const before = (await library.arcView(arc))?.state;
-  const increment = await library.addIncrement({
+  const before = (await workRecords(library).arcView(arc))?.state;
+  const increment = await workRecords(library).addIncrement({
     arc,
     title,
     objective,
@@ -106,7 +108,7 @@ async function queueIncrement({ arc, title, objective, body, capabilities, none_
   const said = outcome === undefined ? `Queued ${quoted(title)} (${increment.id}) as a proposal. ${wait_for_owner === undefined ? "Claim it to start it." : `It waits for the owner: ${wait_for_owner}.`}${oldName}` : `Recorded ${quoted(title)} (${increment.id}), ${outcome.disposition}.${oldName}`;
   const saved = { text: said, data: { id: increment.id } };
   return afterWrite(saved, async () => {
-    const reopened = before === "closed" && (await library.arcView(arc))?.state === "active" ? ` Its arc ${await arcName(library, arc)} re-opens.` : "";
+    const reopened = before === "closed" && (await workRecords(library).arcView(arc))?.state === "active" ? ` Its arc ${await arcName(library, arc)} re-opens.` : "";
     return { ...saved, text: `${said}${reopened}` };
   });
 }
@@ -119,15 +121,15 @@ function closeIncrementTool(define: Define): void {
     async ({ increment, disposition: meant, pr: pull, note: why, overtakes }, call) => {
       const refused = await closeRefusalText(claimContext(call), increment);
       if (refused !== undefined) return { text: refused, refused: true };
-      const done = await call.library.closeIncrement(increment, { ...defined({ disposition: meant, pr: pull, note: why }), ...(overtakes === undefined ? {} : { overtakes: overtakesGiven(overtakes) }) }, call.writer);
-      if (done === null) return noIncrement(increment);
+      const done = await workRecords(call.library).closeIncrement(increment, { ...defined({ disposition: meant, pr: pull, note: why }), ...(overtakes === undefined ? {} : { overtakes: overtakesGiven(overtakes) }) }, call.writer);
+      if (done === null) return noIncrement(increment, call.library.name);
       const correction = `storytree arc increment correct-closure ${increment} --disposition ${meant}${pull === undefined ? "" : ` --pr ${JSON.stringify(pull)}`} --note … --reason "adds its note"`;
       const ask = why === undefined ? ` ${quoted(done.fields.title)} (${increment}) closed with no note, and its note is what its arc's history shows under it: say what changed in behaviour, in a sentence, with \`${correction}\` in your shell.` : "";
       const saved = { text: `Closed ${quoted(done.fields.title)} (${increment}), ${meant}.${ask}`, data: { id: increment, disposition: meant } };
       await closed(claimContext(call), increment, meant);
       try { call.journey?.incrementClosed?.(done.fields.outcome?.disposition); } catch {}
       return afterWrite(saved, async () => {
-        const view = await call.library.arcView(done.fields.arc);
+        const view = await workRecords(call.library).arcView(done.fields.arc);
         const arc = view?.state === "closed" ? ` Its arc ${await arcName(call.library, done.fields.arc)} now reads closed: that was its last open increment.` : "";
         return { ...saved, text: `${saved.text}${arc}` };
       });
@@ -142,8 +144,8 @@ function moveIncrementTool(define: Define): void {
     "Move an increment to another arc, with the reason: it keeps its id, lifecycle, waits and claims, and its history records the move. Completed history may move into a closed arc; open work may not.",
     z.object({ increment: id("increment"), to: id("arc it moves to"), reason: z.string().min(1).describe("Why it moves, in a line") }),
     async ({ increment, to, reason }, { library, writer }) => {
-      const moved = await library.moveIncrement(increment, to, reason, writer);
-      if (moved === null) return noIncrement(increment);
+      const moved = await workRecords(library).moveIncrement(increment, to, reason, writer);
+      if (moved === null) return noIncrement(increment, library.name);
       const said = `Moved ${quoted(moved.fields.title)} (${increment}) to arc`;
       const saved = { text: `${said} ${to}.`, data: { id: increment } };
       return afterWrite(saved, async () => ({ ...saved, text: `${said} ${await arcName(library, to)}.` }));
@@ -158,8 +160,8 @@ function addRemediesTool(define: Define): void {
     "Add friction to what an already-queued increment remedies, keeping those it had: the increment is then the fix the friction can be routed to (route: tool). Each friction must be live.",
     z.object({ increment: id("increment"), frictions: z.array(z.string().min(1)).min(1).describe("The ids of the friction it remedies") }),
     async ({ increment, frictions }, { library, writer }) => {
-      const edited = await library.editIncrement(increment, (stored) => ({ remedies: [...new Set([...(stored.remedies ?? []), ...frictions])] }), writer);
-      if (edited === null) return noIncrement(increment);
+      const edited = await workRecords(library).editIncrement(increment, (stored) => ({ remedies: [...new Set([...(stored.remedies ?? []), ...frictions])] }), writer);
+      if (edited === null) return noIncrement(increment, library.name);
       return { text: `${quoted(edited.fields.title)} (${increment}) now remedies ${edited.fields.remedies?.join(", ")}.`, data: { id: increment } };
     },
     { writes: true },
@@ -176,8 +178,8 @@ function parkArcTool(define: Define): void {
       until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Only when parking: the day it wakes, YYYY-MM-DD (UTC midnight)"),
     }),
     async ({ arc, parked, until }, { library, writer }) => {
-      const done = parked ? await library.parkArc(arc, { ...writer, ...(until === undefined ? {} : { until }) }) : await library.unparkArc(arc, writer);
-      if (done === null) return { text: `There is no arc ${arc} in this project's plan.`, refused: true };
+      const done = parked ? await workRecords(library).parkArc(arc, { ...writer, ...(until === undefined ? {} : { until }) }) : await workRecords(library).unparkArc(arc, writer);
+      if (done === null) return { text: `There is no arc ${arc}${inProject(library.name)}.`, refused: true };
       const day = until === undefined ? "" : ` until ${until}: it wakes by itself at UTC midnight`;
       return { text: parked ? `Parked arc ${quoted(done.fields.title)} (${arc})${day}.` : `Unparked arc ${quoted(done.fields.title)} (${arc}).`, data: { id: arc } };
     },
@@ -204,15 +206,15 @@ function setWaitTool(define: Define): void {
       if (releaser !== undefined && on === undefined) {
         if (note === undefined && releaser === "event") return { text: "A wait for an outside event needs a `note` saying what.", refused: true };
         const given = { ...(note === undefined ? {} : { note }), ...(why === undefined ? {} : { why }), ...(rank === undefined ? {} : { rank }), ...(check_back === undefined ? {} : { checkBack: check_back }) };
-        const done = await library.addWaitFor(waiter, { releaser, ...given }, writer);
-        if (done === null) return { text: `There is no increment ${waiter} in this project's plan.`, refused: true };
+        const done = await workRecords(library).addWaitFor(waiter, { releaser, ...given }, writer);
+        if (done === null) return { text: `There is no increment ${waiter}${inProject(library.name)}.`, refused: true };
         const said = done.fields.waitsFor?.find((one) => one.releaser === releaser)?.note ?? note;
         const released = releaser === "owner" ? await releaseAsked(claimContext(call), waiter) : [];
         return { text: `${waiter} now waits for ${releasedBy(releaser)}: ${said}${check_back === undefined ? "" : ` (check back ${check_back})`}.${releasedSaid(released)}`, data: { id: waiter, released } };
       }
       if (on === undefined || releaser !== undefined || reason === undefined) return { text: "Give either `on` and `reason` (work it waits on) or `for` and `note` (the owner or an outside event it waits for).", refused: true };
-      const done = await library.addWait(waiter, on, reason, writer);
-      if (done === null) return { text: `There is no increment or arc ${waiter} in this project's plan.`, refused: true };
+      const done = await workRecords(library).addWait(waiter, on, reason, writer);
+      if (done === null) return { text: `There is no increment or arc ${waiter}${inProject(library.name)}.`, refused: true };
       return { text: `${waiter} now waits on ${on}: ${reason}.`, data: { id: waiter } };
     },
     { writes: true },
@@ -241,8 +243,8 @@ function clearWaitTool(define: Define): void {
         return { text: `${waiter} no longer waits for the owner, and you hold it: ${claim}.`, data: { id: waiter } };
       }
       const clearing = { ...writer, reason: reason! };
-      const done = on !== undefined ? await library.removeWait(waiter, on, clearing) : await library.removeWaitFor(waiter, releaser!, clearing);
-      if (done === null) return { text: `There is no increment or arc ${waiter} in this project's plan.`, refused: true };
+      const done = on !== undefined ? await workRecords(library).removeWait(waiter, on, clearing) : await workRecords(library).removeWaitFor(waiter, releaser!, clearing);
+      if (done === null) return { text: `There is no increment or arc ${waiter}${inProject(library.name)}.`, refused: true };
       const cloud = (done.fields as { machine?: string }).machine === CLOUD_MACHINE;
       const ready = releaser !== "owner" ? "" : cloud
         ? ` Nobody holds it, and only a cloud container takes it (its machine is ${CLOUD_MACHINE}), so the pool never starts it: start a cloud session on it.`
@@ -275,13 +277,13 @@ function raiseQuestionTool(define: Define): void {
       const holding = new Map<string, string>();
       for (const increment of holds ?? []) {
         const arc = await arcOfIncrement(library, increment);
-        if (arc === undefined) return { text: `There is no increment ${increment} to hold on the question. Nothing was written.`, refused: true };
+        if (arc === undefined) return { text: `There is no increment ${increment}${inProject(library.name)} to hold on the question. Nothing was written.`, refused: true };
         holding.set(increment, arc);
       }
-      const question = await library.raiseQuestion(defined(asked), writer);
+      const question = await workRecords(library).raiseQuestion(defined(asked), writer);
       const released: string[] = [];
       for (const [increment, arc] of holding) {
-        await library.editIncrement(increment, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), writer);
+        await workRecords(library).editIncrement(increment, (stored) => ({ heldOn: [...new Set([...(stored.heldOn ?? []), question.id])] }), writer);
         if (arc === asked.arc) released.push(...(await releaseAsked(claimContext(call), increment)));
       }
       const waiting = holding.size === 0 ? "" : ` ${[...holding.keys()].join(", ")} ${holding.size === 1 ? "waits" : "wait"} on the answer.`;
@@ -310,8 +312,8 @@ function correctQuestionTool(define: Define): void {
     async ({ question, ...wording }, { library, writer }) => {
       const fields = defined(wording);
       if (Object.keys(fields).length === 0) return { text: "Give the words to change: title, stakes, statement, context, options, analogy, diagram or recommendation, or a settled question's unbuilt capabilities.", refused: true };
-      const corrected = await library.editQuestion(question, fields, writer);
-      if (corrected === null) return { text: `There is no question ${question} in this project.`, refused: true };
+      const corrected = await workRecords(library).editQuestion(question, fields, writer);
+      if (corrected === null) return { text: `There is no question ${question}${inProject(library.name)}.`, refused: true };
       return { text: `Corrected ${quoted(corrected.fields.title)} (${question}).`, data: { id: question } };
     },
     { writes: true },
@@ -328,8 +330,8 @@ function settleQuestionTool(define: Define): void {
       decision: z.string().min(1).optional().describe("The id of the decision that carried it"),
     }),
     async ({ question, answer, decision }, { library, writer }) => {
-      const settled = await library.settleQuestion(question, defined({ answer, decision }), writer);
-      if (settled === null) return { text: `There is no question ${question} in this project.`, refused: true };
+      const settled = await workRecords(library).settleQuestion(question, defined({ answer, decision }), writer);
+      if (settled === null) return { text: `There is no question ${question}${inProject(library.name)}.`, refused: true };
       const freed = settled.released.map(({ id: held, title }) => `${quoted(title)} (${held})`);
       const goesOn = freed.length === 0 ? "" : ` Released ${freed.join(", ")}, which no longer ${freed.length === 1 ? "waits" : "wait"} on it.`;
       return { text: `Settled ${quoted(settled.fields.title)} (${question}).${goesOn}`, data: { id: question, released: settled.released } };
@@ -344,8 +346,8 @@ function moveQuestionTool(define: Define): void {
     "Move an open question to another arc, with the reason: it keeps its id, wording and the work held on it, and its history records the move. A parked arc takes it, and it waits there with the arc; a closed arc, its own arc and a settled question are refused.",
     z.object({ question: id("question"), to: id("arc it moves to"), reason: z.string().min(1).describe("Why it moves, in a line") }),
     async ({ question, to, reason }, { library, writer }) => {
-      const moved = await library.moveQuestion(question, to, reason, writer);
-      if (moved === null) return { text: `There is no question ${question} in this project.`, refused: true };
+      const moved = await workRecords(library).moveQuestion(question, to, reason, writer);
+      if (moved === null) return { text: `There is no question ${question}${inProject(library.name)}.`, refused: true };
       const said = `Moved ${quoted(moved.fields.title)} (${question}) to arc`;
       const saved = { text: `${said} ${to}.`, data: { id: question } };
       return afterWrite(saved, async () => ({ ...saved, text: `${said} ${await arcName(library, to)}.` }));
@@ -361,9 +363,9 @@ function retireQuestionTool(define: Define): void {
     z.object({ question: id("question"), reason: z.string().min(1).describe("Why it was wrong to ask") }),
     async ({ question, reason }, { library, writer }) => {
       const record = await library.get(question);
-      if (record === null) return { text: `There is no question ${question} in this project.`, refused: true };
+      if (record === null) return { text: `There is no question ${question}${inProject(library.name)}.`, refused: true };
       if (record.type !== "question") return { text: `${question} is a ${record.type}, not a question: use retire for other records.`, refused: true };
-      const released = (await library.retireQuestion(question, reason, writer)) ?? [];
+      const released = (await workRecords(library).retireQuestion(question, reason, writer)) ?? [];
       const freed = released.length === 0 ? "" : ` Released ${released.join(", ")}, which no longer ${released.length === 1 ? "holds" : "hold"} on it.`;
       return { text: `Retired question ${question}.${freed}`, data: { id: question, released } };
     },
@@ -380,12 +382,12 @@ function releasedSaid(released: readonly string[]): string {
   return released.length === 0 ? "" : ` Released your claims on ${released.join(", ")}: the owner holds it now.`;
 }
 
-function noIncrement(increment: string): Answer {
-  return { text: `There is no increment ${increment} in this project's plan.`, refused: true };
+function noIncrement(increment: string, project: string): Answer {
+  return { text: `There is no increment ${increment}${inProject(project)}.`, refused: true };
 }
 
 async function arcName(library: Library, arc: string): Promise<string> {
-  const view = await library.arcView(arc);
+  const view = await workRecords(library).arcView(arc);
   return view === null ? arc : `${quoted(view.arc.fields.title)} (${arc})`;
 }
 

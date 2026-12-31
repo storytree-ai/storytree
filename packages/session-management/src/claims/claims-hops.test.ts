@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { Library } from "@storytree/library";
 import { queueOf } from "@storytree/leases";
+import { workRecords } from "@storytree/work-records";
 
 import { readClaims } from "../index.js";
 import * as readings from "../fold/readings.js";
@@ -16,7 +17,7 @@ const OTHER_FLAKE = "packages/forms/src/phone.test.ts";
 
 async function fixFor(library: Library, flaky: string): Promise<string> {
   const [story] = (await library.projectTree()).stories;
-  const parked = await library.investigateFlake({ test: flaky, story: story!.id, seen: "PR #12 at aaa1111", evidence: "PR #12 at aaa1111: timed out", found: "The watcher retried it", by: "the watcher" });
+  const parked = await workRecords(library).investigateFlake({ test: flaky, story: story!.id, seen: "PR #12 at aaa1111", evidence: "PR #12 at aaa1111: timed out", found: "The watcher retried it", by: "the watcher" });
   assert.ok(parked !== undefined, "the flake's investigation is parked");
   return parked;
 }

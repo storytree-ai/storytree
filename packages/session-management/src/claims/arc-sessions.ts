@@ -1,4 +1,3 @@
-import type { SchemaRecord } from "@storytree/library";
 import type { VerbContext } from "@storytree/library/verbs";
 
 import type { ActivityLog } from "../activity/index.js";
@@ -15,7 +14,7 @@ export function arcSessions(log: ActivityLog) {
   return {
     async claimClearingOwnerWait(context: VerbContext, increment: string, reason: string): Promise<{ ok: true } | { ok: false; refused: string }> {
       const answer = await claimClearingOwnerWait({ ...context, log }, increment, reason);
-      return answer.ok ? { ok: true } : { ok: false, refused: workspaceRefusalText(increment, answer) };
+      return answer.ok ? { ok: true } : { ok: false, refused: workspaceRefusalText(increment, answer, context.library.name) };
     },
     cloudMachine: CLOUD_MACHINE,
     async incrementMachine(context: VerbContext, name: string): Promise<{ machine: string | undefined } | { refused: string }> {
@@ -45,7 +44,7 @@ export function arcSessions(log: ActivityLog) {
     stopPresenting(context: VerbContext, question: string): Promise<boolean> {
       return stopPresenting({ ...context, log }, question);
     },
-    presenters(context: VerbContext, questions: readonly SchemaRecord<"question">[]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>> {
+    presenters(context: VerbContext, questions: Parameters<typeof presentersOf>[2]): Promise<ReadonlyMap<string, { readonly session: string; readonly label: string }>> {
       return presentersOf(log, context.project, questions);
     },
     async reading({ project }: VerbContext, now: number): Promise<LogReading> {

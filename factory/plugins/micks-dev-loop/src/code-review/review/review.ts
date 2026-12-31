@@ -1,20 +1,24 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
 import type { Library, Storytree } from "@storytree/library";
 import { isTestCode } from "@storytree/session-management";
 
 import { graduatedNotRun, graduatedRan, type GraduatedFindings } from "../graduation/graduation.js";
 import { incrementOf, inTransaction, isDrill, ledgerDatabase, sliceChange, sliceOf, writeReview, type Agent, type HitRow } from "../ledger/ledger.js";
 import {
-  acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
+  acceptRejections, apartOf, changedLines, earlierHits, foldedInto, foundOn, freshHits, heldWhenSettled, inChange, keptHits, lastTaken, latestReturn, madeApart, markGraduated, panelBriefOf, panelsOf, recordPanel, standingHits, stillNamed, unmetIn, unverifiedIn,
   type GraduatedMark, type OwnerGrant, type PanelBrief, type PanelMember, type PanelVerdict, type Unmet, type Unverified,
 } from "./loop.js";
-import { issueBrief, type Pool } from "./review-brief.js";
+import { issueBrief, sliceDigests, type Pool } from "./review-brief.js";
 import { issuePlanBrief } from "./review-plan.js";
 import { handedContracts, linkedFields, namedContracts, pluginCapabilities } from "./review-contracts.js";
-import { driveRefusals, driveStates, drivesBrief } from "./review-drives.js";
+import { driveRefusals, driveStates, drivesBrief, passedIn } from "./review-drives.js";
+import { keptWords, wordsLive } from "./review-words.js";
 import { droveText } from "./review-text.js";
+import { carriedStore, changeFolder, factoryHalf, worktreeChange } from "./review-git.js";
 import { coverage, handedHit, hitPackage, OUT_OF_KIND, packageOf, PLAN_PACKAGE, redRuns, refusals, repeats, sameAnswers, sameFinding, sameWords } from "./review-returns.js";
-import type { Base, Brief, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
+import type { Base, Brief, Doors, DrivesBrief, DrivesPrompt, DrivesReturn, Failed, Inconclusive, OnMain, OnMainAnswer, Read, ReadCheckout, Reviews, ReviewReturn, Standing, TakenRow, Taken, TestEvidence, WorktreeChange, PluginReader, Writer } from "./review-types.js";
 
 export type { Grant, Mark, Moved, OwnerGrant, PanelBrief, PanelMember, PanelVerdict, Rounds, Unmet } from "./loop.js";
 export { reportedOf } from "./review-brief.js";
@@ -23,15 +27,15 @@ export { branchBase, branchDiff, changeFolder, factoryHalf, factoryPlugins, held
 export { propertiesOf, redsOf } from "./review-reds.js";
 export { COVERING_TEST, diffPackages, OUT_OF_KIND, outsideCheckouts, packageOf, RED_RUN } from "./review-returns.js";
 export { evidenceText, testEvidence } from "./review-evidence.js";
-export { briefText, drivesText, droveText, onMainText, takenText } from "./review-text.js";
+export { briefText, drivesText, droveText, falseAlarmText, onMainText, takenText } from "./review-text.js";
 export type {
   Base, Brief, BriefGuardrail, BriefProperty, BriefRed, DriveAnswer, Failed, Inconclusive, Main, OnMain, OnMainAnswer, PlanEntry, PluginRead, PluginReader,
   DrivesBrief, DrivesPrompt, DrivesReturn, Read, RecordEntry, Reviews, ReviewReturn, Standing, Taken, TestEvidence, Verdict, WorktreeChange, Writer,
 } from "./review-types.js";
 
-export async function standingOf(reviews: Reviews, library: Library, change: string): Promise<Standing> {
+export async function standingOf(reviews: Reviews, library: Library, change: string, doors?: Doors): Promise<Standing> {
   const project = library.name;
-  const all: Standing = { standing: [], unmet: [], unverified: [], failed: [], inconclusive: [], onMain: [] };
+  const all: Standing = { standing: [], unmet: [], unverified: [], unreviewed: [], failed: [], inconclusive: [], onMain: [] };
   const increment = await library.get(incrementOf(change));
   const handed = increment === null || increment.type !== "increment" ? new Map<string, string>() : await handedContracts(library, incrementOf(change), increment.fields);
   for (const one of sliceOf(change) === undefined ? [change, sliceChange(change, "code"), sliceChange(change, "test"), sliceChange(change, "plan")] : [change]) {
@@ -42,6 +46,7 @@ export async function standingOf(reviews: Reviews, library: Library, change: str
     all.inconclusive.push(...await reviews.inconclusive(project, one));
     all.onMain.push(...await reviews.onMain(project, one));
   }
+  if (doors !== undefined && increment !== null && increment.type === "increment" && change === incrementOf(change)) all.unreviewed.push(...await reviews.unreviewed(project, change, doors));
   return all;
 }
 
@@ -61,19 +66,43 @@ export async function recordDrives(reviews: Reviews, project: string, increment:
   return { read, failed, inconclusive, onMain, text: droveText(read, failed, inconclusive, onMain) };
 }
 
-export async function openReviews(server: Pick<Storytree, "ownDatabase">): Promise<Reviews> {
-  return new PgReviews(await ledgerDatabase(server));
+export async function openReviews(server: Pick<Storytree, "ownDatabase">, now: () => Date = () => new Date()): Promise<Reviews> {
+  return new PgReviews(await ledgerDatabase(server), now);
+}
+
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+function checkoutsNow(stored: readonly ReadCheckout[], increment: string, { folder, factory }: Doors): string[] | undefined {
+  const resumed = () => {
+    const at = changeFolder(folder, undefined, increment);
+    return carriedStore(at, increment) === undefined ? undefined : at;
+  };
+  const held = stored.map((checkout) => (existsSync(checkout.folder) ? checkout.folder : checkout.own ? resumed() : undefined));
+  const kept = held.filter((at) => at !== undefined);
+  const half = factoryHalf(factory, increment, kept);
+  const carried = half === undefined ? undefined : carriedStore(half, increment);
+  const lost = stored.some((checkout, at) => held[at] === undefined && (carried === undefined || checkout.carried !== carried));
+  return lost ? undefined : [...kept, ...(half === undefined ? [] : [half])];
 }
 
 class PgReviews implements Reviews {
   readonly #pool: Pool;
 
-  constructor(pool: Pool) {
+  readonly #now: () => Date;
+
+  constructor(pool: Pool, now: () => Date) {
     this.#pool = pool;
+    this.#now = now;
   }
 
   async brief(library: Library, change: string, read: string | WorktreeChange, given?: Base, plugins?: PluginReader, also: readonly WorktreeChange[] = [], writers: readonly Writer[] = [], checkout?: string): Promise<Brief> {
-    const source = { pool: this.#pool, reviewsTaken: (project: string, change: string) => this.#reviewsTaken(project, change), unmet: (library: Library, change: string) => this.unmet(library, change) };
+    const source = { pool: this.#pool, now: this.#now, reviewsTaken: (project: string, change: string) => this.#reviewsTaken(project, change), unmet: (library: Library, change: string) => this.unmet(library, change) };
     if (sliceOf(change) === "plan") return issuePlanBrief(source, library, change, typeof read === "string" ? read : "");
     return issueBrief(source, library, change, read, given, plugins, also, writers, checkout);
   }
@@ -177,7 +206,34 @@ class PgReviews implements Reviews {
   async unverified(project: string, change: string): Promise<Unverified[]> {
     const latest = (await this.#reviewsTaken(project, change)).at(-1);
     const apart = await apartOf(this.#pool, project, change);
-    return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief);
+    return latest === undefined || apart.includes(latest.iteration) ? [] : unverifiedIn(latest.taken, latest.brief, new Set(passedIn(latest).map(({ guardrail }) => guardrail)));
+  }
+
+  async unreviewed(project: string, change: string, doors: Doors): Promise<("code" | "test")[]> {
+    const whole = await this.#ownReviewsTaken(project, change);
+    const digests = await sliceDigests();
+    const reads = new Map<string, ReturnType<typeof digests>>();
+    const readAt = (folder: string) => {
+      const read = reads.get(folder) ?? digests(worktreeChange(folder).diff);
+      reads.set(folder, read);
+      return read;
+    };
+    const lastRead = ({ brief, taken_at }: TakenRow) => Math.max(taken_at?.getTime() ?? 0, new Date(brief.confirmed ?? 0).getTime());
+    const missing: ("code" | "test")[] = [];
+    for (const slice of ["code", "test"] as const) {
+      const own = await this.#ownReviewsTaken(project, sliceChange(change, slice));
+      const latest = [...whole, ...own].sort((left, right) => lastRead(left) - lastRead(right)).at(-1);
+      if (latest === undefined) {
+        missing.push(slice);
+        continue;
+      }
+      const stored = latest.brief.checkouts;
+      if (stored === undefined) continue;
+      const changed = (all: readonly string[]) => all.filter((digest) => digest !== "").sort();
+      const now = attempt(() => checkoutsNow(stored, change, doors)?.map((folder) => readAt(folder)[slice]));
+      if (now === undefined || !isDeepStrictEqual(changed(stored.map((checkout) => checkout[slice])), changed(now))) missing.push(slice);
+    }
+    return missing;
   }
 
   async failed(project: string, change: string): Promise<Failed[]> {
@@ -193,19 +249,22 @@ class PgReviews implements Reviews {
   }
 
   async grant(library: Library, change: string, question: string): Promise<OwnerGrant> {
+    const increment = incrementOf(change);
+    const { arc } = ((await library.get(increment))?.fields ?? { arc: "<arc>" }) as { arc: string };
     const record = await library.get(question);
-    if (record === null || record.type !== "question") throw new Error(`${question} is not a question in project "${library.name}": an owner's grant is his settled answer to one.`);
+    if (record === null || record.type !== "question") throw new Error(`${question} is not a question in project "${library.name}": an owner's grant is his settled answer to one. Find his question: storytree question list --arc ${arc}`);
     const fields = record.fields as { lifecycle: string; answer?: string; settledAt?: string; links?: string[] };
-    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review.`);
-    if (!(fields.links ?? []).includes(incrementOf(change))) throw new Error(`${question} does not link ${incrementOf(change)}, so its answer grants ${change} nothing.`);
+    if (fields.lifecycle !== "settled") throw new Error(`${question} is not settled: only the owner's answer grants a review. Once he has answered: storytree question settle ${question} --answer "<his answer>" --project ${library.name}`);
+    const links = fields.links ?? [];
+    if (!links.includes(increment) && !(await heldWhenSettled(library, increment, question))) throw new Error(`${question} does not link ${increment} and did not hold it when he settled it, so its answer grants ${change} nothing. If he was asked about this increment, link it: storytree library edit ${question} --links ${[...links, increment].join(",")} --project ${library.name} --read ${(await library.history({ id: question, newest: 1 }))[0]!.seq}`);
     return inTransaction(this.#pool, async (client) => {
       const { rows } = await client.query<{ iteration: number; taken_at: Date }>(
         "SELECT iteration, taken_at FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC LIMIT 1 FOR UPDATE",
         [library.name, change],
       );
       const latest = rows[0];
-      if (latest === undefined) throw new Error(`No review of ${change} has been taken: a grant follows a capped review.`);
-      if (new Date(fields.settledAt!) <= latest.taken_at) throw new Error(`${question} was settled before review ${latest.iteration} of ${change} was taken, so it grants no further review.`);
+      if (latest === undefined) throw new Error(`No review of ${change} has been taken: a grant follows a capped review. Brief and run one first: storytree quality brief ${increment}${sliceOf(change) === undefined ? "" : ` --slice ${sliceOf(change)}`}`);
+      if (new Date(fields.settledAt!) <= latest.taken_at) throw new Error(`${question} was settled before review ${latest.iteration} of ${change} was taken, so it grants no further review. Ask him again: storytree question new --arc ${arc} --title … --stakes … --statement … --context … --options … --hold ${increment}`);
       const grant: OwnerGrant = { question, answer: fields.answer!, after: latest.iteration };
       await client.query("UPDATE quality_briefs SET granted = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [library.name, change, latest.iteration, JSON.stringify(grant)]);
       return grant;
@@ -238,13 +297,15 @@ class PgReviews implements Reviews {
     if (typeof trace !== "string" || trace.trim() === "") throw new Error(`The answer on main for drive ${guardrail} gives no action trace of the replay on origin/main.`);
     await inTransaction(this.#pool, async (client) => {
       await client.query("SELECT iteration FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC LIMIT 1 FOR UPDATE", [project, change]);
-      const { rows } = await client.query<TakenRow>(
+      const stored = await client.query<TakenRow>(
         "SELECT iteration, brief, taken, reading, on_main FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
         [project, change],
       );
+      const rows = this.#inTrial(stored.rows);
       const failed = driveStates(rows, change).failed.find((drive) => drive.guardrail === guardrail);
       if (failed === undefined) throw new Error(`The answer on main is refused: drive ${guardrail} does not stand failed on ${change}, and only a drive judged failed is answered on main.`);
       const latest = rows.at(-1)!;
+      if (latest.brief.guardrails!.some(({ id, words }) => id === guardrail && words !== undefined)) throw new Error(`The answer on main is refused: drive ${guardrail} is a line of the owner's words, and the change has not yet done what he asked, whatever main shows: it goes back to the builder.`);
       const kept = (latest.on_main ?? []).filter((one) => one.guardrail !== guardrail);
       await client.query("UPDATE quality_briefs SET on_main = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify([...kept, { guardrail, failed: failed.why, pictures: [...pictures], trace }])]);
     });
@@ -262,8 +323,9 @@ class PgReviews implements Reviews {
         "SELECT iteration, brief, taken, reading, on_main FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
         [project, change],
       );
-      const latest = taken.rows.at(-1)!;
-      const brief = drivesBrief(taken.rows);
+      const listed = this.#inTrial(taken.rows);
+      const latest = listed.at(-1)!;
+      const brief = drivesBrief(listed);
       const traces = new Map<string, string>();
       for (const answer of Array.isArray(answers.drives) ? answers.drives : []) {
         const trace = (answer as { trace?: unknown }).trace;
@@ -272,6 +334,8 @@ class PgReviews implements Reviews {
       const problems = driveRefusals(brief, latest, answers, traces);
       if (problems.length > 0) throw new Error(`The drive agent's answers on ${change} are refused and nothing is recorded:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
       const main = new Map(brief.drives.map((drive) => [drive.id, drive.main]));
+      const timed = new Set(brief.drives.filter(({ words }) => words !== undefined).map(({ id }) => id));
+      const taking = ({ guardrail, minutes }: DrivesReturn["drives"][number]) => (timed.has(guardrail) ? { minutes: minutes! } : {});
       const stored = latest.reading;
       const given = new Set(answers.drives.map(({ guardrail }) => guardrail));
       const kept = <T extends { readonly guardrail: string }>(entries: readonly T[] = []) => entries.filter(({ guardrail }) => !given.has(guardrail));
@@ -281,7 +345,7 @@ class PgReviews implements Reviews {
       const at = stored === null ? {} : { at: new Date().toISOString() };
       for (const answer of answers.drives) {
         if ("fault" in answer && !("verdict" in answer)) {
-          faults.push({ guardrail: answer.guardrail, fault: answer.fault.trim(), ...at });
+          faults.push({ guardrail: answer.guardrail, fault: answer.fault.trim(), ...taking(answer), ...at });
           continue;
         }
         const { guardrail, verdict, why, pictures, trace, onMain } = answer as Extract<DrivesReturn["drives"][number], { verdict: unknown }>;
@@ -289,12 +353,29 @@ class PgReviews implements Reviews {
         verdicts.push({
           guardrail, verdict, ...(why === undefined || why.trim() === "" ? {} : { why: why.trim() }), evidence: { pictures: [...pictures], trace },
           ...(replay === undefined || verdict !== "failed" || onMain === undefined ? {} : { onMain: { accepted: onMain, evidence: { pictures: [...replay.pictures], trace: replay.trace } } }),
+          ...taking(answer),
           ...at,
         });
       }
       const read: Read = { review: `${change}#${latest.iteration}`, ...(brief.commit === undefined ? {} : { commit: brief.commit }), verdicts, ...(faults.length === 0 ? {} : { faults }), ...(earlier.length === 0 ? {} : { earlier }) };
       await client.query("UPDATE quality_briefs SET reading = $4, read_at = coalesce(read_at, now()) WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, latest.iteration, JSON.stringify(read)]);
       return read;
+    });
+  }
+
+  async falseAlarm(project: string, given: string, guardrail: string, reason: string): Promise<void> {
+    const change = await this.#drivesOf(project, given);
+    if (reason.trim() === "") throw new Error(`The false alarm on drive ${guardrail} gives no reason: say why its failure was wrong.`);
+    await inTransaction(this.#pool, async (client) => {
+      const { rows } = await client.query<TakenRow>(
+        "SELECT iteration, brief, reading FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration DESC FOR UPDATE",
+        [project, change],
+      );
+      const failed = (one: Read["verdicts"][number]) => one.guardrail === guardrail && one.verdict === "failed";
+      const row = rows.find(({ brief, reading }) => brief.guardrails?.some(({ id, words }) => id === guardrail && words !== undefined) && reading?.verdicts.some(failed));
+      if (row === undefined) throw new Error(`The false alarm is refused: drive ${guardrail} is not a line of the owner's words judged failed on ${change}.`);
+      const reading = { ...row.reading!, verdicts: row.reading!.verdicts.map((one) => (failed(one) ? { ...one, falseAlarm: reason.trim() } : one)) };
+      await client.query("UPDATE quality_briefs SET reading = $4 WHERE project = $1 AND change = $2 AND iteration = $3", [project, change, row.iteration, JSON.stringify(reading)]);
     });
   }
 
@@ -317,6 +398,10 @@ class PgReviews implements Reviews {
       "SELECT iteration, brief, taken, reading, on_main, taken_at, granted, panel, digest FROM quality_briefs WHERE project = $1 AND change = $2 AND taken_at IS NOT NULL ORDER BY iteration",
       [project, change],
     );
-    return rows;
+    return this.#inTrial(rows);
+  }
+
+  #inTrial(rows: TakenRow[]): TakenRow[] {
+    return wordsLive(this.#now()) ? rows : keptWords(rows);
   }
 }

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, runNode } from "@storytree/test-waits";
 
 import * as capabilityList from "./capability-list.mjs";
 import { HANDED, MINE, OTHERS_ONLY, RETAKEN, WHOLE_TAKEN, createLedger, seedLedger } from "../testing/review-ledger.mjs";
@@ -239,15 +239,15 @@ test("4.1 run as a script, a pull request naming no increment prints its refusal
   await plannedLibrary(t);
   const script = fileURLToPath(new URL("../door/capability-list.mjs", import.meta.url));
   const cwd = path.resolve(path.dirname(script), "../../../..");
-  const scripted = (extra) => spawnSync(process.execPath, ["--import", "tsx", script], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
+  const scripted = (extra) => runNode(["--import", "tsx", script], { cwd, env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_EVENT_NAME: "", GITHUB_EVENT_PATH: "", GITHUB_HEAD_REF: "cloud/fix-the-till", ...extra } });
 
-  const refused = scripted({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request" });
+  const refused = await scripted({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request" });
   assert.equal(refused.status, 1, refused.stderr);
   assert.equal(refused.stdout, "");
   assert.equal(refused.stderr.trimEnd().split("\n").length, 1, refused.stderr);
   assert.match(refused.stderr, /^branch cloud\/fix-the-till names no increment: every pull request must name its increment/);
 
-  const skipped = scripted({});
+  const skipped = await scripted({});
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.equal(skipped.stdout, "not checked: branch cloud/fix-the-till names no increment, and no claim is held on it\n");
   assert.equal(skipped.stderr, "");

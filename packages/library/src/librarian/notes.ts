@@ -1,16 +1,12 @@
 import { referenceEdgesOf, type DecisionLibrary, type Knowledge, type Note } from "../knowledge/index.js";
-import type { FieldsOf, SchemaRecord, SchemaRecords, WriteOptions } from "../records/index.js";
+import { inProject, type SchemaRecords, type WriteOptions } from "../records/index.js";
 
 export interface LibrarianLibrary
   extends Pick<Knowledge, "search" | "searchEach" | "editNote" | "defineTerm" | "writeKnowledge" | "relatedEach">,
-    Pick<DecisionLibrary, "inOneWrite" | "decision" | "decisions" | "recordDecision" | "get" | "list">,
+    Pick<DecisionLibrary, "inOneWrite" | "decision" | "decisions" | "recordDecision" | "get" | "list" | "name">,
     Pick<SchemaRecords, "history"> {
-  editArc(id: string, fields: (stored: FieldsOf<"arc">) => { readonly links?: string[] }, options?: WriteOptions): Promise<SchemaRecord<"arc"> | null>;
-  editIncrement(id: string, fields: (stored: FieldsOf<"increment">) => { readonly links?: string[] }, options?: WriteOptions): Promise<SchemaRecord<"increment"> | null>;
   retire(id: string, reason: string, options?: WriteOptions): Promise<void>;
-  editQuestion(id: string, fields: (stored: FieldsOf<"question">) => { readonly links?: readonly string[] }, options?: WriteOptions): Promise<SchemaRecord<"question"> | null>;
-  lapsedQuestions(at?: Date): Promise<SchemaRecord<"question">[]>;
-  arcViews(): Promise<readonly { readonly increments: readonly SchemaRecord<"increment">[]; readonly questions: readonly SchemaRecord<"question">[] }[]>;
+  arcViews(): Promise<readonly object[]>;
 }
 
 export class LibrarianRefusal extends Error {
@@ -28,9 +24,9 @@ export function typesOf(notes: readonly Note[]): string[] {
   return [...new Set(notes.map((note) => note.type))];
 }
 
-export async function noteOf(library: Pick<LibrarianLibrary, "search">, id: string): Promise<Note> {
+export async function noteOf(library: Pick<LibrarianLibrary, "search" | "name">, id: string): Promise<Note> {
   const note = (await allNotes(library)).find((candidate) => candidate.id === id);
-  if (note === undefined) throw new LibrarianRefusal(`there is no live note ${id}`);
+  if (note === undefined) throw new LibrarianRefusal(`there is no live note ${id}${inProject(library.name)}`);
   return note;
 }
 

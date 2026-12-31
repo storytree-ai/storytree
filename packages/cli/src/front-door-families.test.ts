@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { useStoryKinds } from "@storytree/library";
 import { frictionParts } from "@storytree/friction/closing";
@@ -9,7 +10,6 @@ import { RELEASE_FAMILIES } from "@storytree/app/updates/verbs";
 import { APP_FAMILIES } from "@storytree/app/lifecycle/verbs";
 import { SETTINGS_FAMILIES } from "@storytree/app/surfaces/verbs";
 import { HEALTH_FAMILIES } from "@storytree/ci-health/verbs";
-import { IDENTITY_FAMILIES } from "@storytree/project-and-caller/identity/verbs";
 import { JOURNEY_FAMILIES } from "@storytree/app-setup/journey-events/verbs";
 import { FEEDBACK_FAMILIES } from "@storytree/surface-feedback/verbs";
 import { LAG_FAMILIES } from "@storytree/app/lag/verbs";
@@ -34,6 +34,7 @@ import { CODE_MEASURES_FAMILIES } from "@storytree/code-measures/verbs";
 import { LEASES_FAMILIES } from "@storytree/leases/verbs";
 import { POOL_FAMILIES } from "@storytree/agent-pool/verbs";
 import { USAGE_FAMILIES } from "@storytree/plan-usage/usage";
+import { workRecords } from "@storytree/work-records";
 import type { Reading } from "./usage/reading.js";
 
 import type { Family } from "./door/door.js";
@@ -42,7 +43,7 @@ import unbundled from "./parts/verbs.js";
 import { BuiltCommand, inWorld } from "./testing/cli.js";
 
 const command = new BuiltCommand();
-const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...IDENTITY_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
+const DECLARED = [...LIBRARY_FAMILIES, ...APP_FAMILIES, ...SETTINGS_FAMILIES, ...RELEASE_FAMILIES, ...HEALTH_FAMILIES, ...ARC_FAMILIES, ...FRICTION_FAMILIES, ...SETUP_FAMILIES, ...PROCESSES_FAMILIES, ...SERVICES_FAMILIES, ...SCHEDULE_FAMILIES, ...PREP_FAMILIES, ...ACTIVITY_FAMILIES, ...MEASURES_FAMILIES, ...SESSION_FAMILIES, ...WORKSPACE_FAMILIES, ...LAG_FAMILIES, ...JOURNEY_FAMILIES, ...MAP_FAMILIES, ...TWIN_FAMILIES, ...PIN_FAMILIES, ...FEEDBACK_FAMILIES, ...PLUGIN_FAMILIES, ...HARVEST_FAMILIES, ...CODE_MEASURES_FAMILIES, ...POOL_FAMILIES, ...LEASES_FAMILIES, ...USAGE_FAMILIES];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 before(() => command.build());
@@ -126,8 +127,6 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
     const quit = await world.run(["app", "quit", "extra"]);
     assert.equal(quit.code, 2, quit.stderr);
     assert.match(quit.stderr, /^this takes no words\nusage: storytree app quit$/m, "the app's declared quit refuses a word it does not take");
-    const signIn = await world.run(["sign-in", "--help"]);
-    assert.match(signIn.stdout, /^  storytree sign-in$/m, signIn.stdout + signIn.stderr);
     const verbs = await world.run(["machine"]);
     assert.match(verbs.stdout, /^  storytree machine this$/m, verbs.stdout + verbs.stderr);
     const guessed = await world.run(["adr", "read", "ADR-0001"]);
@@ -143,6 +142,24 @@ test("1.21 · `storytree` mounts the families its story packages' manifests decl
   });
   assert.equal(import.meta.resolve("#parts/verbs"), new URL("./parts/verbs.ts", import.meta.url).href, "the command line's #parts/verbs is its composing module");
   assert.deepEqual(new Set(unbundled.parts), new Set(DECLARED));
+});
+
+test("library 1.64 · each record kind the command line is handed names, as its declaring file, the source file that declares it", async () => {
+  const { default: storyKinds } = await import("#parts/storyKinds");
+  const named = (file: string | undefined): string | undefined => (file === undefined ? undefined : fileURLToPath(file).split(path.sep).join("/").replace(/^.*\/packages\//, ""));
+  assert.deepEqual(
+    Object.fromEntries(storyKinds.parts.flatMap((part) => ("kind" in part ? [[part.kind, named(part.declaredIn)]] : []))),
+    {
+      "pool-policy": "agent-pool/src/policy.mjs",
+      escape: "ci-harvest/src/kind.ts",
+      drill: "ci-harvest/src/drill.ts",
+      measure: "code-measures/src/kind.ts",
+      friction: "friction/src/kind.ts",
+      resteer: "friction/src/kind.ts",
+      pin: "map/src/pins/kind.ts",
+      feedback: "surface-feedback/src/record/kind.ts",
+    },
+  );
 });
 
 test("1.52 · the command line's #parts/storyKinds is its composing module, gives exactly the record kinds its story dependencies declare under storyKinds: pool-policy, from Agent pool, escape and drill, from CI harvest, measure, from Code measures, friction and resteer, from Friction, pin, from Code map, and feedback, from Surface feedback, and hands Friction's closing step through useStoryKinds", async (t) => {
@@ -161,10 +178,10 @@ test("1.52 · the command line's #parts/storyKinds is its composing module, give
   t.after(useStoryKinds(storyKinds.parts));
   await inWorld(command, async (world) => {
     const library = await world.library();
-    const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
+    const arc = await workRecords(library).createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors can sign up" });
     const remedy = await library.writeKnowledge("friction", { title: "The seed refused", description: "One line", statement: "It refused", evidence: "`pnpm seed` exit code 1", impact: "The seed waits" });
-    const fix = await library.addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
-    await library.closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
+    const fix = await workRecords(library).addIncrement({ arc: arc.id, title: "Fix the seed", objective: "Fix it", body: "Red then green", remedies: [remedy.id] });
+    await workRecords(library).closeIncrement(fix.id, { pr: "#1", disposition: "landed" });
     const fields = (await library.get(remedy.id))?.fields as { state?: unknown; dischargedBy?: unknown };
     assert.deepEqual([fields.state, fields.dischargedBy], ["resolved", "#1"], "the composed closing step was handed before the project opened");
   });

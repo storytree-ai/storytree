@@ -20,7 +20,7 @@ export async function exportLibrary(library) {
     if (note.type !== "decision" || foundingBookOf(note.fields.text) !== undefined) continue;
     const record = recordOf(note.fields.text);
     const name = record === undefined ? storyName(note.fields.title) : record.toLowerCase();
-    files.set(`decisions/${name}.md`, printDecision(note, where.get([].concat(note.fields.frontCoverOf)[0])));
+    files.set(`decisions/${name}.md`, printDecision(note, [].concat(note.fields.frontCoverOf).map((id) => where.get(id)).filter(Boolean)));
   }
   return files;
 }
@@ -74,11 +74,11 @@ function shelfItem(cover) {
   return `${cover.fields.title}${record === undefined ? "" : ` (${record}, decisions/${record.toLowerCase()}.md)`}.`;
 }
 
-function printDecision(note, node) {
+function printDecision(note, nodes) {
   const paragraphs = note.fields.text.split("\n\n");
   const full = /^Full record: (.*?)\.?$/.exec(paragraphs.at(-1) ?? "")?.[1];
   if (full !== undefined) paragraphs.pop();
-  const cover = node === undefined ? "none" : node.number === undefined ? node.file : `${node.file}, capability ${node.number}`;
+  const cover = nodes.map((node) => (node.number === undefined ? node.file : `${node.file}, capability ${node.number}`)).join("; ") || "none";
   const fields = [`- **Front cover of:** ${cover}`, ...(full === undefined ? [] : [`- **Full record:** ${full}`])];
   return `${[`# ${note.fields.title}`, fields.join("\n"), ...paragraphs].join("\n\n")}\n`;
 }

@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 
 import type { RecordType, SchemaRecord } from "../../records/index.js";
-import { assertCreated, at, BACKENDS, contractOn, createInOrder, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, NO_STORY, schemaError, UNSTORABLE, untyped, type Library } from "./testing/work-model.js";
+import { assertCreated, at, BACKENDS, createInOrder, dependencyLoop, laterThan, missingReference, NO_CAPABILITY, NO_STORY, schemaError, UNSTORABLE, untyped, type Library } from "./testing/work-model.js";
+import { withLibrary } from "../../testing/with-library.js";
 
-for (const backend of BACKENDS) {
-  const contract = contractOn(backend);
-
-  contract("4.1", "a story, a capability under it and a contract under that come back from projectTree nested: story › capability › contract", async (library) => {
+for (const backend of BACKENDS) describe(backend.label, () => {
+  test("4.1 a story, a capability under it and a contract under that come back from projectTree nested: story › capability › contract", () => withLibrary(backend, async (library) => {
     const nested = await planNested(library);
     await refuseGivenIds(library, nested);
     const ordered = await planInCreationOrder(library, nested.signUp);
     await moveAndRetire(library, nested.signUp, ordered);
-  });
+  }));
 
-  contract("4.3", "a capability naming a missing or retired story is refused, as is a contract naming a missing capability", async ({ work, records, transactions }) => {
+  test("4.3 a capability naming a missing or retired story is refused, as is a contract naming a missing capability", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const elsewhere = await work.addStory({ title: "Visitor can sign in" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
@@ -65,9 +65,9 @@ for (const backend of BACKENDS) {
     await assertCreated(transactions, second, "capability", { title: "2 · Password rules", story: elsewhere.id, proposed: true });
     const covered = await work.addContract({ title: "Refuses a short password", capability: second.id });
     await assertCreated(transactions, covered, "contract", { title: "2.1 · Refuses a short password", capability: second.id });
-  });
+  }));
 
-  contract("4.4", "a capability depending on a capability that does not exist is refused", async ({ work, records, transactions }) => {
+  test("4.4 a capability depending on a capability that does not exist is refused", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const form = await work.addCapability({ title: "Email form", story: story.id });
     const mailer = await work.addCapability({ title: "Mailer", story: story.id });
@@ -110,9 +110,9 @@ for (const backend of BACKENDS) {
       Object.fromEntries(tree.stories.flatMap((node) => node.capabilities.map(({ id, dependsOn }) => [id, new Set(dependsOn)]))),
       { [form.id]: new Set([mailer.id]), [mailer.id]: new Set(), [linked.id]: new Set([form.id, mailer.id]), [none.id]: new Set() },
     );
-  });
+  }));
 
-  contract("4.5", "a dependency loop between capabilities, A → B → A or longer, is refused and nothing is written", async ({ work, records, transactions }) => {
+  test("4.5 a dependency loop between capabilities, A → B → A or longer, is refused and nothing is written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const add = (title: string, dependsOn?: string[]) =>
       work.addCapability({ title, story: story.id, ...(dependsOn === undefined ? {} : { dependsOn }) });
@@ -179,9 +179,9 @@ for (const backend of BACKENDS) {
       assert.deepEqual(stored, [[], [p.id]]);
     }
     assert.equal((await transactions.history()).length, raceStart.length + 1, "one edit was written, and only one");
-  });
+  }));
 
-  contract("4.6", "a capability is born proposed; the agent switches the flag off, and back on, with its writer in history; one written before the flag reads proposed", async ({ work, records, transactions }) => {
+  test("4.6 a capability is born proposed; the agent switches the flag off, and back on, with its writer in history; one written before the flag reads proposed", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Visitor can sign up" });
     const capability = await work.addCapability({ title: "Email form", story: story.id });
     const contract = await work.addContract({ title: "Rejects a bad email", capability: capability.id });
@@ -199,9 +199,9 @@ for (const backend of BACKENDS) {
 
     await transactions.save({ id: "capability-old", type: "capability", version: 1, fields: { title: "Old one", story: story.id } });
     assert.equal(((await records.get("capability-old"))?.fields as { proposed?: boolean } | undefined)?.proposed, true, "a capability written before the flag reads proposed");
-  });
+  }));
 
-  contract("4.52", "a capability names a parent capability of its own story at any depth and keeps the story's next plain number; the tree carries its parent, a parent cleared makes it a top capability again, and a parent that is no live capability of its story, itself or one inside it is refused, as is moving to another story a capability with a parent or with capabilities inside it, with nothing written", async ({ work, records, transactions }) => {
+  test("4.52 a capability names a parent capability of its own story at any depth and keeps the story's next plain number; the tree carries its parent, a parent cleared makes it a top capability again, and a parent that is no live capability of its story, itself or one inside it is refused, as is moving to another story a capability with a parent or with capabilities inside it, with nothing written", () => withLibrary(backend, async ({ work, records, transactions }) => {
     const story = await work.addStory({ title: "Host keeps running" });
     const behind = { levels: ["packages/host/src/watch"] };
     const watch = await work.addCapability({ title: "Watching the host", story: story.id });
@@ -242,9 +242,9 @@ for (const backend of BACKENDS) {
       [() => work.editCapability(watch.id, { story: elsewhere.id }), "a capability with capabilities inside it moved to another story"],
     ] as const) await assert.rejects(attempt(), schemaError("capability", ["parent"]), why);
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
+  }));
 
-  contract("4.53", "a child capability planned or corrected with no folder with its own entry file or nested package behind its parent is refused, naming the parent and why; nothing is written", async ({ work, transactions }) => {
+  test("4.53 a child capability planned or corrected with no folder with its own entry file or nested package behind its parent is refused, naming the parent and why; nothing is written", () => withLibrary(backend, async ({ work, transactions }) => {
     const story = await work.addStory({ title: "Host keeps running" });
     const watch = await work.addCapability({ title: "Watching the host", story: story.id });
     const logs = await work.addCapability({ title: "Reading the logs", story: story.id });
@@ -264,8 +264,8 @@ for (const backend of BACKENDS) {
       }, why);
     }
     assert.deepEqual(await transactions.history(), before, "nothing was written");
-  });
-}
+  }));
+});
 
 async function planNested({ work, transactions }: Library) {
   assert.deepEqual(await work.projectTree(), { stories: [], arcs: [] }, "an empty plan");

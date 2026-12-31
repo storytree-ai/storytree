@@ -32,7 +32,16 @@ What is his, on top of the copy:
 - **The lanes folder's sweep**, `src/sweep.mjs`: deletes a lane's logs and sessions (`pool-`, `night-`, `mintlib-`, `gate-`) unchanged
   for 30 days, gzips a lane `.log` unchanged for a day, caps `factory-health/timer.log` at 10 MiB and keeps everything else;
   `node src/sweep.mjs [--dry-run] [--lanes <dir>]` sweeps (a dry run prints and changes nothing);
-  `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer.
+  `node src/sweep.mjs install [--dry-run]` makes the daily systemd user timer. `--help` prints the usage, and any other
+  argument, or a `--lanes` with no folder, is refused with it; neither changes anything.
+- **The GitHub token helper**, `src/token-helper.mjs`, installed by `box/token-helper/install.sh` as a fixed copy
+  run by a user of its own, which holds the App's key and hands out one-hour tokens over a local socket. A home whose App
+  folder holds `helper.sock` takes its token from it. As root, `install.sh --agents <user> --app-files <folder>` prints the
+  commands (the dry run) and `--apply` runs them (`--node <node>` names the node copied);
+  `install.sh --undo --agents <user> [--apply]` takes it out, leaving the helper's user and its copy of the App's files.
+  A process takes up a new group only when it starts from a fresh login, and a lingering user's systemd manager outlives a
+  login: install the helper before the agents' user is given lingering, or restart its `user@<uid>.service` afterwards.
+  A changed helper reaches the box only by running the installer again.
 - **Its own story**, `plan.json` ("Mick's agent runner", imported with `storytree plugin import-plan micks-agent-runner`):
   only the promises this plugin alone keeps, the laptop's dispatcher (capability 10) and the box's git ssh (capability
   11), numbered past every number the copied base tests name, so a copy never credits it; the copy's own tests keep the
@@ -44,7 +53,7 @@ It reaches storytree only through the packages' declared entries, the Claude Cod
 storytree's own workspace. Its manifest declares the same services (`dispatcher`, `watcher`) and the same interface
 (`./launch`, `./runner`) as the base module, so with `storytree settings set module agent-pool plugin micks-agent-runner`
 the service host runs these services under the same names and experiments' dispatcher resolves these entries.
-Nothing switches it on yet: the switch on the Mint box is its own increment (ADR-1216 D5(e)). Its tests run with
+The Mint box has run it in that place since 2026-11-03. Its tests run with
 storytree's (`pnpm test factory/plugins/micks-agent-runner`), in storytree's CI.
 
 ## The machine file (ADR-1066 D2 G, ADR-1179, ADR-1216 D1)
@@ -120,7 +129,12 @@ override the file.
 - A commit green on main waits 2 hours for a release before the alarm: the 90th percentile gap was 2.8 hours and the median
   44 minutes (ADR-1032).
 - A red only the runner caused is rerun up to 4 attempts: main's run 39460677369 needed three.
-- A macOS nightly is missing after 26 hours: a night's 03:17 UTC cron plus GitHub's schedule delay (13.2).
+- The macOS and week-behind nightlies are missing after 26 hours: a night between runs plus GitHub's schedule delay (13.2,
+  13.6).
+- The captures nightly is missing after 30 hours (13.9): its scheduled runs begin hours after their 04:23 UTC cron, and two
+  began 26 hours 11 minutes apart (27 to 28 December 2026), so at 26 it would start one while a late scheduled one was
+  still due.
+- To watch another nightly, add one entry to `NIGHTLIES` in `src/release-watch.mjs`.
 
 **The watcher's order of work.**
 - It clears an increment's event wait before its fix session claims the increment, so the hand-off, not the wait, keeps the

@@ -1,8 +1,10 @@
 # Desktop capture kit
 
-A new look supplies a seed and views to `runCapture`; the runner owns the static
-server, workspace Playwright/Chromium launch, typed stand-in bridge, ready wait,
-frame settling, pictures, measurements and cleanup. See the working
+A new look supplies a seed and views to `runCapture`; the runner owns the typed
+stand-in bridge, ready wait, frame settling, pictures and measurements. The static
+server, the Playwright/Chromium launch, the contact sheet, the output folders and
+their cleanup are Browser pictures' (`packages/browser-pictures`), which knows nothing
+of the app; this kit's `index.ts` hands its names on. See the working
 [rows capture](../../../../packages/map-renderer/src/map/evidence/rows/capture.mjs).
 
 ```js
@@ -129,12 +131,20 @@ frames stay beside it for a closer look. It returns each frame's file and the po
 from the map, and each cell's place on the sheet.
 
 Existing interaction journeys and performance probes use `withCapture` with a
-callback receiving `{ browser, origin, out, settle }`. They keep their local
+callback receiving `{ browser, origin, out, settle }` (Browser pictures' `withCapture`
+with the map's `settle` added). They keep their local
 expectations while sharing server/browser lifetime; this form does not create a
 page or settle automatically during a timed measurement. Omit `dist` for
 `setContent` previews, and use `softwareGL: false` for pure HTML/SVG: ANGLE flags
-can prevent those previews from taking screenshots. Forest captures use software
-GL by default. Electron captures use `loadPlaywright` for their existing CDP flow.
+can prevent those previews from taking screenshots. Electron captures use
+`loadPlaywright` for their existing CDP flow.
+
+A capture that names no drawing (`withCapture`, `runCapture`, `launch`) draws in
+software, unless the environment holds `CAPTURE_GRAPHICS=card`: then it draws on the
+computer's graphics card. Unset, or any other value, is software. A caller that
+names `softwareGL` wins over the variable: `true` draws in software and `false` passes
+no drawing flags. `pnpm lag:desktop --chromium` and browser tests (`browserTests`)
+ask for software, so both stay in software whatever the variable says.
 
 Close a browser with `closeBrowser(browser)`, not `browser.close()`: once the
 browser has disconnected, a close that has not returned within five seconds is

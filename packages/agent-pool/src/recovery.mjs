@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { LANE_FAILURES } from "./feed.mjs";
+import { LANE_FAILURES, POOL_SESSION } from "./feed.mjs";
 
 const TOKEN_QUESTION = "lane-token.question";
 export const TOKEN_ARC = "arc_cae8dffd9fe7";
@@ -36,26 +36,38 @@ export async function askForToken({ lanesDir, increment, storytree, dated }) {
   }
 }
 
-export async function releaseClaims({ session, reason, storytree, dated }) {
-  const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const released = [];
-  if (!session) return released;
-  for (const line of (await tell(["noticeboard"])).split("\n")) {
+async function letGo({ session, reason, storytree, dated }) {
+  if (!session) return { released: [], refused: [] };
+  const claims = () => storytree(["noticeboard"]).then((board) => board.split("\n").flatMap((line) => {
     const held = /^\s*- (?:increment|capability) (\S+)\s/.exec(line);
-    if (held && line.includes(` ${session} (`)) {
-      await tell(["workspace", "release", held[1], "--holder", session, "--reason", reason]);
-      released.push(held[1]);
-    }
+    return held && line.includes(` ${session} (`) ? [held[1]] : [];
+  }), (error) => { dated(`storytree noticeboard refused: ${firstLine(error)}`); return null; });
+  const held = await claims();
+  if (!held) return { released: [], refused: [], unread: true };
+  const refused = new Map();
+  for (const id of held) {
+    await storytree(["workspace", "release", id, "--holder", session, "--reason", reason], { as: POOL_SESSION }).catch((error) => refused.set(id, firstLine(error)));
   }
-  return released;
+  const left = refused.size ? await claims() : null;
+  if (left) for (const id of refused.keys()) if (!left.includes(id)) refused.delete(id);
+  for (const [id, why] of refused) dated(`storytree workspace release ${id} refused: ${why}`);
+  return { released: held.filter((id) => !refused.has(id)), refused: [...refused] };
+}
+
+export async function releaseClaims(lane) {
+  return (await letGo(lane)).released;
 }
 
 export async function leaveResidue({ increment, session, logs, storytree, day, dated }) {
   const tell = (args) => storytree(args).catch((error) => { dated(`storytree ${args.slice(0, 3).join(" ")} refused: ${String(error.message).split("\n")[0]}`); return ""; });
-  const released = await releaseClaims({ session, reason: "the lane ended twice having left nothing; released by the lane runner", storytree, dated });
+  const { released, refused, unread } = await letGo({ session, reason: "the lane ended twice having left nothing; released by the lane runner", storytree, dated });
   const body = (await tell(["library", "read", increment, "--field", "body"])).trimEnd();
+  const freed = released.length || !refused.length ? [`Released its session ${session}'s claims${released.length ? ` (${released.join(", ")})` : " (none held)"}.`] : [];
+  const kept = refused.length ? [`Its session ${session}'s claims still held, their release refused: ${refused.map(([id, why]) => `${id} (${why})`).join("; ")}.`] : [];
+  const claims = !session ? "Its session id was not in its log, so no claim was released."
+    : unread ? `Its session ${session}'s claims could not be read, so none was released.` : [...freed, ...kept].join(" ");
   const residue = `Residue (lane runner, ${day}): a pool lane's engine exited 0 having left no report and pushed no branch for this increment, twice (started, then resumed once).`
-    + ` ${session ? `Released its session ${session}'s claims${released.length ? ` (${released.join(", ")})` : " (none held)"}.` : "Its session id was not in its log, so no claim was released."}`
+    + ` ${claims}`
     + ` Logs: ${logs.join(", ")}. Read the logs and any worktree it left before starting again.`;
   await tell(["arc", "increment", "edit", increment, "--body", body ? `${body}\n\n${residue}` : residue]);
   dated(`residue written on ${increment}${released.length ? `; released ${released.join(", ")}` : ""}`);

@@ -531,17 +531,63 @@ test("31.24 · `adr prune` and `adr restore` move one decision link even when th
   assert.deepEqual(((await library.get(linking.id))?.fields as { links?: string[] }).links, [gone.id, missing]);
 });
 
+test("6.67 · `adr prune` and `adr restore` naming a decision that is not there, by an id (missing or retired) or by a number (bare or ADR-), are refused naming the project whose library was searched, writing nothing", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
+  const gone = await library.recordDecision({ status: "accepted", title: "Mail by pigeon", text: "Fly it." });
+  await library.retire(gone.id, "withdrawn");
+  const { cursor } = await library.changesSince(0);
+
+  const names = ["decision_000000000000", gone.id, "9999", "ADR-9999"];
+  const outcomes: string[] = [];
+  for (const name of names) {
+    for (const [command, input] of [["prune", { decision: name, target: queue.id, reason: "The queue rule moved." }], ["restore", { decision: name, target: queue.id, why: undefined }]] as const) {
+      outcomes.push(await verbOf(command).act(input as never, context, WORDS).then(
+        (answer) => `${command}: answered ${answer.text}`,
+        (error: Error) => `${command}: ${error instanceof VerbRefusal ? "refused" : error.name} ${error.message}`,
+      ));
+    }
+  }
+
+  assert.deepEqual(outcomes, names.flatMap((name) => ["prune", "restore"].map((command) => `${command}: refused no decision "${name}" in project "${library.name}"`)));
+  assert.deepEqual((await library.changesSince(cursor)).changes, []);
+});
+
+test("31.38 · `adr compose` on a decision gone between the read and the write is refused naming the project whose library was searched, writing nothing", async (t) => {
+  const { library, context, verbOf } = await adrWorld(t);
+  const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "Queue it." });
+  const vanished = { ...context, library: { ...library, composeStatement: async () => null } } as LibraryVerbContext;
+  const { cursor } = await library.changesSince(0);
+
+  await assert.rejects(
+    verbOf("compose").act({ decision: queue.id, statement: "Mail waits in a queue." } as never, vanished, WORDS),
+    (error: unknown) => {
+      assert.ok(error instanceof VerbRefusal, String(error));
+      assert.equal(error.message, `no decision "${queue.id}" in project "${library.name}"`);
+      return true;
+    },
+  );
+  assert.deepEqual((await library.changesSince(cursor)).changes, []);
+});
+
 test("31.20 · decision(id) carries supersededInPart, each accepted decision superseding it in named clauses with those clauses and an old-shape narrows with none, its status kept as stored; `adr pull` prints them and the records linking in as read-only superseded-in-part and linked-from lines, and `adr push` of the pulled file writes nothing", async (t) => {
   t.after(useStoryKinds([slip]));
   const { library, records, context, verbOf } = await adrWorld(t);
   const folder = mkdtempSync(path.join(tmpdir(), "library-adr-in-part-"));
   t.after(() => removeTemp(folder));
   const here = { ...context, folder };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T12:00:00.000Z") });
+  t.after(() => t.mock.timers.reset());
   const queue = await library.recordDecision({ status: "accepted", title: "Mail by queue", text: "D1. Queue. D2. Retry. D3. Bounce." });
+  t.mock.timers.tick(1);
   const log = await library.recordDecision({ status: "accepted", title: "Mail is logged", text: "D1. Log." });
+  t.mock.timers.tick(1);
   const retries = await records.create("decision", { status: "accepted", title: "Retries are twice", text: "Retry twice.", supersedesClauses: [{ decision: queue.id, clauses: ["D2", "D3"] }] });
+  t.mock.timers.tick(1);
   await records.create("decision", { status: "accepted", title: "Logs kept a year", text: "A year.", supersedesClauses: [{ decision: log.id, clauses: ["D1"] }] });
+  t.mock.timers.tick(1);
   const bounces = await records.create("decision", { status: "accepted", title: "Bounces are dropped", text: "Drop them.", narrows: [queue.id] });
+  t.mock.timers.tick(1);
   await records.create("decision", { status: "proposed", title: "Bounces are kept", text: "Keep them.", supersedesClauses: [{ decision: queue.id, clauses: ["D3"] }] });
   const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
   const increment = await library.addIncrement({ arc: arc.id, title: "Queue the mail", objective: "Build it", body: "Red then green", links: [queue.id] });
@@ -732,7 +778,7 @@ for (const door of ["adr", "library"] as const) {
   });
 }
 
-test("31.36 · adr list --project <project> lists that project's decisions, its filters applied to them, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async () => {
+test("31.36 · adr list --project <project> lists that project's decisions, its filters applied to them, headed by the project's name when it is not this folder's; a project outside the circle is refused as library read refuses it", async (t) => {
   const [factoryName, productName, outsideName] = [uniqueProjectName(), uniqueProjectName(), uniqueProjectName()];
   await withStorytree([factoryName, productName, outsideName], async (storytree) => {
     const factory = await storytree.openProject(factoryName);
@@ -740,9 +786,13 @@ test("31.36 · adr list --project <project> lists that project's decisions, its 
     const product = await storytree.openProject(productName);
     await product.recordFactory(factoryName);
     await storytree.openProject(outsideName);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T12:00:00.000Z") });
+    t.after(() => t.mock.timers.reset());
     const factoryRule = await factory.recordDecision({ status: "accepted", title: "Factory ferry", text: "D1. The factory's.", loadBearing: true });
     const bearing = await product.recordDecision({ status: "accepted", title: "Ferries run", text: "D1. Run.", loadBearing: true });
+    t.mock.timers.tick(1);
     const plain = await product.recordDecision({ status: "accepted", title: "Ferries are blue", text: "D1. Blue." });
+    t.mock.timers.tick(1);
     const proposed = await product.recordDecision({ status: "proposed", title: "Ferries fly", text: "D1. Fly.", loadBearing: true });
 
     const list = ADR_FAMILY.verbs.find((one) => "name" in one.command && one.command.name === "list")!;

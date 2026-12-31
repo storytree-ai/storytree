@@ -784,7 +784,7 @@ test("17.90 · library edit of a record retired after the edit read it is refuse
       );
 
       assert.ok(refusal instanceof VerbRefusal, `${which}: ${String(refusal)}`);
-      assert.match(refusal.message, new RegExp(`no live ${type}\\b.*in this project`), `${which}: ${refusal.message}`);
+      assert.match(refusal.message, new RegExp(`no live ${type}\\b.*in project "${editor.name}"`), `${which}: ${refusal.message}`);
       assert.doesNotMatch(refusal.message, /account/i, `${which}: ${refusal.message}`);
       assert.equal((await ownerPlan.history({ id })).at(-1)?.action, "retired", `${which}: it was retired during the edit, and nothing was written after`);
     }
@@ -960,8 +960,8 @@ test("17.94 · library retire of an id under which no live record reads in the p
   assert.deepEqual(
     { neverWritten: await answerTo(never), alreadyRetired: await answerTo(gone.id) },
     {
-      neverWritten: ["refused", `no live record "${never}" in this project`],
-      alreadyRetired: ["refused", `no live record "${gone.id}" in this project`],
+      neverWritten: ["refused", `no live record "${never}" in project "${project}"`],
+      alreadyRetired: ["refused", `no live record "${gone.id}" in project "${project}"`],
     },
   );
   assert.deepEqual(await library.history(), history, "nothing was written");
@@ -1129,4 +1129,123 @@ test("17.84 · `library move <contract> [<contract> ...]` with one of --capabili
   const numbered = await writtenBy(() => run([emails], { edge: sends.id }));
   assert.equal(saidOf(numbered.text, emails), `  ${emails}  keeps its number`);
   assert.deepEqual((await pendingOf()).at(-1), [emails, { edge: sends.id }], "no title is pended");
+});
+
+async function planRecordsToEdit(t: { after: (fn: () => Promise<void>) => void }) {
+  const storytree = await connect({ url: testServerUrl() });
+  const project = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  const edit = LIBRARY_FAMILIES.find((one) => one.name === "library")!.verbs.find((one) => mounted(one.command) && one.command.name === "edit")!;
+  const editAs = (session: string, id: string, fields: Record<string, string>, read?: string) =>
+    edit.act({ "<id>": id, "<fields>": fields, ...(read === undefined ? {} : { read }) } as never, { library, project, session, folder: tmpdir(), writer: { actor: `session:${session}` }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) }, WORDS);
+  const arc = await library.createArc({ title: "Launch", intent: "Ship sign-up", endState: "Visitors sign up" });
+  const increment = await library.addIncrement({ arc: arc.id, title: "Address form", objective: "Rename it", body: "Red then green" });
+  const records = [{ id: increment.id, field: "objective" }, { id: arc.id, field: "intent" }];
+  const seqsOf = async (id: string) => (await library.history({ id })).map((entry) => entry.seq);
+  const valueOf = async (id: string, field: string) => ((await library.get(id))!.fields as Record<string, unknown>)[field];
+  return { editAs, records, seqsOf, valueOf };
+}
+
+test("17.96 · library edit of an increment or an arc given --read <seq> naming an older entry is refused, naming the newest entry and its writer and writing nothing, even when the newer change is the caller's own; given the newest entry's seq, or no --read, the edit is written", async (t) => {
+  const { editAs, records, seqsOf, valueOf } = await planRecordsToEdit(t);
+  for (const { id, field } of records) {
+    await editAs("A", id, { [field]: "A first" });
+    const older = (await seqsOf(id)).at(-1)!;
+    await editAs("A", id, { [field]: "A second" });
+    const before = await seqsOf(id);
+    const newest = before.at(-1)!;
+
+    for (const session of ["B", "A"]) {
+      await assert.rejects(
+        editAs(session, id, { [field]: "Over it unread" }, String(older)),
+        (error: unknown) => error instanceof VerbRefusal && error.misuse !== true && new RegExp(`entry ${newest}\\b`).test(error.message) && error.message.includes("session:A"),
+        `${id}: session ${session} read entry ${older}, the newest is ${newest}`,
+      );
+      assert.deepEqual(await seqsOf(id), before, `${id}: nothing is written`);
+      assert.equal(await valueOf(id, field), "A second");
+    }
+
+    await editAs("B", id, { [field]: "B, having read A's" }, String(newest));
+    assert.equal(await valueOf(id, field), "B, having read A's", `${id}: the newest entry's seq writes`);
+    await editAs("A", id, { [field]: "A, naming no entry" });
+    assert.equal(await valueOf(id, field), "A, naming no entry", `${id}: with no --read it writes over another writer's newest entry`);
+  }
+});
+
+test("17.96 · library edit of an increment or an arc given a --read that is no whole number above 0 is refused as misuse, writing nothing", async (t) => {
+  const { editAs, records, seqsOf, valueOf } = await planRecordsToEdit(t);
+  for (const { id, field } of records) {
+    const value = await valueOf(id, field);
+    const before = await seqsOf(id);
+    const newest = before.at(-1)!;
+    for (const read of ["latest", "0", "-1", "1.5", "", `${newest}abc`]) {
+      await assert.rejects(
+        editAs("B", id, { [field]: "Over it unread" }, read),
+        (error: unknown) => error instanceof VerbRefusal && error.misuse === true && error.message.includes("--read"),
+        `${id}: --read ${JSON.stringify(read)}`,
+      );
+      assert.deepEqual(await seqsOf(id), before, `${id}: nothing is written`);
+      assert.equal(await valueOf(id, field), value);
+    }
+  }
+});
+
+test("17.97 · A library command naming an id its library does not hold is refused naming the project searched", async (t) => {
+  const storytree = await connect({ url: testServerUrl() });
+  const [project, productName] = [uniqueProjectName(), uniqueProjectName()];
+  t.after(async () => {
+    try {
+      await storytree.dropProject(productName);
+      await storytree.dropProject(project);
+    } finally {
+      await storytree.close();
+    }
+  });
+  const library = await storytree.openProject(project);
+  await library.markFactory();
+  await (await storytree.openProject(productName)).recordFactory(project);
+  const family = LIBRARY_FAMILIES.find((one) => one.name === "library")!;
+  const context: LibraryVerbContext = { library, project, session: "lane", folder: tmpdir(), writer: { actor: "session:lane" }, claims: async () => [], testedNumbers: async () => ({ tested: [], untested: [] }) };
+  const answerTo = (name: string, input: Record<string, unknown>) => family.verbs.find((one) => mounted(one.command) && one.command.name === name)!.act(input as never, context, WORDS).then(
+    (answer) => `answered: ${answer.text}`,
+    (error: unknown) => (error instanceof VerbRefusal ? error.message : `failed: ${String(error)}`),
+  );
+  const [never, other] = ["definition_000000000000", "definition_111111111111"];
+  const read = (ids: string[], named?: string) => answerTo("read", { ids, linked: false, bare: false, field: undefined, out: undefined, project: named });
+  const gone = [await library.defineTerm({ term: "Parcel", meaning: "What is sent." }), await library.defineTerm({ term: "Postcode", meaning: "Where it goes." })].map(({ id }) => id);
+  const linking = await library.defineTerm({ term: "Delivery", meaning: "Sending a parcel.", links: gone });
+  for (const id of gone) await library.retire(id, "Overtaken");
+  const readLinked = await answerTo("read", { ids: [linking.id], linked: true, bare: false, field: undefined, out: undefined, project: undefined });
+
+  assert.deepEqual(
+    {
+      related: await answerTo("related", { artifact: never, unlinked: false, kind: undefined, limit: undefined }),
+      read: await read([never, other]),
+      readNumber: await read(["9999"]),
+      readElsewhere: await read([never], productName),
+      linkedButNotThere: readLinked.split("\n").at(-1),
+      readNumberElsewhere: await read(["9999"], productName),
+      edit: await answerTo("edit", { "<id>": never, "<fields>": { meaning: "Where it goes." } }),
+      refile: await answerTo("refile", { "<id>": never, "<kind>": "research", "<fields>": { title: "Analytics", description: "Services compared", researched: "2026-10-02", findings: "Plausible counts pages without cookies" } }),
+      retire: await answerTo("retire", { id: never, reason: "Overtaken" }),
+    },
+    {
+      related: `no artifact "${never}" in project "${project}"`,
+      read: `no record "${never}" in project "${project}"\nno record "${other}" in project "${project}"`,
+      readNumber: `no decision numbered 9999 in project "${project}"`,
+      readElsewhere: `no record "${never}" in project "${productName}"`,
+      linkedButNotThere: `Linked but not in project "${project}": ${gone.join(", ")}`,
+      readNumberElsewhere: `no decision numbered 9999 in project "${productName}"`,
+      edit: `no record "${never}" in project "${project}"`,
+      refile: `no live artifact "${never}" in project "${project}"`,
+      retire: `no live record "${never}" in project "${project}"`,
+    },
+  );
 });

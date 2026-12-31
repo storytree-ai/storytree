@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import asar from "@electron/asar";
 import { toolPaths, verifyPayload } from "@storytree/app-setup/deliver";
-import { AUTH_SCHEME } from "@storytree/project-and-caller/identity/desktop";
 import { checkTools } from "./check-tools.mjs";
 import { archiveVersion, fuseMismatches } from "./packaged-app.mjs";
 import { gatekeeperSkip, staplerSkip } from "./mac-signing.mjs";
@@ -43,8 +42,6 @@ try {
   }
 
   const resources = path.join(app, "Contents", "Resources");
-  const urlTypes = JSON.parse(execFileSync("plutil", ["-extract", "CFBundleURLTypes", "json", "-o", "-", path.join(app, "Contents", "Info.plist")], { encoding: "utf8" }));
-  assert.ok(urlTypes.some((type) => type.CFBundleURLSchemes?.includes(AUTH_SCHEME)), `the app's Info.plist does not declare ${AUTH_SCHEME}: ${JSON.stringify(urlTypes)}`);
   assert.deepEqual(readFileSync(path.join(resources, "LICENSE")), readFileSync("LICENSE"), "the app carries the repository license unchanged");
   const update = readFileSync(path.join(resources, "app-update.yml"), "utf8");
   assert.match(update, /provider: github/);
@@ -74,7 +71,6 @@ try {
   console.log(`4.4 PASS (macOS arm64): built ${version} as a zip; its Electron, Postgres and update configuration work; signature ${adHoc ? "ad-hoc" : "Developer ID"}, hardened runtime, verified deep and strict`);
   console.log("4.17 PASS (macOS arm64): the app's main process started with a throwaway home, reached its handlers and exited 0");
   console.log("1.41 PASS (macOS arm64): the packaged app's page loaded from its own scheme, with file:// extra privileges off, and its road worker answered");
-  console.log(`Context 6.5 PASS (macOS arm64): the app's Info.plist declares the ${AUTH_SCHEME} scheme, so sign-in callbacks reach it`);
   console.log("app setup 4.2 PASS (macOS arm64): the app carries the repository license");
   console.log("app setup 1.1 PASS (macOS arm64): bundled Node, CLI, hook, setup and MCP run from the app's verified payload");
 } finally {

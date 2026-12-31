@@ -58,7 +58,8 @@ from the library, which storytree's CI cannot:
 - `check:factory-types` and `check:factory-tests` (7.25, 7.26, 7.28, 7.30-7.33, 7.37-7.39, 7.41): a branch changing storytree's packages
   is typechecked against, and tested by, the plugins that are still only in the old factory clone, which is voice. They
   read this computer's factory folder (`STORYTREE_FACTORY`, else the folder its settings name) and leave out every plugin
-  that also stands in the checkout's `factory/plugins`; with no clone, or no such plugin, they are NOT RUN with the reason.
+  that also stands in the checkout's `factory/plugins`, and every frozen copy (one whose `package.json` has a string
+  `frozen`); with no clone, or nothing left to read, they are NOT RUN with the reason.
 
 ## Switching it on
 
@@ -140,7 +141,8 @@ Lag instruments
   today SlopCodeBench's `slop-code run`. An agent engine whose prompt names it is not one. Add a new benchmark to the
   `BENCHMARKS` list in `src/lag-quiet.mjs`.
 - `lag:box install` writes the installing shell's PATH into the systemd unit without its `node_modules` and corepack
-  folders, which belong to whichever worktree ran the install.
+  folders, which belong to whichever worktree ran the install, and without its `.claude/rm-guard` folders, which belong
+  to one Claude session.
 - On Windows a timed-out run is killed at once, so its lock wrapper cannot release the heavy-run lock; `runBounded` clears
   it afterwards.
 - `tailscale-bytes.mjs` imports nothing of storytree's: its timer runs it straight from this plugin's folder.
@@ -186,8 +188,8 @@ Tests
 - On Windows a pid file can exist while empty, and pid 0 means the calling process: wait for a positive pid, not the file.
 - `survey-coverage.test.mjs` writes the desktop bundle's path in two pieces so the test scope does not read it as a path
   into the real app.
-- `mutation.test.ts` puts one scratch folder a level deeper than the checkout, so a link wrongly read as inside it
-  resolves to nothing. A test run writes no coverage from the process its reporters run in.
+- `mutation/downstream.test.ts` puts one scratch folder a level deeper than the checkout, so a link wrongly read as
+  inside it resolves to nothing. A test run writes no coverage from the process its reporters run in.
 - `holds.test.mjs` deletes `STORYTREE_HEAVY_LOCK_HOLDER` because the suite itself runs under the lock.
 - `library-export.test.mjs` freezes `Date` to force blocks saved in one millisecond, where order once fell to random ids.
 - `repo-carry.test.mjs` holds recorded `gh api` answers with every variable value replaced: replace them in any new

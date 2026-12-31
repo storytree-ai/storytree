@@ -8,10 +8,14 @@ import { diffSections, ORDINARY, reachOfFile } from "./review-reach.js";
 import { diffFiles } from "./review-returns.js";
 import type { Brief } from "./review-types.js";
 
-const PREFIXED = /(?<![\w-])([a-z0-9-]+) (\d+\.\d+(?: · \d+\.\d+)*)(?!\.?\d)/g;
+const ENTRY = String.raw`\d+\.\d+(?:[–-]\d+\.\d+)?`;
+const JOIN = String.raw`(?:\s*[,/]\s*|\s+and\s+| · )`;
+const PREFIXED = new RegExp(String.raw`(?<![\w-])([a-z0-9-]+) (${ENTRY}(?:${JOIN}${ENTRY})*)(?!\.?\d)`, "g");
+const ENDS = /(?<!\d)(\d+\.\d+)(?:[–-](\d+\.\d+))?/g;
 const FILE_HEADER = /^(?:---|\+\+\+) (?:[ab]\/|\/dev\/null)/;
 
 type Stories = Awaited<ReturnType<Library["projectTree"]>>["stories"];
+type Entry = { first: string; last: string };
 
 function changedLines(diff: string, stories: Stories, packages: ReadonlySet<string>) {
   return [...diffSections(diff)].flatMap(([file, section]) => {
@@ -20,10 +24,10 @@ function changedLines(diff: string, stories: Stories, packages: ReadonlySet<stri
       .filter((line) => /^[+-]/.test(line) && !FILE_HEADER.test(line))
       .map((line) => {
         const text = line.slice(1);
-        const prefixed: { name: string; numbers: string[] }[] = [];
+        const prefixed: { name: string; entries: Entry[] }[] = [];
         const bare = text.replace(PREFIXED, (whole, name: string, numbers: string) => {
           if (!packages.has(name)) return whole;
-          prefixed.push({ name, numbers: numbers.split(" · ") });
+          prefixed.push({ name, entries: [...numbers.matchAll(ENDS)].map(([, first, last]) => ({ first: first!, last: last ?? first! })) });
           return name;
         });
         return { holders, text, bare, prefixed };
@@ -43,6 +47,14 @@ function foldersOf(story: Stories[number]): string[] {
   return packagesOf(story).flatMap((name) => [`packages/${name}/`, ...(name === "app" ? ["apps/desktop/"] : [])]);
 }
 
+function covers({ first, last }: Entry, number: string): boolean {
+  if (number === first || number === last) return true;
+  const [capability, at] = number.split(".");
+  const [from, start] = first.split(".");
+  const [to, end] = last.split(".");
+  return from === capability && to === capability && Number(start) < Number(at) && Number(at) < Number(end);
+}
+
 export function numberNamed(number: string): RegExp {
   return new RegExp(`(?<![\\d.])${number.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\.?\\d)`);
 }
@@ -59,7 +71,7 @@ export function touchedContracts(diffs: readonly string[], contracts: Brief["con
     if (number === undefined) return lines.some(({ holders, text }) => own(holders) && (text.includes(contract.title) || text.includes(contract.id)));
     const named = numberNamed(number);
     if (story === undefined) return lines.some(({ text }) => named.test(text));
-    return lines.some(({ holders, bare, prefixed }) => (own(holders) && named.test(bare)) || prefixed.some(({ name, numbers }) => numbers.includes(number) && packagesOf(story).includes(name)));
+    return lines.some(({ holders, bare, prefixed }) => (own(holders) && named.test(bare)) || prefixed.some(({ name, entries }) => packagesOf(story).includes(name) && entries.some((entry) => covers(entry, number))));
   }).map(({ id }) => id);
 }
 

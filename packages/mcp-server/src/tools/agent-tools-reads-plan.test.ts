@@ -9,6 +9,7 @@ import { withTestClient } from "@storytree/library/testing/pg";
 import { claudeCode, codex, idOf, withAgent } from "../testing/agent.js";
 import { git, withTempDir } from "@storytree/project-and-caller/testing/folders";
 import { approveCheckout, placeTestServer } from "@storytree/project-and-caller/testing/pg";
+import { workRecords } from "@storytree/work-records";
 import { FOUNDED, planned, withProject } from "../testing/tool-world.js";
 
 test("9.12 on an imported story storytree draws, plan_capability is refused, naming the capability holding the files given to name and describe, plan_edge is refused, and edit_plan changes a capability's title and description, never its covers or links", async () => {
@@ -368,8 +369,8 @@ test("9.38 show_plan says an arc holding more than 20 increments, open and close
       const filled = async (title: string, count: number) => {
         const arc = idOf(await agent.call("plan_arc", { title, intent: "Ship it", end_state: "Shipped" }));
         for (let at = 0; at < count; at++) {
-          const increment = await library.addIncrement({ arc, title: `${title} ${at}`, objective: "Ship it", body: "Red then green" });
-          if (at === 0) await library.closeIncrement(increment.id, { pr: "#1", disposition: "landed" });
+          const increment = await workRecords(library).addIncrement({ arc, title: `${title} ${at}`, objective: "Ship it", body: "Red then green" });
+          if (at === 0) await workRecords(library).closeIncrement(increment.id, { pr: "#1", disposition: "landed" });
         }
         return arc;
       };
@@ -390,12 +391,12 @@ test("9.39 · A bare show_plan whose whole answer, text and data, runs past 40,0
     const form = await library.addCapability({ title: "Postcode form", story: signup.id });
     for (const title of ["Rejects letters only", "Accepts a full postcode"]) await library.addContract({ title, capability: form.id });
     await library.addStory({ title: "Visitor can log in" });
-    const arc = await library.createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
-    for (const title of ["Form", "Email", "Copy"]) await library.addIncrement({ arc: arc.id, title, objective: "Ship it", body: "Red then green" });
-    await library.closeIncrement((await library.addIncrement({ arc: arc.id, title: "Spike", objective: "Learn", body: "Try it" })).id, { pr: "#1", disposition: "landed" });
-    await library.editArc(arc.id, { priority: 1 });
-    const done = await library.createArc({ title: "Login release", intent: "Ship login", endState: "Login live" });
-    await library.closeIncrement((await library.addIncrement({ arc: done.id, title: "Login", objective: "Ship it", body: "Red then green" })).id, { pr: "#2", disposition: "landed" });
+    const arc = await workRecords(library).createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
+    for (const title of ["Form", "Email", "Copy"]) await workRecords(library).addIncrement({ arc: arc.id, title, objective: "Ship it", body: "Red then green" });
+    await workRecords(library).closeIncrement((await workRecords(library).addIncrement({ arc: arc.id, title: "Spike", objective: "Learn", body: "Try it" })).id, { pr: "#1", disposition: "landed" });
+    await workRecords(library).editArc(arc.id, { priority: 1 });
+    const done = await workRecords(library).createArc({ title: "Login release", intent: "Ship login", endState: "Login live" });
+    await workRecords(library).closeIncrement((await workRecords(library).addIncrement({ arc: done.id, title: "Login", objective: "Ship it", body: "Red then green" })).id, { pr: "#2", disposition: "landed" });
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const whole = await agent.call("show_plan");
@@ -425,17 +426,17 @@ test("9.39 · A bare show_plan whose whole answer, text and data, runs past 40,0
 });
 
 test("9.40 · show_plan given a story's, a capability's or an arc's id gives that part whole; a story too large to give whole lists its capabilities with their contracts counted; an id the plan lacks, or one given with a closing window, is refused", async () => {
-  await withProject(async ({ folder, library }) => {
+  await withProject(async ({ project, folder, library }) => {
     const signup = await library.addStory({ title: "Visitor can sign up" });
     const form = await library.addCapability({ title: "Postcode form", story: signup.id, description: "A postcode form. ".repeat(3000) });
     await library.addContract({ title: "Rejects letters only", capability: form.id });
     const login = await library.addStory({ title: "Visitor can log in" });
     const password = await library.addCapability({ title: "Password box", story: login.id });
     await library.addContract({ title: "Hides what is typed", capability: password.id });
-    const arc = await library.createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
-    await library.addIncrement({ arc: arc.id, title: "Form", objective: "Ship it", body: "Red then green" });
-    const old = await library.createArc({ title: "Beta signup", intent: "Try signup", endState: "Tried" });
-    await library.closeIncrement((await library.addIncrement({ arc: old.id, title: "Beta form", objective: "Try it", body: "Red then green" })).id, { pr: "#1", disposition: "landed", date: "2026-01-02" });
+    const arc = await workRecords(library).createArc({ title: "Signup release", intent: "Ship signup", endState: "Signup live" });
+    await workRecords(library).addIncrement({ arc: arc.id, title: "Form", objective: "Ship it", body: "Red then green" });
+    const old = await workRecords(library).createArc({ title: "Beta signup", intent: "Try signup", endState: "Tried" });
+    await workRecords(library).closeIncrement((await workRecords(library).addIncrement({ arc: old.id, title: "Beta form", objective: "Try it", body: "Red then green" })).id, { pr: "#1", disposition: "landed", date: "2026-01-02" });
 
     await withAgent(folder, claudeCode("claude-1"), async (agent) => {
       const story = await agent.call("show_plan", { id: login.id });
@@ -463,7 +464,7 @@ test("9.40 · show_plan given a story's, a capability's or an arc's id gives tha
 
       const missing = await agent.call("show_plan", { id: "story_000000000000" });
       assert.equal(missing.isError, true);
-      assert.match(missing.text, /Nothing in the plan has the id story_000000000000/);
+      assert.equal(missing.text, `Nothing in project "${project}" has the id story_000000000000: give show_plan a story's, a capability's or an arc's id, or none for the whole plan.`);
       const both = await agent.call("show_plan", { id: arc.id, closed: "today" });
       assert.equal(both.isError, true);
       assert.match(both.text, /not both/);
@@ -473,7 +474,7 @@ test("9.40 · show_plan given a story's, a capability's or an arc's id gives tha
 
 test("9.51 · show_plan given an arc id includes its live messages oldest first in text and data, each with id, type, voice kind when present, source project and full text", async () => {
   await withProject(async ({ folder, library, project }) => {
-    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const arc = await workRecords(library).createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
     const first = { id: "voice.note_000000000301", kind: "idea", text: "First full text\nand its second line", at: "2026-01-01T00:01:00.000Z" };
     const second = { id: "voice.note_000000000302", kind: "answer", text: "Second full text", at: "2026-01-01T00:02:00.000Z" };
     const feedback = { id: "feedback_000000000303", text: "Feedback full text\nand its second line", at: "2026-01-01T00:03:00.000Z" };
@@ -513,7 +514,7 @@ test("9.51 · show_plan given an arc id includes its live messages oldest first 
 
 test("9.52 · show_plan given an arc's id lists an FYI placed on the arc among its messages, its title and what happened as its text in text and data", async () => {
   await withProject(async ({ folder, library, project }) => {
-    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const arc = await workRecords(library).createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
     const fyi = { id: "fyi_000000000501", title: "The exemptions list changed", what: "Two paths were added\nto the secret check", at: "2026-01-01T00:01:00.000Z" };
     await withTestClient(async (client) => {
       await client.query(
@@ -538,10 +539,10 @@ test("9.52 · show_plan given an arc's id lists an FYI placed on the arc among i
 
 test("9.53 · show_plan given an arc's id lists a question on the arc among its messages, in text and data, with the same text as arc show: title, lifecycle, statement and a settled one's answer; an answering voice note names the question it replies to", async () => {
   await withProject(async ({ folder, library, project }) => {
-    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
-    const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
-    const toSettle = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
-    await library.settleQuestion(toSettle.id, { answer: "The second." });
+    const arc = await workRecords(library).createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const open = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+    const toSettle = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+    await workRecords(library).settleQuestion(toSettle.id, { answer: "The second." });
     const reply = { id: "voice.note_000000000601", text: "Take the second.\nIt is safer.", at: "2099-01-01T00:02:00.000Z" };
     await withTestClient(async (client) => {
       await client.query(
@@ -570,10 +571,10 @@ test("9.53 · show_plan given an arc's id lists a question on the arc among its 
 
 test("9.55 · show_plan given an arc's id nests an FYI read with an open question beneath that question's message, in text and in the message's data as with, never as its own message", async () => {
   await withProject(async ({ folder, library, project }) => {
-    const arc = await library.createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
-    const open = await library.raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
-    const plain = await library.raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
-    const fyi = (title: string, what: string, at: string) => library.recordFyi({ title, what, about: open.id, by: "watcher", at });
+    const arc = await workRecords(library).createArc({ title: "Messages", intent: "Read messages", endState: "Messages are visible" });
+    const open = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which note?", stakes: "Routing needs one.", statement: "Which note comes first?", context: "Two.", options: "First or second." });
+    const plain = await workRecords(library).raiseQuestion({ arc: arc.id, title: "Which target?", stakes: "Placement needs one.", statement: "Which target is right?", context: "Two.", options: "First or second." });
+    const fyi = (title: string, what: string, at: string) => workRecords(library).recordFyi({ title, what, about: open.id, by: "watcher", at });
     const first = await fyi("Prep failed", "the engine died", "2026-12-01T09:00:00.000Z");
     const second = await fyi("Prep failed again", "the box was off", "2026-12-01T10:00:00.000Z");
 

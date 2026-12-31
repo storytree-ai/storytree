@@ -1,0 +1,20 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index cd5de244e6eab5f89c904f92904d8c87a4591fb9..41bcf1d0e00d31db9bf169e6e3b733f1851348e5 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -10528,9 +10528,13 @@ async function launchProcess(options) {
+     if (spawnedProcess.pid && !spawnedProcess.killed && !processClosed) {
+       options.log(`[pid=${spawnedProcess.pid}] <will force kill>`);
+       try {
+-        if (process.platform === "win32")
++        if (process.platform === "win32") {
++          if (spawnedProcess.exitCode !== null || spawnedProcess.signalCode !== null) {
++            options.log(`[pid=${spawnedProcess.pid}] <skipped force kill exitCode=${spawnedProcess.exitCode} signalCode=${spawnedProcess.signalCode}>`);
++            return;
++          }
+           killProcessTree(spawnedProcess.pid);
+-        else
++        } else
+           process.kill(-spawnedProcess.pid, "SIGKILL");
+       } catch (e) {
+         options.log(`[pid=${spawnedProcess.pid}] exception while trying to kill process: ${e}`);

@@ -37,7 +37,7 @@ export const PLAN_CHECKS = [
   { id: "plan-decisions", title: "Accepted decisions kept", question: "Does the plan contradict an accepted decision it cites or one its change falls under, or restate one the library already settles? Name the part of the plan that does." },
   { id: "plan-surface", title: "Surface named", question: "Can the change be verified by looking at a frontend surface (the desktop app, the map or its panels, or the website), and does the plan then name that surface and how it is checked by looking? Name the part, \"done\" or \"body\", when it leaves a visible change with no surface named." },
   { id: "plan-rules-waits", title: "Rules and waits fit the work", question: "Do the plan's rules and left-out rules bind the work as it needs, and do its waits name what it must wait on before it can build (an earlier increment, a capability's claim, the owner) and nothing it does not depend on? A step that has already landed needs no wait, and the brief lists the waits that landed. Name the part, \"rules\" or \"waits\", that does not." },
-  { id: "plan-architecture", title: "Architecture placed", question: "For each function or job the plan adds or changes, does it say where it goes: its story node, its package and its capability, one package per story, never story code in the frame or the front door (ADR-0649)? Does it rebuild a job a listed pair or the node already does? Name the part, \"body\", for each function or job left unplaced; a plan too thin to judge that is itself a hit." },
+  { id: "plan-architecture", title: "Architecture placed", question: "For each function or job the plan adds or changes, does it say where it goes: its story node, its package and its capability, one package per story, never another story's code in the Desktop app or the command line (ADR-0649 D1)? Does it rebuild a job a listed pair or the node already does? Name the part, \"body\", for each function or job left unplaced; a plan too thin to judge that is itself a hit." },
 ] as const;
 
 const AGENTS: readonly Agent[] = ["builder", "test-writer"];
@@ -72,12 +72,14 @@ export function diffFiles(diff: string): string[] {
 export async function slicer(slice: Slice): Promise<(diff: string) => string> {
   const { isTestCode } = await import("@storytree/session-management");
   return (diff) => {
+    const end = diff.endsWith("\n") ? "\n" : "";
     let kept = slice === "code";
-    return diff.split("\n").filter((line) => {
+    const cut = diff.slice(0, diff.length - end.length).split("\n").filter((line) => {
       const header = /^diff --git a\/\S+ b\/(\S+)$/.exec(line);
       if (header !== null) kept = isTestCode(header[1]!) === (slice === "test");
       return kept;
     }).join("\n");
+    return cut === "" ? "" : cut + end;
   };
 }
 
@@ -173,7 +175,14 @@ function commonRefusals(brief: Brief, review: ReviewReturn): string[] {
       ? `drive ${guardrail} is answered by the reviewer: the plan slice has no drives; leave "guardrails" out`
       : `drive ${guardrail} is answered by the reviewer: the reviewer drives none; leave "guardrails" out, a drive agent drives and judges them (ADR-1431 D1)`);
   }
-  for (const { check, tripped, unverified, hits = [] } of review.checks ?? []) {
+  const listed = new Set((brief.guardrails ?? []).map(({ id }) => id));
+  for (const { check, tripped, unverified, drives, hits = [] } of review.checks ?? []) {
+    if (drives !== undefined) {
+      const named: readonly string[] = Array.isArray(drives) ? drives : [];
+      if (unverified === undefined) problems.push(`check ${check} gives "drives" and is not answered "unverified": only a check left unverified names drives`);
+      if (named.length === 0) problems.push(`check ${check} gives "drives" naming no drive: name at least one drive the brief lists, or leave "drives" out`);
+      for (const drive of named) if (!listed.has(drive)) problems.push(`check ${check} names ${drive} under "drives", which the brief does not list as a drive`);
+    }
     if (unverified !== undefined) {
       if (typeof unverified !== "string" || unverified.trim() === "") problems.push(`check ${check} is answered unverified and does not say why it could not be run`);
       if (tripped !== undefined || hits.length > 0) problems.push(`check ${check} is answered unverified and also tripped or not, or with hits: a check that could not be run gives neither`);

@@ -23,6 +23,7 @@
     "dist": "node --import tsx build.mjs && node --import tsx dist.mjs"
   },
   "devDependencies": {
+    "@storytree/browser-pictures": "workspace:*",
     "@storytree/file-replacement": "workspace:*",
     "@babel/parser": "^7.29.9",
     "@electron/asar": "3.4.1",
@@ -45,18 +46,16 @@
     "@storytree/library": "workspace:*",
     "@storytree/map": "workspace:*",
     "@types/node": "^24.13.6",
-    "@workos-inc/node": "^10.4.0",
-    "@workos/authkit-electron": "0.1.2",
-    "@workos/authkit-session": "0.6.0",
     "electron": "44.9.3",
     "electron-builder": "26.15.3",
     "esbuild": "^0.28.2",
-    "playwright-core": "1.60.0",
+    "playwright-core": "1.66.1",
     "typescript": "~7.0.2",
     "@storytree/plugin-loader": "workspace:*",
     "@storytree/project-and-caller": "workspace:*",
     "@storytree/surface-feedback": "workspace:*",
-    "@storytree/ci-health": "workspace:*"
+    "@storytree/ci-health": "workspace:*",
+    "@storytree/work-records": "workspace:*"
   },
   "optionalDependencies": {
     "@embedded-postgres/darwin-arm64": "17.10.0-beta.17",
@@ -100,14 +99,6 @@
       "onlyLoadAppFromAsar": true,
       "grantFileProtocolExtraPrivileges": false
     },
-    "protocols": [
-      {
-        "name": "storytree sign-in",
-        "schemes": [
-          "storytree-auth"
-        ]
-      }
-    ],
     "publish": {
       "provider": "github",
       "owner": "storytree-ai",

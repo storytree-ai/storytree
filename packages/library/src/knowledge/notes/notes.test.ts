@@ -10,9 +10,11 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { LIBRARY_FAMILIES, NOTE_TOOLS, type LibraryVerbContext, type NoteToolContext } from "../../door/commands/index.js";
 import { connect, useStoryKinds, type FieldsOf, type RecordType } from "../../index.js";
-import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
+import { LIBRARY_SCHEMA } from "../../project/index.js";
+import { MemoryTransactions, SchemaRecords } from "../../records/index.js";
+import { testServerUrl, uniqueProjectName, withLibrary } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "../../verbs/verb.js";
-import { type HeldClaim, type NoteRead } from "../index.js";
+import { Knowledge, type HeldClaim, type NoteRead } from "../index.js";
 import { fileSlip, slip } from "../../testing/slip-kind.js";
 import { refuseStaleEdit } from "./stale-edit.js";
 
@@ -422,7 +424,7 @@ test("6.63 · The open tool given a live increment's id, open or closed, refuses
   );
 
   for (const { id } of [queued, closed]) assert.match(await refusal(id), new RegExp(`${id} is an increment\\b.*\`storytree library read ${id}\``));
-  assert.equal(await refusal("increment_000000000000"), "Nothing in this project has the id increment_000000000000.");
+  assert.equal(await refusal("increment_000000000000"), `Nothing in project "${library.name}" has the id increment_000000000000.`);
 });
 
 test("6.51 · write_note refuses non-empty fields on a decision or definition, naming the direct arguments and writing nothing", async (t) => {
@@ -518,4 +520,62 @@ test("6.55 · write_note refuses justifications on a definition, saying only a d
     (error: unknown) => error instanceof VerbRefusal && error.message === "Only a decision carries justifications, of the decisions it links to.",
   );
   assert.deepEqual(await library.list("definition"), [], "no definition was written");
+});
+
+test("6.67 · pruning or restoring a link of an id that is not a live decision (missing, retired or another kind of note) is refused naming the project whose library was searched, and no project where the records have no name", async () => {
+  await withLibrary(async (library) => {
+    const rule = await library.recordDecision({ title: "Queue the mail", text: "Queued.", status: "accepted" });
+    const gone = await library.recordDecision({ title: "Send inline", text: "Inline.", status: "accepted" });
+    await library.retire(gone.id, "overtaken");
+    const term = await library.defineTerm({ term: "Queue", meaning: "Mail waiting to go." });
+    const { cursor } = await library.changesSince(0);
+    for (const id of ["decision_000000000000", gone.id, term.id]) {
+      const refusal = { name: "RangeError", message: `${id} is not a live decision in project "${library.name}"` };
+      await assert.rejects(library.pruneLink(id, rule.id, "The queue rule moved."), refusal, "pruneLink");
+      await assert.rejects(library.restoreLink(id, rule.id), refusal, "restoreLink");
+    }
+    assert.deepEqual((await library.changesSince(cursor)).changes, []);
+  });
+  const unnamed = new Knowledge(new SchemaRecords(new MemoryTransactions(), LIBRARY_SCHEMA));
+  const bare = { name: "RangeError", message: "decision_000000000000 is not a live decision" };
+  await assert.rejects(unnamed.pruneLink("decision_000000000000", "decision_000000000001", "Moved."), bare);
+  await assert.rejects(unnamed.restoreLink("decision_000000000000", "decision_000000000001"), bare);
+});
+
+test("6.68 · Opening or correcting an id the library does not hold is refused naming the project searched", async (t) => {
+  const { library, context } = await blankNoteWriter(t);
+  const storytree = await connect({ url: testServerUrl() });
+  const productName = uniqueProjectName();
+  t.after(async () => {
+    try {
+      await storytree.dropProject(productName);
+    } finally {
+      await storytree.close();
+    }
+  });
+  await library.markFactory();
+  await (await storytree.openProject(productName)).recordFactory(library.name);
+  const never = "definition_000000000000";
+  const answerTo = (name: string, input: Record<string, unknown>) => NOTE_TOOLS.find((one) => mounted(one.tool) && one.tool.name === name)!.act(input as never, context, WORDS).then(
+    (answer) => `answered: ${answer.text}`,
+    (error: unknown) => (error instanceof VerbRefusal ? error.message : `failed: ${String(error)}`),
+  );
+  const open = (field?: string, project?: string) => answerTo("open", { id: never, field, project });
+
+  assert.deepEqual(
+    {
+      open: await open(),
+      openField: await open("title"),
+      openElsewhere: await open(undefined, productName),
+      openFieldElsewhere: await open("title", productName),
+      correct: await answerTo("correct_note", { id: never, meaning: "Where it goes." }),
+    },
+    {
+      open: `Nothing in project "${library.name}" has the id ${never}.`,
+      openField: `Nothing in project "${library.name}" has the id ${never}.`,
+      openElsewhere: `Nothing in project "${productName}" has the id ${never}.`,
+      openFieldElsewhere: `Nothing in project "${productName}" has the id ${never}.`,
+      correct: `There is no artifact ${never} in project "${library.name}".`,
+    },
+  );
 });

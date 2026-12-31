@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { startedDirectly } from "./started-directly.mjs";
+import { branchPlan } from "./test-scope.mjs";
 import { appendWholeRun, GATE_RUN_ENV, readWholeRuns, startClock, storytreeHome, wholeRunRow } from "./whole-runs.mjs";
 
 let loaded;
@@ -88,7 +89,17 @@ async function runStep(step, { results, reasons, run, root, signal, forceSignal,
   }
 }
 
-export async function runGate({ root = process.cwd(), flags = {}, rerunHint = null, signal, forceSignal, log = console.log, run = runCheck, prepare = () => null, steps = contributedSteps, partsOff = readPartsOff, standIns = readStandIns, home = storytreeHome(), now = Date.now, hold = async () => () => {} } = {}) {
+async function selectsNoUnit({ root, scope, log }) {
+  try {
+    const { decision, units } = branchPlan({ ...(await scope()), root });
+    return decision.mode !== "full" && units.length === 0;
+  } catch (error) {
+    log(`gate: the test scope could not be read, so the run hold is taken: ${error.message}`);
+    return false;
+  }
+}
+
+export async function runGate({ root = process.cwd(), flags = {}, rerunHint = null, signal, forceSignal, log = console.log, run = runCheck, prepare = () => null, steps = contributedSteps, partsOff = readPartsOff, standIns = readStandIns, home = storytreeHome(), now = Date.now, hold = async () => () => {}, scope } = {}) {
   const clock = startClock(now);
   const id = randomUUID();
   const unready = prepare(log);
@@ -133,9 +144,12 @@ export async function runGate({ root = process.cwd(), flags = {}, rerunHint = nu
         continue;
       }
       if (!release && base.includes(step)) {
+        const idle = scope !== undefined && await selectsNoUnit({ root, scope, log });
+        if (signal?.aborted) break;
+        if (idle) log("gate: the test scope selects no unit, so no run hold is taken");
         const asked = now();
         try {
-          release = await hold();
+          release = idle ? () => {} : await hold();
         } catch (error) {
           refused = true;
           for (const { name } of base) reasons[name] = error.message;

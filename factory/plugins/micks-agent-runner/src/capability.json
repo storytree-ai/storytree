@@ -1,9 +1,12 @@
 {
   "capability": "14 · A pool lane starts claimed, in its worktree, named and briefed",
   "exceptions": {
+    "app-token.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "claude-kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
+    "code-scan.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "engine.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "exemptions-watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "flake-retry.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "github-app.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
     "health.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
     "interface.d.mts": "23 · storytree loads this plugin in agent-pool's place, through its declared interface",
@@ -11,6 +14,8 @@
     "kimi.mjs": "22 · A pool lane runs on Kimi when the engine-override says kimi",
     "lane-reports.mjs": "37 · The Mint box collects cloud lanes' reports from the bucket",
     "log-growth.mjs": "17 · Pool health sees every lane whose engine runs, across a dispatcher restart",
+    "merge-queue.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
+    "owner-verdict.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "node-watch.mjs": "12 · The watcher keeps storytree's pinned Node.js from hiding a security fix",
     "pause.mjs": "24 · The pool pauses for a drain and resumes",
     "policy-verbs.mjs": "28 · The Mint pool follows the library's pool policy",
@@ -23,6 +28,8 @@
     "test-line.mjs": "30 · The Mint box admits engines by measured headroom, kept for the manager and voice",
     "security-brief.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "services.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "token-helper.mjs": "20 · The box acts on GitHub as automation's App, never as the owner's login",
+    "watch-code.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for",
     "watch.mjs": "16 · The watcher restarts CI on a hand-off GitHub started no job for"
   }
 }

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { contractHealth } from "@storytree/contract-health";
 import { removeTemp } from "@storytree/test-waits";
 
 import { checkStory } from "./record-run.mjs";
@@ -38,7 +39,7 @@ test("7.1 checking the app story also runs the desktop app's tests as its own, c
     };
     assert.equal(await checkStory(lib, story, { by: "storytree test run" }, { root, runTests: run, log: () => {}, error: () => {} }), true);
     assert.deepEqual(ran, ["packages/app/src/**/*.test.ts", "packages/app/src/**/*.test.mjs", "apps/desktop/src/**/*.test.ts", "apps/desktop/src/**/*.test.mjs"]);
-    assert.equal((await lib.health(contractIds.get("1.2"))).verified.state, "passing", "the desktop app's unprefixed 1.2 is the app story's");
+    assert.equal((await contractHealth(lib).health(contractIds.get("1.2"))).verified.state, "passing", "the desktop app's unprefixed 1.2 is the app story's");
   });
 });
 
@@ -71,7 +72,7 @@ test("7.1 Windows CI at the same commit verifies Get storytree 1.9 and Front doo
         await checkStory(lib, planned, { by: "storytree test run on CI", commit }, {
           root, platform: "linux", ...quiet, evidence: [readCiEvidence(directory, { commit, run: windowsRun, platform: "win32" })], runTests: async () => ({ code: 0, results }),
         });
-        return (await lib.health(contract.id)).verified;
+        return (await contractHealth(lib).health(contract.id)).verified;
       };
       for (const windows of [undefined, { ...evidence, commit: "b".repeat(40) }, { ...evidence, platform: "linux" },
         { ...evidence, run: windowsRun.replace("attempts/1", "attempts/2") }, { ...evidence, code: 1 }, { ...evidence, code: undefined },
@@ -131,7 +132,7 @@ test("7.1 macOS CI at the same commit verifies Get storytree 1.11's Apple Silico
       }
       const evidence = Object.entries(directories).map(([platform, directory]) => readCiEvidence(directory, { commit, run: ciRun, platform }));
       await checkStory(lib, planned, { by: "storytree test run on CI", commit }, { root, platform: "linux", ...quiet, evidence, runTests: async () => ({ code: 0, results }) });
-      return (await lib.health(contract.id)).verified;
+      return (await contractHealth(lib).health(contract.id)).verified;
     };
     for (const reports of [[], [{ ...mac, platform: "win32" }], [{ ...mac, platform: "linux" }], [{ ...mac, results: [{ ...test, status: "skipped" }] }], [{ ...mac, commit: "d".repeat(40) }]]) {
       const verified = await record(reports);
@@ -166,7 +167,7 @@ test("7.15 · a Windows run that skips a Linux-only test leaves the Mint box's L
         root, folders: ["plugins/runner"], platform, log: (line) => lines.push(line), error: () => {},
         runTests: async () => ({ code: 0, results: [{ ...test, status, ...(status === "skipped" ? { message: "platform:linux: the setup is the box's bash script" } : {}) }] }),
       });
-      return (await lib.health(contract.id)).verified;
+      return (await contractHealth(lib).health(contract.id)).verified;
     };
     assert.equal((await record("linux", "passed")).state, "passing");
     assert.equal((await record("win32", "skipped")).state, "passing", "a Windows run cannot re-run a Linux-only test, so the box's pass stands");
@@ -192,7 +193,7 @@ test("7.16 · a story's contract proved only by a named workflow job is recorded
       await checkStory(lib, planned, { by: "storytree test run on CI", commit: "a".repeat(40) }, {
         root, platform: "linux", log: () => {}, error: () => {}, jobProofs, runTests: async () => ({ code: 0, results: [] }),
       });
-      return (await lib.health(contract.id)).verified;
+      return (await contractHealth(lib).health(contract.id)).verified;
     };
     const passed = await record([{ package: "app", contract: "4.43", state: "passing", note: 'job "installer on Windows" passed, run https://github.com/storytree-ai/storytree/actions/runs/10' }]);
     assert.equal(passed.state, "passing");
@@ -265,7 +266,7 @@ test("7.19 · own health records a failing test the passing CI run of the same c
       await checkStory(lib, planned, { by: "storytree test run on CI", commit }, {
         root, platform: "linux", ...quiet, evidence: [evidence], runTests: async () => ({ code: 1, results: ["1.1", "1.2", "1.3"].map(failed) }),
       });
-      return Promise.all(contracts.map(async ({ id }) => (await lib.health(id)).verified));
+      return Promise.all(contracts.map(async ({ id }) => (await contractHealth(lib).health(id)).verified));
     };
     const [one, two, three] = await record(readCiEvidence(directory, { commit, run: windowsRun, platform: "win32" }));
     for (const verified of [one, two, three]) assert.equal(verified.state, "failing", "a flake still records red");

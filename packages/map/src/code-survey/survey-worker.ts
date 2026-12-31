@@ -1,8 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 
-import type { AnnotatedTree } from "@storytree/library";
-
 import { codeSurveyReader, readCodeSurvey, type ImportedFolder, type SurveyKeep } from "./read-survey.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 const { keep, startFromFetched = false } = (workerData as { keep?: SurveyKeep; startFromFetched?: boolean } | null) ?? {};
 const read = keep === undefined && !startFromFetched ? readCodeSurvey : codeSurveyReader({ ...(keep === undefined ? {} : { keep }), startFromFetched }).read;

@@ -1,0 +1,24 @@
+{
+  "name": "@storytree/contract-health",
+  "story": "story_af8800ed6721",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./reports": "./src/reports.ts"
+  },
+  "scripts": {
+    "test": "pnpm -w test",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@storytree/library": "workspace:*"
+  },
+  "devDependencies": {
+    "@storytree/local-postgres": "workspace:*",
+    "@storytree/test-waits": "workspace:*",
+    "@types/node": "^24.13.6",
+    "tsx": "^4.23.15",
+    "typescript": "~7.0.2"
+  }
+}

@@ -8,7 +8,7 @@ import type { ActivityLog, LogReads } from "../activity/index.js";
 import { closeOut, readSessions } from "../sessions/index.js";
 import { claim, claimAll, claimClearingOwnerWait, claimRefusal, closed, closeRefusal, holdForPull, letGo, recordQueueRed, recordRed, recordRerun, release, type MergeWatch } from "./index.js";
 import { endMergedClaims } from "./merges.js";
-import { STANDING_CLAIMS } from "./standing.js";
+import * as standingQueries from "./standing.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { withWorld, arcOf, statusOf, clockPastLastLine } from "../testing/claims-world.js";
 
@@ -429,10 +429,11 @@ test("5.55 · an increment this session already holds counts as taken in a claim
 
 function countingWhoHolds(log: ActivityLog): () => number {
   let count = 0;
+  const whoHolds = [standingQueries.STANDING_CLAIMS, standingQueries.STANDING_BY_INDEX].map((query) => query?.text);
   const counted = <Reads extends LogReads>(reads: Reads): Reads => ({
     ...reads,
     read: (query: Parameters<LogReads["read"]>[0]) => {
-      if (query.text === STANDING_CLAIMS.text) count += 1;
+      if (whoHolds.includes(query.text)) count += 1;
       return reads.read(query);
     },
   });
@@ -460,6 +461,7 @@ test("5.139 · one call claiming seven free capabilities holds all seven and rea
     assert.ok(single.ok, JSON.stringify(single));
     assert.ok(several.ok, JSON.stringify(several));
     assert.deepEqual((await readClaims(log, project)).filter(({ session }) => session === "A").map(({ capability }) => capability).sort(), [...seven].sort());
+    assert.ok(forOne >= 1 && forSeven >= 1, `who holds what was read ${forSeven} times for seven capabilities and ${forOne} times for one, so a count was missed`);
     assert.ok(forSeven <= forOne, `who holds what was read ${forSeven} times for seven capabilities and ${forOne} times for one`);
   });
 });

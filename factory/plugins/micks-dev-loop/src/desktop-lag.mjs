@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { describeSize, seedLagProject, seedSize, SIZES } from "./lag-seed.mjs";
+import { describeSize, newsSource, reportNews, seedLagProject, seedSize, SIZES } from "./lag-seed.mjs";
 import { libraryAnswers, snapshotAnswers } from "./page-answers.mjs";
 import { comeReady, countedReads } from "./page-reads.mjs";
 import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
@@ -643,19 +643,6 @@ export function newsStream(write, { everyMs = NEWS_EVERY_MS, schedule = setTimeo
       await going.catch(() => {});
     },
   };
-}
-
-async function newsSource(storytree, project) {
-  const library = await storytree.openProject(project);
-  const contracts = (await library.list("contract"))
-    .map(({ id, fields }) => ({ id, title: fields?.title ?? id }))
-    .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
-  if (contracts.length === 0) throw new Error(`the seeded project ${project} holds no contract to report on`);
-  return { library, contracts };
-}
-
-function reportNews({ library, contracts }, n) {
-  return library.reportHealth(contracts[n % contracts.length].id, n % 2 === 0 ? "failing" : "passing");
 }
 
 export async function seededNews(storytree, project, options) {

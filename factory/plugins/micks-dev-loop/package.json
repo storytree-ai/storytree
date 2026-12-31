@@ -25,6 +25,7 @@
     "@storytree/base-dev-loop": "workspace:*",
     "@storytree/ci-health": "workspace:*",
     "@storytree/leases": "workspace:*",
+    "@storytree/contract-health": "workspace:*",
     "@storytree/library": "workspace:*",
     "@storytree/local-postgres": "workspace:*",
     "@storytree/map": "workspace:*",

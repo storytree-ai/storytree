@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AnnotatedTree } from "@storytree/library";
+import type { AnnotatedTree } from "./code-survey/plan-health.js";
 import { buildGraph } from "./index.js";
 import { focus, focusRows, formatFocus, type FocusRow } from "./focus.js";
 import { impact } from "./impact.js";

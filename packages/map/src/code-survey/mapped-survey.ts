@@ -1,9 +1,10 @@
 import path from "node:path";
 
-import type { AnnotatedTree, StorySurvey } from "@storytree/library";
+import type { StorySurvey } from "@storytree/library";
 
 import { readersReady, readsFile, storyEdges, type SourceFile } from "./code-survey.js";
 import { importedSource, manifestFrom, SKIPPED, type SurveySource } from "./survey-source.js";
+import type { AnnotatedTree } from "./plan-health.js";
 
 export type ImportedFolder = { readonly folder: string; readonly repository?: string };
 

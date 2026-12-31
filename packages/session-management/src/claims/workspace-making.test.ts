@@ -7,7 +7,7 @@ import { workRecords } from "@storytree/work-records";
 import { readSessions } from "../sessions/index.js";
 import { claim, makeWorkspace, readClaims, release } from "./index.js";
 import * as workspace from "./workspace.js";
-import { STANDING_CLAIMS } from "./standing.js";
+import * as standingQueries from "./standing.js";
 import { sessionTools, type ToolCall } from "../door/tools.js";
 import { WORKSPACE_FAMILIES } from "./verbs.js";
 import { WORDS, withWorld, worktrees, branches, statusOf } from "../testing/workspace-world.js";
@@ -44,12 +44,13 @@ test("5.12 · making a workspace for a proposed increment with two listed capabi
     await workRecords(library).editIncrement(increment, { capabilities: [form, mail] });
     const reading = log.reading.bind(log);
     let standingReads = 0;
+    const whoHolds = [standingQueries.STANDING_CLAIMS, standingQueries.STANDING_BY_INDEX].map((query) => query?.text);
     log.reading = (of) => {
       const reads = reading(of);
       return {
         ...reads,
         read: (query) => {
-          if (query.text === STANDING_CLAIMS.text) standingReads += 1;
+          if (whoHolds.includes(query.text)) standingReads += 1;
           return reads.read(query);
         },
       };

@@ -8,6 +8,7 @@ import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import type { Library } from "@storytree/library";
 import { commandInput } from "@storytree/library/command-input";
@@ -40,7 +41,7 @@ test("3.14 CI health declares the `health` verbs the command line mounts: `healt
   const ci = health!.verbs.find((one) => "name" in one.command && one.command.name === "ci")!;
   const answer = await ci.act({}, { library, project: name, session: "test", folder }, WORDS);
   assert.match(answer.text, /no GitHub origin/);
-  assert.equal((await library.projectTree()).unverified, true, "nothing was written");
+  assert.equal((await contractHealth(library).projectTree()).unverified, true, "nothing was written");
 });
 
 test("3.26 · `health ci` prints, after its summary line, each contract-numbered test of the newest run it credited to no story, with its reason and the one story its number would have matched", { skip: process.platform === "win32" && "platform:posix: a stand-in gh on PATH must be an .exe on Windows" }, async (t) => {

@@ -11,6 +11,7 @@ import { build } from "esbuild";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import { contractHealth } from "@storytree/contract-health";
 import { connect } from "@storytree/library";
 import { mounted, type DoorWords, type VerbFamily } from "@storytree/library/verbs";
 
@@ -69,8 +70,8 @@ test("4.1, 3.17 · `health plugin <plugin>`, on the command line only (no record
   const place = { library, project: name, session: "test", folder: factory };
   const passing = await record.act({ plugin: "my-health" } as never, place as never, WORDS);
   assert.match(passing.text, /2 contracts verified passing, 0 failing, 0 not checked; 1 results named no contract of its story\./);
-  assert.equal((await library.health(nested.id)).verified.state, "passing");
-  const verified = (await library.health(contract.id)).verified;
+  assert.equal((await contractHealth(library).health(nested.id)).verified.state, "passing");
+  const verified = (await contractHealth(library).health(contract.id)).verified;
   assert.equal(verified.state, "passing");
   assert.equal(verified.by, "factory plugin's tests");
   assert.equal(verified.source, "local", "verified locally");
@@ -79,7 +80,7 @@ test("4.1, 3.17 · `health plugin <plugin>`, on the command line only (no record
   writeFileSync(tests, readFileSync(tests, "utf8").replace(/is mounted/g, "is not mounted"));
   const failing = await record.act({ plugin: "my-health" } as never, place as never, WORDS);
   assert.match(failing.text, /1 contracts verified passing, 1 failing, 0 not checked/);
-  assert.equal((await library.health(contract.id)).verified.state, "failing");
+  assert.equal((await contractHealth(library).health(contract.id)).verified.state, "failing");
 
   await start("stray");
   assert.match((await record.act({ plugin: "stray" } as never, place as never, WORDS)).text, /no story/i);
@@ -87,8 +88,8 @@ test("4.1, 3.17 · `health plugin <plugin>`, on the command line only (no record
   const { scripts: _, ...bare } = JSON.parse(readFileSync(manifest, "utf8"));
   writeFileSync(manifest, JSON.stringify(bare));
   assert.match((await record.act({ plugin: "stray" } as never, place as never, WORDS)).text, /no test command/);
-  assert.equal((await library.healthHistory(contract.id)).length, 2, "nothing more was written");
-  assert.equal((await library.healthHistory(nested.id)).length, 1, "its second passing run repeated the first, so added no history entry (5.39)");
+  assert.equal((await contractHealth(library).healthHistory(contract.id)).length, 2, "nothing more was written");
+  assert.equal((await contractHealth(library).healthHistory(nested.id)).length, 1, "its second passing run repeated the first, so added no history entry (5.39)");
 });
 
 test("4.2 · a factory plugin's run that skips a test for another platform than its own leaves that contract's earlier pass standing; one that skips it for its own platform marks the pass not re-run", async (t) => {
@@ -118,7 +119,7 @@ test("4.2 · a factory plugin's run that skips a test for another platform than 
   const verified = async (platform: NodeJS.Platform) => {
     const reading = await recordPluginTests({ library, factory, plugin: "runner", platform });
     assert.ok(reading.written, JSON.stringify(reading));
-    return (await library.health(contract.id)).verified;
+    return (await contractHealth(library).health(contract.id)).verified;
   };
 
   run();

@@ -1,4 +1,3 @@
-import type { SkipKind } from "@storytree/library";
 import { dependenciesOf, isTestFile, packagesOf, readersReady, surveyStory, type SourceFile } from "@storytree/map";
 import "@storytree/map/code-survey";
 import { packageFolders } from "@storytree/map/package-of";
@@ -41,6 +40,8 @@ function pytestTests(text: string): PytestTest[] {
   });
   return tests;
 }
+
+export type SkipKind = "owner" | "other" | `platform:${string}`;
 
 export type Verdict = { state: "passing" | "failing" | "not-checked"; passed: number; failed: number; skipped: number; total: number; note: string; skip?: SkipKind; tests?: string[] };
 

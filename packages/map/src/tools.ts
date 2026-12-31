@@ -1,4 +1,4 @@
-import type { HealthWorkItem, Library, Storytree } from "@storytree/library";
+import type { Library, Storytree } from "@storytree/library";
 import { z } from "zod";
 
 import { formatCapabilityTree } from "./capability-tree.js";
@@ -7,6 +7,7 @@ import { formatCrossing } from "./code-survey/crossings.js";
 import type { ImportedFolder } from "./code-survey/read-survey.js";
 import { formatLinks } from "./code-survey/links.js";
 import { capabilityTreeProject, crossingProject, focusProject, healthWorklistAt, linksProject } from "./read.js";
+import type { HealthWorkItem } from "./code-survey/plan-health.js";
 
 interface ToolCall {
   readonly library: Library;

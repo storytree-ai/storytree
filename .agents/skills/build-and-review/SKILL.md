@@ -38,7 +38,9 @@ An increment is claimed and you are about to build it. Use it again at each revi
    - Record each answer: `quality answer <hit> fixed|rejected … --increment <increment>`. A contract not met is fixed, or put to the owner.
    - A failed drive of his words (its id holds `#words-`) goes back to the builder and is never answered on main. If the failure itself was wrong, record that with `storytree quality false-alarm <increment> <drive> --reason …`; it is for the trial's count and clears nothing, so review again.
    - While a slice lists a finding, commit and review that slice again.
-7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1570 D7). Do what the refusal says:
+7. **A slice's fourth brief is refused** (three reviews with findings standing, ADR-1570 D7). The brief is refused only while a finding stands, so read what the refusal lists:
+   - Every finding listed is a hit: fix each one, commit, and answer it `fixed`. The next brief then runs, with no panel and no grant (contract 17.3). Never answer `fixed` for a hit you have not fixed.
+   - A hit you reject still stands, and so does a contract not met or a failed drive, whatever you have fixed. With any of those listed, do what the refusal says, as below.
    - Convene the panel it names (`storytree quality panel <increment> --slice …`): three fresh subagents, two `blind-reviewer` judges and one adversary (ADR-1423). Or escalate with the escalate skill, quoting the standing findings and any panel verdict.
    - A refusal saying every standing finding is a defect origin/main also has raises no question. Wait on the fix it names, or on one you queue on the defect's arc, and end (ADR-1570 D8).
    - An owner grant of one more review is recorded before that review (`storytree quality grant <increment> <question> --slice …`, ADR-1570 D9).

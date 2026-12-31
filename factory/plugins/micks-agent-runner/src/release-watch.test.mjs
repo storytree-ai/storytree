@@ -681,7 +681,7 @@ test("13.3 · the stop question after the fix sessions carries what failed, each
   assert.ok(night.recommendation.includes("next-2: wait a day and rerun"), night.recommendation);
 });
 
-const holding = (capability, holder) => `  - capability ${capability}  Claude Code ${holder} (live, on claude/y), since 2026-10-10T11:00:00Z: other`;
+const holding = (capability, holder, reason = "other") => `  - capability ${capability}  Claude Code ${holder} (live, on claude/y), since 2026-10-10T11:00:00Z: ${reason}`;
 const nightlyStop = { reruns: [], alarm: { why: "the macOS nightly run 70 on main's c9 ended failure", run: { id: 70, url: "https://ci/run/70", job: "verify on macOS" }, since: minutes(0) }, green: false };
 
 async function claimBackoffs(t, nightly) {
@@ -697,7 +697,7 @@ async function claimBackoffs(t, nightly) {
   };
   const refuse = async (capability, holder) => {
     const args = ["release-fix", "--refused", "--capability", capability, "--holder", holder, ...(nightly ? ["--nightly"] : [])];
-    assert.equal(await main(args, { dir: b.dir, now: b.options.now, out: () => {} }), 0);
+    assert.equal(await main(args, { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
     b.live.clear();
   };
 
@@ -781,7 +781,7 @@ async function holderlessBackoff(t, nightly) {
   await watchReleases(b.options);
   assert.equal(b.fixes.length, 1);
   const args = ["release-fix", "--refused", "--capability", "capability_shared", ...(nightly ? ["--nightly"] : [])];
-  assert.equal(await main(args, { dir: b.dir, now: b.options.now, out: () => {} }), 0);
+  assert.equal(await main(args, { dir: b.dir, home: b.dir, env: { LANES_DIR: b.dir }, now: b.options.now, out: () => {} }), 0);
   b.live.clear();
   const [recorded] = JSON.parse(await readFile(join(b.dir, `${file}.json`), "utf8")).fixes;
   assert.deepEqual([recorded.refused, recorded.capability, "holder" in recorded], [true, "capability_shared", false]);
@@ -802,6 +802,22 @@ test("19.2 · a release back-off recorded with a capability and no holder waits 
 
 test("19.2 · a nightly back-off recorded with a capability and no holder waits while any session holds it, then retries uncounted", async (t) => {
   await holderlessBackoff(t, true);
+});
+
+test("19.2 · a claim on another capability does not hold the retry when its reason names the refused one or its id begins with the refused one", async (t) => {
+  const b = await box(t, { judged: { reruns: [], alarm } });
+  let board = "No claims now.";
+  b.options.storytree = async (args) => args[0] === "noticeboard" ? board : "";
+
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 1);
+  assert.equal(await releaseFix(b, ["--refused", "--capability", "capability_shared", "--holder", "bbbb-other"]), 0);
+  b.live.clear();
+
+  board = `2 claims now:\n${holding("capability_unrelated", "cccc-other", "needed before capability_shared lands")}\n${holding("capability_shared_wide", "dddd-other")}`;
+  await watchReleases(b.options);
+  assert.equal(b.fixes.length, 2, `no session holds capability_shared, so one fix starts, with the board:\n${board}`);
+  assert.match(b.fixes[1].brief, /fix session 1 of 2/i);
 });
 
 test("19.2 · a refused release fix with no stop says so and fails, and one on a stop with no fixes leaves its fixes empty", async (t) => {

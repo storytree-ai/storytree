@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 
+import { removeTemp } from "@storytree/test-waits";
+
 import { connect, type Library } from "../../index.js";
 import { testServerUrl, uniqueProjectName } from "../../testing/pg.js";
 import { mounted, VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "./verbs.js";
@@ -21,7 +23,7 @@ async function numberedWorld(t: TestContext) {
       await storytree.dropProject(project);
     } finally {
       await storytree.close();
-      rmSync(folder, { recursive: true, force: true });
+      await removeTemp(folder);
     }
   });
   const library = await storytree.openProject(project);
@@ -130,6 +132,89 @@ test("17.99 · `library read <contract number>` of a number several live contrac
     assert.doesNotMatch(refusal.message, whole);
   }
   assert.equal(existsSync(path.join(folder, "title.txt")), false, "no file is written");
+});
+
+async function threeShareANumber(t: TestContext) {
+  const world = await numberedWorld(t);
+  const { library, part } = world;
+  const sending = await part("Parcel sending", "Label form");
+  const printed = await library.addContract({ title: "3.2 · The label prints the sender's name and street", capability: sending.capability.id });
+  const tracking = await part("Parcel tracking", "Depot scan");
+  const page = await library.addCapability({ title: "Status page", story: tracking.story.id });
+  const link = await library.addEdge({ from: page.id, to: tracking.capability.id });
+  const scanned = await library.addContract({ title: "3.2 · A scan at the depot reaches the recipient's page", edge: link.id });
+  const billing = await part("Parcel billing", "Weight band");
+  const billed = await library.addContract({ title: "3.2 · The invoice lists each weight in grams", capability: billing.capability.id });
+  return { ...world, sending, printed, link, scanned, billed, stories: [sending.story, tracking.story, billing.story] };
+}
+
+async function assertListedWithoutAStory(
+  world: Awaited<ReturnType<typeof threeShareANumber>>,
+  orphan: { id: string; fields: unknown },
+  retired: string,
+) {
+  const { library, read, folder, stories } = world;
+  const before = (await read(["3.2"])).text.split("\n");
+  await library.retire(retired, "The work moved elsewhere");
+
+  const listed = (await read(["3.2"])).text;
+  const lines = listed.split("\n");
+  const others = (all: string[]) => all.filter((line) => !line.includes(orphan.id));
+  assert.deepEqual(others(lines), others(before), "the other contracts' lines are unchanged");
+  assert.equal(lines.length, before.length, listed);
+  const found = lines.filter((line) => line.includes(orphan.id));
+  assert.equal(found.length, 1, listed);
+  const line = found[0]!;
+  assert.ok(line.includes((orphan.fields as { title: string }).title), `its title: ${listed}`);
+  assert.match(line, /\bno (live )?story\b/i, listed);
+  assert.ok(line.includes(retired), `names ${retired}: ${listed}`);
+  assert.deepEqual(stories.filter((one) => line.includes(one.id) || line.includes((one.fields as { title: string }).title)), [], `no story named for it: ${listed}`);
+
+  await assert.rejects(read(["3.2"], { field: "title", out: "title.txt" }), (error: unknown) => {
+    assert.ok(error instanceof VerbRefusal, String(error));
+    assert.ok(error.message.includes(line), error.message);
+    return true;
+  });
+  assert.equal(existsSync(path.join(folder, "title.txt")), false, "no file is written");
+}
+
+test("17.99 · `library read <contract number>` of a shared number still lists a contract whose capability has been retired, saying it has no live story and naming the capability, the others' lines unchanged", async (t) => {
+  const world = await threeShareANumber(t);
+  await assertListedWithoutAStory(world, world.printed, world.sending.capability.id);
+});
+
+test("17.99 · `library read <contract number>` of a shared number still lists a contract whose link has been retired, saying it has no live story and naming the link, the others' lines unchanged", async (t) => {
+  const world = await threeShareANumber(t);
+  await assertListedWithoutAStory(world, world.scanned, world.link.id);
+});
+
+test("17.99 · `library read <contract number> --project` of a shared number lists that project's contracts under its name, and the next step names --project only when another project is read", async (t) => {
+  const { library, product, productName, read, part } = await numberedWorld(t);
+  const sending = await part("Parcel sending", "Label form");
+  const printed = await library.addContract({ title: "3.2 · The label prints the sender's name and street", capability: sending.capability.id });
+  const billing = await part("Parcel billing", "Weight band");
+  const billed = await library.addContract({ title: "3.2 · The invoice lists each weight in grams", capability: billing.capability.id });
+  const quoting = await part("Parcel quoting", "Price form", product);
+  const priced = await product.addContract({ title: "3.2 · The quote names its currency", capability: quoting.capability.id });
+  const booking = await part("Parcel booking", "Collection slot", product);
+  const dated = await product.addContract({ title: "3.2 · The booking says the day of collection", capability: booking.capability.id });
+  const ids = (text: string) => [...new Set(text.match(/contract_[0-9a-f]+/g))].sort();
+
+  const own = await read(["3.2"]);
+  assert.deepEqual(ids(own.text), [printed.id, billed.id].sort(), own.text);
+  assert.doesNotMatch(own.text, /^project /m, own.text);
+  assert.deepEqual(own.next?.map((step) => step.command), ["library read <id>"], own.text);
+
+  const other = await read(["3.2"], { project: productName });
+  assert.equal(other.text.split("\n")[0], `project ${productName}:`, other.text);
+  assert.deepEqual(ids(other.text), [priced.id, dated.id].sort(), other.text);
+  assert.deepEqual(other.next?.map((step) => step.command), ["library read <id> --project <project>"], other.text);
+
+  await assert.rejects(read(["3.2"], { field: "title", project: productName }), (error: unknown) => {
+    assert.ok(error instanceof VerbRefusal, String(error));
+    assert.equal(error.message, other.text);
+    return true;
+  });
 });
 
 test("17.100 · `library read <contract number>` of a number no live contract's title carries is refused as no record of that name, naming the project searched", async (t) => {

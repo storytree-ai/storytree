@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { SESSION_ENV, WATCHED_HARNESSES } from "@storytree/project-and-caller/caller";
 
 import { parseJunit } from "./junit.mjs";
+import { browserCommand, nodeCommand, removeOutput } from "./unit-command.mjs";
 
 import { endUnitTemp, killWindowsTree, stopServersUnder, unitTempPrefix } from "./test-leftovers.mjs";
 import { captureExit, treeRows, windowsProcesses, windowsThreads } from "./exit-capture.mjs";
@@ -38,7 +39,6 @@ export const TIMING_ROWS_KEPT = 2 * RECENT_PASSES;
 const TEST_LIMIT_FACTOR = 3;
 const TRIM_TIMINGS_AT = 5_000;
 
-const tsx = import.meta.resolve("tsx");
 const reporter = fileURLToPath(new URL("./test-running-reporter.mjs", import.meta.url));
 let runs = 0;
 const liveTemps = new Set();
@@ -165,44 +165,54 @@ function watchExit({ child, root, report, runningFile, started, platform, exitGr
   return { watch, stop: () => clearInterval(timer) };
 }
 
-function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, unread, idle, timedOut, running, unitLimitMs, started, startsHidden, cleanup }) {
+function collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung, unread, idle, timedOut, running, unitLimitMs, started, startsHidden, onlyFile, cleanup }) {
   const tests = endedTests(runningFile, root, testLimitMs);
   const skipped = readJsonLines(runningFile).filter((entry) => entry.event === "end" && entry.skipped === true).length;
-  const unloaded = failedUnloaded(runningFile, root);
+  const loadFailed = readJsonLines(runningFile).some((entry) => entry.event === "load-failure");
+  const unloaded = loadFailed && onlyFile !== undefined ? [path.relative(root, realPath(path.resolve(root, onlyFile))).replaceAll("\\", "/")] : failedUnloaded(runningFile, root);
   const skips = skippedTests(runningFile, root);
   const killedMidTest = new Set(running.filter(({ name }) => name !== undefined).map(({ file }) => file));
   const spared = slowExits(runningFile, exitGraceMs).filter(({ file }) => !exitHung.includes(file) && !killedMidTest.has(file)).map((entry) => (unread.has(entry.file) ? { ...entry, unread: true } : entry));
   cleanup();
   const result = { code: timedOut || exitHung.length > 0 ? 1 : (code ?? 1), ms: Date.now() - started, timedOut, running, idle, exitHung, spared, unitLimitMs, tests, skippedTests: skips, unloaded, skipped, startsHidden };
-  return { result, spared };
+  return { result, spared, loadFailed };
+}
+
+function readXml(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
 }
 
 function writeUnitResult({ report, provenance, root, result, spared }) {
-  let xml = "";
-  try { xml = readFileSync(report, "utf8"); } catch {}
+  const xml = readXml(report);
   const results = xml.trimEnd().endsWith("</testsuites>") ? parseJunit(xml).map((test) => ({
     ...test, file: path.relative(root, test.file).replaceAll("\\", "/"),
   })) : [];
   writeFileSync(path.join(path.dirname(report), "result.json"), JSON.stringify({ ...provenance, code: result.code, results, spared: spared.map(({ file, seconds }) => ({ file: path.relative(root, file).replaceAll("\\", "/"), seconds })) }), { flag: "wx" });
 }
 
-export function runUnit({ root, files, env, args = [], evidence, testLimitMs = TEST_LIMIT_MS, unitLimitMs = UNIT_LIMIT_MS, exitGraceMs = EXIT_GRACE_MS, platform = process.platform, windowsProcesses: listProcesses = windowsProcesses, windowsThreads: listThreads = windowsThreads, captureLimitMs = CAPTURE_LIMIT_MS, hold = false, stdio = hold ? ["ignore", "pipe", "pipe"] : "inherit", onSpawn = () => {} }) {
-  const runningFile = path.join(tmpdir(), `storytree-running-${process.pid}-${++runs}.jsonl`);
+export function runUnit({ root, files, env, args = [], browser, junit = false, evidence, testLimitMs = TEST_LIMIT_MS, unitLimitMs = UNIT_LIMIT_MS, exitGraceMs = EXIT_GRACE_MS, platform = process.platform, windowsProcesses: listProcesses = windowsProcesses, windowsThreads: listThreads = windowsThreads, captureLimitMs = CAPTURE_LIMIT_MS, hold = false, stdio = hold ? ["ignore", "pipe", "pipe"] : "inherit", onSpawn = () => {} }) {
+  const sequence = ++runs;
+  const runningFile = path.join(tmpdir(), `storytree-running-${process.pid}-${sequence}.jsonl`);
   rmSync(runningFile, { force: true });
   const guarded = testGuard(args, testLimitMs);
   const guard = guarded.guard;
   testLimitMs = guarded.testLimitMs;
   const { report, provenance } = prepareEvidence({ evidence, root, platform, env });
-  if (report !== undefined) guard.push("--test-reporter=junit", `--test-reporter-destination=${report}`);
   const own = childEnv(env);
   const { temp, removeTemp } = makeUnitTemp();
+  const results = report ?? (junit ? path.join(temp, "browser-results.xml") : undefined);
   const started = Date.now();
   return new Promise((resolve, reject) => {
-    const options = args.filter((arg) => arg.startsWith("-"));
-    const named = args.filter((arg) => !arg.startsWith("-"));
-    const child = spawn(process.execPath, ["--import", tsx, "--test", ...guard, ...options, ...named, ...files], {
+    const command = browser === undefined
+      ? nodeCommand({ args, files, guard, report })
+      : browserCommand(browser, { root, files, args, results, timeoutMs: testLimitMs, sequence });
+    const child = spawn(process.execPath, command.args, {
       cwd: root,
-      env: { ...own, STORYTREE_TEST_RUNNING: runningFile, TMPDIR: temp, TMP: temp, TEMP: temp },
+      env: { ...own, ...command.env, STORYTREE_TEST_RUNNING: runningFile, TMPDIR: temp, TMP: temp, TEMP: temp },
       stdio,
     });
     onSpawn(child);
@@ -225,7 +235,13 @@ export function runUnit({ root, files, env, args = [], evidence, testLimitMs = T
         rmSync(runningFile, { force: true });
         removeTemp();
       };
-      const { result, spared } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, unread: exitWatch.watch.unread, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, startsHidden: guarded.startsHidden, cleanup });
+      const xml = browser !== undefined && junit ? readXml(results) : undefined;
+      const onlyFile = browser !== undefined && files.length === 1 ? files[0] : undefined;
+      const { result, spared, loadFailed } = collectExit({ code, root, runningFile, testLimitMs, exitGraceMs, exitHung: exitWatch.watch.exitHung, unread: exitWatch.watch.unread, ...deadline.state, running: exitWatch.watch.running ?? deadline.state.running, unitLimitMs, started, startsHidden: browser === undefined && guarded.startsHidden, onlyFile, cleanup });
+      if (browser !== undefined) {
+        if (result.code === 0) removeOutput(command.output);
+        Object.assign(result, { loadFailed, junit: xml, evidenceFolder: report && path.dirname(report) });
+      }
       if (report !== undefined) {
         try {
           writeUnitResult({ report, provenance, root, result, spared });
@@ -286,7 +302,7 @@ function openEntries(runningFile) {
   const lines = readJsonLines(runningFile);
   const open = new Map();
   for (const entry of lines) {
-    const key = JSON.stringify([entry.file, entry.nesting, entry.name]);
+    const key = JSON.stringify([entry.file, entry.nesting, entry.name, entry.id]);
     if (entry.event === "start") open.set(key, entry);
     else open.delete(key);
   }
@@ -413,7 +429,7 @@ function stillRunning(runningFile) {
   for (const [file, { tests, file: loading }] of byFile) {
     const deepest = Math.max(...tests.map((entry) => entry.nesting));
     const innermost = tests.filter((entry) => entry.nesting === deepest);
-    if (innermost.length > 0) result.push(...innermost.map(({ name }) => ({ file, name })));
+    if (innermost.length > 0) result.push(...innermost.map(({ name, shown = name }) => ({ file, name: shown })));
     else if (loading) result.push({ file, name: undefined });
   }
   return result;

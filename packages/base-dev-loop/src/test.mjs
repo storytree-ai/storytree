@@ -5,13 +5,14 @@ import { fileURLToPath } from "node:url";
 import { DataDirInUseError, start } from "@storytree/local-postgres";
 
 import { putProductionBack } from "./against-main.mjs";
+import { holdJunit, notForBrowserTests, runBrowserUnit, splitByRunner } from "./browser-unit.mjs";
 import { resultsTable } from "./gate.mjs";
 import { floorRefusal, runtimeRefusal } from "./node-runtime.mjs";
 import { recordReds } from "./red-runs.mjs";
 import { writeRunningUnits } from "./running-units.mjs";
 import { recordEmptyRun, recordTestRun } from "./test-runs.mjs";
 import { keepPreviousServerLog } from "./server-log.mjs";
-import { branchPlan, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
+import { branchPlan, BROWSER_UNIT, namedFolders, parseTestArgs, planRun, readWorkspace, RERUN_HINT, scopeLine, TEST_USAGE, unitGlobs } from "./test-scope.mjs";
 import { startedDirectly } from "./started-directly.mjs";
 import { stopServersUnder, sweepLeftovers } from "./test-leftovers.mjs";
 import { runPool, shardPlan, shardUnits, slowestFirst, takeShard, testJobs } from "./unit-pool.mjs";
@@ -24,7 +25,9 @@ let work, dataDir, serverLog, toolLog, recordFile, shardPlanFile;
 let alone;
 let alwaysRun;
 let harness;
+let browser;
 let selection;
+let browserFiles = [];
 
 let shard;
 let flags;
@@ -47,11 +50,12 @@ let clock;
 const holdNothing = async () => () => {};
 const WHOLE_SCOPES = { full: "full", affected: "scoped", graph: "scoped" };
 
-export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now, harness: entry = harnessEntry(tested) } = {}) {
+export function testCommand({ argv: given = process.argv.slice(2), hold: takeHold = holdNothing, root: tested = fileURLToPath(new URL("../../..", import.meta.url)), alone: runAlone = [], alwaysRun: carried = [], now: clockNow = Date.now, harness: entry = harnessEntry(tested), browser: browserRunner } = {}) {
   hold = takeHold;
   now = clockNow;
   root = tested;
   harness = entry;
+  browser = browserRunner;
   work = path.join(root, ".pgtest");
   dataDir = path.join(work, "data");
   serverLog = path.join(work, "pg.log");
@@ -144,7 +148,7 @@ async function main() {
     const workspace = readWorkspace(root);
     let plan;
     try {
-      plan = branchPlan({ root, workspace, flags, env: process.env, harness, record: readRecord(), alone, alwaysRun });
+      plan = branchPlan({ root, workspace, flags, env: process.env, harness, record: readRecord(), alone, alwaysRun, browser });
     } catch (error) {
       console.error(`test harness: ${error.message}`);
       return 1;
@@ -154,6 +158,7 @@ async function main() {
     units = plan.units;
     decided = plan.decision.mode;
     selection = plan.decision.select;
+    browserFiles = plan.browserFiles ?? [];
     if (shard !== undefined) {
       const passTimes = recentPassTimes();
       plannedShards = shardUnits(units, shard.count, { history: (unit) => passTimes.get(unit), stated: (unit) => statedLimit(root, unit) });
@@ -258,12 +263,7 @@ function patient(url) {
 
 async function runTests(env, units) {
   moves = movedTestFiles(root);
-  if (units === undefined) {
-    const run = await runNodeTest(env, []);
-    keepReds([run]);
-    if (run.timedOut || run.exitHung.length > 0 || run.spared.length > 0) console.log(`\ntest harness: the named files ${unitReason(run, root)}`);
-    return run.code;
-  }
+  if (units === undefined) return runNamed(env);
   const results = Object.fromEntries(units.map((unit) => [unit, "not run"]));
   const reasons = {};
   const timings = {};
@@ -285,8 +285,8 @@ async function runTests(env, units) {
     keepRunning();
     phase = `running ${[...running.keys()].join(", ")}`;
     console.log(jobs > 1 ? `started ${unit}` : `\n=== ${unit} ===`);
-    const files = unitGlobs(unit, { root, alone, select: selection });
-    const run = await withMacRetry(() => runNodeTest(env, files, unit), { timeLeft: () => !interrupted && (deadline === undefined || Date.now() < deadline) });
+    const attempt = unit === BROWSER_UNIT && browser !== undefined ? browserAttempt(env) : nodeAttempt(env, unit);
+    const run = await withMacRetry(attempt, { timeLeft: () => !interrupted && (deadline === undefined || Date.now() < deadline) });
     running.delete(unit);
     keepRunning();
     if (jobs > 1) process.stdout.write(`\n=== ${unit} ===\n${run.output}`);
@@ -330,32 +330,78 @@ function keepReds(runs) {
   }
 }
 
-async function runNodeTest(env, files, unit) {
-  const named = unit === undefined ? namedFilesLimit(testArgs.filter((arg) => !arg.startsWith("-")).map((arg) => path.relative(root, path.resolve(root, arg)).replaceAll("\\", "/")), { jobs, moves }) : undefined;
-  const limit = withinDeadline(unit === undefined ? named.unit : unitLimit(unit, { jobs }), deadline);
-  const testLimit = unit === undefined ? named.test : unitTestLimit(unit, { moves });
-  let spawned;
+function nodeAttempt(env, unit) {
+  const files = unitGlobs(unit, { root, alone, select: selection, browser });
+  const limit = unitLimit(unit, { jobs });
+  const testLimit = unitTestLimit(unit, { moves });
+  return () => runFiles(env, { unit, files, limit, testLimit });
+}
+
+function browserAttempt(env) {
+  sayNotForBrowserTests({ junit: false });
+  const limit = unitLimit(BROWSER_UNIT, { jobs });
+  const testLimit = namedFilesLimit(browserFiles, { jobs, moves }).test;
+  return () => runFiles(env, { unit: BROWSER_UNIT, files: browserFiles, limit, testLimit, runner: browser });
+}
+
+async function runNamed(env) {
+  const { nodeArgs, browserFiles: chosen } = browser === undefined ? { nodeArgs: testArgs, browserFiles: [] } : splitByRunner({ root, testArgs });
+  const nodeFiles = nodeArgs.filter((arg) => !arg.startsWith("-"));
+  const relative = (file) => path.relative(root, path.resolve(root, file)).replaceAll("\\", "/");
+  const named = namedFilesLimit([...nodeFiles, ...chosen].map(relative), { jobs, moves });
+  const report = chosen.length > 0 ? holdJunit(root, nodeArgs) : undefined;
+  const runs = [];
+  if (chosen.length === 0 || nodeFiles.length > 0) runs.push(await runFiles(env, { args: report?.args ?? nodeArgs, files: [], limit: named.unit, testLimit: named.test }));
+  if (chosen.length > 0 && !interrupted) {
+    sayNotForBrowserTests({ junit: report.asked });
+    const learned = unitLimit(BROWSER_UNIT, { jobs });
+    const limit = learned.ms > named.unit.ms ? { ms: learned.ms, source: `${learned.source} for ${BROWSER_UNIT}` } : named.unit;
+    const run = await runFiles(env, { files: chosen, limit, testLimit: named.test, runner: browser, junit: report.asked });
+    report.write(run.junit);
+    runs.push(run);
+  }
+  keepReds(runs);
+  for (const run of runs) {
+    if (run.timedOut || run.exitHung.length > 0 || run.spared.length > 0) console.log(`\ntest harness: the named files ${unitReason(run, root)}`);
+  }
+  return runs.find((run) => run.code !== 0)?.code ?? 0;
+}
+
+function sayNotForBrowserTests({ junit }) {
+  const unmet = notForBrowserTests(testArgs, { junit });
+  if (unmet.length > 0) console.log(`test harness: ${BROWSER_UNIT}: node --test's ${unmet.join(", ")} does not apply to the browser tests`);
+}
+
+async function runFiles(env, { unit, files, args = testArgs, limit: own, testLimit, runner, junit }) {
+  const limit = withinDeadline(own, deadline);
+  const spawned = [];
   try {
     const evidence = env.STORYTREE_TEST_EVIDENCE ? { directory: path.resolve(root, env.STORYTREE_TEST_EVIDENCE), unit: unit ?? "files" } : undefined;
     const hold = unit !== undefined && jobs > 1;
-    const run = await runUnit({ root, env: { ...env, STORYTREE_EMBEDDER: "off" }, args: testArgs, files, evidence, testLimitMs: testLimit.ms, unitLimitMs: limit.ms, hold, onSpawn: (child) => children.add((spawned = child)) });
+    const onSpawn = (child) => {
+      spawned.push(child);
+      children.add(child);
+    };
+    const options = { root, env: { ...env, STORYTREE_EMBEDDER: "off" }, args, files, evidence, testLimitMs: testLimit.ms, unitLimitMs: limit.ms, hold, onSpawn };
+    const run = runner === undefined ? await runUnit(options) : await runBrowserUnit({ ...options, browser: runner, junit }, { stopped: () => interrupted });
     return { ...run, limitSource: limit.source, cut: limit.cut === true, testLimitMs: testLimit.ms, testLimitSource: testLimit.source };
   } finally {
-    children.delete(spawned);
+    for (const child of spawned) children.delete(child);
   }
 }
 
 function changeLimit() {
   const [name, seconds] = flags.setLimit !== undefined ? flags.setLimit.split("=") : [flags.clearLimit];
-  let unit;
+  let units;
   try {
-    [unit] = planRun({ root, workspace: readWorkspace(root), decision: { mode: "full" }, flags: { only: [name] }, alone }).units;
+    ({ units } = planRun({ root, workspace: readWorkspace(root), decision: { mode: "full" }, flags: { only: [name] }, alone, browser }));
   } catch (error) {
     console.error(`test harness: ${error.message}`);
     return 1;
   }
+  const unit = units.find((chosen) => chosen !== BROWSER_UNIT || name === BROWSER_UNIT);
   if (unit === undefined) {
-    console.error(`test harness: ${name} has no tests, so no deadline`);
+    console.error(units.includes(BROWSER_UNIT) ? `test harness: ${name}'s only tests are browser tests, which run in the unit ${BROWSER_UNIT}: set or clear that unit's deadline` : `test harness: ${name} has no tests, so no deadline`);
     return 1;
   }
   try {

@@ -8,6 +8,9 @@ import { DOCS, full, isGuidance, isWorkflow, measuredRoot, normalized, readManif
 export { classifyGraph, inWorkspace, readImportGraph, reexportNames, WORKSPACE_ROOTS };
 
 const INFRA = "infra";
+export const BROWSER_UNIT = "browser-tests";
+const BROWSER_TEST_FILE = /\.browser\.test\.ts$/;
+export const isBrowserTest = (file) => BROWSER_TEST_FILE.test(file);
 const PATH_TOKEN = /[\w.*-]+(?:\/[\w.*-]+)*\/?/g;
 
 export function readWorkspace(root) {
@@ -383,7 +386,7 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
   pnpm run test --full             run everything, whatever changed
   pnpm run test --graph            choose the import graph, the default (or STORYTREE_TEST_SCOPE=graph)
   pnpm run test --package          run every test of each package the change can reach (or STORYTREE_TEST_SCOPE=package)
-  pnpm run test --only=cli,forest  run the named packages (dir, dir name or package name) or infra folders (dir)
+  pnpm run test --only=cli,forest  run the named packages (dir, dir name or package name) or infra folders (dir); browser-tests names every browser test
   pnpm run test --rerun-failed     run what the last run in this checkout failed or never reached
   pnpm run test --jobs=<n>         test n units at once (else STORYTREE_TEST_JOBS, else 2, a core left free, or 1 on Windows arm64); 1 runs them one by one
   pnpm run test <files>            run just those files, as one unit
@@ -393,7 +396,9 @@ export const TEST_USAGE = `pnpm test: run the tests this branch's changes can re
   pnpm run test --clear-limit=<unit>                          clear it again
   pnpm run test --help             print this
 
-node --test's own options (--test-name-pattern=..., --test-only, ...) go to every unit; give them in --name=value form.`;
+Where a browser test runner is given, the *.browser.test.ts files chosen across every package run on it, once, as the unit browser-tests.
+node --test's own options (--test-name-pattern=..., --test-only, ...) go to every unit; give them in --name=value form.
+Of those, the browser tests take --test-name-pattern and --test-timeout, and a junit report when files are named; a run says which others did not reach them.`;
 
 export function parseTestArgs(argv) {
   const flags = { full: false, graph: false, package: false, scope: false, rerunFailed: false, againstMain: false, only: [], setLimit: undefined, clearLimit: undefined, reason: undefined, jobs: undefined };
@@ -451,57 +456,83 @@ function withAlone(root, units, alone, select = {}, holders = units) {
   return [...units, ...own];
 }
 
-export function planRun({ root, workspace, decision, flags = {}, record, alone = [], alwaysRun = [] }) {
-  const infra = infraUnits(root);
-  const all = [...workspace.filter((p) => hasTests(root, p.dir)).map((p) => p.dir), ...infra];
+export function planRun({ root, workspace, decision, flags = {}, record, alone = [], alwaysRun = [], browser }) {
+  const infra = infraUnits(root, browser);
+  const all = [...workspace.filter((p) => hasTests(root, p.dir, browser)).map((p) => p.dir), ...infra];
+  const isBrowser = (file) => Boolean(browser) && isBrowserTest(file);
+  const nodeAlone = alone.filter((file) => !isBrowser(file));
+  const browserDirs = () => (browser ? [...workspace.map((p) => p.dir), ...infraUnits(root)] : []);
+  const everyBrowserFile = () => browserDirs().flatMap((dir) => browserFilesIn(root, dir));
+  const planned = (decided, units, files = []) => {
+    if (!browser) return { decision: decided, units };
+    const browserFiles = [...new Set(files)].sort();
+    return { decision: decided, units: browserFiles.length > 0 ? [...units, BROWSER_UNIT] : units, browserFiles };
+  };
   if (flags.full) decision = full("--full asked for everything");
   if (flags.only?.length) {
-    const units = flags.only.map((wanted) => {
-      if (infra.includes(wanted)) return wanted;
+    const wantsBrowser = (wanted) => Boolean(browser) && wanted === BROWSER_UNIT;
+    const units = flags.only.filter((wanted) => !wantsBrowser(wanted)).map((wanted) => {
+      if (infraUnits(root).includes(wanted)) return wanted;
       const pkg = workspace.find((p) => wanted === p.dir || wanted === p.name || wanted === path.posix.basename(p.dir));
       if (pkg === undefined) throw new Error(`--only ${wanted}: no workspace package or infra folder by that dir or name`);
       return pkg.dir;
     });
     const dirs = [...new Set(units)].sort();
-    return { decision: { mode: "only", dirs, reason: "--only named them" }, units: withAlone(root, dirs.filter((u) => all.includes(u)), alone) };
+    const every = flags.only.some(wantsBrowser);
+    const files = every ? everyBrowserFile() : browser ? dirs.flatMap((dir) => browserFilesIn(root, dir)) : [];
+    return planned({ mode: "only", dirs: every ? [...dirs, BROWSER_UNIT] : dirs, reason: "--only named them" }, withAlone(root, dirs.filter((u) => all.includes(u)), nodeAlone), files);
   }
   if (flags.rerunFailed) {
     if (record === undefined) {
-      return { decision: { mode: "rerun-failed", dirs: [], reason: "no earlier run is recorded in this checkout" }, units: [] };
+      return planned({ mode: "rerun-failed", dirs: [], reason: "no earlier run is recorded in this checkout" }, []);
     }
     const dirs = Object.entries(record.units ?? {})
       .filter(([, result]) => result !== "pass")
       .map(([unit]) => unit)
       .sort();
     const reason = dirs.length ? "what the last run failed or never reached" : "the last run failed nothing";
-    return { decision: { mode: "rerun-failed", dirs, reason }, units: dirs };
+    const units = browser ? dirs.filter((unit) => unit !== BROWSER_UNIT && (all.includes(unit) || TEST_FILE.test(unit))) : dirs;
+    return planned({ mode: "rerun-failed", dirs, reason }, units, dirs.includes(BROWSER_UNIT) ? everyBrowserFile() : []);
   }
-  if (decision.mode === "full") return { decision, units: withAlone(root, all, alone) };
-  const always = alwaysRun.filter((file) => existsSync(path.join(root, file)));
+  if (decision.mode === "full") return planned(decision, withAlone(root, all, nodeAlone), everyBrowserFile());
+  const present = alwaysRun.filter((file) => existsSync(path.join(root, file)));
+  const always = present.filter((file) => !isBrowser(file));
   const select = decision.select ?? {};
   const tested = decision.dirs.filter((dir) => all.includes(dir));
-  const dirs = tested.filter((dir) => select[dir] === undefined || select[dir].some((file) => !alone.includes(file)));
-  return { decision, units: withAlone(root, [...dirs, ...always], alone, select, tested) };
+  const dirs = tested.filter((dir) => select[dir] === undefined || select[dir].some((file) => !nodeAlone.includes(file) && !isBrowser(file)));
+  const chosen = browser ? [...decision.dirs.flatMap((dir) => select[dir]?.filter(isBrowser) ?? browserFilesIn(root, dir)), ...present.filter(isBrowser)] : [];
+  return planned(decision, withAlone(root, [...dirs, ...always], nodeAlone, select, tested), chosen);
 }
 
-export function branchPlan({ root, flags = {}, env = process.env, harness, alone, alwaysRun, record, workspace = readWorkspace(root) }) {
+export function branchPlan({ root, flags = {}, env = process.env, harness, alone, alwaysRun, record, browser, workspace = readWorkspace(root) }) {
   const decision = scopeFor(root, workspace, { graph: testScope({ flags, env }) === "graph", harness });
-  return planRun({ root, workspace, decision, flags, record, alone, alwaysRun });
+  return planRun({ root, workspace, decision, flags, record, alone, alwaysRun, browser });
 }
 
-export function unitGlobs(unit, { root, alone = [], select = {} } = {}) {
+export function unitGlobs(unit, { root, alone = [], select = {}, browser } = {}) {
   if (/\.test\.m?[jt]s$/.test(unit)) return [unit];
-  if (unit.startsWith(`${INFRA}/`)) return [`${unit}/**/*.test.ts`, `${unit}/**/*.test.mjs`];
-  if (select[unit] !== undefined) return select[unit].filter((file) => !alone.includes(file));
-  const globs = [`${unit}/src/**/*.test.ts`, `${unit}/src/**/*.test.mjs`];
-  if (root === undefined || !alone.some((file) => file.startsWith(`${unit}/`))) return globs;
+  const kept = (file) => !(browser && isBrowserTest(file));
+  const infra = unit.startsWith(`${INFRA}/`);
+  if (!infra && select[unit] !== undefined) return select[unit].filter((file) => !alone.includes(file) && kept(file));
+  const globs = infra ? [`${unit}/**/*.test.ts`, `${unit}/**/*.test.mjs`] : [`${unit}/src/**/*.test.ts`, `${unit}/src/**/*.test.mjs`];
+  const without = infra ? [] : alone;
+  const filtered = without.some((file) => file.startsWith(`${unit}/`)) || (browser && browserFilesIn(root, unit).length > 0);
+  if (root === undefined || !filtered) return globs;
   return globSync(globs, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" })
     .map((file) => file.replaceAll("\\", "/"))
-    .filter((file) => !alone.includes(file))
+    .filter((file) => !without.includes(file) && kept(file))
     .sort();
 }
 
-function infraUnits(root) {
+function testFiles(root, pattern) {
+  return globSync(pattern, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" }).map((file) => file.replaceAll("\\", "/"));
+}
+
+function browserFilesIn(root, dir) {
+  return testFiles(root, `${dir}/${dir.startsWith(`${INFRA}/`) ? "" : "src/"}**/*.browser.test.ts`);
+}
+
+function infraUnits(root, browser) {
   let entries = [];
   try {
     entries = readdirSync(path.join(root, INFRA), { withFileTypes: true });
@@ -509,12 +540,12 @@ function infraUnits(root) {
   return entries
     .filter((entry) => entry.isDirectory())
     .map((entry) => `${INFRA}/${entry.name}`)
-    .filter((dir) => globSync(`${dir}/**/*.test.{ts,mjs}`, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" }).length > 0)
+    .filter((dir) => testFiles(root, `${dir}/**/*.test.{ts,mjs}`).some((file) => !(browser && isBrowserTest(file))))
     .sort();
 }
 
-function hasTests(root, dir) {
-  return globSync(`${dir}/src/**/*.test.{ts,mjs}`, { cwd: root, exclude: (name) => path.basename(String(name)) === "node_modules" }).length > 0;
+function hasTests(root, dir, browser) {
+  return testFiles(root, `${dir}/src/**/*.test.{ts,mjs}`).some((file) => !(browser && isBrowserTest(file)));
 }
 
 export const RERUN_HINT = "rerun only these: pnpm run test --rerun-failed";

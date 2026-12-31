@@ -14,6 +14,7 @@ import type { Library } from "@storytree/library";
 import "../testing/no-host-factory.js";
 import { withLibrary } from "../testing/pg.js";
 import { branchCheckout, cutNextLane, DIFF } from "../testing/review-fixtures.js";
+import { COPIED_TO, copiedCheckout } from "../testing/copied-checkout.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
 import { foldAmended, type Amendment } from "./amendments.js";
 import { briefWithReports, LEDGER_DATABASE, openLedger, openReviews, qualityTools, recordWeakenings, scanWeakenings, TEST_WEAKENING, weakeningReport, weakeningText, worktreeChange, type ReviewReturn, type TestRun, type Weakening, type WeakeningReport } from "../index.js";
@@ -250,6 +251,35 @@ test("25.2 · a numbered test the change deletes is listed with its contract's n
     const deleted = report.weakenings.filter(({ kind }) => kind === "deleted");
     assert.deepEqual(deleted.map(({ file, test: title }) => ({ file, title })), [{ file: FILE, title: "4.1 · grades big" }]);
     assert.match(deleted[0]!.what, /contract 4\.1 has 1 numbered test, 2 before/);
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("25.31 · in a folder recorded as copied, an assertion removed since the copy is reported against the version copied, and a test file copied unchanged is not among the change's tests", async () => {
+  const graded = [
+    "import assert from \"node:assert/strict\";",
+    "import { test } from \"node:test\";",
+    "import { grade } from \"./grade.mjs\";",
+    "test(\"4.1 · grades\", () => {",
+    "  assert.equal(grade(50), \"big\");",
+    "  assert.equal(grade(5), \"small\");",
+    "});",
+  ].join("\n") + "\n";
+  const theirs = {
+    "package.json": JSON.stringify({ name: "voice", type: "module" }),
+    "src/grade.mjs": GRADE,
+    "src/grade.test.mjs": graded,
+    "src/other.test.mjs": OTHER_TEST,
+  };
+  const dir = await copiedCheckout(theirs, { ...theirs, "src/grade.test.mjs": graded.replace("  assert.equal(grade(5), \"small\");\n", "") });
+  try {
+    const report = await weakeningReport(dir, worktreeChange(dir).mark!.from, { run: async () => ({ passed: true, ms: 1, passing: [] }) });
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual(report.tests, [`${COPIED_TO}/src/grade.test.mjs`]);
+    assert.deepEqual(report.weakenings.map(({ file, line, kind, test: title }) => ({ file, line, kind, title })), [
+      { file: `${COPIED_TO}/src/grade.test.mjs`, line: 4, kind: "removed", title: "4.1 · grades" },
+    ]);
   } finally {
     await removeTemp(dir);
   }

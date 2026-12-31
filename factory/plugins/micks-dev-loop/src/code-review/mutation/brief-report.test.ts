@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import "../testing/no-host-factory.js";
+import { COPIED_TO, copiedCheckout } from "../testing/copied-checkout.js";
 
 import { withLibrary } from "../testing/pg.js";
 import { aridList, briefWithReport, MUTATION_SURVIVOR, mutationReport, openLedger, openReviews, runTests, worktreeChange, type TestRun } from "../index.js";
@@ -282,6 +283,41 @@ test("20.74 · the hit on an untried survivor says its reach is not known and ne
       assert.ok(idle.includes("plugins/shell/src/run.test.mjs"), idle);
       assert.doesNotMatch(loud, /\.test\./);
     });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+
+test("20.76 · in a folder recorded as copied, the report plants a break only on the line altered since the copy, none on a line or in a module copied unchanged", async () => {
+  const graded = [
+    "export function grade(n) {",
+    "  if (n > 100) return \"huge\";",
+    "  if (n > 10) return \"big\";",
+    "  return \"small\";",
+    "}",
+  ].join("\n") + "\n";
+  const theirs = {
+    "package.json": JSON.stringify({ name: "voice", type: "module" }),
+    "src/grade.mjs": graded,
+    "src/same.mjs": "export const same = (a, b) => a === b;\n",
+    "src/grade.test.mjs": [
+      "import assert from \"node:assert/strict\";",
+      "import { test } from \"node:test\";",
+      "import { grade } from \"./grade.mjs\";",
+      "import { same } from \"./same.mjs\";",
+      "test(\"grades\", () => { assert.equal(typeof grade(50), \"string\"); assert.equal(typeof same(1, 1), \"boolean\"); });",
+    ].join("\n") + "\n",
+  };
+  const dir = await copiedCheckout(theirs, { ...theirs, "src/grade.mjs": graded.replace("n > 10)", "n > 20)") });
+  try {
+    const change = worktreeChange(dir);
+    const report = await mutationReport(dir, change.diff, [], { from: change.mark!.from });
+    assert.ok(report.ran, JSON.stringify(report));
+    assert.deepEqual({
+      planted: report.planted,
+      survivors: report.survivors.map(({ file, line }) => `${file}:${line}`),
+      notRun: report.notRun.map(({ file, line }) => `${file}:${line}`),
+    }, { planted: 1, survivors: [`${COPIED_TO}/src/grade.mjs:3`], notRun: [] });
   } finally {
     await removeTemp(dir);
   }

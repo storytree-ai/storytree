@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { removeTemp } from "@storytree/test-waits";
 
+import * as repeatNewTests from "./repeat-new-tests.mjs";
 import { changeNewTests, repeatTests } from "./repeat-new-tests.mjs";
 
 function repository(t, files) {
@@ -16,6 +17,7 @@ function repository(t, files) {
   const git = (...args) => {
     const run = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8" });
     assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
   };
   git("init", "-q");
   write(dir, files);
@@ -267,6 +269,108 @@ test("6.5 · a test's body is the function it runs: one the other repository hol
   commit();
 
   assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["1.5 · altered under its options"]);
+});
+
+const OTHER_IDENTITY = Object.fromEntries(["AUTHOR", "COMMITTER"].flatMap((role) => [
+  [`GIT_${role}_NAME`, "someone else"], [`GIT_${role}_EMAIL`, "else@example.com"], [`GIT_${role}_DATE`, "2001-02-03T04:05:06Z"],
+]));
+
+function underIdentity(identity, run) {
+  const before = Object.fromEntries(Object.keys(identity).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, identity);
+  try {
+    return run();
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+test("6.8 · --moved-from with --to lists one record of the copied folder beside the hashes, replaced by the next run and dropped by a run without --to; movedBase then gives the same commit every time, holding the folder's HEAD files at that path and no ref, the merge base itself for a record already on it, and an error naming commit, folder and command when the files are not held", async (t) => {
+  const there = repository(t, {
+    "README.md": "their repository\n",
+    "plugins/voice/package.json": "{}\n",
+    "plugins/voice/src/host.mjs": "export const host = 1;\n",
+    "plugins/voice/src/left.mjs": "export const left = 1;\n",
+    "plugins/voice/src/a.test.mjs": noting([["9.1 · over there", "carried"]]),
+  });
+  write(there.dir, { "plugins/voice/src/host.mjs": "export const host = 'not committed there';\n" });
+  const source = path.join(there.dir, "plugins", "voice");
+  const commit = there.git("rev-parse", "HEAD").trim();
+  const tree = there.git("rev-parse", "HEAD:plugins/voice").trim();
+  const rows = (listing) => listing.split("\n").filter(Boolean);
+  const theirs = rows(there.git("ls-tree", "-r", "HEAD:plugins/voice")).map((row) => row.replaceAll("\t", "\tfactory/plugins/voice/"));
+
+  const { dir, git } = repository(t, { "packages/base-dev-loop/package.json": "{}\n", "src/own.mjs": "export const own = 1;\n" });
+  const from = git("rev-parse", "HEAD").trim();
+  const commitAll = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  write(dir, {
+    "factory/plugins/voice/src/host.mjs": "export const host = 2;\n",
+    "factory/plugins/voice/src/a.test.mjs": noting([["1.1 · carried", "carried"], ["1.2 · really new", "fresh"]]),
+    "src/own.mjs": "export const own = 2;\n",
+  });
+  commitAll();
+  const list = path.join(dir, "packages", "base-dev-loop", "moved-tests.json");
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const moveFrom = (...to) => {
+    const run = spawnSync(process.execPath, [COMMAND, "--moved-from", source, ...to], { cwd: dir, env, encoding: "utf8", timeout: 120_000 });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    const listed = JSON.parse(readFileSync(list, "utf8"));
+    return { listed, hashes: listed.filter((entry) => typeof entry === "string"), records: listed.filter((entry) => typeof entry !== "string") };
+  };
+  const refs = () => git("for-each-ref");
+  const before = refs();
+
+  const first = moveFrom("--to", "factory/plugins/voice");
+  assert.equal(first.records.length, 1, `one record of the copy beside the hashes: ${JSON.stringify(first.listed)}`);
+  const [record] = first.records;
+  assert.deepEqual(Object.keys(record).sort(), ["commit", "folder", "to", "tree"]);
+  assert.deepEqual([record.commit, record.to, record.tree], [commit, "factory/plugins/voice", tree]);
+  assert.match(record.folder, /(?:^|[\\/])plugins[\\/]voice$/);
+  assert.equal(first.hashes.length, 1, JSON.stringify(first.listed));
+  assert.equal(refs(), before, "no branch or ref holds the copied files");
+
+  assert.deepEqual(moveFrom("--to", "factory/plugins/voice").records, [record], "a second run replaces the record");
+  const without = moveFrom();
+  assert.deepEqual(without.records, [], "a run without --to drops the record");
+  assert.deepEqual(without.hashes, first.hashes);
+  assert.equal(repeatNewTests.movedBase(dir, from), from, "a list with no record leaves the merge base");
+  moveFrom("--to", "factory/plugins/voice");
+  commitAll();
+  assert.deepEqual(changeNewTests(dir).map(({ test }) => test), ["1.2 · really new"], "the hashes excuse tests beside a record");
+
+  await removeTemp(there.dir);
+  const held = refs();
+  const base = repeatNewTests.movedBase(dir, from);
+  assert.equal(underIdentity(OTHER_IDENTITY, () => repeatNewTests.movedBase(dir, from)), base, "the same commit for the same inputs");
+  assert.notEqual(base, from);
+  assert.deepEqual(rows(git("ls-tree", "-r", base)).sort(), [...rows(git("ls-tree", "-r", from)), ...theirs].sort());
+  assert.equal(git("cat-file", "blob", `${base}:factory/plugins/voice/src/host.mjs`), "export const host = 1;\n");
+  assert.equal(refs(), held, "no branch or ref holds the comparison commit");
+
+  const kept = readFileSync(list, "utf8");
+  const lost = { ...record, folder: "their-repository/plugins/voice", tree: "2".repeat(40) };
+  write(dir, { "packages/base-dev-loop/moved-tests.json": JSON.stringify([lost]) });
+  commitAll();
+  assert.throws(() => repeatNewTests.movedBase(dir, from), (error) => {
+    for (const named of [commit, lost.folder, "repeat-new-tests.mjs", "--moved-from", "--to factory/plugins/voice"]) {
+      assert.ok(error.message.includes(named), `the refusal names ${named}: ${error.message}`);
+    }
+    return true;
+  });
+
+  write(dir, { "packages/base-dev-loop/moved-tests.json": kept });
+  commitAll();
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const landed = git("rev-parse", "HEAD").trim();
+  write(dir, { "packages/base-dev-loop/moved-tests.json": JSON.stringify([...JSON.parse(kept), "0".repeat(16)]) });
+  commitAll();
+  assert.equal(repeatNewTests.movedBase(dir, landed), landed, "a record the merge base already lists counts for no later change");
 });
 
 const FILLER = "(x.) ".repeat(800);

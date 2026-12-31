@@ -14,6 +14,7 @@ import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/session-management";
 
 import "../testing/no-host-factory.js";
+import { COPIED_TO, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY } from "../testing/copied-checkout.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
 import { branchCheckout, clean, codeCheck, COVERING, DIFF, plan, planCheck, planReturn, savedBrief, sliceReturn, unverifying, commitLane, drivenCheckout, drivenStory, judged, leftToDrives, lineNaming } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
@@ -7269,5 +7270,77 @@ test("15.83 · quality take records the test evidence of a plugin standing in th
         await removeTemp(own);
       }
     });
+  });
+});
+
+test("15.100 · a brief of a change recording a copied folder holds only what the change altered there, a line altered with its old text and a file left behind as deleted, its new tests and contracts to answer leaving out what came unchanged, and reads a file outside the folder against origin/main", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    await voiceFactory(library, async (given) => {
+      const increment = await library.addIncrement({ arc: given.arc, title: "Voice moves", objective: "Voice lives here", body: "Red then green", capabilities: [given.capability] });
+      const tests = (...cases: string[]) => ['import { test } from "node:test";', ...cases, ""].join("\n");
+      const refuses = 'test("1.1 · A wrong secret is answered 404", () => { door(404); });';
+      const theirs = {
+        "package.json": JSON.stringify({ name: "voice", storytree: { interface: PLUGIN_INTERFACE, plan: "./plan.json" } }),
+        "plan.json": JSON.stringify(voicePlan(CONNECTOR), null, 2),
+        "src/door/capability.json": JSON.stringify({ capability: "1 · Connector" }),
+        "src/door/door.ts": "export const timeout = 10;\nexport const retries = 2;\n",
+        "src/door/left.ts": "export const left = 1;\n",
+        "src/door/door.test.ts": tests(refuses, 'test("1.2 · A flood is cut off", () => { flood(10); });'),
+      };
+      const mine = {
+        ...theirs,
+        "plan.json": JSON.stringify(voicePlan({ ...CONNECTOR, contracts: [...CONNECTOR.contracts, { title: ADDED }] }), null, 2),
+        "src/door/door.ts": "export const timeout = 30;\nexport const retries = 2;\n",
+        "src/door/door.test.ts": tests(refuses, 'test("1.2 · A flood is cut off", () => { flood(30); });', `test("${ADDED}", () => { slow(); });`),
+      };
+      const { "src/door/left.ts": _left, ...copied } = mine;
+      const under = (folder: string, files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, text]) => [`${folder}/${file}`, text]));
+      const there = driveCheckout(under("plugins/voice", theirs));
+      const own = driveCheckout({ ...under(COPIED_TO, copied), "packages/reviewing/src/menu/list.ts": "export const list = 2;\n" }, { "packages/base-dev-loop/package.json": "{}\n" });
+      const call = { library, storytree, project: library.name };
+      try {
+        execFileSync(process.execPath, [LIST_MOVED, "--moved-from", join(there, "plugins", "voice"), "--to", COPIED_TO], { cwd: own });
+        execFileSync("git", ["add", "-A"], { cwd: own });
+        execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "record the copy"], { cwd: own });
+
+        const brief = await briefedByTool(call, { increment: increment.id, worktree: own, slice: "code" });
+        assert.deepEqual(brief.files, [
+          `${COPIED_TO}/plan.json`,
+          `${COPIED_TO}/src/door/door.test.ts`,
+          `${COPIED_TO}/src/door/door.ts`,
+          `${COPIED_TO}/src/door/left.ts`,
+          MOVED_LIST,
+          "packages/reviewing/src/menu/list.ts",
+        ]);
+        const changedIn = (file: string) => (brief.diff.split(/^(?=diff --git )/m).find((section) => section.startsWith(`diff --git a/${file} `)) ?? "").split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
+        assert.deepEqual(changedIn(`${COPIED_TO}/src/door/door.ts`), ["-export const timeout = 10;", "+export const timeout = 30;"]);
+        assert.deepEqual(changedIn(`${COPIED_TO}/src/door/left.ts`), ["-export const left = 1;"]);
+        assert.deepEqual(changedIn("packages/reviewing/src/menu/list.ts"), ["-export const list = 1;", "+export const list = 2;"]);
+        assert.deepEqual([...(brief.answer ?? [])].sort(), [given.contracts[1]!, "voice:1.3"].sort());
+
+        const tested = await briefedByTool(call, { increment: increment.id, worktree: own, slice: "test" });
+        assert.deepEqual(tested.reds, [{ file: `${COPIED_TO}/src/door/door.test.ts`, line: 4, test: ADDED, red: false }]);
+      } finally {
+        await removeTemp(own);
+        await removeTemp(there);
+      }
+    });
+  });
+});
+
+test("15.101 · a brief of a change recording a copied folder whose files the checkout lacks is refused, naming the commit, the folder and the command that brings them back", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const own = driveCheckout({ [`${COPIED_TO}/src/door/door.ts`]: "export const timeout = 30;\n", [MOVED_LIST]: JSON.stringify([LOST_COPY]) });
+    try {
+      await assert.rejects(briefedByTool({ library, storytree, project: library.name }, { increment, worktree: own, slice: "code" }), (error: Error) => {
+        for (const named of NAMES_LOST_COPY) assert.ok(error.message.includes(named), `the refusal names ${named}: ${error.message}`);
+        return true;
+      });
+    } finally {
+      await removeTemp(own);
+    }
   });
 });

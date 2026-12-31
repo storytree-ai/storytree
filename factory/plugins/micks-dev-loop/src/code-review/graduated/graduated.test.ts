@@ -9,6 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 
 import { GRADUATED_CHECKS, graduatedChecks } from "./graduated.js";
 import * as graduated from "./graduated.js";
+import { COPIED_TO, copiedCheckout, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY, put } from "../testing/copied-checkout.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
@@ -3230,4 +3231,19 @@ test("22.14 · the escape's own instance: the agent runner's launch.test.mjs as 
     ran: true,
     trips: [42, 64, 183, 210].map((line) => ({ check: "non-excluding-lock", file: "plugins/micks-agent-runner/src/launch.test.mjs", line })),
   });
+});
+
+test("22.20 · in a folder recorded as copied, of two files that each trip a check only the one altered since the copy is checked; when the checkout lacks the copied files the checks do not run and the reason names the commit, the folder and the command", async (t: TestContext) => {
+  const theirs = { "src/copied.mjs": OLD_TRIP, "src/altered.mjs": OLD_TRIP };
+  const at = await copiedCheckout(theirs, { ...theirs, "src/altered.mjs": `${OLD_TRIP}export const added = LIMIT;\n` });
+  t.after(() => removeTemp(at));
+
+  assert.deepEqual(graduatedChecks(at), { ran: true, trips: [{ check: "self-equal-assertion", file: `${COPIED_TO}/src/altered.mjs`, line: 3 }] });
+
+  put(at, { [MOVED_LIST]: JSON.stringify([LOST_COPY]) });
+  git(at, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qam", "lost");
+  const lost = graduatedChecks(at);
+  assert.equal(lost.ran, false, JSON.stringify(lost));
+  const reason = lost.ran ? "" : lost.reason;
+  for (const named of NAMES_LOST_COPY) assert.ok(reason.includes(named), `the reason names ${named}: ${reason}`);
 });

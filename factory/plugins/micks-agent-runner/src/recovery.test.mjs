@@ -9,17 +9,27 @@ const holding = (session) => `3 claims now:\n  - increment increment_abc  Claude
 
 const refusal = (args, said) => Object.assign(new Error(`Command failed: pnpm -s storytree ${args.join(" ")}\n${said}\n`), { code: 1, stdout: "", stderr: `${said}\nnothing was released by this call\n` });
 
-function refusing({ session, refuses = () => false, unreadable = false }) {
+const REASONS = {
+  increment_abc: "A command of that session is still recorded as running.",
+  capability_held: "That session still reads live: message it, and release only once it has stayed quiet.",
+  capability_free: "The session log is locked by another release.",
+};
+
+function refusing({ session, refuses = () => false, unreadable = false, endsUnder = false, rereadFails = false }) {
   const edits = [], said = [], gone = new Set();
-  const why = (id) => `${session} still reads live on ${id}: message it, and release only once it has stayed quiet.`;
+  const why = (id) => REASONS[id];
+  let reads = 0;
   const storytree = async (args) => {
     if (args[0] === "noticeboard") {
-      if (unreadable) throw refusal(args, "The library did not answer: connect ECONNREFUSED 127.0.0.1:5432.");
+      reads += 1;
+      if (unreadable || (rereadFails && reads > 1)) throw refusal(args, "The library did not answer: connect ECONNREFUSED 127.0.0.1:5432.");
       return holding(session).split("\n").filter((line) => !gone.has(line.trim().split(/\s+/)[2])).join("\n");
     }
     if (args[0] === "workspace" && args[1] === "release") {
+      if (endsUnder && gone.has(args[2])) throw refusal(args, `${session} doesn't hold ${args[2]}, and nobody else does.`);
       if (refuses(args[2])) throw refusal(args, why(args[2]));
       gone.add(args[2]);
+      if (endsUnder && args[2] === "increment_abc") gone.add("capability_held").add("capability_free");
     }
     if (args[0] === "arc") edits.push(args[5]);
     return args[0] === "library" ? "The breakdown." : "";
@@ -35,6 +45,11 @@ const failedLane = { increment: "increment_abc", project: "storytree", why: "exi
 const ids = (listed = "") => listed.split(", ").sort();
 
 const logged = (said, id, why) => assert.ok(said.some((line) => line.includes(id) && line.includes(why)), `no line gives ${id} with the command's words:\n${said.join("\n")}`);
+
+const beside = (text, id, why) => {
+  const at = text.indexOf(why);
+  assert.ok(at > 0 && new RegExp(`\\b${id}\\W{1,4}$`).test(text.slice(0, at)), `${id} is not beside its reason: ${text}`);
+};
 
 test("1.39 · The lane runner names as released only the claims the command released, and says each refused one with the command's reason", async () => {
   const run = refusing({ session: SESSION, refuses: (id) => id === "capability_held" });
@@ -56,7 +71,7 @@ test("1.39 · the residue names as released only the claims the command released
   assert.equal(run.edits.length, 1);
   assert.deepEqual(ids(new RegExp(`Released its session ${SESSION}'s claims \\(([^)]*)\\)`).exec(run.edits[0])?.[1]), ["capability_free", "increment_abc"], run.edits[0]);
   assert.match(run.edits[0], /still held/i);
-  assert.ok(run.edits[0].includes("capability_held") && run.edits[0].includes(run.why("capability_held")), run.edits[0]);
+  beside(run.edits[0], "capability_held", run.why("capability_held"));
   assert.doesNotMatch(run.edits[0], /Command failed|nothing was released by this call|none held/);
   assert.deepEqual(ids(run.said.map((line) => /^residue written on increment_abc; released (.*)$/.exec(line)?.[1]).find(Boolean)), ["capability_free", "increment_abc"], run.said.join("\n"));
   logged(run.said, "capability_held", run.why("capability_held"));
@@ -73,7 +88,7 @@ test("1.39 · when the command refuses every release, nothing is named as releas
   assert.doesNotMatch(run.edits[0], /none held/);
   assert.match(run.edits[0], /still held/i);
   for (const id of claimed) {
-    assert.ok(run.edits[0].includes(run.why(id)), `${id}: ${run.edits[0]}`);
+    beside(run.edits[0], id, run.why(id));
     logged(run.said, id, run.why(id));
   }
 });
@@ -86,4 +101,26 @@ test("1.39 · when the noticeboard cannot be read, the residue says the claims c
   assert.equal(run.edits.length, 1);
   assert.doesNotMatch(run.edits[0], /none held/);
   assert.match(run.edits[0], /claims could not be read/i);
+});
+
+test("1.39 · a claim the increment's release has already ended is named as released, though the command then refuses to release it again", async () => {
+  const run = refusing({ session: SESSION, endsUnder: true });
+
+  await leaveResidue({ ...residueOf, storytree: run.storytree, dated: run.dated });
+
+  assert.deepEqual(ids(new RegExp(`Released its session ${SESSION}'s claims \\(([^)]*)\\)`).exec(run.edits[0])?.[1]), ["capability_free", "capability_held", "increment_abc"], run.edits[0]);
+  assert.doesNotMatch(run.edits[0], /still held|doesn't hold/i);
+  assert.deepEqual(ids(run.said.map((line) => /^residue written on increment_abc; released (.*)$/.exec(line)?.[1]).find(Boolean)), ["capability_free", "capability_held", "increment_abc"], run.said.join("\n"));
+  assert.deepEqual(run.said.filter((line) => /refused|doesn't hold/i.test(line)), []);
+});
+
+test("1.39 · when the noticeboard cannot be read again after a refusal, the refused claim stays named as still held with the command's reason", async () => {
+  const run = refusing({ session: SESSION, refuses: (id) => id === "capability_held", rereadFails: true });
+
+  await leaveResidue({ ...residueOf, storytree: run.storytree, dated: run.dated });
+
+  assert.deepEqual(ids(new RegExp(`Released its session ${SESSION}'s claims \\(([^)]*)\\)`).exec(run.edits[0])?.[1]), ["capability_free", "increment_abc"], run.edits[0]);
+  assert.match(run.edits[0], /still held/i);
+  beside(run.edits[0], "capability_held", run.why("capability_held"));
+  logged(run.said, "capability_held", run.why("capability_held"));
 });

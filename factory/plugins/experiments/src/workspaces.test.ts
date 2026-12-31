@@ -12,29 +12,36 @@ import pg from "pg";
 
 import { armWorkspace, dropArm, makeArm } from "./index.js";
 import { grantArm, SHARED_DATABASES } from "./workspaces.js";
-import { testAdminUrl, withAdmin } from "./testing/pg.js";
+import { withAdmin, withLibraryRole, type AsDatabase } from "./testing/pg.js";
 
 function freshExperiment(): string {
   return `t-${Math.floor(Math.random() * 0x1_0000_0000).toString(16).padStart(8, "0")}`;
 }
 
-async function onCluster(body: (admin: pg.Client, server: string, real: string, experiment: string) => Promise<void>): Promise<void> {
+async function onCluster(body: (admin: pg.Client, server: string, real: string, experiment: string, asLibrary: AsDatabase) => Promise<void>): Promise<void> {
   const experiment = freshExperiment();
   const real = `storytree_${experiment}-real`;
-  await withAdmin((client) => client.query(`CREATE DATABASE "${real}"`));
-  await withAdmin(async (client) => {
-    await client.query("CREATE TABLE points (merge int, passed int)");
-    await client.query("INSERT INTO points VALUES (1, 7)");
-  }, real);
-  const server = new URL(testAdminUrl());
-  server.password = "";
-  try {
-    await withAdmin((admin) => body(admin, server.href, real, experiment));
-  } finally {
-    const arms = ["map-reads-on", "map-reads-off"].map((arm) => armWorkspace(experiment, arm, "unused"));
-    await dropTestDatabases([...arms.map((arm) => arm.database), real]);
-    await withAdmin(async (client) => { for (const { role } of arms) await client.query(`DROP ROLE IF EXISTS "${role}"`); });
-  }
+  const arms = ["map-reads-on", "map-reads-off"].map((arm) => armWorkspace(experiment, arm, "unused"));
+  await withLibraryRole(`${experiment}-library`, async (asLibrary, server) => {
+    try {
+      await asLibrary("postgres", (client) => client.query(`CREATE DATABASE "${real}"`));
+      await asLibrary(real, async (client) => {
+        await client.query("CREATE TABLE points (merge int, passed int)");
+        await client.query("INSERT INTO points VALUES (1, 7)");
+      });
+      await asLibrary("postgres", async (admin) => {
+        assert.deepEqual(
+          (await admin.query("SELECT rolsuper, rolcreatedb, rolcreaterole FROM pg_roles WHERE rolname = current_user")).rows,
+          [{ rolsuper: false, rolcreatedb: true, rolcreaterole: true }],
+          "the arms are made by a role with the box's library role's rights, not a superuser",
+        );
+        await body(admin, server, real, experiment, asLibrary);
+      });
+    } finally {
+      await dropTestDatabases([...arms.map((arm) => arm.database), real]);
+      await withAdmin(async (client) => { for (const { role } of arms) await client.query(`DROP ROLE IF EXISTS "${role}"`); });
+    }
+  });
 }
 
 async function realRows(real: string): Promise<unknown[]> {
@@ -138,11 +145,11 @@ async function signedInAs(made: { home: string; address: string }, database: str
 }
 
 test("2.1 · a make that fails part way throws that failure and undoes what it made: the database, the role with its grants in a shared database, and the home", async () => {
-  await onCluster(async (admin, server, _real, experiment) => {
+  await onCluster(async (admin, server, _real, experiment, asLibrary) => {
     const shared = standIns(experiment);
     const { role, database } = armWorkspace(experiment, "map-reads-on", ".");
     try {
-      for (const one of shared) await withAdmin((client) => client.query(`CREATE DATABASE "${one.database}"`));
+      for (const one of shared) await asLibrary("postgres", (client) => client.query(`CREATE DATABASE "${one.database}"`));
       await withTempDir(async (folder) => {
         const home = path.join(folder, "on");
         const standing = async () => ({
@@ -159,7 +166,7 @@ test("2.1 · a make that fails part way throws that failure and undoes what it m
             atFailure = await standing();
             throw failure;
           }
-          return withAdmin(body, name);
+          return asLibrary(name, body);
         };
 
         await assert.rejects(makeArm(admin, server, experiment, "map-reads-on", home, { onDatabase, shared }), (error) => error === failure);
@@ -179,18 +186,18 @@ test("2.5 · An arm's role reads and adds to the server's shared activity and QA
     [{ database: "storytree-activity", write: true }, { database: "storytree-quality", write: true }, { database: "storytree-trunks", write: false }],
     "the shared databases an arm is granted by default: activity and quality added to, trunks read, the experiments points database none",
   );
-  await onCluster(async (admin, server, _real, experiment) => {
+  await onCluster(async (admin, server, _real, experiment, asLibrary) => {
     const shared = standIns(experiment);
     for (const { database } of shared) {
-      await withAdmin((client) => client.query(`CREATE DATABASE "${database}"`));
-      await withAdmin(async (client) => {
+      await asLibrary("postgres", (client) => client.query(`CREATE DATABASE "${database}"`));
+      await asLibrary(database, async (client) => {
         await client.query("CREATE TABLE storytree_setup (digest text PRIMARY KEY)");
         await client.query("CREATE TABLE lines (seq bigserial PRIMARY KEY, project text, answer text)");
         await client.query("INSERT INTO lines (project) VALUES ('storytree')");
-      }, database);
+      });
     }
     const absent = `${experiment}-absent`;
-    const options = { onDatabase: <T>(database: string, body: (one: pg.Client) => Promise<T>) => withAdmin(body, database), shared: [...shared, { database: absent, write: true }] };
+    const options = { onDatabase: asLibrary, shared: [...shared, { database: absent, write: true }] };
     try {
       await withTempDir(async (folder) => {
         const made = await makeArm(admin, server, experiment, "map-reads-on", path.join(folder, "on"), options);
@@ -217,7 +224,7 @@ test("2.5 · An arm's role reads and adds to the server's shared activity and QA
         };
         await lane();
 
-        await withAdmin((client) => client.query("CREATE TABLE later (project text)"), shared[0].database);
+        await asLibrary(shared[0].database, (client) => client.query("CREATE TABLE later (project text)"));
         const later = await signedInAs(made, shared[0].database);
         try {
           await later.query("INSERT INTO later VALUES ($1)", [made.project]);
@@ -245,19 +252,19 @@ test("2.5 · An arm's role reads and adds to the server's shared activity and QA
 
 test("2.7 · In a shared database with row-level security, an arm's role reaches its own project's rows: make and grant give it a policy on each row-secured table, drop removes them", async () => {
   assert.deepEqual(SHARED_DATABASES.filter((one) => !one.write).map((one) => one.database), ["storytree-trunks"], "SELECT-only policies are made in storytree-trunks alone");
-  await onCluster(async (admin, server, _real, experiment) => {
+  await onCluster(async (admin, server, _real, experiment, asLibrary) => {
     const trunks = `${experiment}-trunks`;
     const quality = `${experiment}-quality`;
     const role = armWorkspace(experiment, "map-reads-on", ".").role;
-    await withAdmin((client) => client.query(`CREATE DATABASE "${trunks}"`));
-    await withAdmin((client) => client.query(`CREATE DATABASE "${quality}"`));
-    await withAdmin(async (client) => {
+    await asLibrary("postgres", (client) => client.query(`CREATE DATABASE "${trunks}"`));
+    await asLibrary("postgres", (client) => client.query(`CREATE DATABASE "${quality}"`));
+    await asLibrary(trunks, async (client) => {
       await client.query("CREATE TABLE trunks (project text, approved bool)");
       await client.query("ALTER TABLE trunks ENABLE ROW LEVEL SECURITY");
       await client.query("CREATE POLICY lanes ON trunks TO pg_monitor USING (true)");
       await client.query("INSERT INTO trunks VALUES ('storytree', true), ($1, true)", [role]);
-    }, trunks);
-    await withAdmin(async (client) => {
+    });
+    await asLibrary(quality, async (client) => {
       await client.query("CREATE TABLE quality_briefs (seq bigserial PRIMARY KEY, project text, body text)");
       await client.query("ALTER TABLE quality_briefs ENABLE ROW LEVEL SECURITY");
       await client.query("CREATE POLICY lanes ON quality_briefs TO pg_monitor USING (true)");
@@ -265,7 +272,7 @@ test("2.7 · In a shared database with row-level security, an arm's role reaches
       await client.query("CREATE TABLE notes (body text)");
       await client.query("ALTER TABLE notes ENABLE ROW LEVEL SECURITY");
       await client.query("CREATE TABLE lines (project text)");
-    }, quality);
+    });
     const policies = (database: string) => withAdmin(async (client) => (await client.query(
       "SELECT tablename, policyname, roles::text[] AS roles, cmd, qual, with_check FROM pg_policies ORDER BY tablename, policyname",
     )).rows, database);
@@ -274,7 +281,7 @@ test("2.7 · In a shared database with row-level security, an arm's role reaches
       [role],
     )).rows, database);
     const before = { trunks: await policies(trunks), quality: await policies(quality) };
-    const options = { onDatabase: <T>(database: string, body: (one: pg.Client) => Promise<T>) => withAdmin(body, database), shared: [{ database: quality, write: true }, { database: trunks, write: false }] };
+    const options = { onDatabase: asLibrary, shared: [{ database: quality, write: true }, { database: trunks, write: false }] };
     try {
       await withTempDir(async (folder) => {
         const made = await makeArm(admin, server, experiment, "map-reads-on", path.join(folder, "on"), options);

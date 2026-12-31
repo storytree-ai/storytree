@@ -5,6 +5,7 @@ import { oldTestName, type Break, type EditedTest, type MutationWeakening, type 
 import { OUT_OF_TIME } from "./not-run.js";
 import { heapCeilingMb, runSlots } from "./memory.js";
 import { breakHolders, probedIn, probeOf, programOf, type ProbeReading, type Unbroken } from "./probe.js";
+import { BROWSER_TEST } from "./reach.js";
 
 type Tops = ReadonlyMap<string, readonly string[]>;
 
@@ -333,7 +334,8 @@ export async function judgeEachEdited(scene: Judging, from: string | undefined, 
   const edited: EditedTest[] = [];
   for (const { test, at, old, moved, breaks: some } of judging) {
     const none = { test, at, planted: 0, caught: 0, weakened: [], notRun: 0 };
-    if (from === undefined) edited.push({ ...none, why: "no commit to read its version before the change from" });
+    if ([test, ...moved].some((file) => BROWSER_TEST.test(file))) edited.push({ ...none, why: "its tests are, or moved into, a browser test, which the report does not run" });
+    else if (from === undefined) edited.push({ ...none, why: "no commit to read its version before the change from" });
     else if (old === undefined) edited.push({ ...none, why: `its version at ${from.slice(0, 12)} could not be read` });
     else if (old === null) edited.push({ ...none, why: `new on the branch: not in ${from.slice(0, 12)}, so there is no earlier version to compare` });
     else if (some.length === 0) edited.push({ ...none, why: "the source it reaches has no line a break fits" });

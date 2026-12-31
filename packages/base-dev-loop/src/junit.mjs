@@ -34,6 +34,11 @@ export function parseJunit(xml) {
   return results;
 }
 
+export function joinReports(reports) {
+  const inside = reports.map((xml) => /<testsuites\b[^>]*>([\s\S]*)<\/testsuites>/.exec(xml)?.[1].trim()).filter(Boolean);
+  return `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n${inside.join("\n")}\n</testsuites>\n`;
+}
+
 function attributesOf(text) {
   const attributes = {};
   for (const [, name, value] of text.matchAll(/\s([\w:.-]+)\s*=\s*"([^"]*)"/g)) attributes[name] = decode(value);

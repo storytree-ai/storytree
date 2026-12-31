@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { removeTemp } from "@storytree/test-waits";
 
 import { parseXml, testcases, type Testcase } from "../testing/junit-read.js";
-import { config, fixtureFolder, once, playwrightTest, testFile, write, type Ran } from "../testing/playwright-run.js";
+import { config, fixtureFolder, once, playwrightTest, runnerCommand, testFile, write, type Ran } from "../testing/playwright-run.js";
 
 const made: string[] = [];
 after(async () => { for (const folder of made) await removeTemp(folder); });
@@ -110,18 +110,59 @@ test("6.2 · a run whose only file does not load writes that file's failure and 
   assertNamesUnloaded(cases(), folder, ["missing.browser.test.ts"], ran.output);
 });
 
-test("6.2 · a load failure whose error names no file, as a missing named export's does, is written as one failure of the test folder carrying that error, whether or not another file is sound", async () => {
-  const importing = `import { gone } from "./helper.js";\ntest("uses it", async () => { expect(gone).toBe(1); });`;
-  const helper = { "helper.js": "export const here = 1;\n" };
-  for (const others of [{}, { "sound.browser.test.ts": `test("sound", async () => {});` }]) {
-    const { folder, ran, cases } = await reported({ "no-export.browser.test.ts": importing, ...others }, {}, helper);
-    assert.equal(ran.status, 1, ran.output);
-    const written = cases();
+const NAMES_NO_TEST_FILE: Record<string, { helper: string; binding: string; error: RegExp }> = {
+  "a named export the helper does not provide": { helper: "export const here = 1;", binding: "gone", error: /does not provide an export named 'gone'/ },
+  "a helper that throws as it loads": { helper: 'export const here = 1;\nthrow new Error("the helper blew up");', binding: "here", error: /the helper blew up/ },
+  "a helper that imports what is not there": { helper: 'import "./not-here.js";\nexport const here = 1;', binding: "here", error: /Cannot find module[^\n]*not-here\.js/ },
+};
+
+const usingHelper = (binding: string) => `import { ${binding} } from "./helper.js";\ntest("uses it", async () => { expect(${binding}).toBe(1); });`;
+const SOUND = `test("sound", async () => {});`;
+
+async function ranListed(listed: string[], helper: string, binding: string): Promise<{ folder: string; ran: Ran; written: Testcase[] }> {
+  const folder = fixtureFolder("health-report-listed-");
+  made.push(folder);
+  const results = path.join(folder, "health.xml");
+  testFile(folder, "uses.browser.test.ts", usingHelper(binding));
+  testFile(folder, "sound.browser.test.ts", SOUND);
+  write(folder, path.join("tests", "helper.js"), `${helper}\n`);
+  const ran = await runnerCommand({ root: folder, files: listed.map(name => `tests/${name}`), output: path.join(folder, "output"), results });
+  let xml: string;
+  try { xml = readFileSync(results, "utf8"); } catch (error) { throw new Error(`no results file at ${results}:\n${ran.output}`, { cause: error }); }
+  return { folder, ran, written: testcases(parseXml(xml)) };
+}
+
+test("6.2 · in a run of one file, a load error that names no test file, as a fault in a helper it imports, is written as one failure of that file carrying the error", async () => {
+  for (const [fault, { helper, binding, error }] of Object.entries(NAMES_NO_TEST_FILE)) {
+    const { folder, ran, written } = await ranListed(["uses.browser.test.ts"], helper, binding);
+    const file = path.join(folder, "tests", "uses.browser.test.ts");
+    assert.equal(ran.status, 1, `${fault}:\n${ran.output}`);
     assert.deepEqual(written.map(({ name, file, suites, status }) => ({ name, file, suites, status })),
-      [{ name: "a browser test file that did not load", file: path.join(folder, "tests"), suites: [], status: "failed" }], ran.output);
-    assert.match(`${written[0]!.message}\n${written[0]!.body}`, /does not provide an export named 'gone'/);
+      [{ name: file, file, suites: [], status: "failed" }], `${fault}:\n${ran.output}`);
+    assert.match(`${written[0]!.message}\n${written[0]!.body}`, error);
     assert.match(written[0]!.body, COULD_NOT_LOAD);
   }
+});
+
+test("6.2 · in a run of several files, a load error that names no test file is written as one failure of the run's test folder carrying the error, and no test is reported passed or skipped", async () => {
+  const { helper, binding, error } = NAMES_NO_TEST_FILE["a helper that throws as it loads"]!;
+  const { folder, ran, written } = await ranListed(["uses.browser.test.ts", "sound.browser.test.ts"], helper, binding);
+  assert.equal(ran.status, 1, ran.output);
+  assert.deepEqual(written.map(({ name, file, suites, status }) => ({ name, file, suites, status })),
+    [{ name: "a browser test file that did not load", file: folder, suites: [], status: "failed" }], ran.output);
+  assert.match(`${written[0]!.message}\n${written[0]!.body}`, error);
+  assert.match(written[0]!.body, COULD_NOT_LOAD);
+});
+
+test("6.2 · a load failure whose error names no file, as a missing named export's does, in a run of several is written as one failure of the test folder carrying that error", async () => {
+  const importing = `import { gone } from "./helper.js";\ntest("uses it", async () => { expect(gone).toBe(1); });`;
+  const { folder, ran, cases } = await reported({ "no-export.browser.test.ts": importing, "sound.browser.test.ts": SOUND }, {}, { "helper.js": "export const here = 1;\n" });
+  assert.equal(ran.status, 1, ran.output);
+  const written = cases();
+  assert.deepEqual(written.map(({ name, file, suites, status }) => ({ name, file, suites, status })),
+    [{ name: "a browser test file that did not load", file: path.join(folder, "tests"), suites: [], status: "failed" }], ran.output);
+  assert.match(`${written[0]!.message}\n${written[0]!.body}`, /does not provide an export named 'gone'/);
+  assert.match(written[0]!.body, COULD_NOT_LOAD);
 });
 
 const LEFT = 'the worker\'s <server> did not stop & "stayed"';

@@ -17,9 +17,9 @@ export class HealthReporter implements Reporter {
   private suite: Suite | undefined;
   private readonly errors: TestError[] = [];
 
-  private readonly options: { readonly outputFile: string };
+  private readonly options: { readonly outputFile: string; readonly files?: readonly string[] };
 
-  constructor(options: { readonly outputFile: string }) {
+  constructor(options: { readonly outputFile: string; readonly files?: readonly string[] }) {
     this.options = options;
   }
 
@@ -48,7 +48,8 @@ export class HealthReporter implements Reporter {
 
   private unloaded(error: TestError): string {
     const said = (error.message ?? error.value ?? "").replace(COLOUR, "");
-    const file = [error.location?.file, /imported from (.+\.browser\.test\.ts)/.exec(said)?.[1]].find(path => path?.endsWith(".browser.test.ts"));
+    const named = [error.location?.file, /imported from (.+\.browser\.test\.ts)/.exec(said)?.[1]].find(path => path?.endsWith(".browser.test.ts"));
+    const file = named ?? (this.options.files?.length === 1 ? this.options.files[0] : undefined);
     return testcase(file ?? "a browser test file that did not load", file ?? this.testDir,
       failure("test failed", `${said}\ncause: 'test failed',\n  exitCode: 1,\n  signal: null`));
   }

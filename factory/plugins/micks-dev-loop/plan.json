@@ -1135,6 +1135,14 @@
             "by": "test-criterion",
             "reason": "A test can survey a throwaway checkout holding a package with a failing numbered test file beside one whose files pass, and read the first's map unchanged, the second's written, the failed file named and the exit code."
           }
+        },
+        {
+          "title": "13.28 · storytree coverage survey runs a numbered *.browser.test.ts file on Browser pictures' runner, and credits the files it executes as it credits a node test's",
+          "description": "A moved browser test cannot run under node:test, so one of them would leave its package's map unwritten (13.27). (increment_2672c540b348.) Protected by factory/plugins/micks-dev-loop/src/survey-coverage.test.mjs.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can survey a throwaway package holding a numbered browser test and read its map."
+          }
         }
       ]
     },
@@ -3093,6 +3101,14 @@
             "by": "test-criterion",
             "reason": "A test can run the report with a clock whose time runs out before the candidate tests are measured, and read the break not run for lack of time and no survivor."
           }
+        },
+        {
+          "title": "20.77 · The mutation report runs no *.browser.test.ts file: a break that only browser tests reach is not run, saying so, never a survivor, and an edited browser test is not judged, saying so",
+          "description": "Browser tests run on Playwright's own runner, which takes neither the report's probe nor its reporter; under node --test they fail with no break planted. quality kill, which runs a named test against a planted break, refuses such a file for the same reason and says so. (increment_2672c540b348.) Protected by factory/plugins/micks-dev-loop/src/code-review/mutation/reach.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can report on a change reached only by a browser test and read its rows."
+          }
         }
       ]
     },
@@ -3609,6 +3625,14 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test can retitle a test, fail it in both versions and read nothing listed, then pass its own version and read it listed."
+          }
+        },
+        {
+          "title": "25.32 · The weakened-test report replays no *.browser.test.ts file: an edited, moved or deleted one is listed as not replayed, saying it runs on Playwright's runner, which the replay does not start, and its scan still lists each weakening",
+          "description": "Under node --test a browser test file fails to load whatever the change's code does, so a deleted one read as failing on the change, and an edited one as replayed with no test run (increment_2672c540b348). Protected by factory/plugins/micks-dev-loop/src/code-review/weakening/browser-replay.test.ts.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can edit one browser test file and delete another and read the report's list and its runs."
           }
         }
       ]

@@ -7,11 +7,16 @@ import { checkoutOf, heavyLockOf, reach } from "./reach.mjs";
 
 const { MAP_FILE, TEST_FILE, CODE_FILE, addExecution, browserProofs, executedFiles, sorted, sourceRoots } = await reach(checkoutOf(), "@storytree/repo-checks/coverage-map");
 const { runUnit } = await reach(checkoutOf(), "@storytree/base-dev-loop/unit-run");
-const { WORKSPACE_ROOTS } = await reach(checkoutOf(), "@storytree/base-dev-loop/test-scope");
+const { isBrowserTest, WORKSPACE_ROOTS } = await reach(checkoutOf(), "@storytree/base-dev-loop/test-scope");
 const SURVEYED = WORKSPACE_ROOTS.filter((base) => base !== "apps");
 
 const NUMBERED_TEST = /\b(?:test|it|describe)\s*\(\s*["'`](?:([a-z][a-z0-9-]*)\s+)?(\d+)\.\d+\b/g;
 const SKIPPED = new Set(["node_modules", "dist", "out", "evidence"]);
+
+async function browserRunner() {
+  const { browserTestCommand } = await reach(checkoutOf(), "@storytree/browser-pictures/runner", ["@storytree/repo-checks/coverage-map"]);
+  return browserTestCommand;
+}
 
 function codeFiles(dir) {
   let entries;
@@ -48,7 +53,8 @@ export async function coverageOf({ root, pkgDir: given, env, log = () => {}, fai
     if (counts.size === 0) continue;
     const coverageDir = mkdtempSync(path.join(tmpdir(), "survey-coverage-"));
     try {
-      const run = await runUnit({ root, files: [testFile], env: { ...env, NODE_V8_COVERAGE: coverageDir }, stdio: "ignore" });
+      const browser = isBrowserTest(testFile) ? await browserRunner() : undefined;
+      const run = await runUnit({ root, files: [testFile], env: { ...env, NODE_V8_COVERAGE: coverageDir }, stdio: "ignore", browser });
       const name = path.relative(root, testFile);
       log(`${name}: ${run.code === 0 ? "passed" : "did not pass"} (${Math.round(run.ms / 1000)} s)`);
       if (run.code === 0) addExecution(tally, pkgDir, executedFiles(coverageDir), counts);

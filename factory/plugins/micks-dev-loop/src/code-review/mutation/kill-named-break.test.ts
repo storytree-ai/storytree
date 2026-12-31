@@ -378,3 +378,32 @@ test("20.61 · the mutation report of a change to a workflow file, a shell scrip
     await removeTemp(dir);
   }
 });
+
+test("20.77 · `quality kill` given a *.browser.test.ts file is refused, saying browser tests run on Playwright's runner, which it does not start, with nothing run and nothing saved, for a survivor's hit and a break it is given", async () => {
+  const dir = checkout();
+  try {
+    await withLibrary(async (library, storytree) => {
+      const { increment, hits } = await survivorHits(library, storytree, dir);
+      const browser = "packages/demo/src/grade.browser.test.ts";
+      write(dir, { [browser]: "import { test } from \"@playwright/test\";\ntest(\"4.1 · grades\", () => {});\n" });
+      const runs: string[] = [];
+      const run: TestRun = async (root) => {
+        runs.push(root);
+        return { passed: false, ms: 1, passing: [], failing: [] };
+      };
+      for (const [of, options] of [[hitOn(hits, GRADE, 2).id, { run }], [increment, { run, break: SOURCE_BREAK }]] as const) {
+        await assert.rejects(codeReview.killRun(storytree, library.name, of, browser, dir, options), (error: Error) => {
+          assert.match(error.message, /browser test/i);
+          assert.match(error.message, /Playwright/);
+          assert.match(error.message, /(does not|doesn't) start/);
+          return true;
+        });
+      }
+      assert.deepEqual(runs, []);
+      assert.deepEqual(await savedRuns(storytree, library.name), []);
+    });
+  } finally {
+    await removeTemp(dir);
+  }
+});
+

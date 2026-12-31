@@ -1,4 +1,4 @@
-import type { FieldsOf, RecordType, SchemaRecord, WriteOptions } from "../../records/index.js";
+import { inProject, type FieldsOf, type RecordType, type SchemaRecord, type WriteOptions } from "../../records/index.js";
 import { foldFyis, type FyiNote } from "./fyi-inbox.js";
 import { beingDone, type Holds } from "../routing.js";
 import { verb, VerbRefusal, type VerbContext, type VerbFamily } from "../../verbs/verb.js";
@@ -156,7 +156,7 @@ const read = verb({
   inputs: { id: { kind: "text", word: 0, describe: "the FYI's id" } },
   async act({ id }, context: FyiContext) {
     const found = await context.library.get(id);
-    if (found?.type !== "fyi") throw new VerbRefusal(`${JSON.stringify(id)} is not an FYI`);
+    if (found?.type !== "fyi") throw new VerbRefusal(`${JSON.stringify(id)} is not an FYI${found === null ? inProject(context.library.name) : ""}`);
     const [{ fields }] = await liveRouting(context.library, [found]) as [SchemaRecord<"fyi">];
     const [fyis, questions] = await Promise.all([context.library.list("fyi"), context.library.list("question")]);
     const replacedBy = [...fyis, ...questions].filter(({ fields: one }) => one.replaces?.includes(found.id)).map(({ id: one }) => one);

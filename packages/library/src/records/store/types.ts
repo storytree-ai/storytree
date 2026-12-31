@@ -73,6 +73,7 @@ export interface RevertInput {
   readonly id: string;
   readonly to: number;
   readonly read: number;
+  readonly searched?: string;
   readonly actor?: string;
   readonly outsideRead?: OutsideRead;
   readonly reason?: string;

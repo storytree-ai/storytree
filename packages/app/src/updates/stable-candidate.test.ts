@@ -5,15 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { removeTemp } from "@storytree/test-waits";
-import type { contractHealth } from "@storytree/contract-health";
-import type { Library } from "@storytree/library";
+import { CATALOGUE } from "@storytree/map-renderer/actions";
 import { type CandidatePorts, type LagVerdict, type PublishedBuild, stableCandidate } from "./stable-candidate.js";
 import { appCode, lagVerdicts, releaseCommit, releasePlatforms, releaseRunPassed, sameAppCode } from "./stable-github.js";
 import * as stableGithub from "./stable-github.js";
 import type { StableManifest } from "./stable-pin.js";
 
-type Health = ReturnType<typeof contractHealth<Library>>;
-type HealthRun = Awaited<ReturnType<Health["healthRuns"]>>[number];
+type HealthRun = Parameters<typeof stableGithub.lagReadings>[2][number];
 
 const NOW = "2026-10-16T12:00:00.000Z";
 const hoursAgo = (h: number) => new Date(Date.parse(NOW) - h * 3600_000).toISOString();
@@ -284,6 +282,38 @@ test("4.52 the lag verdicts are the verified history entries carrying a commit p
     { contract: "contract_island", state: "failing", commit: sha(13), note: lagNote(13, "island slower") },
     { contract: "contract_start", state: "passing", commit: sha(14), note: "start ok, run 14" },
   ]);
+});
+
+test("4.52 the stable picker's lag evidence asks health history and health runs for every contract the action catalogue names and answers the verdicts of both in time order", async () => {
+  const catalogued = [...new Set(CATALOGUE.map(action => action.owner.contract))];
+  assert.ok(catalogued.length > 1, "the catalogue names more than one contract");
+  const first = catalogued[0]!, last = catalogued.at(-1)!;
+  const historyAsked: string[] = [];
+  const runsAsked: string[] = [];
+  const evidence = await stableGithub.lagEvidence({
+    healthHistory: async contract => {
+      historyAsked.push(contract);
+      return contract !== first ? [] : [
+        { column: "verified", state: "passing", at: hourOf(11), note: lagNote(11, "first within") },
+        { column: "verified", state: "failing", at: hourOf(13), note: lagNote(13, "first slower") },
+      ];
+    },
+    healthRuns: async contracts => {
+      runsAsked.push(...contracts);
+      return [{ commit: sha(12), at: hourOf(12), by: "pnpm lag:box", source: "local", run: "12", verdicts: [
+        { contract: last, state: "passing", note: "last ok, run 12" },
+        { contract: "contract_uncatalogued", state: "failing", note: "someone else's" },
+      ] }];
+    },
+  });
+  assert.deepEqual(evidence.verdicts, [
+    { contract: first, state: "passing", commit: sha(11), note: lagNote(11, "first within") },
+    { contract: last, state: "passing", commit: sha(12), note: "last ok, run 12" },
+    { contract: first, state: "failing", commit: sha(13), note: lagNote(13, "first slower") },
+  ]);
+  assert.deepEqual(evidence.contracts.toSorted(), catalogued.toSorted());
+  assert.deepEqual(historyAsked.toSorted(), catalogued.toSorted());
+  assert.deepEqual([...new Set(runsAsked)].sort(), catalogued.toSorted());
 });
 
 test("4.52 the stable picker names the same candidate and evidence from the lag run's health runs and a history of only its state changes as from the full per-commit history", async () => {

@@ -1,16 +1,89 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildCapture, buildFolder, captureOutput, captureSeed, runCapture } from '../../../../../apps/desktop/src/capture/index.ts';
+import { gunzipSync } from 'node:zlib';
+import { build } from 'esbuild';
+import { buildFolder, captureOutput, pageErrors, withCapture } from '@storytree/browser-pictures';
+import { waitUntil } from '@storytree/test-waits';
 import { PLATE_CLEARANCE, SHEET_FOV, SHEET_RADIUS } from '../../../../forest-world/src/planet/PlanetWorldCanvas.tsx';
 import { DETAIL_ZOOM } from '../../../src/map/zoom-detail.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pictures = path.join(here, '../../../src/map/evidence', 'gate-ring');
-const { seed, survey } = captureSeed('code-rows');
+const root = path.join(here, '../../..');
+const rows = path.join(root, '../forest/testing/view/code-rows');
+const read = file => JSON.parse(file.endsWith('.gz') ? gunzipSync(readFileSync(path.join(rows, file))) : readFileSync(path.join(rows, file)));
+const seed = read('seed.json.gz'), survey = read('survey.json'), layouts = read('layouts.json.gz');
 const dist = buildFolder(here);
-await buildCapture({ dist });
+const bundle = { absWorkingDir: root, bundle: true, format: 'iife', target: 'es2023', define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'warning' };
+await build({ ...bundle, outdir: dist, entryPoints: { 'road-worker': '@storytree/forest-world/road-worker', 'territory-worker': '@storytree/forest/territory-worker' } });
+await build({
+  ...bundle, outfile: path.join(dist, 'page.js'), jsx: 'automatic', loader: { '.glb': 'binary' },
+  banner: { js: "globalThis.__storytreeCaptureGlobe = get => Object.defineProperty(globalThis, '__globe', { get, configurable: true });" },
+  stdin: { resolveDir: root, contents: `
+    import { workStates, openCapabilities, openContracts } from '@storytree/arc-surface';
+    import { forestScene, storyNodes } from '@storytree/forest';
+    import { createKnowledgeCore } from '@storytree/knowledge-core/view';
+    import { openForestView } from './src/map/forest-view.tsx';
+    fetch('seed.json').then(answer => answer.json()).then(async ({ tree, changes, survey }) => {
+      const core = createKnowledgeCore('storytree');
+      const view = await openForestView(document.querySelector('.forest'), selection => {
+        delete document.body.dataset.selected;
+        if (selection?.kind === 'story') document.body.dataset.selected = selection.id;
+      }, core);
+      core.take(changes, []);
+      view.show(forestScene(tree, changes, workStates([]), survey), new Map(storyNodes(tree, changes, survey).map(node => [node.id, node.place])));
+      globalThis.__openArc = arc => view.circle(openCapabilities(arc), openContracts(arc));
+      await view.drawn();
+      document.body.dataset.state = 'ready';
+    });
+  ` },
+});
+copyFileSync(path.join(root, 'src/map/styles.css'), path.join(dist, 'forest.css'));
+writeFileSync(path.join(dist, 'index.html'), `<!doctype html>
+<meta charset="utf-8">
+<meta name="storytree-road-worker" content="road-worker.js">
+<meta name="storytree-territory-worker" content="territory-worker.js">
+<link rel="stylesheet" href="forest.css">
+<main class="forest-workspace" data-theme="dark" style="position: fixed; inset: 0; background: var(--bg)"><div class="forest"></div></main>
+<script src="page.js"></script>
+`);
+
+const settle = async (page, frames = 12) => {
+  const draw = () => page.evaluate(async frames => {
+    let settled = true;
+    for (let i = 0; i < frames; i++) {
+      window.__globe?.invalidate();
+      await new Promise(requestAnimationFrame);
+      settled &&= document.querySelector('[data-layout="settled"]') !== null;
+    }
+    return { settled, layingOut: document.querySelector('[data-layout="laying-out"]') !== null };
+  }, frames);
+  if ((await draw()).layingOut) await waitUntil(async () => (await draw()).settled, 180_000, 'the map to say it had settled');
+};
+
+const capture = views => withCapture({ folder: pictures, dist }, async ({ browser, origin, out }) => {
+  writeFileSync(path.join(dist, 'seed.json'), JSON.stringify({ tree: seed.tree, changes: seed.changes.changes, survey }));
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  const errors = pageErrors(page), failed = [];
+  page.on('response', response => { if (response.status() >= 400) failed.push(response.url()); });
+  await page.addInitScript(kept => { for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value); }, layouts);
+  await page.goto(`${origin}/index.html`, { waitUntil: 'domcontentloaded', timeout: 180_000 });
+  await page.waitForFunction(() => document.body.dataset.state === 'ready', undefined, { timeout: 180_000 })
+    .catch(error => { throw new Error(`${error.message}\n${errors.join('\n')}`); });
+  await settle(page);
+  for (const view of views) {
+    await view.prepare?.(page);
+    await settle(page);
+    const value = await view.measure?.(page);
+    view.expect?.(value);
+    if (view.picture !== false) await page.screenshot({ path: path.join(out, `${view.name}.png`), timeout: 180_000 });
+    if (value !== undefined) writeFileSync(path.join(out, `${view.name}.json`), JSON.stringify(value, null, 2) + '\n');
+  }
+  assert.deepEqual(errors, [], 'the captured page has no script or console errors');
+  assert.deepEqual(failed, [], 'the captured page loads its assets');
+});
 
 const started = performance.now();
 const phase = message => console.error(`[gate ring +${Math.round(performance.now() - started)}ms] ${message}`);
@@ -39,7 +112,7 @@ const measure = page => page.evaluate(story => {
   return found;
 }, library);
 const eye = { radius: SHEET_RADIUS + PLATE_CLEARANCE, fov: SHEET_FOV };
-const zoomTo = async (page, settle, zoom) => {
+const zoomTo = async (page, zoom) => {
   const set = () => page.evaluate(({ zoom, radius, fov }) => {
     const { camera, size, invalidate } = window.__globe;
     const wanted = radius + Math.max(size.height, 1) / 2 / Math.tan(fov * Math.PI / 360) / zoom;
@@ -69,7 +142,7 @@ const targets = (page, kind) => page.evaluate(({ story, kind }) => {
   });
   return marks.sort((a, b) => a.off - b.off);
 }, { story: library, kind });
-const clickUntil = async (page, settle, kind, picked) => {
+const clickUntil = async (page, kind, picked) => {
   for (const target of await targets(page, kind)) {
     await page.mouse.click(target.x, target.y);
     await settle(page, 8);
@@ -78,57 +151,50 @@ const clickUntil = async (page, settle, kind, picked) => {
   throw new Error(`no ${kind} on The library took the click`);
 };
 const results = {};
-const closeUp = async (page, settle, times) => {
+const closeUp = async (page, times) => {
   if (!await page.evaluate(story => window.storytreeGlobe.face({ kind: 'story', story }), library)) throw new Error('no camera stop for The library');
   await until(page, 'the globe still', () => window.storytreeGlobe.still());
-  await zoomTo(page, settle, DETAIL_ZOOM.near * times);
+  await zoomTo(page, DETAIL_ZOOM.near * times);
 };
 const roadClicked = found => found.picked.length === 1;
 const nothingLit = found => { assert.deepEqual(found.rings, [], 'a road click rings no gate'); assert.equal(found.litRoads, 0, 'and lights no road'); assert.equal(found.goldFaces, 0, 'nor any gate face'); };
 
-await runCapture({
-  folder: pictures, dist, seed, survey,
-  answers: { boardArcs: async () => arcs, arcViews: async () => arcs },
-  prepare: async ({ page, settle }) => {
-    await until(page, 'the ready map', () => document.body.dataset.state === 'ready');
-    for (const button of ['Close help', 'Close app menu']) { const b = page.getByRole('button', { name: button, exact: true }); if (await b.isVisible().catch(() => false)) await b.click(); }
-    await until(page, 'The library laid out with its roads', story => !!window.__globe.scene.getObjectByName(`planet:${story}`)?.getObjectByName('island-roads'), library);
-    await closeUp(page, settle, 1.6);
-  },
-  views: [{
+await capture([{
     name: 'the-library-nothing-picked',
-    measure: async ({ page }) => (results.none = await measure(page)),
+    prepare: async page => {
+      await until(page, 'The library laid out with its roads', story => !!window.__globe.scene.getObjectByName(`planet:${story}`)?.getObjectByName('island-roads'), library);
+      await closeUp(page, 1.6);
+    },
+    measure: async page => (results.none = await measure(page)),
     expect: found => { assert.deepEqual(found.rings, []); assert.deepEqual(found.picked, []); assert.equal(found.litRoads, 0); },
   }, {
     name: 'the-library-gate-picked',
-    prepare: async ({ page, settle }) => { results.gate = await clickUntil(page, settle, 'gate', found => found.rings.length === 1); },
-    measure: async ({ page }) => (results.gatePicked = await measure(page)),
+    prepare: async page => { results.gate = await clickUntil(page, 'gate', found => found.rings.length === 1); },
+    measure: async page => (results.gatePicked = await measure(page)),
     expect: found => { assert.equal(found.rings.length, 1, 'the picked gate ringed'); assert.equal(found.litRoads, 0, 'no road lit'); assert.equal(found.goldFaces, 0, 'no gate face gold'); },
   }, {
     name: 'the-library-road-clicked',
-    prepare: async ({ page, settle }) => { results.road = await clickUntil(page, settle, 'road', roadClicked); },
-    measure: async ({ page }) => (results.roadClicked = await measure(page)),
+    prepare: async page => { results.road = await clickUntil(page, 'road', roadClicked); },
+    measure: async page => (results.roadClicked = await measure(page)),
     expect: found => { nothingLit(found); assert.equal(found.picked.length, 1, 'the capability under the road ringed'); },
   }, {
     name: 'the-library-road-clicked-beside-an-arc',
-    prepare: async ({ page, settle }) => {
-      await page.locator('[data-rail-tab="arcs"]').click().catch(() => {});
-      await page.locator('[data-arc-select="arc_library"]').click();
+    prepare: async page => {
+      await page.evaluate(arc => window.__openArc(arc), arcs[0]);
       await until(page, 'the arc\'s ring', () => { let rings = 0; window.__globe.scene.traverse(o => { if (o.name.startsWith('open-work-ring:')) rings++; }); return rings > 0; });
-      await closeUp(page, settle, 1.6);
-      results.roadBesideArc = await clickUntil(page, settle, 'road', found => roadClicked(found) && found.openWork.length > 0);
+      await closeUp(page, 1.6);
+      results.roadBesideArc = await clickUntil(page, 'road', found => roadClicked(found) && found.openWork.length > 0);
     },
-    measure: async ({ page }) => (results.roadClickedBesideArc = await measure(page)),
+    measure: async page => (results.roadClickedBesideArc = await measure(page)),
     expect: found => { nothingLit(found); assert.equal(found.picked.length, 1); assert.deepEqual(found.openWork, [arcRing], 'the arc\'s ring stands on the top part its capability rolls onto'); },
   }, {
     name: 'the-library-gate-picked-close',
-    prepare: async ({ page, settle }) => {
-      await closeUp(page, settle, 4);
-      results.closeGate = await clickUntil(page, settle, 'gate', found => found.rings.length === 1);
+    prepare: async page => {
+      await closeUp(page, 4);
+      results.closeGate = await clickUntil(page, 'gate', found => found.rings.length === 1);
     },
-    measure: async ({ page }) => measure(page),
+    measure: async page => measure(page),
     expect: found => { assert.equal(found.rings.length, 1); assert.deepEqual(found.picked, [], 'a gate pick rings no capability'); assert.equal(found.litRoads, 0); },
-  }],
-});
+  }]);
 writeFileSync(path.join(captureOutput(pictures), 'measurements.json'), JSON.stringify(results, null, 1) + '\n');
 console.log(JSON.stringify(results));

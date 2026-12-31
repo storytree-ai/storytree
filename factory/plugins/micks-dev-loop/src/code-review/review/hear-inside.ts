@@ -189,10 +189,8 @@ async function startDoor(plan: Plan, loader: string, cli: readonly string[], hom
     },
     async stop() {
       keys.close();
-      child.kill("SIGTERM");
-      const patience = setTimeout(() => child.kill("SIGKILL"), 10_000);
+      child.kill("SIGKILL");
       await gone;
-      clearTimeout(patience);
     },
   };
 }

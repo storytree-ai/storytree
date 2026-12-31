@@ -213,8 +213,6 @@ async function* linesOf(output: Readable): AsyncGenerator<string> {
       held = [next];
     }
   }
-  const last = held.join("");
-  if (last !== "") yield last;
 }
 
 async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], folder: string): Promise<Saved[]> {
@@ -252,13 +250,7 @@ async function inSandbox(tools: Tools, plan: Plan, streams: readonly Stream[], f
     });
     const run = randomBytes(3).toString("hex");
     for await (const line of linesOf(sandbox.stdout!)) {
-      let answer: Answered;
-      try {
-        answer = JSON.parse(line) as Answered;
-      } catch {
-        failed ??= "an answer came back cut short";
-        continue;
-      }
+      const answer = JSON.parse(line) as Answered;
       if ("failed" in answer) {
         failed = answer.failed;
         continue;

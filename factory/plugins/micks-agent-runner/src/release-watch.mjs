@@ -427,9 +427,9 @@ async function answerStop({ dir, state, alarm, file, arc, name, subject, brief, 
     return;
   }
   const last = state.fixes.at(-1);
-  if (last?.refused && last.capability && last.holder) {
+  if (last?.refused && last.capability) {
     const board = await storytree?.(["noticeboard"]) ?? "";
-    if (board.split("\n").some((line) => /^\s*- capability /.test(line) && line.includes(` ${last.capability} `) && line.includes(` ${last.holder} `))) return;
+    if (board.split("\n").some((line) => /^\s*- capability /.test(line) && line.includes(` ${last.capability} `))) return;
   }
   const counted = state.fixes.filter((fix) => !fix.refused);
   const backoffs = state.fixes.filter((fix) => fix.refused);

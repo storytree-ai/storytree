@@ -1,7 +1,8 @@
 import { ANSWER_ROWS, type Library, type TitleHit } from "../../api/index.js";
 import { libraryNamed, PROJECT_INPUT } from "../../../knowledge/index.js";
 import { verb, VerbRefusal, type VerbContext } from "../../../verbs/verb.js";
-import { inProject } from "../../../records/index.js";
+import { inProject, type SchemaRecord } from "../../../records/index.js";
+import { contractNumber } from "../../../map/index.js";
 
 type LibraryContext = VerbContext<Library>;
 
@@ -111,4 +112,19 @@ export async function decisionNamed(library: Library, name: string): Promise<str
   const hit = await library.decisionNumbered(number);
   if (hit === null) throw new VerbRefusal(`no decision numbered ${number}${inProject(library.name)}`);
   return hit.id;
+}
+
+export async function contractsNumbered(library: Library, word: string): Promise<SchemaRecord<"contract">[]> {
+  if (contractNumber(word) !== word) return [];
+  return (await library.list("contract")).filter((contract) => contractNumber(contract.fields.title) === word);
+}
+
+export async function contractsListed(library: Library, number: string, contracts: readonly SchemaRecord<"contract">[]): Promise<string> {
+  const lines = await Promise.all(contracts.map(async ({ id, fields }) => {
+    const capability = fields.capability ?? ((await library.get(fields.edge!)) as SchemaRecord<"edge">).fields.from;
+    const owner = ((await library.get(capability)) as SchemaRecord<"capability">).fields.story;
+    const story = (await library.get(owner)) as SchemaRecord<"story">;
+    return `  ${id}  ${fields.title}  (story "${story.fields.title}", ${story.id})`;
+  }));
+  return [`${contracts.length} contracts carry the number ${number}:`, ...lines].join("\n");
 }

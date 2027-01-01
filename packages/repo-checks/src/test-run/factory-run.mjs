@@ -100,8 +100,8 @@ export async function runFactoryTests(factory, folder, env) {
         await start(command.args, command.env, results);
       }
     }
-    const reports = runs.map(({ xml }) => xml).filter((xml) => xml.includes("<testsuites"));
-    return { code: runs.find(({ code }) => code !== 0)?.code ?? 0, results: reports.length === 0 ? undefined : reports.flatMap((xml) => parseJunit(xml)) };
+    const whole = runs.every(({ xml }) => xml.includes("<testsuites"));
+    return { code: runs.find(({ code }) => code !== 0)?.code ?? 0, results: whole ? runs.flatMap(({ xml }) => parseJunit(xml)) : undefined };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

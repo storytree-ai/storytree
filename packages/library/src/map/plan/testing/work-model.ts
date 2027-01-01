@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
@@ -57,21 +56,6 @@ export const NO_STORY = "story_000000000000";
 export const NO_CAPABILITY = "capability_000000000000";
 
 export const UNSTORABLE = ["story_\u0000", "story_\uD83C"];
-
-export type Contract = (number: string, title: string, body: (library: Library) => Promise<void>) => void;
-
-export function contractOn(backend: Backend): Contract {
-  return (number, title, body) => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-}
 
 export async function assertCreated(
   transactions: Transactions,

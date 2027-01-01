@@ -334,7 +334,8 @@ test("12.29 · fyi list lists an unheard research report and each newer FYI abou
 });
 
 test("12.29 · fyi list lists each FYI about a research record on its own when what it shares is an answered note, and the other FYIs answering that note still fold into the newest of them, with research ones older than them, between them and newer", async (t) => {
-  const { library, act } = await fyiVerbs(t);
+  const { library, project, act } = await fyiVerbs(t);
+  await keepVoiceNotesIn(project, { [NOTE_A]: "question" });
   const researched = async (title: string) => (await library.writeKnowledge("research", { ...RESEARCH, title })).id;
   const [engines, mailers, hosts] = [await researched("Voice engines compared"), await researched("Mailers compared"), await researched("Hosts compared")];
   await library.markFyisHeard((await library.unheardFyis()).map(({ id }) => id));

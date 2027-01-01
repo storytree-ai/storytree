@@ -1401,6 +1401,133 @@ test("4.9 · the build writes a skill's files with only this session's edit when
   });
 });
 
+const SIBLINGS_LANDED = "Step one, the sibling's. Step two. Step three.";
+const MINE = "Outcome of Story author, mine";
+const ROLE_FILES = [".claude/agents/story-author.md", ".codex/agents/story-author.toml"];
+
+async function midMerge(t, { ownEdit }) {
+  const url = process.env.STORYTREE_TEST_PG_URL;
+  assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");
+  const env = ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CURSOR_CONVERSATION_ID", "PI_SESSION_ID"];
+  const saved = Object.fromEntries([...env, "STORYTREE_SESSION_ID"].map((name) => [name, process.env[name]]));
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  for (const name of env) delete process.env[name];
+  process.env.STORYTREE_SESSION_ID = "me";
+  useHome(t, "postgres");
+  const experiment = `t-${randomBytes(4).toString("hex")}`;
+  const project = `x-${experiment}-map-off`;
+  const settingsFile = path.join(process.env.STORYTREE_HOME, "settings.json");
+  const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+  writeFileSync(settingsFile, JSON.stringify({ ...settings, experiment: { name: experiment, arm: "map-off" } }));
+  const { openActivityLog, forgetProjectActivity } = await reach(storytree, "@storytree/session-management");
+
+  const owner = await connect({ url });
+  let library;
+  let log;
+  t.after(async () => {
+    await log?.close();
+    await library?.close();
+    await forgetProjectActivity(owner, project);
+    await dropTestDatabases([`storytree_${project}`]);
+    await owner.close();
+  });
+  library = await owner.openProject(project);
+  log = await openActivityLog(owner);
+  const role = await storyAuthor(library);
+
+  const root = mkdtempSync(path.join(tmpdir(), "guidance-mid-merge-"));
+  t.after(() => removeTemp(root));
+  const ahead = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+  const git = (date, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+  const write = (file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  const commit = (date, message) => {
+    git(date, "add", "-A");
+    git(date, "commit", "-qm", message);
+  };
+
+  git(ahead(-3600), "init", "-q", "-b", "main");
+  const base = expectedFiles(await readRoles(library), CLAUDE_MD);
+  for (const [file, text] of base) write(file, text);
+  write(".storytree/project.json", JSON.stringify({ project }));
+  commit(ahead(-3600), "base");
+  git(ahead(0), "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(ahead(0), "switch", "-q", "-c", "claude/increment-0123456789ab-x");
+
+  await library.editNote(role.id, { workflow: SIBLINGS_LANDED }, { actor: "session:sibling" });
+  const sibling = "claude/increment-aaaaaaaaaaa1-222222";
+  git(ahead(0), "switch", "-q", "-c", sibling, "main");
+  for (const [file, text] of expectedFiles(await readRoles(library), CLAUDE_MD)) write(file, text);
+  commit(ahead(0), "the sibling's build");
+  git(ahead(0), "switch", "-q", "main");
+  git(ahead(60), "merge", "-q", "--no-ff", "-m", `Merge pull request #2009 from storytree-ai/${sibling}`, sibling);
+  git(ahead(60), "update-ref", "refs/remotes/origin/main", "HEAD");
+  await log.append(project, { folder: root, session: "sibling", harness: "claude-code", source: "tool", kind: "claimed", increment: "increment_aaaaaaaaaaa1", reason: "driving it" });
+  git(ahead(0), "switch", "-q", "claude/increment-0123456789ab-x");
+
+  const before = new Map(ROLE_FILES.map((file) => [file, ownEdit ? base.get(file).replace("Outcome of Story author", MINE) : base.get(file)]));
+  if (ownEdit) {
+    await library.editNote(role.id, { outcome: MINE }, { actor: "session:me" });
+    for (const [file, text] of before) write(file, text);
+  } else write("README.md", "the branch's own work\n");
+  commit(ahead(0), "the branch's work");
+
+  const merge = () => {
+    git(ahead(0), "merge", "-q", "--no-commit", "--no-ff", "origin/main");
+    git(ahead(0), "rev-parse", "-q", "--verify", "MERGE_HEAD");
+  };
+  const putBack = () => {
+    const later = new Date(Date.now() + 60_000);
+    for (const [file, text] of before) {
+      write(file, text);
+      utimesSync(path.join(root, file), later, later);
+    }
+  };
+  return { root, library, role, merge, putBack };
+}
+
+function assertCheckFails(root) {
+  const check = runScript("build-guidance.mjs", root, "--check");
+  assert.equal(check.ok, false, `the check fails files holding the text main replaced:\n${check.said}`);
+  for (const file of ROLE_FILES) assert.ok(check.said.includes(`stale: ${file} (`), `${file} is this branch's own drift:\n${check.said}`);
+}
+
+test("4.14 · with a merge of origin/main uncommitted, the build keeps another session's role edit landed on main beside this branch's own edit of the same role, and the check then passes", async (t) => {
+  const { root, merge } = await midMerge(t, { ownEdit: true });
+  merge();
+  const build = runScript("build-guidance.mjs", root);
+  assert.ok(build.ok, build.said);
+  for (const file of ROLE_FILES) {
+    const built = readFileSync(path.join(root, file), "utf8");
+    assert.ok(built.includes(SIBLINGS_LANDED), `${file} keeps the edit landed on main:\n${built}\n${build.said}`);
+    assert.ok(built.includes(MINE), `${file} keeps this branch's own edit:\n${built}`);
+  }
+  const check = runScript("build-guidance.mjs", root, "--check");
+  assert.ok(check.ok, check.said);
+});
+
+test("4.14 · with a merge of origin/main uncommitted, the check fails role files put back to this branch's own text from before the merge, which lacks the edit landed on main", async (t) => {
+  const { root, merge, putBack } = await midMerge(t, { ownEdit: true });
+  merge();
+  putBack();
+  assertCheckFails(root);
+});
+
+test("4.14 · with a merge of origin/main uncommitted, the check fails role files put back word for word to their text from before the merge, although a third session's unlanded edit is to the same role", async (t) => {
+  const { root, library, role, merge, putBack } = await midMerge(t, { ownEdit: false });
+  await library.editNote(role.id, { role: "Role of Story author, the third's" }, { actor: "session:third" });
+  merge();
+  putBack();
+  assertCheckFails(root);
+});
+
 async function withLibrary(body) {
   const url = process.env.STORYTREE_TEST_PG_URL;
   assert.ok(url, "STORYTREE_TEST_PG_URL is not set: run these tests through `pnpm test`, which starts a local Postgres");

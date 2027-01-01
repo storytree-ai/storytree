@@ -1748,7 +1748,7 @@ test("18.5 · `quality take` from the main checkout with no --checkout or --retu
         savedBrief(briefed.text);
         writeFileSync(back, JSON.stringify({
           review: 1,
-          checks: [{ check: plan.tautology, tripped: false }, { check: plan.skips, tripped: false }, { check: "out-of-kind", tripped: false }],
+          checks: [{ check: plan.tautology, tripped: false }, { check: plan.skips, tripped: false }, { check: "out-of-kind", tripped: false }, { check: "unnamed-defect", tripped: false }],
           contracts: [{ contract: plan.contract, touched: false }],
         }));
 

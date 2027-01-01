@@ -3692,8 +3692,8 @@ test("15.34 · a test slice's brief holds only the diff of test-code paths, the 
       assert.deepEqual([coded.slice, filesOf(coded.diff)], ["code", ["packages/library/src/a.ts", "packages/visitor-can-sign-up/src/form.ts"]]);
 
       assert.deepEqual(whole.checks.map(({ id }) => id), [...checks, code].sort());
-      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND].sort());
-      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND].sort());
+      assert.deepEqual(tested.checks.map(({ id }) => id).sort(), [...checks, qa.OUT_OF_KIND, "unnamed-defect"].sort());
+      assert.deepEqual(coded.checks.map(({ id }) => id).sort(), [code, qa.OUT_OF_KIND, "unnamed-defect"].sort());
 
       for (const brief of [whole, tested, coded]) assert.deepEqual(brief.contracts.map(({ id }) => id), contracts);
 
@@ -3913,6 +3913,143 @@ test("15.80 · a return of each slice, or of none, leaving the rules check unans
       await ledger.answer(library.name, taken.hits[0]!.id, { answer: "fixed" });
       assert.deepEqual((await standingOf(reviews, library, increment)).standing, [], `the ${slice} breach is answered`);
     }
+  });
+});
+
+const UNNAMED = "unnamed-defect";
+
+const DEFECT = "the latest of the times is read by spreading the whole list into Math.max";
+
+const FAILS = "a list of 200,000 times, which throws RangeError";
+
+const DEFECT_WITH_FAILURE = new RegExp(`^${DEFECT}[\\s\\S]*${FAILS}$`);
+
+const DEFECT_PLACES = {
+  code: { file: "packages/library/src/a.ts", line: 1, agent: "builder" },
+  test: { file: COVERING, line: 1, agent: "test-writer" },
+} as const;
+
+const DEFECT_SLICES = ["code", "test"] as const;
+
+function defectReturn(brief: Brief, slice: (typeof DEFECT_SLICES)[number]): ReviewReturn {
+  assert.ok(brief.checks.some(({ id }) => id === UNNAMED), `the ${slice} brief asks ${UNNAMED}: ${brief.checks.map(({ id }) => id).join(", ")}`);
+  const { file, line } = DEFECT_PLACES[slice];
+  return sliceReturn(brief, { [UNNAMED]: [{ file, line, found: DEFECT, fails: FAILS }] });
+}
+
+test("15.107 · a code slice's brief and a test slice's each ask one unnamed-defect check, for a defect no other check names, never a preference, with its file, line and `fails`; a whole change's brief and a plan's ask none", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    await codeCheck(library);
+    const reviews = await openReviews(storytree);
+    const asked = (brief: Brief) => brief.checks.filter(({ id }) => id === UNNAMED);
+
+    for (const slice of DEFECT_SLICES) {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, slice), DIFF);
+      assert.equal(asked(brief).length, 1, `the ${slice} slice's brief asks ${UNNAMED} once: ${brief.checks.map(({ id }) => id).join(", ")}`);
+      const { question } = asked(brief)[0]!;
+      for (const said of [/\bno other check\b/i, /\bprefer/i, /\bfile\b/i, /\bline\b/i, /"fails"/]) assert.match(question, said, `the ${slice} slice's question`);
+      assert.ok(briefText(brief).includes(question), `the ${slice} slice's brief text asks it:\n${briefText(brief)}`);
+    }
+
+    assert.deepEqual(asked(await reviews.brief(library, increment, DIFF)), [], "a whole change's brief");
+    assert.deepEqual(asked(await reviews.brief(library, qa.sliceChange(increment, "plan"), "")), [], "a plan's brief");
+  });
+});
+
+test("15.107 · a code or test slice's return leaving unnamed-defect unanswered, or holding a hit of it with no `fails` or one that says nothing, is refused naming it, recording nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+
+    for (const slice of DEFECT_SLICES) {
+      const change = qa.sliceChange(increment, slice);
+      const brief = await reviews.brief(library, change, DIFF);
+      assert.ok(brief.checks.some(({ id }) => id === UNNAMED), `the ${slice} brief asks ${UNNAMED}`);
+      const clear = sliceReturn(brief);
+      const { file, line } = DEFECT_PLACES[slice];
+      const bare = { file, line, found: DEFECT };
+      const full = { file, line: line + 1, found: DEFECT, fails: FAILS };
+      const before = await ledger.rows(library.name);
+
+      await assert.rejects(reviews.take(library.name, change, { ...clear, checks: clear.checks.filter(({ check }) => check !== UNNAMED) }), (error: Error) => /refused/.test(error.message) && error.message.includes(`check ${UNNAMED} `), `the ${slice} return leaving it out`);
+      for (const hits of [[bare], [{ ...bare, fails: "" }], [{ ...bare, fails: "   " }], [{ ...bare, fails: 200_000 }], [full, bare]]) {
+        await assert.rejects(reviews.take(library.name, change, sliceReturn(brief, { [UNNAMED]: hits })), (error: Error) => /refused/.test(error.message) && new RegExp(`${UNNAMED}[^\\n]*"fails"`).test(error.message), `the ${slice} return with ${JSON.stringify(hits)}`);
+      }
+      assert.deepEqual(await ledger.rows(library.name), before);
+
+      assert.deepEqual((await reviews.take(library.name, change, clear)).hits, [], `the ${slice} brief still awaits its return`);
+    }
+  });
+});
+
+test("15.107 · a hit of unnamed-defect saying how the code fails is recorded, its words what was found and ending with that, stands until it is answered, and the ledger counts it on a line of its own", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+
+    for (const slice of DEFECT_SLICES) {
+      const change = qa.sliceChange(increment, slice);
+      const brief = await reviews.brief(library, change, DIFF);
+      const taken = await reviews.take(library.name, change, defectReturn(brief, slice));
+
+      assert.deepEqual(taken.hits.map(({ check, file, line, agent }) => ({ check, file, line, agent })), [{ check: UNNAMED, ...DEFECT_PLACES[slice] }], `the ${slice} review's hit`);
+      assert.match(taken.hits[0]!.found!, DEFECT_WITH_FAILURE, `the ${slice} hit's words`);
+      const { standing } = await standingOf(reviews, library, increment);
+      assert.deepEqual(standing.map(({ id }) => id), [taken.hits[0]!.id], `the ${slice} hit stands`);
+      assert.match(standingText(standing), new RegExp(`hit ${taken.hits[0]!.id}  ${UNNAMED}  .*unanswered`));
+
+      await ledger.answer(library.name, taken.hits[0]!.id, { answer: "fixed" });
+      assert.deepEqual((await standingOf(reviews, library, increment)).standing, [], `the ${slice} hit is answered`);
+    }
+
+    const listing = (await registeredTools().quality_ledger!({}, { library, storytree, project: library.name })).text.split("\n");
+    assert.deepEqual(listing.filter((line) => line.includes(UNNAMED)), [
+      `  ${UNNAMED}  forest-world  ran 2, 1 hit (1 fixed, 0 rejected, 0 unanswered)`,
+      `  ${UNNAMED}  library  ran 2, 1 hit (1 fixed, 0 rejected, 0 unanswered)`,
+    ]);
+    assert.deepEqual((await ledger.reading(library.name)).filter(({ check, hits }) => check !== UNNAMED && hits > 0), [], "no other check counts its hits");
+  });
+});
+
+test("15.107 · the quality_take tool's input keeps a hit's `fails`, so a return through the tool is taken and its words end with it", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const tools: Record<string, (args: object, call: { library: Library; storytree: typeof storytree; project: string }) => Promise<{ text: string }>> = {};
+    const inputs: Record<string, { parse(args: object): object }> = {};
+    qualityTools().registerTools!((name, _description, input, act) => { tools[name] = act as never; inputs[name] = input as never; });
+
+    for (const slice of DEFECT_SLICES) {
+      const brief = await reviews.brief(library, qa.sliceChange(increment, slice), DIFF);
+      const given = inputs.quality_take!.parse({ increment, slice, return: defectReturn(brief, slice) });
+      const { text } = await tools.quality_take!(given, { library, storytree, project: library.name });
+      assert.match(text, new RegExp(`^Recorded review ${increment}/${slice}#1: `), text);
+    }
+
+    const { hits } = await ledger.rows(library.name);
+    assert.deepEqual(hits.map(({ check, slice }) => ({ check, slice })), DEFECT_SLICES.map((slice) => ({ check: UNNAMED, slice })));
+    for (const { slice, found } of hits) assert.match(found!, DEFECT_WITH_FAILURE, `the ${slice} hit's words`);
+  });
+});
+
+test("15.30 · a return repeating word for word one taken for an earlier review, with an unnamed-defect hit of that review answered fixed since, is refused as left from that review, recording nothing", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await openLedger(storytree);
+    const change = qa.sliceChange(increment, "code");
+    const first = defectReturn(await reviews.brief(library, change, DIFF), "code");
+    const [hit] = (await reviews.take(library.name, change, first)).hits;
+
+    await ledger.answer(library.name, hit!.id, { answer: "fixed" });
+    await reviews.brief(library, change, `${DIFF}\n+export const b = 2;`);
+    const before = await ledger.rows(library.name);
+    await assert.rejects(reviews.take(library.name, change, { ...first, review: 2 }), /review 1's return word for word, hits already answered fixed/);
+    assert.deepEqual(await ledger.rows(library.name), before);
   });
 });
 

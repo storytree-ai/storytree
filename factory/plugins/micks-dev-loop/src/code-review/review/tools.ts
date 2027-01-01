@@ -20,6 +20,7 @@ const reviewReturn = z.object({
     file: z.string().optional().describe("The file the hit is in; a plan hit names none"), line: z.number().optional().describe("The line the hit is on; a plan hit names none"), found: z.string(),
     part: z.string().optional().describe("The check's part on trial the hit falls under, as the brief names it, when it does; for a plan hit, the part of the plan it is on: body, contracts, capabilities, rules, waits or done"),
     to: z.string().optional().describe("For an out-of-kind hit: the agent it goes to, builder or test-writer; for a plan hit, the planner, or left out"),
+    fails: z.string().optional().describe("For an unnamed-defect hit: the input or state that makes the code fail"),
   })).optional() })).describe("Every check in the brief: tripped or not, and where tripped each file, line, what was found, and the part on trial it falls under; or unverified, and why it could not be run"),
   contracts: z.array(z.object({
     contract: z.string(), met: z.boolean().optional().describe("Whether the change does what the contract says; never given by the test slice's return"), why: z.string().optional(),

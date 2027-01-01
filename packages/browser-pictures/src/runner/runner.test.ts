@@ -11,6 +11,8 @@ import { browserTests } from "./index.js";
 import { parseXml, testcases } from "../testing/junit-read.js";
 import { config, filesUnder, fixtureFolder, NO_BROWSER_NAMED, once, playwrightTest, runnerCommand, testFile, testSource, write } from "../testing/playwright-run.js";
 
+setTimeout(() => process.exit(), 600_000).unref();
+
 const made: string[] = [];
 after(async () => { for (const folder of made) await removeTemp(folder); });
 

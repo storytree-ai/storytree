@@ -1616,7 +1616,7 @@
     },
     {
       "title": "40 · A reviewed script prepares the pool's own user and the token helper",
-      "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/pool-user/install.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units live beside the installer in box/pool-user, with box/pool-user/capability.json mapping this folder to capability 40. box/pool-user/install.test.mjs and the README cover it. Public deploy-key text is the only key material printed; private keys, passwords and tokens never are. (research_03d90776c578, arc_53833ac00639)",
+      "description": "One reviewed root command for Mick's first sudo sitting, modelled on voice's confine.sh: box/pool-user/install.sh prepares the pool's own user and calls box/token-helper/install.sh, but does not move or cut over the running pool; the second sudo sitting performs cutover. Supporting fixed backup-status export files/units live beside the installer in box/pool-user, with box/pool-user/capability.json mapping this folder to capability 40. box/pool-user/install.test.mjs and the README cover it. The script prints public-key file paths only: never public or private key contents, passwords or tokens. (research_03d90776c578, arc_53833ac00639)",
       "proposed": false,
       "dependsOn": [
         "capability_5fd2585c7ef1"
@@ -1624,7 +1624,7 @@
       "contracts": [
         {
           "title": "40.1 · Setup is dry-run-first and fail-closed, with --apply performing only the printed ordered plan",
-          "description": "Without --apply, box/pool-user/install.sh prints its ordered command plan and mutates nothing; --apply performs that same plan in order. Malformed arguments or missing prerequisites refuse before any mutation. Output never prints a secret value: public deploy-key text is the only key material printed, and private keys, passwords and tokens never are.",
+          "description": "Without --apply, box/pool-user/install.sh prints its ordered command plan and mutates nothing; --apply performs that same plan in order. Malformed arguments or missing prerequisites refuse before any mutation. Key-related output is public-key file paths only; public and private key contents, passwords and tokens are never printed.",
           "proof": {
             "by": "test-criterion",
             "reason": "Recording command stand-ins can compare dry and applied plans, verify pre-mutation refusals and inspect output for secret values."
@@ -1639,8 +1639,8 @@
           }
         },
         {
-          "title": "40.3 · Apply prepares the pool user's complete confined working environment without overwriting existing configuration or secrets",
-          "description": "Apply prepares the pool user's system account and group, subordinate uid/gid ranges, own Node, pnpm and Claude, deploy keys and ssh aliases, the six configured project clones plus the factory clone and link, work and lanes folders, library and study-role sign-ins, and restrictive permissions. Existing configuration and secrets survive a rerun unchanged.",
+          "title": "40.3 · Apply prepares the pool user's confined working environment with newly generated sign-ins",
+          "description": "Apply prepares the pool user's system account and group, subordinate uid/gid ranges, own Node, pnpm and Claude, newly generated deploy keys and ssh aliases, the six configured project clones plus the factory clone and link, work and lanes folders, and restrictive permissions. It runs SET ROLE storytree_library to make a newly generated storytree_agents library role and sign-in, and generates a new study-role sign-in. No existing engine, cloud or evidence credential is copied; their replacement belongs to the later rehearsal and cutover work. Existing new-user configuration and credentials survive a rerun unchanged.",
           "proof": {
             "by": "test-criterion",
             "reason": "A throwaway machine or container can expose each account, clone, sign-in, folder and permission for inspection before and after a rerun."

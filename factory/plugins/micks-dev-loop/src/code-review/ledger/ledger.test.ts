@@ -11,6 +11,7 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import { forgetProjectActivity, openActivityLog } from "@storytree/session-management";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import { testServerUrl, withConnections, withLibrary } from "../testing/pg.js";
@@ -247,7 +248,7 @@ test("16.4 · `quality ledger` on the command line gives the ledger reading the 
     const ledger = await openLedger(storytree);
     await ledger.record({ project: library.name, review: "r1", packages: ["library"], ran: [{ check: "check_a", hits: [{ package: "library", file: "a.ts", line: 1 }] }] });
     const story = await library.addStory({ title: "Reviewing" });
-    const arc = await library.createArc({ title: "Reviewing", intent: "Review", endState: "Reviewed", stories: [story.id] });
+    const arc = await workRecords(library).createArc({ title: "Reviewing", intent: "Review", endState: "Reviewed", stories: [story.id] });
     const principle = await library.writeKnowledge("principle", { title: "Test creation principles", description: "How a test earns its place.", statement: "A test fails if its behaviour is removed.", why: "A test that cannot fail protects nothing.", howToApply: "Delete the behaviour and watch the test fail." });
     const check = await library.writeKnowledge("check", { title: "Tautological expected value", description: "Expected values computed as the code computes them.", question: "Is any expected value computed the way the code computes it?", enforces: [principle.id] });
     await qa.graduate(library, check.id, { part: "the same call on both sides of an equality", enforcedBy: "self-equal-assertion", arc: arc.id });

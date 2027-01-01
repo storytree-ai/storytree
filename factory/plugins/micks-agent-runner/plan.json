@@ -605,8 +605,8 @@
           }
         },
         {
-          "title": "19.2 · A release or nightly fix session's claim back-off counts nothing and retries after the holder releases the capability",
-          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly [week-behind|captures]]`: `--nightly` alone names the macOS nightly's stop, a name after it that nightly's, and a name no nightly has is refused and recorded nowhere. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while the latest back-off's holder still holds that capability on the noticeboard no next fix starts, and once that claim clears one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
+          "title": "19.2 · A release or nightly fix session's claim back-off counts nothing and retries once no session holds the capability",
+          "description": "A release or nightly fix session's brief says to record a claim back-off with `watch.mjs release-fix --refused --capability <capability> --holder <session> [--nightly [week-behind|captures]]`: `--nightly` alone names the macOS nightly's stop, a name after it that nightly's, and a name no nightly has is refused and recorded nowhere. That records the contested capability, holder and refusal time on the stop's latest fix. Only fixes not so refused count toward the stop's fix limit and its brief's `n of limit`; while any session holds the latest back-off's capability on the noticeboard no next fix starts, whoever held it when the fix was refused, and once no session holds it one starts. When the counted fixes reach the limit, the owner question (4.17, 13.3) lists them apart from the back-offs, naming each back-off's capability, holder and log. A new release or green nightly still forgets its stop. (ADR-1443 D1, D3)",
           "proof": {
             "by": "test-criterion",
             "reason": "Tests can record release and nightly back-offs, vary the noticeboard, and check the retry, counted limit and owner question."
@@ -848,7 +848,7 @@
       "contracts": [
         {
           "title": "23.1 · storytree loads Mick's agent runner in agent-pool's place: the base's two services under their names, and its ./launch and ./runner as the interface's entries",
-          "description": "With agent-pool switched off and micks-agent-runner named as its stand-in, storytree's plugin loader reads this plugin's manifest: the dispatcher and watcher services under the base's names, and ./launch and ./runner as the declared interface's entries (ADR-1216 D3, D4). Was the base's 3.33 in this plugin's copy.",
+          "description": "With agent-pool switched off and micks-agent-runner named as its stand-in, storytree's plugin loader reads this plugin's manifest: the dispatcher and watcher services under the base's names, and ./launch and ./runner as the declared interface's entries (ADR-1216 D3, D4). Was the base's 3.33 in this plugin's copy. Beside them the manifest declares services of the plugin's own, which the base has not: project-ci (38.1).",
           "proof": {
             "by": "test-criterion",
             "reason": "A test can load the plugin as the part's stand-in and check its services and interface entries."
@@ -1482,6 +1482,22 @@
           "proof": {
             "by": "test-criterion",
             "reason": "A test reads the requests a look sent the stand-in, its assertion checked against the key, over a listing of two pages, whole and cut short."
+          }
+        }
+      ]
+    },
+    {
+      "title": "38 · The Mint box reads each built project's CI on a schedule",
+      "description": "Every project the box builds has its newest finished main-branch CI run read into its verified health with no map open and nobody running `storytree health ci` (narrowing ADR-1688 D4 on Mick's word of 2026-12-29). The reading itself is storytree's (CI health's contract 3.32); this part names the projects, signs in and runs it.\n\nsrc/project-ci.mjs, the service `project-ci`, run every 5 minutes by the service host once the box's settings turn it on.",
+      "proposed": false,
+      "dependsOn": [],
+      "contracts": [
+        {
+          "title": "38.1 · The project-ci service, every five minutes, reads the CI of every project in the pool configuration that names a checkout, signed in to GitHub as the watcher is, and says in its log what it read and what failed",
+          "description": "Its projects are the pool configuration's that name a checkout, so storytree's own entry is not read. gh runs through box/gh with the App's token, as the watcher's does, and no new secret is added. The library server is the one the machine is set to; a project it holds no library for is said and none is made, and a project's library is opened only when there is a run to read. The last run read is kept in project-ci.json in the lanes folder under the server, project and database identity it was read into, so the next turn, a new process, does not read it again, while another server or a recreated library is read afresh.",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "a pool configuration, a stand-in gh and a test library show which projects are asked for, under which sign-in, and what is said and written"
           }
         }
       ]

@@ -218,6 +218,9 @@ importers:
       '@storytree/base-dev-loop':
         specifier: workspace:*
         version: link:../../../packages/base-dev-loop
+      '@storytree/ci-health':
+        specifier: workspace:*
+        version: link:../../../packages/ci-health
       '@storytree/claude-code-mod':
         specifier: workspace:*
         version: link:../../../packages/claude-code-mod
@@ -252,6 +255,9 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
     devDependencies:
+      '@storytree/contract-health':
+        specifier: workspace:*
+        version: link:../../../packages/contract-health
       '@storytree/property-checks':
         specifier: workspace:*
         version: link:../../../packages/property-checks

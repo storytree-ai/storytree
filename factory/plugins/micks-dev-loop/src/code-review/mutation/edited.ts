@@ -44,6 +44,7 @@ type Statement = { type: string; start: number; end: number; source?: { value: s
 const ADDED = new Set(["ImportDeclaration", "VariableDeclaration", "FunctionDeclaration", "ClassDeclaration", "TSTypeAliasDeclaration", "TSInterfaceDeclaration"]);
 const TEST_CALLS = new Set(["test", "it", "describe", "suite"]);
 const NEW_FAILS = "its new version fails with nothing broken";
+const UNNAMED = "its test run could not name the tests that passed";
 
 export const STANDS_WHOLE = "no break can be weakened: every top-level statement of its version before the change stands unchanged in the new one, which only adds tests, imports and declarations";
 
@@ -270,7 +271,8 @@ async function judgeBreaks(at: Judging, env: NodeJS.ProcessEnv, some: readonly B
     if (verdict === "timedOut") {
       if (at.left() <= 0) skip();
       else caught++;
-    } else if (verdict === "unnamed" || verdict === "outOfTime") skip();
+    } else if (verdict === "unnamed") skip(UNNAMED);
+    else if (verdict === "outOfTime") skip();
     else if (verdict === "unjudged") skip(NEW_FAILS);
     else if (verdict.caught.length > 0) {
       caught++;
@@ -296,7 +298,7 @@ export async function judgeEdited(at: Judging, test: string, line: number, old: 
     const holding = selection === undefined || selection.added.length > 0 ? [before, test, ...moved] : [before];
     const unbroken = await at.run(at.copy, holding, at.left(), env, { probe: probeOf(at.root, breaksIn), ...(selection === undefined ? {} : { names }) });
     if (unbroken.timedOut && at.left() <= 0) return none(OUT_OF_TIME);
-    if (unbroken.passing === undefined) return none("its test run could not name the tests that passed");
+    if (unbroken.passing === undefined) return none(UNNAMED);
     const oldPassing = passingIn(before, unbroken.passing)!;
     const ownPassing = passingIn(test, unbroken.passing)!;
     const newPassing = [test, ...moved].flatMap((file) => passingIn(file, unbroken.passing)!);

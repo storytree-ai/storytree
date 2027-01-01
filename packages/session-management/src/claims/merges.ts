@@ -165,7 +165,7 @@ const OPEN_PAGES = 10;
 export const ghAllOpenPulls: AllOpenPulls = (folder) => allOpenPullsThrough("gh")(folder);
 
 export const allOpenPullsThrough = (command: string, prefix: readonly string[] = []): AllOpenPulls => async (folder) => {
-  const query = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number headRefName isDraft isInMergeQueue isCrossRepository headRepository{nameWithOwner} mergeQueueEntry{enqueuedAt state} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{... on CheckRun{conclusion startedAt completedAt checkSuite{id conclusion}} ... on StatusContext{state}}}}}}}}}}}";
+  const query = "query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){nameWithOwner pullRequests(states:OPEN,first:100,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{number headRefName isDraft isInMergeQueue isCrossRepository headRepository{nameWithOwner} mergeQueueEntry{enqueuedAt state} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){pageInfo{hasNextPage} nodes{... on CheckRun{conclusion startedAt completedAt checkSuite{id conclusion workflowRun{event runNumber workflow{id}}}} ... on StatusContext{state}}}}}}}}}}}";
   const byBranch = new Map<string, OpenPull>();
   let after: string | undefined;
   for (let page = 0; page < OPEN_PAGES; page++) {
@@ -182,7 +182,7 @@ export const allOpenPullsThrough = (command: string, prefix: readonly string[] =
         if (typeof pull?.number !== "number" || typeof pull?.headRefName !== "string" || byBranch.has(pull.headRefName)) continue;
         const rollup = pull.commits?.nodes?.[0]?.commit?.statusCheckRollup;
         const summed = CHECKS[rollup?.state ?? ""];
-        const checks = summed === "failing" && onlyCutOff(rollup?.contexts) ? "pending" : summed;
+        const checks = summed === "failing" ? readFailing(rollup?.contexts) : summed;
         byBranch.set(pull.headRefName, { number: pull.number, draft: pull.isDraft === true, ...(checks === undefined ? {} : { checks }), queued: pull.isInMergeQueue === true, ...ciTimes(rollup?.contexts?.nodes, pull.mergeQueueEntry) });
       }
       if (!pageInfo.hasNextPage) return byBranch;
@@ -195,18 +195,37 @@ export const allOpenPullsThrough = (command: string, prefix: readonly string[] =
   return undefined;
 };
 
-type Check = { conclusion?: unknown; state?: unknown; startedAt?: unknown; completedAt?: unknown; checkSuite?: { id?: unknown; conclusion?: unknown } | null };
+type Run = { event?: unknown; runNumber?: unknown; workflow?: { id?: unknown } | null };
+
+type Check = { conclusion?: unknown; state?: unknown; startedAt?: unknown; completedAt?: unknown; checkSuite?: { id?: unknown; conclusion?: unknown; workflowRun?: Run | null } | null };
 
 const BROKEN: ReadonlySet<unknown> = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]);
 
-function onlyCutOff(contexts: { pageInfo?: { hasNextPage?: unknown }; nodes?: unknown } | undefined): boolean {
-  if (contexts?.pageInfo?.hasNextPage !== false || !Array.isArray(contexts.nodes)) return false;
-  const checks = contexts.nodes.filter((check): check is Check => typeof check === "object" && check !== null);
+function unreplaced(checks: readonly Check[]): Check[] {
+  const workflowOf = (run: Run) => JSON.stringify([run.workflow?.id, run.event]);
+  const newest = new Map<string, number>();
+  for (const check of checks) {
+    const run = check.checkSuite?.workflowRun;
+    if (run && check.conclusion !== "SKIPPED") newest.set(workflowOf(run), Math.max(Number(run.runNumber), newest.get(workflowOf(run)) ?? 0));
+  }
+  return checks.filter((check) => {
+    const run = check.checkSuite?.workflowRun;
+    return !run || Number(run.runNumber) >= (newest.get(workflowOf(run)) ?? 0);
+  });
+}
+
+function readFailing(contexts: { pageInfo?: { hasNextPage?: unknown }; nodes?: unknown } | undefined): NonNullable<OpenPull["checks"]> {
+  if (contexts?.pageInfo?.hasNextPage !== false || !Array.isArray(contexts.nodes)) return "failing";
+  const listed = contexts.nodes.filter((check): check is Check => typeof check === "object" && check !== null);
+  const checks = unreplaced(listed);
   const followsCutOff = (check: Check) => check.checkSuite?.conclusion === "CANCELLED" && checks.some((other) =>
     other.conclusion === "CANCELLED" && other.checkSuite?.id === check.checkSuite?.id && Date.parse(String(check.startedAt)) > Date.parse(String(other.completedAt)));
   const broke = (check: Check) => check.state === "FAILURE" || check.state === "ERROR"
     || (BROKEN.has(check.conclusion) && !(check.conclusion === "FAILURE" && followsCutOff(check)));
-  return checks.some((check) => check.conclusion === "CANCELLED" || check.conclusion === "STALE") && !checks.some(broke);
+  if (checks.some(broke)) return "failing";
+  if (checks.some((check) => check.conclusion === "CANCELLED" || check.conclusion === "STALE")) return "pending";
+  if (checks.length === listed.length) return "failing";
+  return checks.some((check) => check.conclusion === null || check.state === "PENDING" || check.state === "EXPECTED") ? "pending" : "passing";
 }
 
 function ciTimes(contexts: unknown, entry: { enqueuedAt?: unknown; state?: unknown } | null | undefined): Pick<OpenPull, "checksSince" | "queuedSince" | "queueWaiting"> {

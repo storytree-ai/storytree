@@ -52,9 +52,10 @@ test("39.7 · with no ssh and no pool configuration of its own, the shipped hand
   assert.match(stdout, /claims held for the pull request/, text);
 
   const library = (await ran()).filter(([name]) => name === "pnpm").map(([, ...args]) => args);
-  assert.equal(library.length, 3, `${text}\n${JSON.stringify(library)}`);
-  const [preflight, wait, hold] = library;
+  const preflight = library.shift();
   assert.deepEqual(preflight, ["-s", "storytree", "health", "contracts", INCREMENT, "--commit", HEAD]);
+  assert.equal(library.length, 2, `${text}\n${JSON.stringify(library)}`);
+  const [wait, hold] = library;
   assert.deepEqual(wait.slice(0, 9), ["-s", "storytree", "arc", "increment", "wait", INCREMENT, "--for", "event", "--note"]);
   assert.match(wait[9], new RegExp(`^PR #41 is open and green and handed to the [^,]*watcher through the library by session ${SESSION}, `));
   assert.deepEqual(hold, ["-s", "storytree", "workspace", "hold", "41", "--holder", SESSION, "--branch", BRANCH, "--increment", INCREMENT]);

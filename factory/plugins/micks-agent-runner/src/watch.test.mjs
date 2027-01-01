@@ -61,7 +61,7 @@ const suite = (slug, { runs = 0, status = "QUEUED", conclusion = null, run = nul
 const appSuites = [suite("claude"), suite("storytree-automation")];
 const stuckSuites = [...appSuites, suite("github-actions", { runs: 1, status: "COMPLETED", conclusion: "STARTUP_FAILURE", run: 47900715986 }), suite("github-actions", { run: 47900813863 })];
 
-const view = (pr, { cross = false, owner = "storytree-ai" } = {}) => ({ headRefName: `claude/pr-${pr}`, isCrossRepository: cross, headRepository: { name: "storytree" }, headRepositoryOwner: { login: owner } });
+const view = (pr, { cross = false, owner = "storytree-ai" } = {}) => ({ headRefName: `claude/pr-${pr}`, headRefOid: "0123456789abcdef0123456789abcdef01234567", isCrossRepository: cross, headRepository: { name: "storytree" }, headRepositoryOwner: { login: owner } });
 const failed = { __typename: "CheckRun", name: "verify on Windows", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://ci/run/9" };
 const passed = { __typename: "CheckRun", name: "verify", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://ci/run/8" };
 const sibling = { ...passed, name: "capability list" };
@@ -1508,9 +1508,10 @@ test("4.24 · a hand-over from another machine runs on the configured machine, i
   await writeFile(join(home, "agent-pool.json"), JSON.stringify({ lanes: join(home, "lanes") }));
   const lines = [], written = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: join(home, "agent-pool.json") }, onBox: false, session: SESSION,
-    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }), here: async (args) => { written.push(args); return ""; } }), 0);
+    out: (line) => lines.push(line), ownViewOf: async () => view(41), here: async (args) => { written.push(args); return ""; } }), 0);
   assert.match(lines.join("\n"), /names no machine to hand over to .*; handed over through the library instead/);
-  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_one", "--commit"], ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+  assert.deepEqual(written.shift(), ["health", "contracts", "increment_one", "--commit", view(41).headRefOid], "the health preflight uses the pull request's head");
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
 });
 
 test("14.20 · a hand-over from another machine, on Mick's box configuration, runs the box's watcher from its storytree checkout at factory/plugins/micks-agent-runner/src/watch.mjs, where this checkout holds the watcher", async () => {
@@ -1531,10 +1532,11 @@ test("4.30 · a hand-over that finds no machine names the file to set it in, and
   const lines = [], started = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "win32",
     exec: async (command, args) => { started.push([command, ...args]); return { stdout: "" }; },
-    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }) }), 0);
+    out: (line) => lines.push(line), ownViewOf: async () => view(41) }), 0);
   assert.ok(lines.join("\n").includes(`names no machine to hand over to (set "machine" and "machineCheckout" in ${file})`), lines.join("\n"));
+  assert.deepEqual(started.shift(), [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one", "--commit", view(41).headRefOid],
+    "the health preflight also starts storytree through node");
   assert.deepEqual(started.map((command) => command.slice(0, 7)), [
-    [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "arc", "increment", "wait"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
 });
@@ -3082,13 +3084,15 @@ test("4.49 · a hand-over of another project's increment records that project's 
   b.options.storytree = async (args, project) => { b.calls.push(args); where.push(project); return ""; };
   const lines = [];
   const handBox = { dir: b.dir, now: b.options.now, out: (line) => lines.push(line), storytree: b.options.storytree,
-    viewOf: async (pr, repo) => { viewed.push(repo); return { ...view(pr), headRefOid: `head-${pr}`, headRepository: { name: repo.split("/")[1] } }; },
+    viewOf: async (pr, repo) => { viewed.push(repo); return { ...view(pr), headRepository: { name: repo.split("/")[1] } }; },
     ownerOf: async (increment) => increment === "increment_web" ? web : undefined,
     project: async () => undefined, pidFile: join(b.dir, "pid"), argsOf: async () => "", startWatcher: async () => 1 };
   assert.equal(await main(["hand", "7", "increment_web", "--session", SESSION], handBox), 0, lines.join("\n"));
   assert.deepEqual(viewed, ["storytree-ai/storytree-website"], "its head is asked of its own repository");
   assert.deepEqual((await saved(b, 7)).project, web, "the hand-off records its project and repository");
-  assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["health", "contracts", "increment_web"], web], [["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
+  assert.deepEqual([b.calls.shift(), where.shift()], [["health", "contracts", "increment_web", "--commit", view(7).headRefOid], web],
+    "its final health preflight uses the website pull request's head and library");
+  assert.deepEqual(b.calls.map((args, i) => [args.slice(0, 3), where[i]]), [[["arc", "increment", "wait"], web], [["workspace", "hold", "7"], web]],
     "its wait and held claims are written in its own library");
   assert.equal(await main(["hand", "8", "increment_web", "--session", SESSION], { ...handBox, viewOf: async (pr) => view(pr) }), 1,
     "a pull request whose head is on storytree's repository is no website hand-over");
@@ -4464,7 +4468,7 @@ test("4.81 · the factory box refuses a final hand-over whose view has no headRe
     return "";
   };
   const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
-    viewOf: async (pr) => view(pr), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+    viewOf: async (pr) => ({ ...view(pr), headRefOid: undefined }), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
   assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1, lines.join("\n"));
   assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
   assert.deepEqual(b.calls, [["health", "contracts", "increment_one", "--commit", undefined]], "the absent head cannot skip the health preflight");

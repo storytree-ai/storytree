@@ -490,9 +490,10 @@ test("4.24 · a hand-over from another machine runs on the configured machine, i
   await writeFile(join(home, "agent-pool.json"), JSON.stringify({ lanes: join(home, "lanes") }));
   const lines = [], written = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: join(home, "agent-pool.json") }, onBox: false, session: SESSION,
-    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }), here: async (args) => { written.push(args); return ""; } }), 0);
+    out: (line) => lines.push(line), ownViewOf: async () => view(41), here: async (args) => { written.push(args); return ""; } }), 0);
   assert.match(lines.join("\n"), /names no machine to hand over to .*; handed over through the library instead/);
-  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["health", "contracts", "increment_one", "--commit"], ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+  assert.deepEqual(written.shift(), ["health", "contracts", "increment_one", "--commit", view(41).headRefOid], "the health preflight uses the pull request's head");
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
 });
 
 test("4.30 · a hand-over that finds no machine names the file to set it in; on Windows its library fallback starts storytree through node, not pnpm", async (t) => {
@@ -503,10 +504,11 @@ test("4.30 · a hand-over that finds no machine names the file to set it in; on 
   const lines = [], started = [];
   assert.equal(await main(["handover", "41", "increment_one"], { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, platform: "win32",
     exec: async (command, args) => { started.push([command, ...args]); return { stdout: "" }; },
-    out: (line) => lines.push(line), ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }) }), 0);
+    out: (line) => lines.push(line), ownViewOf: async () => view(41) }), 0);
   assert.ok(lines.join("\n").includes(`names no machine to hand over to (set "machine" and "machineCheckout" in ${file})`), lines.join("\n"));
+  assert.deepEqual(started.shift(), [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one", "--commit", view(41).headRefOid],
+    "the health preflight also starts storytree through node");
   assert.deepEqual(started.map((command) => command.slice(0, 7)), [
-    [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "health", "contracts", "increment_one"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "arc", "increment", "wait"],
     [process.execPath, "--import", "tsx", "packages/cli/src/bins/storytree.ts", "workspace", "hold", "41"]]);
 });
@@ -706,7 +708,7 @@ test("4.81 · the base box refuses a final hand-over whose view has no headRefOi
     return "";
   };
   const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
-    viewOf: async (pr) => view(pr), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+    viewOf: async (pr) => ({ ...view(pr), headRefOid: undefined }), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
   assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1, lines.join("\n"));
   assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
   assert.deepEqual(b.calls, [["health", "contracts", "increment_one", "--commit", undefined]], "the absent head cannot skip the health preflight");

@@ -11,7 +11,8 @@ import { removeTemp, waitUntil } from "@storytree/test-waits";
 
 import { poolConfig } from "./pool-config.mjs";
 
-const COMMAND = fileURLToPath(new URL("./lanes-folder.mjs", import.meta.url));
+const PROGRAM = { entryPoints: [new URL("./lanes-folder.mjs", import.meta.url)] };
+const COMMAND = fileURLToPath(PROGRAM.entryPoints[0]);
 const PLUGIN = fileURLToPath(new URL("..", import.meta.url));
 const linuxOnly = process.platform !== "linux" && "platform:linux: the dispatch scripts run under the Mint box's bash, with flock and setsid";
 

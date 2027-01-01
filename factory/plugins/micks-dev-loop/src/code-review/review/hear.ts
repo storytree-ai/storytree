@@ -141,33 +141,23 @@ function copyStreams(tools: Tools): Stream[] {
     }
   };
   const databases = query("postgres", `select datname from pg_database where datname like 'storytree%' and not datistemplate and datallowconn and datconnlimit <> -2 and datname <> '${LEDGER_DATABASE}' order by 1`);
-  const activity = databases.includes(ACTIVITY_DATABASE) && query(ACTIVITY_DATABASE, "select to_regclass('public.activity') is not null")[0] === "t";
   return [
     { kind: "roles", tool: tools.clients.pg_dumpall, args: ["-w", "--roles-only", "--no-role-passwords"] },
     ...databases.map((database): Stream => ({
       kind: "database",
       database,
       tool: tools.clients.pg_dump,
-      args: ["-w", "-Fc", "-Z0", "-d", database, ...[...LEFT_OUT, ...(activity && database === ACTIVITY_DATABASE ? ["activity"] : [])].map((table) => `--exclude-table-data=${table}`)],
+      args: ["-w", "-Fc", "-Z0", "-d", database, ...[...LEFT_OUT, ...(database === ACTIVITY_DATABASE ? ["activity"] : [])].map((table) => `--exclude-table-data=${table}`)],
     })),
-    ...(activity ? [{ kind: "activity" as const, database: ACTIVITY_DATABASE, tool: tools.clients.psql, args: ["-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-d", ACTIVITY_DATABASE, "-c", RECENT_ACTIVITY] }] : []),
+    { kind: "activity", database: ACTIVITY_DATABASE, tool: tools.clients.psql, args: ["-X", "-w", "-q", "-v", "ON_ERROR_STOP=1", "-d", ACTIVITY_DATABASE, "-c", RECENT_ACTIVITY] },
   ];
 }
 
 function homeRead(): Pick<Plan, "settings" | "files"> {
   const home = storytreeHome();
-  const read = (name: string): string | undefined => {
-    try {
-      return readFileSync(join(home, name), "utf8");
-    } catch {
-      return undefined;
-    }
-  };
-  const settings = JSON.parse(read("settings.json") ?? "{}") as Record<string, unknown>;
-  const files = Object.fromEntries(["machine.json", "approved-trunks.json"].flatMap((name) => {
-    const text = read(name);
-    return text === undefined ? [] : [[name, text] as const];
-  }));
+  const read = (name: string): string => readFileSync(join(home, name), "utf8");
+  const settings = JSON.parse(read("settings.json")) as Record<string, unknown>;
+  const files = Object.fromEntries(["machine.json", "approved-trunks.json"].map((name) => [name, read(name)] as const));
   return { settings, files };
 }
 

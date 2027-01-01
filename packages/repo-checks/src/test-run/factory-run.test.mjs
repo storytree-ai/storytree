@@ -238,15 +238,21 @@ test("7.32 · a factory run in which one browser test file's runner dies leaving
 
 test("7.32 · a factory run of a plugin whose Browser pictures is another copy, with its own Playwright, has its browser test pass", (t) => {
   const factory = factoryOnAnotherCopy(t);
-  const out = path.join(factory, "run.json");
-  const record = `import { writeFileSync } from "node:fs";
-import { runFactoryTests } from ${JSON.stringify(new URL("./factory-run.mjs", import.meta.url).href)};
-writeFileSync(process.argv[1], JSON.stringify(await runFactoryTests(process.argv[2], "plugins/cli", process.env)));`;
-  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", record, out, factory], { cwd: fileURLToPath(new URL("../..", import.meta.url)), env, stdio: "inherit", timeout: 120_000 });
-  const { code, results } = JSON.parse(readFileSync(out, "utf8"));
+  const [{ thrown, code, results }] = recordedInOneProcess(factory, ["plugins/cli"]);
+  assert.equal(thrown, undefined);
   assert.deepEqual(results?.map(({ name, status }) => [name, status]), [["1.1 it shows a", "passed"]], JSON.stringify(results));
   assert.equal(code, 0);
+});
+
+test("7.32 · one factory run of two plugins linking different copies of Browser pictures has each plugin's browser test pass", (t) => {
+  const factory = factoryOnAnotherCopy(t);
+  const runs = recordedInOneProcess(factory, ["plugins/own", "plugins/cli"]);
+  for (const [at, plugin] of ["own", "cli"].entries()) {
+    const { thrown, code, results } = runs[at];
+    assert.equal(thrown, undefined, `the run of ${plugin} throws nothing`);
+    assert.deepEqual(results?.map(({ name, status }) => [name, status]), [["1.1 it shows a", "passed"]], `${plugin}: ${JSON.stringify(results)}`);
+    assert.equal(code, 0, plugin);
+  }
 });
 
 test("7.32 · a plugin that cannot resolve Browser pictures' runner has its browser test file recorded as one that did not load, and its other tests recorded as they ran", async (t) => {
@@ -552,18 +558,34 @@ function factoryOnAnotherCopy(t) {
     from = createRequire(from).resolve(`${name}/package.json`);
     cpSync(path.dirname(from), path.join(checkout, "node_modules", name), { recursive: true, dereference: true });
   }
-  mkdirSync(path.join(factory, "plugins", "cli", "src"), { recursive: true });
-  mkdirSync(path.join(factory, "plugins", "cli", "node_modules", "@storytree"), { recursive: true });
-  symlinkSync(pictures, path.join(factory, "plugins", "cli", "node_modules", "@storytree", "browser-pictures"), "junction");
-  writeFileSync(path.join(factory, "plugins", "cli", "package.json"), '{ "name": "cli", "type": "module" }');
-  writeFileSync(path.join(factory, "plugins", "cli", "src", "page.browser.test.ts"), [
-    'import { expect, test } from "@storytree/browser-pictures/runner";',
-    'test("1.1 it shows a", async ({ page }) => {',
-    '  await page.setContent("<p>a</p>");',
-    '  expect(await page.locator("p").textContent()).toBe("a");',
-    "});",
-  ].join("\n"));
+  for (const [name, linked] of [["cli", pictures], ["own", browserPictures]]) {
+    const plugin = path.join(factory, "plugins", name);
+    mkdirSync(path.join(plugin, "src"), { recursive: true });
+    mkdirSync(path.join(plugin, "node_modules", "@storytree"), { recursive: true });
+    symlinkSync(linked, path.join(plugin, "node_modules", "@storytree", "browser-pictures"), "junction");
+    writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ name, type: "module" }));
+    writeFileSync(path.join(plugin, "src", "page.browser.test.ts"), [
+      'import { expect, test } from "@storytree/browser-pictures/runner";',
+      'test("1.1 it shows a", async ({ page }) => {',
+      '  await page.setContent("<p>a</p>");',
+      '  expect(await page.locator("p").textContent()).toBe("a");',
+      "});",
+    ].join("\n"));
+  }
   return factory;
+}
+
+function recordedInOneProcess(factory, folders) {
+  const out = path.join(factory, "runs.json");
+  const record = `import { writeFileSync } from "node:fs";
+import { runFactoryTests } from ${JSON.stringify(new URL("./factory-run.mjs", import.meta.url).href)};
+const [out, factory, ...folders] = process.argv.slice(1);
+const runs = [];
+for (const folder of folders) runs.push(await runFactoryTests(factory, folder, process.env).catch((error) => ({ thrown: String(error?.stack ?? error) })));
+writeFileSync(out, JSON.stringify(runs));`;
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", record, out, factory, ...folders], { cwd: fileURLToPath(new URL("../..", import.meta.url)), env, stdio: "inherit", timeout: 120_000 });
+  return JSON.parse(readFileSync(out, "utf8"));
 }
 
 async function withLibrary(body) {

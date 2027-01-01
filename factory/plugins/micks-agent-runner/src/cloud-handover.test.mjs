@@ -10,9 +10,10 @@ import { removeTemp, runNode } from "@storytree/test-waits";
 const SESSION = "c69d4b7b-67ee-5d2f-9cb6-3b95bbbe0780";
 const INCREMENT = "increment_5bda12cc22cb";
 const BRANCH = "claude/cloud-lane-5bda12";
+const HEAD = "8f4c2a19d6e7b03f51a9c84d2e6f7081b3a5c9de";
 
 const STAND_INS = {
-  gh: `if (args[0] === "pr" && args[1] === "view") { process.stderr.write("HTTP 403: GraphQL is not available to this session (https://api.github.com/graphql)\\n"); process.exit(1); }
+  gh: `if (args[0] === "pr" && args[1] === "view") { console.log(${JSON.stringify(JSON.stringify({ headRefName: BRANCH, headRefOid: HEAD, isCrossRepository: false, headRepository: { name: "storytree" }, headRepositoryOwner: { login: "storytree-ai" }, state: "OPEN" }))}); process.exit(0); }
 process.stderr.write("gh: this stand-in answers nothing else\\n"); process.exit(1);`,
   git: `if (args.join(" ") !== "branch --show-current") process.exit(1);
 console.log(${JSON.stringify(BRANCH)});`,
@@ -51,8 +52,9 @@ test("39.7 · with no ssh and no pool configuration of its own, the shipped hand
   assert.match(stdout, /claims held for the pull request/, text);
 
   const library = (await ran()).filter(([name]) => name === "pnpm").map(([, ...args]) => args);
-  assert.equal(library.length, 2, `${text}\n${JSON.stringify(library)}`);
-  const [wait, hold] = library;
+  assert.equal(library.length, 3, `${text}\n${JSON.stringify(library)}`);
+  const [preflight, wait, hold] = library;
+  assert.deepEqual(preflight, ["-s", "storytree", "health", "contracts", INCREMENT, "--commit", HEAD]);
   assert.deepEqual(wait.slice(0, 9), ["-s", "storytree", "arc", "increment", "wait", INCREMENT, "--for", "event", "--note"]);
   assert.match(wait[9], new RegExp(`^PR #41 is open and green and handed to the [^,]*watcher through the library by session ${SESSION}, `));
   assert.deepEqual(hold, ["-s", "storytree", "workspace", "hold", "41", "--holder", SESSION, "--branch", BRANCH, "--increment", INCREMENT]);

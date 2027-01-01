@@ -573,6 +573,14 @@
             "by": "test-criterion",
             "reason": "A test can give pool health a silent session, a process table and a heavy-run queue whose run waits, has just taken the lock, has held it over 90 minutes, or is another session's, or a queue that fails, and read the concern or detail line."
           }
+        },
+        {
+          "title": "17.5 · Pool health's line for a hand-off reads a failed run that a newer run of its workflow replaced as the watcher does, not red",
+          "description": "The factory's twin of storytree's agent-pool contract of the same name. Input: GitHub's answer for a hand-off's pull request, each check with the workflow run it belongs to. Output: the hand-off's line (--all) gives the state the watcher reads by contract 16.17: a red that only a replaced run holds reads pending, and a newer run's own failure still reads red, naming the check. (increment_331de434a3cf)",
+          "proof": {
+            "by": "test-criterion",
+            "reason": "A test can run the health command with a stand-in gh that answers only the fields asked for, and read the hand-off's line."
+          }
         }
       ]
     },

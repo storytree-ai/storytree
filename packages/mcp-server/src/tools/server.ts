@@ -80,6 +80,7 @@ export interface Call {
   readonly caller: Caller;
   readonly writer: WriteOptions;
   readonly folder: string;
+  readonly home: string;
   readonly quietMs: number;
   readonly agent: Agent;
   readonly request?: number;
@@ -320,6 +321,7 @@ async function handleTool(served: Served, name: string, writes: boolean, added: 
       library: place.library, log, storytree, project: where.project, caller,
       writer: { actor: `session:${caller.session}`, signal: context.mcpReq.signal, outsideRead: () => outsideTextReads(log, where.project, caller.session) },
       folder,
+      home,
       get quietMs() { return quietMs ??= idleAfterMs(); },
       agent: agentOf(lines, meta),
       ...(request === undefined ? {} : { request }),

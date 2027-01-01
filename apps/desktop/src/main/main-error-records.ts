@@ -1,27 +1,9 @@
 import { createHash } from "node:crypto";
 
+import { openAppErrors } from "@storytree/app/errors";
 import type { Storytree } from "@storytree/library";
 
 import type { PageErrorKind } from "./page-errors.js";
-
-export const MAIN_ERRORS_DATABASE = "storytree-app-errors";
-
-const SCHEMA: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS main_errors (
-    key      text PRIMARY KEY,
-    kind     text NOT NULL CHECK (kind IN ('uncaught-exception', 'unhandled-rejection')),
-    build    text NOT NULL,
-    stack    text NOT NULL,
-    count    integer NOT NULL,
-    first_at timestamptz NOT NULL,
-    last_at  timestamptz NOT NULL
-  )`,
-  "ALTER TABLE main_errors ADD COLUMN IF NOT EXISTS submitted_at timestamptz",
-  "ALTER TABLE main_errors DROP CONSTRAINT IF EXISTS main_errors_kind_check",
-  "ALTER TABLE main_errors ADD CONSTRAINT main_errors_kind_check CHECK (kind IN ('uncaught-exception', 'unhandled-rejection', 'restarts-stopped'))",
-  "ALTER TABLE main_errors ADD COLUMN IF NOT EXISTS source text",
-  "ALTER TABLE main_errors DROP CONSTRAINT IF EXISTS main_errors_kind_check, ADD CONSTRAINT main_errors_kind_check CHECK (kind IN ('uncaught-exception', 'unhandled-rejection', 'restarts-stopped', 'page-error', 'renderer-gone'))",
-];
 
 const MAIN_PROCESS_KINDS = ["uncaught-exception", "unhandled-rejection", "restarts-stopped"] as const;
 
@@ -55,7 +37,7 @@ export interface UnsubmittedError {
   readonly stack: string;
 }
 
-export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50, database = MAIN_ERRORS_DATABASE }: {
+export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50, database }: {
   build: () => string;
   log: (line: string) => void;
   now?: () => Date;
@@ -92,7 +74,7 @@ export function mainErrorRecords({ build, log, now = () => new Date(), hold = 50
     },
     async open(server) {
       try {
-        pool = await server.ownDatabase(database, { tables: SCHEMA, declaredIn: [import.meta.url] });
+        pool = await openAppErrors(server, database);
       } catch (error) {
         log(`app errors will not be recorded in the library: ${described(error)}`);
         return;

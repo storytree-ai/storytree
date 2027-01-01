@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import * as leaseCore from "@storytree/leases";
-import { connect, useStoryKinds, type Library } from "@storytree/library";
+import { connect, useStoryKinds, type Library, type Storytree } from "@storytree/library";
 import { feedbackKinds, routeFeedback, sendFeedback } from "@storytree/surface-feedback/kinds";
 import { VerbRefusal, type DoorWords, type Verb, type VerbInputs } from "@storytree/library/verbs";
+import { dropTestDatabases } from "@storytree/local-postgres/testing";
 import { testServerUrl } from "@storytree/project-and-caller/testing/pg";
 import { removeTemp } from "@storytree/test-waits";
 import { workRecords } from "@storytree/work-records";
@@ -307,4 +309,86 @@ test("18.6 · `schedule ran` of an id the library does not hold, never there or 
     assert.deepEqual(await log.lines(searched.project, { kinds: ["process-ran"] }), []);
     assert.deepEqual(await log.lines(library.name, { kinds: ["process-ran"] }), []);
   });
+});
+
+const OLDER_ERRORS_TABLE = `CREATE TABLE main_errors (
+  key text PRIMARY KEY, kind text NOT NULL, build text NOT NULL, stack text NOT NULL, source text, count integer NOT NULL,
+  first_at timestamptz NOT NULL, last_at timestamptz NOT NULL, submitted_at timestamptz)`;
+
+const OUTCOME_COLUMNS = `ALTER TABLE main_errors ADD COLUMN outcome_fix text, ADD COLUMN outcome_dismissed text, ADD COLUMN outcome_at timestamptz, ADD COLUMN outcome_count integer,
+  ADD COLUMN waiting boolean GENERATED ALWAYS AS (outcome_at IS NULL OR count > outcome_count) STORED`;
+
+test("18.7 · a process with the precheck app-errors-waiting is due only while the app's error table holds a row waiting for an outcome, saying how many; a missing or empty table is nothing to do, and one that cannot be read leaves it due saying why, the other processes still listed", async () => {
+  const database = `storytree-app-errors-t-${randomBytes(4).toString("hex")}`;
+  try {
+    await withRunner(async (context, library) => {
+      const errors = await library.writeKnowledge("process", { ...PROCESS, title: "Check the app errors", schedule: "every run", precheck: "app-errors-waiting" });
+      const other = await library.writeKnowledge("process", { ...PROCESS, title: "Read the spend", schedule: "every run" });
+      const throwaway: typeof context.server = { ownDatabase: (name, options) => context.server.ownDatabase(name === "storytree-app-errors" ? database : name, options) };
+      const runner = { ...context, server: throwaway };
+
+      const listed = async (place: SessionVerbContext) => {
+        const answer = await due.act({}, place, WORDS);
+        assert.ok(answer.data !== undefined, answer.text);
+        const dueNow = answer.data.due as { id: string; found?: string }[];
+        assert.ok(dueNow.some((one) => one.id === other.id), `the other process is still listed: ${answer.text}`);
+        return { due: dueNow.find((one) => one.id === errors.id), skipped: (answer.data.skipped as { id: string; found: string }[]).find((one) => one.id === errors.id) };
+      };
+      const nothingToDo = async (why: string) => {
+        const read = await listed(runner);
+        assert.equal(read.due, undefined, `${why}: ${read.due?.found}`);
+        assert.ok(read.skipped, why);
+        const recorded = await ran.act({ process: errors.id, outcome: "skipped" }, runner, WORDS);
+        assert.match(recorded.text, /: skipped, /, why);
+      };
+      const waiting = async (count: number, why: string) => {
+        const read = await listed(runner);
+        assert.ok(read.due, why);
+        assert.match(read.due.found ?? "", new RegExp(`(^|\\D)${count}(\\D|$)`), why);
+        assert.doesNotMatch(read.due.found ?? "", /could not be read|cannot be read/i, why);
+        await assert.rejects(ran.act({ process: errors.id, outcome: "skipped" }, runner, WORDS), VerbRefusal, why);
+      };
+
+      await nothingToDo("no table yet");
+
+      const pool = await context.server.ownDatabase(database);
+      await pool.query(OLDER_ERRORS_TABLE);
+      await nothingToDo("an older table, empty");
+      const add = (key: string) => pool.query(
+        "INSERT INTO main_errors (key, kind, build, stack, count, first_at, last_at) VALUES ($1, 'uncaught-exception', '0.3.41', 'Error: x', 3, now(), now())",
+        [key],
+      );
+      await add("first");
+      await waiting(1, "an older table with a row, which can have no outcome");
+
+      await pool.query(OUTCOME_COLUMNS);
+      await waiting(1, "a row with no outcome");
+      await add("second");
+      await add("third");
+      await pool.query("UPDATE main_errors SET outcome_dismissed = 'noise', outcome_at = now(), outcome_count = count WHERE key <> 'first'");
+      await pool.query("UPDATE main_errors SET count = count + 1 WHERE key = 'second'");
+      await waiting(2, "one new, one counted again since its outcome, one answered");
+      await pool.query("UPDATE main_errors SET outcome_dismissed = 'noise', outcome_at = now(), outcome_count = count");
+      await nothingToDo("every row answered");
+
+      const failing = (message: string, code?: string) => Object.assign(new Error(message), code === undefined ? {} : { code });
+      const unreadable: [string, Pick<Storytree, "ownDatabase"> | undefined, RegExp][] = [
+        ["a server that cannot be reached", { ownDatabase: async () => { throw failing("connect ECONNREFUSED 127.0.0.1:5432", "ECONNREFUSED"); } }, /connect ECONNREFUSED 127\.0\.0\.1:5432/],
+        ["a refused permission", { ownDatabase: async () => ({ query: async () => { throw failing("permission denied for table main_errors", "42501"); } }) as never }, /permission denied for table main_errors/],
+        ["no server", undefined, /server/i],
+      ];
+      for (const [why, server, reason] of unreadable) {
+        const { server: _own, ...without } = runner;
+        const place: SessionVerbContext = server === undefined ? without : { ...without, server };
+        const read = await listed(place);
+        assert.ok(read.due, `${why} never passes as nothing to do`);
+        assert.equal(read.skipped, undefined, why);
+        assert.match(read.due.found ?? "", /could not be read|cannot be read/i, why);
+        assert.match(read.due.found ?? "", reason, why);
+        await assert.rejects(ran.act({ process: errors.id, outcome: "skipped" }, place, WORDS), VerbRefusal, why);
+      }
+    });
+  } finally {
+    await dropTestDatabases([database]);
+  }
 });

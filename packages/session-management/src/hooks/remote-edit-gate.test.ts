@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { connect } from "@storytree/library";
 import { setLibrary } from "@storytree/project-and-caller";
-import { withTempDir } from "@storytree/project-and-caller/testing/folders";
-import { dropTestProjects, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
+import { withTempDir, writeMarker } from "@storytree/project-and-caller/testing/folders";
+import { dropTestProjects, placeTestServer, testServerUrl, uniqueProjectName } from "@storytree/project-and-caller/testing/pg";
 import { workRecords } from "@storytree/work-records";
 import { openActivityLog } from "../activity/index.js";
 import { learn } from "../activity/learned-limits.js";
@@ -123,6 +125,54 @@ test("3.94 · over a wss:// library Claude Code's edit gate still refuses on an 
       await log.close();
       await storytree.close();
       await dropTestProjects([project]);
+    }
+  });
+});
+
+test("3.94 · over a wss:// library the writes that record the user's yes, after an edit and from a prompt, still give up at 3 s on a new machine", async (t) => {
+  await withTempDir(async (dir) => {
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => sockets.add(socket.on("error", () => undefined)));
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const libraryHome = path.join(dir, "library-home");
+    const remoteHome = path.join(dir, "cloud-home");
+    const folder = path.join(dir, "site");
+    mkdirSync(folder);
+    mkdirSync(libraryHome);
+    writeMarker(folder, `${JSON.stringify({ project: uniqueProjectName() })}\n`);
+    placeTestServer(path.join(libraryHome, "pgdata"), { port: (silent.address() as AddressInfo).port });
+    setLibrary(REMOTE, remoteHome);
+    assert.equal(gate.editGateLimit("claude-code", remoteHome), 30_000, "the cloud case: the check before the edit has 30 s here");
+    const failures: unknown[] = [];
+    const failed = (_stage: unknown, error: unknown) => void failures.push(error);
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+    const edited = { hook_event_name: "PostToolUse", session_id: "editor", cwd: folder, tool_name: "Write", tool_input: { file_path: path.join(folder, "a.ts"), content: "" } };
+    const writes = {
+      "the write after an edit": () => gate.recordYesAfterEdit("claude-code", edited, { home: libraryHome }, remoteHome, failed),
+      "the write from a prompt": () => gate.yesSaid("claude-code", { session: "editor", folder, prompt: "storytree workspace allow increment_0123456789ab" }, { home: libraryHome }, remoteHome, failed),
+    };
+
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      for (const [name, write] of Object.entries(writes)) {
+        const reached = once(silent, "connection");
+        const state = { settled: false };
+        const answer = write();
+        void answer.then(() => (state.settled = true));
+        await Promise.race([reached, answer.then(() => assert.fail(`${name} ended before it reached the library: ${String(failures[0])}`))]);
+        t.mock.timers.tick(2_999);
+        await flush();
+        assert.equal(state.settled, false, `${name} is still waited for just inside 3 s`);
+        t.mock.timers.tick(1);
+        await flush();
+        assert.equal(state.settled, true, `${name} gives up at 3 s`);
+        assert.equal(await answer, undefined, name);
+        assert.deepEqual(failures, [], name);
+      }
+    } finally {
+      t.mock.timers.reset();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
     }
   });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -107,4 +107,21 @@ test("14.18 · pnpm lint's kill-wait rule reports a breach in a tracked source f
 
   const reuses = (file) => `${file}:5 the wait after SIGKILL reuses graceMs, the graceful-shutdown bound; give the forced kill its own wait (escape_e96183accd07)`;
   assert.deepEqual((await killWaitRepoProblems(root)).sort(), [reuses("factory/plugins/voice/src/held.mjs"), reuses("packages/x/src/held.mjs")]);
+});
+
+test("14.21 · killWaitRepoProblems returns exactly the kept source's problem when another tracked offending source is deleted from disk and the deletion is not staged", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "kill-wait-deleted-"));
+  t.after(() => removeTemp(root));
+  const offending = `${DRIVE_BEFORE.join("\n")}\n`;
+  for (const file of ["apps/desktop/src/gone.ts", "packages/kept/src/stop.ts"]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), offending);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  rmSync(path.join(root, "apps/desktop/src/gone.ts"));
+
+  assert.deepEqual(await killWaitRepoProblems(root), [
+    "packages/kept/src/stop.ts:3 the wait after SIGKILL reuses graceMs, the graceful-shutdown bound; give the forced kill its own wait (escape_e96183accd07)",
+  ]);
 });

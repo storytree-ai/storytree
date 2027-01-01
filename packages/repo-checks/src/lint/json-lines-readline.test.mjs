@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -106,4 +106,19 @@ test("14.18 · pnpm lint's json-lines-readline rule reports a breach in a tracke
   execFileSync("git", ["add", "--", ...Object.keys(files).filter((file) => !file.endsWith("/loose.mjs"))], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
 
   assert.deepEqual((await jsonLinesReadlineRepoProblems(root)).sort(), [message("factory/plugins/voice/src/held.mjs", 2), message("packages/x/src/held.mjs", 2)]);
+});
+
+test("14.21 · jsonLinesReadlineRepoProblems returns exactly the kept source's problem when another tracked offending source is deleted from disk and the deletion is not staged", async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "json-lines-deleted-"));
+  t.after(() => removeTemp(root));
+  const offending = "const lines = createInterface({ input });\nconst event = JSON.parse(line);\n";
+  for (const file of ["apps/desktop/src/gone.ts", "packages/kept/src/lines.ts"]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), offending);
+  }
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", ["add", "-A"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+  rmSync(path.join(root, "apps/desktop/src/gone.ts"));
+
+  assert.deepEqual(await jsonLinesReadlineRepoProblems(root), [message("packages/kept/src/lines.ts", 2)]);
 });

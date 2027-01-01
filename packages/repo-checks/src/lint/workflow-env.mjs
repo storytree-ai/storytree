@@ -17,7 +17,7 @@ const GITHUB_ENV_WRITE = /\b([A-Za-z_]\w*)=[^\n]*>>\s*"?\$\{?GITHUB_ENV\b/g;
 
 export async function gitFiles(root, ...patterns) {
   const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--", ...patterns], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  return stdout.split("\0").filter(Boolean);
+  return stdout.split("\0").filter((file) => file && existsSync(path.join(root, file)));
 }
 
 function unquote(text) {

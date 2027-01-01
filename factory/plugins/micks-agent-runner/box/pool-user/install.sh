@@ -77,7 +77,7 @@ fi
 [ -d "$app_files" ] || refuse "no App folder $app_files"
 [ -f "$app_files/automation.json" ] && [ -f "$app_files/automation.pem" ] || refuse "the App folder needs automation.json and automation.pem"
 
-for command in sh cat cut dirname getent id openssl useradd usermod loginctl systemctl runuser install mkdir chmod chown chgrp ln cp mv rm ssh-keygen git pnpm psql docker node claude; do
+for command in sh cat cut dirname getent id openssl useradd usermod loginctl systemctl runuser install mkdir chmod chown chgrp ln cp mv rm ssh-keygen git pnpm psql; do
   command -v "$command" >/dev/null 2>&1 || refuse "missing system command $command"
 done
 for path in "$plugin/box/token-helper/install.sh" "$plugin/box/agent-pool.json" "$plugin/box/run-lane.sh" "$checkout/packages/repo-checks/box/factory-health.service" "$checkout/packages/repo-checks/box/factory-health.timer" "$checkout/factory/plugins/session-manager/box/session-manager.service" "$checkout/factory/plugins/session-manager/box/session-manager.timer" "$checkout/factory/plugins/experiments/box/bench-sweep.service" "$checkout/factory/plugins/experiments/box/bench-sweep.timer" "$here/library-backup-status.mjs" "$here/study-role.mjs" "$checkout/packages/file-replacement/package.json" "$checkout/packages/file-replacement/src/index.ts" "$checkout/packages/file-replacement/src/rename-into-place.ts" "$here/storytree-library-backup-status.service" "$here/storytree-library-backup-status.timer" "$here/storytree-agent"; do
@@ -101,8 +101,14 @@ if pool_entry="$(getent passwd "$pool_user")"; then
   pool_home="$(printf '%s\n' "$pool_entry" | cut -d: -f6)"
   pool_uid="$(printf '%s\n' "$pool_entry" | cut -d: -f3)"
   if [ -z "$undo" ]; then
-    linger_line="$(loginctl show-user "$pool_user" -p Linger)" || refuse "cannot read the pool user's linger state"
-    case "$linger_line" in *Linger=yes*) linger=yes ;; esac
+    if linger_line="$(loginctl show-user "$pool_user" -p Linger 2>&1)"; then
+      case "$linger_line" in *Linger=yes*) linger=yes ;; esac
+    else
+      case "$linger_line" in
+        *"not logged in or lingering"*) linger=no ;;
+        *) printf '%s\n' "$linger_line" >&2; refuse "cannot read the pool user's linger state" ;;
+      esac
+    fi
   fi
 fi
 
@@ -174,7 +180,7 @@ new_library_role() {
     password_file="$actual_pool_home/.storytree/library-host/postgres-password"
     [ -f "$password_file" ] || password_file="$actual_pool_home/.storytree/library-host/postgres-password.new"
     password="$(cat "$password_file")"
-    printf "BEGIN; SET ROLE storytree_library; DO \$do\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storytree_agents') THEN CREATE ROLE storytree_agents LOGIN PASSWORD '%s'; END IF; END \$do\$; ALTER ROLE storytree_agents SET ROLE storytree_library; RESET ROLE; GRANT storytree_library TO storytree_agents; COMMIT;\n" "$password" > "$sql_file"
+    printf "BEGIN; SET ROLE storytree_library; DO \$do\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storytree_agents') THEN CREATE ROLE storytree_agents LOGIN PASSWORD '%s'; END IF; END \$do\$; RESET ROLE; GRANT storytree_library TO storytree_agents; SET ROLE storytree_library; ALTER ROLE storytree_agents SET ROLE storytree_library; COMMIT;\n" "$password" > "$sql_file"
     unset password
     if ! run runuser -u "$owner" -- sh -c "$owner_script" sh "$sql_file"; then
       run rm -f "$sql_file"
@@ -201,7 +207,7 @@ join_projects() {
 }
 
 render_backup_unit() {
-  run node -e 'const fs=require("node:fs"); const [template,destination,owner,source,receipts]=process.argv.slice(1); const quote=(value)=>JSON.stringify(value); const text=fs.readFileSync(template,"utf8").replace("@OWNER@",owner).replace("@BACKUP_SOURCE@",quote(source)).replace("@RECEIPTS@",quote(receipts)); fs.writeFileSync(destination,text,{mode:0o644});' "$here/storytree-library-backup-status.service" "$systemd_dir/storytree-library-backup-status.service" "$owner" "$backup_source" "$receipts"
+  run "$node_dir/node" -e 'const fs=require("node:fs"); const [template,destination,owner,source,receipts]=process.argv.slice(1); const quote=(value)=>JSON.stringify(value); const text=fs.readFileSync(template,"utf8").replace("@OWNER@",owner).replace("@BACKUP_SOURCE@",quote(source)).replace("@RECEIPTS@",quote(receipts)); fs.writeFileSync(destination,text,{mode:0o644});' "$here/storytree-library-backup-status.service" "$systemd_dir/storytree-library-backup-status.service" "$owner" "$backup_source" "$receipts"
 }
 
 setup() {
@@ -224,11 +230,11 @@ setup() {
   else
     run loginctl enable-linger "$pool_user"
   fi
-  run_as 'set -eu; pool_uid=$(id -u); XDG_RUNTIME_DIR="/run/user/$pool_uid"; DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"; DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"; export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS DOCKER_HOST; if command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1; then dockerd-rootless-setuptool.sh install; docker info >/dev/null; fi'
+  run_as 'set -eu; pool_uid=$(id -u); XDG_RUNTIME_DIR="/run/user/$pool_uid"; DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"; DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"; export XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS DOCKER_HOST; if command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1; then command -v docker >/dev/null 2>&1 || { printf "docker is required when dockerd-rootless-setuptool.sh is installed\n" >&2; exit 1; }; dockerd-rootless-setuptool.sh install; docker info >/dev/null; fi'
   new_library_role
   join_projects
   store_claude_token
-  run install -d -o root -g root -m 0755 "$receipts"
+  run install -d -o "$owner" -g "$owner" -m 0755 "$receipts"
   render_backup_unit
   run install -o root -g root -m 0644 "$here/storytree-library-backup-status.timer" "$systemd_dir/storytree-library-backup-status.timer"
   run runuser -u "$owner" -- "$node_dir/node" "$here/library-backup-status.mjs" "$backup_source" "$receipts"

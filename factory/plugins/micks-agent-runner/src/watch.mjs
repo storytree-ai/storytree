@@ -25,7 +25,7 @@ import { NODE_EVERY_MS, nodeLibrary, pinnedNode, readJson, RELEASES_URL, SCHEDUL
 import { attempted, failedJob, FOLLOWERS, isSecurityCheck, judgeNightly, judgeReleases, NIGHTLIES, nightlyOnGitHub, raisedSince, releaseFixCommand, RELEASE_ARC, RELEASE_EVERY_MS, RUNNER_ATTEMPTS, macShortage, runnerFault, runnerReruns, securityJobs, watchReleases, writeWhole } from "./release-watch.mjs";
 import { securitySteps } from "./security-brief.mjs";
 import { reachOf, readFailures, redJob } from "./read-failures.mjs";
-import { unreplaced } from "./replaced-runs.mjs";
+import { excusedBySuperseding, runOf, unreplaced } from "./replaced-runs.mjs";
 import { WATCH_CODE } from "./watch-code.mjs";
 
 export { workflowCount };
@@ -34,7 +34,6 @@ export { reachOf, readFailures, FOLLOWERS, scanSetup };
 
 const run = promisify(execFile);
 const RED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
-const SUPERSEDED = /^Canceling since a higher priority waiting request for .+ exists/;
 export const MARKS = [/watch\.mjs run( |$)/];
 const LOOP_MARKS = [/watch\.mjs watch( |$)/];
 
@@ -52,10 +51,7 @@ export function readPull(pull, { since, now, graceMs, home = HOME }) {
   if (pull.state === "MERGED") return { state: "merged", head, ...(pull.title ? { title: pull.title } : {}) };
   if (pull.state === "CLOSED") return { state: "closed", head };
   const checks = unreplaced(pull.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts);
-  const runOf = (check) => /\/actions\/runs\/(\d+)\//.exec(check.detailsUrl ?? "")?.[1];
-  const superseded = new Set(checks.filter((check) => check.annotations?.nodes?.some((one) => SUPERSEDED.test(one?.message ?? ""))).map(runOf).filter(Boolean));
-  const broke = new Set(checks.filter((check) => RED.has(check.conclusion) && check.conclusion !== "CANCELLED" && !FOLLOWERS.has(check.name)).map(runOf));
-  const excused = (check) => superseded.has(runOf(check)) && (check.conclusion === "CANCELLED" || (FOLLOWERS.has(check.name) && !broke.has(runOf(check))));
+  const excused = excusedBySuperseding(checks, RED);
   const failed = checks.filter((check) => RED.has(check.conclusion ?? check.state) && !excused(check));
   const why = failed.map((check) => `${check.name ?? check.context} failed`).join("; ");
   const logs = failed.map((check) => check.detailsUrl ?? check.targetUrl).filter(Boolean);

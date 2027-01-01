@@ -77,7 +77,7 @@ fi
 [ -d "$app_files" ] || refuse "no App folder $app_files"
 [ -f "$app_files/automation.json" ] && [ -f "$app_files/automation.pem" ] || refuse "the App folder needs automation.json and automation.pem"
 
-for command in sh cat cut dirname getent id openssl useradd usermod loginctl systemctl runuser install mkdir chmod chown chgrp ln cp mv rm ssh-keygen git pnpm psql; do
+for command in sh cat cut dirname getent id openssl sha256sum useradd usermod loginctl systemctl runuser install mkdir chmod chown chgrp ln cp mv rm ssh-keygen git pnpm psql; do
   command -v "$command" >/dev/null 2>&1 || refuse "missing system command $command"
 done
 for path in "$plugin/box/token-helper/install.sh" "$plugin/box/agent-pool.json" "$plugin/box/run-lane.sh" "$checkout/packages/repo-checks/box/factory-health.service" "$checkout/packages/repo-checks/box/factory-health.timer" "$checkout/factory/plugins/session-manager/box/session-manager.service" "$checkout/factory/plugins/session-manager/box/session-manager.timer" "$checkout/factory/plugins/experiments/box/bench-sweep.service" "$checkout/factory/plugins/experiments/box/bench-sweep.timer" "$here/library-backup-status.mjs" "$here/study-role.mjs" "$checkout/packages/file-replacement/package.json" "$checkout/packages/file-replacement/src/index.ts" "$checkout/packages/file-replacement/src/rename-into-place.ts" "$here/storytree-library-backup-status.service" "$here/storytree-library-backup-status.timer" "$here/storytree-agent"; do
@@ -156,7 +156,7 @@ generate_deploy_keys() {
 }
 
 clone_projects() {
-  run_as 'set -eu; for spec; do name=${spec%%|*}; rest=${spec#*|}; project=${rest%%|*}; rest=${rest#*|}; host=${rest%%|*}; rest=${rest#*|}; repo=${rest%%|*}; key=${rest#*|}; if [ "$name" = factory ]; then destination="$HOME/.storytree/your-factory"; else destination="$HOME/code/$name"; fi; if [ ! -d "$destination/.git" ]; then if [ -n "$host" ]; then url="git@$host:$repo.git"; else url="https://github.com/$repo.git"; fi; if ! git clone "$url" "$destination"; then if [ -n "$key" ]; then printf "Deploy key %s for %s\n" "$HOME/.ssh/$key.pub" "$repo"; fi; continue; fi; fi; mkdir -p "$destination/.storytree"; if [ ! -f "$destination/.storytree/project.json" ]; then printf "{\"project\":\"%s\"}\n" "$project" > "$destination/.storytree/project.json"; fi; if [ -f "$destination/pnpm-lock.yaml" ]; then (cd "$destination" && pnpm install --frozen-lockfile); fi; done; ln -s -f -n "$HOME/code/storytree03" "$HOME/.storytree/your-factory/storytree"' storytree03\|storytree\|github.com-storytree\|storytree-ai/storytree\|storytree_deploy storytree-website\|storytree-website\|github.com-website\|storytree-ai/storytree-website\|website_deploy reward-access-website\|reward-access-website\|\|HuaMick/reward-access-website\| docflow\|docflow\|github.com-docflow\|storytree-ai/docflow\|docflow_deploy little-forest\|little-forest\|github.com-little-forest\|storytree-ai/little-forest\|little_forest_deploy storytree-bench-slopcode\|storytree-bench-slopcode\|github.com-storytree-bench-slopcode\|storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy factory\|voice\|github.com-factory\|HuaMick/storytree-factory\|factory_deploy
+  run_as 'set -eu; for spec; do name=${spec%%|*}; rest=${spec#*|}; project=${rest%%|*}; rest=${rest#*|}; host=${rest%%|*}; rest=${rest#*|}; repo=${rest%%|*}; key=${rest#*|}; if [ "$name" = factory ]; then destination="$HOME/.storytree/your-factory"; else destination="$HOME/code/$name"; fi; if [ ! -d "$destination/.git" ]; then if [ -n "$host" ]; then url="git@$host:$repo.git"; else url="https://github.com/$repo.git"; fi; if ! git clone "$url" "$destination"; then if [ -n "$key" ]; then printf "Deploy key %s for %s\n" "$HOME/.ssh/$key.pub" "$repo"; fi; continue; fi; fi; mkdir -p "$destination/.storytree"; if [ ! -f "$destination/.storytree/project.json" ]; then printf "{\"project\":\"%s\"}\n" "$project" > "$destination/.storytree/project.json"; fi; if [ -f "$destination/pnpm-lock.yaml" ]; then fingerprint=$(sha256sum "$destination/pnpm-lock.yaml"); fingerprint=${fingerprint%% *}; marker="$destination/.storytree/pool-user-pnpm-install.sha256"; if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$fingerprint" ]; then (cd "$destination" && pnpm install --frozen-lockfile); printf "%s\n" "$fingerprint" > "$marker"; fi; fi; done; if [ -d "$HOME/.storytree/your-factory" ]; then ln -s -f -n "$HOME/code/storytree03" "$HOME/.storytree/your-factory/storytree"; fi' storytree03\|storytree\|github.com-storytree\|storytree-ai/storytree\|storytree_deploy storytree-website\|storytree-website\|github.com-website\|storytree-ai/storytree-website\|website_deploy reward-access-website\|reward-access-website\|\|HuaMick/reward-access-website\| docflow\|docflow\|github.com-docflow\|storytree-ai/docflow\|docflow_deploy little-forest\|little-forest\|github.com-little-forest\|storytree-ai/little-forest\|little_forest_deploy storytree-bench-slopcode\|storytree-bench-slopcode\|github.com-storytree-bench-slopcode\|storytree-ai/storytree-bench-slopcode\|storytree-bench-slopcode_deploy factory\|voice\|github.com-factory\|HuaMick/storytree-factory\|factory_deploy
 }
 
 write_settings() {
@@ -168,11 +168,8 @@ install_user_units() {
 }
 
 new_library_role() {
-  local sql_file="$owner_home/.storytree/.pool-user-library-role.sql"
   local generate_script='set -eu; umask 077; mkdir -p "$HOME/.storytree/library-host"; if [ ! -f "$HOME/.storytree/library-host/postgres-password" ] && [ ! -f "$HOME/.storytree/library-host/postgres-password.new" ]; then openssl rand -hex 32 > "$HOME/.storytree/library-host/postgres-password.new"; fi'
-  local owner_script='set -eu; psql -q -v ON_ERROR_STOP=1 < "$1" >/dev/null'
   local study_script='set -eu; if [ -f "$HOME/.storytree/library-host/postgres-password.new" ]; then mv "$HOME/.storytree/library-host/postgres-password.new" "$HOME/.storytree/library-host/postgres-password"; fi; printf "127.0.0.1:5432:*:storytree_agents:%s\n" "$(cat "$HOME/.storytree/library-host/postgres-password")" > "$HOME/.pgpass"; cp "$HOME/.pgpass" "$HOME/.storytree/library-host/pgpass"; chmod 600 "$HOME/.storytree/library-host/postgres-password" "$HOME/.storytree/library-host/pgpass" "$HOME/.pgpass"; if [ -d "$HOME/code/storytree03/.git" ]; then cd "$HOME/code/storytree03"; PATH="'"$runtime"':$PATH" node --import tsx "$HOME/code/storytree03/factory/plugins/micks-agent-runner/box/pool-user/study-role.mjs"; fi'
-  run install -o "$owner" -g "$owner" -m 0600 /dev/null "$sql_file"
   run_as "$generate_script"
   if [ -n "$apply" ]; then
     local actual_pool_home password_file password
@@ -180,16 +177,24 @@ new_library_role() {
     password_file="$actual_pool_home/.storytree/library-host/postgres-password"
     [ -f "$password_file" ] || password_file="$actual_pool_home/.storytree/library-host/postgres-password.new"
     password="$(cat "$password_file")"
-    printf "BEGIN; SET ROLE storytree_library; DO \$do\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storytree_agents') THEN CREATE ROLE storytree_agents LOGIN PASSWORD '%s'; END IF; END \$do\$; RESET ROLE; GRANT storytree_library TO storytree_agents; SET ROLE storytree_library; ALTER ROLE storytree_agents SET ROLE storytree_library; COMMIT;\n" "$password" > "$sql_file"
-    unset password
-    if ! run runuser -u "$owner" -- sh -c "$owner_script" sh "$sql_file"; then
-      run rm -f "$sql_file"
+    if ! printf '%s\n' \
+      "BEGIN;" \
+      "SET SESSION log_min_error_statement = panic;" \
+      "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'storytree_agents') AS role_exists \gset" \
+      '\if :role_exists' \
+      '\else' \
+      "CREATE ROLE storytree_agents LOGIN PASSWORD '$password';" \
+      '\endif' \
+      "GRANT storytree_library TO storytree_agents;" \
+      "ALTER ROLE storytree_agents SET ROLE storytree_library;" \
+      "COMMIT;" | run runuser -u "$owner" -- psql -q -v ON_ERROR_STOP=1; then
+      unset password
       return 1
     fi
+    unset password
   else
-    run runuser -u "$owner" -- sh -c "$owner_script" sh "$sql_file"
+    run runuser -u "$owner" -- psql -q -v ON_ERROR_STOP=1
   fi
-  run rm -f "$sql_file"
   run_as "$study_script"
 }
 

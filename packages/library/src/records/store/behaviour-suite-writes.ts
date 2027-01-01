@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { assertTimestamp, byN, changesOf, type ContractEntry, RACERS, warmUp } from "./behaviour-suite-helpers.js";
+import { assertTimestamp, byN, changesOf, RACERS, warmUp } from "./behaviour-suite-helpers.js";
 import type { EditInput, Transactions } from "./types.js";
 
 export async function saveCreatesAndReplaces(store: Transactions): Promise<void> {
@@ -419,16 +419,3 @@ export async function editRefusesListChangesOfNonLists(store: Transactions): Pro
     assert.deepEqual(await store.history(), history, `${what}: no history entry was written`);
   }
 }
-
-export const WRITES: readonly ContractEntry[] = [
-  ["2.1", "save creates a record; saving the same id again replaces it; by default each save appends one history entry", saveCreatesAndReplaces],
-  ["2.2", "edit changes only the fields it names; every other field keeps its stored value", editChangesOnlyNamedFields],
-  ["2.3", "edit merges onto what is stored now, so racing edits of different fields all survive", editMergesOntoStored],
-  ["2.4", "edit of a missing record returns null and creates nothing", editOfMissingReturnsNull],
-  ["2.5", "get of a missing record returns null and never throws", getOfMissingReturnsNull],
-  ["2.6", "list(type) returns only that type's current records, ordered by id, and [] when there are none", listReturnsCurrentByType],
-  ["2.7", "retire removes the record from get and list, keeps the reason in history, and is a harmless no-op when repeated or missing", retireRemovesAndRecords],
-  ["2.30", "history:false keeps the created entry while later save and saveAll writes replace current state without appending history", saveWithoutHistory],
-  ["2.33", "edit applies entries to add to and remove from a list field to the latest stored record: racing additions and removals are all kept, an entry is held once and matched by value, and an absent list is started", editAddsAndRemovesEntries],
-  ["2.34", "adding to or removing from a field holding something other than a list, or one the same edit also sets whole, is refused naming the field, with nothing written", editRefusesListChangesOfNonLists],
-];

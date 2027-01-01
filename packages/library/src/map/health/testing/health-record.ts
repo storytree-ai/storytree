@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
@@ -59,21 +58,6 @@ const postgres: Backend = {
 };
 
 export const BACKENDS: readonly Backend[] = [memory, postgres];
-
-export type Contract = (number: string, title: string, body: (library: Library) => Promise<void>) => void;
-
-export function contractOn(backend: Backend): Contract {
-  return (number, title, body) => {
-    test(`${number} [${backend.label}] ${title}`, async () => {
-      const library = await backend.open();
-      try {
-        await body(library);
-      } finally {
-        await library.cleanup();
-      }
-    });
-  };
-}
 
 export const UNCHECKED: NodeHealth = { reported: { state: "not-checked" }, verified: { state: "not-checked" } };
 

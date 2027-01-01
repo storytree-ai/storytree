@@ -1023,8 +1023,8 @@ async function refusedCapability(t, holder) {
   b.looks[42] = red;
   await watchOnce(b.options);
   const said = [];
-  const code = await main(["hand", "42", "increment_42", "--refused", "--capability", "capability_shared", ...(holder ? ["--holder", holder] : [])], {
-    dir: b.dir, now: b.options.now, out: (line) => said.push(line), storytree: b.options.storytree, viewOf: b.options.viewOf,
+  const code = await main(["hand", "42", "increment_42", "--session", SESSION, "--refused", "--capability", "capability_shared", ...(holder ? ["--holder", holder] : [])], {
+    env: {}, home: b.dir, platform: "linux", dir: b.dir, now: b.options.now, out: (line) => said.push(line), storytree: b.options.storytree, viewOf: b.options.viewOf,
     pidFile: join(b.dir, "pid"), argsOf: async () => "", startWatcher: async () => 1 });
   assert.equal(code, 0, said.join("\n"));
   b.live.clear();

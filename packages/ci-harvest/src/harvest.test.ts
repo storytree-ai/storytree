@@ -70,7 +70,7 @@ function watcherOf(reading: Partial<WatcherReading> = {}): WatcherReading {
   };
 }
 
-function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: object[] = []) {
+function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: object[] = [], frictions: object[] = []) {
   const flakes: Record<string, unknown>[] = [];
   const written: { kind: string; fields: Record<string, any> }[] = [];
   const tree = { stories: [{ id: "story_aaaaaaaaaaaa", title: "Shop", capabilities: [{ id: "capability_s", title: "2 · Cart", contracts: [{ id: "contract_aaaaaaaaaaaa", title: "2.1 · Totals" }] }] }] };
@@ -78,7 +78,13 @@ function libraryOf(increments: object[] = [], patterns: object[] = [], arcs: obj
     projectTree: async () => tree,
     investigateFlake: async (flake: Record<string, unknown>) => (flakes.push(flake), `increment_${String(flake.test).length.toString(16).padStart(12, "0")}`),
     writeKnowledge: async (kind: string, fields: Record<string, any>) => (written.push({ kind, fields }), { id: `escape_${written.length.toString().padStart(12, "0")}`, type: kind, fields }),
-    list: async (kind: string) => (kind === "escape" ? patterns : kind === "increment" ? increments : kind === "arc" ? arcs : []),
+    list: async (kind: string) => structuredClone(kind === "escape" ? patterns : kind === "increment" ? increments : kind === "arc" ? arcs : kind === "friction" ? frictions : []),
+    editIncrement: async (id: string, change: Record<string, any> | ((stored: Record<string, any>) => Record<string, any>)) => {
+      const record = (increments as { id: string; fields: Record<string, any> }[]).find((one) => one.id === id)!;
+      const { appendBody, ...edit } = typeof change === "function" ? change(structuredClone(record.fields)) : change;
+      record.fields = { ...record.fields, ...edit, ...(appendBody === undefined ? {} : { body: `${record.fields.body}\n\n${appendBody}` }) };
+      return structuredClone(record);
+    },
   };
   return { library: library as unknown as Library, flakes, written };
 }
@@ -486,10 +492,10 @@ test("1.4 · The harvest records each failing test of a red property-checks nigh
   assert.match(harvestText(counts), /real failures recorded: 2 caught by CI, 0 that reached main/);
 });
 
-test("1.5 · The harvest adds a run's flaky test to an earlier increment, open or landed, whose title names the test and whose body names the run, instead of parking another investigation", async () => {
+test("1.5 · The harvest adds a run's flaky test to an earlier increment, open or landed, whose title names the test and whose body, or a friction it remedies, names the run, instead of parking another investigation", async () => {
   const CAPTURE = "2.9 · capture settling awaits each requested frame after invalidating the globe";
   const UNNUMBERED = "a test with no number";
-  const failing: Record<number, string> = { 43052546224: CAPTURE, 43052546225: CAPTURE, 43052546226: CAPTURE, 43052546227: UNNUMBERED };
+  const failing: Record<number, string> = { 43052546224: CAPTURE, 43052546225: CAPTURE, 43052546226: CAPTURE, 43052546227: UNNUMBERED, 43052546228: CAPTURE, 43052546229: CAPTURE };
   const runs = Object.keys(failing).map((id) => failed(Number(id), { event: "push", branch: "main" }));
   const facts: HarvestSource["facts"] = async (run) => ({
     jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 1, log: logOf("packages/shop", [failing[run.id]!]) }], reach: new Set(), passedSameHead: false,
@@ -500,18 +506,162 @@ test("1.5 · The harvest adds a run's flaky test to an earlier increment, open o
     { id: "increment_cccccccccccc", fields: { arc: "arc_cccccccccccc", status: "active", title: "Flaky: desktop 12.9 and 2.91 time out", body: "CI run 43052546225." } },
     { id: "increment_dddddddddddd", fields: { arc: "arc_dddddddddddd", status: "active", title: "Flaky: desktop 2.9 again", body: "CI run 430525462260." } },
     { id: "increment_eeeeeeeeeeee", fields: { arc: "arc_eeeeeeeeeeee", status: "active", title: `Flaky: "${UNNUMBERED}" in run 43052546227`, body: "" } },
+    { id: "increment_ffffffffffff", fields: { arc: "arc_ffffffffffff", status: "closed", title: "Flaky: desktop 2.9 capture settling", body: "The settling waits.", remedies: ["friction_bbbbbbbbbbbb", "friction_aaaaaaaaaaaa"] } },
+    { id: "increment_abababababab", fields: { arc: "arc_abababababab", status: "active", title: "Flaky: desktop 4.20 again", body: "Globe spin.", remedies: ["friction_cccccccccccc"] } },
+  ], [], [], [
+    { id: "friction_aaaaaaaaaaaa", fields: { title: "Capture settling timed out", evidence: "CI run 43052546228 (merge queue, verify on Linux 2/2)." } },
+    { id: "friction_bbbbbbbbbbbb", fields: { title: "Capture settling timed out again", evidence: "CI run 430525462290, after run 143052546229." } },
+    { id: "friction_cccccccccccc", fields: { title: "The globe spin stalled", evidence: "CI run 43052546229; 2.9 failed beside it." } },
   ]);
   const counts = await harvest({ library, source: { failedRuns: async () => runs, facts }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
 
   assert.deepEqual(flakes.map(({ test, seen }) => ({ test, seen })), [
     { test: CAPTURE, seen: "run 43052546225" },
     { test: CAPTURE, seen: "run 43052546226" },
-  ], "only the runs no earlier increment names with their test are parked: a test number in the body only, 12.9, 2.91, or run 430525462260 names neither");
+    { test: CAPTURE, seen: "run 43052546229" },
+  ], "only the runs no earlier increment names with their test are parked: a test number in the body only, 12.9, 2.91, or run 430525462260 names neither, nor does a friction that increment does not remedy");
   const parked = `increment_${CAPTURE.length.toString(16).padStart(12, "0")}`;
-  assert.deepEqual([...counts.investigations].sort(), ["increment_372f2435eca0", "increment_eeeeeeeeeeee", parked].sort(),
-    "the earlier increment that names the test and the run counts as that flake's investigation, landed or open");
-  assert.equal(counts.flakes, 4, "every flake is still counted");
+  assert.deepEqual([...counts.investigations].sort(), ["increment_372f2435eca0", "increment_eeeeeeeeeeee", "increment_ffffffffffff", parked].sort(),
+    "the earlier increment that names the test and the run, itself or in a friction it remedies, counts as that flake's investigation, landed or open");
+  assert.equal(counts.flakes, 6, "every flake is still counted");
   assert.deepEqual(written, [], "nothing is written");
+});
+
+const TOTALS = "2.1 · totals add up";
+
+function fixOf(id: string, fixesTest: string, outcome: { disposition: string; pr?: string }) {
+  return { id, fields: { arc: "arc_aaaaaaaaaaaa", status: "closed", title: `The fix of ${id}`, body: "Flakes seen:", fixesTest, outcome: { date: "2026-11-15", note: "done", ...outcome } } };
+}
+
+function flakingRuns(logs: Record<number, string>) {
+  const runs = Object.keys(logs).map((id) => failed(Number(id), { event: "push", branch: "main" }));
+  const facts: HarvestSource["facts"] = async (run) => ({ jobs: [{ name: "verify on Linux", conclusion: "failure", steps: 1, log: logs[run.id]! }], reach: new Set(), passedSameHead: true });
+  return { failedRuns: async () => runs, facts };
+}
+
+function evidenceAdded(record: { fields: { body: string } }): string[] {
+  assert.ok(record.fields.body.startsWith("Flakes seen:"), record.fields.body);
+  return record.fields.body.slice("Flakes seen:".length).split("\n").filter((line) => line !== "").map((line) => /run \d+ at \w+ \(push\): .*the harvest read it as a flake/.exec(line)?.[0].replace(/: .*/, "") ?? line);
+}
+
+const seenAt = (run: number) => `run ${run} at a${run} (push)`;
+
+test("1.10 · The harvest records a flake whose run lacks a landed fix for the same test on that landed increment, and opens no investigation", async () => {
+  const PRICES = "2.3 · prices show";
+  const DOOR = "packages/cli/src/front-door.test.ts";
+  const workspace = "session-management/src/claims/workspace.test.ts";
+  const setup = (title: string) => [`✖ ${title} (812ms)`, "  Error: gave up waiting", waitFrame("waitUntil", WAIT, "72:24"), waitFrame("async withWorld", workspace, "36:9"), waitFrame("async TestContext.<anonymous>", workspace, "599:9")];
+  const source = flakingRuns({
+    52423532101: logOf("packages/shop", [TOTALS]),
+    52423532102: logOf("packages/shop", [TOTALS]),
+    52423532103: logOf("packages/shop", [TOTALS]),
+    52423532104: logOf("packages/shop", [PRICES]),
+    52423532105: logOf("packages/cli", [DOOR]),
+    52423532106: ["=== packages/session-management ===", ...setup("5.47 a first commit"), ...setup("5.48 a second commit"), "FAIL    packages/session-management"].map((line) => `2026-11-17T08:02:00Z ${line}`).join("\n"),
+  });
+  const older = fixOf("increment_111111111111", TOTALS, { disposition: "landed", pr: "#1500" });
+  const newer = fixOf("increment_222222222222", TOTALS, { disposition: "landed", pr: "1984" });
+  const door = fixOf("increment_333333333333", "packages\\cli\\src\\front-door.test.ts", { disposition: "landed", pr: "#2272" });
+  const world = fixOf("increment_444444444444", `packages/${workspace} › withWorld`, { disposition: "landed", pr: "2301" });
+  const withdrawn = fixOf("increment_555555555555", PRICES, { disposition: "withdrawn", pr: "2001" });
+  const failedFix = fixOf("increment_666666666666", PRICES, { disposition: "failed", pr: "2002" });
+  const unmerged = fixOf("increment_777777777777", PRICES, { disposition: "landed" });
+  const another = fixOf("increment_888888888888", "2.3 · prices round", { disposition: "landed", pr: "2003" });
+  another.fields.title = "2.3 rounds prices steadily";
+  const untouched = [older, withdrawn, failedFix, unmerged, another];
+  const { library, flakes, written } = libraryOf([older, newer, door, world, withdrawn, failedFix, unmerged, another]);
+  const contains = async (run: FailedRun, pr: number) => pr === 1500 || (pr === 1984 && run.id === 52423532102);
+  const ledger = memoryLedger();
+
+  const counts = await harvest({ library, source: { ...source, contains }, ledger, watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(flakes.map(({ test, seen }) => ({ test, seen })), [{ test: TOTALS, seen: "run 52423532102" }, { test: PRICES, seen: "run 52423532104" }],
+    "only the run that contains the fix, and the test no landed pull request fixes, go to an investigation");
+  assert.deepEqual(evidenceAdded(newer), [seenAt(52423532101), seenAt(52423532103)], "each run lacking the fix is added to the landed increment");
+  assert.deepEqual(evidenceAdded(door), [seenAt(52423532105)], "a file's fix is matched with slashes either way");
+  assert.deepEqual(evidenceAdded(world), [seenAt(52423532106)], "a fixture's fix is matched by the fixture, and one run is added once however many titles failed in it");
+  for (const one of untouched) assert.deepEqual(evidenceAdded(one), [], one.id);
+  const parked = (test: string) => `increment_${test.length.toString(16).padStart(12, "0")}`;
+  const investigations = [newer.id, door.id, world.id, parked(TOTALS), parked(PRICES)].sort();
+  assert.deepEqual([...counts.investigations].sort(), investigations, "the landed increment counts as the flake's investigation");
+  assert.equal(counts.flakes, 7, "every flake is counted");
+  assert.deepEqual([...ledger.rows.values()], ["flake", "flake", "flake", "flake", "flake", "flake"]);
+  assert.deepEqual(written, []);
+
+  const stored = [newer, door, world].map(({ fields }) => fields.body);
+  const again = await harvest({ library, source: { ...source, contains }, ledger: memoryLedger(), watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual([newer, door, world].map(({ fields }) => fields.body), stored, "a run the body already names is not added again");
+  assert.deepEqual([...again.investigations].sort(), investigations);
+});
+
+test("1.10 · A run whose landed fix GitHub cannot be asked about is left unread, nothing of it routed, and routed by the next harvest", async () => {
+  const CHECKOUT = "2.2 · checkout";
+  const source = flakingRuns({ 52423532201: logOf("packages/shop", [CHECKOUT, TOTALS]), 52423532202: logOf("packages/shop", ["2.3 · prices show"]) });
+  const fix = fixOf("increment_222222222222", TOTALS, { disposition: "landed", pr: "1984" });
+  const { library, flakes, written } = libraryOf([fix]);
+  const ledger = memoryLedger();
+  let down = true;
+  const contains = async () => {
+    if (down) throw new Error("gh: Server Error (HTTP 502)");
+    return false;
+  };
+  const routed = () => flakes.map(({ test, seen }) => ({ test, seen }));
+
+  const first = await harvest({ library, source: { ...source, contains }, ledger, watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(routed(), [{ test: "2.3 · prices show", seen: "run 52423532202" }], "neither test of the unread run is routed, not even the one with no fix");
+  assert.deepEqual(evidenceAdded(fix), []);
+  assert.deepEqual([...ledger.rows.keys()], [52423532202]);
+  assert.deepEqual({ unread: first.unread, flakes: first.flakes }, { unread: 1, flakes: 1 });
+  assert.deepEqual(written, []);
+
+  down = false;
+  const second = await harvest({ library, source: { ...source, contains }, ledger, watcher: watcherOf(), now: NOW });
+
+  assert.deepEqual(routed().slice(1), [{ test: CHECKOUT, seen: "run 52423532201" }]);
+  assert.deepEqual(evidenceAdded(fix), [seenAt(52423532201)]);
+  assert.deepEqual({ unread: second.unread, flakes: second.flakes }, { unread: 0, flakes: 2 });
+});
+
+test("1.10 · A run read from GitHub contains a landed fix when its commit holds the merge commit, when it is a pull request run created after the merge, or when GitHub no longer has either; any other GitHub error is thrown", async () => {
+  const merge = "c".repeat(40);
+  const pull = { merged: true, merge_commit_sha: merge, merged_at: "2026-11-15T12:00:00Z" };
+  const before = "2026-11-15T11:59:00Z";
+  const cases = [
+    { run: failed(1, { event: "push" }), status: "ahead", contains: true },
+    { run: failed(2, { event: "push" }), status: "identical", contains: true },
+    { run: failed(3, { event: "push" }), status: "behind", contains: false },
+    { run: failed(4, { event: "push" }), status: "diverged", contains: false },
+    { run: failed(5, { createdAt: "2026-11-15T12:01:00Z" }), status: "diverged", contains: true },
+    { run: failed(6, { createdAt: before }), status: "diverged", contains: false },
+    { run: failed(7, { createdAt: before }), status: "ahead", contains: true },
+    { run: failed(8, { event: "merge_group" }), status: "diverged", contains: false },
+  ];
+  const routes = {
+    [`${API}/pulls/1984`]: pull,
+    ...Object.fromEntries(cases.map(({ run, status }) => [`${API}/compare/${merge}...${run.head}`, { status }])),
+  };
+  const gone = failed(9, { event: "push" });
+  const limited = failed(10, { event: "push" });
+  const failures: Record<string, Error> = {
+    [`${API}/pulls/404`]: Object.assign(new Error("Command failed"), { stderr: "gh: Not Found (HTTP 404)" }),
+    [`${API}/pulls/502`]: new Error("gh: Server Error (HTTP 502)"),
+    [`${API}/compare/${merge}...${gone.head}`]: new Error("gh: Gone (HTTP 410)"),
+    [`${API}/compare/${merge}...${limited.head}`]: new Error("gh: API rate limit exceeded (HTTP 403)"),
+  };
+  const base = gitHub(routes);
+  const source = gitHubSource({ json: async (route) => { if (route in failures) throw failures[route]!; return base.json(route); }, text: base.text }, REPO, watcherOf(), scope);
+  assert.ok(source.contains, "the GitHub source says whether a run contains a pull request's fix");
+
+  const read: { id: number; contains: boolean }[] = [];
+  for (const { run } of cases) read.push({ id: run.id, contains: await source.contains(run, 1984) });
+
+  assert.deepEqual(read, cases.map(({ run, contains }) => ({ id: run.id, contains })));
+  assert.equal(await source.contains(cases[2]!.run, 404), true, "a pull request GitHub no longer has");
+  assert.equal(await source.contains(gone, 1984), true, "a commit GitHub no longer has");
+  await assert.rejects(source.contains(limited, 1984), /rate limit/);
+  await assert.rejects(source.contains(cases[2]!.run, 502), /HTTP 502/);
 });
 
 test("1.6 · The harvest reads a failed run's facts when one failed job's log GitHub no longer has (HTTP 404 in its stderr, HTTP 410 in its message): that job's log reads empty and the other failed job's log is still read; a log read failing with a rate limit or a reset still rejects facts with that error", async () => {

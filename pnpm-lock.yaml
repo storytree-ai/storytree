@@ -319,6 +319,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.5
     devDependencies:
+      '@storytree/browser-pictures':
+        specifier: workspace:*
+        version: link:../../../packages/browser-pictures
       '@storytree/test-waits':
         specifier: workspace:*
         version: link:../../../packages/test-waits

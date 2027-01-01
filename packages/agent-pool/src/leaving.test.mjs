@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
-import { waitUntil } from "@storytree/test-waits";
+import { quietFor, removeTemp, waitUntil } from "@storytree/test-waits";
 
 import * as launch from "./launch.mjs";
 import { SIGNALED } from "./runner.mjs";
 import { poolWork } from "./testing/launch-box.mjs";
-import { board, dispatching, ended, engineArgs, records, said, within } from "./testing/leaving-box.mjs";
+import { board, dispatching, ended, engineArgs, leftRecord, records, said, settling, turn, within } from "./testing/leaving-box.mjs";
 import { SCRIPT } from "./testing/leaving-dispatcher.mjs";
 import { force, lane } from "./testing/runner-lane.mjs";
 
@@ -51,10 +52,10 @@ test("3.70 · a dispatcher process sent SIGUSR2 while it releases the claims of 
   const run = await dispatcherProcess(t, ({ lanesDir }) => `fs.writeFileSync(${JSON.stringify(join(lanesDir, "pool-increment_one.report.md"))}, "done");`);
   await waitUntil(() => existsSync(join(run.home, "releasing")), 20_000, "the lane's release to begin");
   run.child.kill("SIGUSR2");
-  await wait(60);
-  assert.deepEqual([run.child.exitCode, run.child.signalCode], [null, null], `SIGUSR2 ended the dispatcher with its lane's release unfinished ${run.output()}`);
+  const gone = () => run.child.exitCode !== null || run.child.signalCode !== null;
+  await quietFor(gone, 60, "SIGUSR2 ending the dispatcher with its lane's release unfinished");
   await writeFile(join(run.home, "signalled"), "");
-  await wait(60);
+  await quietFor(async () => gone() || (await run.status()).some((line) => line.endsWith(" start increment_two")), 60, "the dispatcher ending, or starting a lane, with its release unfinished");
   await writeFile(join(run.home, "go"), "");
   assert.deepEqual(await run.exit(), { code: 0, signal: null }, run.output());
   assert.deepEqual((await run.read("released")).trim().split("\n").sort(), ["capability_one from session-leaving", "increment_one from session-leaving"]);
@@ -141,7 +142,7 @@ test("3.70 · a lane waiting for a slot when the dispatcher is told to leave is 
   stand.leave();
   assert.equal(await within(run, 3_000, "the dispatcher did not leave"), 0);
   full = false;
-  await wait(60);
+  await quietFor(() => ran.length > 1, 60, "the waiting lane starting once a slot freed");
   assert.deepEqual(ran, [first]);
   assert.equal(stand.b.lines.some((line) => line.endsWith(` start ${waiting}`)), false, stand.b.lines.join("\n"));
 });
@@ -158,14 +159,12 @@ test("3.70 · a lane still rechecking the library when the dispatcher is told to
     runLane: async (options) => { ran.push(options.increment); return 0; },
   });
   const run = start();
-  await waitUntil(() => gates.length, 3_000, "the lane to recheck");
-  await wait(40);
+  await waitUntil(() => gates.length === 2, 3_000, "the lane to recheck and the dispatcher to survey again");
   left = true;
   leave();
   for (const gate of gates) gate.release(0);
-  await wait(60);
-  assert.deepEqual(ran, []);
   assert.equal(await within(run, 3_000, "the dispatcher did not leave"), 0);
+  assert.deepEqual(ran, []);
   assert.ok(ended(b.lines), b.lines.join("\n"));
 });
 
@@ -187,21 +186,29 @@ async function slowEnding(t, extra = {}) {
   return { ...stand, run, gates };
 }
 
-test("3.70 · an ending that outlasts the bound is left: the dispatcher exits 0 at the bound, not before, and the lane's record is kept and named", async (t) => {
-  const { b, leave, run } = await slowEnding(t, { leaveMs: 80 });
+test("3.70 · an ending that outlasts the bound is left: the dispatcher waits while the bound holds, exits 0 once it passes, and the lane's record is kept and named", async (t) => {
+  const { b, bounds, leave, run } = await slowEnding(t, { leaveMs: 80 });
+  const returned = settling(run);
   const from = b.lines.length;
   leave();
-  await assert.rejects(within(run, 20, "still within the bound"), /still within the bound/);
+  await waitUntil(() => bounds.length, 3_000, "the dispatcher to wait for its bound");
+  await turn();
+  assert.equal(returned(), false, "it left before its bound passed");
+  bounds[0].release();
   assert.equal(await within(run, 3_000, "the dispatcher did not leave the ending at its bound"), 0);
   assert.deepEqual((await records(b.lanesDir)).map((one) => one.increment), ["increment_slow"]);
   assert.ok(b.lines.slice(from).some((line) => line.includes("increment_slow")), b.lines.join("\n"));
   assert.ok(ended(b.lines), b.lines.join("\n"));
 });
 
-test("3.70 · with no bound given, an ending in progress is waited for rather than left at once", async (t) => {
+test("3.70 · with no bound given it is 3 minutes, and an ending that finishes inside it is waited for", async (t) => {
   const stand = await slowEnding(t);
+  const returned = settling(stand.run);
   stand.leave();
-  await assert.rejects(within(stand.run, 100, "still finishing"), /still finishing/);
+  await waitUntil(() => stand.bounds.length, 3_000, "the dispatcher to wait for 3 minutes");
+  await turn();
+  assert.deepEqual(stand.bounds.map((one) => one.ms), [180_000]);
+  assert.equal(returned(), false, "it left before its ending finished");
   stand.gates[0].release(0);
   assert.equal(await within(stand.run, 3_000, "the dispatcher did not leave once the ending was done"), 0);
   assert.ok(ended(stand.b.lines), stand.b.lines.join("\n"));
@@ -212,10 +219,10 @@ for (const [name, drain] of [
   ["a restart on new code", async ({ changeCode }) => changeCode()],
 ]) {
   test(`3.70 · a dispatcher already waiting for its lanes for ${name}, told to leave, stops waiting for a running engine and exits 0`, async (t) => {
-    let version = "tree-a", up = false;
+    let version = "tree-a", up = false, draining = false, looks = 0;
     const stand = await dispatching(t, {
       survey: async () => poolWork(["increment_long"]),
-      codeVersion: async () => version,
+      codeVersion: async () => { if (draining) looks += 1; return version; },
       argsOf: async (pid) => (Number(pid) === 7171 ? engineArgs("increment_long") : ""),
       runLane: async (options) => {
         await options.track?.({ pid: 7171, log: options.log });
@@ -225,8 +232,12 @@ for (const [name, drain] of [
     });
     const run = stand.start();
     await waitUntil(() => up, 3_000, "the lane to start");
+    const returned = settling(run);
     await drain({ b: stand.b, changeCode: () => { version = "tree-b"; } });
-    await assert.rejects(within(run, 60, "still waiting for its lane"), /still waiting for its lane/);
+    draining = true;
+    await waitUntil(() => looks, 3_000, "the dispatcher to see why it is ending");
+    await turn();
+    assert.equal(returned(), false, "it did not wait for its lane");
     stand.leave();
     assert.equal(await within(run, 3_000, "the dispatcher went on waiting for a running engine"), 0);
     assert.ok(ended(stand.b.lines), stand.b.lines.join("\n"));
@@ -294,3 +305,125 @@ for (const code of [75]) {
     assert.deepEqual(await records(stand.b.lanesDir), []);
   });
 }
+
+const FULL_POOL_AWAITS = [
+  ["the pool policy's compiling", ({ stubs, leave }) => { stubs.policy = async () => { leave(); }; }],
+  ["the ending of a lane left behind", ({ stubs, leave }) => {
+    stubs.left = { increment: "increment_gone", project: "storytree", cwd: "/work/left", session: "session-gone" };
+    stubs.storytreeFor = () => async () => { leave(); return ""; };
+    stubs.exited = async () => {};
+  }],
+  ["the count of running engines", ({ stubs, leave }) => { stubs.count = async () => { leave(); return 5; }; }],
+  ["the box's pace reading", ({ stubs, leave }) => {
+    stubs.count = async () => 0;
+    stubs.pace = async () => { leave(); return { hold: "pause", windows: ["load"], reason: "the box is busy" }; };
+  }],
+  ["whether the cloud wants one", ({ cloud, leave }) => { cloud.wants = async () => { leave(); return true; }; }],
+  ["the pass's survey", ({ stubs, leave }) => { stubs.survey = async () => { leave(); return poolWork(["increment_cloud"]); }; }],
+  ["the reading of the cloud lanes", ({ cloud, leave }) => { cloud.live = async () => { leave(); return []; }; }],
+  ["the listing of running lanes", ({ stubs, leave }) => { stubs.lanes = async () => { leave(); return []; }; }],
+  ["the followed cloud lanes' listing", ({ cloud, leave }) => {
+    let asked = 0;
+    cloud.wants = async () => ++asked > 1;
+    cloud.watching = async () => { leave(); return ["increment_followed"]; };
+  }],
+  ["the second asking of whether the cloud wants one", ({ cloud, leave }) => {
+    let asked = 0;
+    cloud.wants = async () => { if (++asked === 2) leave(); return true; };
+  }],
+];
+
+async function fullPool(t, arrange, during) {
+  let fired = 0, stand;
+  const stubs = { count: async () => 5, survey: async () => poolWork(["increment_cloud"]) };
+  const cloud = { wants: async () => true, watching: async () => [], live: async () => [], overflow: async () => { fired += 1; stand.leave(); } };
+  arrange({ stubs, cloud, leave: () => { if (during) stand.leave(); } });
+  const { left, ...box } = stubs;
+  stand = await dispatching(t, { ...box, cloud });
+  if (left) await leftRecord(stand.b.lanesDir, left);
+  assert.equal(await within(stand.start(), 3_000, "the dispatcher did not leave"), 0);
+  return fired;
+}
+
+for (const [when, arrange] of FULL_POOL_AWAITS) {
+  test(`3.70 · a dispatcher told to leave during ${when} in a full pool's pass fires no cloud lane`, async (t) => {
+    assert.equal(await fullPool(t, arrange, false), 1, "that pass reaches the cloud overflow");
+    assert.equal(await fullPool(t, arrange, true), 0);
+  });
+}
+
+test("3.70 · a dispatcher told to leave while the process listing fails takes its lane's engine as running: it exits without waiting, keeping the record", async (t) => {
+  let up = false;
+  const stand = await dispatching(t, {
+    survey: async () => poolWork(["increment_unlisted"]),
+    argsOf: async (pid, options) => {
+      if (Number(pid) === 7272 && options?.strict) throw new Error("the process listing failed");
+      return "";
+    },
+    runLane: async (options) => {
+      await options.track?.({ pid: 7272, log: options.log });
+      up = true;
+      return stand.hold().promise;
+    },
+  });
+  const run = stand.start();
+  await waitUntil(() => up, 3_000, "the lane to start");
+  const from = stand.b.lines.length;
+  stand.leave();
+  assert.equal(await within(run, 3_000, "the dispatcher waited for an engine it could not list"), 0);
+  assert.deepEqual((await records(stand.b.lanesDir)).map((one) => [one.increment, one.pid]), [["increment_unlisted", 7272]]);
+  assert.ok(stand.b.lines.slice(from).some((line) => line.includes("increment_unlisted")), stand.b.lines.join("\n"));
+  assert.ok(ended(stand.b.lines), stand.b.lines.join("\n"));
+});
+
+test("3.71 · argsOf asked strictly rejects when the process listing failed; otherwise it answers a pid's command line, or nothing for one not listed or gone", async () => {
+  const failed = async () => { throw new Error("powershell.exe failed"); };
+  const listed = async () => "123 1 claude -p Your increment\n4567 1 node server.js";
+  await assert.rejects(Promise.resolve(launch.argsOf(123, { strict: true, windows: true, processes: failed })), /powershell\.exe failed/);
+  assert.equal(await launch.argsOf(123, { windows: true, processes: failed }), "");
+  assert.equal(await launch.argsOf(123, { strict: true, windows: true, processes: listed }), "claude -p Your increment");
+  assert.equal(await launch.argsOf(999, { strict: true, windows: true, processes: listed }), "");
+  assert.equal(await launch.argsOf(999_999_999, { strict: true, windows: false }), "");
+});
+
+test("3.71 · only the lane checks ask strictly: `stop` and a starting dispatcher still read a failed listing as no dispatcher", async (t) => {
+  const out = [];
+  const stand = await dispatching(t, { argsOf: async (_pid, options) => { if (options?.strict) throw new Error("the process listing failed"); return ""; } });
+  await writeFile(join(stand.b.lanesDir, "pool.pid"), "99\n");
+  assert.equal(await launch.main(["stop"], { ...stand.b, out: (line) => out.push(line) }), 0);
+  assert.deepEqual(out, ["no dispatcher is running"]);
+  const run = stand.start();
+  await waitUntil(() => stand.b.events.includes("sleep"), 3_000, "the dispatcher to start and pause");
+  stand.leave();
+  assert.equal(await within(run, 3_000, "the dispatcher did not leave"), 0);
+});
+
+test("3.70 · the real launch.mjs run as `pool`, holding a handle open as a left lane's engine does, exits 0 by itself on SIGUSR2", posix, async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "lane-entry-"));
+  t.after(() => removeTemp(home));
+  const lanes = join(home, "lanes"), checkout = join(home, "checkout"), config = join(home, "agent-pool.json");
+  await mkdir(lanes);
+  await mkdir(checkout);
+  await writeFile(config, JSON.stringify({ checkout, lanes }));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(STORYTREE_|PG|INVOCATION_ID$|NODE_TEST_CONTEXT$)/.test(name)));
+  const env = { ...inherited, HOME: home, USERPROFILE: home, STORYTREE_HOME: join(home, ".storytree"), AGENT_POOL_CONFIG: config };
+  const hold = `data:text/javascript,${encodeURIComponent("setInterval(() => {}, 1000);")}`;
+  const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), "--import", hold, fileURLToPath(new URL("./launch.mjs", import.meta.url)), "pool"], { cwd: checkout, env, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { output += data; });
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  t.after(() => { if (!gone()) child.kill("SIGKILL"); });
+  const status = () => readFile(join(lanes, "pool.status"), "utf8").catch(() => "");
+  await waitUntil(async () => gone() || /the library cannot be reached/.test(await status()), 30_000, "the dispatcher to start and pause with no library");
+  assert.equal(gone(), false, output);
+  child.kill("SIGUSR2");
+  await waitUntil(gone, 10_000, "the dispatcher process to exit by itself");
+  assert.deepEqual({ code: child.exitCode, signal: child.signalCode }, { code: 0, signal: null }, output);
+  assert.match(await status(), / dispatcher ended\n$/);
+});
+
+test("3.70 · with no leaving, a slot that cannot be reserved stops the dispatcher with its error rather than leaving the lane quietly unstarted", async (t) => {
+  const stand = await dispatching(t, { survey: async () => poolWork(["increment_noslot"]) });
+  await writeFile(join(stand.b.lanesDir, "engine-slots"), "not a folder");
+  await assert.rejects(within(stand.start(), 3_000, "the dispatcher went on as if nothing had failed"), { message: /engine-slots/ });
+});

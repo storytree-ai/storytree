@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 
 import { waitUntil } from "@storytree/test-waits";
 
-import { board, dispatching, engineArgs, leftRecord, poolWork, records, said, within } from "./fixtures/leaving-box.mjs";
+import { board, dispatching, engineArgs, leftRecord, poolWork, records, said, settling, within } from "./fixtures/leaving-box.mjs";
 
 const NOTHING = poolWork([]);
 
@@ -173,4 +173,107 @@ test("3.71 · a lane left by a dispatcher told to leave is ended by the next one
   await next.surveyed(1);
   assert.deepEqual(next.library.released(), releasedOf("passed"));
   await next.gone();
+});
+
+test("3.71 · while the process listing fails, a left lane's engine is taken as running: its record and claims are untouched and it is tried again before each survey, and other lanes are still ended", async (t) => {
+  let listed = false;
+  const asked = [];
+  const stand = await leftFolder(t, {
+    claims: [...claimsOf("unlisted"), ...claimsOf("bare")],
+    argsOf: async (pid, options) => {
+      asked.push([Number(pid), options?.strict]);
+      if (!listed && options?.strict) throw new Error("the process listing failed");
+      return "";
+    },
+  });
+  await stand.leftLane("unlisted", { pid: 8181 });
+  await stand.leftLane("bare");
+  stand.start();
+  await stand.surveyed(3);
+  assert.deepEqual(stand.library.released(), releasedOf("bare"));
+  assert.deepEqual(stand.library.exits.map((one) => one.session), ["session-bare"]);
+  assert.deepEqual((await records(stand.b.lanesDir)).map((one) => one.increment), ["increment_unlisted"]);
+  assert.ok(asked.length >= 2 && asked.every(([pid, strict]) => pid === 8181 && strict === true), JSON.stringify(asked));
+  listed = true;
+  await stand.gone();
+  assert.deepEqual(stand.library.released(), [...releasedOf("bare"), ...releasedOf("unlisted")].sort());
+});
+
+test("3.71 · a left lane whose session's exit cannot be recorded is said so, and its claims are released all the same", async (t) => {
+  const stand = await leftFolder(t, { claims: claimsOf("mute"), exited: async () => { throw new Error("the activity log is down"); } });
+  await stand.leftLane("mute");
+  stand.start();
+  await stand.surveyed(1);
+  assert.deepEqual(stand.library.released(), releasedOf("mute"));
+  assert.ok(stand.b.lines.some((line) => line.includes("session-mute") && line.includes("the activity log is down")), stand.b.lines.join("\n"));
+  await stand.gone();
+});
+
+test("3.71 · a left lane that cannot be ended is said with its reason and kept, and stops neither the other lanes nor the dispatcher", async (t) => {
+  const stand = await leftFolder(t, { claims: [...claimsOf("broken"), ...claimsOf("sound")] });
+  const { storytreeFor } = stand.b;
+  stand.b.storytreeFor = (project, cwd) => {
+    if (cwd === "/work/broken") throw new Error("no checkout at /work/broken");
+    return storytreeFor(project, cwd);
+  };
+  await stand.leftLane("broken", { cwd: "/work/broken" });
+  await stand.leftLane("sound");
+  const run = stand.start();
+  const failed = settling(run);
+  await waitUntil(() => failed() || stand.surveys() >= 3, 3_000, "three surveys");
+  assert.equal(failed(), false, "the dispatcher stopped on the lane it could not end");
+  assert.deepEqual(stand.library.released(), releasedOf("sound"));
+  assert.deepEqual((await records(stand.b.lanesDir)).map((one) => one.increment), ["increment_broken"]);
+  assert.ok(stand.b.lines.some((line) => line.includes("increment_broken") && line.includes("no checkout at /work/broken")), stand.b.lines.join("\n"));
+});
+
+async function unrecordable(t, { before = async () => {}, during = async () => {} }) {
+  const stand = await leftFolder(t, {
+    claims: [],
+    survey: () => poolWork(["increment_unkept"]),
+    runLane: async (options) => {
+      await options.track?.({ pid: 4545, log: options.log });
+      await during(stand.b.lanesDir);
+      await options.track?.({ pid: undefined });
+      return 0;
+    },
+  });
+  await before(stand.b.lanesDir);
+  const run = stand.start();
+  const stopped = settling(run);
+  await waitUntil(() => stopped() || stand.b.lines.some((line) => line.endsWith(" end increment_unkept exit 0")), 3_000, "the lane to end");
+  const then = stand.surveys();
+  await waitUntil(() => stopped() || stand.surveys() >= then + 2, 3_000, "two more surveys");
+  assert.equal(stopped(), false, "the dispatcher stopped on its lane's record");
+  assert.ok(stand.b.lines.some((line) => line.endsWith(" end increment_unkept exit 0")), stand.b.lines.join("\n"));
+  return stand;
+}
+
+test("3.71 · a lane whose record cannot be kept is said so, and runs and ends all the same", async (t) => {
+  const stand = await unrecordable(t, { before: (lanesDir) => writeFile(join(lanesDir, "running-lanes"), "not a folder") });
+  assert.ok(stand.b.lines.some((line) => /not kept/.test(line) && line.includes("increment_unkept")), stand.b.lines.join("\n"));
+});
+
+test("3.71 · a lane whose record cannot be removed is said so, and ends all the same", async (t) => {
+  const stand = await unrecordable(t, {
+    during: async (lanesDir) => {
+      const folder = join(lanesDir, "running-lanes");
+      const [name] = (await readdir(folder)).filter((one) => one.endsWith(".json"));
+      await rm(join(folder, name));
+      await mkdir(join(folder, name, "in-the-way"), { recursive: true });
+    },
+  });
+  assert.ok(stand.b.lines.some((line) => /not removed/.test(line) && line.includes("increment_unkept")), stand.b.lines.join("\n"));
+});
+
+test("3.71 · a lane's record is written as the lane starts, before it has an engine or a session", async (t) => {
+  let log;
+  const stand = await leftFolder(t, {
+    claims: [],
+    survey: () => poolWork(["increment_new"]),
+    runLane: async (options) => { log = options.log; return stand.hold().promise; },
+  });
+  stand.start();
+  await waitUntil(async () => log && (await records(stand.b.lanesDir)).length === 1, 3_000, "the starting lane's record");
+  assert.deepEqual(await records(stand.b.lanesDir), [{ increment: "increment_new", project: "storytree", cwd: stand.b.repo, log }]);
 });

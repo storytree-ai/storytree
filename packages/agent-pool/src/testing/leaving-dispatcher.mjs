@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { waitUntil } from "@storytree/test-waits";
+
 import { main } from "../launch.mjs";
 import { runLane } from "../runner.mjs";
 import { poolWork } from "./launch-box.mjs";
@@ -20,7 +22,7 @@ async function dispatch() {
     if (args[0] === "noticeboard") return [...held].map(([id, kind]) => `  - ${kind} ${id}  storytree session-leaving (live), since then: A title\n`).join("");
     if (args[0] === "workspace" && args[1] === "release") {
       await writeFile(here("releasing"), "");
-      while (!existsSync(here("go"))) await wait(5);
+      await waitUntil(() => existsSync(here("go")), 30_000, "the test to let the release go");
       held.delete(args[2]);
       await appendFile(here("released"), `${args[2]} from ${args[4]}\n`);
     }

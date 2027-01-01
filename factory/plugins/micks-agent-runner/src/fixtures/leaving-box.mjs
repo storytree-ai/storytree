@@ -121,10 +121,17 @@ export async function dispatching(t, extra = {}) {
     leaving: controller.signal,
     ...extra,
   });
-  const bound = extra.leaveMs ?? BOUND;
-  b.sleep = extra.sleep ?? (async (ms, options = {}) => {
-    if (ms !== bound) b.events.push("sleep");
-    await wait(ms === bound ? ms : 5, undefined, { ...options, ref: ms < 1000 || ms !== bound }).catch(() => {});
+  const bounds = [];
+  b.sleep = extra.sleep ?? (async (ms, { signal } = {}) => {
+    if (ms !== (extra.leaveMs ?? BOUND)) {
+      b.events.push("sleep");
+      await wait(5, undefined, { signal }).catch(() => {});
+      return;
+    }
+    const held = hold();
+    bounds.push({ ms, release: () => held.release(0) });
+    signal?.addEventListener("abort", () => held.release(0), { once: true });
+    await held.promise;
   });
   atEnd(t, async () => {
     state.finishing = true;
@@ -133,7 +140,16 @@ export async function dispatching(t, extra = {}) {
     controller.abort();
     if (run) await within(run, 5_000, "the dispatcher to stop").catch(() => {});
   }, removers);
-  return { b, hold, state, leave: () => controller.abort(), leaving: controller.signal, start: () => (run ??= main(["pool"], b)) };
+  return { b, bounds, hold, state, leave: () => controller.abort(), leaving: controller.signal, start: () => (run ??= main(["pool"], b)) };
+}
+
+export const turn = () => new Promise((done) => setImmediate(done));
+
+export function settling(promise) {
+  let done = false;
+  const mark = () => { done = true; };
+  promise.then(mark, mark);
+  return () => done;
 }
 
 export const ended = (lines) => lines.at(-1)?.endsWith(" dispatcher ended") === true;

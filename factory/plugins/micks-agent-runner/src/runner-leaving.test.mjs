@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { runLane, SIGNALED } from "./runner.mjs";
+import { within } from "./fixtures/leaving-box.mjs";
 import { command, force, lane, start } from "./fixtures/leaving-lane.mjs";
 
 const SESSION = "7e1c0a55-0000-4000-8000-000000001eaf";
@@ -191,4 +192,16 @@ test("3.70 · the runner tracks every session its claims are taken by or moved t
   const sessions = tracked.filter((facts) => facts.session).map((facts) => facts.session);
   assert.deepEqual([...new Set(sessions)], [claimedAs, "thread-codex", claude]);
   assert.ok(tracked.findIndex((facts) => facts.session === claimedAs) < tracked.findIndex((facts) => facts.pid), "the claiming session is tracked before its engine starts");
+});
+
+test("3.70 · with no sleep of its caller's, a lane holding for a lost connection ends its hold as soon as the dispatcher leaves, not at its next poll", async (t) => {
+  const { options, failed, residue, ran } = await cutOff(t);
+  delete options.sleep;
+  options.offline = { ...options.offline, pollMs: 30_000 };
+  const controller = leaving(options);
+  options.reachable = async () => { setImmediate(() => controller.abort()); return false; };
+  assert.equal(await within(runLane(options), 8_000, "the hold went on to its next poll"), SIGNALED);
+  assert.equal(await ran(), 1);
+  assert.deepEqual(failed, []);
+  assert.deepEqual(residue(), []);
 });

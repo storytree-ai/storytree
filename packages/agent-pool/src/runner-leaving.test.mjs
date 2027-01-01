@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { runLane, SIGNALED } from "./runner.mjs";
+import { within } from "./testing/leaving-box.mjs";
 import { command, cutOffLane, force, lane } from "./testing/runner-lane.mjs";
 
 const SESSION = "7e1c0a55-0000-4000-8000-000000001eaf";
@@ -133,4 +134,17 @@ const go=${JSON.stringify(runs)}+'.go-'+n, until=Date.now()+3000;
     { pid: first, log: options.log }, { pid: undefined },
     { pid: second, log: options.log.replace(/\.log$/, ".resume.log") }, { pid: undefined },
   ]);
+});
+
+test("3.70 · with no sleep of its caller's, a lane holding for a lost connection ends its hold as soon as the dispatcher leaves, not at its next poll", async (t) => {
+  const { options, recorded, told, calls } = await cutOffLane(t);
+  options.env.FIRST = "cut";
+  delete options.sleep;
+  options.offline = { ...options.offline, pollMs: 30_000 };
+  const controller = leaving(options);
+  options.reachable = async () => { setImmediate(() => controller.abort()); return false; };
+  assert.equal(await within(runLane(options), 8_000, "the hold went on to its next poll"), SIGNALED);
+  assert.equal((await calls()).length, 1);
+  assert.deepEqual(recorded, []);
+  assert.deepEqual(told.filter((args) => args[0] === "arc"), []);
 });

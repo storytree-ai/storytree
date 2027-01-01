@@ -11,7 +11,7 @@ parser.parse = (input, options) => {
   parsed.push(input);
   return real(input, options);
 };
-const { storyEdges, surveyStory } = await import("./code-survey.js");
+const { specifiersOf, storyEdges, surveyStory } = await import("./code-survey.js");
 
 test("8.78 one survey parses each file once, taking its imports, require calls, entry points, test titles and offered names, a testing/ barrel another story imports a name through among them, and parses no cut-back text of an unfinished file twice", () => {
   const unfinished = { path: "src/unfinished.test.ts", text: 'import { rule } from "./rules/rule.js";\ntest("3.3 a rule holds", () => rule);\nfunction pending() {' };
@@ -80,4 +80,69 @@ test("8.78 one survey parses each file once, taking its imports, require calls, 
   const cut = parsed.filter((one) => !read.some((file) => file.text === one));
   assert.ok(cut.every((one) => unfinished.text.startsWith(one)), JSON.stringify(cut));
   assert.equal(new Set(cut).size, cut.length, `a cut-back text was parsed again: ${JSON.stringify(cut)}`);
+});
+
+const header = 'import { rule } from "./rules/rule.js";\nimport "./side.js";\nconst old = require("./old.js");\nbuild({ entryPoints: [new URL("./draw.ts", import.meta.url)] });\ntest("3.1 a rule holds", () => rule);\n';
+const above = {
+  specifiers: ["./rules/rule.js", "./side.js", "./old.js"],
+  imports: ["src/rules/rule.ts", "src/side.ts", "src/old.js", "src/draw.ts"],
+};
+
+const readingOf = (path: string, text: string) => {
+  const file = { path, text };
+  const before = parsed.length;
+  const specifiers = specifiersOf(file);
+  const parses = parsed.length - before;
+  const beside = ["src/rules/rule.ts", "src/side.ts", "src/old.js", "src/draw.ts", "src/lazy.ts"].map((one) => ({ path: one, text: "" }));
+  const read = surveyStory([...beside, file], []).tests?.find((one) => one.path === path);
+  return { parses, read: { specifiers, titles: read?.titles.map(({ title }) => title), imports: read?.imports.map(({ to }) => to) } };
+};
+
+const readAlikeAtBothLengths = (path: string, titles: readonly string[], shapes: Record<string, (lines: number) => string>) => {
+  const readings = Object.entries(shapes).map(([shape, broken]) => ({ shape, short: readingOf(path, header + broken(20)), long: readingOf(path, header + broken(200)) }));
+  for (const { shape, short, long } of readings) {
+    const expected = { specifiers: above.specifiers, titles, imports: above.imports };
+    assert.deepEqual(short.read, expected, `${shape}, 20 lines`);
+    assert.deepEqual(long.read, expected, `${shape}, 200 lines`);
+  }
+  assert.deepEqual(
+    Object.fromEntries(readings.map(({ shape, long }) => [shape, long.parses])),
+    Object.fromEntries(readings.map(({ shape, short }) => [shape, short.parses])),
+    "parses at 200 lines (actual) against parses at 20 lines (expected)",
+  );
+};
+
+test("8.83 · nested brackets left open are read in as many parses for 200 lines inside them as for 20, keeping the titles and what is imported above the break", () => {
+  const inArray = (lines: number) => 'test("3.2 pending", async () => {\n  await rule({\n    list: [\n' + '      { at: [1], load: () => import("./lazy.js") },\n'.repeat(lines);
+  readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds", "3.2 pending"], {
+    "after a whole line": inArray,
+    "at a missing value": (lines) => `${inArray(lines)}      { at: `,
+    "in a try with no catch": (lines) => 'test("3.2 pending", () => {\n  try {\n' + '    rule([import("./lazy.js")]);\n'.repeat(lines),
+  });
+});
+
+test("8.83 · JSX elements left open are read in as many parses for 200 lines inside them as for 20, keeping the titles and what is imported above the break", () => {
+  const inElements = (lines: number) => 'test("3.2 pending", () => (\n  <main>\n    <ul>\n      {rule.map((row) => (\n        <li key={row}>\n' + '          <Row load={() => import("./lazy.js")} />\n'.repeat(lines);
+  readAlikeAtBothLengths("src/pending.test.tsx", ["3.1 a rule holds", "3.2 pending"], {
+    "after a whole line": inElements,
+    "inside a tag": (lines) => `${inElements(lines)}          <Row label=`,
+  });
+});
+
+test("8.83 · an unfinished expression whose lines end in an operator or a comma is read in as many parses for 200 lines as for 20, keeping the titles and what is imported above the break", () => {
+  readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds"], {
+    operators: (lines) => "const total =\n" + '  import("./lazy.js") +\n'.repeat(lines),
+    commas: (lines) => "const first = 1,\n" + '  next = import("./lazy.js"),\n'.repeat(lines),
+  });
+});
+
+test("8.83 · a half-typed else or chained call keeps what is required in the part of its statement that already parses", () => {
+  const inside = "  step()\n".repeat(20);
+  for (const broken of [`if (ready) {\n  require("./lazy.js")\n}\nelse {\n${inside}`, `load(require("./lazy.js"))\n  .then(() => {\n${inside}`]) {
+    assert.deepEqual(readingOf("src/pending.test.ts", header + broken).read, {
+      specifiers: [...above.specifiers, "./lazy.js"],
+      titles: ["3.1 a rule holds"],
+      imports: ["src/rules/rule.ts", "src/side.ts", "src/old.js", "src/lazy.ts", "src/draw.ts"],
+    }, broken);
+  }
 });

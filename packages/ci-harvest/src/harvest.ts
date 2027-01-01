@@ -1,5 +1,5 @@
 import { WORKSPACE_ROOTS } from "@storytree/base-dev-loop/test-scope";
-import type { Library, SchemaRecord, WriteOptions } from "@storytree/library";
+import type { Library, RecordType, SchemaRecord, WriteOptions } from "@storytree/library";
 
 import type { GitHub } from "@storytree/ci-health";
 import { investigateFlakyTest, placeOf } from "@storytree/ci-health/investigate";
@@ -15,11 +15,13 @@ export const OWN_HEALTH = "Own health";
 const INVESTIGATION = /^The flaky test "(.*)" passes reliably$/;
 const RETRY_MARKER = /storytree test retry · ([^\n]+?) · [^\n]*? · retry \d+ of \d+ after \d+ ms · /g;
 const testKey = (test: string) => test.replaceAll("\\", "/");
-function answeredBy(increments: readonly { id: string; fields: { title: string; body?: string } }[], test: string, run: number): string | undefined {
+const ranAs = (run: number) => new RegExp(`(?<!\\d)${run}(?!\\d)`);
+function answeredBy(increments: readonly { id: string; fields: { title: string; body?: string; remedies?: readonly string[] | undefined } }[], frictions: ReadonlyMap<string, string>, test: string, run: number): string | undefined {
   const number = /^(\d+)\.(\d+) · /.exec(test);
   const named = number === null ? undefined : new RegExp(`(?<![\\d.])${number[1]}\\.${number[2]}(?!\\.?\\d)`);
-  const ran = new RegExp(`(?<!\\d)${run}(?!\\d)`);
-  return increments.find(({ fields }) => (fields.title.includes(test) || named?.test(fields.title) === true) && ran.test(`${fields.title}\n${fields.body ?? ""}`))?.id;
+  const ran = ranAs(run);
+  const textOf = ({ title, body, remedies }: { title: string; body?: string; remedies?: readonly string[] | undefined }) => [title, body ?? "", ...(remedies ?? []).map((id) => frictions.get(id) ?? "")].join("\n");
+  return increments.find(({ fields }) => (fields.title.includes(test) || named?.test(fields.title) === true) && ran.test(textOf(fields)))?.id;
 }
 const BY = "storytree redblue ci";
 const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z /;
@@ -171,6 +173,7 @@ export interface HarvestSource {
   failedRuns(since: Date): Promise<readonly FailedRun[]>;
   successfulRuns?(since: Date): Promise<readonly FailedRun[]>;
   facts(run: FailedRun): Promise<RunFacts>;
+  contains?(run: FailedRun, pr: number): Promise<boolean>;
 }
 
 export interface HarvestCounts {
@@ -192,7 +195,7 @@ export interface HarvestCounts {
 
 type FrontDoor = ReturnType<typeof workRecords<Library>>;
 
-export type HarvestLibrary = Pick<Library, "projectTree" | "writeKnowledge" | "list"> & Pick<FrontDoor, "investigateFlake">;
+export type HarvestLibrary = Pick<Library, "projectTree" | "writeKnowledge" | "list"> & Pick<FrontDoor, "investigateFlake" | "editIncrement">;
 
 function capabilityOf(library: Awaited<ReturnType<Library["projectTree"]>>, contract: string | undefined): string | undefined {
   if (contract === undefined) return undefined;
@@ -208,6 +211,7 @@ type Increments = Awaited<ReturnType<FrontDoor["listIncrements"]>>;
 interface Routing {
   library: HarvestLibrary; write: WriteOptions; counts: Tally; recorded: Set<string>; written: SchemaRecord<"escape">[];
   investigations: Set<string>; treeOf: () => Promise<Awaited<ReturnType<Library["projectTree"]>>>; increments: Increments;
+  frictions: ReadonlyMap<string, string>; source: HarvestSource;
 }
 
 function recordedKeys(patterns: readonly SchemaRecord<"escape">[]): Set<string> {
@@ -254,17 +258,33 @@ async function flakyTests(library: HarvestLibrary, increments: Increments, sorte
   return flaky;
 }
 
-async function routeFlake(routing: Routing, run: FailedRun, where: string, one: Decided): Promise<void> {
-  const { library, write, counts, investigations, increments } = routing;
+type Earlier = { readonly id: string; readonly lacksFix: boolean };
+
+async function earlierOf({ increments, frictions, source }: Routing, run: FailedRun, one: SortedTest): Promise<Earlier | undefined> {
   const { fixture } = one;
-  const earlier = (fixture === undefined || fixture === null ? undefined : answeredBy(increments, fixture.key, run.id)) ?? answeredBy(increments, one.test, run.id);
-  if (earlier !== undefined) { counts.flakes++; investigations.add(earlier); return; }
+  const named = (fixture === undefined || fixture === null ? undefined : answeredBy(increments, frictions, fixture.key, run.id)) ?? answeredBy(increments, frictions, one.test, run.id);
+  if (named !== undefined) return { id: named, lacksFix: false };
+  const key = testKey(fixture?.key ?? one.test);
+  for (const { id, fields } of increments) {
+    const pr = /^#?(\d+)$/.exec(fields.outcome?.pr ?? "")?.[1];
+    if (fields.outcome?.disposition !== "landed" || pr === undefined || testKey(fields.fixesTest ?? "") !== key) continue;
+    if (source.contains !== undefined && !(await source.contains(run, Number(pr)))) return { id, lacksFix: true };
+  }
+  return undefined;
+}
+
+async function routeFlake(routing: Routing, run: FailedRun, where: string, one: Decided, earlier: Earlier | undefined): Promise<void> {
+  const { library, write, counts, investigations } = routing;
+  const { fixture } = one;
   const unit = fixture?.unit ?? one.unit;
   const named = fixture === undefined ? "" : `"${one.test}" failed ${fixture === null ? "in its body" : `in ${fixture.key}'s setup`}; `;
   const victim = one.lostConnection === undefined ? "" : ` It lost its Postgres connection, so start from run ${run.id}'s test-postgres-log artifact, not from this test, which may be the victim of a neighbour that crashed the shared server. CI keeps that artifact for one day; once it is gone, read in the run's job log which tests ran just before.`;
-  const id = await investigateFlakyTest(library as Library, {
-    test: fixture?.key ?? one.test, ...(unit === undefined ? {} : { unit }), seen: `run ${run.id}`, by: BY,
-    evidence: `${where} (${run.event}): ${named}the harvest read it as a flake, since ${one.why}.${victim}`,
+  const evidence = `${where} (${run.event}): ${named}the harvest read it as a flake, since ${one.why}.${victim}`;
+  if (earlier?.lacksFix === true) {
+    await workRecords(library).editIncrement(earlier.id, ({ body }) => (ranAs(run.id).test(body) ? {} : { body: `${body}\n- ${evidence}` }), write);
+  }
+  const id = earlier?.id ?? await investigateFlakyTest(library as Library, {
+    test: fixture?.key ?? one.test, ...(unit === undefined ? {} : { unit }), seen: `run ${run.id}`, by: BY, evidence,
     found: `The daily harvest of failed CI runs found it failing ${where}`,
   }, write);
   counts.flakes++;
@@ -350,9 +370,11 @@ async function routeRuns(routing: Routing, sortedRuns: readonly SortedRun[], fla
     const old = now.getTime() - Date.parse(run.createdAt) >= windowMs - 86_400_000;
     if (tests.some(({ verdict }) => verdict === "undecided") && !old) { counts.waiting++; continue; }
     const where = `run ${run.id}${pr === undefined ? "" : ` (PR #${pr})`} at ${run.head.slice(0, 12)}`;
-    for (const one of tests) {
+    const earlier = await Promise.all(tests.map(async (one) => (one.verdict === "flake" ? earlierOf(routing, run, one) : undefined))).catch(() => undefined);
+    if (earlier === undefined) { counts.unread++; continue; }
+    for (const [at, one] of tests.entries()) {
       if (one.verdict === "undecided") continue;
-      if (one.verdict === "flake") await routeFlake(routing, run, where, one);
+      if (one.verdict === "flake") await routeFlake(routing, run, where, one, earlier[at]);
       else await routeReal(routing, sortedRun, where, one);
     }
     if (tests.some(({ verdict }) => verdict === "undecided")) counts.unsettled++;
@@ -399,7 +421,9 @@ export async function harvest({ library, source, ledger, watcher, now = new Date
   const sortedRuns = await sortRuns(runs, done, source, watcher, counts, marks);
   const increments = await workRecords(library).listIncrements();
   const flaky = await flakyTests(library, increments, sortedRuns);
-  const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments };
+  const remedied = increments.some(({ fields }) => (fields.remedies ?? []).length > 0);
+  const frictions = new Map(remedied ? (await library.list("friction" as RecordType)).map(({ id, fields }) => [id, JSON.stringify(fields)]) : []);
+  const routing: Routing = { library, write, counts, recorded: recordedKeys(patterns), written: [], investigations: new Set(), treeOf, increments, frictions, source };
   await routeRuns(routing, sortedRuns, flaky, marks, now, windowMs);
   await routeGreenRuns(routing, greenRuns, done, source, marks, now);
   await writeEscaped(routing);
@@ -453,6 +477,17 @@ function harvestedRun(one: ApiRun, fallback: string): FailedRun {
   };
 }
 
+async function containsPr(github: GitHub, api: string, run: FailedRun, pr: number): Promise<boolean> {
+  try {
+    const { merge_commit_sha: merge, merged_at: merged } = (await github.json(`${api}/pulls/${pr}`)) as { merge_commit_sha: string; merged_at: string };
+    if (run.event === "pull_request" && Date.parse(run.createdAt) > Date.parse(merged)) return true;
+    const { status } = (await github.json(`${api}/compare/${merge}...${run.head}`)) as { status: string };
+    return status === "ahead" || status === "identical";
+  } catch (error) {
+    return goneAsEmpty(error) === "";
+  }
+}
+
 export function gitHubSource(github: GitHub, repository: string, watcher: WatcherReading, scope: ScopeRule): HarvestSource {
   const api = `repos/${repository}`;
   const listed = async (route: string): Promise<ApiRun[]> => {
@@ -484,6 +519,7 @@ export function gitHubSource(github: GitHub, repository: string, watcher: Watche
       const seen = new Set<number>();
       return runs.filter((one) => CODE_WORKFLOWS.has(one.name) && !seen.has(one.id) && (seen.add(one.id), Date.parse(one.created_at) >= since.getTime())).map((one) => harvestedRun(one, "success"));
     },
+    contains: (run, pr) => containsPr(github, api, run, pr),
     async facts(run) {
       const { jobs: listedJobs } = (await github.json(`${api}/actions/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`)) as {
         jobs: { id: number; name: string; conclusion: string | null; steps?: unknown[] }[];

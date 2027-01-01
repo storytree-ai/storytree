@@ -5,12 +5,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-import { removeTemp } from "@storytree/test-waits";
+import { removeTemp, waitUntil } from "@storytree/test-waits";
 import { checkBranch } from "@storytree/repo-checks/capability-list";
 
 import type { Library } from "@storytree/library";
 import { VerbRefusal, type DoorWords } from "@storytree/library/verbs";
 import type { SessionVerbContext } from "@storytree/session-management/verbs";
+import { changeSharedTables } from "@storytree/session-management/testing/shared-tables";
 import { PLUGIN_INTERFACE } from "@storytree/plugin-loader/factory";
 import { workRecords } from "@storytree/work-records";
 
@@ -20,7 +21,7 @@ import { branchCheckout, clean, codeCheck, commitLane, cutNextLane, DIFF, driven
 import { QUALITY_FAMILIES } from "../verbs.js";
 import { RED_RUN } from "./review.js";
 import * as qa from "../index.js";
-import { briefText, COVERING_TEST, drillChange, factoryPlugins, openLedger, openReviews, qualityTools, REVIEW_LIMIT, standingText, takenText, worktreeChange, type ReviewReturn } from "../index.js";
+import { briefText, COVERING_TEST, drillChange, factoryPlugins, LEDGER_DATABASE, openLedger, openReviews, qualityTools, REVIEW_LIMIT, standingText, takenText, worktreeChange, type Brief, type ReviewReturn } from "../index.js";
 import type { PanelMember, PanelVerdict } from "../index.js";
 
 const GRANTING: PanelMember[] = [
@@ -730,6 +731,46 @@ test("17.22 · after a brief read from a branch cut after another branch's revie
     } finally {
       await removeTemp(dir);
     }
+  });
+});
+
+test("15.1 · a brief issued while another connection holds quality_hits against writes waits holding no lock on quality_briefs, and is issued and recorded once quality_hits is free", async () => {
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const reviews = await openReviews(storytree);
+    const ledger = await storytree.ownDatabase(LEDGER_DATABASE);
+    const application = (await ledger.query<{ name: string }>("SELECT current_setting('application_name') AS name")).rows[0]!.name;
+    let issuing: Promise<Brief> | undefined;
+    let waiting: number | undefined;
+    let onBriefs: string[] = [];
+    await changeSharedTables(LEDGER_DATABASE, async (holder) => {
+      await holder.query("BEGIN");
+      try {
+        await holder.query("LOCK TABLE quality_hits IN SHARE MODE");
+        const held = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]!.pid;
+        let settled = false;
+        issuing = reviews.brief(library, increment, DIFF).finally(() => { settled = true; });
+        issuing.catch(() => undefined);
+        await waitUntil(async () => {
+          waiting = (await ledger.query<{ pid: number }>(
+            `SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
+              WHERE a.application_name = $2 AND $1 = ANY(pg_blocking_pids(a.pid)) AND l.relation = 'quality_hits'::regclass AND NOT l.granted`,
+            [held, application],
+          )).rows[0]?.pid;
+          return settled || waiting !== undefined;
+        }, 10_000, "the brief to wait to write quality_hits, or finish");
+        if (waiting !== undefined) onBriefs = (await ledger.query<{ mode: string }>("SELECT mode FROM pg_locks WHERE pid = $1 AND relation = 'quality_briefs'::regclass AND granted", [waiting])).rows.map(({ mode }) => mode);
+      } finally {
+        await holder.query("ROLLBACK");
+      }
+    });
+    const brief = await issuing!;
+
+    assert.ok(waiting !== undefined, "the brief finished while quality_hits was held against writes, so it never waited to write it");
+    assert.deepEqual(onBriefs, [], "the brief waiting to write quality_hits holds a lock on quality_briefs that an ACCESS EXCLUSIVE lock would wait for");
+    assert.equal(brief.iteration, 1);
+    const recorded = await ledger.query<{ iteration: number; diff: string }>("SELECT iteration, brief->>'diff' AS diff FROM quality_briefs WHERE project = $1 AND change = $2", [library.name, increment]);
+    assert.deepEqual(recorded.rows, [{ iteration: 1, diff: DIFF }]);
   });
 });
 

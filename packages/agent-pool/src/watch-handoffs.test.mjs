@@ -9,6 +9,7 @@ import { removeTemp } from "@storytree/test-waits";
 import { countEngines } from "./queue.mjs";
 import { adoptRequests, boxDefaults, ensureWatcher, hand, handOver, handThroughLibrary, main, remoteCommand, watchOnce } from "./watch.mjs";
 import { at, minutes, SESSION, box, pull, view, red, handOff, saved } from "./testing/watch-box.mjs";
+import { VIEW } from "./watch-handoffs.mjs";
 
 test("4.1 · a handed-over pull request that merges closes its increment, releases its session's claims and is forgotten", async (t) => {
   const b = await box(t);
@@ -605,4 +606,85 @@ test("4.5 · a library request for a pull request that is not the project's own 
   await adoptRequests({ ...b.options, now: () => at + 789 });
   assert.equal(b.lines.length, 1);
   assert.match(b.lines[0], /^2026-10-10T12:00:00Z PR #43: not handed over: PR #43's head is not on storytree-ai\/storytree.*; increment_one no longer waits on it$/);
+});
+
+test("4.81 · the base box's final hand command asks CI health at the pull request head, refuses the missing contract's full title before any wait, hold or record, accepts the same head once health passes, and defers only for keep-open", async (t) => {
+  const b = await box(t);
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const health = ["health", "contracts", "increment_one", "--commit", "head-41"];
+  let refused = true, started = 0;
+  const lines = [];
+  b.options.storytree = async (args) => {
+    b.calls.push(args);
+    if (args[0] === "health" && refused) throw new Error(missingTitle);
+    return "";
+  };
+  const options = { ...b.options, out: (line) => lines.push(line), ownerOf: async () => undefined, project: async () => undefined,
+    viewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }), pidFile: join(b.dir, "watch.pid"), argsOf: async () => "", startWatcher: async () => { started++; return 1; } };
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 1);
+  assert.deepEqual(lines, [`not handed over: ${missingTitle}`]);
+  assert.deepEqual(b.calls, [health], "the health check is the only storytree call");
+  assert.deepEqual(await readdir(b.dir), [], "no hand-off record was written");
+  assert.equal(started, 0, "no watcher starts for a refused hand-over");
+
+  refused = false;
+  b.calls.length = 0;
+  lines.length = 0;
+  assert.equal(await main(["hand", "41", "increment_one", "--session", SESSION], options), 0, lines.join("\n"));
+  assert.deepEqual(b.calls.map((args) => args.slice(0, 4)), [health.slice(0, 4), ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"]]);
+  assert.equal((await saved(b)).pr, 41);
+  assert.equal(started, 1);
+
+  refused = true;
+  b.calls.length = 0;
+  assert.equal(await main(["hand", "42", "increment_one", "--keep-open", "--session", SESSION], options), 0);
+  assert.ok(!b.calls.some(([family]) => family === "health"), "keep-open writes its hand-off without the final health check");
+  assert.ok(VIEW.some((field) => field.split(",").includes("headRefOid")), "the pull-request view asks GitHub for the head commit");
+});
+
+test("4.81 · the base direct library hand-over checks the head before its first write and keeps the full refusal through the ssh fallback, then accepts it; keep-open defers and a remote refusal returns unchanged", async (t) => {
+  const missingTitle = "7.3 · The guarantee has its numbered test";
+  const directCalls = [];
+  await assert.rejects(handThroughLibrary({ pr: 41, increment: "increment_one", session: SESSION, branch: "claude/pr-41", head: "head-library", now: () => at,
+    storytree: async (args) => { directCalls.push(args); throw new Error(missingTitle); } }), (error) => {
+    assert.equal(error.message, `not handed over: ${missingTitle}`);
+    return true;
+  });
+  assert.deepEqual(directCalls, [["health", "contracts", "increment_one", "--commit", "head-library"]], "the refused direct route writes no wait or hold");
+
+  const home = await mkdtemp(join(tmpdir(), "lane-watch-contracts-"));
+  t.after(() => removeTemp(home));
+  const file = join(home, "agent-pool.json");
+  await writeFile(file, JSON.stringify({ lanes: join(home, "lanes") }));
+  const repo = { name: "storytree", full_name: "storytree-ai/storytree", owner: { login: "storytree-ai" } };
+  const rest = await boxDefaults({ home, env: { AGENT_POOL_CONFIG: file }, exec: async () => ({ stdout: JSON.stringify({ state: "open", head: { ref: "claude/pr-41", sha: "head-41", repo }, base: { repo } }) }) }).ownViewOf(41);
+  assert.equal(rest.headRefOid, "head-41", "the REST-shaped own view carries the head commit into the library route");
+  const lines = [], written = [];
+  let refused = true;
+  const noSsh = async () => { throw new Error("spawn ssh ENOENT"); };
+  const options = { home, env: { AGENT_POOL_CONFIG: file }, onBox: false, session: SESSION, out: (line) => lines.push(line), remote: noSsh,
+    ownViewOf: async (pr) => ({ ...view(pr), headRefOid: `head-${pr}` }),
+    here: async (args) => { written.push(args); if (args[0] === "health" && refused) throw new Error(missingTitle); return ""; } };
+  assert.equal(await main(["handover", "41", "increment_one"], options), 1);
+  assert.ok(lines.includes(`could not hand it over through the library either: not handed over: ${missingTitle}`), lines.join("\n"));
+  assert.deepEqual(written, [["health", "contracts", "increment_one", "--commit", "head-41"]], "the fallback writes neither its event wait nor its claim hold");
+
+  refused = false;
+  written.length = 0;
+  lines.length = 0;
+  assert.equal(await main(["handover", "41", "increment_one"], options), 0, lines.join("\n"));
+  assert.deepEqual(written.map((args) => args.slice(0, 4)), [
+    ["health", "contracts", "increment_one", "--commit"], ["arc", "increment", "wait", "increment_one"], ["workspace", "hold", "41", "--holder"],
+  ]);
+  assert.deepEqual(written[0], ["health", "contracts", "increment_one", "--commit", "head-41"]);
+
+  refused = true;
+  written.length = 0;
+  assert.equal(await main(["handover", "42", "increment_one", "--keep-open"], options), 0);
+  assert.ok(!written.some(([family]) => family === "health"), "the library route defers its check for keep-open too");
+
+  const remote = await handOver({ pr: 43, increment: "increment_one", session: SESSION, onBox: false, local: async () => {},
+    remote: async () => { throw Object.assign(new Error("ssh returned the hand-over refusal"), { stdout: `not handed over: ${missingTitle}\n` }); } });
+  assert.equal(remote.code, 1);
+  assert.deepEqual(remote.lines, [`not handed over: ${missingTitle}`]);
 });

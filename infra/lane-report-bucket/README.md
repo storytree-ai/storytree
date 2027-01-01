@@ -75,8 +75,8 @@ Get-Content -Raw $KEY | Set-Clipboard
 
 The last line copies the key, ready to paste in step 3.
 
-**3. Store it as a network secret.** At [claude.ai/code](https://claude.ai/code), open the storytree
-cloud environment for editing, select the **Network secrets** row, then **Add secret**:
+**3. Store it as a network secret.** On claude.ai, in Claude Code, open the storytree cloud
+environment for editing, select the **Network secrets** row, then **Add secret**:
 
 | Field | Value |
 | --- | --- |

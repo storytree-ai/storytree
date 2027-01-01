@@ -1,7 +1,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, globSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { isBrowserTest } from "@storytree/base-dev-loop/test-scope";
 
@@ -92,17 +94,24 @@ export async function runFactoryTests(factory, folder, env) {
       const options = [env.NODE_OPTIONS, "--test-reporter=junit", `--test-reporter-destination="${report.replace(/[\\"]/g, "\\$&")}"`].filter(Boolean).join(" ");
       await start(["--import", "tsx", path.join("scripts", "test.mjs"), ...named], { NODE_OPTIONS: options }, report);
     }
-    if (browser.length > 0) {
-      const { browserTestCommand } = await import("@storytree/browser-pictures/runner");
-      for (const [at, file] of browser.entries()) {
-        const results = path.join(work, `browser-${at}.xml`);
-        const command = browserTestCommand({ root, files: [file], output: path.join(work, `browser-${at}`), results });
-        await start(command.args, command.env, results);
-      }
+    for (const [at, file] of browser.entries()) {
+      const { browserTestCommand } = await runnerOf(path.join(root, file));
+      const results = path.join(work, `browser-${at}.xml`);
+      const command = browserTestCommand({ root, files: [file], output: path.join(work, `browser-${at}`), results });
+      await start(command.args, command.env, results);
     }
     const whole = runs.every(({ xml }) => xml.includes("<testsuites"));
     return { code: runs.find(({ code }) => code !== 0)?.code ?? 0, results: whole ? runs.flatMap(({ xml }) => parseJunit(xml)) : undefined };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+function runnerOf(file) {
+  const runner = "@storytree/browser-pictures/runner";
+  let found = runner;
+  try {
+    found = pathToFileURL(createRequire(file).resolve(runner)).href;
+  } catch {}
+  return import(found);
 }

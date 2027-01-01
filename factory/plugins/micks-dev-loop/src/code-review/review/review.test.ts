@@ -15,7 +15,7 @@ import { forgetProjectActivity, openActivityLog, readClaims } from "@storytree/s
 import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
-import { COPIED_TO, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY } from "../testing/copied-checkout.js";
+import { COPIED_TO, copiedCheckout, LOST_COPY, MOVED_LIST, NAMES_LOST_COPY, put } from "../testing/copied-checkout.js";
 import { testServerUrl, withLibrary } from "../testing/pg.js";
 import { branchCheckout, clean, codeCheck, COVERING, DIFF, plan, planCheck, planReturn, savedBrief, sliceReturn, unverifying, commitLane, drivenCheckout, drivenStory, judged, leftToDrives, lineNaming } from "../testing/review-fixtures.js";
 import { QUALITY_FAMILIES } from "../verbs.js";
@@ -7464,6 +7464,42 @@ test("15.100 · a brief of a change recording a copied folder holds only what th
         await removeTemp(there);
       }
     });
+  });
+});
+
+test("15.100 · a review of a change recording a copied folder, taken with all its work uncommitted, is this change's own once committed: the next brief counts it, sets no review apart, and its since-review diff holds only what the change altered there", async (t) => {
+  pinFactory(t);
+  await withLibrary(async (library, storytree) => {
+    const { increment } = await plan(library);
+    const theirs = { "src/door/door.ts": "export const timeout = 10;\nexport const retries = 2;\n", "src/door/same.ts": "export const same = 1;\n" };
+    const own = await copiedCheckout(theirs, { ...theirs, "src/door/door.ts": "export const timeout = 30;\nexport const retries = 2;\n" });
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: own, encoding: "utf8" });
+    const call = { library, storytree, project: library.name };
+    const files = [`${COPIED_TO}/src/door/door.ts`, MOVED_LIST];
+    const altered = (brief: Brief) => (brief.diff.split(/^(?=diff --git )/m).find((section) => section.startsWith(`diff --git a/${files[0]} `)) ?? "").split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line));
+    try {
+      git("reset", "-q", "--soft", "HEAD~1");
+      const base = git("rev-parse", "HEAD").trim();
+      const first = await briefedByTool(call, { increment, worktree: own, slice: "code" });
+      assert.deepEqual(first.files, files);
+      keepRun(own, base, []);
+      const answered = await registeredTools().quality_take!({ increment, worktree: own, slice: "code", return: sliceReturn(first) }, call);
+      assert.ok(answered.data?.taken, answered.text);
+
+      put(own, { [files[0]!]: "export const timeout = 30;\nexport const retries = 5;\n" });
+      git("add", "-A");
+      git("commit", "-qm", "the work");
+      const second = await briefedByTool(call, { increment, worktree: own, slice: "code" });
+
+      assert.equal(second.apart, undefined, `review 1 read this change, so no review is set apart as another branch's: ${JSON.stringify(second.apart)}`);
+      assert.deepEqual(second.rounds?.counted, [1]);
+      assert.deepEqual([second.since?.review, second.since?.head], [1, base]);
+      assert.deepEqual(second.files, files);
+      assert.deepEqual([...second.diff.matchAll(/^diff --git a\/(\S+) /gm)].map((one) => one[1]), files);
+      assert.deepEqual(altered(second), ["-export const timeout = 10;", "-export const retries = 2;", "+export const timeout = 30;", "+export const retries = 5;"]);
+    } finally {
+      await removeTemp(own);
+    }
   });
 });
 

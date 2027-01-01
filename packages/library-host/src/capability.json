@@ -7,6 +7,7 @@
     "firewall.sh": "3 · The box's access",
     "cloud-route.sh": "3 · The box's access",
     "setup.sh": "3 · The box's access",
+    "study-role.mjs": "3 · The box's access",
     "ci-role-limits.sql": "3 · The box's access",
     "cloud-session-activity-grants.sql": "3 · The box's access",
     "cloud-session-grants.sql": "3 · The box's access",

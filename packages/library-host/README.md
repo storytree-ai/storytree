@@ -124,8 +124,11 @@ node --import tsx packages/library-host/src/smoke.mjs --dry-run
 node --import tsx packages/library-host/src/smoke.mjs
 ```
 
-Provisioning creates `storytree_library` (LOGIN, CREATEDB, no superuser or role
-creation), which owns each database and its objects. Address connections
+`host.mjs provision` creates `storytree_library` with LOGIN and CREATEDB and as
+NOSUPERUSER and NOCREATEROLE; it owns each database and its objects. On the box
+today it also holds CREATEROLE, which experiment arms and `study-role.mjs` need,
+so on a newly provisioned box a superuser runs
+`ALTER ROLE storytree_library CREATEROLE`. Address connections
 already act as a database's owner when permitted (library contract 8.3); there is
 no Cloud IAM dependency in this address path (contracts 15.1 and 10.12–10.13).
 The CI role keeps the name it had before the library moved here,
@@ -211,6 +214,30 @@ Smoke reads arcs and the plan through the isolated CLI, then creates, claims,
 releases, reads over the tailnet hostname, and deletes a uniquely named project.
 Its claim/release events remain under that throwaway project's name in the
 activity database; it writes no project `storytree` records.
+
+## Studies read as their own role
+
+A study reads the library as `storytree_study`, a login role that can read the
+`public` schema of every database `storytree_library` owns, row-secured tables
+included, and is granted no write; other schemas are left out. `study-role.mjs`
+makes it, signed in as `storytree_library` with the password in
+`~/.storytree/library-host/postgres-password` over `127.0.0.1:5432`. It runs as
+the box's account, with no sudo, the dry run first:
+
+```sh
+node packages/library-host/src/study-role.mjs --dry-run
+node packages/library-host/src/study-role.mjs
+```
+
+Run it again after a database is added, or a table is newly row-secured (any
+other table made later in a database already granted is read without a rerun). A
+rerun keeps the saved password. The role's sign-in is the psql service
+`storytree-study` in `~/.pg_service.conf` (0600; its other services are kept),
+so a study signs in with no prompt:
+
+```sh
+PGSERVICE=storytree-study psql -w -X -d <database>
+```
 
 ## Backup and restore proof
 

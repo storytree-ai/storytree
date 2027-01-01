@@ -67,6 +67,7 @@ test("2.6 · The arm verbs make, grant and drop an arm signed in to the cluster 
       url.password = resolveKey("postgres", { home: armHome, env: {} })!;
       url.pathname = `/${database}`;
       const client = new pg.Client({ connectionString: url.href });
+      client.on("error", () => {});
       await client.connect();
       try {
         return (await client.query("SELECT project FROM lines")).rows;

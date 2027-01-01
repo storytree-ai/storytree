@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { chmod, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { start } from '@storytree/local-postgres';
 import { dropTestDatabases } from '@storytree/local-postgres/testing';
-import { removeTemp } from '@storytree/test-waits';
+import { removeTemp, runNode, waitUntil } from '@storytree/test-waits';
 import pg from 'pg';
 
 const OTHER_SERVICES = `[library]
@@ -18,6 +20,8 @@ password=keep-me-as-i-am
 dbname=scratch
 `;
 
+const USAGE = /Usage: study-role\.mjs \[--dry-run\]/;
+
 const posixOnly = process.platform === 'win32' && "platform:win32: a file has no POSIX mode on Windows";
 
 function adminUrl() {
@@ -28,6 +32,7 @@ function adminUrl() {
 
 async function withClient(config, body) {
   const client = new pg.Client(config);
+  client.on('error', () => {});
   await client.connect();
   try {
     return await body(client);
@@ -166,14 +171,14 @@ async function readsSeeded(section, database) {
   });
 }
 
-async function standing(databases, study) {
-  const cluster = await admin('postgres', async (client) => ({
+async function standing(databases, study, superuser = admin) {
+  const cluster = await superuser('postgres', async (client) => ({
     role: (await client.query('SELECT rolpassword, rolcanlogin FROM pg_authid WHERE rolname = $1', [study])).rows,
     databases: (await client.query('SELECT datname, datacl::text FROM pg_database WHERE datname = ANY($1) ORDER BY 1', [databases])).rows,
   }));
   const inside = [];
   for (const database of databases) {
-    inside.push(await admin(database, async (client) => ({
+    inside.push(await superuser(database, async (client) => ({
       database,
       schema: (await client.query("SELECT nspacl::text FROM pg_namespace WHERE nspname = 'public'")).rows,
       tables: (await client.query("SELECT c.relname, c.relacl::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' ORDER BY 1")).rows,
@@ -183,6 +188,54 @@ async function standing(databases, study) {
   }
   return { cluster, inside };
 }
+
+async function withBox(body) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'library-host-study-box-'));
+  const server = await start({
+    dataDir: path.join(dir, 'data'),
+    serverLog: path.join(dir, 'server.log'),
+    toolLog: path.join(dir, 'tools.log'),
+    owner: 'a library-host test',
+    superuserUrl: true,
+    settings: { fsync: 'off', synchronous_commit: 'off', full_page_writes: 'off' },
+  });
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  try {
+    const superuser = (database, inside) => withClient({ connectionString: databaseUrl(server.superuserUrl, database) }, inside);
+    const password = randomBytes(12).toString('hex');
+    await superuser('postgres', (client) => client.query(`CREATE ROLE storytree_library LOGIN CREATEDB CREATEROLE NOSUPERUSER PASSWORD '${password}'`));
+    const signedIn = new URL(`postgres://storytree_library@127.0.0.1:${server.port}/postgres`);
+    signedIn.password = password;
+    const databases = ['storytree-activity', 'storytree_storytree'];
+    for (const name of databases) {
+      await superuser('postgres', (client) => client.query(`CREATE DATABASE "${name}" OWNER storytree_library`));
+      await withClient({ connectionString: databaseUrl(signedIn.href, name) }, seed);
+    }
+    const home = path.join(dir, 'home');
+    const decoy = path.join(dir, 'decoy');
+    await mkdir(path.join(home, '.storytree', 'library-host'), { recursive: true });
+    await mkdir(decoy);
+    await writeFile(path.join(home, '.storytree', 'library-host', 'postgres-password'), `${password}\n`);
+    process.env.HOME = decoy;
+    process.env.USERPROFILE = decoy;
+    await body({ home, decoy, port: server.port, password, databases, superuser, serviceFile: path.join(home, '.pg_service.conf') });
+  } finally {
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    await server.stop();
+    await removeTemp(dir);
+  }
+}
+
+async function loadMain() {
+  const { main } = await import('./study-role.mjs');
+  assert.equal(typeof main, 'function', 'study-role.mjs exports no main(args, { home, server })');
+  return main;
+}
+
+const studyRoles = (superuser) => superuser('postgres', async (client) => (await client.query("SELECT 1 FROM pg_roles WHERE rolname = 'storytree_study'")).rowCount);
 
 test("3.4 · study-role.mjs, signed in as the library's account and no superuser, makes a login role with no other right, which reads every public table, row-secured and later ones included, of every database that account owns", async () => {
   await withStudyCluster(async ({ study, url, databases, others, serviceFile, asOwner }) => {
@@ -380,4 +433,107 @@ test('3.6 · study-role.mjs --dry-run after a run names a database added since a
     assert.equal(await readFile(serviceFile, 'utf8'), file);
     assert.equal(printed.includes((await saved(serviceFile)).password), false, 'the password was printed');
   });
+});
+
+test('3.4 · study-role.mjs fails with a lock timeout while another session still holds a row-secured table, and a rerun after the release grants everything', async () => {
+  await withStudyCluster(async ({ study, url, databases, serviceFile }) => {
+    const studyRole = await loadStudyRole();
+    const holder = new pg.Client({ connectionString: databaseUrl(url, databases[0]) });
+    holder.on('error', () => {});
+    await holder.connect();
+    let run;
+    let outcome;
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT count(*) FROM record_event');
+      run = studyRole({ url, serviceFile, role: study, log: () => {} }).then(
+        () => { outcome = { finished: true }; },
+        (error) => { outcome = { error }; },
+      );
+      await waitUntil(() => outcome, 30_000, 'the run to give up on the held table');
+    } finally {
+      await holder.end();
+      await run;
+    }
+    assert.equal(outcome.error?.code, '55P03', outcome.finished ? 'the run finished' : String(outcome.error?.message));
+
+    await studyRole({ url, serviceFile, role: study, log: () => {} });
+    const section = await saved(serviceFile);
+    for (const database of databases) await readsSeeded(section, database);
+  });
+});
+
+test('3.5 · study-role.mjs keeps every line the file holds before its first section, and adds storytree-study after what was there', async () => {
+  await withStudyCluster(async ({ study, url, databases, serviceFile }) => {
+    const held = `# services this computer signs in with\n\n# kept by hand\nhost=ignored.example.invalid\n\n${OTHER_SERVICES}`;
+    await writeFile(serviceFile, held);
+    const studyRole = await loadStudyRole();
+    await studyRole({ url, serviceFile, role: study, log: () => {} });
+
+    const written = await readFile(serviceFile, 'utf8');
+    const kept = held.trimEnd();
+    assert.equal(written.slice(0, kept.length), kept);
+    const added = services(written.slice(kept.length));
+    assert.deepEqual(Object.keys(added), ['storytree-study']);
+    await readsSeeded(added['storytree-study'], databases[0]);
+  });
+});
+
+test("3.5 · study-role.mjs's main, run with no argument, signs in as storytree_library with the password under the home it is given and saves storytree_study's sign-in in that home's .pg_service.conf, printing no password", async () => {
+  await withBox(async ({ home, decoy, port, password, databases, serviceFile }) => {
+    const main = await loadMain();
+    const printed = await capturing(() => main([], { home, server: { port } }));
+
+    const section = await saved(serviceFile);
+    assert.deepEqual({ host: section.host, port: section.port, user: section.user }, { host: '127.0.0.1', port: String(port), user: 'storytree_study' });
+    for (const database of databases) await readsSeeded(section, database);
+    assert.equal(printed.includes(section.password), false, 'the password was printed');
+    assert.equal(printed.includes(password), false, "the library account's password was printed");
+    assert.deepEqual(await readdir(decoy), [], "the process's own home folder is left alone");
+  });
+});
+
+test("3.6 · study-role.mjs's main, given --dry-run, names what it would do and makes no role, grant or service file", async () => {
+  await withBox(async ({ home, decoy, port, databases, superuser, serviceFile }) => {
+    const main = await loadMain();
+    const before = await standing(databases, 'storytree_study', superuser);
+
+    const printed = await capturing(() => main(['--dry-run'], { home, server: { port } }));
+
+    for (const named of ['storytree_study', 'storytree-study', ...databases]) assert.ok(printed.includes(named), `the dry run does not name ${named}:\n${printed}`);
+    assert.equal(await studyRoles(superuser), 0);
+    assert.deepEqual(await standing(databases, 'storytree_study', superuser), before);
+    await assert.rejects(readFile(serviceFile), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(decoy), []);
+  });
+});
+
+test("3.6 · study-role.mjs's main refuses any argument but a lone --dry-run with its usage, and makes no role, grant or service file", async () => {
+  await withBox(async ({ home, decoy, port, databases, superuser, serviceFile }) => {
+    const main = await loadMain();
+    const before = await standing(databases, 'storytree_study', superuser);
+
+    for (const args of [['--real'], ['--dry-run', '--force'], ['--dry-run', '--dry-run']]) {
+      await assert.rejects(capturing(() => main(args, { home, server: { port } })), USAGE, args.join(' '));
+    }
+
+    assert.equal(await studyRoles(superuser), 0);
+    assert.deepEqual(await standing(databases, 'storytree_study', superuser), before);
+    await assert.rejects(readFile(serviceFile), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(decoy), []);
+  });
+});
+
+test('3.6 · node study-role.mjs refuses an argument that is not --dry-run with its usage, exit 1, and writes nothing under the home folder', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'library-host-study-command-'));
+  t.after(() => removeTemp(home));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+  delete env.NODE_OPTIONS;
+
+  const run = await runNode([fileURLToPath(new URL('./study-role.mjs', import.meta.url)), '--real'], { env, timeout: 30_000 });
+
+  assert.match(run.stderr, USAGE);
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, '');
+  assert.deepEqual(await readdir(home), []);
 });

@@ -37,6 +37,7 @@ export async function withAdmin<T>(fn: (client: pg.Client) => Promise<T>, databa
   const url = new URL(testAdminUrl());
   if (database !== undefined) url.pathname = `/${encodeURIComponent(database)}`;
   const client = new pg.Client({ connectionString: url.href });
+  client.on("error", () => {});
   await client.connect();
   try {
     return await fn(client);
@@ -58,6 +59,7 @@ export async function withLibraryRole(role: string, body: (asRole: AsDatabase, s
     url.password = password;
     url.pathname = `/${encodeURIComponent(database)}`;
     const client = new pg.Client({ connectionString: url.href });
+    client.on("error", () => {});
     await client.connect();
     try {
       return await inside(client);

@@ -22,6 +22,7 @@ function asUrl(address: string): AsDatabase {
     const url = new URL(address);
     url.pathname = `/${encodeURIComponent(database)}`;
     const client = new pg.Client({ connectionString: url.href });
+    client.on("error", () => {});
     await client.connect();
     try {
       return await body(client);

@@ -22,6 +22,14 @@ const contractProof = z.union([
   z.object({ by: z.literal("observability-as-proof"), reason: nonEmpty, freshness: z.string().regex(FRESHNESS, "a whole number of hours or days, as 36h or 2d"), watcher: nonEmpty }).strict(),
 ]);
 
+export const PLAN_TYPES: ReadonlySet<string> = new Set(["story", "capability", "contract", "edge"]);
+
+const pendingHead = { record: nonEmpty, type: z.enum(["story", "capability", "contract", "edge"]), base: z.number().int().min(0) };
+export const pendingChange = z.union([
+  z.object({ ...pendingHead, before: z.record(z.string(), z.unknown()), after: z.record(z.string(), z.unknown()) }).strict(),
+  z.object({ ...pendingHead, retire: nonEmpty }).strict(),
+]);
+
 export const PLAN_RECORD_SCHEMAS = {
   anchor: z.object({ what: nonEmpty.optional(), audience: nonEmpty.optional() }).strict(),
   prCutover: z.object({ at: z.iso.datetime(), repository: repositoryName, before: repositoryName.nullable() }).strict(),

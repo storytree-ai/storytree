@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { day, ids, nonEmpty } from "../records/rules/fields.js";
+import { pendingChange } from "../map/plan/schema.js";
 import type { UpgradeStep } from "../records/index.js";
 
 export const INCREMENT_STATUSES = ["proposal", "active", "closed"] as const;
@@ -28,12 +29,6 @@ const waitsFor = z
   )
   .refine((list) => new Set(list.map(({ releaser }) => releaser)).size === list.length, "at most one wait per releaser")
   .optional();
-
-const pendingHead = { record: nonEmpty, type: z.enum(["story", "capability", "contract", "edge"]), base: z.number().int().min(0) };
-const pendingChange = z.union([
-  z.object({ ...pendingHead, before: z.record(z.string(), z.unknown()), after: z.record(z.string(), z.unknown()) }).strict(),
-  z.object({ ...pendingHead, retire: nonEmpty }).strict(),
-]);
 
 export const VERDICTS = ["match", "match-with-changes", "different", "rejected"] as const;
 

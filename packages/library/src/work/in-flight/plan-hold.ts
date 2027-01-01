@@ -1,13 +1,12 @@
-import type { SchemaRecord, SchemaRecords } from "../../records/index.js";
+import type { SchemaRecords } from "../../records/index.js";
 import type { NewRecord, Pended, PendingChange, PendOptions, PlanChange } from "./pending-changes.js";
 import type { WorkInFlight } from "./work-in-flight.js";
-import { contractNumber, isNew, type ContractWriteOptions, type WorkModel } from "../../map/index.js";
+import { isNew, PLAN_TYPES, type ContractWriteOptions, type WorkModel } from "../../map/index.js";
+import type { PlanEdit } from "../../door/commands/plan-hold.js";
 
 export type PlanEditors = Pick<SchemaRecords, "get">
   & Pick<WorkModel, "editStory" | "editCapability" | "editContract" | "editEdge">
   & Pick<WorkInFlight, "editArc" | "editIncrement" | "pendChange" | "trimPending">;
-
-export const PLAN_TYPES: ReadonlySet<string> = new Set(["story", "capability", "contract", "edge"]);
 
 export interface PlanClaim {
   readonly session: string;
@@ -27,8 +26,6 @@ export type PlanRecordType = "story" | "capability" | "contract" | "edge" | "arc
 export function isPlanRecordType(type: string): type is PlanRecordType {
   return PLAN_TYPES.has(type) || type === "arc" || type === "increment";
 }
-
-export type PlanEdit = { readonly held: string; readonly title?: string } | { readonly refused: string } | { readonly edited: SchemaRecord };
 
 function claimedOnBranch(claim: PlanClaim): boolean {
   return claim.increment !== undefined && claim.branch !== undefined && !MAIN_BRANCHES.has(claim.branch);
@@ -162,15 +159,6 @@ export async function movePlanContracts(
   if (held === undefined) return undefined;
   const results = await library.pendChanges(held, contracts.map((record) => ({ record, fields: to })), { ...writer, refusePlannedHere: true });
   return results === null ? undefined : { held, results: results as Extract<Pended, { readonly pending: PendingChange }>[] };
-}
-
-export function renumberedSaid(before: string, after: string | undefined, pending: boolean): string {
-  const from = contractNumber(before);
-  const to = after === undefined ? undefined : contractNumber(after);
-  if (to === undefined || to === from) return "";
-  const when = pending ? " when the change applies" : "";
-  const said = from === undefined ? `It takes number ${to}${when}` : pending ? `Its number ${from} becomes ${to}${when}` : `Renumbered ${from} to ${to}`;
-  return ` ${said}: rename its tests' titles to ${to}, since a test's number is what credits its contract.`;
 }
 
 export function heldSaid(increment: string): string {

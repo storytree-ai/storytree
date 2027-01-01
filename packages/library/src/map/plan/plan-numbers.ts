@@ -32,3 +32,12 @@ export function sameMembers(one: readonly string[], other: readonly string[]): b
 export function within(inner: string, outer: string): boolean {
   return outer === "." || inner === outer || inner.startsWith(`${outer}/`);
 }
+
+export function renumberedSaid(before: string, after: string | undefined, pending: boolean): string {
+  const from = contractNumber(before);
+  const to = after === undefined ? undefined : contractNumber(after);
+  if (to === undefined || to === from) return "";
+  const when = pending ? " when the change applies" : "";
+  const said = from === undefined ? `It takes number ${to}${when}` : pending ? `Its number ${from} becomes ${to}${when}` : `Renumbered ${from} to ${to}`;
+  return ` ${said}: rename its tests' titles to ${to}, since a test's number is what credits its contract.`;
+}

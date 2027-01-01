@@ -49,6 +49,6 @@ export function isQuestion<Read extends { readonly type: string }>(record: Read 
   return record?.type === "question";
 }
 
-export function closingStep(step: ClosingStep): ClosingStep {
-  return step;
+export function closingStep(step: Omit<ClosingStep, "step">): ClosingStep {
+  return { step: "increment closed", ...step };
 }

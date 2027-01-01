@@ -5,6 +5,8 @@ export { isPluginKind, withPluginKinds } from "./plugin-kinds.js";
 export type { PluginRecordKind, PluginUpgradeStep } from "./plugin-kinds.js";
 export { declaredKind, declareOwnKinds, handedNoteKind, handedNoteKinds, handedStoryKinds, handStoryKinds, readingKinds, stateDeclared, withStoryKinds } from "./story-kinds.js";
 export type { HandedNoteKind, PhraseRecordKinds, RankedRecordKinds, ReadingKind, StoryClosing, StoryNoteKind, StoryNoteKinds, StoryReading, StoryRecordKind, StoryState, StoryUpgradeStep } from "./story-kinds.js";
+export { declareOwnSteps, handedStorySteps, handStorySteps, stepsNamed } from "./story-steps.js";
+export type { StoryStep } from "./story-steps.js";
 export { closedIds, judgedBy } from "./closing.js";
 export type { CreateOptions, FieldEdit, SchemaRecord, WriteOptions } from "./records.js";
 export type { FieldsOf, LibrarySchema, RecordSchemas, RecordType, UpgradeStep } from "./schema.js";

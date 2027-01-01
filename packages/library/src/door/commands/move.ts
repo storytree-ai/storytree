@@ -1,6 +1,6 @@
-import { heldSaid, movePlanContracts } from "../../work/index.js";
 import { verb, VerbRefusal } from "../../verbs/verb.js";
 import { needed, NOT_A_TOOL, type LibraryVerbContext } from "./inputs.js";
+import { planHold } from "./plan-hold.js";
 
 export const move = verb({
   command: { family: "library", name: "move", summary: "move contracts to one capability or edge in one write, pending on the increment you hold", usage: "library move <contract> [<contract> …] --capability <id> | --edge <id>" },
@@ -16,12 +16,12 @@ export const move = verb({
     if ((capability === undefined) === (edge === undefined)) throw new VerbRefusal("library move takes one of --capability <id> or --edge <id>", { misuse: true });
     const to = capability === undefined ? { edge: edge! } : { capability };
     const numbers = capability === undefined ? {} : { testedNumbers: [...(await context.testedNumbers(capability)).tested] };
-    const moved = await movePlanContracts(context.library, await context.claims(), context.session, contracts, to, { ...context.writer!, ...numbers });
+    const moved = await planHold().move(context.library, await context.claims(), context.session, contracts, to, { ...context.writer!, ...numbers });
     if (moved === undefined) throw new VerbRefusal("library move only pends on an increment this session holds on a branch, and it holds none: move each contract with library edit");
     if ("refused" in moved) throw new VerbRefusal(moved.refused);
     const lines = moved.results.map(({ pending }, at) => `  ${contracts[at]}  ${(pending as { after: { title?: string } }).after.title ?? "keeps its number"}`);
     return {
-      text: [`Your move is ${heldSaid(moved.held)}`, ...lines, "Rename the tests of each renumbered contract to its new number: a test's number is what credits its contract."].join("\n"),
+      text: [`Your move is ${planHold().said(moved.held)}`, ...lines, "Rename the tests of each renumbered contract to its new number: a test's number is what credits its contract."].join("\n"),
       next: [{ command: `library read ${moved.held}`, why: "see its pending changes" }],
     };
   },

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { removeTemp } from "@storytree/test-waits";
+import { workRecords } from "@storytree/work-records";
 
 import "../testing/no-host-factory.js";
 import * as codeReview from "../index.js";
@@ -287,8 +288,8 @@ async function factoryReport(factory: string, contracts: Brief["contracts"], ret
     await withLibrary(async (library, storytree) => {
       const story = await library.addStory({ title: "Map" });
       const capability = await library.addCapability({ title: "8 · Drawing", story: story.id });
-      const arc = await library.createArc({ title: "Draw", intent: "Draw it", endState: "Drawn", stories: [story.id] });
-      const increment = await library.addIncrement({ arc: arc.id, title: "Draw", objective: "Draw it", body: "Draw it.", capabilities: [capability.id] });
+      const arc = await workRecords(library).createArc({ title: "Draw", intent: "Draw it", endState: "Drawn", stories: [story.id] });
+      const increment = await workRecords(library).addIncrement({ arc: arc.id, title: "Draw", objective: "Draw it", body: "Draw it.", capabilities: [capability.id] });
       const issued = await (await codeReview.openReviews(storytree)).brief(library, increment.id, codeReview.worktreeChange(own), undefined, undefined, [codeReview.worktreeChange(factory)]);
       const brief: Brief = { ...issued, capabilities: [BASE_CAPABILITY], contracts, retired };
       shown = await codeReview.briefWithReports(storytree, brief, own, { run: async () => ({ passed: true, ms: 1, failing: [] }) });

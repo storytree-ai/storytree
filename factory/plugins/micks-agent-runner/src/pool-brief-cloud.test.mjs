@@ -17,7 +17,7 @@ function says(text, what, ...patterns) {
   assert.ok(rulesOf(text).some((rule) => patterns.every((pattern) => pattern.test(rule))), `no rule says ${what} (${patterns.join(" ")}):\n${text}`);
 }
 
-test("14.23 · a box build lane's rules tell a lane whose increment names a cloud lane's branch to continue from the newest one, unless a pull request from it is merged or closed or the branch is gone", async () => {
+test("14.23 · a box build lane's rules tell a lane whose increment names a cloud lane's branch to continue from the newest one, and to build from main instead once a pull request from it is merged or closed or the branch is gone", async () => {
   const brief = await poolRules("");
   const found = rulesOf(brief).filter((rule) => rule.includes("Cloud lane branch: <branch>"));
   assert.ok(found.length > 0, `no rule names the line "Cloud lane branch: <branch>":\n${brief}`);
@@ -33,7 +33,9 @@ test("14.23 · a box build lane's rules tell a lane whose increment names a clou
   assert.match(rule, /\bworktree\b/i, rule);
   assert.match(rule, /\bcontinue\b/i, rule);
   assert.match(rule, /merged or closed|closed or merged|merged or was closed/i, rule);
-  assert.match(rule, /\bgone\b[^.]*\bmain\b|\bmain\b[^.]*\bgone\b/i, `a branch that is gone means building from main: ${rule}`);
+  const spent = rule.split(/(?<=\.)\s+|\n/).filter((one) => /\b(merged|closed|gone)\b/i.test(one) && !/\bnone\b/i.test(one));
+  for (const end of ["merged", "closed", "gone"]) assert.ok(spent.some((one) => new RegExp(`\\b${end}\\b`, "i").test(one) && /\bbuild\b[^.]*\bfrom main\b/i.test(one)), `${end} means building from main: ${rule}`);
+  assert.deepEqual(spent.filter((one) => /\bcontinu/i.test(one)), [], `nothing merged, closed or gone is continued from: ${rule}`);
   assert.match(rule, /(update-ref -d refs\/remotes\/|branch (-dr|-rd|-d -r|-r -d) )origin\/<branch>/, `removes the earlier branch's remote ref: ${rule}`);
   assert.match(rule, /before\b[^.]*\breview\b/i, rule);
   assert.match(rule, /\bledger\b/i, `the earlier reviews still stand in the ledger: ${rule}`);
@@ -74,6 +76,8 @@ test("39.2 · the shipped cloud brief tells a question prep session to prep or s
   assert.match(rule, /no pull request/i, rule);
 
   const sentences = rule.split(/(?<=\.)\s+/);
+  const worked = sentences.filter((one) => /\bPREP SESSION\b|\bsteps 4 to 11\b/.test(one));
+  assert.ok(worked.length > 0 && worked.every((one) => /\b(that|the) (one |named )?question only\b|\bonly (that|the) (one |named )?question\b/i.test(one)), `it preps and scores the one question the payload names: ${rule}`);
   assert.ok(sentences.some((one) => /\b(leave|leaving|never|not)\b[^.]*\bothers?\b|\bothers?\b[^.]*\bown attempts?\b/i.test(one)), `the other questions are left to their own attempts: ${rule}`);
   const own = rule.split(/[.;,]\s+| and (?=leave\b|never\b)/).filter((clause) => !/\bothers?\b/i.test(clause));
   assert.ok(own.some((clause) => /\bscor/i.test(clause) && /\b(only|names?|named)\b/i.test(clause)), `it scores the question the payload names: ${rule}`);

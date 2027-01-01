@@ -233,25 +233,25 @@ test("39.5 · an upload with no answer is waited on for 30 seconds and then give
   }
 });
 
-test("39.5 · a missing or unknown argument, an increment that is no increment id or a file that cannot be read prints what is wrong or the usage, exit 2, and sends nothing", async (t) => {
+test("39.5 · a missing or unknown argument, an increment that is no increment id or a file that cannot be read prints the usage, exit 2, and sends nothing", async (t) => {
   laneEnv(t);
   const dir = await folder(t);
   const all = args();
   const without = (flag) => all.filter((_, at) => all[at - (at % 2)] !== flag);
   const gone = `@${join(dir, "gone.txt")}`;
   const cases = [
-    ...["--increment", "--cause", "--error", "--doing"].map((flag) => [`no ${flag}`, without(flag), new RegExp(`usage|${flag}`, "i")]),
-    ["nothing at all", [], /usage:.*factory\/plugins\/micks-agent-runner\/src\/lane-report\.mjs/i],
-    ["a flag with no value", [...without("--doing"), "--doing"], /usage|--doing/i],
-    ["an unknown argument", [...all, "--verbose"], /usage|--verbose/i],
-    ["a stray argument", [...all, "extra"], /usage|extra/i],
-    ...["arc_62368483c904", "increment_", "increment_not-an-id", `${INCREMENT}/../elsewhere`, `../${INCREMENT}`].map((id) => [`increment ${id}`, args({ increment: id }), /usage|increment/i]),
-    ...["cause", "error", "doing"].map((text) => [`unreadable ${text}`, args({ [text]: gone }), /usage|gone\.txt/i]),
+    ...["--increment", "--cause", "--error", "--doing"].map((flag) => [`no ${flag}`, without(flag)]),
+    ["nothing at all", []],
+    ["a flag with no value", [...without("--doing"), "--doing"]],
+    ["an unknown argument", [...all, "--verbose"]],
+    ["a stray argument", [...all, "extra"]],
+    ...["arc_62368483c904", "increment_", "increment_not-an-id", `${INCREMENT}/../elsewhere`, `../${INCREMENT}`].map((id) => [`increment ${id}`, args({ increment: id })]),
+    ...["cause", "error", "doing"].map((text) => [`unreadable ${text}`, args({ [text]: gone })]),
   ];
-  for (const [name, given, says] of cases) {
+  for (const [name, given] of cases) {
     const done = await run(given);
     assert.equal(done.code, 2, `${name}: ${done.text}`);
-    assert.match(done.text, says, name);
+    assert.match(done.text, /usage:.*factory\/plugins\/micks-agent-runner\/src\/lane-report\.mjs/i, name);
     assert.deepEqual(done.sent, [], name);
   }
 });

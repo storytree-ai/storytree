@@ -49,7 +49,10 @@ function lane() {
   async function run(main, args, open) {
     const before = lines.length;
     const code = await main(args, { now: () => time, sleep, out: (line) => lines.push(String(line)), open: () => { tries.push(time - START); return open(); } });
-    return { code, text: lines.slice(before).join("\n"), lines: lines.slice(before) };
+    const text = lines.slice(before).join("\n");
+    assert.equal(lines.length - before, 1, `one line for exit ${code}: ${text}`);
+    assert.ok(!text.includes("\n"), `one line for exit ${code}: ${JSON.stringify(text)}`);
+    return { code, text, lines: lines.slice(before) };
   }
   return { run, sleep, tries, elapsed: () => time - START };
 }
@@ -73,7 +76,7 @@ test("39.4 · library-wait tries again 30 seconds after each failure and, when t
   assert.equal(at.elapsed(), MINUTE, "no wait once it answers");
 });
 
-test("39.4 · still out after nine minutes of one call, it exits 75 before the tenth, saying the latest try's cause and the next command with the same --since", async () => {
+test("39.4 · still out after nine minutes of one call, it exits 75 before the tenth, saying in one line the latest try's cause and the next command with the same --since", async () => {
   const { main } = await load();
   const at = lane();
   const args = since(5 * MINUTE);
@@ -88,7 +91,7 @@ test("39.4 · still out after nine minutes of one call, it exits 75 before the t
   assert.doesNotMatch(done.text, /hour is over/i);
 });
 
-test("39.4 · the printed commands, each run in turn, count one hour from the first call's start: six exit 75, then exit 1 saying the hour is over and why", async () => {
+test("39.4 · the printed commands, each run in turn, count one hour from the first call's start: six exit 75, then exit 1 saying the hour is over and why, each in one line", async () => {
   const { main } = await load();
   const at = lane();
   const codes = [];
@@ -150,7 +153,7 @@ test("39.4 · a token Cloudflare Access refused is said with its HTTP status, ev
   }
 });
 
-test("39.4 · a failure waiting cannot mend is said at once with its own first line, exit 2, with no retry, also partway through a wait", async () => {
+test("39.4 · a failure waiting cannot mend is said at once in one line with its own first line, exit 2, with no retry, also partway through a wait", async () => {
   const { main, whyOut } = await load();
   const broken = () => new Error("Invalid settings file \"settings.json\": not JSON\n    at second line of the stack");
   for (const error of [noSecret, badPassword, broken]) {

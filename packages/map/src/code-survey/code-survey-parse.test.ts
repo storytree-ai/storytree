@@ -131,17 +131,14 @@ test("8.83 · JSX elements left open are read in as many parses for 200 lines in
 });
 
 test("8.83 · an unfinished expression whose lines end in an operator or a comma is read in as many parses for 200 lines as for 20, keeping the titles and what is imported above the break", () => {
-  readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds"], {
-    operators: (lines) => "const total =\n" + '  import("./lazy.js") +\n'.repeat(lines),
-    commas: (lines) => "const first = 1,\n" + '  next = import("./lazy.js"),\n'.repeat(lines),
-    multiplications: (lines) => "const total =\n" + '  import("./lazy.js") *\n'.repeat(lines),
-    equalities: (lines) => "const total =\n" + '  import("./lazy.js") ===\n'.repeat(lines),
-    assignments: (lines) => "const total =\n" + '  import("./lazy.js").next =\n'.repeat(lines),
-    "compound assignments": (lines) => "const total =\n" + '  import("./lazy.js").next +=\n'.repeat(lines),
-    conjunctions: (lines) => "const total =\n" + '  import("./lazy.js") &&\n'.repeat(lines),
-    disjunctions: (lines) => "const total =\n" + '  import("./lazy.js") ||\n'.repeat(lines),
-    coalescings: (lines) => "const total =\n" + '  import("./lazy.js") ??\n'.repeat(lines),
-  });
+  const lazy = 'import("./lazy.js")';
+  const repeated = [
+    `next = ${lazy},`, `${lazy}.next =`, `${lazy}.next +=`, `(step = ${lazy}) =>`, `at(${lazy}).`, `at(${lazy})?.`, `ok ? ${lazy} :`,
+    ...["+", "&&", "||", "??", "|", "&", "*", "**", "/", "%", "^", "==="].map((operator) => `${lazy} ${operator}`),
+  ];
+  readAlikeAtBothLengths("src/pending.test.ts", ["3.1 a rule holds"], Object.fromEntries(
+    repeated.map((line) => [line, (lines: number) => "const total =\n" + `  ${line}\n`.repeat(lines)]),
+  ));
 });
 
 test("8.83 · a half-typed else or chained call keeps what is required in the part of its statement that already parses", () => {
